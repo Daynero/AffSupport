@@ -6379,3 +6379,14 @@ new blocks then have no reason, as before.
 Replaces `private.vady_check_catalog_no_recent_success`: a catalog is overdue only that long after
 its schedule was last turned on or changed. No data changes. Undo: run the function from
 `20261231996970_vady_only_what_we_can_fix.sql` as `create or replace`.
+
+## 20270104100000 — a retry takes over the same person's stalled run of the same file
+
+Adds `public.service_release_own_process_reservation(uuid, uuid, uuid, uuid, text)` (service
+role only), called by `drive-ops/process/start` when its output name is held: a manual run
+(bare-UUID key) of the same actor, source, destination and name that has not started writing to
+Drive is cancelled as `cancel_team_operation` cancels it, and the start is tried once more. No
+table or column. Undo with `drop function public.service_release_own_process_reservation(uuid,
+uuid, uuid, uuid, text)` after the edge function stops calling it (an older edge function never
+does): a retry within 30 minutes of a run lost on the network is refused with NAME_CONFLICT
+again.
