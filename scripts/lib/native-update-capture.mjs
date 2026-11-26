@@ -333,7 +333,9 @@ export async function capture(args) {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(30_000)
     });
-    const text = (await response.text()).slice(0, 4096);
+    // Parsed whole (bounded): a stitcher queue with a few finished rows outgrew 4 KiB and the
+    // cut-off JSON read as «no jobs», so stitch-start sent no ids (8689f286, 26.11).
+    const text = (await response.text()).slice(0, 262144);
     let json = null;
     try {
       json = JSON.parse(text);
@@ -741,7 +743,7 @@ export async function capture(args) {
         // for steps that do not talk to the agent (host signals, scripts, waits). An API step
         // fired then fails with «fetch failed» and is spent: successive-a-b-c r2 (26.11) reused
         // the prepared receipt of r1 and lost its accept before the agent listened.
-        const offline = ['run', 'wait', 'kill', 'kill-agent', 'kill-sparkle', 'quit', 'relaunch'];
+        const offline = ['run', 'wait', 'kill', 'kill-agent', 'kill-sparkle', 'quit', 'relaunch', 'freeze-new-agent', 'thaw-agent', 'sample-helpers'];
         const ready =
           (step.stage === '*' || current?.stage === step.stage) &&
           (!unavailable || offline.includes(step.action));
