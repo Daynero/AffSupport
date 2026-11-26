@@ -26,6 +26,7 @@
  *                      modification time, empty body), as the web sends for Finder drops
  *   stitch-start=<operation>  add the paths of the last drop to the stitcher and start them
  *   run=<absolute .mjs>       an external fault script; gets the app path, never a token
+ *                             (each run is limited to 10 min, then the steps go on)
  *   queue-start-all    start every ready or queued compressor job
  *   transcription-start-all  start every ready transcription in the fast mode
  *   get=<route>        record a bounded summary of one beta GET route
@@ -41,7 +42,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash, createPrivateKey, randomUUID, sign } from 'node:crypto';
-import { createReadStream, openSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, openSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -657,7 +658,14 @@ export async function capture(args) {
   let unavailable = false;
   let lastChange = Date.now();
   try {
+    // An orchestrator that has given up (and quit the host the normal way) ends the capture with
+    // this file instead of leaving it to poll — and act on — whatever host comes up next.
+    const stopFile = option('stop-file');
     while (Date.now() - started < timeoutMs && observations.length < 5000) {
+      if (stopFile && existsSync(stopFile)) {
+        actions.push({ at: Date.now(), action: 'stop-file' });
+        break;
+      }
       try {
         const health = await read('/api/health');
         if (health.environment !== 'beta' || health.channel !== 'beta')
