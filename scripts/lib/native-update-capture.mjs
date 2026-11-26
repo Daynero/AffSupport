@@ -737,8 +737,14 @@ export async function capture(args) {
       }
       while (pending < steps.length) {
         const step = steps[pending];
-        // A stage read from the native receipt while the agent is down matches too.
-        const ready = step.stage === '*' || current?.stage === step.stage;
+        // A stage read from the native receipt while the agent is down matches too — but only
+        // for steps that do not talk to the agent (host signals, scripts, waits). An API step
+        // fired then fails with «fetch failed» and is spent: successive-a-b-c r2 (26.11) reused
+        // the prepared receipt of r1 and lost its accept before the agent listened.
+        const offline = ['run', 'wait', 'kill', 'kill-agent', 'kill-sparkle', 'quit', 'relaunch'];
+        const ready =
+          (step.stage === '*' || current?.stage === step.stage) &&
+          (!unavailable || offline.includes(step.action));
         if (!ready) break;
         pending++;
         await perform(step);
