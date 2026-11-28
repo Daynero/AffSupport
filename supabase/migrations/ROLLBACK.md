@@ -4141,3 +4141,11 @@ Patches `public.list_video_text_variants`: the video's version falls back to its
 content id after the Drive version and checksum. Undo: restore the body from
 `20261207090000_retire_translation.sql`; an R2 video's preview then answers NOT_FOUND again. A
 Drive video reads exactly as before.
+
+## 20261226440000 — 057 the R2 creation lanes are dispatched
+
+Patches `private.launch_catalog_recovery_due()`: also due while
+`service_list_space_catalog_completions(1)` or `service_list_space_catalog_creations(1)` has an entry,
+so the minute's catalog-updater dispatch posts to drive-ops `/launches/recover`. Undo: restore the
+body from `20261207176000_catalog_video_cell_publication.sql`; the R2 lanes then run only when other
+Launch or Drive recovery work happens to be due.

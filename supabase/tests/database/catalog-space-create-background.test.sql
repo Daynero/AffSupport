@@ -1,5 +1,5 @@
 begin;
-select plan(11);
+select plan(14);
 
 -- 057 (20261226410000): the drive-ops cron lane also finishes an R2 creation without variations
 -- that nobody reopens in the dialog. service_list_space_catalog_creations lists the unfinished
@@ -78,6 +78,15 @@ select ok(not (pg_temp.k(3) = any(pg_temp.listed())),'a paced failure waits for 
 select ok(not (pg_temp.k(7) = any(pg_temp.listed())),'a re-stitched creation is the variations lane''s');
 select ok(not (pg_temp.k(9) = any(pg_temp.listed())),'a member who left the space is not acted for');
 select ok(not (pg_temp.k(11) = any(pg_temp.listed())),'a Drive creation is never listed here');
+
+-- Beta acceptance 2026-11-28: the minute's catalog-updater dispatch calls drive-ops
+-- `/launches/recover` only while private.launch_catalog_recovery_due() says so, and it asked
+-- neither R2 listing, so on a quiet stack nothing ever finished an R2 creation in the background.
+select ok(private.launch_catalog_recovery_due(),'a waiting R2 creation makes the recovery dispatch due');
+select ok(strpos(pg_get_functiondef('private.launch_catalog_recovery_due()'::regprocedure),'service_list_space_catalog_creations') > 0,
+ 'the dispatch asks the plain R2 listing');
+select ok(strpos(pg_get_functiondef('private.launch_catalog_recovery_due()'::regprocedure),'service_list_space_catalog_completions') > 0,
+ 'and the R2 variations listing');
 
 -- The pacing the lane asks for after a failure takes it off the list.
 select is(public.service_defer_initial_catalog_recovery('05745000-0000-4000-8000-000000000011',
