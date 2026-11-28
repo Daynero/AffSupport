@@ -228,7 +228,16 @@ export async function claimSpaceCatalogVariantJob(
 
   // Pictures from the space's pools need the current executor; an older one is told before any run.
   let screens: unknown[] | null = null;
-  if (leased.settings.sourceMode === 'drive') {
+  // Soty's standard pictures (`automaticEndFrame`): no pool to draw from; the agent renders the
+  // video's own last frame (as private.launch_restitch_draw answers a Launch).
+  const automatic = (leased.settings as { automaticEndFrame?: unknown }).automaticEndFrame === true;
+  if (leased.settings.sourceMode === 'drive' && automatic) {
+    if (body.restitchContractVersion < RESTITCH_CONTRACT_VERSION) {
+      await release();
+      throw new TeamFunctionError('RESTITCH_CLIENT_OUTDATED', { retryable: false });
+    }
+    screens = [];
+  } else if (leased.settings.sourceMode === 'drive') {
     if (body.restitchContractVersion < RESTITCH_CONTRACT_VERSION) {
       await release();
       throw new TeamFunctionError('RESTITCH_CLIENT_OUTDATED', { retryable: false });

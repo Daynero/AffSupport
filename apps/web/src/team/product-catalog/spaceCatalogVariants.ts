@@ -88,7 +88,12 @@ async function makeOne(
   answer: Extract<SpaceCatalogVariantRun, { state: 'run' }>,
   deps: SpaceCatalogVariantsDeps
 ): Promise<void> {
-  const drawn = await deps.prepareScreens(teamId, answer.defaults);
+  // Soty's standard pictures (a space with none of its own, `automaticEndFrame`): there is no
+  // pool to draw from — the agent renders the video's own last frame, as a Launch's draw says.
+  const drawn =
+    answer.defaults.automaticEndFrame === true
+      ? ({ kind: 'ready', screens: [] } as const)
+      : await deps.prepareScreens(teamId, answer.defaults);
   if (drawn.kind === 'too-old') throw new Error('AGENT_UPDATE_REQUIRED');
   if (drawn.kind === 'legacy') await deps.ensureImages(teamId, answer.defaults);
   deps.remember(answer.operationId);

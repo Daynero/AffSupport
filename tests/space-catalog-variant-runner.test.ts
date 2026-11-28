@@ -184,6 +184,25 @@ describe('handing an R2 catalog’s variations to the agent', () => {
     expect(away.deps.run).not.toHaveBeenCalled();
   });
 
+  it('a space on Soty’s standard pictures draws none: the agent renders the end frame itself', async () => {
+    // Beta acceptance 2026-11-28: a new R2 space has no pictures of its own, its effective settings
+    // say `automaticEndFrame`, and the page asked draw_restitch_screens anyway, which answered
+    // RESTITCH_POOL_EMPTY: no variation of an R2 catalog could start in a fresh space.
+    const automatic = { ...defaults, startEnabled: false, automaticEndFrame: true };
+    const f = deps();
+    vi.mocked(f.deps.run).mockImplementation(
+      async ({ index }) => ({ ...runAnswer(index), defaults: automatic }) as never
+    );
+    await runSpaceCatalogVariants(input(), f.deps);
+    expect(f.deps.prepareScreens).not.toHaveBeenCalled();
+    expect(vi.mocked(f.deps.process).mock.calls[0]![0].options).toEqual({
+      defaults: automatic,
+      prepared: null,
+      screens: [],
+      teamId: TEAM
+    });
+  });
+
   it('syncs the owner’s library first when the space draws no pool pictures', async () => {
     const f = deps({ prepareScreens: vi.fn(async () => ({ kind: 'legacy' as const })) });
     await runSpaceCatalogVariants({ ...input(), count: 1 }, f.deps);

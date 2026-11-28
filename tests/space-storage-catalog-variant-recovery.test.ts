@@ -259,6 +259,24 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
     expect((answer.job.options as Record<string, unknown>).screens).toBeUndefined();
   });
 
+  it('a space on Soty’s standard pictures draws none and hands over no pictures', async () => {
+    // Beta acceptance 2026-11-28: with no pictures of its own an R2 space's effective settings say
+    // `automaticEndFrame` (the agent renders the video's own last frame); the lane asked
+    // service_draw_restitch_screens anyway, which answers RESTITCH_POOL_EMPTY, and deferred every
+    // variation of a fresh space by an hour, for good.
+    const automatic = {
+      ...lease(),
+      settings: { ...settings('drive'), startEnabled: false, automaticEndFrame: true }
+    };
+    const f = world(automatic, { draw: new Error('RESTITCH_POOL_EMPTY') });
+    const answer = (await claimSpaceCatalogVariantJob(f.deps, body)) as {
+      job: Record<string, unknown>;
+    };
+    expect(f.names()).not.toContain('service_draw_restitch_screens');
+    expect(f.names()).not.toContain('service_defer_space_catalog_variant_job');
+    expect((answer.job.options as Record<string, unknown>).screens).toEqual([]);
+  });
+
   it('pictures that cannot be drawn hold the lease for an hour and open no run', async () => {
     const f = world(lease(), { draw: new Error('RESTITCH_POOL_EMPTY') });
     await expect(claimSpaceCatalogVariantJob(f.deps, body)).resolves.toEqual({ job: null });
