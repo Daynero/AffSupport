@@ -110,21 +110,26 @@ function harness(probe: unknown = probeVideo) {
     const route = href.slice(BASE.length);
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     posts.push({ route, body });
+    // The edge's own envelope (`successResponse`): beta acceptance 2026-11-28 found the bridge
+    // reading the stage answer unwrapped, so every agent-made picture failed INVALID_RESPONSE.
     if (route === '/agent/derivatives/stage')
       return Response.json({
-        derivatives: (body.derivatives as Array<{ variant: string; contentType: string }>).map(
-          item => ({
-            variant: item.variant,
-            url: `https://acct.r2.cloudflarestorage.com/b/${item.variant}`,
-            contentMd5: 'AAAAAAAAAAAAAAAAAAAAAA==',
-            contentType: item.contentType,
-            expiresAt: '2099-01-01T00:00:00.000Z'
-          })
-        )
+        ok: true,
+        value: {
+          derivatives: (body.derivatives as Array<{ variant: string; contentType: string }>).map(
+            item => ({
+              variant: item.variant,
+              url: `https://acct.r2.cloudflarestorage.com/b/${item.variant}`,
+              contentMd5: 'AAAAAAAAAAAAAAAAAAAAAA==',
+              contentType: item.contentType,
+              expiresAt: '2099-01-01T00:00:00.000Z'
+            })
+          )
+        }
       });
     return Response.json({
-      state: body.outcome === 'ready' ? 'ready' : body.outcome,
-      accepted: []
+      ok: true,
+      value: { state: body.outcome === 'ready' ? 'ready' : body.outcome, accepted: [] }
     });
   }) as unknown as typeof fetch;
   const bridge = new SpaceDerivativeBridge({ transfer, tools, fetchImpl });

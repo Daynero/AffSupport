@@ -366,7 +366,10 @@ export class SpaceDerivativeBridge {
           : null;
       throw new Error(typeof code === 'string' ? code : 'STORAGE_UNAVAILABLE');
     }
-    return payload;
+    // space-storage answers `{ ok: true, value }` (successResponse), as r2-transfer reads it.
+    if (!payload || typeof payload !== 'object' || (payload as { ok?: unknown }).ok !== true)
+      throw new Error('INVALID_RESPONSE');
+    return (payload as { value?: unknown }).value;
   }
 
   async #finish(
