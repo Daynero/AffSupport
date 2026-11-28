@@ -413,10 +413,11 @@
   дослівних викликів), Drive-функції не змінені. Міграція
   `20261226400000_space_storage_catalog_create_lost_reply.sql`, тести
   `supabase/tests/database/catalog-space-create-lost-reply.test.sql` (17),
-  `tests/catalog-space-variants.test.ts`, `tests/product-catalog-dialog.test.tsx`. Лишається
-  відомим: R2-створення без варіацій, яке ніхто більше не відкриє в діалозі, фонова лінія не
-  доробляє (Drive-лінія `service_list_initial_catalog_recovery` R2 не бере); перевірити на беті в
-  T062.
+  `tests/catalog-space-variants.test.ts`, `tests/product-catalog-dialog.test.tsx`. Доповнення
+  2026-11-28: R2-створення без варіацій, яке ніхто більше не відкриє в діалозі, доробляє крон —
+  `service_list_space_catalog_creations` (`20261226410000`), а диспетчер крону тепер кличе обидві
+  R2-лінії (`20261226440000`); на беті інтент доведено кроном за хвилину
+  ([evidence/beta-acceptance.md](evidence/beta-acceptance.md)).
 
 - [x] T042 [P] [US1] Тест для T043 — `tests/catalog-feed-card.test.tsx`: картка каталогу R2-простору показує й копіює адресу стрічки. Слів «Google» чи «Таблиця Google» немає. Drive-каталог без змін.
 - [x] T043 [US1] Картка каталогу у вебі: `apps/web/src/team/product-catalog/CatalogCreatedPublicationStatus.tsx`, `CatalogPublicationDialog.tsx` і місця з посиланням на таблицю показують стрічку для R2 (FR-050). Тест: T042.
@@ -681,6 +682,11 @@
       (`catalogCodeMessage(..., { space })`, `CatalogFixButton`), uk+en.
 - [ ] T105 [US1] Приймання на беті (частина T062): каталог з 10 варіаціями в пілотному R2-просторі,
       агент arm64 і Windows, видалення каталогу — 0 об'єктів у bucket простору й у публічному.
+      **Стан 2026-11-28** ([evidence/beta-acceptance.md](evidence/beta-acceptance.md)): arm64 —
+      10 варіацій зроблено (сторінка й фоновий агент), стрічка 20 рядків/10 відео, остаточне
+      видалення — стрічка 404 за ≤1 с, 60 об'єктів очищено за 49 с, лістинг = облік. Лишилось:
+      агент Windows; публічні копії, поки не готові, уже в стрічці (рішення); падіння агента
+      undici `assert(!this.paused)` після десятої варіації.
 - [x] T106 [P] [US1] Тест для T107 — фонове доведення варіацій R2-каталогу:
       `supabase/tests/database/catalog-space-variants-background.test.sql` (33): оренда наступної
       варіації лише цього члена, сторінка отримує `background`, прив'язка під орендою, серцебиття й
@@ -1059,6 +1065,12 @@
     (читання через `space-storage`, не Worker; деплой Worker-а `--env beta` для приймання не потрібен);
   - кроки 1–10 [quickstart.md](quickstart.md) M1 через Playwright-драйвер беті;
   - результат — `specs/057-r2-workspaces/evidence/m1-beta-acceptance-<дата>.md`.
+
+  **Прохід 2026-11-28** — [evidence/beta-acceptance.md](evidence/beta-acceptance.md): 13 вад
+  знайдено й виправлено (міграції `20261226410000`–`450000`), середовище беті має три блокери
+  (пул картинок `unconfigured`, токен `R2_CATALOG_*` 401, CORS `soty-spaces-beta` без `:5175`).
+  Не виконано: Запуски й масовий запуск, відкладена публікація, вкладення завдань, видалення
+  пілотного простору, кеш, 5/2 ГБ, сироти й звірка, повна перевірка Drive. T062 відкрите.
 
   Потім створити прод-ресурси з T002 (`soty-spaces-production`, маршрут `files.soty.pp.ua`, правило кешу `/feeds/*`; усе на безкоштовному плані) і повний реліз на next раннером: змінились агент і shared, тож швидкий веб-шлях не підходить. Promote не робиться. Видати пілот власнику.
 
