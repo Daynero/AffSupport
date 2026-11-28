@@ -4134,3 +4134,10 @@ Replaces `private.space_list_folder_tree`: the space's root folder is no longer 
 are the top level, as on Drive) and `indexed_at` falls back to the folder's creation time. Undo:
 restore the body from `20261226120000_space_storage_access.sql`; the tree then shows the root as a
 folder again and every R2 folder reads «still being read». Drive spaces never reach this function.
+
+## 20261226430000 — 057 the text of a video of an R2 space
+
+Patches `public.list_video_text_variants`: the video's version falls back to its space object's
+content id after the Drive version and checksum. Undo: restore the body from
+`20261207090000_retire_translation.sql`; an R2 video's preview then answers NOT_FOUND again. A
+Drive video reads exactly as before.
