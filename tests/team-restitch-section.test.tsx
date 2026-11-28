@@ -148,6 +148,12 @@ const emptyListing: RestitchSourcesListing = {
 };
 
 describe('a space’s re-stitching settings', () => {
+  it('keeps re-stitching settings available without offering Drive preparation in an R2 space', async () => {
+    renderSection(client(), { ...owned, storageBackend: 'r2' });
+    expect(await screen.findByRole('switch', { name: 'Start' })).toBeTruthy();
+    expect(screen.queryByText('Re-stitched videos in seconds')).toBeNull();
+  });
+
   it('works out of the box when nobody has set it up, with Soty’s standard pictures', async () => {
     renderSection(
       client({

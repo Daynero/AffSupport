@@ -91,9 +91,8 @@ export function CatalogImageImport({
 }) {
   const { t, language } = useI18n();
   // 057: a folder of an R2 space is one of the space's own; nothing here names Google there.
-  const chooseFolder = useCatalogFeedSpace(teamId)
-    ? 'catalogImagesChooseSpaceFolder'
-    : 'catalogImagesChooseDrive';
+  const r2Space = useCatalogFeedSpace(teamId);
+  const chooseFolder = r2Space ? 'catalogImagesChooseSpaceFolder' : 'catalogImagesChooseDrive';
   const state = useCatalogImageImport(teamId, client);
   useEffect(() => {
     onBusyChange?.(state.busy);
@@ -762,7 +761,9 @@ export function CatalogImageImport({
             )}
             {enabled && state.capabilities?.mode === 'legacy' && legacySources && (
               <div>
-                <p className="field-hint">{t('catalogImagesMigrateHint')}</p>
+                <p className="field-hint">
+                  {t(r2Space ? 'catalogImagesMigrateSpaceHint' : 'catalogImagesMigrateHint')}
+                </p>
                 <Button
                   type="button"
                   variant="secondary"

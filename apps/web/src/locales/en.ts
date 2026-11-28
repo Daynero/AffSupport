@@ -425,6 +425,8 @@ export const en = {
     'Waiting for image verification to free upload capacity. The queue will continue automatically.',
   catalogImagesUploadCapacityBusy:
     'Upload capacity is temporarily full. Keep the selected files and retry when verification has finished.',
+  catalogImagesMigrateSpaceHint:
+    'Imports existing image sources. Unsupported files appear as failures. Up to 100 source files or folders per import.',
   catalogImagesMigrateHint:
     'Copies the current Drive files and folders through the same image analysis. Existing catalogs keep working. Unsupported files are shown as failures; source files and their sharing permissions stay as they are. Up to 100 source files or folders per import.',
   catalogImagesClose: 'Close',
