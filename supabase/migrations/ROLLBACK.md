@@ -4149,3 +4149,10 @@ Patches `private.launch_catalog_recovery_due()`: also due while
 so the minute's catalog-updater dispatch posts to drive-ops `/launches/recover`. Undo: restore the
 body from `20261207176000_catalog_video_cell_publication.sql`; the R2 lanes then run only when other
 Launch or Drive recovery work happens to be due.
+
+## 20261226450000 — 057 the publication read of an R2 catalog
+
+Patches `private.catalog_publication_source_version`: a row without a Drive connection in an R2
+space is versioned by `private.space_catalog_publication_source_version` (`space-v1:<content id>`).
+Undo: restore the body from `20261221116000_catalog_publication_creatives_target.sql`; the
+publication read of an R2 catalog then answers SOURCE_CHANGED again. Drive rows are untouched.
