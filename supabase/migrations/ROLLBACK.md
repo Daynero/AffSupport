@@ -4110,3 +4110,11 @@ the new code paths beyond the first-line exits named above.
 
 Adds the view `public.analytics_space_storage` (select for `wishly_analytics_ro` only). Undo: drop
 the view; the `space-storage` CLI command then answers `unsupported`.
+
+## 20261226400000 — 057 an R2 creation whose answer was lost (T041)
+
+Replaces `service_read_space_catalog_variants` (an unfinished R2 creation without a variation set
+answers `outcome: creating` with its lease instead of null) and adds the service-only
+`service_read_space_catalog_request` (the frozen request it is continued from). Undo: restore the
+function from `20261226340000_space_storage_variant_foreground.sql` and drop the reader; drive-ops
+then reads such a creation as nothing again (the dialog calls it «not received» after 90 s).

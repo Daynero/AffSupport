@@ -282,23 +282,55 @@ export function spaceCatalogVideoAuthority(input: {
   };
 }
 
+/** The creation of an R2 space under the body's key, as its read answers it. */
+async function readSpaceCatalogIntent(
+  service: ServiceRpcClient,
+  actorId: string,
+  body: unknown
+): Promise<{ key: Record<string, string>; data: Record<string, unknown> } | null> {
+  if (!isRecord(body) || body.expectedActorId !== actorId || typeof body.teamId !== 'string')
+    return null;
+  if (typeof body.idempotencyKey !== 'string') return null;
+  const key = { p_team: body.teamId, p_actor: actorId, p_key: body.idempotencyKey };
+  const result = await service.rpc('service_read_space_catalog_variants', key);
+  // A Drive space (STORAGE_BACKEND_MISMATCH) or a stranger: nothing of this kind to read.
+  if (result.error || !isRecord(result.data)) return null;
+  return { key, data: result.data };
+}
+
 /** The dialog's progress read of an R2 creation, or null when there is none to read. */
 export async function readSpaceCatalogVariants(
   service: ServiceRpcClient,
   actorId: string,
   body: unknown
 ): Promise<CatalogVideoPreparingResult | Record<string, unknown> | null> {
-  if (!isRecord(body) || body.expectedActorId !== actorId || typeof body.teamId !== 'string')
-    return null;
-  if (typeof body.idempotencyKey !== 'string') return null;
-  const result = await service.rpc('service_read_space_catalog_variants', {
-    p_team: body.teamId,
-    p_actor: actorId,
-    p_key: body.idempotencyKey
-  });
-  // A Drive space (STORAGE_BACKEND_MISMATCH) or a stranger: nothing of this kind to read.
-  if (result.error || !isRecord(result.data)) return null;
-  return result.data;
+  const read = await readSpaceCatalogIntent(service, actorId, body);
+  // A creation with no variations to read is the dialog read's own (readSpaceCatalogCreation).
+  return read && read.data.outcome !== 'creating' ? read.data : null;
+}
+
+/**
+ * T041: the dialog's read of an R2 creation, which also finds one whose answer was lost. With
+ * variations it is the progress above. Without them the creation is read by its key: registered
+ * — its result; still being made, or its failed attempt not due again — GROUP_RECONCILING, a
+ * state the dialog keeps reading; left unfinished — continued now from its frozen request under
+ * the same key (same intent, same catalog row, same feed), as Drive's resume does. Null when
+ * there is nothing (a Drive space, a stranger, an unknown or canceled key).
+ */
+export async function readSpaceCatalogCreation(
+  service: ServiceRpcClient,
+  actorId: string,
+  body: unknown,
+  continueFrozen: (frozen: Record<string, unknown>) => Promise<unknown>
+): Promise<unknown> {
+  const read = await readSpaceCatalogIntent(service, actorId, body);
+  if (!read) return null;
+  if (read.data.outcome !== 'creating') return read.data;
+  if (read.data.state !== 'resumable')
+    throw new TeamFunctionError('GROUP_RECONCILING', { retryable: true });
+  const frozen = await service.rpc('service_read_space_catalog_request', read.key);
+  if (frozen.error || !isRecord(frozen.data)) throw new TeamFunctionError('WRONG_STATE');
+  return continueFrozen(frozen.data);
 }
 
 export async function cancelSpaceCatalogVariants(

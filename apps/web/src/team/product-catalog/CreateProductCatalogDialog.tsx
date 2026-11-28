@@ -997,6 +997,15 @@ export function CreateProductCatalogDialog({
           setReadInterrupted(true);
           return;
         }
+        // 057 T041: the read of an R2 creation whose answer was lost says it is still being
+        // made (or its next attempt is not due yet). As after the create itself, that is a
+        // state to read, not an error, and never «not received»: keep reading.
+        const held = teamErrorCodeOf(cause);
+        if (!cancel && !resume && (held === 'GROUP_RECONCILING' || held === 'LEASE_MISMATCH')) {
+          setReadInterrupted(false);
+          setVideoUnknown(true);
+          return;
+        }
         setReadInterrupted(false);
         setVideoUnknown(true);
         // A timeout or lost connection says nothing about the operation; the

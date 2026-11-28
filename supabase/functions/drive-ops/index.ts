@@ -143,6 +143,7 @@ import {
 } from './catalog-space-source.ts';
 import {
   cancelSpaceCatalogVariants,
+  readSpaceCatalogCreation,
   readSpaceCatalogVariants,
   spaceCatalogVideoAuthority,
   type SpaceVariantBinding
@@ -4287,9 +4288,18 @@ Deno.serve(async request => {
         throw new TeamFunctionError('RESTITCH_CLIENT_OUTDATED');
       // 057 T096: an R2 space's creation has no Drive set. Its read is asked only when the Drive
       // read found nothing (a Drive space then answers null at once); its cancel goes by backend.
+      // T041: a creation whose answer was lost is found by its key and, left unfinished,
+      // continued from its frozen request under that key, as Drive's resume does.
       const progress = path.endsWith('/read')
         ? ((await readCatalogInitialVideoProgress(configured.service, userId, body)) ??
-          (await readSpaceCatalogVariants(configured.service, userId, body)))
+          (await readSpaceCatalogCreation(configured.service, userId, body, frozen =>
+            createSpaceProductCatalog(
+              request,
+              configured,
+              parseCreateProductCatalogRequest(frozen),
+              userId
+            )
+          )))
         : isRecord(body) &&
             typeof body.teamId === 'string' &&
             (await spaceStorageBackendOf(configured.service, body.teamId, userId)) === 'r2'

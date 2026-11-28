@@ -12,6 +12,7 @@ import {
 } from '../supabase/functions/drive-ops/catalog-space-source';
 import {
   cancelSpaceCatalogVariants,
+  readSpaceCatalogCreation,
   readSpaceCatalogVariants,
   spaceCatalogVideoAuthority,
   spaceVariantSettings,
@@ -394,6 +395,12 @@ describe('the dialog read and cancel of an R2 creation', () => {
     ).toBeNull();
   });
 
+  it('leaves a creation without variations to the creation read', async () => {
+    const creating = { outcome: 'creating', catalogIntentId: INTENT, state: 'resumable' };
+    const ok = { rpc: vi.fn(async () => ({ data: creating, error: null })) };
+    expect(await readSpaceCatalogVariants(ok, ACTOR, body)).toBeNull();
+  });
+
   it('cancels and names a refusal by its code', async () => {
     const canceled = {
       outcome: 'preparing_video',
@@ -409,5 +416,110 @@ describe('the dialog read and cancel of an R2 creation', () => {
     await expect(cancelSpaceCatalogVariants(late, ACTOR, body)).rejects.toMatchObject({
       code: 'WRONG_STATE'
     });
+  });
+});
+
+/**
+ * 057 T041: the create answer of an R2 catalog was lost. The dialog reads the creation by its key
+ * (as on Drive): its result once registered; GROUP_RECONCILING while it is being made or its next
+ * attempt is not due, which the dialog keeps reading; and a creation left unfinished is continued
+ * from its frozen request under the same key — the same intent, catalog row and feed.
+ */
+describe('the dialog read of an R2 creation whose answer was lost', () => {
+  const body = { teamId: TEAM, expectedActorId: ACTOR, idempotencyKey: 'product-catalog:x' };
+  const key = { p_team: TEAM, p_actor: ACTOR, p_key: 'product-catalog:x' };
+  const frozen = { teamId: TEAM, videoMaterialId: VIDEO, idempotencyKey: 'product-catalog:x' };
+  type Answer = { data: unknown; error: { message?: string } | null };
+  const reading = (answers: Record<string, Answer>) => ({
+    rpc: vi.fn(
+      async (name: string): Promise<Answer> =>
+        answers[name] ?? { data: null, error: { message: 'NO' } }
+    )
+  });
+
+  it('answers a registered creation with its result and continues nothing', async () => {
+    const result = { outcome: 'created', videoShared: true, catalog: { materialId: FOLDER } };
+    const service = reading({ service_read_space_catalog_variants: { data: result, error: null } });
+    const resume = vi.fn();
+    expect(await readSpaceCatalogCreation(service, ACTOR, body, resume)).toEqual(result);
+    expect(service.rpc.mock.calls).toEqual([['service_read_space_catalog_variants', key]]);
+    expect(resume).not.toHaveBeenCalled();
+  });
+
+  it('keeps one being made, or not due again, a state to read', async () => {
+    for (const state of ['leased', 'waiting']) {
+      const service = reading({
+        service_read_space_catalog_variants: {
+          data: { outcome: 'creating', catalogIntentId: INTENT, state },
+          error: null
+        }
+      });
+      const resume = vi.fn();
+      await expect(readSpaceCatalogCreation(service, ACTOR, body, resume)).rejects.toMatchObject({
+        code: 'GROUP_RECONCILING',
+        retryable: true
+      });
+      expect(service.rpc).toHaveBeenCalledTimes(1);
+      expect(resume).not.toHaveBeenCalled();
+    }
+  });
+
+  it('continues one left unfinished from its frozen request, under its own key', async () => {
+    const result = { outcome: 'created', videoShared: true, catalog: { materialId: FOLDER } };
+    const service = reading({
+      service_read_space_catalog_variants: {
+        data: { outcome: 'creating', catalogIntentId: INTENT, state: 'resumable' },
+        error: null
+      },
+      service_read_space_catalog_request: { data: frozen, error: null }
+    });
+    const resume = vi.fn(async () => result);
+    expect(await readSpaceCatalogCreation(service, ACTOR, body, resume)).toEqual(result);
+    expect(service.rpc.mock.calls).toEqual([
+      ['service_read_space_catalog_variants', key],
+      ['service_read_space_catalog_request', key]
+    ]);
+    expect(resume).toHaveBeenCalledWith(frozen);
+  });
+
+  it('continues nothing without its frozen request', async () => {
+    const service = reading({
+      service_read_space_catalog_variants: {
+        data: { outcome: 'creating', catalogIntentId: INTENT, state: 'resumable' },
+        error: null
+      }
+    });
+    const resume = vi.fn();
+    await expect(readSpaceCatalogCreation(service, ACTOR, body, resume)).rejects.toMatchObject({
+      code: 'WRONG_STATE'
+    });
+    expect(resume).not.toHaveBeenCalled();
+  });
+
+  it('answers progress with variations, and nothing for a Drive space or a stranger', async () => {
+    const progress = {
+      outcome: 'preparing_video',
+      catalogIntentId: INTENT,
+      videoSetId: INTENT,
+      requestedCount: 3,
+      registeredCount: 1,
+      state: 'preparing'
+    };
+    const resume = vi.fn();
+    const ok = reading({ service_read_space_catalog_variants: { data: progress, error: null } });
+    expect(await readSpaceCatalogCreation(ok, ACTOR, body, resume)).toEqual(progress);
+    const drive = reading({
+      service_read_space_catalog_variants: {
+        data: null,
+        error: { message: 'STORAGE_BACKEND_MISMATCH' }
+      }
+    });
+    expect(await readSpaceCatalogCreation(drive, ACTOR, body, resume)).toBeNull();
+    // The Drive space is asked exactly what it was asked before, once.
+    expect(drive.rpc.mock.calls).toEqual([['service_read_space_catalog_variants', key]]);
+    expect(
+      await readSpaceCatalogCreation(ok, ACTOR, { ...body, expectedActorId: TEAM }, resume)
+    ).toBeNull();
+    expect(resume).not.toHaveBeenCalled();
   });
 });

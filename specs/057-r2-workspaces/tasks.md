@@ -331,11 +331,11 @@
 
   Тест: T038.
 
-- [ ] T040 [P] [US1] Тест для T041 — `tests/catalog-r2-sources.test.ts` і `supabase/tests/database/catalog-space-sources.test.sql`:
+- [x] T040 [P] [US1] Тест для T041 — `tests/catalog-r2-sources.test.ts` і `supabase/tests/database/catalog-space-sources.test.sql`:
   - копія відео каталогу з R2-простору береться з bucket простору, без Drive;
   - гранти перезашивки й варіацій для агента — URL `files-*`;
   - імпорт картинок каталогу з матеріалів простору.
-- [ ] T041 [US1] Джерела каталогів з R2:
+- [x] T041 [US1] Джерела каталогів з R2:
   - `CatalogVideoSpaceReader` поруч із `CatalogVideoDriveReader` у `supabase/functions/catalog-video-r2/worker.ts:41`, копіювання між bucket на сервері;
   - R2-гілка в `supabase/functions/drive-ops/catalog-video-process-grants.ts:101-145`, `supabase/functions/drive-ops/updater-restitch.ts:406` і `drive-ops/index.ts:2257`;
   - джерело `space_object` в імпорті `supabase/functions/catalog-images/`.
@@ -386,20 +386,37 @@
   конвеєром простору (фаза 4a, T091–T100, research.md R15), а не R2-гілкою Drive-наборів: пункт
   про гранти нижче закритий там (агент читає джерело грантом `files-*` через `/agent/source`).
 
-  Відкрито (тому T040/T041 не закриті):
+  Було відкрито (закрито — п'ята сесія нижче):
   - ~~гранти `files-*` для перезашивки й варіацій~~ (фаза 4a) (`catalog-video-process-grants.ts`,
     `updater-restitch.ts`, `drive-ops/index.ts` `handleProcessStart`). Це не окремий шов: у
     R2-просторі ще немає конвеєра перезашивки каталогу — набори відео (`service_initial_catalog_video_context`
     вимагає Drive-поля), папка «перезашите» (`handleEnsureRestitchedFolder` — Drive), фіналізація
     виходів набору і `resolveCatalogReadyLinks` (доводить і шарить Drive-файли). Поки його нема,
     створення з перезашивкою в R2 відмовляє `STORAGE_BACKEND_MISMATCH` до будь-якого запису;
-  - у R2-просторі також відмовляють (до запису; T101–T104): відкладена публікація, каталог картинок і
-    кілька креативів (`MULTI_CREATIVE_UNSUPPORTED`), каталоги запусків (`launch:`, шлях запусків
-    іде через Drive-контекст);
-  - `/product-catalog/video/resume` для R2 не потрібен (R2-створення не повертає
-    `preparing_video`), але якщо відповідь створення загубилась, діалог читає прогрес відео й
-    не знайде його; каталог при цьому створений і видний у списку каталогів відео (не перевірено
-    на беті).
+  - ~~у R2-просторі також відмовляють (до запису; T101–T104)~~ (зроблено в T101–T104): відкладена
+    публікація, каталог картинок і кілька креативів (`MULTI_CREATIVE_UNSUPPORTED`), каталоги
+    запусків (`launch:`, шлях запусків іде через Drive-контекст);
+  - ~~якщо відповідь створення загубилась, діалог читає прогрес відео й не знайде його~~ (п'ята
+    сесія).
+
+  **Стан (2026-11-28, п'ята сесія):** загублена відповідь створення в R2-просторі. Як на Drive,
+  діалог читає створення за його ключем (`/product-catalog/video/read`): зареєстроване — його
+  результат; без варіацій і незавершене — `service_read_space_catalog_variants` тепер відповідає
+  `outcome: creating` зі станом оренди (`leased` — його ще робить інший прохід, `waiting` — невдала
+  спроба, наступна ще не настала, `resumable` — лишилось недоробленим). drive-ops
+  (`readSpaceCatalogCreation`, `catalog-space-variants.ts`) на `leased`/`waiting` відповідає
+  `GROUP_RECONCILING`, а `resumable` доробляє тут же із замороженого запиту
+  (`service_read_space_catalog_request`) під тим самим ключем — той самий намір, той самий рядок
+  каталогу й та сама стрічка (id з операції), тож нічого не створюється двічі. Діалог на
+  `GROUP_RECONCILING` читання вважає станом, а не помилкою: читає далі, без «не отримано» через
+  90 с і без нового створення. Drive: ті самі два виклики з тими самими аргументами (тест
+  дослівних викликів), Drive-функції не змінені. Міграція
+  `20261226400000_space_storage_catalog_create_lost_reply.sql`, тести
+  `supabase/tests/database/catalog-space-create-lost-reply.test.sql` (17),
+  `tests/catalog-space-variants.test.ts`, `tests/product-catalog-dialog.test.tsx`. Лишається
+  відомим: R2-створення без варіацій, яке ніхто більше не відкриє в діалозі, фонова лінія не
+  доробляє (Drive-лінія `service_list_initial_catalog_recovery` R2 не бере); перевірити на беті в
+  T062.
 
 - [x] T042 [P] [US1] Тест для T043 — `tests/catalog-feed-card.test.tsx`: картка каталогу R2-простору показує й копіює адресу стрічки. Слів «Google» чи «Таблиця Google» немає. Drive-каталог без змін.
 - [x] T043 [US1] Картка каталогу у вебі: `apps/web/src/team/product-catalog/CatalogCreatedPublicationStatus.tsx`, `CatalogPublicationDialog.tsx` і місця з посиланням на таблицю показують стрічку для R2 (FR-050). Тест: T042.

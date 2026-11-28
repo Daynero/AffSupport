@@ -1811,6 +1811,50 @@ describe('beta durable video creation', () => {
     ).toBeNull();
   });
 
+  it('keeps reading a creation whose answer was lost while the server says it is still being made (057 T041)', async () => {
+    // An R2 space: the create answer was lost and the creation is still held (or not due
+    // again). Its read answers GROUP_RECONCILING until the server has continued it under the
+    // same key: never «not received», never a second creation, then the catalog itself.
+    const key = 'product-catalog:47000000-0000-4000-8000-000000000033';
+    const storageKey = `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`;
+    localStorage.setItem(storageKey, key);
+    localStorage.setItem(
+      `${storageKey}:form`,
+      JSON.stringify({
+        key,
+        savedAt: Date.now() - 5 * 60_000,
+        link: 'https://offer.example.test/lost',
+        count: '7',
+        restitch: false,
+        copyVideoToR2: false,
+        videoDraft: { variationCount: '1', delayed: false, date: '', time: '12:00', zone: 'UTC' },
+        name: 'clip_v11_catalog'
+      })
+    );
+    let held = true;
+    const read = vi.fn(async () => {
+      if (held) throw new TeamApiError('GROUP_RECONCILING', true);
+      return created;
+    });
+    const client = dialogClient({
+      getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+      createProductCatalogVideo: vi.fn(),
+      readProductCatalogVideo: read
+    });
+    renderDialog(client);
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(localStorage.getItem(storageKey)).toBe(key);
+    expect(screen.queryByText(/never reached the server/)).toBeNull();
+    expect(screen.queryByText(/still being reconciled/)).toBeNull();
+    held = false;
+    expect(await screen.findByText('The catalog is ready', {}, { timeout: 8_000 })).toBeTruthy();
+    expect(read).toHaveBeenCalledWith(TEAM_ID, key, expect.any(Object));
+    expect(client.createProductCatalogVideo).not.toHaveBeenCalled();
+  }, 15_000);
+
   it('lets the person close the window while the server and the agent prepare the videos', async () => {
     // 1.4.3 (beta 2026-11-11): a 40-minute re-stitch kept the window open; the ✕
     // was labelled "Cancel" and did nothing, Escape and the backdrop neither.
