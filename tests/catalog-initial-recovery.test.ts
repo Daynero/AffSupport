@@ -142,3 +142,59 @@ it('the Drive lane still asks its own listing with the same arguments', async ()
     p_limit: 3
   });
 });
+it('057: the plain R2 lane lists its own creations and continues each from the space request reader', async () => {
+  // A creation without variations carries no video protocol: the Drive reader refuses it.
+  const body = { teamId, idempotencyKey: key, productCount: 3 };
+  const rpc = vi.fn(async (name: string) => ({
+    data:
+      name === 'service_list_space_catalog_creations'
+        ? [{ teamId, actorId, idempotencyKey: key }]
+        : name === 'service_read_space_catalog_request'
+          ? body
+          : null,
+    error: null
+  }));
+  const executeFrozen = vi.fn(async () => ({ outcome: 'created' }));
+  expect(
+    await runInitialCatalogRecovery(
+      { rpc },
+      { enabled: true, executeFrozen, listing: 'service_list_space_catalog_creations' }
+    )
+  ).toMatchObject({ completed: 1, pending: 0 });
+  expect(rpc).toHaveBeenNthCalledWith(1, 'service_list_space_catalog_creations', { p_limit: 3 });
+  expect(rpc).toHaveBeenNthCalledWith(2, 'service_read_space_catalog_request', {
+    p_team: teamId,
+    p_actor: actorId,
+    p_key: key
+  });
+  expect(rpc).not.toHaveBeenCalledWith('service_read_initial_catalog_request', expect.anything());
+  expect(executeFrozen).toHaveBeenCalledWith(body, actorId);
+});
+it('057: a plain R2 creation whose request is unreadable or foreign is paced, not run', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const rpc = vi.fn(async (name: string) =>
+    name === 'service_list_space_catalog_creations'
+      ? { data: [{ teamId, actorId, idempotencyKey: key }], error: null }
+      : name === 'service_read_space_catalog_request'
+        ? {
+            data: { teamId: '77000000-0000-4000-8000-000000000009', idempotencyKey: key },
+            error: null
+          }
+        : { data: 'deferred', error: null }
+  );
+  const executeFrozen = vi.fn();
+  expect(
+    await runInitialCatalogRecovery(
+      { rpc },
+      { enabled: true, executeFrozen, listing: 'service_list_space_catalog_creations' }
+    )
+  ).toMatchObject({ completed: 0, pending: 1 });
+  expect(executeFrozen).not.toHaveBeenCalled();
+  expect(rpc).toHaveBeenCalledWith('service_defer_initial_catalog_recovery', {
+    p_team: teamId,
+    p_actor: actorId,
+    p_key: key,
+    p_code: 'INVALID_RESPONSE'
+  });
+  logged.mockRestore();
+});

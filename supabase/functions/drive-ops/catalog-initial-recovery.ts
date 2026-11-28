@@ -9,14 +9,19 @@ const uuid = (value: unknown): value is string =>
 /** Existing catalog cron/worker-secret recovery lane. Canonical begin owns all
  * leases; this bounded observer never invents or resamples a browser request.
  * 057 T107: the same lane over `service_list_space_catalog_completions` finishes
- * the creations of an R2 space whose variations the background agent made. */
+ * the creations of an R2 space whose variations the background agent made, and over
+ * `service_list_space_catalog_creations` an R2 creation without variations that nobody
+ * reopened (its frozen request has no video protocol, so the space's own reader reads it). */
 export async function runInitialCatalogRecovery(
   service: ServiceRpcClient,
   options: {
     enabled: boolean;
     executeFrozen(body: Record<string, unknown>, actorId: string): Promise<unknown>;
     /** The listing this lane takes its intents from; Drive's unless named. */
-    listing?: 'service_list_initial_catalog_recovery' | 'service_list_space_catalog_completions';
+    listing?:
+      | 'service_list_initial_catalog_recovery'
+      | 'service_list_space_catalog_completions'
+      | 'service_list_space_catalog_creations';
   }
 ): Promise<{ enabled: boolean; completed: number; pending: number }> {
   const result = { enabled: options.enabled, completed: 0, pending: 0 };
@@ -26,6 +31,7 @@ export async function runInitialCatalogRecovery(
   });
   if (listed.error || !Array.isArray(listed.data) || listed.data.length > 3)
     throw new TeamFunctionError('PROCESS_RESULT_UNCERTAIN');
+  const plain = options.listing === 'service_list_space_catalog_creations';
   const seen = new Set<string>();
   for (const item of listed.data) {
     if (
@@ -39,15 +45,21 @@ export async function runInitialCatalogRecovery(
       throw new TeamFunctionError('INVALID_RESPONSE');
     seen.add(item.idempotencyKey);
     try {
-      const body = await readAcceptedInitialCatalogRequest(service, item.actorId, {
-        teamId: item.teamId,
-        expectedActorId: item.actorId,
-        idempotencyKey: item.idempotencyKey
-      });
+      const body = plain
+        ? await readSpaceCatalogRequest(service, {
+            teamId: item.teamId,
+            actorId: item.actorId,
+            idempotencyKey: item.idempotencyKey
+          })
+        : await readAcceptedInitialCatalogRequest(service, item.actorId, {
+            teamId: item.teamId,
+            expectedActorId: item.actorId,
+            idempotencyKey: item.idempotencyKey
+          });
       if (
         body.teamId !== item.teamId ||
         body.idempotencyKey !== item.idempotencyKey ||
-        body.catalogVideoProtocolVersion !== 1
+        (!plain && body.catalogVideoProtocolVersion !== 1)
       )
         throw new TeamFunctionError('INVALID_RESPONSE');
       const receipt = await options.executeFrozen(body, item.actorId);
@@ -82,4 +94,18 @@ export async function runInitialCatalogRecovery(
     }
   }
   return result;
+}
+
+/** The frozen request of an R2 creation (service_read_space_catalog_request, 20261226400000). */
+async function readSpaceCatalogRequest(
+  service: ServiceRpcClient,
+  item: { teamId: string; actorId: string; idempotencyKey: string }
+): Promise<Record<string, unknown>> {
+  const result = await service.rpc('service_read_space_catalog_request', {
+    p_team: item.teamId,
+    p_actor: item.actorId,
+    p_key: item.idempotencyKey
+  });
+  if (result.error || !isRecord(result.data)) throw new TeamFunctionError('WRONG_STATE');
+  return result.data;
 }

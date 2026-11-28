@@ -4118,3 +4118,12 @@ answers `outcome: creating` with its lease instead of null) and adds the service
 `service_read_space_catalog_request` (the frozen request it is continued from). Undo: restore the
 function from `20261226340000_space_storage_variant_foreground.sql` and drop the reader; drive-ops
 then reads such a creation as nothing again (the dialog calls it «not received» after 90 s).
+
+## 20261226410000 — 057 the cron lane finishes a plain R2 creation
+
+Adds the service-only `public.service_list_space_catalog_creations(integer)`: the unfinished
+creations of an R2 space with no variation set and no re-stitch, once their lease is gone and their
+paced attempt is due. drive-ops `/launches/recover` continues each from
+`service_read_space_catalog_request`. Undo: drop the function; drive-ops then answers
+`spaceCreations: {pending: true}` and such a creation is again continued only by its dialog read.
+Drive spaces: never listed.

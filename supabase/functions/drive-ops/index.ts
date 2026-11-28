@@ -3991,11 +3991,35 @@ Deno.serve(async request => {
             }
           )
       }).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
+      // An R2 creation without variations that nobody reopens is finished here too: until
+      // 20261226410000 only its dialog read continued it. It needs no re-stitch flag.
+      const spaceCreations = await runInitialCatalogRecovery(configured.service, {
+        enabled: true,
+        listing: 'service_list_space_catalog_creations',
+        executeFrozen: (frozenBody, actorId) =>
+          createSpaceProductCatalog(
+            request,
+            configured,
+            parseCreateProductCatalogRequest(frozenBody),
+            actorId,
+            {
+              readLiveCatalogs: (teamId: string, videoId: string) =>
+                serviceReadLiveCatalogs(configured.service, teamId, videoId)
+            }
+          )
+      }).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
       const catalogRenames = await recoverCatalogRenames(
         catalogRenameDeps(request, configured.service)
       ).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
       return successResponse(
-        { ...recovered, initialCatalogs, spaceCatalogs, batchOther, catalogRenames },
+        {
+          ...recovered,
+          initialCatalogs,
+          spaceCatalogs,
+          spaceCreations,
+          batchOther,
+          catalogRenames
+        },
         cors
       );
     }
