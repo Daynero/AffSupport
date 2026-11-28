@@ -107,6 +107,39 @@ describe('configuration', () => {
     ).toBeNull();
   });
 
+  it('without its own keys, takes the catalog videos token of the same account (lead decision)', () => {
+    // The beta token covers soty-spaces-beta, the production token soty-spaces-production: only the
+    // bucket name is the space's own. Never a mix of the two sets.
+    const CATALOG: Record<string, string> = {
+      CATALOG_IMAGES_ENVIRONMENT: 'beta',
+      R2_CATALOG_ACCOUNT_ID: ACCOUNT,
+      R2_CATALOG_VIDEO_ACCESS_KEY_ID: 'video-access',
+      R2_CATALOG_VIDEO_SECRET_ACCESS_KEY: 'video-secret',
+      R2_SPACE_BUCKET: 'soty-spaces-beta'
+    };
+    expect(readSpaceR2Config(key => CATALOG[key])).toEqual({
+      environment: 'beta',
+      accountId: ACCOUNT,
+      bucket: 'soty-spaces-beta',
+      accessKeyId: 'video-access',
+      secretAccessKey: 'video-secret'
+    });
+    expect(
+      readSpaceR2Config(key => ({ ...CATALOG, R2_SPACE_BUCKET: 'soty-spaces-production' })[key])
+    ).toBeNull();
+    expect(
+      readSpaceR2Config(key => (key === 'R2_SPACE_BUCKET' ? undefined : CATALOG[key]))
+    ).toBeNull();
+    // Its own keys, when any of them is set, are the only ones read.
+    expect(
+      readSpaceR2Config(key => ({ ...CATALOG, R2_SPACE_ACCESS_KEY_ID: 'own-access' })[key])
+    ).toBeNull();
+    expect(readSpaceR2Config(key => ({ ...CATALOG, ...ENV })[key])).toMatchObject({
+      accessKeyId: 'access-key',
+      secretAccessKey: 'secret-key'
+    });
+  });
+
   it('never addresses a key outside the space key shapes', async () => {
     const { r2, sent } = client([]);
     const signal = new AbortController().signal;

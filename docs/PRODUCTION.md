@@ -925,8 +925,13 @@ run build && npx --yes wrangler@4.112.0 deploy --env beta`.
 
 The beta `space-storage` function needs these in its ignored env file:
 
-- `R2_SPACE_ACCOUNT_ID`, `R2_SPACE_ACCESS_KEY_ID`, `R2_SPACE_SECRET_ACCESS_KEY`;
 - `R2_SPACE_BUCKET=soty-spaces-beta`;
+- the account and keys: either `R2_SPACE_ACCOUNT_ID`, `R2_SPACE_ACCESS_KEY_ID` and
+  `R2_SPACE_SECRET_ACCESS_KEY`, or none of the three. With none, the functions read the bucket with
+  the catalog videos token of the same environment (`R2_CATALOG_ACCOUNT_ID`,
+  `R2_CATALOG_VIDEO_ACCESS_KEY_ID`, `R2_CATALOG_VIDEO_SECRET_ACCESS_KEY`), which covers
+  `soty-spaces-beta` on beta and `soty-spaces-production` in production (lead decision
+  2026-11-28: no new secret). The two sets are never mixed;
 - `SPACE_READ_GRANT_KEYS` and `SPACE_READ_GRANT_KEY_VERSION`;
 - `SPACE_FILES_ORIGIN=http://127.0.0.1:54321/functions/v1/space-storage/files` (the beta read
   route; `https://files-beta.soty.pp.ua` only while rehearsing the Worker behind a tunnel).

@@ -40,12 +40,23 @@ export interface SpaceR2Config {
  * `R2_SPACE_*` from the function secrets. The bucket must be exactly
  * `soty-spaces-${CATALOG_IMAGES_ENVIRONMENT}`, so a beta function can never be
  * pointed at the production bucket or at another feature's bucket.
+ *
+ * Lead decision 2026-11-28: the space bucket is covered by the same Cloudflare token as the
+ * catalog videos of its environment (050), so when none of the space's own account and keys is
+ * set, they are `R2_CATALOG_ACCOUNT_ID` and `R2_CATALOG_VIDEO_{ACCESS_KEY_ID,SECRET_ACCESS_KEY}`;
+ * only `R2_SPACE_BUCKET` is then the space's own. The two sets are never mixed.
  */
 export function readSpaceR2Config(env: (key: string) => string | undefined): SpaceR2Config | null {
   const environment = env('CATALOG_IMAGES_ENVIRONMENT');
-  const accountId = env('R2_SPACE_ACCOUNT_ID');
-  const accessKeyId = env('R2_SPACE_ACCESS_KEY_ID');
-  const secretAccessKey = env('R2_SPACE_SECRET_ACCESS_KEY');
+  const own =
+    env('R2_SPACE_ACCOUNT_ID') !== undefined ||
+    env('R2_SPACE_ACCESS_KEY_ID') !== undefined ||
+    env('R2_SPACE_SECRET_ACCESS_KEY') !== undefined;
+  const accountId = env(own ? 'R2_SPACE_ACCOUNT_ID' : 'R2_CATALOG_ACCOUNT_ID');
+  const accessKeyId = env(own ? 'R2_SPACE_ACCESS_KEY_ID' : 'R2_CATALOG_VIDEO_ACCESS_KEY_ID');
+  const secretAccessKey = env(
+    own ? 'R2_SPACE_SECRET_ACCESS_KEY' : 'R2_CATALOG_VIDEO_SECRET_ACCESS_KEY'
+  );
   const bucket = env('R2_SPACE_BUCKET');
   if (
     (environment !== 'production' && environment !== 'beta' && environment !== 'dev') ||

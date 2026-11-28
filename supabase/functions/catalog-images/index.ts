@@ -34,7 +34,10 @@ const environmentValues: Readonly<Record<string, string | undefined>> = {
   R2_CATALOG_TARGET_CONFIRMATION: Deno.env.get('R2_CATALOG_TARGET_CONFIRMATION'),
   R2_CATALOG_ACCESS_KEY_ID: Deno.env.get('R2_CATALOG_ACCESS_KEY_ID'),
   R2_CATALOG_SECRET_ACCESS_KEY: Deno.env.get('R2_CATALOG_SECRET_ACCESS_KEY'),
-  // 057: the space bucket, for pictures imported from an R2 space's files.
+  // 057: the space bucket, for pictures imported from an R2 space's files. Without its own keys
+  // it is read with the catalog videos token (readSpaceR2Config).
+  R2_CATALOG_VIDEO_ACCESS_KEY_ID: Deno.env.get('R2_CATALOG_VIDEO_ACCESS_KEY_ID'),
+  R2_CATALOG_VIDEO_SECRET_ACCESS_KEY: Deno.env.get('R2_CATALOG_VIDEO_SECRET_ACCESS_KEY'),
   R2_SPACE_ACCOUNT_ID: Deno.env.get('R2_SPACE_ACCOUNT_ID'),
   R2_SPACE_ACCESS_KEY_ID: Deno.env.get('R2_SPACE_ACCESS_KEY_ID'),
   R2_SPACE_SECRET_ACCESS_KEY: Deno.env.get('R2_SPACE_SECRET_ACCESS_KEY'),
