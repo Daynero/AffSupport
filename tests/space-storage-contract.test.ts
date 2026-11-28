@@ -385,7 +385,11 @@ describe('materials and mutations (T023, T025)', () => {
     expect(parseSpaceMaterialSnapshot(file)).toEqual({ ok: true, value: file });
     expect(parseSpaceMaterialSnapshot(folder).ok).toBe(true);
     expect(parseSpaceMaterialSnapshot({ ...folder, contentId: 'a'.repeat(64) }).ok).toBe(false);
-    expect(parseSpaceMaterialSnapshot({ ...file, contentId: null }).ok).toBe(false);
+    // Beta acceptance 2026-11-28: an R2 catalog is a file whose bytes are its feed, not a space
+    // object; trashing or restoring it answered INVALID_RESPONSE because its snapshot has no content.
+    expect(parseSpaceMaterialSnapshot({ ...file, contentId: null }).ok).toBe(true);
+    expect(parseSpaceMaterialSnapshot({ ...file, contentId: 'short' }).ok).toBe(false);
+    expect(parseSpaceMaterialSnapshot({ ...file, sizeBytes: null }).ok).toBe(false);
     expect(parseSpaceMaterialSnapshot({ ...file, kind: 'shortcut' }).ok).toBe(false);
     expect(parseSpaceMaterialSnapshot({ ...file, lifecycle: 'missing' }).ok).toBe(false);
     expect(parseSpaceMaterialSnapshot({ ...file, materialRevision: 3 }).ok).toBe(false);

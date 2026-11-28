@@ -858,7 +858,9 @@ export function parseSpaceMaterialSnapshot(value: unknown): SpaceParsed<SpaceMat
     !decimal(value.materialRevision) ||
     (value.kind === 'folder'
       ? value.contentId !== null || value.sizeBytes !== null
-      : !isSpaceContentId(value.contentId) || !decimal(value.sizeBytes)) ||
+      : // A file without content in the space is an R2 catalog: its bytes are its feed.
+        (value.contentId !== null && !isSpaceContentId(value.contentId)) ||
+        !decimal(value.sizeBytes)) ||
     (value.mimeType !== null && (typeof value.mimeType !== 'string' || value.mimeType.length > 255))
   )
     return fail;
