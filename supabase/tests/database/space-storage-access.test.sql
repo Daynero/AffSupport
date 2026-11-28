@@ -1,5 +1,5 @@
 begin;
-select plan(30);
+select plan(31);
 
 -- 057 T007: who sees an R2 space and how the lists read it (20261226120000). The old team list
 -- never returns an R2 space; the v2 list does and says so. A pilot space opens to pilot users
@@ -95,8 +95,12 @@ select is((select array_agg(r->>'name') from seen, jsonb_array_elements(value->'
 select is((select array_agg(r->>'name' order by r->>'name') from seen, jsonb_array_elements(value->'items') r where label='subtree'),
  array['Clip.mp4','Deep.mp4'],'the subtree read walks R2 folders by id');
 select is((select (value->>'truncated')::boolean from seen where label='subtree'),false,'and was not cut');
+-- Beta acceptance 2026-11-28: the space's own root is «All files», never a folder inside it (as on
+-- Drive, whose root is the connection, not a row), and an R2 folder is never «still being read».
 select is((select array_agg(name||':'||child_folder_count||':'||child_file_count order by name) from public.list_team_folder_tree('05710000-0000-4000-8000-000000000011')),
- array['F1:0:1','Root:1:1'],'the tree counts R2 children by folder id');
+ array['F1:0:1'],'the tree counts R2 children by folder id, without the space''s root');
+select ok((select bool_and(indexed_at is not null) from public.list_team_folder_tree('05710000-0000-4000-8000-000000000011')),
+ 'an R2 folder is listed as read');
 select is((select parent_folder_id from public.list_team_folder_tree('05710000-0000-4000-8000-000000000011') where name='F1'),
  '05710000-0000-4000-8000-000000000101','and gives the parent folder id');
 select is((select array_agg(name order by name) from public.list_team_materials('05710000-0000-4000-8000-000000000011')),

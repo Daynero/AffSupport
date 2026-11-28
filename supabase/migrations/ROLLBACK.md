@@ -4127,3 +4127,10 @@ paced attempt is due. drive-ops `/launches/recover` continues each from
 `service_read_space_catalog_request`. Undo: drop the function; drive-ops then answers
 `spaceCreations: {pending: true}` and such a creation is again continued only by its dialog read.
 Drive spaces: never listed.
+
+## 20261226420000 — 057 the folder tree of an R2 space
+
+Replaces `private.space_list_folder_tree`: the space's root folder is no longer listed (its children
+are the top level, as on Drive) and `indexed_at` falls back to the folder's creation time. Undo:
+restore the body from `20261226120000_space_storage_access.sql`; the tree then shows the root as a
+folder again and every R2 folder reads «still being read». Drive spaces never reach this function.
