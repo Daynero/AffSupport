@@ -82,7 +82,7 @@ import { CatalogRestitchProgress } from './CatalogRestitchProgress';
 import { SPACE_VARIANTS_UNREACHABLE, useSpaceCatalogVariantRunner } from './spaceCatalogVariants';
 import { ensureRestitchImages } from '../restitch/images';
 import { prepareRestitchScreens } from '../restitch/screens';
-import { spaceMaterialOf } from '../../api/space-storage';
+import { isR2Space, spaceMaterialOf } from '../../api/space-storage';
 import { SpaceStorageWarning } from '../storage/SpaceStorageWarning';
 
 export interface CreateProductCatalogClient {
@@ -583,7 +583,8 @@ export function CreateProductCatalogDialog({
     ? null
     : !preflight.spaceAllowed
       ? { code: 'SPACE_BLOCKED', text: t('productCatalogPreflightSpaceBlocked') }
-      : preflight.driveState !== 'connected'
+      : // 057: an R2 space never has a Drive connection to miss (its driveState is `none`).
+        !isR2Space(teamId) && preflight.driveState !== 'connected'
         ? { code: 'NEEDS_REAUTH', text: t('productCatalogPreflightDrive') }
         : !preflight.canCreate
           ? { code: 'PERMISSION_DENIED', text: t('teamErrorPermissionDenied') }
