@@ -3746,6 +3746,10 @@ export const uk: Record<keyof typeof en, string> = {
   teamTrashEmpty: 'У кошику нічого немає.',
   teamTrashOrigin: 'Звідки',
   teamTrashLoadMore: 'Показати давніші',
+  teamTrashRetentionNoteR2:
+    'Кошик простору: файли лежать тут 30 днів, потім видаляються назавжди. «Очистити кошик» звільняє місце одразу.',
+  teamTrashEmptyBodyR2:
+    'Усе з кошика буде видалено назавжди, місце звільниться одразу. Повернути не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
   teamTrashRetentionNote:
     'Ці файли — у кошику Google Drive. Скільки їх ще можна відновити, вирішує Drive: зазвичай 30 днів.',
   teamTaskCardActions: 'Дії для «{name}»',

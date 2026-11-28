@@ -3768,6 +3768,10 @@ export const en = {
   teamTrashEmpty: 'Nothing has been moved to trash.',
   teamTrashOrigin: 'Was in',
   teamTrashLoadMore: 'Show older',
+  teamTrashRetentionNoteR2:
+    'This space keeps trashed files for 30 days, then deletes them for good. Emptying the trash frees the space at once.',
+  teamTrashEmptyBodyR2:
+    'Everything in the trash is deleted for good and its space is freed at once. It cannot be undone; anything a task or a catalog still uses stays in the trash.',
   teamTrashRetentionNote:
     'These files are in the Google Drive trash. Drive decides how long they stay restorable — usually 30 days.',
   teamTaskCardActions: 'Actions for “{name}”',
