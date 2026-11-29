@@ -173,42 +173,33 @@ function asLiveFile(found: SpaceMaterial): DriveFileMetadata {
 export function spaceCatalogRequest(
   request: CreateProductCatalogRequest
 ): CreateProductCatalogRequest {
-  if (
+  const keepProtocol =
     request.catalogVideoProtocolVersion === 1 &&
     (request.restitchEnabled === true ||
       (request.restitchEnabled === false &&
         request.videoVariationCount === 1 &&
         (request.videoPublication?.mode === 'scheduled' || request.creatives !== undefined))) &&
     (request.videoPublication?.mode === 'immediate' ||
-      request.videoPublication?.mode === 'scheduled')
-  ) {
-    const {
-      expectedExecutorId: _executor,
-      foregroundExecutor: _foreground,
-      copyVideoToR2: _copy,
-      ...kept
-    } = request;
-    return kept;
+      request.videoPublication?.mode === 'scheduled');
+  const plain =
+    request.catalogVideoProtocolVersion === 1 &&
+    request.restitchEnabled === false &&
+    request.videoPublication?.mode === 'immediate' &&
+    request.videoVariationCount === 1;
+  if (!keepProtocol && !plain) return request;
+
+  const space = { ...request };
+  delete space.expectedExecutorId;
+  delete space.foregroundExecutor;
+  delete space.copyVideoToR2;
+  if (!keepProtocol) {
+    delete space.catalogVideoProtocolVersion;
+    delete space.restitchEnabled;
+    delete space.videoVariationCount;
+    delete space.videoPublication;
+    delete space.restitchDuration;
   }
-  if (
-    request.catalogVideoProtocolVersion !== 1 ||
-    request.restitchEnabled !== false ||
-    request.videoPublication?.mode !== 'immediate' ||
-    request.videoVariationCount !== 1
-  )
-    return request;
-  const {
-    catalogVideoProtocolVersion: _protocol,
-    restitchEnabled: _restitch,
-    videoVariationCount: _count,
-    videoPublication: _publication,
-    restitchDuration: _duration,
-    expectedExecutorId: _executor,
-    foregroundExecutor: _foreground,
-    copyVideoToR2: _copy,
-    ...plain
-  } = request;
-  return plain;
+  return space;
 }
 
 /** What names a Drive executor, a re-stitch already made or the copy option: none of it is R2's. */
