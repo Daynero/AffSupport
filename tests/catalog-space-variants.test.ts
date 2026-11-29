@@ -20,6 +20,7 @@ import {
 } from '../supabase/functions/drive-ops/catalog-space-variants';
 import {
   createCatalogInitialVideoPlan,
+  prepareCatalogInitialVideo,
   type CatalogInitialVideoPlan
 } from '../supabase/functions/drive-ops/catalog-video-generation';
 import {
@@ -245,6 +246,26 @@ describe('the video authority of an R2 space', () => {
       state: 'ready'
     });
     expect(binding.setId).toBe(p.setId);
+  });
+
+  it('creates a scheduled catalog with blank video cells while a public copy is pending', async () => {
+    const f = authorityRpc({ state: 'ready', registered: 3, pendingCopy: 1 });
+    const binding: SpaceVariantBinding = { setId: null };
+    const p = plan();
+    p.preferences.videoPublication = {
+      mode: 'scheduled',
+      localDateTime: '2026-12-01T10:00',
+      timeZone: 'Europe/Kyiv',
+      resolvedOffset: '+02:00',
+      dueAt: '2026-12-01T08:00:00.000Z'
+    };
+    await expect(prepareCatalogInitialVideo(authority(f.rpc, binding), INTENT, p)).resolves.toEqual(
+      {
+        kind: 'deferred'
+      }
+    );
+    expect(binding.setId).toBe(p.setId);
+    expect(f.calls.filter(([name]) => name === 'service_catalog_video_r2_kick')).toHaveLength(1);
   });
 
   it('refuses an incomplete output list and a publication mode it does not know', async () => {
