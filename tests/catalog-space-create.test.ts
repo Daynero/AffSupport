@@ -90,7 +90,7 @@ function store() {
   return { feeds, objects, calls };
 }
 
-function setup(options: { link?: Record<string, unknown> } = {}) {
+function setup(options: { link?: Record<string, unknown>; copyState?: string } = {}) {
   const bucket = store();
   const rpcCalls: Array<[string, Record<string, unknown>]> = [];
   const rpc = vi.fn(async (name: string, parameters: Record<string, unknown>): Promise<unknown> => {
@@ -99,7 +99,12 @@ function setup(options: { link?: Record<string, unknown> } = {}) {
       case 'service_space_catalog_material':
         return parameters.p_material === FOLDER ? folderRow : videoRow();
       case 'service_space_catalog_video_link':
-        return { url: VIDEO_URL, copyId: COPY, state: 'planned', sourceVersion: CONTENT };
+        return {
+          url: VIDEO_URL,
+          copyId: COPY,
+          state: options.copyState ?? 'ready',
+          sourceVersion: CONTENT
+        };
       case 'service_catalog_video_r2_kick':
         return null;
       case 'service_space_catalog_names':
@@ -166,20 +171,19 @@ describe('a catalog of an R2 space', () => {
       'service_space_catalog_material',
       'service_space_catalog_material',
       'service_space_catalog_video_link',
-      'service_catalog_video_r2_kick',
       'service_space_catalog_names',
       'service_commit_space_catalog_feed',
       'service_link_space_catalog_feed'
     ]);
     expect(f.rpcCalls[2]![1]).toMatchObject({ p_material: FOLDER, p_permission: 'upload' });
     const bytes = f.bucket.objects.get(key)!.byteLength;
-    expect(f.rpcCalls[6]![1]).toEqual({
+    expect(f.rpcCalls[5]![1]).toEqual({
       p_operation: OPERATION,
       p_actor: ACTOR,
       p_name: 'clip_v1_catalog',
       p_bytes: bytes
     });
-    const linked = f.rpcCalls[7]![1];
+    const linked = f.rpcCalls[6]![1];
     expect(linked).toMatchObject({
       p_team: TEAM,
       p_video: VIDEO,
@@ -225,6 +229,22 @@ describe('a catalog of an R2 space', () => {
     const result = await createProductCatalog(f.deps, request(), ACTOR);
     expect(result.outcome).toBe('existing');
     expect(f.bucket.calls.at(-1)).toBe(`remove feeds/${await catalogFeedIdFor(OPERATION)}.csv`);
+  });
+
+  it('waits for the public copy before writing the feed and can retry safely', async () => {
+    const options = { copyState: 'planned' };
+    const f = setup(options);
+    await expect(createProductCatalog(f.deps, request(), ACTOR)).rejects.toMatchObject({
+      code: 'GROUP_RECONCILING',
+      retryable: true
+    });
+    expect(f.bucket.objects.size).toBe(0);
+    expect(f.rpcCalls.map(([name]) => name)).toContain('service_catalog_video_r2_kick');
+
+    options.copyState = 'ready';
+    await expect(createProductCatalog(f.deps, request(), ACTOR)).resolves.toMatchObject({
+      outcome: 'created'
+    });
   });
 
   it('refuses a video R2 cannot serve before anything is made', async () => {

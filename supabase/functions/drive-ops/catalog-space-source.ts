@@ -477,7 +477,7 @@ export function spaceCatalogDeps(input: {
       return { linked: false, reason: 'NOT_ELIGIBLE' } satisfies CatalogLinkOutcome;
     },
     space: {
-      async videoLink({ teamId, actorId, video }) {
+      async videoLink({ teamId, actorId, video, deferred }) {
         const variation = input.variationLinkOf?.(video.id) ?? input.variationLinks?.()?.[0];
         if (variation) return variation;
         const value = await rpc('service_space_catalog_video_link', {
@@ -488,8 +488,10 @@ export function spaceCatalogDeps(input: {
         if (!isRecord(value) || !isCatalogVideoR2PublicUrl(value.url))
           throw new TeamFunctionError('INVALID_RESPONSE');
         // A planned copy is made by the catalog video worker; nudge it now (best effort).
-        if (value.state !== 'ready')
+        if (value.state !== 'ready') {
           await rpc('service_catalog_video_r2_kick', { p_route: 'claim' }).catch(() => undefined);
+          if (!deferred) throw new TeamFunctionError('GROUP_RECONCILING', { retryable: true });
+        }
         return value.url;
       }
     }

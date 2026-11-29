@@ -293,8 +293,13 @@ export interface ProductCatalogDeps {
  * or multi-creative catalogs have no R2 path yet and are refused before anything is made.
  */
 export interface CatalogSpaceSource {
-  /** The public address of the video's R2 copy (050), planned or verified; never a Drive link. */
-  videoLink(input: { teamId: string; actorId: string; video: CatalogVideo }): Promise<string>;
+  /** Deferred publication may register the address before the copy is ready. */
+  videoLink(input: {
+    teamId: string;
+    actorId: string;
+    video: CatalogVideo;
+    deferred?: boolean;
+  }): Promise<string>;
 }
 
 /** 062: an image creative's published link. */
@@ -944,7 +949,8 @@ export async function createProductCatalog(
   const originalVideoLink = space
     ? kind === 'image'
       ? ''
-      : (spaceVariationLinks?.[0] ?? (await space.videoLink({ teamId, actorId, video })))
+      : (spaceVariationLinks?.[0] ??
+        (await space.videoLink({ teamId, actorId, video, deferred: Boolean(spaceDeferred) })))
     : videoShareLink(liveVideo.id, liveVideo.resourceKey ?? video.resourceKey);
   // Every other video is shared the same way; a restitched one links its set's outputs instead.
   // In a space each one is its own R2 copy (T104), or its own first variation (T115).
@@ -952,7 +958,14 @@ export async function createProductCatalog(
   for (const creative of proven) {
     if (kind !== 'video') break;
     if (space) {
-      creativeVideoLinks.push(await space.videoLink({ teamId, actorId, video: creative.material }));
+      creativeVideoLinks.push(
+        await space.videoLink({
+          teamId,
+          actorId,
+          video: creative.material,
+          deferred: Boolean(spaceDeferred)
+        })
+      );
       continue;
     }
     if (!(request.catalogVideoProtocolVersion === 1 && request.restitchEnabled))
