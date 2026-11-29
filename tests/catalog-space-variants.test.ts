@@ -90,7 +90,9 @@ function plan(count = 3, products = 6): CatalogInitialVideoPlan {
   );
 }
 
-function authorityRpc(options: { state?: string; registered?: number; outputs?: unknown } = {}) {
+function authorityRpc(
+  options: { state?: string; registered?: number; outputs?: unknown; pendingCopy?: number } = {}
+) {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const rpc = vi.fn(async (name: string, parameters: Record<string, unknown>) => {
     calls.push([name, parameters]);
@@ -109,7 +111,12 @@ function authorityRpc(options: { state?: string; registered?: number; outputs?: 
         return options.outputs ?? [0, 1, 2].map(index => ({ index, materialId: output(index) }));
       case 'service_space_catalog_video_link': {
         const index = Number(String(parameters.p_material).slice(-2));
-        return { url: url(index), copyId: output(index), state: 'planned', sourceVersion: CONTENT };
+        return {
+          url: url(index),
+          copyId: output(index),
+          state: index === options.pendingCopy ? 'planned' : 'ready',
+          sourceVersion: CONTENT
+        };
       }
       case 'service_catalog_video_r2_kick':
         return null;
@@ -214,9 +221,29 @@ describe('the video authority of an R2 space', () => {
       state: 'ready',
       videoLinks: p.recipeRowIds.map(row => url(byRow.get(row)!))
     });
-    // Each variation is used twice over six rows; the copies were nudged once.
+    // Each variation is used twice over six rows.
     expect(new Set((result as unknown as { videoLinks: string[] }).videoLinks).size).toBe(3);
+    expect(f.calls.map(([name]) => name)).not.toContain('service_catalog_video_r2_kick');
+    expect(binding.setId).toBe(p.setId);
+  });
+
+  it('waits for the last public copy before assigning links for immediate publication', async () => {
+    const options = { state: 'ready', registered: 3, pendingCopy: 1 as number | undefined };
+    const f = authorityRpc(options);
+    const binding: SpaceVariantBinding = { setId: null };
+    const a = authority(f.rpc, binding);
+    const p = plan();
+    await expect(a.prepare({ intentId: INTENT, plan: p })).resolves.toEqual({
+      state: 'preparing',
+      registeredCount: 3
+    });
+    expect(binding).toEqual({ setId: null });
     expect(f.calls.filter(([name]) => name === 'service_catalog_video_r2_kick')).toHaveLength(1);
+
+    options.pendingCopy = undefined;
+    await expect(a.prepare({ intentId: INTENT, plan: p })).resolves.toMatchObject({
+      state: 'ready'
+    });
     expect(binding.setId).toBe(p.setId);
   });
 

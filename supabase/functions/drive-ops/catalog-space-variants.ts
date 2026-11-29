@@ -31,8 +31,8 @@ import {
  *   and reads its progress. The variations themselves are run by the member's agent through
  *   space-storage `/catalog-variants/run`; nothing here talks to an agent or to Drive.
  * - once every variation has its output, each output gets its public R2 copy (050, planned or
- *   ready: `service_space_catalog_video_link`) and the rows take those addresses through the
- *   same seeded assignment a Drive set uses (`createCatalogVideoAssignment`).
+ *   ready: `service_space_catalog_video_link`). Immediate creation waits for the copies to
+ *   become public before writing those addresses through the seeded row assignment.
  * - the link (`service_link_space_catalog_feed` with the set id the binding carries) binds the
  *   set to the catalog and makes the catalog the copies' user; there is no Drive publication to
  *   verify afterwards, so `registerCreated` and the re-verification lane have nothing to do.
@@ -260,8 +260,10 @@ export function spaceCatalogVideoAuthority(input: {
         if (first) creativeLinks[set.sourceMaterialId] = first;
       }
       // The copies not made yet are made by the catalog video worker; nudge it once.
-      if (planned)
+      if (planned) {
         await rpc('service_catalog_video_r2_kick', { p_route: 'claim' }).catch(() => undefined);
+        if (!scheduled) return { state: 'preparing', registeredCount: registered };
+      }
       const videoLinks = plan.recipeRowIds.map(row => {
         const url = byRow.get(row.toLowerCase());
         if (url === undefined) throw new TeamFunctionError('INVALID_RESPONSE');
