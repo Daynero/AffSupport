@@ -588,6 +588,38 @@
       "note": "Secret counterpart of the video-bucket R2 S3 key."
     },
     {
+      "name": "R2_SPACE_BUCKET",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "Private Soty workspace bucket. Must equal soty-spaces-<environment>. Required when R2 workspaces are enabled."
+    },
+    {
+      "name": "R2_SPACE_ACCOUNT_ID",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "Optional dedicated R2 account for workspace files. Set together with both R2_SPACE S3 keys, or omit all three to use the catalog video credentials."
+    },
+    {
+      "name": "R2_SPACE_ACCESS_KEY_ID",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Optional workspace-bucket S3 key ID, used with the dedicated R2_SPACE account and secret key."
+    },
+    {
+      "name": "R2_SPACE_SECRET_ACCESS_KEY",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Optional secret counterpart of the dedicated workspace-bucket R2 S3 key."
+    },
+    {
       "name": "CATALOG_GLOBAL_ALIAS_KEYS",
       "surface": "functions",
       "required": [],
