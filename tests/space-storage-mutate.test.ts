@@ -273,7 +273,13 @@ describe('reading materials not listed yet', () => {
     expect(() => parseReadMaterialsCommand({ teamId: TEAM, materialIds: [] })).toThrow(
       'INVALID_INPUT'
     );
-    const bad = fakeDatabase(() => [{ ...material, contentId: null }]);
+    const catalog = { ...material, name: 'Catalog.csv', contentId: null, mimeType: 'text/csv' };
+    const catalogDb = fakeDatabase(() => [catalog]);
+    await expect(
+      readMaterials({ teamId: TEAM, materialIds: [FILE] }, deps(catalogDb.rpc))
+    ).resolves.toEqual({ materials: [catalog] });
+
+    const bad = fakeDatabase(() => [{ ...material, contentId: 'invalid' }]);
     await expect(
       readMaterials({ teamId: TEAM, materialIds: [FILE] }, deps(bad.rpc))
     ).rejects.toThrow('INVALID_RESPONSE');
