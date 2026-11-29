@@ -49,7 +49,7 @@ const { values: args } = parseArgs({
 try {
   assertBetaBucket(args.bucket);
 } catch (error) {
-  console.error(error.message);
+  console.error(error instanceof Error ? error.message : String(error));
   process.exit(2);
 }
 
@@ -130,7 +130,12 @@ function stringToSign(method, path, query, headers, signedNames, payloadHash, st
   return ['AWS4-HMAC-SHA256', stamp, `${date}/auto/s3/aws4_request`, sha256Hex(request)].join('\n');
 }
 
-/** Header-signed request; every given header is signed. */
+/**
+ * Header-signed request; every given header is signed.
+ * @param {string} method
+ * @param {string} key
+ * @param {{query?: Record<string, string>, headers?: Record<string, string>, body?: string | Buffer, host?: string}} [options]
+ */
 function signed(method, key, { query = {}, headers = {}, body, host = HOST } = {}) {
   const { stamp, date } = amzDate();
   const payloadHash = body === undefined ? sha256Hex('') : sha256Hex(body);
@@ -141,11 +146,13 @@ function signed(method, key, { query = {}, headers = {}, body, host = HOST } = {
     signingKey(date),
     stringToSign(method, canonicalPath(key), query, all, names, payloadHash, stamp, date)
   ).toString('hex');
-  const sent = { ...all };
-  delete sent.host;
-  sent.authorization = `AWS4-HMAC-SHA256 Credential=${ACCESS_KEY}/${date}/auto/s3/aws4_request, SignedHeaders=${names.join(';')}, Signature=${signature}`;
+  const sent = Object.fromEntries(Object.entries(all).filter(([name]) => name !== 'host'));
+  const authorization = `AWS4-HMAC-SHA256 Credential=${ACCESS_KEY}/${date}/auto/s3/aws4_request, SignedHeaders=${names.join(';')}, Signature=${signature}`;
   const qs = canonicalQuery(query);
-  return { url: `https://${host}${canonicalPath(key)}${qs ? `?${qs}` : ''}`, headers: sent };
+  return {
+    url: `https://${host}${canonicalPath(key)}${qs ? `?${qs}` : ''}`,
+    headers: { ...sent, authorization }
+  };
 }
 
 /**
@@ -194,8 +201,10 @@ async function send(url, init) {
     response = await fetch(url, init);
   } catch (error) {
     // Never echo the error or attach it: it may name the host (the account id).
+    const cause = error instanceof Error ? error.cause : null;
+    const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined;
     // eslint-disable-next-line preserve-caught-error -- the cause is withheld on purpose
-    throw new Error(`network failure (${error?.cause?.code ?? 'unknown'})`);
+    throw new Error(`network failure (${typeof code === 'string' ? code : 'unknown'})`);
   }
   const bytes = Buffer.from(await response.arrayBuffer());
   const headers = {};
@@ -224,7 +233,7 @@ const report = {
   startedAt: new Date().toISOString(),
   bucket: BUCKET,
   prefix: 'qualify/',
-  checks: []
+  checks: /** @type {{ id: string, pass: boolean, expected: unknown, observed: unknown }[]} */ ([])
 };
 function check(id, pass, observed, expected) {
   report.checks.push({ id, pass: Boolean(pass), expected, observed });
@@ -806,7 +815,7 @@ try {
   await abortFlow(created);
   await readbacks();
 } catch (error) {
-  fatal = error.message;
+  fatal = error instanceof Error ? error.message : String(error);
   console.error(`FATAL ${fatal}`);
 } finally {
   await cleanup();
