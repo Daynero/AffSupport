@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CAMPAIGN_NAME_FIELDS,
+  isLaunchNameTemplate,
   productCatalogName,
   renderLaunchName
 } from '../packages/shared/src/team/launches/name-template';
-
 import { launchCampaignName } from '../packages/shared/src/team/launches/naming';
+import { launchPreview } from '../packages/shared/src/team/launches/preview';
 import { launchConfig, launchSources } from './fixtures/launches';
 
 describe('launch name templates', () => {
@@ -74,4 +76,20 @@ it('keeps the legacy default campaign format byte for byte', () => {
       adEnd: 3
     })
   ).toBe('[g1-892-v5-c] ProCaps TR $10 m45+ adv+ 13/10 #1(1-3)');
+});
+
+it('uses the same campaign template renderer in launch preview', () => {
+  const result = launchPreview(launchConfig(), launchSources, 'Reserved', {
+    blocks: [
+      { kind: 'field', field: 'catalogName' },
+      { kind: 'separator', text: ' | ' },
+      { kind: 'field', field: 'ordinal' }
+    ],
+    maxLength: 80
+  });
+  expect(result.ok && result.value.campaigns.map(campaign => campaign.name)).toEqual([
+    'Reserved | 1',
+    'Reserved | 2',
+    'Reserved | 3'
+  ]);
 });

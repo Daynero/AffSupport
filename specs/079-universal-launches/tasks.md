@@ -9,7 +9,7 @@
 
 ## US3 — Назви та дефолти
 
-- [ ] T003 [US3] Реалізувати shared-рендер шаблонів у `packages/shared/src/team/launches/`; перевірити чинні формати, порожні блоки, роздільники й Unicode.
+- [x] T003 [US3] Реалізувати shared-рендер шаблонів у `packages/shared/src/team/launches/`; перевірити чинні формати, порожні блоки, роздільники й Unicode.
 - [ ] T004 [US3] Зберегти права, версію налаштувань і прийнятий знімок у `supabase/migrations/` і `supabase/functions/drive-ops/`. Зберегти атомарне резервування.
 - [ ] T005 [US3] Підключити рендер до preview і генерації та додати редактор у `apps/web/src/team/launches/`; перевірити дефолти й клавіатуру.
 
@@ -42,3 +42,5 @@
 - 2026-11-30. T003 розпочато. `packages/shared/src/team/launches/name-template.ts` містить чистий рендер, тести в `tests/launch-name-template.test.ts`. Чинний `productCatalogName` перенесено до shared зі збереженням експорту Edge. Далі в T003 визначити типізовані палітри, формати полів і побудову значень для кампанії/каталогу, зберегти чинні назви за замовчуванням. Після цього T004.
 
 - 2026-11-30. T003. Додано палітри полів, формати дати й бюджету та побудову значень для кампанії і каталогу. Перевірено `tsc --noEmit -p packages/shared/tsconfig.json` зовнішнім локальним tsc і точковими Node-перевірками рендера. Наступний крок T003 — гранична валідація шаблону, спільні тести з цільового ворктрі та перевірка точних дефолтів. Початковий `verify` не мав встановленого tsc у цьому ворктрі.
+
+- 2026-11-30. T003 завершено. Preview приймає типізований шаблон; чинні виклики зберігають дефолти. `vitest run tests/launch-name-template.test.ts tests/launch-multi-creative-config.test.ts tests/catalog-multi-creative-rows.test.ts --maxWorkers=1` — 43/43. Після встановлення залежностей виправлено імпорти, на які вказав `typecheck:tests`. Поновлення — T004. Для проєктування почати з `get_launch_defaults`, `set_launch_defaults` і `service_accept_launch_generation`; знахідки про CAS та резерв назв у research.md.

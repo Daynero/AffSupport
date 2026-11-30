@@ -15,7 +15,13 @@ import {
   parseLaunchConfig
 } from './validation.js';
 import { launchBudgets, launchAdRange, launchPreviewRows } from './budgets.js';
-import { launchCampaignName, launchCreativeLabel, isLaunchDate } from './naming.js';
+import {
+  launchCampaignName,
+  launchCampaignNameValues,
+  launchCreativeLabel,
+  isLaunchDate
+} from './naming.js';
+import { renderLaunchName, type CampaignNameField, type LaunchNameBlock } from './name-template.js';
 import { patchLaunchUrl } from './url.js';
 /**
  * 062: a catalog Launch without a creative list stays video-only, as before.
@@ -47,7 +53,8 @@ function launchCreativeKindMismatch(
 export function launchPreview(
   config: LaunchConfig,
   sources: LaunchSources,
-  catalogName?: string
+  catalogName?: string,
+  nameTemplate?: { blocks: readonly LaunchNameBlock<CampaignNameField>[]; maxLength: number }
 ): LaunchParseResult<LaunchPreview> {
   const parsed = parseLaunchConfig(config);
   if (!parsed.ok) return parsed;
@@ -104,8 +111,18 @@ export function launchPreview(
       config.budgetMode
     ).map((budget, index) => {
       const row = { ordinal: index + 1, budget, ...launchAdRange(index + 1, config.adsCount) };
-      return { ...row, name: launchCampaignName(config, sources, row) };
+      const name = nameTemplate
+        ? renderLaunchName(
+            nameTemplate.blocks,
+            launchCampaignNameValues(config, sources, row, catalogName),
+            nameTemplate.maxLength
+          ).name
+        : launchCampaignName(config, sources, row);
+      return { ...row, name };
     });
+    if (campaigns.some(campaign => !campaign.name)) {
+      return { ok: false, errors: { campaignName: 'INVALID_INPUT' } };
+    }
     return {
       ok: true,
       value: {
