@@ -146,12 +146,13 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  receipt jsonb;
 begin
   if p_owner is null or p_limit is null or p_limit not between 1 and 4 then
     raise exception 'INVALID_INPUT' using errcode = '22023';
   end if;
-  return (
-    with due as (
+  with due as (
       select r.attempt_id, r.ordinal
       from private.quick_catalog_rows r
       join private.quick_catalog_attempts a on a.id = r.attempt_id
@@ -172,9 +173,9 @@ begin
     select coalesce(jsonb_agg(jsonb_build_object(
       'attemptId', c.attempt_id, 'ordinal', c.ordinal, 'actorId', a.actor_id,
       'request', c.request || jsonb_build_object('idempotencyKey', 'product-catalog:' || c.child_key)
-    )), '[]'::jsonb)
-    from claimed c join private.quick_catalog_attempts a on a.id = c.attempt_id
-  );
+    )), '[]'::jsonb) into receipt
+    from claimed c join private.quick_catalog_attempts a on a.id = c.attempt_id;
+  return receipt;
 end;
 $$;
 
