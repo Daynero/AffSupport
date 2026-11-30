@@ -56,3 +56,22 @@ it('renders existing settings for a viewer without write actions', async () => {
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   expect(api.setNameTemplates).not.toHaveBeenCalled();
 });
+
+it('edits and reorders a block from an existing template', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '4',
+    campaign: [
+      { kind: 'field', field: 'offer' },
+      { kind: 'text', text: 'Old' }
+    ],
+    catalog: null
+  });
+  render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  fireEvent.click(campaign.getByRole('button', { name: 'Old' }));
+  fireEvent.change(campaign.getByRole('textbox', { name: 'Edit block text' }), {
+    target: { value: 'New' }
+  });
+  fireEvent.click(campaign.getByRole('button', { name: 'Move block earlier' }));
+  expect(campaign.getByText('NewProCaps')).toBeTruthy();
+});

@@ -11,7 +11,17 @@ import { useLaunchListSelection } from './useLaunchListSelection.js';
 import { useOptionalToasts } from '../../components/toast';
 import { launchBatchLoading, launchMutation } from './analytics';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Copy, Link2, ListChecks, MoreHorizontal, Play, Plus, Trash2 } from 'lucide-react';
+import {
+  ChevronDown,
+  Copy,
+  Link2,
+  ListChecks,
+  MoreHorizontal,
+  Play,
+  Plus,
+  Settings2,
+  Trash2
+} from 'lucide-react';
 import {
   LAUNCH_BATCH_MAX_ITEMS,
   type LaunchDetail,
@@ -155,6 +165,8 @@ function LaunchSpaceContent({
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const launchMarquee = useLaunchMarqueeSelection(items, selectedIds, setSelectedIds);
   useQuickCatalogCancellation(teamId, actorId);
+  const createAnchor = useRef<HTMLButtonElement>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const [showQuickCatalogs, setShowQuickCatalogs] = useState(false);
   const [showNameSettings, setShowNameSettings] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
@@ -762,23 +774,54 @@ function LaunchSpaceContent({
             </TaskFiltersButton>
           </TaskDateFilterControl>
           <div className="ms-auto flex flex-wrap items-center gap-2">
-            {actorId && can('upload') && (
-              <Button type="button" variant="ghost" onClick={() => setShowQuickCatalogs(true)}>
-                {t('quickCatalogs')}
-              </Button>
-            )}
-            <Button type="button" variant="ghost" onClick={() => setShowNameSettings(true)}>
-              {t('launchNameSettings')}
-            </Button>
-            {can('edit') && (
-              <Button
-                type="button"
-                variant={selectedIds.size ? 'outline' : 'primary'}
-                onClick={() => route('new', 'settings')}
-              >
-                <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                {t('launchesNew')}
-              </Button>
+            <IconButton label={t('launchNameSettings')} onClick={() => setShowNameSettings(true)}>
+              <Settings2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            </IconButton>
+            {actorId && can('upload') ? (
+              <>
+                <Button
+                  ref={createAnchor}
+                  type="button"
+                  variant="primary"
+                  aria-haspopup="menu"
+                  aria-expanded={createOpen}
+                  onClick={() => setCreateOpen(value => !value)}
+                >
+                  <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  {t('launchesNew')}
+                  <ChevronDown size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                </Button>
+                <DropdownMenu
+                  open={createOpen}
+                  onClose={() => setCreateOpen(false)}
+                  anchor={createAnchor}
+                  placement="bottom-end"
+                  label={t('launchesNew')}
+                  items={[
+                    ...(can('edit')
+                      ? [
+                          {
+                            id: 'full',
+                            label: t('launchesFull'),
+                            onSelect: () => route('new', 'settings')
+                          }
+                        ]
+                      : []),
+                    {
+                      id: 'quick',
+                      label: t('quickCatalogs'),
+                      onSelect: () => setShowQuickCatalogs(true)
+                    }
+                  ]}
+                />
+              </>
+            ) : (
+              can('edit') && (
+                <Button type="button" variant="primary" onClick={() => route('new', 'settings')}>
+                  <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  {t('launchesNew')}
+                </Button>
+              )
             )}
           </div>
         </div>

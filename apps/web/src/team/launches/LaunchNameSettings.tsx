@@ -1,7 +1,10 @@
+import { ArrowLeft, ArrowRight, GripVertical } from 'lucide-react';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   CAMPAIGN_NAME_FIELDS,
   CATALOG_NAME_FIELDS,
+  isLaunchNameTemplate,
   launchCampaignName,
   productCatalogName,
   renderLaunchName,
@@ -11,7 +14,16 @@ import {
 } from '@video-compressor/shared';
 import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchApi } from '../../api/team';
-import { Button, Chip, DropdownMenu, Input, Modal, Tabs } from '../../components/ui/index';
+import {
+  Button,
+  Checkbox,
+  Chip,
+  DropdownMenu,
+  IconButton,
+  Input,
+  Modal,
+  Tabs
+} from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 
@@ -60,67 +72,139 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
 }) {
   const { t } = useI18n();
   const dragSource = useRef<number | null>(null);
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const selectedBlock = selected === null ? undefined : blocks?.[selected];
+  const finishDrag = () => {
+    dragSource.current = null;
+    setDragging(null);
+    setDropTarget(null);
+  };
   const fieldMenu = useRef<HTMLButtonElement>(null);
   const [showFields, setShowFields] = useState(false);
   const [text, setText] = useState('');
   const [withoutOffer, setWithoutOffer] = useState(false);
   const values = withoutOffer ? { ...example, offer: undefined } : example;
   const rendered = blocks ? renderLaunchName(blocks, values, 2000).name : defaultName;
-  const insert = (block: LaunchNameBlock<Field>) => onChange([...(blocks ?? []), block]);
+  const insert = (block: LaunchNameBlock<Field>) => {
+    setSelected(blocks?.length ?? 0);
+    onChange([...(blocks ?? []), block]);
+  };
   const reorder = (from: number, to: number) => {
     if (!blocks || from === to || to < 0 || to >= blocks.length) return;
     const updated = [...blocks];
     updated.splice(to, 0, updated.splice(from, 1)[0]!);
     onChange(updated);
+    setSelected(to);
   };
   return (
     <section className="flex min-w-0 flex-col gap-3" aria-label={title}>
-      <div className="flex flex-wrap gap-2">
-        {blocks?.map((block, index) => {
-          const label =
-            block.kind === 'field'
-              ? t(`launchNameField_${block.field}`)
-              : block.text.replaceAll(' ', '␣');
-          return (
-            <Chip
-              key={index}
-              draggable={editable}
-              onDragStart={event => {
-                dragSource.current = index;
-                event.dataTransfer.effectAllowed = 'move';
-                event.dataTransfer.setData('text/plain', String(index));
-              }}
-              onDragEnd={() => (dragSource.current = null)}
-              onDragOver={event => {
-                if (editable && dragSource.current !== null) event.preventDefault();
-              }}
-              onDrop={event => {
-                event.preventDefault();
-                if (editable && dragSource.current !== null) reorder(dragSource.current, index);
-                dragSource.current = null;
-              }}
-              onKeyDown={event => {
-                if (!editable || !event.altKey) return;
-                if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                  event.preventDefault();
-                  reorder(index, index + (event.key === 'ArrowLeft' ? -1 : 1));
+      <div className="flex flex-col gap-2">
+        <span className="text-caption font-medium">{t('launchNameBlocks')}</span>
+        <div className="flex min-h-12 flex-wrap items-center gap-2 rounded-md border p-2">
+          {!blocks?.length && (
+            <span className="text-caption text-ink-muted">{t('launchNameDefaultBlocks')}</span>
+          )}
+          {blocks?.map((block, index) => {
+            const label =
+              block.kind === 'field'
+                ? t(`launchNameField_${block.field}`)
+                : block.text.replaceAll(' ', '␣');
+            return (
+              <Chip
+                key={index}
+                draggable={editable}
+                selected={selected === index}
+                color={dropTarget === index ? 'secondary' : 'neutral'}
+                variant={dropTarget === index ? 'outline' : 'soft'}
+                className={dragging === index ? 'opacity-50' : undefined}
+                leading={
+                  editable ? <GripVertical size={ICON_SIZE} strokeWidth={ICON_STROKE} /> : undefined
                 }
-              }}
-              onRemove={
-                editable
-                  ? () => {
-                      const rest = blocks.filter((_, slot) => slot !== index);
-                      onChange(rest.length ? rest : null);
-                    }
-                  : undefined
-              }
-              removeLabel={`${t('launchNameRemove')} ${label}`}
+                onSelect={editable ? () => setSelected(index) : undefined}
+                onDragStart={event => {
+                  dragSource.current = index;
+                  setDragging(index);
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', String(index));
+                }}
+                onDragEnd={finishDrag}
+                onDragOver={event => {
+                  if (editable && dragSource.current !== null) {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    setDropTarget(index);
+                  }
+                }}
+                onDrop={event => {
+                  event.preventDefault();
+                  if (editable && dragSource.current !== null) reorder(dragSource.current, index);
+                  finishDrag();
+                }}
+                onKeyDown={event => {
+                  if (!editable || !event.altKey) return;
+                  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                    event.preventDefault();
+                    reorder(index, index + (event.key === 'ArrowLeft' ? -1 : 1));
+                  }
+                }}
+                onRemove={
+                  editable
+                    ? () => {
+                        setSelected(null);
+                        const rest = blocks.filter((_, slot) => slot !== index);
+                        onChange(rest.length ? rest : null);
+                      }
+                    : undefined
+                }
+                removeLabel={`${t('launchNameRemove')} ${label}`}
+              >
+                {label}
+                {block.kind === 'field' && block.format ? ` · ${block.format}` : ''}
+              </Chip>
+            );
+          })}
+        </div>
+        {editable && selected !== null && selectedBlock && (
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedBlock.kind !== 'field' && (
+              <Input
+                aria-label={t('launchNameEditBlock')}
+                value={selectedBlock.text}
+                maxLength={256}
+                onChange={event => {
+                  const value = event.currentTarget.value;
+                  onChange(
+                    blocks!.map((block, index) =>
+                      index === selected ? { ...selectedBlock, text: value } : block
+                    )
+                  );
+                }}
+              />
+            )}
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={t('launchNameMoveEarlier')}
+              title=""
+              disabled={selected === 0}
+              onClick={() => reorder(selected, selected - 1)}
             >
-              {label}
-              {block.kind === 'field' && block.format ? ` · ${block.format}` : ''}
-            </Chip>
-          );
-        })}
+              <ArrowLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+            </IconButton>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={t('launchNameMoveLater')}
+              title=""
+              disabled={selected === blocks!.length - 1}
+              onClick={() => reorder(selected, selected + 1)}
+            >
+              <ArrowRight size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+            </IconButton>
+          </div>
+        )}
       </div>
       <div className="flex flex-col gap-1">
         <span className="text-caption font-medium">{t('launchesPreview')}</span>
@@ -131,15 +215,13 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
           {rendered || t('launchNameEmpty')}
         </output>
       </div>
-      <Button
-        className="self-start"
-        size="sm"
-        variant="ghost"
-        aria-pressed={withoutOffer}
-        onClick={() => setWithoutOffer(value => !value)}
-      >
-        {withoutOffer ? t('launchNameWithOffer') : t('launchNameWithoutOffer')}
-      </Button>
+      {blocks?.some(block => block.kind === 'field' && block.field === 'offer') && (
+        <Checkbox
+          label={t('launchNameWithoutOffer')}
+          checked={withoutOffer}
+          onChange={setWithoutOffer}
+        />
+      )}
       {editable && (
         <>
           <div>
@@ -188,7 +270,6 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Input
-              width="narrow"
               aria-label={t('launchNameLiteral')}
               placeholder={t('launchNameLiteral')}
               value={text}
@@ -209,7 +290,15 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                 {t(kind === 'text' ? 'launchNameAddText' : 'launchNameAddSeparator')}
               </Button>
             ))}
-            <Button size="sm" variant="ghost" disabled={!blocks} onClick={() => onChange(null)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!blocks}
+              onClick={() => {
+                setSelected(null);
+                onChange(null);
+              }}
+            >
               {t('launchNameRestoreDefault')}
             </Button>
           </div>
@@ -261,8 +350,15 @@ export function LaunchNameSettings({
     };
   }, [teamId, retry]);
 
+  const valid =
+    (campaign === null || isLaunchNameTemplate(campaign, CAMPAIGN_NAME_FIELDS)) &&
+    (catalog === null || isLaunchNameTemplate(catalog, CATALOG_NAME_FIELDS));
+  const dirty =
+    JSON.stringify([campaign, catalog]) !==
+    JSON.stringify([templates?.campaign ?? null, templates?.catalog ?? null]);
+
   const save = async () => {
-    if (busy || templates === undefined || !editable) return;
+    if (busy || templates === undefined || !editable || !dirty || !valid) return;
     const payload = JSON.stringify([templates?.version, campaign, catalog]);
     if (request.current?.payload !== payload)
       request.current = { payload, key: crypto.randomUUID() };
@@ -297,7 +393,11 @@ export function LaunchNameSettings({
             <Button variant="ghost" disabled={busy} onClick={onClose}>
               {t('cancel')}
             </Button>
-            <Button variant="primary" disabled={busy} onClick={() => void save()}>
+            <Button
+              variant="primary"
+              disabled={busy || !dirty || !valid}
+              onClick={() => void save()}
+            >
               {t('launchNameSave')}
             </Button>
           </>
