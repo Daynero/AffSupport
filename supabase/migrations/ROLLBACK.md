@@ -3769,3 +3769,12 @@ a created output that is a material of a space (any lifecycle) is settled as kep
 launch whose only unfinished generation is `canceled_with_cleanup_pending` can be deleted. No
 table or column. Undo by re-running both functions from 20261207171000 and 20261201167000; a
 generation already closed stays closed, and the checkpoint mark is read by nothing.
+
+## 20261224420000 — a cancelled catalog round no longer holds later rounds' videos
+
+Adds `private.catalog_round_publication_mode(uuid, text)` and patches one anchor in each of
+`public.service_accept_catalog_updater_variants(...)` and `public.service_adopt_catalog_variant_round(...)`:
+a new round takes `immediate` instead of `held` when the hold was left by a cancelled updater round
+of the same catalog. A hold chosen in the publication dialog is kept. No table or column. Undo by
+patching both anchors back to `coalesce(<mode>,'immediate')` and dropping the helper; rounds already
+published stay published.
