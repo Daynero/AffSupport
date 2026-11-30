@@ -27,6 +27,7 @@ import { teamApi } from '../../api/team.js';
 import { uploadTeamFile } from '../catalog/material-actions-client.js';
 import {
   Button,
+  Chip,
   DropdownMenu,
   FileTrigger,
   FormField,
@@ -75,7 +76,8 @@ export function LaunchCreativePicker({
   onChange,
   disabled,
   onBusyChange,
-  submitted = false
+  submitted = false,
+  compact = false
 }: {
   teamId: string;
   config: LaunchDraft;
@@ -84,6 +86,7 @@ export function LaunchCreativePicker({
   disabled: boolean;
   onBusyChange?: (busy: boolean) => void;
   submitted?: boolean;
+  compact?: boolean;
 }) {
   const { t, language } = useI18n();
   const id = useId();
@@ -406,7 +409,26 @@ export function LaunchCreativePicker({
             void upload(Array.from(event.dataTransfer.files));
         }}
       >
-        {catalogMode && creatives.length > 0 && (
+        {compact && creatives.length > 0 && (
+          <ul
+            className="m-0 flex min-w-0 list-none gap-2 overflow-x-auto p-0"
+            aria-label={t('launchesCreatives')}
+          >
+            {creatives.map((creative, index) => (
+              <li key={creative.materialId} className="shrink-0">
+                <Chip
+                  size="sm"
+                  title={creative.alias}
+                  onRemove={unavailable ? undefined : () => remove(index)}
+                  removeLabel={t('launchCreativeRemoveOf', { name: creative.alias })}
+                >
+                  <span className="block max-w-40 truncate">{creative.alias}</span>
+                </Chip>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!compact && catalogMode && creatives.length > 0 && (
           <ul
             className="m-0 flex max-h-96 list-none flex-col gap-2 overflow-y-auto p-0"
             aria-label={t('launchesCreative')}
@@ -476,7 +498,7 @@ export function LaunchCreativePicker({
               </span>
             </>
           )}
-          {catalogMode && creatives.length > 1 && (
+          {!compact && catalogMode && creatives.length > 1 && (
             <Button
               size="sm"
               variant="ghost"
@@ -487,7 +509,7 @@ export function LaunchCreativePicker({
               {t('launchDistributionBalance')}
             </Button>
           )}
-          {catalogMode && creatives.length > 1 && (
+          {!compact && catalogMode && creatives.length > 1 && (
             <Button
               size="sm"
               variant="ghost"
@@ -629,7 +651,7 @@ export function LaunchCreativePicker({
             }}
           />
         </div>
-        {catalogMode && creatives.length > 1 && (
+        {!compact && catalogMode && creatives.length > 1 && (
           <LaunchCreativeLabelField
             value={config.creativeLabel}
             automatic={launchAutoCreativeLabel({ creativeAlias: creatives[0]!.alias, creatives })}

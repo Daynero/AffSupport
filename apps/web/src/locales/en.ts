@@ -693,6 +693,7 @@ export const en = {
   launchNameEmpty: 'No name',
   launchNameWithOffer: 'With offer',
   launchNameWithoutOffer: 'Without offer',
+  launchNameAddField: 'Add field',
   launchNameLiteral: 'Custom text',
   launchNameAddText: 'Add text',
   launchNameAddSeparator: 'Add separator',

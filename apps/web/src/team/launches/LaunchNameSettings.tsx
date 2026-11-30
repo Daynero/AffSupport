@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   CAMPAIGN_NAME_FIELDS,
   CATALOG_NAME_FIELDS,
@@ -11,7 +11,7 @@ import {
 } from '@video-compressor/shared';
 import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchApi } from '../../api/team';
-import { Button, Chip, Input, Modal, Tabs } from '../../components/ui/index';
+import { Button, Chip, DropdownMenu, Input, Modal, Tabs } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 
@@ -60,6 +60,8 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
 }) {
   const { t } = useI18n();
   const dragSource = useRef<number | null>(null);
+  const fieldMenu = useRef<HTMLButtonElement>(null);
+  const [showFields, setShowFields] = useState(false);
   const [text, setText] = useState('');
   const [withoutOffer, setWithoutOffer] = useState(false);
   const values = withoutOffer ? { ...example, offer: undefined } : example;
@@ -140,35 +142,49 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
       </Button>
       {editable && (
         <>
-          <div className="flex flex-wrap gap-2">
-            {fields.map(field => (
-              <Chip
-                key={field}
-                title={example[field]}
-                disabled={(blocks?.length ?? 0) >= 100}
-                onSelect={() => insert({ kind: 'field', field })}
-              >
-                {t(`launchNameField_${field}`)}
-              </Chip>
-            ))}
-            {fields.includes('date' as Field) &&
-              (['DD/MM', 'DD.MM.YYYY'] as const).map(format => (
-                <Chip
-                  key={format}
-                  disabled={(blocks?.length ?? 0) >= 100}
-                  onSelect={() => insert({ kind: 'field', field: 'date' as Field, format })}
-                >
-                  {format}
-                </Chip>
-              ))}
-            {fields.includes('budget' as Field) && (
-              <Chip
-                disabled={(blocks?.length ?? 0) >= 100}
-                onSelect={() => insert({ kind: 'field', field: 'budget' as Field, format: 'usd' })}
-              >
-                {t('launchNameField_budget')} · USD
-              </Chip>
-            )}
+          <div>
+            <Button
+              ref={fieldMenu}
+              size="sm"
+              variant="outline"
+              aria-haspopup="menu"
+              aria-expanded={showFields}
+              disabled={(blocks?.length ?? 0) >= 100}
+              onClick={() => setShowFields(value => !value)}
+            >
+              {t('launchNameAddField')}
+            </Button>
+            <DropdownMenu
+              open={showFields}
+              onClose={() => setShowFields(false)}
+              anchor={fieldMenu}
+              label={t('launchNameAddField')}
+              items={[
+                ...fields.map(field => ({
+                  id: field,
+                  label: t(`launchNameField_${field}`),
+                  trailing: example[field],
+                  onSelect: () => insert({ kind: 'field', field })
+                })),
+                ...(fields.includes('date' as Field)
+                  ? (['DD/MM', 'DD.MM.YYYY'] as const).map(format => ({
+                      id: format,
+                      label: `${t('launchNameField_date')} · ${format}`,
+                      onSelect: () => insert({ kind: 'field', field: 'date' as Field, format })
+                    }))
+                  : []),
+                ...(fields.includes('budget' as Field)
+                  ? [
+                      {
+                        id: 'budget-usd',
+                        label: `${t('launchNameField_budget')} · USD`,
+                        onSelect: () =>
+                          insert({ kind: 'field', field: 'budget' as Field, format: 'usd' })
+                      }
+                    ]
+                  : [])
+              ]}
+            />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Input
@@ -268,6 +284,7 @@ export function LaunchNameSettings({
     }
   };
 
+  const panelPrefix = useId();
   const [templateTab, setTemplateTab] = useState<'campaign' | 'catalog'>('campaign');
   return (
     <Modal
@@ -304,13 +321,19 @@ export function LaunchNameSettings({
             <Tabs
               value={templateTab}
               onChange={setTemplateTab}
+              panelId={id => `${panelPrefix}-${id}`}
               label={t('launchNameSettings')}
               items={[
                 { id: 'campaign', label: t('launchNameCampaign') },
                 { id: 'catalog', label: t('launchNameCatalog') }
               ]}
             />
-            <div hidden={templateTab !== 'campaign'}>
+            <div
+              role="tabpanel"
+              id={`${panelPrefix}-campaign`}
+              aria-label={t('launchNameCampaign')}
+              hidden={templateTab !== 'campaign'}
+            >
               <TemplateEditor
                 title={t('launchNameCampaign')}
                 fields={CAMPAIGN_NAME_FIELDS}
@@ -332,7 +355,12 @@ export function LaunchNameSettings({
                 onChange={setCampaign}
               />
             </div>
-            <div hidden={templateTab !== 'catalog'}>
+            <div
+              role="tabpanel"
+              id={`${panelPrefix}-catalog`}
+              aria-label={t('launchNameCatalog')}
+              hidden={templateTab !== 'catalog'}
+            >
               <TemplateEditor
                 title={t('launchNameCatalog')}
                 fields={CATALOG_NAME_FIELDS}

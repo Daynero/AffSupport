@@ -30,7 +30,8 @@ it('saves literal text and selected fields with the loaded version', async () =>
     target: { value: ' | ' }
   });
   fireEvent.click(campaign.getByRole('button', { name: 'Add separator' }));
-  fireEvent.click(campaign.getByRole('button', { name: 'Creative' }));
+  fireEvent.click(campaign.getByRole('button', { name: 'Add field' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Creative/ }));
   expect(campaign.getByText('ProCaps | Video+2')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());

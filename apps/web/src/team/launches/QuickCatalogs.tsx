@@ -386,6 +386,7 @@ export function QuickCatalogs({
                   />
                 </label>
                 <LaunchCreativePicker
+                  compact
                   teamId={teamId}
                   config={row.config}
                   disabled={busy}

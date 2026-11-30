@@ -688,6 +688,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameEmpty: 'Назва порожня',
   launchNameWithOffer: 'З офером',
   launchNameWithoutOffer: 'Без оферу',
+  launchNameAddField: 'Додати поле',
   launchNameLiteral: 'Власний текст',
   launchNameAddText: 'Додати текст',
   launchNameAddSeparator: 'Додати роздільник',
