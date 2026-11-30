@@ -235,7 +235,23 @@ export function QuickCatalogs({
   }
 
   return (
-    <Modal title={t('quickCatalogs')} size="xl" onClose={onClose}>
+    <Modal
+      title={t('quickCatalogs')}
+      size="xl"
+      onClose={onClose}
+      footer={
+        !attempt ? (
+          <>
+            <Button variant="ghost" onClick={onClose}>
+              {t('cancel')}
+            </Button>
+            <Button variant="primary" disabled={busy} onClick={() => void submit()}>
+              {t('quickCatalogGenerate')}
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
       <div className="flex flex-col gap-3 p-4">
         {error !== undefined && <p role="alert">{teamErrorMessageFor(error, t)}</p>}
         {attempt ? (
@@ -350,21 +366,25 @@ export function QuickCatalogs({
         ) : (
           <>
             {rows.map((row, index) => (
-              <div key={row.id} className="flex flex-wrap items-start gap-2">
-                <Input
-                  ref={input => {
-                    if (input) inputs.current.set(row.id, input);
-                    else inputs.current.delete(row.id);
-                  }}
-                  width="narrow"
-                  aria-label={`${t('quickCatalogLink')} ${index + 1}`}
-                  value={row.sourceLink}
-                  invalid={invalidRows.includes(row.id)}
-                  onChange={event => {
-                    const sourceLink = event.currentTarget.value;
-                    update(row.id, current => ({ ...current, sourceLink }));
-                  }}
-                />
+              <div key={row.id} className="flex min-w-0 flex-col gap-3 rounded-md border p-3">
+                <label className="flex min-w-0 flex-col gap-1">
+                  <span className="text-caption font-medium">{t('quickCatalogLink')}</span>
+                  <Input
+                    ref={input => {
+                      if (input) inputs.current.set(row.id, input);
+                      else inputs.current.delete(row.id);
+                    }}
+                    type="url"
+                    placeholder="https://"
+                    aria-label={`${t('quickCatalogLink')} ${index + 1}`}
+                    value={row.sourceLink}
+                    invalid={invalidRows.includes(row.id)}
+                    onChange={event => {
+                      const sourceLink = event.currentTarget.value;
+                      update(row.id, current => ({ ...current, sourceLink }));
+                    }}
+                  />
+                </label>
                 <LaunchCreativePicker
                   teamId={teamId}
                   config={row.config}
@@ -376,37 +396,43 @@ export function QuickCatalogs({
                     }))
                   }
                 />
-                <Button
-                  size="sm"
-                  disabled={rows.length >= 100}
-                  onClick={() => {
-                    setRows(current => {
-                      if (current.length >= 100) return current;
-                      const from = current.findIndex(candidate => candidate.id === row.id);
-                      if (from < 0) return current;
-                      const copy = { ...current[from]!, id: crypto.randomUUID() };
-                      return [...current.slice(0, from + 1), copy, ...current.slice(from + 1)];
-                    });
-                  }}
-                >
-                  {t('quickCatalogDuplicate')}
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={rows.length === 1}
-                  onClick={() => {
-                    setRows(current =>
-                      current.length > 1
-                        ? current.filter(candidate => candidate.id !== row.id)
-                        : current
-                    );
-                  }}
-                >
-                  {t('quickCatalogRemove')}
-                </Button>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={rows.length >= 100}
+                    onClick={() => {
+                      setRows(current => {
+                        if (current.length >= 100) return current;
+                        const from = current.findIndex(candidate => candidate.id === row.id);
+                        if (from < 0) return current;
+                        const copy = { ...current[from]!, id: crypto.randomUUID() };
+                        return [...current.slice(0, from + 1), copy, ...current.slice(from + 1)];
+                      });
+                    }}
+                  >
+                    {t('quickCatalogDuplicate')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={rows.length === 1}
+                    onClick={() => {
+                      setRows(current =>
+                        current.length > 1
+                          ? current.filter(candidate => candidate.id !== row.id)
+                          : current
+                      );
+                    }}
+                  >
+                    {t('quickCatalogRemove')}
+                  </Button>
+                </div>
               </div>
             ))}
             <Button
+              className="self-start"
+              variant="outline"
               size="sm"
               disabled={rows.length >= 100}
               onClick={() => {
@@ -417,25 +443,28 @@ export function QuickCatalogs({
             >
               {t('quickCatalogAdd')}
             </Button>
-            <Checkbox label={t('quickCatalogRestitch')} checked={restitch} onChange={setRestitch} />
-            {restitch && (
-              <Input
-                type="number"
-                width="narrow"
-                aria-label={t('quickCatalogVariations')}
-                min={1}
-                max={productCount}
-                value={variationCount}
-                onChange={event => {
-                  const value = event.currentTarget.valueAsNumber;
-                  if (Number.isSafeInteger(value) && value >= 1 && value <= productCount)
-                    setVariationCount(value);
-                }}
+            <div className="flex flex-wrap items-center gap-3">
+              <Checkbox
+                label={t('quickCatalogRestitch')}
+                checked={restitch}
+                onChange={setRestitch}
               />
-            )}
-            <Button variant="primary" disabled={busy} onClick={() => void submit()}>
-              {t('quickCatalogGenerate')}
-            </Button>
+              {restitch && (
+                <Input
+                  type="number"
+                  width="narrow"
+                  aria-label={t('quickCatalogVariations')}
+                  min={1}
+                  max={productCount}
+                  value={variationCount}
+                  onChange={event => {
+                    const value = event.currentTarget.valueAsNumber;
+                    if (Number.isSafeInteger(value) && value >= 1 && value <= productCount)
+                      setVariationCount(value);
+                  }}
+                />
+              )}
+            </div>
           </>
         )}
       </div>

@@ -761,25 +761,26 @@ function LaunchSpaceContent({
               </div>
             </TaskFiltersButton>
           </TaskDateFilterControl>
-          {actorId && can('upload') && (
-            <Button type="button" variant="ghost" onClick={() => setShowQuickCatalogs(true)}>
-              {t('quickCatalogs')}
+          <div className="ms-auto flex flex-wrap items-center gap-2">
+            {actorId && can('upload') && (
+              <Button type="button" variant="ghost" onClick={() => setShowQuickCatalogs(true)}>
+                {t('quickCatalogs')}
+              </Button>
+            )}
+            <Button type="button" variant="ghost" onClick={() => setShowNameSettings(true)}>
+              {t('launchNameSettings')}
             </Button>
-          )}
-          <Button type="button" variant="ghost" onClick={() => setShowNameSettings(true)}>
-            {t('launchNameSettings')}
-          </Button>
-          {can('edit') && (
-            <Button
-              type="button"
-              className="launch-list-new"
-              variant={selectedIds.size ? 'outline' : 'primary'}
-              onClick={() => route('new', 'settings')}
-            >
-              <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-              {t('launchesNew')}
-            </Button>
-          )}
+            {can('edit') && (
+              <Button
+                type="button"
+                variant={selectedIds.size ? 'outline' : 'primary'}
+                onClick={() => route('new', 'settings')}
+              >
+                <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                {t('launchesNew')}
+              </Button>
+            )}
+          </div>
         </div>
         {selectedIds.size > 0 && (
           <SelectionBar

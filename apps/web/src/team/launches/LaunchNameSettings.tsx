@@ -11,7 +11,7 @@ import {
 } from '@video-compressor/shared';
 import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchApi } from '../../api/team';
-import { Button, Chip, Input, Modal } from '../../components/ui/index';
+import { Button, Chip, Input, Modal, Tabs } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 
@@ -72,8 +72,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
     onChange(updated);
   };
   return (
-    <section className="flex flex-col gap-2" aria-label={title}>
-      <h3>{title}</h3>
+    <section className="flex min-w-0 flex-col gap-3" aria-label={title}>
       <div className="flex flex-wrap gap-2">
         {blocks?.map((block, index) => {
           const label =
@@ -121,8 +120,22 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
           );
         })}
       </div>
-      <output className="break-all">{rendered || t('launchNameEmpty')}</output>
-      <Button size="sm" variant="ghost" onClick={() => setWithoutOffer(value => !value)}>
+      <div className="flex flex-col gap-1">
+        <span className="text-caption font-medium">{t('launchesPreview')}</span>
+        <output
+          className="block break-words rounded-md border px-4 py-3 text-body font-medium"
+          aria-live="polite"
+        >
+          {rendered || t('launchNameEmpty')}
+        </output>
+      </div>
+      <Button
+        className="self-start"
+        size="sm"
+        variant="ghost"
+        aria-pressed={withoutOffer}
+        onClick={() => setWithoutOffer(value => !value)}
+      >
         {withoutOffer ? t('launchNameWithOffer') : t('launchNameWithoutOffer')}
       </Button>
       {editable && (
@@ -161,6 +174,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
             <Input
               width="narrow"
               aria-label={t('launchNameLiteral')}
+              placeholder={t('launchNameLiteral')}
               value={text}
               maxLength={256}
               onChange={event => setText(event.currentTarget.value)}
@@ -169,6 +183,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               <Button
                 key={kind}
                 size="sm"
+                variant="outline"
                 disabled={!text || (blocks?.length ?? 0) >= 100}
                 onClick={() => {
                   insert({ kind, text });
@@ -253,8 +268,25 @@ export function LaunchNameSettings({
     }
   };
 
+  const [templateTab, setTemplateTab] = useState<'campaign' | 'catalog'>('campaign');
   return (
-    <Modal title={t('launchNameSettings')} onClose={() => !busy && onClose()}>
+    <Modal
+      title={t('launchNameSettings')}
+      size="lg"
+      onClose={() => !busy && onClose()}
+      footer={
+        editable && templates !== undefined ? (
+          <>
+            <Button variant="ghost" disabled={busy} onClick={onClose}>
+              {t('cancel')}
+            </Button>
+            <Button variant="primary" disabled={busy} onClick={() => void save()}>
+              {t('launchNameSave')}
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
       <div className="flex flex-col gap-4 p-4">
         {error !== undefined && (
           <div role="alert" className="flex flex-wrap items-center gap-2">
@@ -269,40 +301,48 @@ export function LaunchNameSettings({
         )}
         {templates !== undefined && (
           <>
-            <TemplateEditor
-              title={t('launchNameCampaign')}
-              fields={CAMPAIGN_NAME_FIELDS}
-              example={campaignExample}
-              defaultName={launchCampaignName(
-                {
-                  launchDate: '2026-11-30',
-                  creativeAlias: 'Video+2',
-                  method: 'catalog',
-                  gender: 'M',
-                  age: 45,
-                  advantagePlus: true
-                },
-                { social: 'g1', agentId: '892', offer: 'ProCaps' },
-                { budget: 25, ordinal: 1, adStart: 1, adEnd: 3 }
-              )}
-              blocks={campaign}
-              editable={editable && !busy}
-              onChange={setCampaign}
+            <Tabs
+              value={templateTab}
+              onChange={setTemplateTab}
+              label={t('launchNameSettings')}
+              items={[
+                { id: 'campaign', label: t('launchNameCampaign') },
+                { id: 'catalog', label: t('launchNameCatalog') }
+              ]}
             />
-            <TemplateEditor
-              title={t('launchNameCatalog')}
-              fields={CATALOG_NAME_FIELDS}
-              example={catalogExample}
-              defaultName={productCatalogName('Video.mp4', 1, 2)}
-              blocks={catalog}
-              editable={editable && !busy}
-              onChange={setCatalog}
-            />
-            {editable && (
-              <Button variant="primary" disabled={busy} onClick={() => void save()}>
-                {t('launchNameSave')}
-              </Button>
-            )}
+            <div hidden={templateTab !== 'campaign'}>
+              <TemplateEditor
+                title={t('launchNameCampaign')}
+                fields={CAMPAIGN_NAME_FIELDS}
+                example={campaignExample}
+                defaultName={launchCampaignName(
+                  {
+                    launchDate: '2026-11-30',
+                    creativeAlias: 'Video+2',
+                    method: 'catalog',
+                    gender: 'M',
+                    age: 45,
+                    advantagePlus: true
+                  },
+                  { social: 'g1', agentId: '892', offer: 'ProCaps' },
+                  { budget: 25, ordinal: 1, adStart: 1, adEnd: 3 }
+                )}
+                blocks={campaign}
+                editable={editable && !busy}
+                onChange={setCampaign}
+              />
+            </div>
+            <div hidden={templateTab !== 'catalog'}>
+              <TemplateEditor
+                title={t('launchNameCatalog')}
+                fields={CATALOG_NAME_FIELDS}
+                example={catalogExample}
+                defaultName={productCatalogName('Video.mp4', 1, 2)}
+                blocks={catalog}
+                editable={editable && !busy}
+                onChange={setCatalog}
+              />
+            </div>
           </>
         )}
       </div>
