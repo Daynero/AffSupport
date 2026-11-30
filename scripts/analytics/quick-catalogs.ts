@@ -46,7 +46,8 @@ export async function inspectQuickCatalogs(
     `with attempts as (
        select distinct attempt_id from public.analytics_quick_catalog_rows
        where (attempt_id = $1::uuid or attempt_key = $1::uuid or child_key = $1::uuid
-         or catalog_id = $1::uuid) and created_at <= $2::timestamptz
+         or (catalog_id = $1::uuid and updated_at <= $2::timestamptz))
+         and created_at <= $2::timestamptz
        limit 2
      )
      select r.attempt_id::text, r.created_at::text,
@@ -86,7 +87,8 @@ export async function inspectQuickCatalogs(
       matched_by: [...new Set([...core.matched_by, 'authoritative_table' as const])],
       quick_catalogs: evidence
     };
-  const observed = ['batch_committed'];
+  const observed: string[] = [];
+  if (records.some(row => row.ordinal !== null)) observed.push('batch_committed');
   if (records.some(row => (row.claims ?? 0) > 0)) observed.push('worker_claimed');
   if (records.some(row => row.state === 'ready')) observed.push('catalog_registered');
   if (records.some(row => row.canceled_at)) observed.push('cancel_requested');
@@ -99,7 +101,7 @@ export async function inspectQuickCatalogs(
     tool: 'team',
     terminal: null,
     stages: { expected, observed, missing: expected.filter(stage => !observed.includes(stage)) },
-    last_proven_stage: observed.at(-1)!,
+    last_proven_stage: observed.at(-1) ?? null,
     first_seen_at: records[0]!.created_at,
     last_seen_at:
       records
