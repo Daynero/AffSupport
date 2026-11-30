@@ -679,7 +679,7 @@ export async function spaceMaterialUrl(input: {
   teamId: string;
   materialId: string;
   derivative?: SpaceDerivativeVariant;
-  download?: string;
+  download?: boolean;
   /** A read was refused with the grant in hand (401): ask for a new one, once. */
   freshGrant?: boolean;
 }): Promise<{ url: string; expiresAt: string; facts: SpaceMaterialFacts }> {
@@ -708,7 +708,7 @@ export async function spaceMaterialUrl(input: {
             }
           }
         : {}),
-      ...(input.download !== undefined ? { download: input.download } : {})
+      ...(input.download ? { download: facts.name ?? 'download' } : {})
     }),
     expiresAt: grant.expiresAt,
     facts

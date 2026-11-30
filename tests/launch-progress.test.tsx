@@ -511,6 +511,25 @@ it('labels disconnected progress as unconfirmed and leaves an explicit status re
   expect(screen.queryByRole('button', { name: 'Check status' })).toBeNull();
 });
 
+it('reads a quick R2 catalog result before the normal polling interval', async () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn(async () => {});
+  render(
+    <LaunchGenerationProgress
+      generation={generation}
+      method="catalog"
+      space
+      onRefresh={refresh}
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+  });
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
 it('gives a refused status read the same patience before asking to retry (1.4.3 QA)', async () => {
   vi.useFakeTimers();
   // A restarted agent still refusing its set made the launch read fail with a

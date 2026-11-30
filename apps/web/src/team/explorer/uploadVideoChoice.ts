@@ -1,4 +1,3 @@
-import { useCallback, useRef } from 'react';
 import {
   classifyMaterial,
   DEFAULT_CUSTOM_FINAL_IMAGE_DURATION_SECONDS,
@@ -7,7 +6,6 @@ import {
   type TeamRestitchDefaults
 } from '@video-compressor/shared';
 import { useOptionalAgent } from '../../AgentContext';
-import type { AgentQueue, AgentQueueItem } from './useAgentQueue';
 
 /**
  * What happens to the videos in a drop (070, owner 2026-11-24): kept as they are, or put in
@@ -67,46 +65,13 @@ export function unstitchDefaults(): TeamRestitchDefaults {
   };
 }
 
-/**
- * One queue job per uploaded video: the trimmed file is written over the upload as its new
- * version (013's overwrite), so the space holds one file — trimmed — and Drive keeps the
- * original as the previous version. A video with nothing to cut fails its job and stays as
- * it was uploaded.
- */
-export function trimJobs(
-  videos: ReadonlyArray<{ materialId: string; name: string; folderId: string | null }>
-): AgentQueueItem[] {
-  return videos.map(video => ({
-    id: video.materialId,
-    name: video.name,
-    folderId: video.folderId,
-    tool: 'restitch' as const,
-    outputName: video.name,
-    versionOf: video.materialId,
-    options: { defaults: unstitchDefaults(), prepared: null }
-  }));
-}
-
-/**
- * Whether this explorer can cut a drop's stitching, and where the trims go: the person may
- * process here and the local app can run the re-stitch. Otherwise there is one answer, and
- * the drop asks nothing.
- */
-export function useUploadTrimming(
-  permissions: TeamPermissions | null,
-  queue: Pick<AgentQueue, 'enqueue'>
-): { canTrim: boolean; onTrimVideos: (jobs: AgentQueueItem[]) => void } {
+export function useCanTrimUpload(permissions: TeamPermissions | null): boolean {
   const agent = useOptionalAgent();
-  /* The queue's enqueue is remade every render; a drop that finishes later reaches the queue
-     as it is then, not as it was when the files were dropped. */
-  const enqueue = useRef(queue.enqueue);
-  enqueue.current = queue.enqueue;
-  const onTrimVideos = useCallback((jobs: AgentQueueItem[]) => enqueue.current(jobs), []);
-  return {
-    canTrim:
-      Boolean(permissions?.process) &&
-      agent?.teamWorkspaceAvailable === true &&
-      toolContractCompatible('stitcher', agent.toolContracts ?? {}),
-    onTrimVideos
-  };
+  const contracts = agent?.toolContracts ?? {};
+  return (
+    Boolean(permissions?.process) &&
+    agent?.teamWorkspaceAvailable === true &&
+    toolContractCompatible('stitcher', contracts) &&
+    (contracts.teamUploadTrim ?? 0) >= 1
+  );
 }

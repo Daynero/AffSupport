@@ -1,3 +1,5 @@
+import { useOptionalAgent } from '../../AgentContext';
+import { cleanDeliverySupported } from '@video-compressor/shared';
 import { downloadMaterial, type DownloadMetadata } from '../materials/download-material';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
@@ -106,6 +108,7 @@ export function useMaterialActions(input: {
     onChanged
   } = input;
 
+  const agent = useOptionalAgent();
   const { t } = useI18n();
   const { push, update, dismiss } = useToasts();
   const currentScope = useRef({ teamId, materialId: material.id, client });
@@ -302,11 +305,14 @@ export function useMaterialActions(input: {
           materialId: material.id,
           fileName: material.name,
           metadata,
+          askAgentDestination:
+            agent?.teamWorkspaceAvailability === 'ready' &&
+            (metadata === 'original' || cleanDeliverySupported(agent.toolContracts ?? {})),
           requestDownload: (team, id, consumer) => client.requestDownload(team, id, consumer),
           downloadWithAgent: input => client.downloadWithAgent(input)
         })
       ),
-    [client, material.id, material.name, run, teamId]
+    [agent, client, material.id, material.name, run, teamId]
   );
   const download = useCallback(() => deliver('clean'), [deliver]);
   const downloadWithMetadata = useCallback(() => deliver('original'), [deliver]);

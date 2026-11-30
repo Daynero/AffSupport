@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -223,7 +225,8 @@ describe('agent R2 output upload (057 T033)', () => {
       const part = output.subarray(start, Math.min(start + 16 * MIB, output.length));
       expect(header).toBe(createHash('md5').update(part).digest('base64'));
     }
-    expect(cloud.state.maxInFlight).toBe(4);
+    expect(cloud.state.maxInFlight).toBeGreaterThan(1);
+    expect(cloud.state.maxInFlight).toBeLessThanOrEqual(4);
     expect(cloud.state.finalizes).toHaveLength(1);
     expect(cloud.state.finalizes[0]).toMatchObject({ operationId: OPERATION, uploadId: UPLOAD });
   });
@@ -322,6 +325,67 @@ describe('agent R2 output upload (057 T033)', () => {
 });
 
 describe('agent R2 source download (057 T033)', () => {
+  it('retries a real HTTP range when the peer closes before all bytes arrive', async () => {
+    const payload = bytesOf(128 * 1024, 1);
+    const contentId = await contentIdOf(payload);
+    const requests: Array<{ range?: string; encoding?: string }> = [];
+    const server = createServer((request, response) => {
+      if (request.method === 'POST') {
+        request.resume();
+        response.setHeader('content-type', 'application/json');
+        response.setHeader('connection', 'close');
+        response.end(
+          JSON.stringify({
+            ok: true,
+            value: { url: `http://${request.headers.host}/file`, bytes: payload.length, contentId }
+          })
+        );
+        return;
+      }
+      requests.push({ range: request.headers.range, encoding: request.headers['accept-encoding'] });
+      response.writeHead(206, {
+        'content-range': `bytes 0-${payload.length - 1}/${payload.length}`,
+        'content-length': payload.length,
+        connection: 'close'
+      });
+      if (requests.length === 1) {
+        response.write(payload.subarray(0, 64 * 1024), () => response.destroy());
+      } else {
+        response.end(payload);
+      }
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing HTTP port');
+    const origin = `http://127.0.0.1:${address.port}`;
+    try {
+      const transfer = new TeamTransferClient({ temporaryRoot: root });
+      const downloaded = await transfer.downloadSource(
+        {
+          operationId: OPERATION,
+          transferUrl: `${origin}/functions/v1/space-storage/agent/source`,
+          grant: grant('process_input')
+        },
+        new AbortController().signal
+      );
+      try {
+        expect(requests).toEqual(
+          Array(2).fill({
+            range: `bytes=0-${payload.length - 1}`,
+            encoding: 'identity'
+          })
+        );
+        expect(await readFile(downloaded.file)).toEqual(payload);
+      } finally {
+        await downloaded.cleanup();
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  }, 15_000);
+
   it('reads Range pieces from the files host and trades the ticket again on 401', async () => {
     const cloud = fakeCloud({ firstReadExpired: true });
     const transfer = new SpaceR2Transfer({

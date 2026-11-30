@@ -595,6 +595,8 @@ export const en = {
   launchesProgressCatalog: 'Catalog',
   launchesProgressResult: 'Result',
   launchesProgressRetryCancel: 'Retry cancellation',
+  launchesProgressCatalogVideoTooLarge:
+    'A video exceeds the catalog publication limit. Replace it with a smaller file and generate again.',
   launchesProgressRecovering:
     'The run was interrupted and continues on its own, usually within a minute or two. Confirmed stages are preserved.',
   launchesProgressReconciling: 'Updating generation status. Confirmed stages are preserved.',
@@ -936,6 +938,7 @@ export const en = {
   launchCreativeRemoveOf: 'Remove {name}',
   launchCreativesMixed: 'One launch takes either videos or images',
   launchCreativeDuplicate: 'This file is already selected',
+  launchCreativeVideoSizeLimit: 'Choose a video of up to 2 GiB for an R2 catalog.',
   launchCreativesLimit: 'There can be no more creatives than the 400 catalog products',
   launchCreativeKindVideo: 'Video',
   launchCreativeKindImage: 'Image',
@@ -3217,6 +3220,7 @@ export const en = {
   teamSelectionDownloadWithMetadata: 'Download with metadata ({count})',
   teamSelectionDownloadFoldersSkipped:
     'Folders are not downloaded: {count} skipped. Open the folder and select the files in it.',
+  teamSelectionDownloadFolderEmpty: 'The selected folders contain no files.',
   teamSelectionDownloadFolderFallback: 'Selected',
   teamSelectionDownloadProgress: 'Downloading: {done} of {total}',
   teamSelectionDownloadSaved: 'Files downloaded: {count}.',
@@ -4076,8 +4080,7 @@ export const en = {
   teamUploadVideoQuestion: 'Videos in this upload: {count}. How should they go in?',
   teamUploadVideoOriginal: 'Original',
   teamUploadVideoTrim: 'Trim the stitching',
-  teamUploadVideoTrimHint:
-    'Removes the start and end images the video was stitched with. The space keeps the trimmed file, with the original as its previous version.',
+  teamUploadVideoTrimHint: 'Only the trimmed video is uploaded, using the original filename.',
   teamUploadVideoCancel: 'Cancel',
   teamTrimQueueTitle: 'Trimming the stitching',
   teamTrimQueueDone: 'Stitching trimmed: {count}',
@@ -4093,6 +4096,7 @@ export const en = {
   teamUploadConflictForRest: 'Do the same for the other {count}',
   teamExplorerUploadSkipped: '{name} skipped',
   teamExplorerUploadedOne: '{name} uploaded',
+  teamExplorerUploadAlreadyPresent: 'The content of “{name}” is already in this space.',
   teamExplorerUploadFailedFor: 'Could not upload {name}. {reason}',
   teamExplorerTrashedCount: 'Moved {count} files to trash',
   teamExplorerMovedUndo: 'Undo',

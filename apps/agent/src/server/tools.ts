@@ -121,6 +121,7 @@ export interface ToolModulesDeps {
     landings: TeamLandingRenderBridge;
     library: CreativeLibraryProcessBridge;
     restitch: RestitchPrepareBridge;
+    trimUpload?: import('../team-bridge/process.js').TeamProcessDelegate;
     events: EventChannel<TeamOperationEvent>;
   };
 }
@@ -132,6 +133,7 @@ export interface ToolModulesDeps {
  */
 export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
   const { compressor, mediaActions, landing, landingPreview, transcription, teamWorkspace } = deps;
+  let trimUploadBusy = () => false;
   const { stitcher } = deps;
   const directoryIntake = new DirectoryIntake();
   return [
@@ -242,7 +244,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
       register: (app, ctx) => {
         if (teamWorkspace.recovery)
           registerRecoveryRoutes(app, teamWorkspace.recovery, ctx.acceptingNewTasks);
-        registerTeamBridgeRoutes(app, {
+        trimUploadBusy = registerTeamBridgeRoutes(app, {
           screenCache: teamWorkspace.screenCache,
           nativeRestitch: teamWorkspace.nativeRestitch,
           catalogForeground: teamWorkspace.catalogForeground,
@@ -254,6 +256,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
           landings: teamWorkspace.landings,
           library: teamWorkspace.library,
           restitch: teamWorkspace.restitch,
+          trimUpload: teamWorkspace.trimUpload,
           events: teamWorkspace.events,
           acceptingNewTasks: ctx.acceptingNewTasks
         });
@@ -267,6 +270,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
         teamWorkspace.landings.busy() ||
         teamWorkspace.library.busy() ||
         teamWorkspace.restitch.busy() ||
+        trimUploadBusy() ||
         (teamWorkspace.nativeRestitch?.busy() ?? false) ||
         (teamWorkspace.catalogForeground?.busy() ?? false) ||
         (teamWorkspace.recovery?.busyForUpdate() ?? false),

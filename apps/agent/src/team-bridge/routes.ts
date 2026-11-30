@@ -1,7 +1,12 @@
 import type { CatalogVideoForegroundController } from './catalog-video-foreground.js';
 import type { NativeRestitchController } from './native-restitch-controller.js';
 import type { TeamScreenCache } from './screen-cache.js';
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+import { MAX_MEDIA_UPLOAD_BYTES } from '../server/upload-limits.js';
 import { recordRetiredCommand } from '../transcription/diagnostics.js';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
@@ -22,7 +27,7 @@ import type { TeamOperationEvent } from './events.js';
 import { TeamLandingRenderError, type TeamLandingRenderBridge } from './landing-gallery.js';
 import type { CreativeLibraryProcessBridge, CreativeLibraryProcessRequest } from './library.js';
 import type { TeamPreviewBridge, TeamPreviewTransferRequest } from './preview.js';
-import type { TeamProcessBridge, TeamProcessRequest } from './process.js';
+import type { TeamProcessBridge, TeamProcessDelegate, TeamProcessRequest } from './process.js';
 import type { RestitchPrepareBridge, RestitchPrepareRequest } from './restitch-prepare.js';
 import type { TeamPosterBridge, TeamPosterRequest } from './poster.js';
 import { spaceDerivativeRequest, type SpaceDerivativeBridge } from './r2-derivatives.js';
@@ -40,6 +45,7 @@ export interface TeamBridgeRoutesDeps {
   landings: TeamLandingRenderBridge;
   library: CreativeLibraryProcessBridge;
   restitch: RestitchPrepareBridge;
+  trimUpload?: TeamProcessDelegate;
   events: EventChannel<TeamOperationEvent>;
   acceptingNewTasks: () => boolean;
 }
@@ -58,10 +64,70 @@ export function registerTeamBridgeRoutes(
     landings,
     library,
     restitch,
+    trimUpload,
     events,
     acceptingNewTasks
   }: TeamBridgeRoutesDeps
 ) {
+  let trimmingUploads = 0;
+  app.post('/api/team/uploads/trim', async (request, reply) => {
+    if (!trimUpload) return reply.code(501).send({ error: 'AGENT_UPDATE_REQUIRED' });
+    if (!acceptingNewTasks() || trimmingUploads >= 3)
+      return reply.code(409).send({ error: 'WRONG_STATE' });
+    trimmingUploads += 1;
+    const controller = new AbortController();
+    const disconnected = () => controller.abort();
+    reply.raw.once('close', disconnected);
+    let workspace: string | undefined;
+    let disposeResult: (() => Promise<void>) | undefined;
+    const cleanup = async () => {
+      reply.raw.off('close', disconnected);
+      try {
+        await disposeResult?.();
+      } finally {
+        try {
+          if (workspace) await rm(workspace, { recursive: true, force: true });
+        } finally {
+          trimmingUploads -= 1;
+        }
+      }
+    };
+    try {
+      const part = await request.file({ limits: { files: 1, fileSize: MAX_MEDIA_UPLOAD_BYTES } });
+      if (!part || part.fieldname !== 'file') throw new Error('INVALID_INPUT');
+      const fields = part.fields.options;
+      const options =
+        fields && !Array.isArray(fields) && 'value' in fields && typeof fields.value === 'string'
+          ? JSON.parse(fields.value)
+          : null;
+      if (options?.defaults?.operation !== 'unstitch') throw new Error('INVALID_INPUT');
+      workspace = await mkdtemp(path.join(tmpdir(), 'soty-trim-upload-'));
+      const sourceFile = path.join(workspace, 'source' + path.extname(part.filename).slice(0, 12));
+      await pipeline(part.file, createWriteStream(sourceFile), { signal: controller.signal });
+      if (part.file.truncated) throw new Error('LIMIT_EXCEEDED');
+      const result = await trimUpload({
+        operationId: randomUUID(),
+        workspace,
+        sourceFile,
+        sourceSizeBytes: (await stat(sourceFile)).size,
+        sourceVersion: null,
+        sourceChecksum: null,
+        options: { defaults: options.defaults },
+        signal: controller.signal,
+        onProgress: () => {},
+        pausable: () => {}
+      });
+      disposeResult = result.cleanup;
+      controller.signal.throwIfAborted();
+      const output = createReadStream(result.file);
+      output.once('close', () => void cleanup().catch(() => undefined));
+      reply.raw.once('close', () => output.destroy());
+      return reply.type(result.mimeType).header('Content-Length', result.sizeBytes).send(output);
+    } catch (error) {
+      await cleanup().catch(() => undefined);
+      return reply.code(422).send({ error: safeErrorCode(error, 'PROCESS_FAILED') });
+    }
+  });
   app.get('/api/team/catalog-video/foreground/capabilities', async () => ({
     protocolVersion: catalogForeground ? 1 : 0,
     available: Boolean(catalogForeground)
@@ -412,6 +478,7 @@ export function registerTeamBridgeRoutes(
       closed: await preview.close(request.params.operationId)
     })
   );
+  return () => trimmingUploads > 0;
 }
 
 function previewRequest(value: unknown): TeamPreviewTransferRequest | null {
@@ -606,16 +673,11 @@ function downloadRequest(value: unknown): TeamAgentDownloadRequest | null {
     transferGrant,
     fileName: value.fileName,
     destination,
+    ...(Array.isArray(value.folders) ? { folders: value.folders } : {}),
     process: step,
     compress,
     // 073: a download is clean unless the caller asks for the original by name.
     metadata: value.metadata === 'keep' ? 'keep' : 'strip',
-    // 073: a selection's batch names its folder under Downloads/Soty; the bridge sanitizes it.
-    ...(typeof value.saveInto === 'string' &&
-    value.saveInto.length > 0 &&
-    value.saveInto.length <= 255
-      ? { saveInto: value.saveInto }
-      : {}),
     ...(value.reveal === false ? { reveal: false } : {})
   };
 }

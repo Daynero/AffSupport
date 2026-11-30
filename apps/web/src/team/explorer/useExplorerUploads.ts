@@ -1,7 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
-import type { TeamPermissions } from '@video-compressor/shared';
+import {
+  NATIVE_DIRECTORY_READ_MAX_BYTES,
+  type NativeDirectoryFileSource,
+  type TeamPermissions
+} from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
-import { selectNativeDirectory } from '../../api/client';
+import { selectNativeDirectory, trimVideoForUpload } from '../../api/client';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -17,7 +21,6 @@ import {
 } from './localManifest';
 import type {
   useOptionalWorkspaceOperations,
-  WorkspaceOperationGroup,
   WorkspaceUploadRequest
 } from './WorkspaceOperationsProvider';
 import { confirmWorkspaceCatalog, findFolderConflicts } from './catalogPostcondition';
@@ -25,15 +28,53 @@ import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
 import type { UploadFile } from './ExplorerDropZone';
 import type { ExplorerShellClient } from './ExplorerShell';
-import type { AgentQueueItem } from './useAgentQueue';
 import {
   isVideoUpload,
   rememberVideoChoice,
-  trimJobs,
+  unstitchDefaults,
   type UploadVideoChoice
 } from './uploadVideoChoice';
 import { openSpaceStorage, spaceStorageNotice } from '../storage/SpaceStorageWarning';
 import { useStorageWords } from '../storage/useSpaceStorage';
+
+async function prepareTrimmedUpload(
+  source: File | NativeDirectoryFileSource,
+  signal?: AbortSignal
+): Promise<File> {
+  try {
+    if (source instanceof File) return await trimVideoForUpload(source, unstitchDefaults(), signal);
+    const directory = await navigator.storage.getDirectory();
+    const temporaryName = crypto.randomUUID();
+    const temporary = await directory.getFileHandle(temporaryName, { create: true });
+    try {
+      const writer = await temporary.createWritable();
+      try {
+        const chunkBytes = NATIVE_DIRECTORY_READ_MAX_BYTES;
+        for (let start = 0; start < source.size; start += chunkBytes) {
+          signal?.throwIfAborted();
+          const end = Math.min(start + chunkBytes, source.size);
+          const bytes = await source.readChunk(start, end, signal);
+          if (bytes.size !== end - start) throw new Error('SOURCE_CHANGED');
+          await writer.write(bytes);
+        }
+        await writer.close();
+      } catch (cause) {
+        await writer.abort().catch(() => undefined);
+        throw cause;
+      }
+      const file = new File([await temporary.getFile()], source.name, { type: source.type });
+      return await trimVideoForUpload(file, unstitchDefaults(), signal);
+    } finally {
+      await directory.removeEntry(temporaryName).catch(() => undefined);
+    }
+  } catch (cause) {
+    const code =
+      cause instanceof Error && cause.message === 'AGENT_UPDATE_REQUIRED'
+        ? 'AGENT_UPDATE_REQUIRED'
+        : 'PROCESS_FAILED';
+    throw Object.assign(new Error(code, { cause }), { code });
+  }
+}
 
 /** The one question a drop with videos in it waits on (070): how many, and the answer. */
 export interface UploadVideoQuestion {
@@ -81,8 +122,7 @@ export function useExplorerUploads({
   onChanged,
   changed,
   onFolderCreated,
-  canTrim = false,
-  onTrimVideos
+  canTrim = false
 }: {
   teamId: string;
   client: ExplorerShellClient;
@@ -105,7 +145,6 @@ export function useExplorerUploads({
    */
   canTrim?: boolean;
   /** The trims a drop asked for, once its videos are in the space. */
-  onTrimVideos?: (jobs: AgentQueueItem[]) => void;
 }) {
   const { t } = useI18n();
   // The scale's words, read by the upload when it runs (a fresh object each render).
@@ -137,7 +176,7 @@ export function useExplorerUploads({
   const questionCount = useRef(0);
   const askAboutVideos = useCallback(
     (videos: number): Promise<UploadVideoChoice | null> => {
-      if (videos === 0 || !canTrim || !onTrimVideos) return Promise.resolve('original');
+      if (videos === 0 || !canTrim) return Promise.resolve('original');
       const asked = questionTurn.current.then(
         () =>
           new Promise<UploadVideoChoice | null>(resolve => {
@@ -155,7 +194,7 @@ export function useExplorerUploads({
       questionTurn.current = asked;
       return asked;
     },
-    [canTrim, onTrimVideos]
+    [canTrim]
   );
 
   /** Files dropped on the content area, or picked from the "Add files" input. */
@@ -190,7 +229,6 @@ export function useExplorerUploads({
         });
         if (notice.level === 'full') return;
       }
-      const toTrim: { materialId: string; name: string; folderId: string | null }[] = [];
       // No folder open means the space root, which the server resolves from the
       // connection. Inferring it from the first top-level folder refused every
       // upload into an empty space — with a message about Drive being
@@ -283,23 +321,27 @@ export function useExplorerUploads({
           text: t('teamExplorerUploading', { name: file.name })
         });
         try {
-          const uploaded: unknown = await uploadTeamFile({
+          const source =
+            videoChoice === 'trim' && isVideoUpload(file.name, file.type)
+              ? await prepareTrimmedUpload(file)
+              : file;
+          const uploaded = await uploadTeamFile({
             teamId,
             destinationFolderId: fileDestination,
-            file,
+            file: source,
             conflictMode: 'keep_both',
             replaceMaterialId: null,
             // Replacing is a new version of the file already there: it keeps
             // its place, its tags and what came before it.
             versionOfMaterialId: choice === 'replace' && clash ? clash.id : null
           });
-          const materialId = resultMaterialId(uploaded);
-          if (videoChoice === 'trim' && materialId && isVideoUpload(file.name, file.type))
-            toTrim.push({ materialId, name: file.name, folderId: fileDestination });
+          const reused = isR2Space(teamId) && uploaded.reused;
           update(notice, {
-            tone: 'success',
+            tone: reused ? 'info' : 'success',
             sticky: false,
-            text: t('teamExplorerUploadedOne', { name: file.name })
+            text: t(reused ? 'teamExplorerUploadAlreadyPresent' : 'teamExplorerUploadedOne', {
+              name: file.name
+            })
           });
         } catch (cause) {
           update(notice, {
@@ -318,13 +360,11 @@ export function useExplorerUploads({
           changed();
         }
       }
-      if (toTrim.length > 0) onTrimVideos?.(trimJobs(toTrim));
     },
     [
       askAboutVideos,
       changed,
       currentFolderId,
-      onTrimVideos,
       page.rows,
       permissions?.upload,
       push,
@@ -403,21 +443,25 @@ export function useExplorerUploads({
           })
         });
         dismiss(preparingToast);
-        /* A retry is the same files chosen again to finish an interrupted upload: it was
-           asked about when it started, and asking again would only stand in its way. */
-        const videoChoice = retryGroup
-          ? 'original'
-          : await askAboutVideos(
-              manifest.entries.filter(
-                entry => entry.kind === 'file' && isVideoUpload(entry.relativePath, entry.mimeType)
-              ).length
-            );
+        const videoChoice = await askAboutVideos(
+          manifest.entries.filter(
+            entry => entry.kind === 'file' && isVideoUpload(entry.relativePath, entry.mimeType)
+          ).length
+        );
         if (!videoChoice) return;
         let remainingConflicts = manifest.totalFiles;
         const request: WorkspaceUploadRequest = {
           teamId,
           destination,
           manifest,
+          ...(videoChoice === 'trim'
+            ? {
+                prepareFile: async (source, signal) => {
+                  if (!isVideoUpload(source.name, source.type)) return source;
+                  return prepareTrimmedUpload(source, signal);
+                }
+              }
+            : {}),
           findConflicts: (folderId, names) => findFolderConflicts(client, teamId, folderId, names),
           onConflict: async ({ name, existingMaterialId }) => {
             const previous = conflictQueue;
@@ -455,20 +499,24 @@ export function useExplorerUploads({
           ? await workspaceOperations.retryUploadGroup(retryGroup.id, request)
           : await workspaceOperations.startUploadGroup(request);
         if (retryGroup && group.state === 'succeeded') onRetryComplete?.();
-        if (videoChoice === 'trim') {
-          const toTrim = uploadedVideos(manifest, group, destination.driveFolderId);
-          if (toTrim.length > 0) onTrimVideos?.(trimJobs(toTrim));
-        }
+        const singleFileReused =
+          group.state === 'succeeded' && group.items.length === 1 && group.items[0]?.reused;
         push({
-          tone:
-            group.state === 'succeeded'
+          tone: singleFileReused
+            ? 'info'
+            : group.state === 'succeeded'
               ? 'success'
               : group.state === 'partial' || group.state === 'canceled'
                 ? 'warning'
                 : 'error',
           text:
             group.state === 'succeeded'
-              ? t('teamExplorerUploadedOne', { name: manifest.roots[0]?.name ?? '' })
+              ? t(
+                  singleFileReused ? 'teamExplorerUploadAlreadyPresent' : 'teamExplorerUploadedOne',
+                  {
+                    name: manifest.roots[0]?.name ?? ''
+                  }
+                )
               : group.state === 'partial'
                 ? t('teamWorkspacePartial')
                 : group.state === 'canceled'
@@ -497,7 +545,6 @@ export function useExplorerUploads({
       nodeOf,
       onChanged,
       onRetryComplete,
-      onTrimVideos,
       page,
       permissions?.upload,
       push,
@@ -555,41 +602,4 @@ export function useExplorerUploads({
   );
 
   return { upload, uploadDrop, pickFolder, createFolder, uploading, conflict, videoQuestion };
-}
-
-function resultMaterialId(result: unknown): string | null {
-  return typeof result === 'object' &&
-    result !== null &&
-    'materialId' in result &&
-    typeof result.materialId === 'string'
-    ? result.materialId
-    : null;
-}
-
-/**
- * The videos of a finished upload group that are in the space, with the folder each landed
- * in: the drop's folder, or one the drop created on the way.
- */
-function uploadedVideos(
-  manifest: LocalManifest,
-  group: Pick<WorkspaceOperationGroup, 'items'>,
-  rootFolderId: string | null
-): { materialId: string; name: string; folderId: string | null }[] {
-  const items = new Map(group.items.map(item => [item.clientItemKey, item]));
-  const videos: { materialId: string; name: string; folderId: string | null }[] = [];
-  for (const entry of manifest.entries) {
-    if (entry.kind !== 'file' || !isVideoUpload(entry.relativePath, entry.mimeType)) continue;
-    const item = items.get(entry.clientItemKey);
-    if (!item || item.state !== 'succeeded' || !item.resultMaterialId) continue;
-    const folderId =
-      entry.parentKey === null
-        ? rootFolderId
-        : (items.get(entry.parentKey)?.resultFolderId ?? null);
-    videos.push({
-      materialId: item.resultMaterialId,
-      name: entry.relativePath.split('/').at(-1) ?? entry.relativePath,
-      folderId
-    });
-  }
-  return videos;
 }

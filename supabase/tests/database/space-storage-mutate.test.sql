@@ -1,5 +1,5 @@
 begin;
-select plan(37);
+select plan(40);
 
 -- 057 T024: rename, move, create_folder, copy, trash and restore in an R2 space, and emptying
 -- the trash (20261226160000). Revisions guard every change, the tree has no cycles, roles
@@ -98,13 +98,25 @@ select throws_ok(format($$select public.service_read_space_materials('05724000-0
 select throws_ok($$select pg_temp.mutate(pg_temp.editor(), jsonb_build_object('action','trash','materialIds',jsonb_build_array(pg_temp.id('a'))))$$,
  '42501','PERMISSION_DENIED','an editor may not delete');
 update public.team_members set base_role='admin' where team_id=pg_temp.team() and user_id=pg_temp.editor();
+insert into private.team_bulk_trash_groups(id,team_id,actor_id,source_ids)
+select '05724000-0000-4000-8000-000000000090',pg_temp.team(),pg_temp.editor(),array[pg_temp.id('a')];
+insert into private.team_bulk_trash_items(group_id,material_id,idempotency_key,requested_at)
+select '05724000-0000-4000-8000-000000000090',pg_temp.id('a'),'r2-trash-test',now();
+select is(private.bulk_trash_snapshot('05724000-0000-4000-8000-000000000090') #>> '{items,0,state}',
+ 'unknown','a request alone does not confirm R2 trash');
 select pg_temp.mutate(pg_temp.editor(), jsonb_build_object('action','trash','materialIds',jsonb_build_array(pg_temp.id('a'))));
+select is(private.bulk_trash_snapshot('05724000-0000-4000-8000-000000000090') #>> '{items,0,state}',
+ 'confirmed','committed R2 trash confirms the requested item');
+
 select is((select array_agg(lifecycle||':'||coalesce(folder_trash_root::text,'-') order by name) from public.team_materials
   where id in (pg_temp.id('a'),pg_temp.id('b'),pg_temp.id('f1'),pg_temp.id('copy'))),
  array['trashed:-','trashed:'||pg_temp.id('a'),'trashed:'||pg_temp.id('a'),'trashed:'||pg_temp.id('a')],'trashing a folder takes its subtree');
 select is((select string_agg(category||'='||bytes, ',' order by category) from public.space_storage_usage where team_id=pg_temp.team() and bytes>0),
  'trash=100','its bytes count as trash');
 select pg_temp.mutate(pg_temp.editor(), jsonb_build_object('action','restore','materialIds',jsonb_build_array(pg_temp.id('a'))));
+select is(private.bulk_trash_snapshot('05724000-0000-4000-8000-000000000090') #>> '{items,0,state}',
+ 'confirmed','restoring a file does not reopen a completed trash request');
+
 select is((select count(*)::integer from public.team_materials where id in (pg_temp.id('a'),pg_temp.id('b'),pg_temp.id('f1'),pg_temp.id('copy')) and lifecycle='active'),
  4,'restoring the folder brings the subtree back');
 select is((select string_agg(category||'='||bytes, ',' order by category) from public.space_storage_usage where team_id=pg_temp.team() and bytes>0),

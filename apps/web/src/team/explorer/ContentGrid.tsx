@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   LandingRenderPointer,
   RenderArtifactRef,
@@ -32,7 +32,7 @@ import {
 import type { CreativeRanksState } from '../ranks/useCreativeRanks';
 import { placeholderCount } from './placeholderCount';
 import { displayedSize, formatDate } from '../../format';
-import { isR2Space, spaceMaterialOf } from '../../api/space-storage';
+import { isR2Space, spaceMaterialOf, spaceMaterialUrl } from '../../api/space-storage';
 import { forgetSpaceMediaUrl } from '../storage/spaceMediaUrls';
 import { TileHoverFrames } from './TileHoverFrames';
 import { KIND_LABEL, KIND_REASON, previewSummary } from './rowKinds';
@@ -320,7 +320,8 @@ function Tile({
   companionSelected?: boolean;
 }) {
   const { t, language } = useI18n();
-  const pictureKey = `${row.id}:${row.driveVersion}`;
+  const pictureKey = `${row.id}:${row.driveVersion}${onR2 ? `:${session?.expiresAt ?? ''}` : ''}`;
+  const tileRetried = useRef<string | null>(null);
   const [broken, setBroken] = useState(() => knownBroken(pictureKey));
   /** It failed while this tile was on screen: the icon arrives, rather than was there. */
   const [fellBack, setFellBack] = useState(false);
@@ -328,6 +329,10 @@ function Tile({
   const [, setRetry] = useState(0);
   /** The sprite's one retry under a fresh address (T123); a clip without one stops there. */
   const spriteRetried = useRef(false);
+  const previewStartUrl = useCallback(
+    async () => (await spaceMaterialUrl({ teamId: row.teamId, materialId: row.id })).url,
+    [row.teamId, row.id]
+  );
   useEffect(() => {
     setBroken(knownBroken(pictureKey));
     setFellBack(false);
@@ -405,7 +410,12 @@ function Tile({
               // An R2 picture's kept address may carry a grant the browser's cache no longer
               // covers: forget it once and take the next from the current grant (T051).
               const contentId = onR2 ? spaceMaterialOf(row.teamId, row.id)?.contentId : null;
-              if (contentId && forgetSpaceMediaUrl(row.teamId, contentId, 'tile')) {
+              if (
+                contentId &&
+                tileRetried.current !== pictureKey &&
+                forgetSpaceMediaUrl(row.teamId, contentId, 'tile')
+              ) {
+                tileRetried.current = pictureKey;
                 setRetry(value => value + 1);
                 return;
               }
@@ -431,6 +441,7 @@ function Tile({
         {onR2 && row.kind === 'video' && thumbnail && session && client.spriteUrl && (
           <TileHoverFrames
             url={client.spriteUrl(session, row.id)}
+            startUrl={previewStartUrl}
             onUnavailable={() => {
               const contentId = spaceMaterialOf(row.teamId, row.id)?.contentId;
               if (spriteRetried.current || !contentId) return;

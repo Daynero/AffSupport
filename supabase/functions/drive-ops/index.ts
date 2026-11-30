@@ -4439,6 +4439,33 @@ Deno.serve(async request => {
           ...(spaceLaunch
             ? {
                 spaceStorage: true,
+                dispatchCatalog: (teamId: string, generationId: string, actor: string) => {
+                  const runtime = (
+                    globalThis as typeof globalThis & {
+                      EdgeRuntime?: { waitUntil(task: Promise<unknown>): void };
+                    }
+                  ).EdgeRuntime;
+                  if (!runtime?.waitUntil) return;
+                  // The generation is already durable. The normal fenced recovery pass
+                  // can pick it up if this worker stops.
+                  runtime.waitUntil(
+                    Promise.resolve()
+                      .then(() =>
+                        executeLaunchCatalog(
+                          spaceLaunchCatalogExecution(
+                            new Request(request.url, { headers: request.headers }),
+                            configured,
+                            teamId,
+                            actor
+                          ),
+                          teamId,
+                          generationId,
+                          actor
+                        )
+                      )
+                      .catch(() => undefined)
+                  );
+                },
                 proveSource: (
                   teamId: string,
                   actor: string,

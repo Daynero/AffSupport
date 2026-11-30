@@ -130,6 +130,11 @@ function s3Bucket() {
       headers['content-range'] = `bytes ${a}-${b}/${o.bytes.length}`;
       return new Response(slice, { status: 206, headers });
     }
+    // A compressible full R2 GET can be chunked and omit the length when encoding is negotiated.
+    if (request.method === 'GET' && request.headers.get('accept-encoding') !== 'identity') {
+      headers['content-encoding'] = 'gzip';
+      return new Response(o.bytes, { status: 200, headers });
+    }
     headers['content-length'] = String(o.bytes.length);
     return new Response(request.method === 'HEAD' ? null : o.bytes, { status: 200, headers });
   });

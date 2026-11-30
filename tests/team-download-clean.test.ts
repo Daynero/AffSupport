@@ -52,11 +52,6 @@ async function setup(stripMetadata?: (file: string) => Promise<unknown>) {
     },
     chooseDestination: vi.fn().mockResolvedValue(destination),
     reveal: vi.fn(),
-    outputFolder: async (folder: string) => {
-      const named = path.join(root, 'Downloads', folder);
-      await mkdir(named, { recursive: true });
-      return named;
-    },
     ...(stripMetadata ? { stripMetadata } : {})
   });
   const request = (metadata?: 'strip' | 'keep') => ({
@@ -91,14 +86,14 @@ describe('a team download through Soty (073)', () => {
     expect(await readFile(path.join(destination, saved.fileName))).toEqual(phoneJpeg);
   });
 
-  it('saves a selection batch into Downloads/Soty/<folder> without asking where', async () => {
-    const { bridge, request, root } = await setup();
-    const saved = await bridge.download({ ...request(), saveInto: '../GN / Гвінея' });
-    // One folder under Downloads/Soty, whatever the name tried to climb to.
-    expect(path.dirname(saved.destination!)).toBe(
-      path.join(await realpath(root), 'Downloads', 'Soty')
+  it('chooses a destination and creates only the selected source hierarchy inside it', async () => {
+    const { bridge, destination, request, root } = await setup();
+    const saved = await bridge.download({ ...request('keep'), folders: ['GN', 'Clips'] });
+    expect(saved.destination).toBe(await realpath(destination));
+    expect(await readFile(path.join(destination, 'GN', 'Clips', saved.fileName))).toEqual(
+      phoneJpeg
     );
-    expect(await readdir(saved.destination!)).toEqual(['photo.jpg']);
+    expect(await readdir(root)).toEqual(['out', 'source.bin']);
   });
 
   it('leaves no file behind when the picture could not be cleaned', async () => {

@@ -547,7 +547,13 @@ export async function executeLaunchCatalog(
       // The step stopped between images within this invocation's CPU. Hand the lease on at
       // once and wake the recovery pass: the next invocation resumes from the checkpoints
       // instead of waiting out a 180 s lease. A lost hand-off falls back to the lease.
-      await call(deps.service, 'service_yield_launch_generation', authority).catch(() => undefined);
+      await call(
+        deps.service,
+        error.waitingForVideoCopies
+          ? 'service_wait_launch_space_video_copies'
+          : 'service_yield_launch_generation',
+        authority
+      ).catch(() => undefined);
       return { id: generationId, state: 'running', yielded: true };
     }
     const failure = launchFailure(error);

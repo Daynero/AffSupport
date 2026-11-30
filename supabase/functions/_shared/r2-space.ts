@@ -532,16 +532,12 @@ export class SpaceR2 {
         range.length < 1)
     )
       invalidInput();
-    const headers = range
-      ? { Range: `bytes=${range.offset}-${range.offset + range.length - 1}` }
-      : undefined;
+    // R2 can gzip a full GET and replace Content-Length with chunked framing.
+    // Fetch decodes that stream, so request original bytes for both size and ranges.
+    const headers = new Headers({ 'Accept-Encoding': 'identity' });
+    if (range) headers.set('Range', `bytes=${range.offset}-${range.offset + range.length - 1}`);
     const response = await this.send(
-      await this.signer.sign(
-        new Request(this.endpoint(key), {
-          method: options.method,
-          ...(headers ? { headers } : {})
-        })
-      ),
+      await this.signer.sign(new Request(this.endpoint(key), { method: options.method, headers })),
       signal
     );
     const drop = async () => {

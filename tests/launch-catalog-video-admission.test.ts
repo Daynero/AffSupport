@@ -83,13 +83,20 @@ function fixture(
     return { data, error: null };
   });
   const proveSource = vi.fn(async () => undefined);
+  const dispatchCatalog = vi.fn();
   const run = () =>
     generateLaunch(
-      { caller: { rpc }, service: { rpc }, catalogReady: async () => undefined, proveSource },
+      {
+        caller: { rpc },
+        service: { rpc },
+        catalogReady: async () => undefined,
+        proveSource,
+        dispatchCatalog
+      },
       { teamId: id(1), launchId: id(2), expectedVersion: 'v1', requestKey: id(3) },
       id(4)
     );
-  return { rpc, run, frozen, proveSource };
+  return { rpc, run, frozen, proveSource, dispatchCatalog };
 }
 it('reports missing native executor as nonretryable setup guidance before admitting a generation', async () => {
   const f = fixture();
@@ -113,6 +120,7 @@ it('retains a verified READY reuse when there is no currently delegated executor
 it('allows source-only catalog generation without a native executor', async () => {
   const f = fixture({ sourceOnly: true });
   await expect(f.run()).resolves.toMatchObject({ id: id(30), state: 'accepted' });
+  expect(f.dispatchCatalog).toHaveBeenCalledExactlyOnceWith(id(1), id(30), id(4));
   const admission = f.rpc.mock.calls.find(
     ([name]) => name === 'service_accept_launch_catalog_video_generation'
   )![1];

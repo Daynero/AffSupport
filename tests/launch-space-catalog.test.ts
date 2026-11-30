@@ -211,7 +211,23 @@ describe('an R2 space Launch source', () => {
     ).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
     rpc.mockClear();
     await proveSpaceLaunch(rpc, TEAM, ACTOR, catalog({ several: true }), frozen);
-    expect(rpc.mock.calls.at(-1)![1]).toEqual({
+    expect(rpc).toHaveBeenCalledWith('service_assert_space_launch_video_sizes', {
+      p_team: TEAM,
+      p_actor: ACTOR,
+      p_materials: [id(10), id(11)]
+    });
+    const oversized = vi.fn(async (name: string, parameters: Record<string, unknown>) => {
+      if (name === 'service_assert_space_launch_video_sizes')
+        throw Object.assign(new Error('TOO_LARGE'), { code: 'TOO_LARGE' });
+      return rpc(name, parameters);
+    });
+    await expect(
+      proveSpaceLaunch(oversized, TEAM, ACTOR, catalog({ several: true }), frozen)
+    ).rejects.toMatchObject({ code: 'TOO_LARGE' });
+    expect(
+      oversized.mock.calls.some(([, parameters]) => parameters.p_permission === 'upload')
+    ).toBe(false);
+    expect(rpc).toHaveBeenCalledWith('service_space_catalog_material', {
       p_team: TEAM,
       p_material: FOLDER,
       p_actor: ACTOR,

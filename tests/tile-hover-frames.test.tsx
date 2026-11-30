@@ -58,10 +58,14 @@ function reducedMotion(reduce: boolean) {
   })) as unknown as typeof window.matchMedia;
 }
 
-function frames(url: string | null = URL_, onUnavailable = vi.fn()) {
+function frames(
+  url: string | null = URL_,
+  onUnavailable = vi.fn(),
+  startUrl?: () => Promise<string>
+) {
   const view = render(
     <div style={{ width: 200 }}>
-      <TileHoverFrames url={url} onUnavailable={onUnavailable} />
+      <TileHoverFrames url={url} onUnavailable={onUnavailable} startUrl={startUrl} />
     </div>
   );
   const layer = view.container.querySelector<HTMLElement>('.team-explorer-tile-frames');
@@ -131,6 +135,21 @@ describe('TileHoverFrames', () => {
     expect(LoadingImage.created).toBe(1);
     // The layer is a picture, never something a screen reader stops on.
     expect(layer!.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('uses the real opening frame at the left edge instead of the legacy sprite sample', async () => {
+    const startUrl = vi.fn().mockResolvedValue('https://files.soty.pp.ua/t/x/source');
+    const { layer, container } = frames(URL_, vi.fn(), startUrl);
+    await move(layer!, 100);
+    expect(startUrl).not.toHaveBeenCalled();
+    await move(layer!, 1);
+    await vi.waitFor(() => expect(container.querySelector('video')).not.toBeNull());
+    expect(container.querySelector('.team-explorer-tile-frame')).toBeNull();
+    fireEvent.loadedData(container.querySelector('video')!);
+    expect(container.querySelector('video')?.dataset.ready).toBe('true');
+    await move(layer!, 100);
+    expect(container.querySelector('video')).toBeNull();
+    expect(container.querySelector('.team-explorer-tile-frame')).not.toBeNull();
   });
 
   it('leaves a touch to the press, and the poster standing when reduced motion is asked for', async () => {

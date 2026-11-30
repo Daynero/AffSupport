@@ -269,7 +269,11 @@ export interface LaunchDetail {
   activeRevision: LaunchRevision | null;
   generation: LaunchGeneration | null;
 }
-export function launchInputsLocked(state: LaunchGenerationState | null): boolean {
+export function launchInputsLocked(
+  state: LaunchGenerationState | null,
+  errorCode?: string | null
+): boolean {
+  if (state === 'interrupted' && errorCode === 'TOO_LARGE') return false;
   return state !== null && !['succeeded', 'canceled', 'failed'].includes(state);
 }
 export * from './launches/validation.js';

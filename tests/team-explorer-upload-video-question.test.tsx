@@ -15,7 +15,8 @@ import {
 } from '../apps/web/src/team/explorer/ExplorerShell';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { teamApi } from '../apps/web/src/api/team';
-import { startTeamAgentProcess } from '../apps/web/src/api/client';
+import { trimVideoForUpload } from '../apps/web/src/api/client';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
 import { uploadTeamFile } from '../apps/web/src/team/catalog/material-actions-client';
 import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { fakeAgentValue } from './support/fake-agent';
@@ -57,7 +58,9 @@ vi.mock('../apps/web/src/api/client', async importOriginal => {
   const actual = await importOriginal<typeof import('../apps/web/src/api/client')>();
   return {
     ...actual,
-    startTeamAgentProcess: vi.fn(async () => ({ state: 'succeeded', materialId: 'trimmed' }))
+    trimVideoForUpload: vi.fn(
+      async (file: File) => new File(['trimmed'], file.name, { type: 'video/mp4' })
+    )
   };
 });
 
@@ -170,6 +173,25 @@ describe('a drop with videos asks once about them', () => {
     expect(screen.queryByRole('group', { name: /Videos in this upload/u })).toBeNull();
   });
 
+  it('shows existing R2 content as reused rather than a newly uploaded file', async () => {
+    rememberSpaceBackend(team.id, 'r2');
+    vi.mocked(uploadTeamFile).mockResolvedValueOnce({
+      operationId: 'reuse',
+      state: 'succeeded',
+      materialId: 'existing',
+      reused: true
+    });
+    try {
+      render(shell());
+      await drop(picture());
+      expect(
+        await screen.findByText('The content of “cover.png” is already in this space.')
+      ).toBeTruthy();
+    } finally {
+      rememberSpaceBackend(team.id, 'drive');
+    }
+  });
+
   it('asks nothing when the stitching cannot be cut here: the videos go in as they are', async () => {
     render(shell(false));
     await drop(video());
@@ -178,7 +200,7 @@ describe('a drop with videos asks once about them', () => {
     expect(teamApi.startProcess).not.toHaveBeenCalled();
   });
 
-  it('Enter takes the highlighted last choice and trims only the videos, in place', async () => {
+  it('Enter takes the highlighted last choice and trims only the videos before upload', async () => {
     localStorage.setItem('soty.upload-video-choice.v1', 'trim');
     render(shell());
     await drop(video(), picture());
@@ -193,25 +215,31 @@ describe('a drop with videos asks once about them', () => {
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(uploadTeamFile).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('group', { name: QUESTION })).toBeNull();
-    await waitFor(() => expect(teamApi.startProcess).toHaveBeenCalledTimes(1));
-    expect(teamApi.startProcess).toHaveBeenCalledWith(
-      expect.objectContaining({
-        materialId: 'material-hook.mp4',
-        toolId: 'restitch',
-        versionOfMaterialId: 'material-hook.mp4',
-        outputName: 'hook.mp4'
-      })
+    expect(trimVideoForUpload).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'hook.mp4' }),
+      expect.objectContaining({ operation: 'unstitch', configured: true }),
+      undefined
     );
-    await waitFor(() =>
-      expect(startTeamAgentProcess).toHaveBeenCalledWith(
-        expect.objectContaining({
-          toolId: 'restitch',
-          options: expect.objectContaining({
-            defaults: expect.objectContaining({ operation: 'unstitch', configured: true })
-          })
-        })
-      )
+    expect(uploadTeamFile).toHaveBeenCalledWith(
+      expect.objectContaining({ file: expect.objectContaining({ name: 'hook.mp4', size: 7 }) })
     );
+    expect(teamApi.startProcess).not.toHaveBeenCalled();
+  });
+
+  it('never uploads the original when a trim fails', async () => {
+    rememberSpaceBackend(team.id, 'r2');
+    vi.mocked(trimVideoForUpload).mockRejectedValueOnce(new Error('PROCESS_FAILED'));
+    try {
+      render(shell());
+      await drop(video(), picture());
+      await userEvent.click(await screen.findByRole('button', { name: 'Trim the stitching' }));
+      await waitFor(() => expect(uploadTeamFile).toHaveBeenCalledTimes(1));
+      expect(uploadTeamFile).toHaveBeenCalledWith(
+        expect.objectContaining({ file: expect.objectContaining({ name: 'cover.png' }) })
+      );
+    } finally {
+      rememberSpaceBackend(team.id, 'drive');
+    }
   });
 
   it('the answer is not a rule: the next drop asks again, with that answer first', async () => {

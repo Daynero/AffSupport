@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  launchInputsLocked,
   parseLaunchDetail,
   parseLaunchDraft,
   parseLaunchGeneration,
@@ -48,6 +49,16 @@ const generation = {
 };
 
 describe('Launch persisted transport boundary', () => {
+  it('retains a definitive file-size refusal on an interrupted catalog', () => {
+    expect(
+      parseLaunchGeneration({ ...generation, state: 'interrupted', errorCode: 'TOO_LARGE' })
+        ?.errorCode
+    ).toBe('TOO_LARGE');
+    expect(launchInputsLocked('interrupted', 'TOO_LARGE')).toBe(false);
+    expect(launchInputsLocked('interrupted', 'GROUP_RECONCILING')).toBe(true);
+    expect(launchInputsLocked('cancel_requested', 'TOO_LARGE')).toBe(true);
+  });
+
   it('retains independent video progress after the catalog generation succeeded', () => {
     const videoGeneration = {
       setId: '47000000-0000-4000-8000-000000000001',

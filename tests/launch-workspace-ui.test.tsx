@@ -2365,6 +2365,7 @@ it('keeps or re-resolves the sources of a never-generated launch and generates i
   expect(new URLSearchParams(window.location.search).get('launchTab')).toBe('result');
   view.rerender(<LaunchSpace teamId={TEAM} query={{ ...query, launchTab: 'result' }} />);
   expect(await screen.findByText('Preparing your result')).toBeTruthy();
+  expect(new URLSearchParams(window.location.search).get('launchTab')).toBe('result');
   expect(screen.getAllByRole('button', { name: /Copy Campaign name/ }).length).toBeGreaterThan(0);
   expect(screen.queryByRole('button', { name: 'Copy Advertising URL' })).toBeNull();
 });

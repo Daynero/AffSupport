@@ -322,7 +322,10 @@ export function parseLaunchGeneration(value: unknown): LaunchGeneration | null {
     ...(steps === undefined ? {} : { steps }),
     ...(typeof value.stepsTruncated === 'boolean' ? { stepsTruncated: value.stepsTruncated } : {}),
     stateVersion: value.stateVersion,
-    errorCode: value.errorCode === null ? null : safeLaunchAnalyticsCode(value.errorCode),
+    errorCode:
+      value.errorCode === null || value.errorCode === 'TOO_LARGE'
+        ? value.errorCode
+        : safeLaunchAnalyticsCode(value.errorCode),
     childOperationIds: value.childOperationIds,
     progress
   };

@@ -1,5 +1,5 @@
 begin;
-select plan(31);
+select plan(38);
 
 -- 057 T007: who sees an R2 space and how the lists read it (20261226120000). The old team list
 -- never returns an R2 space; the v2 list does and says so. A pilot space opens to pilot users
@@ -113,6 +113,23 @@ select is((select array_agg(r->>'name') from seen, jsonb_array_elements(value->'
  'a Drive space still lists by its connection');
 select is((select r->>'driveFileId' from seen, jsonb_array_elements(value->'rows') r where label='drive_page'),'drive-clip',
  'with its Drive id');
+select is(public.search_materials('05710000-0000-4000-8000-000000000011','Clip.mp4') #>> '{items,0,name}',
+ 'Clip.mp4','R2 finds a committed file by filename without a Drive connection');
+select is(public.search_materials('05710000-0000-4000-8000-000000000011','no-such-file') #>> '{catalogFreshness,state}',
+ 'ready','an R2 miss does not wait for a Drive scan');
+select is((public.search_materials('05710000-0000-4000-8000-000000000011') ->> 'total')::int,
+ 3,'R2 search excludes the synthetic root and trashed files');
+select is(public.search_materials('05710000-0000-4000-8000-000000000011','Deep',
+ p_parent_folder_id => '05710000-0000-4000-8000-000000000101', p_recursive => true) #>> '{items,0,name}',
+ 'Deep.mp4','recursive R2 search walks material IDs');
+select is((public.search_materials('05710000-0000-4000-8000-000000000011','Deep',
+ p_parent_folder_id => '05710000-0000-4000-8000-000000000101') ->> 'total')::int,
+ 0,'nonrecursive R2 search confines results to the requested folder');
+select is(public.search_materials('05710000-0000-4000-8000-000000000013','Drive clip') #>> '{items,0,name}',
+ 'Drive clip.mp4','Drive retains connected material search');
+select set_config('request.jwt.claim.sub','05710000-0000-4000-8000-000000000002',true);
+select throws_ok($$select public.search_materials('05710000-0000-4000-8000-000000000011','Clip')$$,
+ '42501','PERMISSION_DENIED','R2 search enforces the pilot access gate');
 reset role;
 
 -- 3. access_epoch -------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import type { DriveFileMetadata } from '../_shared/drive.ts';
 import { TeamFunctionError, mapUnknownError } from '../_shared/errors.ts';
 import { isRecord } from '../_shared/validation.ts';
 import type { DurableCatalogDrive } from './catalog-durable.ts';
+import { CatalogStepYield } from './creative-image-pool.ts';
 import { catalogFeedIdFor, createCatalogFeedDocumentWriter } from './catalog-feed-document.ts';
 import {
   buildUploadConflictPlan,
@@ -468,6 +469,28 @@ export function spaceCatalogDeps(input: {
       return { linked: false, reason: 'NOT_ELIGIBLE' } satisfies CatalogLinkOutcome;
     },
     space: {
+      async immediateVideoLinks({ teamId, actorId, videos }) {
+        const links = await rpc('service_space_catalog_video_links', {
+          p_team: teamId,
+          p_actor: actorId,
+          p_materials: videos.map(video => video.id)
+        });
+        if (
+          !Array.isArray(links) ||
+          links.length !== videos.length ||
+          links.some(link => !isRecord(link) || !isCatalogVideoR2PublicUrl(link.url))
+        )
+          throw new TeamFunctionError('INVALID_RESPONSE');
+        if (
+          links.some(link => !['planned', 'uploading', 'verifying', 'ready'].includes(link.state))
+        )
+          throw new TeamFunctionError('VIDEO_R2_SOURCE_UNAVAILABLE', { retryable: true });
+        if (links.some(link => link.state !== 'ready')) {
+          await rpc('service_catalog_video_r2_kick', { p_route: 'claim' }).catch(() => undefined);
+          throw new CatalogStepYield(true);
+        }
+        return links.map(link => link.url as string);
+      },
       async videoLink({ teamId, actorId, video, deferred }) {
         const variation = input.variationLinkOf?.(video.id) ?? input.variationLinks?.()?.[0];
         if (variation) return variation;

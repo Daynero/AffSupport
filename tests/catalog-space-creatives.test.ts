@@ -82,7 +82,7 @@ const folderRow = {
   contentId: null
 };
 
-function setup(kind: 'video' | 'image' = 'video') {
+function setup(kind: 'video' | 'image' = 'video', pending = false) {
   const objects = new Map<string, Uint8Array>();
   const feeds: CatalogFeedStore = {
     feedUrl: key => `${ORIGIN}/${key}`,
@@ -105,6 +105,13 @@ function setup(kind: 'video' | 'image' = 'video') {
         return parameters.p_material === FOLDER
           ? folderRow
           : file(String(parameters.p_material), kind);
+      case 'service_space_catalog_video_links':
+        return (parameters.p_materials as string[]).map(material => ({
+          url: url(material),
+          state: pending ? 'planned' : 'ready'
+        }));
+      case 'service_catalog_video_r2_kick':
+        return null;
       case 'service_space_catalog_video_link':
         return {
           url: url(String(parameters.p_material)),
@@ -189,9 +196,9 @@ describe('a Launch catalog of an R2 space', () => {
     expect(rows.flat().some(cell => cell.includes('drive.google.com'))).toBe(false);
     expect(
       f.rpcCalls
-        .filter(([name]) => name === 'service_space_catalog_video_link')
-        .map(([, parameters]) => parameters.p_material)
-    ).toEqual([FIRST, SECOND]);
+        .filter(([name]) => name === 'service_space_catalog_video_links')
+        .map(([, parameters]) => parameters.p_materials)
+    ).toEqual([[FIRST, SECOND]]);
     const record = f.rpcCalls.find(([name]) => name === 'service_link_space_catalog_feed')![1]
       .p_record as Record<string, Record<string, unknown>>;
     expect(record.videoLink).toBe(url(FIRST));
@@ -200,6 +207,25 @@ describe('a Launch catalog of an R2 space', () => {
       { materialId: SECOND, link: url(SECOND), linkKind: 'r2' }
     ]);
     expect(f.publishCreativeImages).not.toHaveBeenCalled();
+  });
+
+  it('plans every video before yielding and kicks the copy worker only once', async () => {
+    const f = setup('video', true);
+    await expect(
+      createProductCatalog(
+        f.deps,
+        spaceCatalogRequest(parseCreateProductCatalogRequest(request())),
+        ACTOR
+      )
+    ).rejects.toMatchObject({ waitingForVideoCopies: true });
+    expect(f.rpcCalls.filter(([name]) => name === 'service_space_catalog_video_links')).toEqual([
+      [
+        'service_space_catalog_video_links',
+        { p_team: TEAM, p_actor: ACTOR, p_materials: [FIRST, SECOND] }
+      ]
+    ]);
+    expect(f.rpcCalls.filter(([name]) => name === 'service_catalog_video_r2_kick')).toHaveLength(1);
+    expect(f.rpcCalls.some(([name]) => name === 'service_commit_space_catalog_feed')).toBe(false);
   });
 
   it('publishes each picture creative to R2 and links no video', async () => {

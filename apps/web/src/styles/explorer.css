@@ -829,6 +829,18 @@
   inset: 0;
   overflow: hidden;
 }
+.team-explorer-tile-start {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  opacity: 0;
+}
+.team-explorer-tile-start[data-ready='true'] {
+  opacity: 1;
+}
 .team-explorer-tile-frame {
   position: absolute;
   top: 50%;

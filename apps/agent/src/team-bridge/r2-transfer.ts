@@ -21,8 +21,11 @@
  * Nothing here logs a URL: the files URL carries a read grant and the part URLs a signature.
  */
 import { mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { get as httpGet } from 'node:http';
+import { get as httpsGet } from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   BUILD_ID,
@@ -91,6 +94,7 @@ interface UploadJournal {
 
 export class SpaceR2Transfer {
   readonly #fetch: typeof fetch;
+  readonly #fetchRange: (url: string, init: RequestInit) => Promise<Response>;
   readonly #temporaryRoot: string;
   readonly #journalRoot: string;
   readonly #sourceCache: Pick<TeamSourceCache, 'placeContent' | 'keepContent'> | null;
@@ -99,6 +103,7 @@ export class SpaceR2Transfer {
 
   constructor(options: SpaceTransferOptions = {}) {
     this.#fetch = options.fetchImpl ?? fetch;
+    this.#fetchRange = options.fetchImpl ?? fetchSourceRange;
     this.#temporaryRoot = options.temporaryRoot ?? os.tmpdir();
     this.#journalRoot = options.journalRoot ?? path.join(this.#temporaryRoot, 'soty-space-uploads');
     this.#sourceCache = options.sourceCache ?? null;
@@ -164,7 +169,7 @@ export class SpaceR2Transfer {
           const checkpoint = hasher.checkpoint();
           let response: Response | null = null;
           try {
-            response = await this.#fetch(source.url, {
+            response = await this.#fetchRange(source.url, {
               method: 'GET',
               headers: { range: `bytes=${offset}-${end}` },
               cache: 'no-store',
@@ -580,6 +585,44 @@ export class SpaceR2Transfer {
   }
 }
 
+// Node's bundled Undici can terminate the process if the peer ends a socket while
+// a streamed body is paused for a disk write (nodejs/undici#5360). The native HTTP
+// stream handles that as a stream error. The caller still owns retries and integrity.
+function fetchSourceRange(url: string, init: RequestInit): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const address = new URL(url);
+    const get = address.protocol === 'https:' ? httpsGet : httpGet;
+    const headers = new Headers(init.headers);
+    headers.set('accept-encoding', 'identity');
+    const request = get(
+      address,
+      { headers: Object.fromEntries(headers), signal: init.signal ?? undefined },
+      incoming => {
+        const status = incoming.statusCode;
+        if (status === undefined || status < 200 || status > 599) {
+          incoming.destroy();
+          reject(transient(0));
+          return;
+        }
+        const responseHeaders = new Headers();
+        for (const [name, values] of Object.entries(incoming.headersDistinct)) {
+          for (const value of values ?? []) responseHeaders.append(name, value);
+        }
+        if (status === 204 || status === 205 || status === 304) {
+          incoming.resume();
+          resolve(new Response(null, { status, headers: responseHeaders }));
+          return;
+        }
+        const body = Readable.toWeb(incoming, {
+          strategy: { highWaterMark: 64 * 1024, size: (chunk: Uint8Array) => chunk.byteLength }
+        }) as ReadableStream<Uint8Array>;
+        resolve(new Response(body, { status, headers: responseHeaders }));
+      }
+    );
+    request.once('error', () => reject(transient(0)));
+  });
+}
+
 async function writeRange(
   response: Response,
   handle: Awaited<ReturnType<typeof open>>,
@@ -609,7 +652,9 @@ async function writeRange(
   try {
     for (;;) {
       throwIfAborted(signal);
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch(() => {
+        throw transient(0);
+      });
       if (done) break;
       if (received + value.byteLength > expected) throw new Error('INVALID_RESPONSE');
       let written = 0;

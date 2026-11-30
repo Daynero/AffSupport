@@ -293,6 +293,11 @@ export interface ProductCatalogDeps {
  * or multi-creative catalogs have no R2 path yet and are refused before anything is made.
  */
 export interface CatalogSpaceSource {
+  immediateVideoLinks?(input: {
+    teamId: string;
+    actorId: string;
+    videos: readonly CatalogVideo[];
+  }): Promise<string[]>;
   /** Deferred publication may register the address before the copy is ready. */
   videoLink(input: {
     teamId: string;
@@ -946,34 +951,44 @@ export async function createProductCatalog(
   }
   // A catalog of variations links no copy of the original: its record names the first variation.
   // A space's picture catalog has no video at all: its rows' video cells are empty (R19).
-  const originalVideoLink = space
-    ? kind === 'image'
-      ? ''
-      : (spaceVariationLinks?.[0] ??
-        (await space.videoLink({ teamId, actorId, video, deferred: Boolean(spaceDeferred) })))
-    : videoShareLink(liveVideo.id, liveVideo.resourceKey ?? video.resourceKey);
-  // Every other video is shared the same way; a restitched one links its set's outputs instead.
-  // In a space each one is its own R2 copy (T104), or its own first variation (T115).
-  const creativeVideoLinks: string[] = [originalVideoLink];
-  for (const creative of proven) {
-    if (kind !== 'video') break;
-    if (space) {
+  let creativeVideoLinks: string[];
+  if (spaceCreatives && kind === 'video' && space.immediateVideoLinks) {
+    creativeVideoLinks = await space.immediateVideoLinks({
+      teamId,
+      actorId,
+      videos: [video, ...proven.map(creative => creative.material)]
+    });
+  } else {
+    const originalVideoLink = space
+      ? kind === 'image'
+        ? ''
+        : (spaceVariationLinks?.[0] ??
+          (await space.videoLink({ teamId, actorId, video, deferred: Boolean(spaceDeferred) })))
+      : videoShareLink(liveVideo.id, liveVideo.resourceKey ?? video.resourceKey);
+    // Every other video is shared the same way; a restitched one links its set's outputs instead.
+    // In a space each one is its own R2 copy (T104), or its own first variation (T115).
+    creativeVideoLinks = [originalVideoLink];
+    for (const creative of proven) {
+      if (kind !== 'video') break;
+      if (space) {
+        creativeVideoLinks.push(
+          await space.videoLink({
+            teamId,
+            actorId,
+            video: creative.material,
+            deferred: Boolean(spaceDeferred)
+          })
+        );
+        continue;
+      }
+      if (!(request.catalogVideoProtocolVersion === 1 && request.restitchEnabled))
+        await shareCreativeVideo(deps, teamId, actorId, creative);
       creativeVideoLinks.push(
-        await space.videoLink({
-          teamId,
-          actorId,
-          video: creative.material,
-          deferred: Boolean(spaceDeferred)
-        })
+        videoShareLink(creative.live.id, creative.live.resourceKey ?? creative.material.resourceKey)
       );
-      continue;
     }
-    if (!(request.catalogVideoProtocolVersion === 1 && request.restitchEnabled))
-      await shareCreativeVideo(deps, teamId, actorId, creative);
-    creativeVideoLinks.push(
-      videoShareLink(creative.live.id, creative.live.resourceKey ?? creative.material.resourceKey)
-    );
   }
+  const originalVideoLink = creativeVideoLinks[0]!;
   // Without R2 an image creative is linked from Drive, so it is opened to anyone with the
   // link the same way a video is (and needs `edit` for that). A space's is always R2.
   if (!space && kind === 'image' && request.copyVideoToR2 !== true) {

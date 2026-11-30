@@ -981,6 +981,7 @@ const modules = createToolModules({
     landings: teamLandingRenderBridge,
     library: creativeLibraryProcessBridge,
     restitch: teamRestitchPrepareBridge,
+    trimUpload: restitchDelegate,
     events: teamEvents
   }
 });

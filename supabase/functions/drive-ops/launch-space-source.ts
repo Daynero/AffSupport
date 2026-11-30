@@ -113,6 +113,15 @@ export async function proveSpaceLaunch(
 ): Promise<void> {
   await proveSpaceLaunchSource(rpc, teamId, actorId, source);
   if (config.method !== 'catalog') return;
+  if ((config.creativeKind ?? 'video') === 'video' && !config.catalog.restitchEnabled) {
+    await rpc('service_assert_space_launch_video_sizes', {
+      p_team: teamId,
+      p_actor: actorId,
+      p_materials: source.materials?.length
+        ? source.materials.map(material => material.materialId)
+        : [source.materialId]
+    });
+  }
   const first = await proveSpaceLaunchMaterial(rpc, {
     teamId,
     actorId,

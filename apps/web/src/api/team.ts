@@ -5295,8 +5295,8 @@ export const teamApi = {
           grant: issued.grant
         };
       }
-      const name = spaceMaterialOf(teamId, materialId)?.name ?? undefined;
-      const read = await spaceMaterialUrl({ teamId, materialId, download: name ?? 'download' });
+      const read = await spaceMaterialUrl({ teamId, materialId, download: true });
+      const name = read.facts.name;
       return {
         kind: 'browser',
         ...(name ? { fileName: name } : {}),

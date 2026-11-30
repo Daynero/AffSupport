@@ -591,6 +591,8 @@ export const uk: Record<keyof typeof en, string> = {
   launchesProgressCatalog: 'Каталог',
   launchesProgressResult: 'Результат',
   launchesProgressRetryCancel: 'Повторити скасування',
+  launchesProgressCatalogVideoTooLarge:
+    'Відео перевищує ліміт публікації каталогу. Замініть його меншим файлом і запустіть генерацію знову.',
   launchesProgressRecovering:
     'Виконання перервалося й продовжиться саме — зазвичай за хвилину-дві. Підтверджені етапи збережено.',
   launchesProgressReconciling: 'Оновлюємо стан генерації. Підтверджені етапи збережено.',
@@ -932,6 +934,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchCreativeRemoveOf: 'Прибрати {name}',
   launchCreativesMixed: 'В одному запуску — або відео, або зображення',
   launchCreativeDuplicate: 'Цей файл уже вибрано',
+  launchCreativeVideoSizeLimit: 'Для каталогу R2 оберіть відео розміром до 2 ГіБ.',
   launchCreativesLimit: 'Креативів не може бути більше, ніж 400 товарів каталогу',
   launchCreativeKindVideo: 'Відео',
   launchCreativeKindImage: 'Зображення',
@@ -3201,6 +3204,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamSelectionDownloadWithMetadata: 'Скачати з метаданими ({count})',
   teamSelectionDownloadFoldersSkipped:
     'Папки не скачуються: пропущено {count}. Відкрийте папку й виділіть файли в ній.',
+  teamSelectionDownloadFolderEmpty: 'У вибраних папках немає файлів.',
   teamSelectionDownloadFolderFallback: 'Обрані',
   teamSelectionDownloadProgress: 'Скачуємо: {done} з {total}',
   teamSelectionDownloadSaved: 'Скачано файлів: {count}.',
@@ -4047,8 +4051,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamUploadVideoQuestion: 'Відео в завантаженні: {count}. Як покласти?',
   teamUploadVideoOriginal: 'Оригінал',
   teamUploadVideoTrim: 'Обрізати зашивку',
-  teamUploadVideoTrimHint:
-    'Прибирає початкову й кінцеву картинки, якими відео зашили. У просторі лишиться обрізаний файл, оригінал — його попередня версія.',
+  teamUploadVideoTrimHint: 'У просторі збережеться лише обрізане відео з початковою назвою.',
   teamUploadVideoCancel: 'Скасувати',
   teamTrimQueueTitle: 'Обрізання зашивки',
   teamTrimQueueDone: 'Зашивку обрізано: {count}',
@@ -4064,6 +4067,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamUploadConflictForRest: 'Так само для решти ({count})',
   teamExplorerUploadSkipped: '{name} пропущено',
   teamExplorerUploadedOne: '{name} завантажено',
+  teamExplorerUploadAlreadyPresent: 'Вміст файла «{name}» уже є в просторі.',
   teamExplorerUploadFailedFor: 'Не вдалося завантажити {name}. {reason}',
   teamExplorerTrashedCount: 'Переміщено в кошик файлів: {count}',
   teamExplorerMovedUndo: 'Скасувати',

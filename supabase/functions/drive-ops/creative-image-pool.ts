@@ -26,7 +26,7 @@ const UNKNOWN_SIZE = 8_000_000;
 
 /** Not a failure: the step stopped between images so a fresh invocation continues it. */
 export class CatalogStepYield extends Error {
-  constructor() {
+  constructor(readonly waitingForVideoCopies = false) {
     super('CATALOG_STEP_YIELD');
     this.name = 'CatalogStepYield';
   }

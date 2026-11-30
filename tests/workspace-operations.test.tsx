@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import React, { type ReactNode } from 'react';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   WorkspaceOperationsProvider,
@@ -10,6 +10,7 @@ import {
 } from '../apps/web/src/team/explorer/WorkspaceOperationsProvider';
 import { useWorkspaceOperations } from '../apps/web/src/team/explorer/useWorkspaceOperations';
 import { buildLocalManifest } from '../apps/web/src/team/explorer/localManifest';
+import { ToastProvider } from '../apps/web/src/components/toast';
 import { handleDirectory, handleFile, localFile } from './fixtures/local-manifest';
 import {
   MemoryWorkspaceJournalStorage,
@@ -31,6 +32,56 @@ function mount(client: WorkspaceOperationsClient, journal?: WorkspaceOperationJo
 }
 
 describe('workspace upload coordinator', () => {
+  it('shows one confirmed item out of four even when the largest file has transferred', async () => {
+    let finishSmallFiles = () => {};
+    const pending = new Promise<void>(resolve => {
+      finishSmallFiles = resolve;
+    });
+    const uploadFile: WorkspaceOperationsClient['uploadFile'] = async input => {
+      if (input.file.name !== 'large.mp4') await pending;
+      input.onProgress?.(input.file.size, input.file.size);
+      return { state: 'succeeded', materialId: input.file.name };
+    };
+    const view = renderHook(() => useWorkspaceOperations(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <ToastProvider>
+          <WorkspaceOperationsProvider
+            teamId={teamId}
+            client={{ ensureFolder: vi.fn(), uploadFile }}
+          >
+            {children}
+          </WorkspaceOperationsProvider>
+        </ToastProvider>
+      )
+    });
+    const manifest = await buildLocalManifest([
+      { kind: 'file', file: new File(['x'.repeat(2000)], 'large.mp4', { type: 'video/mp4' }) },
+      ...['a.txt', 'b.txt', 'c.txt'].map(name => ({
+        kind: 'file' as const,
+        file: new File(['x'], name)
+      }))
+    ]);
+    let completion!: Promise<WorkspaceOperationGroup>;
+    try {
+      await act(async () => {
+        completion = view.result.current.startUploadGroup({
+          teamId,
+          destination,
+          manifest,
+          confirmCatalog: async () => {}
+        });
+      });
+      await waitFor(() =>
+        expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('25')
+      );
+    } finally {
+      await act(async () => {
+        finishSmallFiles();
+        await completion;
+      });
+    }
+  });
+
   it('asks again when a name appears after the initial conflict snapshot', async () => {
     const uploadFile = vi
       .fn<WorkspaceOperationsClient['uploadFile']>()

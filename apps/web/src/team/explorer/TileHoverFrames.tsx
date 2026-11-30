@@ -30,16 +30,20 @@ export function clearTileHoverFrames(): void {
 
 export function TileHoverFrames({
   url,
+  startUrl,
   onUnavailable
 }: {
   /** The sprite's address, or null when the file has none to offer. */
   url: string | null;
+  startUrl?: () => Promise<string>;
   /** The address was refused: the tile may build the next one from a fresh grant. */
   onUnavailable?: () => void;
 }) {
   const [aspect, setAspect] = useState<number | null>(() =>
     url ? (loaded.get(url) ?? null) : null
   );
+  const [firstFrameUrl, setFirstFrameUrl] = useState<string | null>(null);
+  const [firstFrameReady, setFirstFrameReady] = useState(false);
   const [frame, setFrame] = useState<number | null>(null);
   const [, setRefused] = useState(0);
   const asked = useRef(false);
@@ -51,6 +55,22 @@ export function TileHoverFrames({
     setFrame(null);
     setAspect(url ? (loaded.get(url) ?? null) : null);
   }, [url]);
+
+  const atStart = frame === 0 && Boolean(startUrl);
+  useEffect(() => {
+    if (!atStart || !startUrl) return;
+    let active = true;
+    void startUrl()
+      .then(address => {
+        if (active) setFirstFrameUrl(address);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      setFirstFrameReady(false);
+      setFirstFrameUrl(null);
+    };
+  }, [atStart, startUrl]);
 
   if (!url || failed.has(url)) return null;
 
@@ -89,9 +109,10 @@ export function TileHoverFrames({
 
   const { columns, frames } = SPACE_DERIVATIVE_SPRITE;
   const rows = Math.ceil(frames / columns);
-  const showing = aspect !== null && frame !== null;
-  const column = showing ? frame % columns : 0;
-  const row = showing ? Math.floor(frame / columns) : 0;
+  const showing = atStart ? firstFrameReady : aspect !== null && frame !== null;
+  const position = frame ?? 0;
+  const column = position % columns;
+  const row = Math.floor(position / columns);
   return (
     <span
       className="team-explorer-tile-frames"
@@ -101,7 +122,19 @@ export function TileHoverFrames({
       onPointerMove={follow}
       onPointerLeave={() => setFrame(null)}
     >
-      {showing && (
+      {atStart && firstFrameUrl && (
+        <video
+          className="team-explorer-tile-start"
+          src={firstFrameUrl}
+          preload="auto"
+          muted
+          playsInline
+          data-ready={firstFrameReady}
+          onLoadedData={() => setFirstFrameReady(true)}
+          onError={() => setFirstFrameReady(false)}
+        />
+      )}
+      {showing && !atStart && (
         <>
           <span
             className="team-explorer-tile-frame"
@@ -118,7 +151,7 @@ export function TileHoverFrames({
           />
           <span
             className="team-explorer-tile-frames-bar"
-            style={{ '--frame-progress': (frame + 1) / frames } as CSSProperties}
+            style={{ '--frame-progress': (position + 1) / frames } as CSSProperties}
           />
         </>
       )}

@@ -41,6 +41,7 @@ export interface LaunchGenerationDeps {
    * never sets it.
    */
   spaceStorage?: boolean;
+  dispatchCatalog?: (teamId: string, generationId: string, actor: string) => void;
   proveSource?: (
     teamId: string,
     actor: string,
@@ -246,7 +247,11 @@ async function generateLaunchUnchecked(
   );
   if (!isRecord(accepted) || typeof accepted.id !== 'string' || typeof accepted.fence !== 'string')
     throw new TeamFunctionError('INVALID_RESPONSE');
-  if (parsed.value.method === 'catalog') return { ...accepted, state: 'accepted' };
+  if (parsed.value.method === 'catalog') {
+    if (!parsed.value.catalog.restitchEnabled && accepted.state === 'accepted')
+      deps.dispatchCatalog?.(input.teamId, accepted.id, actor);
+    return { ...accepted, state: 'accepted' };
+  }
   return rpc(deps.service, 'service_publish_launch_generation', {
     p_team: input.teamId,
     p_generation: accepted.id,

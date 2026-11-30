@@ -205,6 +205,20 @@ describe('the original', () => {
     expect(new URL(anchor.href).searchParams.get('dl')).toBe('Clip.mp4');
   });
 
+  it('uses the material name returned by readback on a cold download', async () => {
+    vi.spyOn(spaceStorageApi, 'readGrant').mockResolvedValue(grant(1));
+    const read = vi.spyOn(spaceStorageApi, 'readMaterials').mockImplementation(async () => {
+      rememberSpaceMaterials(TEAM, [{ id: MATERIAL, contentId: CONTENT, name: 'Renamed.txt' }]);
+      return [];
+    });
+    const result = await teamApi.requestDownload(TEAM, MATERIAL, 'browser');
+    expect(read).toHaveBeenCalledWith(TEAM, [MATERIAL]);
+    expect(result).toMatchObject({ kind: 'browser', fileName: 'Renamed.txt' });
+    expect(result.kind === 'browser' && new URL(result.rangeUrl).searchParams.get('dl')).toBe(
+      'Renamed.txt'
+    );
+  });
+
   it('a clean copy of a large video is Soty’s to make; a small one the browser cleans itself', async () => {
     vi.spyOn(spaceStorageApi, 'readGrant').mockResolvedValue(grant(1));
     const agent = vi.fn(async () => undefined);

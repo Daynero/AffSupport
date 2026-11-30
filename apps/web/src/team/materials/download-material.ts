@@ -43,6 +43,7 @@ export interface DownloadMaterialInput {
    * agent path over itself instead of this module asking for an agent grant.
    */
   takeOverAgentPath?: () => Promise<void>;
+  askAgentDestination?: boolean;
 }
 
 /** Raised when the browser cannot clean a file itself and Soty has to. */
@@ -78,6 +79,7 @@ export async function downloadMaterial(input: DownloadMaterialInput): Promise<Do
     });
     return 'agent_saved';
   };
+  if (input.askAgentDestination) return viaAgent();
   let grant: TeamDownloadGrantResult;
   try {
     grant = await input.requestDownload(input.teamId, input.materialId, 'browser');

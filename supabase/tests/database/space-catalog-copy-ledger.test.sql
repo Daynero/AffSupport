@@ -1,5 +1,5 @@
 begin;
-select plan(14);
+select plan(17);
 
 -- 057 T110 (20261226280000): a public copy of a catalog video (050) in an R2 space counts against
 -- the space's own ledger, the one limit of the space (FR-045, FR-047, FR-050), and never against
@@ -63,6 +63,20 @@ select is(pg_temp.reserved(), 0::bigint, 'its reservation is settled');
 select is(public.service_space_catalog_video_link(pg_temp.team(), pg_temp.owner(), pg_temp.id('clip'))->>'copyId',
  pg_temp.v('link')->>'copyId', 'a second catalog of the same video uses the same copy');
 select is(pg_temp.catalogs(), 400::bigint, 'counted once, however many catalogs use it');
+select is(
+ (select array_agg(item->>'copyId' order by ordinal)
+  from jsonb_array_elements(public.service_space_catalog_video_links(
+    pg_temp.team(), pg_temp.owner(), array[pg_temp.id('clip'), pg_temp.id('clip')]
+  )) with ordinality as links(item, ordinal)),
+ array[pg_temp.v('link')->>'copyId', pg_temp.v('link')->>'copyId'],
+ 'a batch returns the ready copy for each occurrence in creative order');
+select throws_ok($$select public.service_space_catalog_video_links(
+ pg_temp.team(), pg_temp.owner(), array[]::uuid[])$$,
+ '22023', 'INVALID_INPUT', 'the batched resolver rejects empty selections');
+select ok(not has_function_privilege('authenticated',
+ 'public.service_space_catalog_video_links(uuid,uuid,uuid[])', 'execute'),
+ 'a browser cannot request the service batch RPC directly');
+
 update private.catalog_video_r2_copies set state='retiring' where id=(pg_temp.v('link')->>'copyId')::uuid;
 update private.catalog_video_r2_copies set state='ready' where id=(pg_temp.v('link')->>'copyId')::uuid;
 select is(pg_temp.catalogs(), 400::bigint, 'retiring and back changes nothing');

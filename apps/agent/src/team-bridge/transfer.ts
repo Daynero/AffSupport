@@ -132,7 +132,7 @@ export class TeamTransferClient {
     this.#space =
       options.space ??
       new SpaceR2Transfer({
-        fetchImpl: this.#fetch,
+        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
         temporaryRoot: this.#temporaryRoot,
         sourceCache:
           cache?.placeContent && cache.keepContent

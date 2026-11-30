@@ -654,8 +654,7 @@ export async function downloadTeamFileWithAgent(input: {
    * "Download with metadata", byte for byte.
    */
   metadata?: 'clean' | 'original';
-  /** 073: a selection's batch lands in `Downloads/Soty/<saveInto>` instead of asking. */
-  saveInto?: string;
+  folders?: string[];
   /** 015: re-stitch after downloading, with the space's defaults. */
   process?:
     | { tool: 'compressor'; embed: boolean; suffix: string }
@@ -714,6 +713,8 @@ export async function downloadTeamFileWithAgent(input: {
     // place and date still in it. "Download with metadata" still works with it.
     throw new Error('AGENT_UPDATE_REQUIRED');
   }
+  if (input.folders?.length && (health.toolContracts?.teamFolderDelivery ?? 0) < 1)
+    throw new Error('AGENT_UPDATE_REQUIRED');
   const value = await requestBody<{
     saved?: unknown;
     fileName?: unknown;
@@ -726,7 +727,7 @@ export async function downloadTeamFileWithAgent(input: {
     transferGrant: input.transferGrant,
     fileName: input.fileName,
     ...(input.destination ? { destination: input.destination } : {}),
-    ...(input.saveInto ? { saveInto: input.saveInto } : {}),
+    ...(input.folders?.length ? { folders: input.folders } : {}),
     ...(input.process ? { process: input.process } : {}),
     ...(input.compress ? { compress: input.compress } : {}),
     ...(input.reveal === false ? { reveal: false } : {}),
@@ -1337,6 +1338,29 @@ export async function uploadForm<T>(url: string, body: FormData): Promise<T> {
   }
   return assertOk(response) as Promise<T>;
 }
+export async function trimVideoForUpload(
+  file: File,
+  defaults: import('@video-compressor/shared').TeamRestitchDefaults,
+  signal?: AbortSignal
+): Promise<File> {
+  if (!pairingToken()) throw new PairingRequiredError(false);
+  const body = new FormData();
+  body.append('options', JSON.stringify({ defaults }));
+  body.append('file', file);
+  const response = await fetch(agentUrl + '/api/team/uploads/trim', {
+    method: 'POST',
+    headers: { 'x-session-token': pairingToken() },
+    body,
+    signal,
+    ...privateNetworkInit
+  });
+  if (response.status === 404) throw new Error('AGENT_UPDATE_REQUIRED');
+  if (!response.ok) await assertOk(response);
+  const trimmed = await response.blob();
+  if (trimmed.size === 0 || trimmed.type !== 'video/mp4') throw new Error('PROCESS_FAILED');
+  return new File([trimmed], file.name, { type: trimmed.type });
+}
+
 export async function uploadLandingZip(file: File): Promise<LandingState> {
   const body = new FormData();
   // Size/lastModified let the agent match the dropped archive back to the

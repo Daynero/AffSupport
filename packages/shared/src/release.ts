@@ -155,6 +155,8 @@ export const AGENT_TOOL_CONTRACTS = {
   // older agent saves the original, so the web refuses to send it a clean download of a
   // picture or video and asks for an update instead.
   teamCleanDelivery: 1,
+  teamFolderDelivery: 1,
+  teamUploadTrim: 1,
   // 071: the agent carries Soty's standard re-stitch pictures (RESTITCH_BUILTIN_SCREENS v1) and
   // renders them for the slots the effective settings mark `builtin`, in place of the
   // compatibility fields the server writes for older agents (no start, the video's own last

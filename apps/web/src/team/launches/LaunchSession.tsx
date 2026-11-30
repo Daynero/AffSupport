@@ -190,6 +190,7 @@ export function LaunchSession({
   const preflightAbort = useRef<AbortController | null>(null);
   useEffect(() => () => preflightAbort.current?.abort(), []);
   const [preflighting, setPreflighting] = useState(false);
+  const [openingGenerationResult, setOpeningGenerationResult] = useState(false);
   const manual = useLaunchOverrides(detail);
   const { overrides, setOverrides } = manual;
   const [error, setError] = useState<string | null>(null);
@@ -398,7 +399,9 @@ export function LaunchSession({
     workingCopyIntent.current !== null ||
     restoreTarget !== null ||
     changeReview !== null;
-  const inputLocked = sessionBusy || launchInputsLocked(detail?.generation?.state ?? null);
+  const inputLocked =
+    sessionBusy ||
+    launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode);
   const locked = inputLocked || autosaving;
   // Deleting waits for the same things as editing, except a cancelled launch that is only
   // removing its leftovers: it can be deleted, its inputs stay closed.
@@ -415,7 +418,7 @@ export function LaunchSession({
   });
   const generationLocked =
     preflighting ||
-    launchInputsLocked(detail?.generation?.state ?? null) ||
+    launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode) ||
     generation.busy ||
     generation.hasUnresolvedRequest;
   const inputAuthority = useRef({ locked, editable, mounted: true, generationLocked });
@@ -1094,6 +1097,7 @@ export function LaunchSession({
     inputAuthority.current.generationLocked = true;
     setPreviewCopies({ flowId: request.key, values: {} });
     draft.setConfig(request.config);
+    setOpeningGenerationResult(true);
     onTab('result');
     ownedKey.current = request.key;
     approvedOutputs.current = overrides;
@@ -1113,6 +1117,8 @@ export function LaunchSession({
         }
       }
       reportError(e);
+    } finally {
+      if (inputAuthority.current.mounted) setOpeningGenerationResult(false);
     }
   };
   const regenerate = useRef(generate);
@@ -1325,8 +1331,8 @@ export function LaunchSession({
           throw new TeamApiError('PERMISSION_DENIED', false);
         if (
           inputAuthority.current.generationLocked ||
-          launchInputsLocked(old.generation?.state ?? null) ||
-          launchInputsLocked(latest.generation?.state ?? null)
+          launchInputsLocked(old.generation?.state ?? null, old.generation?.errorCode) ||
+          launchInputsLocked(latest.generation?.state ?? null, latest.generation?.errorCode)
         )
           throw new TeamApiError('LAUNCH_BUSY', true);
         if (!old.activeRevision) throw new TeamApiError('NOT_FOUND', false);
@@ -1407,7 +1413,7 @@ export function LaunchSession({
      launch with nothing there (a batch launch refused before it started) lit the tab over the
      settings; now the settings tab is the one shown and the address follows it. */
   const resultAvailable = Boolean(
-    displayedRevision || showProgress || resultPending || resultStopped
+    displayedRevision || showProgress || resultPending || resultStopped || openingGenerationResult
   );
   const shownTab = tab === 'result' && !resultAvailable ? 'settings' : tab;
   const tabCorrected = shownTab !== tab;
@@ -1696,7 +1702,10 @@ export function LaunchSession({
             disabled={locked}
             decisionDisabled={
               conflictReview !== null &&
-              launchInputsLocked(conflictReview.generation?.state ?? null)
+              launchInputsLocked(
+                conflictReview.generation?.state ?? null,
+                conflictReview.generation?.errorCode
+              )
             }
             canKeep={
               !manual.dirty ||

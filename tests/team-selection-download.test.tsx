@@ -29,9 +29,10 @@ vi.mock('../apps/web/src/team/processing/AgentQueueProvider', async original => 
   useOptionalSpaceAgentQueue: () => (state.queue ? { queue: state.queue, stack: null } : null)
 }));
 const requestDownload = vi.hoisted(() => vi.fn());
+const listFolderPage = vi.hoisted(() => vi.fn());
 vi.mock('../apps/web/src/api/team', async original => {
   const real = await original<typeof import('../apps/web/src/api/team')>();
-  return { ...real, teamApi: { ...real.teamApi, requestDownload } };
+  return { ...real, teamApi: { ...real.teamApi, requestDownload, listFolderPage } };
 });
 
 const { useSelectionDownload } = await import('../apps/web/src/team/explorer/useSelectionDownload');
@@ -89,7 +90,7 @@ afterEach(() => {
 
 describe('downloading a selection (073)', () => {
   it('without Soty saves the files one after another, clean, and skips a folder aloud', async () => {
-    const { result } = renderHook(() => useSelectionDownload({ folderName: 'GN' }), { wrapper });
+    const { result } = renderHook(() => useSelectionDownload({}), { wrapper });
     await act(() =>
       result.current.download([file('a', 'a.jpg'), folder, file('b', 'b.jpg')], 'clean')
     );
@@ -105,7 +106,7 @@ describe('downloading a selection (073)', () => {
 
   it('keeps the metadata when asked, and counts what only Soty may fetch with the way to it', async () => {
     const onNeedsApp = vi.fn();
-    const { result } = renderHook(() => useSelectionDownload({ folderName: null, onNeedsApp }), {
+    const { result } = renderHook(() => useSelectionDownload({ onNeedsApp }), {
       wrapper
     });
     await act(() =>
@@ -118,28 +119,53 @@ describe('downloading a selection (073)', () => {
     expect(onNeedsApp).toHaveBeenCalledOnce();
   });
 
-  it('with Soty ready queues every file for Downloads/Soty/<folder>, nothing in the browser', async () => {
+  it('with Soty ready queues every file under one destination choice, nothing in the browser', async () => {
     state.agent = {
       teamWorkspaceAvailability: 'ready',
       toolContracts: AGENT_TOOL_CONTRACTS,
       connection: 'connected'
     };
     state.queue = { enqueue: vi.fn() };
-    const { result } = renderHook(() => useSelectionDownload({ folderName: 'GN' }), { wrapper });
+    const { result } = renderHook(() => useSelectionDownload({}), { wrapper });
     await act(() => result.current.download([file('a', 'a.jpg'), file('big', 'big.mp4')], 'clean'));
     expect(state.queue.enqueue).toHaveBeenCalledWith([
       expect.objectContaining({
         id: 'a',
         tool: 'download',
-        deliver: { saveInto: 'GN', metadata: 'clean' }
+        deliver: { batch: { destination: null }, metadata: 'clean' }
       }),
       expect.objectContaining({
         id: 'big',
         tool: 'download',
-        deliver: { saveInto: 'GN', metadata: 'clean' }
+        deliver: { batch: { destination: null }, metadata: 'clean' }
       })
     ]);
     expect(requestDownload).not.toHaveBeenCalled();
+  });
+
+  it('walks paginated folders and keeps nested files below the selected directory', async () => {
+    state.agent = {
+      teamWorkspaceAvailability: 'ready',
+      toolContracts: AGENT_TOOL_CONTRACTS,
+      connection: 'connected'
+    };
+    state.queue = { enqueue: vi.fn() };
+    const after = { sortKey: 'nested', id: 'child' };
+    listFolderPage
+      .mockReset()
+      .mockResolvedValueOnce({ rows: [{ ...folder, id: 'child', name: 'Nested' }], next: after })
+      .mockResolvedValueOnce({ rows: [file('a', 'a.jpg')], next: null })
+      .mockResolvedValueOnce({ rows: [file('b', 'b.jpg')], next: null });
+    const { result } = renderHook(() => useSelectionDownload({}), { wrapper });
+    await act(() => result.current.download([folder, file('a', 'a.jpg')], 'original'));
+    const jobs = state.queue.enqueue.mock.calls[0]?.[0];
+    expect(listFolderPage).toHaveBeenNthCalledWith(3, TEAM, { parentFolderId: folder.id, after });
+    expect(jobs.map((job: { deliver: { folders: string[] } }) => job.deliver.folders)).toEqual([
+      ['GN', 'Nested'],
+      ['GN']
+    ]);
+    expect(jobs[0].deliver.batch).toBe(jobs[1].deliver.batch);
+    expect(jobs[0].deliver.batch.destination).toBeNull();
   });
 
   it('does not hand a clean batch to a Soty that cannot clean; the browser takes it instead', async () => {
@@ -149,7 +175,7 @@ describe('downloading a selection (073)', () => {
       connection: 'connected'
     };
     state.queue = { enqueue: vi.fn() };
-    const { result } = renderHook(() => useSelectionDownload({ folderName: 'GN' }), { wrapper });
+    const { result } = renderHook(() => useSelectionDownload({}), { wrapper });
     await act(() => result.current.download([file('a', 'a.jpg')], 'clean'));
     expect(state.queue.enqueue).not.toHaveBeenCalled();
     await waitFor(() => expect(saved).toHaveLength(1));

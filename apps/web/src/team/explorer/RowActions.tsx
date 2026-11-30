@@ -6,6 +6,7 @@ import type {
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import type { MaterialActionsClient } from '../catalog/useMaterialActions';
 import { useExplorer } from './ExplorerProvider';
+import { useSelectionDownload } from './useSelectionDownload';
 import { teamApi } from '../../api/team';
 import { useOptionalAgent } from '../../AgentContext';
 import { useToasts } from '../../components/toast';
@@ -145,8 +146,13 @@ export function RowActions({
   });
 
   const addToTask = useOptionalAddToTask();
+  const selectionDownload = useSelectionDownload({});
   const list = useMaterialActionList(material, context, {
     ...host.handlers,
+    download:
+      row.kind === 'folder'
+        ? () => void selectionDownload.download([row], 'clean')
+        : host.handlers.download,
     copyToClipboard: clipboard ? () => clipboard.take('copy', row) : undefined,
     cutToClipboard: clipboard ? () => clipboard.take('cut', row) : undefined,
     pasteInto: clipboard?.pasteInto ? () => clipboard.pasteInto?.(row) : undefined,
