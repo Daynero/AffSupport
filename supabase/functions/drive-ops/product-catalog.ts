@@ -133,6 +133,7 @@ export interface ProductCatalogDeps {
   videoDelivery?: import('../_shared/product-catalog.ts').CatalogVideoCellDelivery;
   /** Local beta experiment; durable retries freeze the selected writer. */
   nativeSpreadsheet?: boolean;
+  requireVideoLinkVariation?: boolean;
   buildWorkbook?: (rows: XlsxCell[][]) => Promise<Uint8Array<ArrayBuffer>>;
   beforeImageWrite?(): Promise<void>;
   validateImageUses?(teamId: string, attemptId: string): Promise<void>;
@@ -1145,12 +1146,14 @@ export async function createProductCatalog(
     ...(creativeSourceLinks ? { sourceLink: creativeSourceLinks[ordinal]! } : {})
   }));
   /* Kept for sheets and workers that read one value: the first row's. */
+  const randomLinkVariation =
+    deps.requireVideoLinkVariation || request.randomLinkVariation !== false;
   const snapshot = {
     title: first.title,
     description: first.description,
     price: first.price,
     imageLink: first.imageLink,
-    randomLinkVariation: request.randomLinkVariation !== false,
+    randomLinkVariation,
     rows: planned,
     ...(settings.contentPolicyVersion === 1 ? { contentPolicyVersion: 1 } : {}),
     ...catalogCreativeSnapshot({ kind, creatives: snapshotCreatives, rowCreatives })
@@ -1189,7 +1192,7 @@ export async function createProductCatalog(
       videoLink,
       videoDelivery: deps.videoDelivery,
       count: request.productCount,
-      randomLinkVariation: request.randomLinkVariation,
+      randomLinkVariation,
       rows: planned,
       creatives: creativeCells,
       rowCreatives

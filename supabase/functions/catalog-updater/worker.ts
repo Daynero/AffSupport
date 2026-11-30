@@ -436,9 +436,10 @@ export function parseClaimedCatalog(row: unknown): ClaimedCatalog | null {
     refreshImages: !restricted && row.refresh_images !== false,
     refreshTexts: row.refresh_texts !== false,
     randomLinkVariation:
-      row.random_link_variation === undefined
+      Boolean(feed) ||
+      (row.random_link_variation === undefined
         ? settings.randomLinkVariation !== false
-        : row.random_link_variation !== false,
+        : row.random_link_variation !== false),
     priceRange: priceRangeOf(row),
     growProducts: !restricted && row.grow_products === true,
     driveFileId: driveFileId ?? '',

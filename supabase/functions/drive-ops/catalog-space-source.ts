@@ -312,6 +312,7 @@ export function spaceCatalogDeps(input: {
   const drive = noDriveForSpace();
   return {
     nativeSpreadsheet: false,
+    requireVideoLinkVariation: true,
     fullDriveFor: async () => drive,
     driveFor: async () => drive,
     readCreatedFile: async () => null,
