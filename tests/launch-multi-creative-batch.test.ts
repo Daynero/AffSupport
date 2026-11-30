@@ -100,21 +100,29 @@ function service() {
 describe('a batch of a Launch with four creatives', () => {
   it('prepares every copy with the hand-made blocks and its own sets', async () => {
     const s = service();
-    await acceptLaunchBatch(s, id(20), {
-      teamId: id(21),
-      expectedActorId: id(20),
-      requestKey: id(22),
-      items: [1, 2, 3].map(n => ({
-        launchId: id(n),
-        expectedVersion: '1',
-        childRequestKey: id(10 + n)
-      }))
-    }).catch(() => undefined);
+    const readNameTemplateVersion = vi.fn(async () => '4');
+    await acceptLaunchBatch(
+      s,
+      id(20),
+      {
+        teamId: id(21),
+        expectedActorId: id(20),
+        requestKey: id(22),
+        items: [1, 2, 3].map(n => ({
+          launchId: id(n),
+          expectedVersion: '1',
+          childRequestKey: id(10 + n)
+        }))
+      },
+      { readNameTemplateVersion }
+    ).catch(() => undefined);
+    expect(readNameTemplateVersion).toHaveBeenCalledExactlyOnceWith(id(21), id(20));
     const prepared = s.accepted()?.p_prepared as Array<Record<string, any>>;
     expect(prepared).toHaveLength(3);
     const sets = new Set<string>();
     for (const item of prepared) {
       expect(item.errorCode).toBeNull();
+      expect(item.preview.nameTemplateVersion).toBe('4');
       const segments = catalogPlanSegments(item.video.plan);
       expect(segments.map(segment => segment.rowCount)).toEqual(copies);
       expect(segments.map(segment => segment.variantCount)).toEqual([2, 2, 2, 2]);

@@ -3,6 +3,7 @@ import {
   type CatalogVideoForegroundExecutor
 } from '../../../packages/shared/dist/team/catalog-video-foreground.js';
 import { prepareLaunchCatalogVideoAdmission } from './launch-catalog-video.ts';
+import type { LaunchNameTemplateVersionReader } from './launch-name-templates.ts';
 import { assertSpaceLaunchCatalog } from './launch-space-source.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
 import {
@@ -32,6 +33,7 @@ export interface LaunchGenerationDeps {
     receipt: CatalogVideoForegroundExecutor;
     retireUnused?: boolean;
   }) => Promise<void>;
+  readNameTemplateVersion?: LaunchNameTemplateVersionReader;
   caller: ServiceRpcClient;
   service: ServiceRpcClient;
   /**
@@ -177,6 +179,7 @@ async function generateLaunchUnchecked(
   );
   if (!source) throw new TeamFunctionError('SOURCE_CHANGED');
   await deps.proveSource?.(input.teamId, actor, parsed.value, source);
+  const nameTemplateVersion = await deps.readNameTemplateVersion?.(input.teamId, actor);
   const preview = launchPreview(parsed.value, source);
   if (!preview.ok) throw new TeamFunctionError('INVALID_INPUT');
   if (foregroundExecutor) {
@@ -241,7 +244,10 @@ async function generateLaunchUnchecked(
       p_digest: digest,
       p_config: parsed.value,
       p_sources: source,
-      p_preview: preview.value,
+      p_preview:
+        nameTemplateVersion === undefined
+          ? preview.value
+          : { ...preview.value, nameTemplateVersion },
       ...(videoAdmission ? { p_video: videoAdmission } : {})
     }
   );

@@ -19,7 +19,7 @@ function deps(method: 'other' | 'catalog' = 'other') {
     data:
       name === 'find_launch_generation' ? null : { id: input.launchId, version: '2', draft: cfg }
   }));
-  const service = vi.fn(async (name: string) => ({
+  const service = vi.fn(async (name: string, _args: Record<string, unknown>) => ({
     error: null,
     data:
       name === 'service_launch_sources'
@@ -53,6 +53,18 @@ describe('Launch other server orchestration', () => {
       'service_accept_launch_generation',
       'service_publish_launch_generation'
     ]);
+  });
+  it('sends the observed template version with the admission preview', async () => {
+    const d = deps();
+    const readNameTemplateVersion = vi.fn(async () => '4');
+    await generateLaunch({ ...d, readNameTemplateVersion }, input, ACTOR);
+    expect(readNameTemplateVersion).toHaveBeenCalledExactlyOnceWith(input.teamId, ACTOR);
+    expect(d.serviceSpy).toHaveBeenCalledWith(
+      'service_accept_launch_generation',
+      expect.objectContaining({
+        p_preview: expect.objectContaining({ nameTemplateVersion: '4' })
+      })
+    );
   });
   it('replays success before live source reads and rejects payload mismatch', async () => {
     const service = vi.fn();
