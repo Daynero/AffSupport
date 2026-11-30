@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { productCatalogName, renderLaunchName } from '../packages/shared/src/team/launches/name-template';
+import {
+  productCatalogName,
+  renderLaunchName
+} from '../packages/shared/src/team/launches/name-template';
+
+import { launchCampaignName } from '../packages/shared/src/team/launches/naming';
+import { launchConfig, launchSources } from './fixtures/launches';
 
 describe('launch name templates', () => {
   it('keeps literal spacing and drops redundant separators around missing fields', () => {
@@ -31,4 +37,41 @@ describe('default catalog names', () => {
     expect(productCatalogName('IN 40.mp4', 1, 3)).toBe('IN 40+3_v1_catalog');
     expect(productCatalogName('.mp4', 2)).toBe('.mp4_v2_catalog');
   });
+});
+
+it('formats date and budget blocks independently', () => {
+  expect(
+    renderLaunchName(
+      [
+        { kind: 'field', field: 'date', format: 'DD.MM.YYYY' },
+        { kind: 'separator', text: ' / ' },
+        { kind: 'field', field: 'budget', format: 'usd' }
+      ],
+      { date: '2026-11-30', budget: '12.5' },
+      100
+    )
+  ).toEqual({ name: '30.11.2026 / $12.5', truncated: false });
+});
+
+it('rejects unknown fields and formats outside their supported fields', () => {
+  expect(isLaunchNameTemplate([{ kind: 'field', field: 'unknown' }], CAMPAIGN_NAME_FIELDS)).toBe(
+    false
+  );
+  expect(
+    isLaunchNameTemplate([{ kind: 'field', field: 'offer', format: 'usd' }], CAMPAIGN_NAME_FIELDS)
+  ).toBe(false);
+  expect(
+    isLaunchNameTemplate([{ kind: 'field', field: 'date', format: 'DD/MM' }], CAMPAIGN_NAME_FIELDS)
+  ).toBe(true);
+});
+
+it('keeps the legacy default campaign format byte for byte', () => {
+  expect(
+    launchCampaignName(launchConfig({ method: 'catalog', advantagePlus: true }), launchSources, {
+      ordinal: 1,
+      budget: 10,
+      adStart: 1,
+      adEnd: 3
+    })
+  ).toBe('[g1-892-v5-c] ProCaps TR $10 m45+ adv+ 13/10 #1(1-3)');
 });

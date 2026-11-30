@@ -1,5 +1,6 @@
 import { CATALOG_ID_PREFIX_MAX } from '../launches.js';
 import type { LaunchConfig, LaunchCampaign, LaunchSources } from '../launches.js';
+import type { CampaignNameField } from './name-template.js';
 export const LAUNCH_NAME_VERSION = 1;
 export function isLaunchDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
@@ -56,6 +57,38 @@ export function launchCreativeLabel(
 export function launchCreativeIdPrefix(alias: string): string {
   return alias.slice(0, CATALOG_ID_PREFIX_MAX);
 }
+export function launchCampaignNameValues(
+  config: Pick<
+    LaunchConfig,
+    | 'launchDate'
+    | 'creativeAlias'
+    | 'creatives'
+    | 'creativeLabel'
+    | 'gender'
+    | 'age'
+    | 'advantagePlus'
+  >,
+  sources: Pick<LaunchSources, 'social' | 'agentId' | 'offer' | 'buyer'>,
+  campaign: Omit<LaunchCampaign, 'name'>,
+  catalogName?: string
+): Partial<Record<CampaignNameField, string>> {
+  return {
+    offer: sources.offer,
+    buyer: sources.buyer,
+    social: sources.social,
+    accountSuffix: sources.agentId.slice(-3),
+    creative: launchCreativeLabel(config),
+    catalogName,
+    budget: String(campaign.budget),
+    gender: config.gender.toLowerCase(),
+    age: String(config.age),
+    advantagePlus: config.advantagePlus ? 'adv+' : undefined,
+    date: config.launchDate,
+    ordinal: String(campaign.ordinal),
+    adRange: `${campaign.adStart}-${campaign.adEnd}`
+  };
+}
+
 export function launchCampaignName(
   config: Pick<
     LaunchConfig,
