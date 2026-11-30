@@ -1128,6 +1128,7 @@ function LaunchSpaceContent({
           teamId={teamId}
           actorId={actorId}
           defaults={defaults?.config.catalog}
+          canRename={can('edit')}
           onClose={() => setShowQuickCatalogs(false)}
         />
       )}

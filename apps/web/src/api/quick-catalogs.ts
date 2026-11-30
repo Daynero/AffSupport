@@ -5,6 +5,7 @@ import { invokeTeamFunction, throwRpc, TeamApiError } from './team';
 type RowState = 'pending' | 'running' | 'ready' | 'failed' | 'canceled';
 interface QuickCatalogRowReceipt {
   ordinal: number;
+  catalogId: string | null;
   state: RowState;
   name: string | null;
   url: string | null;
@@ -28,6 +29,7 @@ function isReceipt(data: unknown): data is QuickCatalogReceipt {
       (row, index) =>
         isRecord(row) &&
         row.ordinal === index + 1 &&
+        (row.catalogId === null || isLaunchUuid(row.catalogId)) &&
         ['pending', 'running', 'ready', 'failed', 'canceled'].includes(String(row.state)) &&
         (row.name === null || typeof row.name === 'string') &&
         (row.url === null || (typeof row.url === 'string' && /^https:\/\//iu.test(row.url))) &&

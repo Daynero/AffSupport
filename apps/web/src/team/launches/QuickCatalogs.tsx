@@ -1,3 +1,5 @@
+import { teamApi } from '../../api/team';
+import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
 import { useEffect, useRef, useState } from 'react';
 import { balanceCopies, draftCreatives, type LaunchDraft } from '@video-compressor/shared';
 import { isR2Space } from '../../api/space-storage';
@@ -71,11 +73,13 @@ export function QuickCatalogs({
   teamId,
   actorId,
   defaults,
+  canRename,
   onClose
 }: {
   teamId: string;
   actorId: string;
   defaults: LaunchDraft['catalog'];
+  canRename: boolean;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -92,6 +96,8 @@ export function QuickCatalogs({
     currentAttempt.current = key;
     setAttemptState(key);
   };
+  const [rename, setRename] = useState<{ id: string; name: string; key: string } | null>(null);
+  const [renaming, setRenaming] = useState(false);
   const [receipt, setReceipt] = useState<QuickCatalogReceipt | null>(null);
   const [error, setError] = useState<unknown>();
   const [invalidRows, setInvalidRows] = useState<string[]>([]);
@@ -204,6 +210,30 @@ export function QuickCatalogs({
     }
   }
 
+  async function saveName() {
+    if (!attempt || !rename || !rename.name.trim() || renaming) return;
+    setRenaming(true);
+    setError(undefined);
+    try {
+      requireCompletedFileOperation(
+        await teamApi.renameMaterial({
+          teamId,
+          materialId: rename.id,
+          newName: rename.name.trim(),
+          conflictMode: 'cancel',
+          idempotencyKey: rename.key
+        })
+      );
+      const refreshed = await quickCatalogApi.read(teamId, attempt);
+      if (currentAttempt.current === attempt && refreshed) setReceipt(refreshed);
+      setRename(null);
+    } catch (cause) {
+      if (currentAttempt.current === attempt) setError(cause);
+    } finally {
+      setRenaming(false);
+    }
+  }
+
   return (
     <Modal title={t('quickCatalogs')} size="xl" onClose={onClose}>
       <div className="flex flex-col gap-3 p-4">
@@ -215,9 +245,64 @@ export function QuickCatalogs({
                 {receipt.rows.map(row => (
                   <li key={row.ordinal}>
                     {row.name && row.url ? (
-                      <a href={row.url} target="_blank" rel="noreferrer">
-                        {row.name}
-                      </a>
+                      rename && rename.id === row.catalogId ? (
+                        <form
+                          className="flex flex-wrap items-center gap-2"
+                          onSubmit={event => {
+                            event.preventDefault();
+                            void saveName();
+                          }}
+                        >
+                          <Input
+                            aria-label={t('launchNameCatalog')}
+                            value={rename.name}
+                            disabled={renaming}
+                            onChange={event =>
+                              setRename({
+                                ...rename,
+                                name: event.currentTarget.value,
+                                key: crypto.randomUUID()
+                              })
+                            }
+                          />
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={renaming || !rename.name.trim()}
+                          >
+                            {t('launchNameSave')}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={renaming}
+                            onClick={() => setRename(null)}
+                          >
+                            {t('cancel')}
+                          </Button>
+                        </form>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a href={row.url} target="_blank" rel="noreferrer">
+                            {row.name}
+                          </a>
+                          {canRename && isR2Space(teamId) && row.catalogId && (
+                            <Button
+                              size="sm"
+                              disabled={renaming}
+                              onClick={() =>
+                                setRename({
+                                  id: row.catalogId!,
+                                  name: row.name!,
+                                  key: crypto.randomUUID()
+                                })
+                              }
+                            >
+                              {t('teamFileRename')}
+                            </Button>
+                          )}
+                        </div>
+                      )
                     ) : row.errorCode ? (
                       row.errorCode
                     ) : (
