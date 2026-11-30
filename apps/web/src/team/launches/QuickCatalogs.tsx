@@ -84,7 +84,14 @@ export function QuickCatalogs({
   const [rows, setRows] = useState<Row[]>(() => [blank(productCount)]);
   const [restitch, setRestitch] = useState(defaults?.restitchEnabled ?? false);
   const [variationCount, setVariationCount] = useState(defaults?.videoVariationCount ?? 1);
-  const [attempt, setAttempt] = useState<string | null>(() => localStorage.getItem(storageKey));
+  const [attempt, setAttemptState] = useState<string | null>(() =>
+    localStorage.getItem(storageKey)
+  );
+  const currentAttempt = useRef(attempt);
+  const setAttempt = (key: string | null) => {
+    currentAttempt.current = key;
+    setAttemptState(key);
+  };
   const [receipt, setReceipt] = useState<QuickCatalogReceipt | null>(null);
   const [error, setError] = useState<unknown>();
   const [invalidRows, setInvalidRows] = useState<string[]>([]);
@@ -103,14 +110,15 @@ export function QuickCatalogs({
     const observe = async () => {
       try {
         const result = await quickCatalogApi.read(teamId, attempt);
-        if (!disposed && result) {
+        if (!disposed && currentAttempt.current === attempt && result) {
           setReceipt(result);
           setError(undefined);
         }
       } catch (cause) {
-        if (!disposed) setError(cause);
+        if (!disposed && currentAttempt.current === attempt) setError(cause);
       } finally {
-        if (!disposed) timer = window.setTimeout(() => void observe(), 1500);
+        if (!disposed && currentAttempt.current === attempt)
+          timer = window.setTimeout(() => void observe(), 1500);
       }
     };
     void observe();
@@ -183,7 +191,9 @@ export function QuickCatalogs({
       localStorage.setItem(storageKey, key);
       setAttempt(key);
       const confirmed = await quickCatalogApi.submit(teamId, actorId, key, submitted);
-      if (frozen.current?.key === key) setReceipt(confirmed);
+      if (currentAttempt.current === key) {
+        setReceipt(current => (current?.attemptKey === key ? current : confirmed));
+      }
     } catch (cause) {
       if (active.current === key) setError(cause);
     } finally {
