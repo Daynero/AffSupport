@@ -1,3 +1,4 @@
+import { isR2Space } from '../../api/space-storage';
 import { useLegacyCatalogImageSettings } from '../TeamContext';
 import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
 import { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
@@ -117,8 +118,13 @@ function CatalogDefaultsEditorScope({
   onOpenChange?: (open: boolean) => void;
   onDraftChange?: (state: { dirty: boolean; saving: boolean }) => void;
 }) {
+  const activeTeamId = teamId;
+  const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
   const legacyImages = useLegacyCatalogImageSettings();
-  const fields = FIELDS.filter(([field]) => legacyImages || field !== 'refreshImages');
+  const fields = FIELDS.filter(
+    ([field]) =>
+      (legacyImages || field !== 'refreshImages') && (!spaceR2 || field !== 'randomLinkVariation')
+  );
   const mounted = useRef(true);
   const [owner] = useState(() => captureCatalogMutationOwner(() => mounted.current));
   const controllers = useRef(new Set<AbortController>());
@@ -199,7 +205,7 @@ function CatalogDefaultsEditorScope({
       controller.abort();
       controllers.current.delete(controller);
     };
-  }, [client, teamId, supported, revision, legacyImages, t]);
+  }, [client, teamId, supported, revision, legacyImages, spaceR2, t]);
 
   const changed = fields.filter(([field]) => saved && draft && saved[field] !== draft[field]);
   const dirty = changed.length > 0;

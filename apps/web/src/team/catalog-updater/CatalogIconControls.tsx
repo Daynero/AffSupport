@@ -1,4 +1,5 @@
-import { useLegacyCatalogImageSettings } from '../TeamContext';
+import { isR2Space } from '../../api/space-storage';
+import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { useRef, useState } from 'react';
 import {
   Clapperboard,
@@ -109,11 +110,15 @@ export function CatalogIconControls({
   /** 050: the catalog's R2 option, saved on its own; absent while R2 is unavailable. */
   videoR2?: { row: CatalogVideoR2Row; disabledReason?: string; onToggle: (next: boolean) => void };
 }) {
+  const activeTeamId = useOptionalTeam()?.activeTeamId;
+  const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
   const legacyImages = useLegacyCatalogImageSettings();
   // 062: several videos keep restitch and texts; images keep texts (R2 is separate).
   const fields = CATALOG_FIELDS.filter(
     ({ field }) =>
-      (legacyImages || field !== 'refreshImages') && catalogUpdateFieldAllowed(profile, field)
+      (legacyImages || field !== 'refreshImages') &&
+      (!spaceR2 || field !== 'randomLinkVariation') &&
+      catalogUpdateFieldAllowed(profile, field)
   );
   const { t } = useI18n();
   const count = fields.length + (videoR2 ? 1 : 0);
@@ -287,7 +292,11 @@ export function CatalogIconLegend({
   videoR2?: boolean;
 }) {
   const legacyImages = useLegacyCatalogImageSettings();
-  const fields = CATALOG_FIELDS.filter(({ field }) => legacyImages || field !== 'refreshImages');
+  const fields = CATALOG_FIELDS.filter(
+    ({ field }) =>
+      (legacyImages || field !== 'refreshImages') &&
+      (!isR2Space(teamId) || field !== 'randomLinkVariation')
+  );
   const { t } = useI18n();
   const linkedEffect = (field: CatalogField, effect: Parameters<typeof t>[0]) => {
     if (field !== 'restitch') return t(effect);

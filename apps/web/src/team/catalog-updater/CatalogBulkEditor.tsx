@@ -1,4 +1,5 @@
-import { useLegacyCatalogImageSettings } from '../TeamContext';
+import { isR2Space } from '../../api/space-storage';
+import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { privateCacheEpoch, privateCacheSuperseded } from '../private-cache-scope';
 import { TeamApiError } from '../../api/team';
 import { saveCatalogProfile } from './saveCatalogProfile';
@@ -75,8 +76,13 @@ export function CatalogBulkEditor({
   onPendingChange?: (pending: boolean) => void;
   onUncertainChange?: (uncertain: boolean) => void;
 }) {
+  const activeTeamId = useOptionalTeam()?.activeTeamId;
+  const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
   const legacyImages = useLegacyCatalogImageSettings();
-  const fields = FIELDS.filter(([field]) => legacyImages || field !== 'refreshImages');
+  const fields = FIELDS.filter(
+    ([field]) =>
+      (legacyImages || field !== 'refreshImages') && (!spaceR2 || field !== 'randomLinkVariation')
+  );
   const mounted = useRef(true);
   const scopeEpoch = useRef(privateCacheEpoch()).current;
   const applyLocked = useRef(false);
@@ -91,13 +97,14 @@ export function CatalogBulkEditor({
   const [draft, setDraft] = useState<CatalogUpdateProfilePatch>({});
   const skippedIds = useRef(new Set<string>());
   useEffect(() => {
-    if (!legacyImages)
+    if (!legacyImages || spaceR2)
       setDraft(current => {
         const next = { ...current };
-        delete next.refreshImages;
+        if (!legacyImages) delete next.refreshImages;
+        if (spaceR2) delete next.randomLinkVariation;
         return next;
       });
-  }, [legacyImages]);
+  }, [legacyImages, spaceR2]);
   const [pending, setPending] = useState(false);
   const [failures, setFailures] = useState<string[]>([]);
   const [successCount, setSuccessCount] = useState(0);
