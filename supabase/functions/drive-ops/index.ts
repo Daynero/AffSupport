@@ -77,6 +77,7 @@ import {
   recoverLaunchBatchOther,
   type LaunchBatchDeps
 } from './launch-batch.ts';
+import { admitQuickCatalogs, runQuickCatalogRows } from './quick-catalogs.ts';
 import { launchNameTemplateReader } from './launch-name-templates.ts';
 import {
   handleCatalogRename,
@@ -3031,6 +3032,55 @@ async function createSpaceProductCatalog(
     : await created;
 }
 
+function runQuickCatalogRecovery(
+  request: Request,
+  configured: ReturnType<typeof clients>,
+  attemptId?: string
+) {
+  return runQuickCatalogRows(
+    configured.service,
+    async (catalogRequest, actorId) => {
+      if (
+        (await spaceStorageBackendOf(configured.service, catalogRequest.teamId, actorId)) === 'r2'
+      ) {
+        return createSpaceProductCatalog(request, configured, catalogRequest, actorId, {
+          readLiveCatalogs: async () => []
+        });
+      }
+      const catalog = productCatalogDeps(request, configured.caller, configured.service);
+      const initialVideoAuthority =
+        catalogRequest.catalogVideoProtocolVersion === 1
+          ? await createCatalogInitialVideoAuthority(
+              configured.service,
+              {
+                teamId: catalogRequest.teamId,
+                actorId,
+                sourceMaterialId: catalogRequest.videoMaterialId,
+                initialCatalogKey: catalogRequest.idempotencyKey,
+                expectedExecutorId: catalogRequest.expectedExecutorId,
+                restitchEnabled: catalogRequest.restitchEnabled
+              },
+              catalog.fullDriveFor
+            )
+          : undefined;
+      return createDurableProductCatalog(
+        { ...catalog, readLiveCatalogs: async () => [], initialVideoAuthority },
+        catalogIntentStore(
+          configured.service,
+          catalogRequest.teamId,
+          catalogRequest.videoMaterialId,
+          actorId,
+          catalogRequest.idempotencyKey
+        ),
+        catalog.fullDriveFor,
+        catalogRequest,
+        actorId
+      );
+    },
+    attemptId
+  );
+}
+
 async function serviceReadLiveCatalogs(
   service: ReturnType<typeof clients>['service'],
   teamId: string,
@@ -4012,6 +4062,15 @@ Deno.serve(async request => {
             }
           )
       }).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
+      const quickCatalogs = await runQuickCatalogRecovery(request, configured).catch(error => ({
+        pending: true,
+        errorCode: mapUnknownError(error).code
+      }));
+      const quickCatalogCleanup = await rpcValue(
+        configured.service,
+        'service_clean_canceled_quick_r2_catalogs',
+        {}
+      ).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
       const catalogRenames = await recoverCatalogRenames(
         catalogRenameDeps(request, configured.service)
       ).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
@@ -4021,6 +4080,8 @@ Deno.serve(async request => {
           initialCatalogs,
           spaceCatalogs,
           spaceCreations,
+          quickCatalogs,
+          quickCatalogCleanup,
           batchOther,
           catalogRenames
         },
@@ -4142,6 +4203,34 @@ Deno.serve(async request => {
       : await parseJsonBody(request);
     if (!parsed.ok) throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
     const body = parsed.value;
+    if (path === '/quick-catalogs/admit') {
+      assertExpectedMutationActor(body.expectedActorId, userId);
+      const receipt = await admitQuickCatalogs(configured.service, userId, body);
+      if (isRecord(receipt) && receipt.canceled === false && typeof receipt.id === 'string') {
+        const attemptId = receipt.id;
+        const runtime = (
+          globalThis as typeof globalThis & {
+            EdgeRuntime?: { waitUntil(task: Promise<unknown>): void };
+          }
+        ).EdgeRuntime;
+        runtime?.waitUntil(
+          (async () => {
+            const backgroundRequest = new Request(request.url, { headers: request.headers });
+            for (let pass = 0; pass < 3; pass++) {
+              const { claimed } = await runQuickCatalogRecovery(
+                backgroundRequest,
+                configured,
+                attemptId
+              );
+              if (claimed < 4) break;
+            }
+          })().catch(error => {
+            console.error('[quick catalogs] dispatch', mapUnknownError(error).code);
+          })
+        );
+      }
+      return successResponse(receipt, cors);
+    }
     if (path === '/launches/batch')
       return successResponse(
         await acceptLaunchBatch(

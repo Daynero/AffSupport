@@ -1,0 +1,349 @@
+import { useEffect, useRef, useState } from 'react';
+import { balanceCopies, draftCreatives, type LaunchDraft } from '@video-compressor/shared';
+import { isR2Space } from '../../api/space-storage';
+import { quickCatalogApi, type QuickCatalogReceipt } from '../../api/quick-catalogs';
+import { Button, Checkbox, Input, Modal } from '../../components/ui/index';
+import { useI18n } from '../../i18n';
+import { teamErrorMessageFor } from '../errors';
+import { LaunchCreativePicker } from './LaunchCreativePicker';
+
+type Row = { id: string; sourceLink: string; config: LaunchDraft };
+const blank = (productCount: number): Row => ({
+  id: crypto.randomUUID(),
+  sourceLink: '',
+  config: {
+    method: 'catalog',
+    catalog: {
+      productCount,
+      restitchEnabled: false,
+      finalDurationMode: 'random-30-40',
+      customFinalDurationSeconds: null
+    }
+  }
+});
+
+const CANCEL_WAKE = 'soty:quick-catalog-cancel';
+
+const cancelPrefix = (teamId: string, actorId: string) =>
+  `soty.quick-catalog-cancel.${teamId}.${actorId}.`;
+
+export function useQuickCatalogCancellation(teamId: string, actorId: string | null) {
+  useEffect(() => {
+    if (!actorId) return;
+    const prefix = cancelPrefix(teamId, actorId);
+    let disposed = false;
+    let active = false;
+    const flush = async () => {
+      if (active || disposed) return;
+      active = true;
+      try {
+        const keys = Object.keys(localStorage)
+          .filter(key => key.startsWith(prefix))
+          .slice(0, 10);
+        for (const key of keys) {
+          if (disposed) break;
+          try {
+            await quickCatalogApi.cancel(teamId, actorId, key.slice(prefix.length));
+            localStorage.removeItem(key);
+          } catch {
+            // The persisted key is retried by the same actor after reconnect.
+          }
+        }
+      } finally {
+        active = false;
+      }
+    };
+    void flush();
+    const wake = () => void flush();
+    window.addEventListener(CANCEL_WAKE, wake);
+    window.addEventListener('online', wake);
+    const interval = window.setInterval(wake, 2000);
+    return () => {
+      disposed = true;
+      window.removeEventListener(CANCEL_WAKE, wake);
+      window.removeEventListener('online', wake);
+      window.clearInterval(interval);
+    };
+  }, [teamId, actorId]);
+}
+
+export function QuickCatalogs({
+  teamId,
+  actorId,
+  defaults,
+  onClose
+}: {
+  teamId: string;
+  actorId: string;
+  defaults: LaunchDraft['catalog'];
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const productCount = defaults?.productCount ?? 100;
+  const storageKey = `soty.quick-catalogs.${teamId}.${actorId}`;
+  const [rows, setRows] = useState<Row[]>(() => [blank(productCount)]);
+  const [restitch, setRestitch] = useState(defaults?.restitchEnabled ?? false);
+  const [variationCount, setVariationCount] = useState(defaults?.videoVariationCount ?? 1);
+  const [attempt, setAttempt] = useState<string | null>(() => localStorage.getItem(storageKey));
+  const [receipt, setReceipt] = useState<QuickCatalogReceipt | null>(null);
+  const [error, setError] = useState<unknown>();
+  const [invalidRows, setInvalidRows] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const active = useRef<string | null>(null);
+  const inputs = useRef(new Map<string, HTMLInputElement>());
+  const frozen = useRef<{ key: string; rows: Record<string, unknown>[] } | null>(null);
+  const terminal =
+    receipt?.canceled ||
+    Boolean(receipt?.rows.every(row => ['ready', 'failed', 'canceled'].includes(row.state)));
+
+  useEffect(() => {
+    if (!attempt || terminal) return;
+    let disposed = false;
+    let timer: number | undefined;
+    const observe = async () => {
+      try {
+        const result = await quickCatalogApi.read(teamId, attempt);
+        if (!disposed && result) {
+          setReceipt(result);
+          setError(undefined);
+        }
+      } catch (cause) {
+        if (!disposed) setError(cause);
+      } finally {
+        if (!disposed) timer = window.setTimeout(() => void observe(), 1500);
+      }
+    };
+    void observe();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [attempt, teamId, terminal]);
+
+  const update = (id: string, change: (row: Row) => Row) =>
+    setRows(current => current.map(row => (row.id === id ? change(row) : row)));
+
+  async function submit() {
+    if (active.current) return;
+    if (!frozen.current) {
+      const nonempty = rows.filter(
+        row => row.sourceLink.trim() || draftCreatives(row.config).length
+      );
+      const invalid = nonempty
+        .filter(
+          row => !/^https?:\/\//iu.test(row.sourceLink.trim()) || !draftCreatives(row.config).length
+        )
+        .map(row => row.id);
+      setInvalidRows(invalid);
+      if (invalid.length || !nonempty.length) {
+        inputs.current.get(invalid[0] ?? rows[0]!.id)?.focus();
+        return;
+      }
+      const requestRows = nonempty.map(row => {
+        const creativeKind = row.config.creativeKind ?? 'video';
+        const picked = draftCreatives(row.config);
+        const rowCount = Math.max(productCount, picked.length);
+        const creatives = balanceCopies(picked, rowCount).map(({ materialId, alias, copies }) => ({
+          materialId,
+          alias,
+          copies
+        }));
+        const makeVariants = restitch && creativeKind === 'video';
+        return {
+          sourceLink: row.sourceLink.trim(),
+          videoMaterialId: creatives[0]!.materialId,
+          creatives,
+          creativeKind,
+          productCount: rowCount,
+          catalogImageContractVersion: 3,
+          catalogVideoProtocolVersion: 1,
+          restitchEnabled: makeVariants,
+          videoVariationCount: makeVariants ? Math.max(variationCount, creatives.length) : 1,
+          videoPublication: { mode: 'immediate' },
+          ...(makeVariants && defaults
+            ? {
+                restitchDuration: {
+                  finalDurationMode: defaults.finalDurationMode,
+                  customFinalDurationSeconds: defaults.customFinalDurationSeconds ?? 2700,
+                  ...(defaults.finalDurationRangeSeconds
+                    ? { finalDurationRangeSeconds: defaults.finalDurationRangeSeconds }
+                    : {})
+                }
+              }
+            : {})
+        };
+      });
+      frozen.current = { key: crypto.randomUUID(), rows: requestRows };
+    }
+    const { key, rows: submitted } = frozen.current;
+    active.current = key;
+    setBusy(true);
+    setError(undefined);
+    try {
+      localStorage.setItem(storageKey, key);
+      setAttempt(key);
+      const confirmed = await quickCatalogApi.submit(teamId, actorId, key, submitted);
+      if (frozen.current?.key === key) setReceipt(confirmed);
+    } catch (cause) {
+      if (active.current === key) setError(cause);
+    } finally {
+      if (active.current === key) {
+        active.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  return (
+    <Modal title={t('quickCatalogs')} size="xl" onClose={onClose}>
+      <div className="flex flex-col gap-3 p-4">
+        {error !== undefined && <p role="alert">{teamErrorMessageFor(error, t)}</p>}
+        {attempt ? (
+          <>
+            {receipt ? (
+              <ol className="flex flex-col gap-2" aria-live="polite">
+                {receipt.rows.map(row => (
+                  <li key={row.ordinal}>
+                    {row.name && row.url ? (
+                      <a href={row.url} target="_blank" rel="noreferrer">
+                        {row.name}
+                      </a>
+                    ) : row.errorCode ? (
+                      row.errorCode
+                    ) : (
+                      t('quickCatalogPending')
+                    )}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p role="status">{t('quickCatalogPending')}</p>
+            )}
+            {!receipt && frozen.current && !busy && (
+              <Button onClick={() => void submit()}>{t('retry')}</Button>
+            )}
+            {!terminal && isR2Space(teamId) && (
+              <Button
+                onClick={() => {
+                  localStorage.setItem(cancelPrefix(teamId, actorId) + attempt, '1');
+                  window.dispatchEvent(new Event(CANCEL_WAKE));
+                  localStorage.removeItem(storageKey);
+                  frozen.current = null;
+                  active.current = null;
+                  setBusy(false);
+                  setAttempt(null);
+                  setReceipt(null);
+                  setError(undefined);
+                }}
+              >
+                {t('cancel')}
+              </Button>
+            )}
+            {terminal && (
+              <Button
+                onClick={() => {
+                  localStorage.removeItem(storageKey);
+                  frozen.current = null;
+                  setReceipt(null);
+                  setAttempt(null);
+                }}
+              >
+                {t('quickCatalogNew')}
+              </Button>
+            )}
+          </>
+        ) : (
+          <>
+            {rows.map((row, index) => (
+              <div key={row.id} className="flex flex-wrap items-start gap-2">
+                <Input
+                  ref={input => {
+                    if (input) inputs.current.set(row.id, input);
+                    else inputs.current.delete(row.id);
+                  }}
+                  width="narrow"
+                  aria-label={`${t('quickCatalogLink')} ${index + 1}`}
+                  value={row.sourceLink}
+                  invalid={invalidRows.includes(row.id)}
+                  onChange={event => {
+                    const sourceLink = event.currentTarget.value;
+                    update(row.id, current => ({ ...current, sourceLink }));
+                  }}
+                />
+                <LaunchCreativePicker
+                  teamId={teamId}
+                  config={row.config}
+                  disabled={busy}
+                  onChange={patch =>
+                    update(row.id, current => ({
+                      ...current,
+                      config: { ...current.config, ...patch }
+                    }))
+                  }
+                />
+                <Button
+                  size="sm"
+                  disabled={rows.length >= 100}
+                  onClick={() => {
+                    setRows(current => {
+                      if (current.length >= 100) return current;
+                      const from = current.findIndex(candidate => candidate.id === row.id);
+                      if (from < 0) return current;
+                      const copy = { ...current[from]!, id: crypto.randomUUID() };
+                      return [...current.slice(0, from + 1), copy, ...current.slice(from + 1)];
+                    });
+                  }}
+                >
+                  {t('quickCatalogDuplicate')}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={rows.length === 1}
+                  onClick={() => {
+                    setRows(current =>
+                      current.length > 1
+                        ? current.filter(candidate => candidate.id !== row.id)
+                        : current
+                    );
+                  }}
+                >
+                  {t('quickCatalogRemove')}
+                </Button>
+              </div>
+            ))}
+            <Button
+              size="sm"
+              disabled={rows.length >= 100}
+              onClick={() => {
+                setRows(current =>
+                  current.length < 100 ? [...current, blank(productCount)] : current
+                );
+              }}
+            >
+              {t('quickCatalogAdd')}
+            </Button>
+            <Checkbox label={t('quickCatalogRestitch')} checked={restitch} onChange={setRestitch} />
+            {restitch && (
+              <Input
+                type="number"
+                width="narrow"
+                aria-label={t('quickCatalogVariations')}
+                min={1}
+                max={productCount}
+                value={variationCount}
+                onChange={event => {
+                  const value = event.currentTarget.valueAsNumber;
+                  if (Number.isSafeInteger(value) && value >= 1 && value <= productCount)
+                    setVariationCount(value);
+                }}
+              />
+            )}
+            <Button variant="primary" disabled={busy} onClick={() => void submit()}>
+              {t('quickCatalogGenerate')}
+            </Button>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}

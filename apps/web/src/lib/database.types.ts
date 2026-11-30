@@ -8586,6 +8586,10 @@ export type GeneratedDatabase = {
         Returns: undefined;
       };
       can_access_team_workspace: { Args: Record<PropertyKey, never>; Returns: boolean };
+      cancel_quick_catalog_attempt: {
+        Args: { p_team: string; p_attempt_key: string; p_expected_actor: string };
+        Returns: Json;
+      };
       cancel_launch_batch: {
         Args: { p_cancel_key: string; p_expected_actor: string; p_key: string; p_team: string };
         Returns: Json;
@@ -9009,6 +9013,10 @@ export type GeneratedDatabase = {
           p_team: string;
           p_values: Json;
         };
+        Returns: Json;
+      };
+      get_quick_catalog_attempt: {
+        Args: { p_team: string; p_attempt_key: string };
         Returns: Json;
       };
       get_launch_defaults: { Args: { p_team: string }; Returns: Json };

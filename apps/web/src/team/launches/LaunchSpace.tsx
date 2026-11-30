@@ -46,6 +46,7 @@ import { TaskDateFilterControl } from '../tasks/TaskDateFilter';
 import { TaskFiltersButton } from '../tasks/TaskFiltersButton';
 import { encodeDateFilter, parseStoredDateFilter, type TaskDateFilter } from '../tasks/useTasks';
 import { boundedText, persistedViewKey, usePersistedState } from '../persistedView';
+import { QuickCatalogs, useQuickCatalogCancellation } from './QuickCatalogs';
 import { LaunchNameSettings } from './LaunchNameSettings';
 import { LaunchCard } from './LaunchCard';
 import { useLaunchMarqueeSelection } from './useLaunchMarqueeSelection';
@@ -153,6 +154,8 @@ function LaunchSpaceContent({
   const [items, setItems] = useState<Awaited<ReturnType<typeof launchApi.list>>['items']>([]);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const launchMarquee = useLaunchMarqueeSelection(items, selectedIds, setSelectedIds);
+  useQuickCatalogCancellation(teamId, actorId);
+  const [showQuickCatalogs, setShowQuickCatalogs] = useState(false);
   const [showNameSettings, setShowNameSettings] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
@@ -758,6 +761,11 @@ function LaunchSpaceContent({
               </div>
             </TaskFiltersButton>
           </TaskDateFilterControl>
+          {actorId && can('upload') && (
+            <Button type="button" variant="ghost" onClick={() => setShowQuickCatalogs(true)}>
+              {t('quickCatalogs')}
+            </Button>
+          )}
           <Button type="button" variant="ghost" onClick={() => setShowNameSettings(true)}>
             {t('launchNameSettings')}
           </Button>
@@ -1115,6 +1123,14 @@ function LaunchSpaceContent({
           </Button>
         )}
       </Reveal>
+      {showQuickCatalogs && actorId && (
+        <QuickCatalogs
+          teamId={teamId}
+          actorId={actorId}
+          defaults={defaults?.config.catalog}
+          onClose={() => setShowQuickCatalogs(false)}
+        />
+      )}
       {showNameSettings && (
         <LaunchNameSettings
           teamId={teamId}
