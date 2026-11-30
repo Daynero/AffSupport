@@ -237,6 +237,7 @@ export function QuickCatalogs({
   return (
     <Modal
       title={t('quickCatalogs')}
+      className="launch-name-modal"
       size="xl"
       onClose={onClose}
       footer={
@@ -366,7 +367,7 @@ export function QuickCatalogs({
         ) : (
           <>
             {rows.map((row, index) => (
-              <div key={row.id} className="flex min-w-0 flex-col gap-3 rounded-md border p-3">
+              <div key={row.id} className="flex min-w-0 flex-col gap-3 rounded-sm border p-3">
                 <label className="flex min-w-0 flex-col gap-1">
                   <span className="text-caption font-medium">{t('quickCatalogLink')}</span>
                   <Input

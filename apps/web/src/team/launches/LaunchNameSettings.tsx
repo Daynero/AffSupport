@@ -1,3 +1,5 @@
+import { DragDropProvider } from '@dnd-kit/react';
+import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { ArrowLeft, ArrowRight, GripVertical } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -53,6 +55,44 @@ const catalogExample = {
   buyer: 'Alex'
 } satisfies Record<CatalogNameField, string>;
 
+function SortableNameBlock({
+  id,
+  index,
+  editable,
+  label,
+  children
+}: {
+  id: string;
+  index: number;
+  editable: boolean;
+  label: string;
+  children: React.ReactNode;
+}) {
+  const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const sortable = useSortable({
+    id,
+    index,
+    disabled: !editable,
+    transition: { duration: reducedMotion ? 0 : 200 }
+  });
+  return (
+    <div ref={sortable.ref} className="launch-name-block">
+      {editable && (
+        <IconButton
+          ref={sortable.handleRef}
+          label={label}
+          size="sm"
+          title=""
+          className="launch-name-grip"
+        >
+          <GripVertical size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
+      )}
+      {children}
+    </div>
+  );
+}
+
 function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   title,
   fields,
@@ -71,16 +111,16 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   onChange: (blocks: LaunchNameBlock<Field>[] | null) => void;
 }) {
   const { t } = useI18n();
-  const dragSource = useRef<number | null>(null);
-  const [dragging, setDragging] = useState<number | null>(null);
-  const [dropTarget, setDropTarget] = useState<number | null>(null);
+  const blockIds = useRef(new WeakMap<LaunchNameBlock<Field>, string>());
+  const blockId = (block: LaunchNameBlock<Field>) => {
+    const existing = blockIds.current.get(block);
+    if (existing) return existing;
+    const id = crypto.randomUUID();
+    blockIds.current.set(block, id);
+    return id;
+  };
   const [selected, setSelected] = useState<number | null>(null);
   const selectedBlock = selected === null ? undefined : blocks?.[selected];
-  const finishDrag = () => {
-    dragSource.current = null;
-    setDragging(null);
-    setDropTarget(null);
-  };
   const fieldMenu = useRef<HTMLButtonElement>(null);
   const [showFields, setShowFields] = useState(false);
   const [text, setText] = useState('');
@@ -102,69 +142,64 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
     <section className="flex min-w-0 flex-col gap-3" aria-label={title}>
       <div className="flex flex-col gap-2">
         <span className="text-caption font-medium">{t('launchNameBlocks')}</span>
-        <div className="flex min-h-12 flex-wrap items-center gap-2 rounded-md border p-2">
+        {editable && Boolean(blocks?.length) && (
+          <span className="text-caption text-ink-muted">{t('launchNameBlockHint')}</span>
+        )}
+        <div className="flex min-h-12 flex-wrap items-center gap-2 rounded-sm border p-2">
           {!blocks?.length && (
             <span className="text-caption text-ink-muted">{t('launchNameDefaultBlocks')}</span>
           )}
-          {blocks?.map((block, index) => {
-            const label =
-              block.kind === 'field'
-                ? t(`launchNameField_${block.field}`)
-                : block.text.replaceAll(' ', '␣');
-            return (
-              <Chip
-                key={index}
-                draggable={editable}
-                selected={selected === index}
-                color={dropTarget === index ? 'secondary' : 'neutral'}
-                variant={dropTarget === index ? 'outline' : 'soft'}
-                className={dragging === index ? 'opacity-50' : undefined}
-                leading={
-                  editable ? <GripVertical size={ICON_SIZE} strokeWidth={ICON_STROKE} /> : undefined
-                }
-                onSelect={editable ? () => setSelected(index) : undefined}
-                onDragStart={event => {
-                  dragSource.current = index;
-                  setDragging(index);
-                  event.dataTransfer.effectAllowed = 'move';
-                  event.dataTransfer.setData('text/plain', String(index));
-                }}
-                onDragEnd={finishDrag}
-                onDragOver={event => {
-                  if (editable && dragSource.current !== null) {
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = 'move';
-                    setDropTarget(index);
-                  }
-                }}
-                onDrop={event => {
-                  event.preventDefault();
-                  if (editable && dragSource.current !== null) reorder(dragSource.current, index);
-                  finishDrag();
-                }}
-                onKeyDown={event => {
-                  if (!editable || !event.altKey) return;
-                  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                    event.preventDefault();
-                    reorder(index, index + (event.key === 'ArrowLeft' ? -1 : 1));
-                  }
-                }}
-                onRemove={
-                  editable
-                    ? () => {
-                        setSelected(null);
-                        const rest = blocks.filter((_, slot) => slot !== index);
-                        onChange(rest.length ? rest : null);
+          <DragDropProvider
+            onDragEnd={event => {
+              const source = event.operation.source;
+              if (event.canceled || !source || !isSortable(source) || !blocks) return;
+              const from = blocks.findIndex(block => blockId(block) === source.id);
+              if (from >= 0) reorder(from, source.index);
+            }}
+          >
+            {blocks?.map((block, index) => {
+              const label =
+                block.kind === 'field'
+                  ? t(`launchNameField_${block.field}`)
+                  : block.text.replaceAll(' ', '␣');
+              return (
+                <SortableNameBlock
+                  key={blockId(block)}
+                  id={blockId(block)}
+                  index={index}
+                  editable={editable}
+                  label={`${t('launchNameReorderBlock')} ${label}`}
+                >
+                  <Chip
+                    selected={selected === index}
+                    size="sm"
+                    className="launch-name-token"
+                    onSelect={editable ? () => setSelected(index) : undefined}
+                    onKeyDown={event => {
+                      if (!editable || !event.altKey) return;
+                      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                        event.preventDefault();
+                        reorder(index, index + (event.key === 'ArrowLeft' ? -1 : 1));
                       }
-                    : undefined
-                }
-                removeLabel={`${t('launchNameRemove')} ${label}`}
-              >
-                {label}
-                {block.kind === 'field' && block.format ? ` · ${block.format}` : ''}
-              </Chip>
-            );
-          })}
+                    }}
+                    onRemove={
+                      editable
+                        ? () => {
+                            setSelected(null);
+                            const rest = blocks.filter((_, slot) => slot !== index);
+                            onChange(rest.length ? rest : null);
+                          }
+                        : undefined
+                    }
+                    removeLabel={`${t('launchNameRemove')} ${label}`}
+                  >
+                    {label}
+                    {block.kind === 'field' && block.format ? ` · ${block.format}` : ''}
+                  </Chip>
+                </SortableNameBlock>
+              );
+            })}
+          </DragDropProvider>
         </div>
         {editable && selected !== null && selectedBlock && (
           <div className="flex flex-wrap items-center gap-2">
@@ -175,11 +210,9 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                 maxLength={256}
                 onChange={event => {
                   const value = event.currentTarget.value;
-                  onChange(
-                    blocks!.map((block, index) =>
-                      index === selected ? { ...selectedBlock, text: value } : block
-                    )
-                  );
+                  const updated = { ...selectedBlock, text: value };
+                  blockIds.current.set(updated, blockId(selectedBlock));
+                  onChange(blocks!.map((block, index) => (index === selected ? updated : block)));
                 }}
               />
             )}
@@ -209,7 +242,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
       <div className="flex flex-col gap-1">
         <span className="text-caption font-medium">{t('launchesPreview')}</span>
         <output
-          className="block break-words rounded-md border px-4 py-3 text-body font-medium"
+          className="block break-words rounded-sm border px-4 py-3 text-body font-medium"
           aria-live="polite"
         >
           {rendered || t('launchNameEmpty')}
@@ -268,7 +301,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               ]}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="launch-name-add-text flex flex-wrap items-center gap-2">
             <Input
               aria-label={t('launchNameLiteral')}
               placeholder={t('launchNameLiteral')}
@@ -385,6 +418,7 @@ export function LaunchNameSettings({
   return (
     <Modal
       title={t('launchNameSettings')}
+      className="launch-name-modal"
       size="lg"
       onClose={() => !busy && onClose()}
       footer={
@@ -404,7 +438,7 @@ export function LaunchNameSettings({
         ) : undefined
       }
     >
-      <div className="flex flex-col gap-4 p-4">
+      <div className="flex flex-col gap-4 px-2">
         {error !== undefined && (
           <div role="alert" className="flex flex-wrap items-center gap-2">
             {teamErrorMessageFor(error, t)}

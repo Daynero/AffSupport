@@ -5582,3 +5582,36 @@
 .auto-ghost .team-task-card {
   content-visibility: visible;
 }
+
+.ui-modal.launch-name-modal {
+  border-radius: var(--radius-md);
+}
+
+.launch-name-add-text > :first-child {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.launch-name-block {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-sm);
+}
+
+.launch-name-block .launch-name-token {
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+
+.launch-name-grip {
+  flex: none;
+  cursor: grab;
+  touch-action: none;
+}
+
+.launch-name-grip:active {
+  cursor: grabbing;
+}
