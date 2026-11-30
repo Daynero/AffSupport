@@ -3805,3 +3805,12 @@ SOURCE_CHANGED, PERMISSION_DENIED or SHARE_NOT_ALLOWED blocks the job as `job_bl
 minutes later, keeping its code. A job not due yet, or dispatched, is released as before. No
 table or column. Undo by re-running the function from 20261207176000: a job whose videos are
 gone is then refused every thirty seconds until the daily sweep blocks it.
+
+## 20261224470000 — the pool image check finds each assignment by its key
+
+Replaces `public.service_catalog_global_validate_rows(uuid, jsonb)` with the same checks, but the
+assignment is looked up by `a.id = <uuid>` instead of `a.id::text = <text>`, so the primary key
+is used instead of a walk over every open pool catalog of the space. An id that is not canonical
+lowercase uuid text is refused, as the text comparison refused it. No table or column. Undo by
+re-running the function body that production held before (the one with `a.id::text`): large
+spaces then time out again in the updater's pre-write check.

@@ -38,6 +38,30 @@ it('accepts the pool rows a pilot round issued, through the validator completion
   );
 });
 
+it('finds each pool row by its key and refuses an id that is not canonical uuid text', async () => {
+  // Production 2026-11-30: `a.id::text = …` walked every open pool catalog of the space per
+  // image and timed out at 244 images (20261224470000).
+  const [row] = await db.root<{ images: Array<Record<string, unknown>> }>(
+    `select public.service_catalog_global_allocate($1,$2,$3,$4,2,private.catalog_global_epoch($2))->'images' images`,
+    [GLOBAL_OWNER, team, globalFixtureId(67201), globalFixtureId(67202)]
+  );
+  const image = row!.images[0]!;
+  await expect(validate([image])).resolves.toBeDefined();
+  for (const assignmentId of [
+    String(image.assignmentId).toUpperCase(),
+    String(image.assignmentId).replaceAll('-', ''),
+    'not-a-uuid',
+    42
+  ])
+    await expect(validate([{ ...image, assignmentId }])).rejects.toThrow(
+      'GLOBAL_IMAGE_READINESS_UNKNOWN'
+    );
+  const [fn] = await db.root<{ d: string }>(
+    "select pg_get_functiondef('public.service_catalog_global_validate_rows(uuid,jsonb)'::regprocedure) d"
+  );
+  expect(fn!.d).not.toContain('a.id::text');
+});
+
 it('keeps the R2 check for a space’s own rows, alone or beside pool rows', async () => {
   const own = {
     kind: 'r2',
