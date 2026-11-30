@@ -1,5 +1,5 @@
 begin;
-select plan(14);
+select plan(18);
 select ok(not has_table_privilege('authenticated', 'private.launch_name_templates', 'select,insert,update,delete'),
   'template storage is private');
 select ok(not has_function_privilege('anon', 'public.get_launch_name_templates(uuid)', 'execute')
@@ -54,5 +54,21 @@ select throws_ok(
   $$select public.set_launch_name_templates('c0790000-0000-4000-8000-000000000001','1','template-viewer',null,null)$$,
   '42501','PERMISSION_DENIED','viewer cannot edit the template');
 reset role;
+select ok(not has_function_privilege('authenticated',
+  'public.service_launch_name_template_context(uuid,uuid,uuid)', 'execute'),
+  'the generation context requires service authority');
+select is(public.service_launch_name_template_context(
+  'c0790000-0000-4000-8000-000000000001','c0790000-0000-4000-8000-000000000002')->>'version',
+  '1', 'admission can resolve the current version');
+select throws_ok($$select public.service_accept_launch_generation_before_video(
+  'c0790000-0000-4000-8000-000000000001','c0790000-0000-4000-8000-000000000006',
+  'c0790000-0000-4000-8000-000000000002','1','template-admit','digest','{}','{}',
+  '{"nameTemplateVersion":null}')$$,
+  '40001','LAUNCH_VERSION_CONFLICT','stale template fails before generation is admitted');
+select throws_ok($$select public.service_accept_launch_generation_before_video(
+  'c0790000-0000-4000-8000-000000000001','c0790000-0000-4000-8000-000000000006',
+  'c0790000-0000-4000-8000-000000000002','1','template-admit','digest','{}','{}',
+  '{"nameTemplateVersion":"1"}')$$,
+  'P0002','NOT_FOUND','a current template proceeds to the normal launch lookup');
 select * from finish();
 rollback;
