@@ -281,6 +281,7 @@ export * from './launches/creative-distribution.js';
 export * from './launches/url.js';
 export * from './launches/budgets.js';
 export * from './launches/naming.js';
+export * from './launches/name-template.js';
 export * from './launches/preview.js';
 export * from './launches/revisions.js';
 

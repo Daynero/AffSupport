@@ -1,3 +1,4 @@
+export { productCatalogName } from '../../../packages/shared/dist/team/launches/name-template.js';
 import {
   isPublishedCatalogImage,
   type PublishedCatalogImage
@@ -385,18 +386,6 @@ function catalogVideoVariation(link: string, mark: string): string {
   const fragment = hash < 0 ? '' : link.slice(hash);
   const separator = base.includes('?') ? (/[?&]$/u.test(base) ? '' : '&') : '?';
   return `${base}${separator}v=${encodeURIComponent(mark)}${fragment}`;
-}
-
-/**
- * `IN 40.mp4`, variation 2 → `IN 40_v2_catalog`: the one naming rule for a catalog sheet (024,
- * US15). The owner names the catalog on Meta the same way, so the sheet, the product and the ad
- * account all say which video and which variation it is.
- */
-export function productCatalogName(videoName: string, variant: number, others = 0): string {
-  const stem = videoName.replace(/\.[^.]+$/u, '');
-  /* 062: a catalog of several creatives is named for the first, `+N` for the rest. */
-  const more = Number.isSafeInteger(others) && others > 0 ? `+${others}` : '';
-  return `${stem.length > 0 ? stem : videoName}${more}_v${variant}_catalog`;
 }
 
 export type CatalogCreativeKind = 'video' | 'image';
