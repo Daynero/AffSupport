@@ -33,6 +33,19 @@ describe('launch name templates', () => {
   });
 });
 
+it('drops a separator when truncation removes the following value', () => {
+  const result = renderLaunchName(
+    [
+      { kind: 'text', text: '  A' },
+      { kind: 'separator', text: ' | ' },
+      { kind: 'text', text: '👩🏽‍💻' }
+    ],
+    {},
+    4
+  );
+  expect(result).toEqual({ name: 'A', truncated: true });
+});
+
 describe('default catalog names', () => {
   it('keeps the existing output for one or several creatives', () => {
     expect(productCatalogName('clip.final.mp4', 2)).toBe('clip.final_v2_catalog');

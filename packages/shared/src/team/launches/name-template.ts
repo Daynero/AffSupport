@@ -76,6 +76,7 @@ export function renderLaunchName<Field extends string>(
 ): { name: string; truncated: boolean } {
   let name = '';
   let separator = '';
+  const separatorSpans: { start: number; end: number }[] = [];
   for (const block of blocks) {
     if (block.kind === 'separator') {
       if (name && !separator) separator = block.text;
@@ -83,16 +84,23 @@ export function renderLaunchName<Field extends string>(
     }
     const value = block.kind === 'field' ? values[block.field] : block.text;
     if (!value?.trim()) continue;
+    if (separator) {
+      separatorSpans.push({ start: name.length, end: name.length + separator.length });
+    }
     name +=
       separator + (block.kind === 'field' ? formatLaunchNameValue(value, block.format) : value);
     separator = '';
   }
 
+  const leading = name.length - name.trimStart().length;
   name = name.trim();
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   for (const { index, segment } of segmenter.segment(name)) {
     if (index + segment.length > maxLength) {
-      return { name: name.slice(0, index).trimEnd(), truncated: true };
+      const rawIndex = index + leading;
+      const clipped = separatorSpans.find(({ start, end }) => start <= rawIndex && rawIndex <= end);
+      const cut = clipped ? clipped.start - leading : index;
+      return { name: name.slice(0, cut).trimEnd(), truncated: true };
     }
   }
 

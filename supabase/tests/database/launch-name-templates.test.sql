@@ -54,6 +54,7 @@ select throws_ok(
   $$select public.set_launch_name_templates('c0790000-0000-4000-8000-000000000001','1','template-viewer',null,null)$$,
   '42501','PERMISSION_DENIED','viewer cannot edit the template');
 reset role;
+set local "request.jwt.claim.sub" = '';
 select ok(not has_function_privilege('authenticated',
   'public.service_launch_name_template_context(uuid,uuid,uuid)', 'execute'),
   'the generation context requires service authority');
