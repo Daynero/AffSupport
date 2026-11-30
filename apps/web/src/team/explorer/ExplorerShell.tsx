@@ -75,7 +75,7 @@ import { ExplorerToolbar } from './ExplorerToolbar';
 import { KIND_LABEL } from './rowKinds';
 import { ExplorerSelection, type SelectedMaterial, type SelectionActs } from './ExplorerSelection';
 import { ExplorerDropZone } from './ExplorerDropZone';
-import { useUploadTrimming } from './uploadVideoChoice';
+import { useCanTrimUpload } from './uploadVideoChoice';
 import { ExplorerListArrangement, ExplorerListStrip, ExplorerNotices } from './ExplorerNotices';
 import { useExplorerTreePane } from './ExplorerTreePane';
 import { ExplorerProcessStack } from './ExplorerProcessStack';
@@ -400,7 +400,7 @@ function ExplorerBody({
     onQueryChange({ view: next });
   };
 
-  const trimming = useUploadTrimming(permissions, queue);
+  const canTrim = useCanTrimUpload(permissions);
   const { upload, uploadDrop, pickFolder, createFolder, uploading, conflict, videoQuestion } =
     useExplorerUploads({
       teamId,
@@ -416,7 +416,7 @@ function ExplorerBody({
       onChanged,
       changed,
       onFolderCreated: closeCreateFolder,
-      ...trimming
+      canTrim
     });
 
   const actions = explorerRowActions({

@@ -1,3 +1,5 @@
+import { useOptionalAgent } from '../../AgentContext';
+import { cleanDeliverySupported } from '@video-compressor/shared';
 import { useCallback, useMemo } from 'react';
 import type {
   TeamMaterialRow,
@@ -65,6 +67,7 @@ export function useExplorerFileOps({
   /** The space's owner, and storage that takes writes (011). */
   canTag: boolean;
 }) {
+  const agent = useOptionalAgent();
   const { t } = useI18n();
   const { push, update, dismiss } = useToasts();
   /*
@@ -181,6 +184,9 @@ export function useExplorerFileOps({
           materialId: row.id,
           fileName: row.name,
           metadata: 'clean',
+          askAgentDestination:
+            agent?.teamWorkspaceAvailability === 'ready' &&
+            cleanDeliverySupported(agent.toolContracts ?? {}),
           requestDownload: (team, id, consumer) => teamApi.requestDownload(team, id, consumer),
           downloadWithAgent: input => downloadTeamFileWithAgent(input)
         });
@@ -191,7 +197,7 @@ export function useExplorerFileOps({
         push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
       }
     },
-    [push, t, teamId]
+    [agent, push, t, teamId]
   );
 
   /*
@@ -207,7 +213,11 @@ export function useExplorerFileOps({
       if (!permissions?.delete) return;
       if (workspaceOperations?.bulkTrash) {
         await workspaceOperations.bulkTrash
-          .start(rows, tailClient)
+          .start(rows, tailClient, () => {
+            select(null);
+            clearSelection();
+            changed();
+          })
           .catch(cause => push({ tone: 'error', text: teamErrorMessageFor(cause, t) }));
         return;
       }

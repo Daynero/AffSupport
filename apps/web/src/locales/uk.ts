@@ -135,6 +135,10 @@ export const uk: Record<keyof typeof en, string> = {
   catalogVideoCreationCanceled: 'Створення каталогу скасовано.',
   catalogVideoAgentSilent:
     'Soty на комп’ютері не відповідає. Якщо застосунок перезапустився, створення продовжиться саме; інакше відкрийте Soty або скасуйте створення.',
+  catalogVideoVariantRetrying:
+    'Наступна спроба ({attempt} з {of}) почнеться сама, щойно Soty відповість.',
+  catalogVideoVariantsFailed:
+    'Одне з відео не вдалося зробити за три спроби. Скасуйте створення й створіть каталог ще раз.',
   catalogVideoCreationWaitingAgent:
     'Чекає на комп’ютерний агент. Увімкніть фонову роботу на цьому комп’ютері, щоб продовжити.',
   catalogVideoCreationCanceling: 'Скасування запитано; очікуємо підтвердження завершення.',
@@ -171,6 +175,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogPublicationRetried: 'Запис повернуто в чергу — посилання з’являться в таблиці за хвилину.',
   catalogWaitAgentRequired:
     'Відео нікому готувати: для цього простору немає комп’ютера з Soty і фоновою роботою. Відкрийте Soty і під’єднайте його.',
+  catalogWaitSpaceAgentRequired:
+    'Варіації ніхто не робить: Soty на цьому комп’ютері не відкрито, а фонову роботу для простору не налаштовано. Відкрийте тут Soty — або увімкніть фонову роботу, і їх буде зроблено, навіть коли сторінку закрито.',
   catalogWaitAgentIdConflict:
     'Фонову роботу простору налаштовано на кількох комп’ютерах, і жоден не взявся за відео. Налаштуйте її заново на комп’ютері, де працює Soty.',
   catalogWaitAgentStalled:
@@ -372,6 +378,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogImagesDrop: 'Перетягніть сюди картинки',
   catalogImagesChooseFiles: 'Обрати файли',
   catalogImagesChooseDrive: 'Обрати папку Google Drive',
+  catalogImagesChooseSpaceFolder: 'Обрати папку простору',
   catalogImagesAnalyzeUpload: 'Проаналізувати й завантажити',
   catalogImagesContinueUpload: 'Продовжити завантаження',
   catalogImagesUploadingFiles: 'Завантажуємо файли',
@@ -415,6 +422,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Очікуємо перевірки зображень, щоб звільнилося місце для завантаження. Черга продовжиться автоматично.',
   catalogImagesUploadCapacityBusy:
     'Тимчасово немає вільних місць для завантаження. Збережіть вибрані файли й повторіть після завершення перевірки.',
+  catalogImagesMigrateSpaceHint:
+    'Імпортує наявні джерела зображень. Непідтримувані файли позначаються як невдалі. До 100 файлів або папок за імпорт.',
   catalogImagesMigrateHint:
     'Копіює поточні файли й папки Drive через той самий аналіз зображень. Наявні каталоги працюють далі. Непідтримувані файли показуються як невдалі; оригінали та їхні дозволи на поширення зберігаються. До 100 файлів або папок джерел за імпорт.',
   catalogImagesClose: 'Закрити',
@@ -582,6 +591,8 @@ export const uk: Record<keyof typeof en, string> = {
   launchesProgressCatalog: 'Каталог',
   launchesProgressResult: 'Результат',
   launchesProgressRetryCancel: 'Повторити скасування',
+  launchesProgressCatalogVideoTooLarge:
+    'Відео перевищує ліміт публікації каталогу. Замініть його меншим файлом і запустіть генерацію знову.',
   launchesProgressRecovering:
     'Виконання перервалося й продовжиться саме — зазвичай за хвилину-дві. Підтверджені етапи збережено.',
   launchesProgressReconciling: 'Оновлюємо стан генерації. Підтверджені етапи збережено.',
@@ -599,6 +610,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Відео або картинки для перезашивки змінилися, поки тривав запуск. Запустіть генерацію ще раз.',
   launchesProgressErrorUnconfirmed: 'Помилка — перевірте стан',
   launchesProgressNotStarted: 'Запуск не почався',
+  launchesSpaceVariationsAgentRequired:
+    'Перезашиті варіації робить Soty на вашому комп’ютері. Відкрийте Soty на цьому комп’ютері або увімкніть фонову роботу для простору — і запустіть генерацію знову. Нову генерацію ще не запущено.',
   launchesCatalogExecutorRequired:
     'Щоб перезашивати відео каталогу, відкрийте актуальний застосунок Soty та під’єднайте його до цього браузера. Нову генерацію ще не запущено.',
   launchesProgressActionRequired: 'Потрібна дія',
@@ -921,6 +934,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchCreativeRemoveOf: 'Прибрати {name}',
   launchCreativesMixed: 'В одному запуску — або відео, або зображення',
   launchCreativeDuplicate: 'Цей файл уже вибрано',
+  launchCreativeVideoSizeLimit: 'Для каталогу R2 оберіть відео розміром до 2 ГіБ.',
   launchCreativesLimit: 'Креативів не може бути більше, ніж 400 товарів каталогу',
   launchCreativeKindVideo: 'Відео',
   launchCreativeKindImage: 'Зображення',
@@ -1422,6 +1436,21 @@ export const uk: Record<keyof typeof en, string> = {
   adminReleaseTestersUnknown:
     'Немає акаунта з таким email. Попросіть людину спершу один раз увійти в Soty.',
   adminReleaseTestersError: 'Не вдалося зберегти. Спробуйте ще раз.',
+  adminStorageR2PilotsTitle: 'Пілот сховища Soty',
+  adminStorageR2PilotsSubtitle:
+    'Ці акаунти можуть створювати простори, файли яких лежать у сховищі Soty, а не на Google Диску, — лише на {origin}. Кожен їхній простір обмежений обсягом, указаним тут. Якщо прибрати людину, створені нею простори лишаються.',
+  adminStorageR2PilotsEmail: 'Email учасника пілоту',
+  adminStorageR2PilotsLimit: 'Ліміт простору, ГБ',
+  adminStorageR2PilotsLimitColumn: 'Ліміт',
+  adminStorageR2PilotsLimitValue: '{size} ГБ',
+  adminStorageR2PilotsAdd: 'Додати до пілоту',
+  adminStorageR2PilotsRemove: 'Прибрати',
+  adminStorageR2PilotsEmpty: 'У пілоті нікого немає.',
+  adminStorageR2PilotsUnknown:
+    'Немає акаунта з таким email. Попросіть людину спершу один раз увійти в Soty.',
+  adminStorageR2PilotsBadLimit: 'Укажіть ліміт від 1 до {max} ГБ.',
+  adminStorageR2PilotsError: 'Не вдалося зберегти. Спробуйте ще раз.',
+  adminStorageR2PilotsLoadError: 'Не вдалося завантажити список пілоту. Оновіть сторінку.',
   openSoty: 'Відкрити Soty',
   checkAgain: 'Перевірити ще раз',
   linkReconnect: 'Перепідключити',
@@ -2814,6 +2843,24 @@ export const uk: Record<keyof typeof en, string> = {
   productCatalogCopyNameOf: 'Скопіювати назву {name}',
   productCatalogCopyLinkOf: 'Скопіювати посилання {name}',
   productCatalogOpenOf: 'Відкрити {name}',
+  // 057: the catalog feed of an R2 space (FR-050). Never «Google», never «таблиця».
+  catalogFeedAddressLabel: 'Адреса стрічки для Meta',
+  catalogFeedAddressHint:
+    'Додайте її в Commerce Manager як заплановане завантаження за URL. Soty переписує стрічку за цією адресою після кожного оновлення каталогу.',
+  catalogFeedCopy: 'Скопіювати адресу',
+  catalogFeedCopyOf: 'Скопіювати адресу стрічки {name}',
+  catalogFeedOpenOf: 'Відкрити стрічку {name}',
+  catalogFeedCopied: 'Адресу стрічки скопійовано',
+  catalogFeedBlockedTarget:
+    'Посилання не записано в стрічку: сховище Soty не відповідало. Опублікуйте ще раз.',
+  catalogFeedBlockedStale:
+    'Запис посилань у стрічку зупинився й не завершився. Опублікуйте ще раз.',
+  catalogFeedBlockedGeneric: 'Запис посилань у стрічку зупинено. Опублікуйте ще раз.',
+  catalogFeedRetried: 'Запис повернуто в чергу — посилання з’являться в стрічці за хвилину.',
+  catalogFeedVerifyingWrite: 'Перевіряємо, чи посилання записались у стрічку…',
+  catalogFeedRetryWait:
+    'Запис у стрічку не вдався з першого разу — повторимо автоматично за хвилину.',
+  catalogFeedAddNowConfirm: 'Опублікувати посилання в стрічці зараз?',
   productCatalogNameCopied: 'Назву скопійовано',
   productCatalogActionsFor: 'Дії для {name}',
   productCatalogRemove: 'Видалити варіацію',
@@ -3157,6 +3204,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamSelectionDownloadWithMetadata: 'Скачати з метаданими ({count})',
   teamSelectionDownloadFoldersSkipped:
     'Папки не скачуються: пропущено {count}. Відкрийте папку й виділіть файли в ній.',
+  teamSelectionDownloadFolderEmpty: 'У вибраних папках немає файлів.',
   teamSelectionDownloadFolderFallback: 'Обрані',
   teamSelectionDownloadProgress: 'Скачуємо: {done} з {total}',
   teamSelectionDownloadSaved: 'Скачано файлів: {count}.',
@@ -3347,6 +3395,15 @@ export const uk: Record<keyof typeof en, string> = {
   teamCreateStepNameTitle: 'Назвіть простір',
   teamCreateStepNameHint:
     'Можна лишити як є — простір назветься так само, як папка, яку ви оберете далі. Змінити можна будь-коли.',
+  teamCreateStepNameHintR2:
+    'Простір буде готовий, щойно отримає назву. Змінити її можна будь-коли.',
+  teamCreateStorageLabel: 'Де лежатимуть файли',
+  teamCreateStorageDrive: 'У папці Google Drive',
+  teamCreateStorageDriveHint:
+    'Soty працюватиме з папкою, яку ви оберете далі на своєму Google Drive.',
+  teamCreateStorageR2: 'У сховищі Soty',
+  teamCreateStorageR2Hint:
+    'Файли зберігає сама Soty, папка Google Drive не потрібна. Це пілот: простір відкривається лише в тестовій версії.',
   teamCreateStepFolderTitle: 'Підключіть папку Google Drive',
   teamCreateStepFolderHint: 'Оберіть папку Google Drive, з якою працюватиме простір.',
   teamCreateContinue: 'Далі',
@@ -3695,6 +3752,10 @@ export const uk: Record<keyof typeof en, string> = {
   teamTrashEmpty: 'У кошику нічого немає.',
   teamTrashOrigin: 'Звідки',
   teamTrashLoadMore: 'Показати давніші',
+  teamTrashRetentionNoteR2:
+    'Кошик простору: файли лежать тут 30 днів, потім видаляються назавжди. «Очистити кошик» звільняє місце одразу.',
+  teamTrashEmptyBodyR2:
+    'Усе з кошика буде видалено назавжди, місце звільниться одразу. Повернути не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
   teamTrashRetentionNote:
     'Ці файли — у кошику Google Drive. Скільки їх ще можна відновити, вирішує Drive: зазвичай 30 днів.',
   teamTaskCardActions: 'Дії для «{name}»',
@@ -3990,8 +4051,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamUploadVideoQuestion: 'Відео в завантаженні: {count}. Як покласти?',
   teamUploadVideoOriginal: 'Оригінал',
   teamUploadVideoTrim: 'Обрізати зашивку',
-  teamUploadVideoTrimHint:
-    'Прибирає початкову й кінцеву картинки, якими відео зашили. У просторі лишиться обрізаний файл, оригінал — його попередня версія.',
+  teamUploadVideoTrimHint: 'У просторі збережеться лише обрізане відео з початковою назвою.',
   teamUploadVideoCancel: 'Скасувати',
   teamTrimQueueTitle: 'Обрізання зашивки',
   teamTrimQueueDone: 'Зашивку обрізано: {count}',
@@ -4007,6 +4067,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamUploadConflictForRest: 'Так само для решти ({count})',
   teamExplorerUploadSkipped: '{name} пропущено',
   teamExplorerUploadedOne: '{name} завантажено',
+  teamExplorerUploadAlreadyPresent: 'Вміст файла «{name}» уже є в просторі.',
   teamExplorerUploadFailedFor: 'Не вдалося завантажити {name}. {reason}',
   teamExplorerTrashedCount: 'Переміщено в кошик файлів: {count}',
   teamExplorerMovedUndo: 'Скасувати',
@@ -4085,6 +4146,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamExplorerThumbnail_protected: 'Google Drive не віддає мініатюру для цього файлу.',
   teamExplorerThumbnail_too_large: 'Мініатюра завелика для кешу.',
   teamExplorerThumbnail_provider_missing: 'Google Drive не дав мініатюри для цього файлу.',
+  teamExplorerPreviewPending: 'Прев’ю готується',
   teamSectionTasks: 'Завдання',
   teamSectionAccounts: 'Акаунти',
   teamAccountsTitle: 'Акаунти',
@@ -4483,6 +4545,24 @@ export const uk: Record<keyof typeof en, string> = {
   tariffErrorLegacyRemain:
     'Деякі простори ще відкриті лише старим правилом. Підтвердьте, щоб призупинити їх.',
   tariffErrorDateInvalid: 'Дата кінця не може бути в минулому.',
+  spaceStorageErrorBackendMismatch:
+    'Цей простір зберігає файли у сховищі Soty, де ця дія поки недоступна.',
+  spaceStorageErrorPilotRequired:
+    'Простори зі сховищем Soty — у закритому пілоті. Попросіть адміністратора про доступ.',
+  spaceStorageErrorClientUpdate:
+    'Ця версія Soty не відкриває простори зі сховищем Soty. Перезавантажте сторінку або оновіть Soty.',
+  spaceStorageErrorQuota:
+    'У просторі не вистачає місця для цього файлу. Звільніть місце або очистіть кошик.',
+  spaceStorageErrorTooLarge: 'Файл більший за 100 ГБ, тож Soty не може його зберегти.',
+  spaceStorageErrorRevisionConflict:
+    'Хтось щойно це змінив. Показано свіжу версію — спробуйте ще раз.',
+  spaceStorageErrorUploadExpired: 'Завантаження тривало задовго й зупинилося. Почніть його знову.',
+  spaceStorageErrorChecksum: 'Файл дійшов пошкодженим і не збережений. Завантажте його ще раз.',
+  spaceStorageErrorArchived:
+    'Простір в архіві: файли можна відкривати й скачувати, але не змінювати.',
+  spaceStorageErrorShareExpired: 'Термін дії цього посилання минув.',
+  spaceStorageErrorShareLimit: 'Посилання вичерпало ліміт скачувань.',
+  spaceStorageErrorUnavailable: 'Сховище Soty зараз не відповідає. Спробуйте ще раз за хвилину.',
   tariffContactAdmin: 'Написати адміністратору',
   tariffContactChoose: 'Куди написати',
   tariffContactTelegram: 'Telegram',
@@ -5256,5 +5336,64 @@ export const uk: Record<keyof typeof en, string> = {
   spaceHealthStoragePartial: 'Перевірено лише частково',
   spaceHealthStorageDisconnected: 'Не підключено',
   spaceHealthStorageStale: 'Стан застарів на {count} хв',
-  spaceHealthStorageUnknown: 'Ще не перевірено'
+  spaceHealthStorageUnknown: 'Ще не перевірено',
+  spaceStorageTitle: 'Пам’ять простору',
+  spaceStorageUsedOf: 'Зайнято {used} з {capacity}',
+  spaceStorageCategoryMaterials: 'Матеріали',
+  spaceStorageCategoryCatalogs: 'Каталоги',
+  spaceStorageCategoryProcess: 'Результати обробки',
+  spaceStorageCategoryAttachments: 'Вкладення завдань',
+  spaceStorageCategoryVersions: 'Попередні версії',
+  spaceStorageCategoryTrash: 'Кошик',
+  spaceStorageReserved: 'Резервується',
+  spaceStorageFree: 'Вільно',
+  spaceStorageLevelWarning: 'Майже заповнено',
+  spaceStorageLevelCritical: 'Місця лишилось мало',
+  spaceStorageLevelFull: 'Місця немає',
+  spaceStoragePool:
+    'Ще {size} — картинки спільного пулу в каталогах: вони не займають місця простору й не рахуються в ліміт.',
+  spaceStorageTop: '{category}: найбільше',
+  spaceStorageAll: 'Весь список · {count}',
+  spaceStorageMore: 'Показати ще',
+  spaceStorageSearch: 'Пошук за назвою',
+  spaceStorageSearchClear: 'Очистити пошук',
+  spaceStorageSortLabel: 'Сортування',
+  spaceStorageSortSize: 'Вага',
+  spaceStorageSortDate: 'Дата',
+  spaceStorageSortAuthor: 'Автор',
+  spaceStorageEmpty: 'Тут нічого немає',
+  spaceStorageNoMatch: 'Нічого не знайдено',
+  spaceStorageOpen: 'Відкрити',
+  spaceStorageDelete: 'У кошик',
+  spaceStorageDeleteForever: 'Видалити назавжди',
+  spaceStorageDeleteTitle: 'Перемістити «{name}» у кошик?',
+  spaceStorageDeleteBody:
+    'Місце ({size}) звільниться, щойно кошик очистять, або само через 30 днів.',
+  spaceStorageDeleteForeverTitle: 'Видалити «{name}» назавжди?',
+  spaceStorageDeleteForeverBody: 'Звільнить {size} одразу. Повернути файл не вийде.',
+  spaceStorageDeleted: 'Готово: «{name}»',
+  spaceStorageShared: 'спільне — не звільниться',
+  spaceStorageFrees: 'звільнить {size}',
+  spaceStorageLibrary: 'Бібліотека картинок',
+  spaceStorageLibraryNote: 'спільна для всіх каталогів',
+  spaceStorageCatalogTotal: 'Займає',
+  spaceStorageCatalogShared: 'Спільне — лишиться',
+  spaceStorageCatalogFreed: 'Звільнить видалення',
+  spaceStorageLoadFailed: 'Не вдалося прочитати пам’ять простору',
+  spaceStorageWarnTakes: 'Займе ≈ {size}, вільно {free}.',
+  spaceStorageWarnFree: 'Вільно {free}.',
+  spaceStorageWarnWontFit: 'Не поміститься: потрібно ≈ {size}, вільно {free}.',
+  spaceStorageWarnFull: 'Нове не поміститься, доки не звільните місце.',
+  spaceStorageFreeUp: 'Звільнити місце',
+  spaceStorageDeleteCatalog: 'Видалити каталог',
+  spaceStorageDeleteCatalogTitle: 'Видалити каталог «{name}»?',
+  spaceStorageDeleteCatalogBody:
+    'Каталог піде в кошик на 30 днів, а його відео одразу перестануть відтворюватись. Те, що тримає лише він ({size}), звільниться, щойно кошик очистять; {shared} — спільне з іншими каталогами чи бібліотекою картинок, воно лишиться.',
+  spaceStorageDeleteCatalogForeverBody:
+    'Звільнить {size} одразу: стрічку, відео й варіації. {shared} — спільне, воно лишиться. Повернути каталог не вийде.',
+  spaceStorageEmptyTrash: 'Очистити кошик',
+  spaceStorageEmptyTrashTitle: 'Очистити кошик?',
+  spaceStorageEmptyTrashBody:
+    'Звільнить {size} одразу. Повернути нічого не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
+  spaceStorageTrashEmptied: 'Кошик очищено'
 };

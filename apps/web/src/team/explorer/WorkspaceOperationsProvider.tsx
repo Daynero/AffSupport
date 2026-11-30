@@ -16,6 +16,7 @@ import type {
 import { useOptionalTeam } from '../TeamContext';
 import { useBulkTrash } from './useBulkTrash';
 import { teamApi } from '../../api/team';
+import { isR2Space } from '../../api/space-storage';
 import { useI18n } from '../../i18n';
 import { useOptionalToasts } from '../../components/toast';
 import { uploadTeamFile, type TeamFileUploadInput } from '../catalog/material-actions-client';
@@ -44,6 +45,7 @@ export interface WorkspaceOperationItem {
   operationId?: string | null;
   resultMaterialId?: string | null;
   resultFolderId?: string | null;
+  reused?: boolean;
 }
 export interface WorkspaceOperationGroup {
   id: string;
@@ -71,6 +73,11 @@ export interface WorkspaceUploadRequest {
   teamId: string;
   destination: WorkspaceDestination;
   manifest: LocalManifest;
+  prepareFile?: (
+    source: Extract<LocalManifest['entries'][number], { kind: 'file' }>['source'],
+    signal: AbortSignal
+  ) => Promise<Extract<LocalManifest['entries'][number], { kind: 'file' }>['source']>;
+
   onConflict?: (input: {
     name: string;
     parentKey: string | null;
@@ -179,7 +186,10 @@ export function WorkspaceOperationsProvider({
         text: t('teamOperationRunning'),
         stageLabel: t(STAGE_LABEL[group.stage]),
         detail: t('teamWorkspaceItemsProgress', { done: confirmed, total: group.items.length }),
-        progress: group.progress ?? 'indeterminate'
+        progress:
+          group.stage === 'transferring'
+            ? Math.min(99, Math.floor((confirmed * 100) / Math.max(1, group.items.length)))
+            : (group.progress ?? 'indeterminate')
       };
       const existing = toastIds.current.get(group.id);
       if (existing === undefined) toastIds.current.set(group.id, toastPush(input));
@@ -591,12 +601,15 @@ export function WorkspaceOperationsProvider({
             const item = group.items.find(
               candidate => candidate.clientItemKey === entry.clientItemKey
             )!;
+            const source = request.prepareFile
+              ? await request.prepareFile(entry.source, controller.signal)
+              : entry.source;
             const upload = () =>
               globalSlots.current.use(() =>
                 client.uploadFile({
                   teamId,
                   destinationFolderId: parent.driveFolderId,
-                  file: entry.source,
+                  file: source,
                   conflictMode: choice === null ? 'cancel' : 'keep_both',
                   replaceMaterialId: null,
                   versionOfMaterialId: choice === 'replace' ? (existingMaterialId ?? null) : null,
@@ -661,6 +674,7 @@ export function WorkspaceOperationsProvider({
               typeof result.materialId === 'string'
             ) {
               item.resultMaterialId = result.materialId;
+              item.reused = isR2Space(teamId) && 'reused' in result && result.reused === true;
               await saveItem(entry.clientItemKey, {
                 state: 'succeeded',
                 resultMaterialId: result.materialId

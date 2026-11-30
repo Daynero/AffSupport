@@ -135,6 +135,10 @@ export const en = {
   catalogVideoCreationCanceled: 'Catalog creation canceled.',
   catalogVideoAgentSilent:
     'Soty on the computer is not responding. If the app restarted, creation continues on its own; otherwise open Soty or cancel the creation.',
+  catalogVideoVariantRetrying:
+    'The next attempt ({attempt} of {of}) starts on its own as soon as Soty answers.',
+  catalogVideoVariantsFailed:
+    'A video could not be made in three attempts. Cancel the creation and create the catalog again.',
   catalogVideoCreationWaitingAgent:
     'Waiting for the computer agent. Turn on background work on this computer to continue.',
   catalogVideoCreationCanceling: 'Cancellation requested; waiting for confirmation.',
@@ -173,6 +177,8 @@ export const en = {
     'The write is back in the queue — the links appear in the sheet within a minute.',
   catalogWaitAgentRequired:
     'Nothing can prepare the videos: no computer runs Soty with background work for this space. Open Soty and connect it.',
+  catalogWaitSpaceAgentRequired:
+    'Nothing is making the variations: Soty is not open on this computer and background work is not set up for this space. Open Soty here — or turn on background work, and they are made while this page is closed.',
   catalogWaitAgentIdConflict:
     'Background work for this space is set up on several computers and none took the videos. Set it up again on the computer where Soty runs.',
   catalogWaitAgentStalled:
@@ -375,6 +381,7 @@ export const en = {
   catalogImagesDrop: 'Drop pictures here',
   catalogImagesChooseFiles: 'Choose files',
   catalogImagesChooseDrive: 'Choose a Google Drive folder',
+  catalogImagesChooseSpaceFolder: 'Choose a folder of this space',
   catalogImagesAnalyzeUpload: 'Analyze and upload',
   catalogImagesContinueUpload: 'Continue upload',
   catalogImagesUploadingFiles: 'Uploading files',
@@ -418,6 +425,8 @@ export const en = {
     'Waiting for image verification to free upload capacity. The queue will continue automatically.',
   catalogImagesUploadCapacityBusy:
     'Upload capacity is temporarily full. Keep the selected files and retry when verification has finished.',
+  catalogImagesMigrateSpaceHint:
+    'Imports existing image sources. Unsupported files appear as failures. Up to 100 source files or folders per import.',
   catalogImagesMigrateHint:
     'Copies the current Drive files and folders through the same image analysis. Existing catalogs keep working. Unsupported files are shown as failures; source files and their sharing permissions stay as they are. Up to 100 source files or folders per import.',
   catalogImagesClose: 'Close',
@@ -586,6 +595,8 @@ export const en = {
   launchesProgressCatalog: 'Catalog',
   launchesProgressResult: 'Result',
   launchesProgressRetryCancel: 'Retry cancellation',
+  launchesProgressCatalogVideoTooLarge:
+    'A video exceeds the catalog publication limit. Replace it with a smaller file and generate again.',
   launchesProgressRecovering:
     'The run was interrupted and continues on its own, usually within a minute or two. Confirmed stages are preserved.',
   launchesProgressReconciling: 'Updating generation status. Confirmed stages are preserved.',
@@ -603,6 +614,8 @@ export const en = {
     'The video or the re-stitch pictures changed while the launch was running. Start the generation again.',
   launchesProgressErrorUnconfirmed: 'Error — check the status',
   launchesProgressNotStarted: 'The launch did not start',
+  launchesSpaceVariationsAgentRequired:
+    'Re-stitched variations are made by Soty on your computer. Open Soty on this computer, or turn on background work for this space, and generate again. The new generation has not started.',
   launchesCatalogExecutorRequired:
     'To restitch catalog videos, open the latest Soty app and connect it to this browser. The new generation has not started.',
   launchesProgressActionRequired: 'Action required',
@@ -925,6 +938,7 @@ export const en = {
   launchCreativeRemoveOf: 'Remove {name}',
   launchCreativesMixed: 'One launch takes either videos or images',
   launchCreativeDuplicate: 'This file is already selected',
+  launchCreativeVideoSizeLimit: 'Choose a video of up to 2 GiB for an R2 catalog.',
   launchCreativesLimit: 'There can be no more creatives than the 400 catalog products',
   launchCreativeKindVideo: 'Video',
   launchCreativeKindImage: 'Image',
@@ -1437,6 +1451,21 @@ export const en = {
   adminReleaseTestersUnknown:
     'There is no account with this email. Ask the person to sign in to Soty once first.',
   adminReleaseTestersError: 'Could not save. Try again.',
+  adminStorageR2PilotsTitle: 'Soty storage pilot',
+  adminStorageR2PilotsSubtitle:
+    'These accounts can create spaces whose files live on Soty storage instead of Google Drive, on {origin} only. Each of their spaces is limited to the size set here. Removing someone keeps the spaces they made.',
+  adminStorageR2PilotsEmail: 'Pilot email',
+  adminStorageR2PilotsLimit: 'Space limit, GB',
+  adminStorageR2PilotsLimitColumn: 'Limit',
+  adminStorageR2PilotsLimitValue: '{size} GB',
+  adminStorageR2PilotsAdd: 'Add to pilot',
+  adminStorageR2PilotsRemove: 'Remove',
+  adminStorageR2PilotsEmpty: 'Nobody is in the pilot.',
+  adminStorageR2PilotsUnknown:
+    'There is no account with this email. Ask the person to sign in to Soty once first.',
+  adminStorageR2PilotsBadLimit: 'Set a limit from 1 to {max} GB.',
+  adminStorageR2PilotsError: 'Could not save. Try again.',
+  adminStorageR2PilotsLoadError: 'Could not load the pilot list. Reload the page.',
   openSoty: 'Open Soty',
   checkAgain: 'Check again',
   // 032 — the link between this page and the local app, and why it is not there.
@@ -2828,6 +2857,25 @@ export const en = {
   productCatalogCopyNameOf: 'Copy the name {name}',
   productCatalogCopyLinkOf: 'Copy the link of {name}',
   productCatalogOpenOf: 'Open {name}',
+  // 057: the catalog feed of an R2 space (FR-050). Never «Google», never «таблиця».
+  catalogFeedAddressLabel: 'Feed address for Meta',
+  catalogFeedAddressHint:
+    'Add it in Commerce Manager as a scheduled upload from a URL. Soty rewrites the feed at this address after every catalog update.',
+  catalogFeedCopy: 'Copy address',
+  catalogFeedCopyOf: 'Copy the feed address of {name}',
+  catalogFeedOpenOf: 'Open the feed of {name}',
+  catalogFeedCopied: 'Feed address copied',
+  catalogFeedBlockedTarget:
+    'The links were not written to the feed: Soty storage did not answer. Publish again.',
+  catalogFeedBlockedStale:
+    'Writing the links to the feed stopped and did not finish. Publish again.',
+  catalogFeedBlockedGeneric: 'Writing the links to the feed was stopped. Publish again.',
+  catalogFeedRetried:
+    'The write is back in the queue — the links will be in the feed within a minute.',
+  catalogFeedVerifyingWrite: 'Checking that the links reached the feed…',
+  catalogFeedRetryWait:
+    'Writing to the feed failed the first time — it will be retried automatically in a minute.',
+  catalogFeedAddNowConfirm: 'Publish the links in the feed now?',
   productCatalogNameCopied: 'Name copied',
   productCatalogActionsFor: 'Actions for {name}',
   productCatalogRemove: 'Remove variation',
@@ -3172,6 +3220,7 @@ export const en = {
   teamSelectionDownloadWithMetadata: 'Download with metadata ({count})',
   teamSelectionDownloadFoldersSkipped:
     'Folders are not downloaded: {count} skipped. Open the folder and select the files in it.',
+  teamSelectionDownloadFolderEmpty: 'The selected folders contain no files.',
   teamSelectionDownloadFolderFallback: 'Selected',
   teamSelectionDownloadProgress: 'Downloading: {done} of {total}',
   teamSelectionDownloadSaved: 'Files downloaded: {count}.',
@@ -3364,6 +3413,13 @@ export const en = {
   teamCreateStepNameTitle: 'Name your space',
   teamCreateStepNameHint:
     'Leave it as it is and the space takes the name of the folder you choose next. It can be changed later.',
+  teamCreateStepNameHintR2: 'The space is ready as soon as it has a name. It can be changed later.',
+  teamCreateStorageLabel: 'Where the files live',
+  teamCreateStorageDrive: 'In a Google Drive folder',
+  teamCreateStorageDriveHint: 'Soty works with a folder you choose in your Google Drive next.',
+  teamCreateStorageR2: 'On Soty storage',
+  teamCreateStorageR2Hint:
+    'Soty keeps the files itself, with no Google Drive folder. A pilot: the space opens on the test version only.',
   teamCreateStepFolderTitle: 'Connect a Google Drive folder',
   teamCreateStepFolderHint: 'Choose the Google Drive folder this space works with.',
   teamCreateContinue: 'Continue',
@@ -3718,6 +3774,10 @@ export const en = {
   teamTrashEmpty: 'Nothing has been moved to trash.',
   teamTrashOrigin: 'Was in',
   teamTrashLoadMore: 'Show older',
+  teamTrashRetentionNoteR2:
+    'This space keeps trashed files for 30 days, then deletes them for good. Emptying the trash frees the space at once.',
+  teamTrashEmptyBodyR2:
+    'Everything in the trash is deleted for good and its space is freed at once. It cannot be undone; anything a task or a catalog still uses stays in the trash.',
   teamTrashRetentionNote:
     'These files are in the Google Drive trash. Drive decides how long they stay restorable — usually 30 days.',
   teamTaskCardActions: 'Actions for “{name}”',
@@ -4020,8 +4080,7 @@ export const en = {
   teamUploadVideoQuestion: 'Videos in this upload: {count}. How should they go in?',
   teamUploadVideoOriginal: 'Original',
   teamUploadVideoTrim: 'Trim the stitching',
-  teamUploadVideoTrimHint:
-    'Removes the start and end images the video was stitched with. The space keeps the trimmed file, with the original as its previous version.',
+  teamUploadVideoTrimHint: 'Only the trimmed video is uploaded, using the original filename.',
   teamUploadVideoCancel: 'Cancel',
   teamTrimQueueTitle: 'Trimming the stitching',
   teamTrimQueueDone: 'Stitching trimmed: {count}',
@@ -4037,6 +4096,7 @@ export const en = {
   teamUploadConflictForRest: 'Do the same for the other {count}',
   teamExplorerUploadSkipped: '{name} skipped',
   teamExplorerUploadedOne: '{name} uploaded',
+  teamExplorerUploadAlreadyPresent: 'The content of “{name}” is already in this space.',
   teamExplorerUploadFailedFor: 'Could not upload {name}. {reason}',
   teamExplorerTrashedCount: 'Moved {count} files to trash',
   teamExplorerMovedUndo: 'Undo',
@@ -4115,6 +4175,7 @@ export const en = {
   teamExplorerThumbnail_protected: 'Google Drive would not hand over a thumbnail for this file.',
   teamExplorerThumbnail_too_large: 'The thumbnail is too large to cache.',
   teamExplorerThumbnail_provider_missing: 'Google Drive gave no thumbnail for this file.',
+  teamExplorerPreviewPending: 'Preview on its way',
   teamSectionTasks: 'Tasks',
   teamSectionAccounts: 'Accounts',
   teamAccountsTitle: 'Accounts',
@@ -4509,6 +4570,24 @@ export const en = {
   tariffErrorLegacyRemain:
     'Some spaces are still open only by the old rule. Confirm to pause them.',
   tariffErrorDateInvalid: 'The end date cannot be in the past.',
+  spaceStorageErrorBackendMismatch:
+    'This space keeps its files in Soty storage, where this action is not available yet.',
+  spaceStorageErrorPilotRequired:
+    'Spaces on Soty storage are in a closed pilot. Ask the administrator for access.',
+  spaceStorageErrorClientUpdate:
+    'This version of Soty cannot open spaces on Soty storage. Reload the page or update Soty.',
+  spaceStorageErrorQuota:
+    'There is not enough room in the space for this file. Free up space or empty the trash.',
+  spaceStorageErrorTooLarge: 'The file is larger than 100 GB, so Soty cannot store it.',
+  spaceStorageErrorRevisionConflict:
+    'Someone changed this a moment ago. The latest version is shown — try again.',
+  spaceStorageErrorUploadExpired: 'The upload took too long and was stopped. Start it again.',
+  spaceStorageErrorChecksum: 'The file arrived damaged and was not saved. Upload it again.',
+  spaceStorageErrorArchived:
+    'This space is archived: files can be opened and downloaded, but not changed.',
+  spaceStorageErrorShareExpired: 'This link has expired.',
+  spaceStorageErrorShareLimit: 'This link has reached its download limit.',
+  spaceStorageErrorUnavailable: 'Soty storage is not answering right now. Try again in a minute.',
   tariffContactAdmin: 'Write to the administrator',
   tariffContactChoose: 'Where to write',
   tariffContactTelegram: 'Telegram',
@@ -5284,5 +5363,64 @@ export const en = {
   spaceHealthStoragePartial: 'Only partly checked',
   spaceHealthStorageDisconnected: 'Not connected',
   spaceHealthStorageStale: 'Status is {count} min old',
-  spaceHealthStorageUnknown: 'Not checked yet'
+  spaceHealthStorageUnknown: 'Not checked yet',
+  spaceStorageTitle: 'Space storage',
+  spaceStorageUsedOf: 'Used {used} of {capacity}',
+  spaceStorageCategoryMaterials: 'Materials',
+  spaceStorageCategoryCatalogs: 'Catalogs',
+  spaceStorageCategoryProcess: 'Processing results',
+  spaceStorageCategoryAttachments: 'Task attachments',
+  spaceStorageCategoryVersions: 'Previous versions',
+  spaceStorageCategoryTrash: 'Trash',
+  spaceStorageReserved: 'Reserved',
+  spaceStorageFree: 'Free',
+  spaceStorageLevelWarning: 'Almost full',
+  spaceStorageLevelCritical: 'Running out of space',
+  spaceStorageLevelFull: 'No space left',
+  spaceStoragePool:
+    'Another {size} are pictures from the shared pool in your catalogs: they take none of this space’s storage and do not count toward its limit.',
+  spaceStorageTop: '{category}: largest',
+  spaceStorageAll: 'Full list · {count}',
+  spaceStorageMore: 'Show more',
+  spaceStorageSearch: 'Search by name',
+  spaceStorageSearchClear: 'Clear search',
+  spaceStorageSortLabel: 'Sort',
+  spaceStorageSortSize: 'Size',
+  spaceStorageSortDate: 'Date',
+  spaceStorageSortAuthor: 'Author',
+  spaceStorageEmpty: 'Nothing here',
+  spaceStorageNoMatch: 'No matches',
+  spaceStorageOpen: 'Open',
+  spaceStorageDelete: 'Move to trash',
+  spaceStorageDeleteForever: 'Delete forever',
+  spaceStorageDeleteTitle: 'Move “{name}” to the trash?',
+  spaceStorageDeleteBody:
+    'Its {size} are freed once the trash is emptied, or on their own after 30 days.',
+  spaceStorageDeleteForeverTitle: 'Delete “{name}” forever?',
+  spaceStorageDeleteForeverBody: 'Frees {size} at once. The file cannot be brought back.',
+  spaceStorageDeleted: 'Done: “{name}”',
+  spaceStorageShared: 'shared — won’t be freed',
+  spaceStorageFrees: 'frees {size}',
+  spaceStorageLibrary: 'Picture library',
+  spaceStorageLibraryNote: 'shared by every catalog',
+  spaceStorageCatalogTotal: 'Takes',
+  spaceStorageCatalogShared: 'Shared — stays',
+  spaceStorageCatalogFreed: 'Deleting frees',
+  spaceStorageLoadFailed: 'Couldn’t read the space’s storage',
+  spaceStorageWarnTakes: 'Will take ≈ {size}, {free} free.',
+  spaceStorageWarnFree: '{free} free.',
+  spaceStorageWarnWontFit: 'Won’t fit: needs ≈ {size}, {free} free.',
+  spaceStorageWarnFull: 'Nothing new fits until you free up space.',
+  spaceStorageFreeUp: 'Free up space',
+  spaceStorageDeleteCatalog: 'Delete catalog',
+  spaceStorageDeleteCatalogTitle: 'Delete catalog “{name}”?',
+  spaceStorageDeleteCatalogBody:
+    'It goes to the trash for 30 days, and its videos stop playing at once. What only it holds ({size}) is freed when the trash is emptied; {shared} is shared with other catalogs or the picture library and stays.',
+  spaceStorageDeleteCatalogForeverBody:
+    'Frees {size} at once: its feed, videos and variations. {shared} is shared and stays. The catalog cannot be brought back.',
+  spaceStorageEmptyTrash: 'Empty trash',
+  spaceStorageEmptyTrashTitle: 'Empty the trash?',
+  spaceStorageEmptyTrashBody:
+    'Frees {size} at once. Nothing in it can be brought back; whatever a task or a catalog still uses stays in the trash.',
+  spaceStorageTrashEmptied: 'Trash emptied'
 } as const;

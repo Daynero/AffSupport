@@ -60,6 +60,8 @@ import { useLaunchDraft } from './useLaunchDraft';
 import { newLaunchDraft, withInitialCreative } from './launchDraftDefaults';
 import { mergeLaunchOverrides, useLaunchOverrides } from './useLaunchOverrides';
 import { useLaunchGeneration } from './useLaunchGeneration';
+import { useSpaceLaunchVariants } from './useSpaceLaunchVariants';
+import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import { catalogComparable, withCatalogGenerationDefaults } from './catalogGenerationDefaults';
 import { useLaunchCopy } from './useLaunchCopy';
 import { useLaunchAutosave } from './useLaunchAutosave';
@@ -188,10 +190,12 @@ export function LaunchSession({
   const preflightAbort = useRef<AbortController | null>(null);
   useEffect(() => () => preflightAbort.current?.abort(), []);
   const [preflighting, setPreflighting] = useState(false);
+  const [openingGenerationResult, setOpeningGenerationResult] = useState(false);
   const manual = useLaunchOverrides(detail);
   const { overrides, setOverrides } = manual;
   const [error, setError] = useState<string | null>(null);
   const [requestErrorCode, setRequestErrorCode] = useState<string | null>(null);
+  const feedSpace = useCatalogFeedSpace(teamId);
   // A non-retryable refusal: the server decided, nothing is running.
   const [requestErrorDefinitive, setRequestErrorDefinitive] = useState(false);
   const reportError = (failure: unknown) => {
@@ -208,7 +212,8 @@ export function LaunchSession({
         failure.code === 'AGENT_REQUIRED' &&
         draft.config.method === 'catalog' &&
         draft.config.catalog?.catalogVideoProtocolVersion === 1
-        ? t('launchesCatalogExecutorRequired')
+        ? // 057 T119: an R2 space's variations need Soty open here or background work.
+          t(feedSpace ? 'launchesSpaceVariationsAgentRequired' : 'launchesCatalogExecutorRequired')
         : failure instanceof TeamApiError && failure.code === 'SOURCE_CHANGED'
           ? t('launchesSourceChanged')
           : teamErrorMessageFor(failure, t)
@@ -394,7 +399,9 @@ export function LaunchSession({
     workingCopyIntent.current !== null ||
     restoreTarget !== null ||
     changeReview !== null;
-  const inputLocked = sessionBusy || launchInputsLocked(detail?.generation?.state ?? null);
+  const inputLocked =
+    sessionBusy ||
+    launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode);
   const locked = inputLocked || autosaving;
   // Deleting waits for the same things as editing, except a cancelled launch that is only
   // removing its leftovers: it can be deleted, its inputs stay closed.
@@ -411,7 +418,7 @@ export function LaunchSession({
   });
   const generationLocked =
     preflighting ||
-    launchInputsLocked(detail?.generation?.state ?? null) ||
+    launchInputsLocked(detail?.generation?.state ?? null, detail?.generation?.errorCode) ||
     generation.busy ||
     generation.hasUnresolvedRequest;
   const inputAuthority = useRef({ locked, editable, mounted: true, generationLocked });
@@ -743,6 +750,15 @@ export function LaunchSession({
     const next = await launchApi.detail(teamId, id);
     if (inputAuthority.current.mounted) onChange(next);
   };
+  // 057 T119: an R2 Launch's variations are handed to this computer's Soty while it is open.
+  useSpaceLaunchVariants({
+    teamId,
+    generation: detail?.generation,
+    onMade: () => {
+      if (detail) void reload(detail.id).catch(() => undefined);
+    },
+    onStopped: code => reportError(new Error(code))
+  });
   const refreshProgress = async (signal: AbortSignal) => {
     const requested = latestProgressDetail.current;
     if (!requested) return;
@@ -1081,6 +1097,7 @@ export function LaunchSession({
     inputAuthority.current.generationLocked = true;
     setPreviewCopies({ flowId: request.key, values: {} });
     draft.setConfig(request.config);
+    setOpeningGenerationResult(true);
     onTab('result');
     ownedKey.current = request.key;
     approvedOutputs.current = overrides;
@@ -1100,6 +1117,8 @@ export function LaunchSession({
         }
       }
       reportError(e);
+    } finally {
+      if (inputAuthority.current.mounted) setOpeningGenerationResult(false);
     }
   };
   const regenerate = useRef(generate);
@@ -1312,8 +1331,8 @@ export function LaunchSession({
           throw new TeamApiError('PERMISSION_DENIED', false);
         if (
           inputAuthority.current.generationLocked ||
-          launchInputsLocked(old.generation?.state ?? null) ||
-          launchInputsLocked(latest.generation?.state ?? null)
+          launchInputsLocked(old.generation?.state ?? null, old.generation?.errorCode) ||
+          launchInputsLocked(latest.generation?.state ?? null, latest.generation?.errorCode)
         )
           throw new TeamApiError('LAUNCH_BUSY', true);
         if (!old.activeRevision) throw new TeamApiError('NOT_FOUND', false);
@@ -1394,7 +1413,7 @@ export function LaunchSession({
      launch with nothing there (a batch launch refused before it started) lit the tab over the
      settings; now the settings tab is the one shown and the address follows it. */
   const resultAvailable = Boolean(
-    displayedRevision || showProgress || resultPending || resultStopped
+    displayedRevision || showProgress || resultPending || resultStopped || openingGenerationResult
   );
   const shownTab = tab === 'result' && !resultAvailable ? 'settings' : tab;
   const tabCorrected = shownTab !== tab;
@@ -1683,7 +1702,10 @@ export function LaunchSession({
             disabled={locked}
             decisionDisabled={
               conflictReview !== null &&
-              launchInputsLocked(conflictReview.generation?.state ?? null)
+              launchInputsLocked(
+                conflictReview.generation?.state ?? null,
+                conflictReview.generation?.errorCode
+              )
             }
             canKeep={
               !manual.dirty ||
@@ -1846,6 +1868,7 @@ export function LaunchSession({
           onFailedRestitch={observeFailedRestitch}
           creativeAliases={draft.config.creatives?.map(creative => creative.alias)}
           teamId={teamId}
+          space={Boolean(feedSpace)}
           method={draft.config.method ?? 'other'}
           restitchEnabled={draft.config.catalog?.restitchEnabled === true}
           pendingStage={

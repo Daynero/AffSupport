@@ -48,7 +48,7 @@ export type AgentQueueItem = {
   folderId: string | null;
   /**
    * `restitch` is the space's re-stitch run with `unstitch`: the trim a drop asks about (070),
-   * always written over the upload it trims (`versionOf`).
+   * with `versionOf` on storage backends that support versions.
    */
   tool: 'transcription' | 'compressor' | 'restitch' | 'download';
   outputName: string;
@@ -62,10 +62,13 @@ export type AgentQueueItem = {
   local?: { embed: boolean; suffix: string; folder?: string | null };
   /**
    * 073: a plain download from the selection — the agent saves the file into
-   * `Downloads/Soty/<saveInto>`, clean unless `metadata` is `original`. Nothing is written to the
-   * space; the first file's folder is where the rest of the batch goes.
+   * The first job opens the destination picker; later jobs keep that batch's chosen directory.
    */
-  deliver?: { saveInto: string; metadata: 'clean' | 'original' };
+  deliver?: {
+    batch: { destination: string | null };
+    folders?: string[];
+    metadata: 'clean' | 'original';
+  };
   /**
    * The task this run was started from (024, FR-078). What it writes is put on
    * that task when it finishes, so a performer never has to go and find the
@@ -292,18 +295,18 @@ export function useAgentQueue({
           setTActive(current =>
             current && current.id === next.id ? { ...current, localOperationId } : current
           );
-          const batch = localBatch.current;
+          const batch = next.deliver.batch;
           const saved = await downloadTeamFileWithAgent({
             operationId: localOperationId,
             transferUrl: grant.transferUrl,
             transferGrant: grant.grant,
             fileName: grant.fileName ?? next.name,
-            ...(batch.folder ? { destination: batch.folder } : { saveInto: next.deliver.saveInto }),
+            destination: batch.destination,
+            ...(next.deliver.folders ? { folders: next.deliver.folders } : {}),
             metadata: next.deliver.metadata,
-            reveal: !batch.revealed
+            reveal: !batch.destination
           });
-          batch.revealed = true;
-          if (saved.destination) batch.folder = saved.destination;
+          if (saved.destination) batch.destination = saved.destination;
           return;
         }
         if (next.local) {
@@ -455,7 +458,8 @@ export function useAgentQueue({
           // A local run refused at the folder picker (or stopped) takes the rest of its
           // batch with it: each of them would open the same picker again.
           if (next.local || next.deliver) {
-            const localJob = (job: AgentQueueItem) => Boolean(job.local || job.deliver);
+            const localJob = (job: AgentQueueItem) =>
+              next.deliver ? job.deliver?.batch === next.deliver.batch : Boolean(job.local);
             const dropped = queueRef.current.slice(1).filter(localJob).length;
             if (dropped > 0) {
               setTQueue(current => [

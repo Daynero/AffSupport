@@ -7,6 +7,7 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { useTeamOperation } from '../processing/useTeamOperation';
 import { useOptionalTeam } from '../TeamContext';
 import { teamErrorMessage } from '../errors';
+import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
 import {
   launchProgressStages,
   launchProgressDisplayStage,
@@ -56,8 +57,11 @@ export function LaunchGenerationProgress({
   requestErrorCode,
   requestErrorDefinitive = false,
   retryActions,
-  creativeAliases
+  creativeAliases,
+  space = false
 }: {
+  /** 057 T119: an R2 space's Launch: its variations' wait reason is said, with its door. */
+  space?: boolean;
   /** 062: creatives in order, to name the video whose restitch failed. */
   creativeAliases?: readonly string[];
   onOpenRestitchSettings?: () => void;
@@ -185,7 +189,9 @@ export function LaunchGenerationProgress({
     ? null
     : code === 'SOURCE_CHANGED'
       ? t('launchesProgressSourceChanged')
-      : teamErrorMessage(code, t);
+      : code === 'TOO_LARGE' && method === 'catalog' && space
+        ? t('launchesProgressCatalogVideoTooLarge')
+        : teamErrorMessage(code, t);
   const needsAttention =
     !recovering &&
     Boolean(
@@ -230,7 +236,8 @@ export function LaunchGenerationProgress({
     watching,
     evidence,
     refresh,
-    canonicalCancellationPending && onRefresh ? `${teamId ?? ''}:${generation!.id}` : undefined
+    canonicalCancellationPending && onRefresh ? `${teamId ?? ''}:${generation!.id}` : undefined,
+    space && !activeRestitch && (current?.state === 'accepted' || current?.state === 'running')
   );
   const lostTouch = disconnected || watch.readFailed;
   // A short outage clears by itself: keep the last confirmed state and say so calmly.
@@ -445,6 +452,14 @@ export function LaunchGenerationProgress({
                 ? ` · ${t('teamAuditCanceled')}`
                 : ''}
         </p>
+      )}
+      {space && teamId && videoGeneration?.waitReason && videoGeneration.state === 'preparing' && (
+        <div className="flex flex-col items-start gap-2" role="status">
+          <p className="team-inline-note m-0">
+            {catalogCodeMessage(videoGeneration.waitReason, t, { space: true })}
+          </p>
+          <CatalogFixButton teamId={teamId} code={videoGeneration.waitReason} />
+        </div>
       )}
       {showNotice && (
         <div className="launch-progress-notice">

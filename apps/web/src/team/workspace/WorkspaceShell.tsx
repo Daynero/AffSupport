@@ -51,7 +51,7 @@ import { announceTaskAttachmentsChanged } from '../tasks/taskAttachmentEvents';
 import type { LibraryBatchScope } from '../library/ProcessLibraryDialog';
 import { ProcessScopeDialog } from '../processing/ProcessScopeDialog';
 import type { ProcessOrigin } from '../processing/processScope';
-import { SpaceStatePanel } from './SpaceStatePanel';
+import { SpaceStatePanel, spaceFilesBrowsable } from './SpaceStatePanel';
 import type { ExplorerShellClient } from '../explorer/ExplorerShell';
 import { BackgroundRenderProvider } from '../explorer/BackgroundRenderProvider';
 import { explorerListAtRest } from '../explorer/listPart';
@@ -254,9 +254,7 @@ export function WorkspaceShell({
    * list is exactly the states the chip reports as `attention`, so the two
    * never disagree — `unavailable` reads as disconnected and keeps the panel.
    */
-  const browsable =
-    activeTeam !== null &&
-    ['connected', 'needs_reauth', 'root_missing'].includes(activeTeam.connectionState);
+  const browsable = spaceFilesBrowsable(activeTeam);
   const connectionNeedsPerson =
     activeTeam !== null && ['needs_reauth', 'root_missing'].includes(activeTeam.connectionState);
   // One storage state for the whole space (011, FR-031): the chip in the header

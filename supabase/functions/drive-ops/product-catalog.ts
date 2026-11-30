@@ -144,6 +144,17 @@ export interface ProductCatalogDeps {
    */
   resolveCreativeSourceLinks?: (name: string) => Promise<readonly string[] | null>;
 
+  /**
+   * 057: where the catalog document goes. Absent — every Drive space — it is the Google sheet,
+   * exactly as before; an R2 space hands in its feed writer.
+   */
+  documentWriter?: CatalogDocumentWriter;
+  /**
+   * 057: the storage seam of an R2 space (`catalog-space-source.ts`). Absent for every Drive
+   * space, which runs every line below as before. Present, the video is read from the space,
+   * never shared by link, and linked from its R2 copy.
+   */
+  space?: CatalogSpaceSource;
   /** Durable adapter owns reconciliation; an uncertain output must not be trashed blindly. */
   preserveUncertainOutput?: boolean;
   /** Reconciles an already-created sheet before repeating XLSX conversion. */
@@ -267,8 +278,33 @@ export interface ProductCatalogDeps {
     companionId: string;
     replaces: string | null;
     record: Record<string, unknown>;
+    /**
+     * 057 T102/T104: an R2 space's catalog whose link is published later names its creation's
+     * key here, so its link registers the publication policy. Never set for a Drive space.
+     */
+    publicationKey?: string;
   }): Promise<CatalogLinkOutcome>;
   log(message: string, detail: string): void;
+}
+
+/**
+ * 057: what a catalog of an R2 space takes from the space instead of Drive. A single video
+ * creative, re-stitched or not, published at once or later (T096, T102), is offered there; image
+ * or multi-creative catalogs have no R2 path yet and are refused before anything is made.
+ */
+export interface CatalogSpaceSource {
+  immediateVideoLinks?(input: {
+    teamId: string;
+    actorId: string;
+    videos: readonly CatalogVideo[];
+  }): Promise<string[]>;
+  /** Deferred publication may register the address before the copy is ready. */
+  videoLink(input: {
+    teamId: string;
+    actorId: string;
+    video: CatalogVideo;
+    deferred?: boolean;
+  }): Promise<string>;
 }
 
 /** 062: an image creative's published link. */
@@ -668,6 +704,114 @@ async function shareCreativeVideo(
   return (await ensureAnyoneReader(creative.drive, creative.live.id, permissions)).added;
 }
 
+/**
+ * 057: where a new catalog's rows are written and committed as the catalog's material.
+ *
+ * The Google sheet (`googleCatalogDocumentWriter`) is the default and the only writer a Drive
+ * space ever gets. An R2 space writes its feed instead (`catalog-feed-document.ts`), whose
+ * address is what `sheet_url` holds. A writer cleans up after its own failures; once it has
+ * returned, `discard` removes what it made (lost race, rollback) and never throws.
+ */
+export interface CatalogDocument {
+  name: string;
+  sheetUrl: string;
+  materialId: string;
+  /** Extra fields of the catalog record (an R2 feed: its id and bytes). */
+  record?: Record<string, unknown>;
+  discard(why: 'lost the race' | 'rolled back'): Promise<void>;
+  /** An older document the link retired. */
+  retire(retired: { driveFileId: string; resourceKey: string | null }): Promise<void>;
+}
+
+export interface CatalogDocumentWriter {
+  write(input: {
+    name: string;
+    parentId: string;
+    credentialId: string;
+    rows: XlsxCell[][];
+    authority: OperationAuthority;
+    actorId: string;
+  }): Promise<CatalogDocument>;
+}
+
+/** The Google sheet: converted from XLSX (or native on the local beta), shared, committed. */
+export function googleCatalogDocumentWriter(
+  deps: ProductCatalogDeps,
+  drive: CatalogDrive
+): CatalogDocumentWriter {
+  return {
+    async write({ name, parentId, credentialId, rows: sheetRows, authority, actorId }) {
+      const recoveredFile = await deps.readCreatedFile?.(parentId, credentialId);
+      const file =
+        recoveredFile ??
+        (deps.nativeSpreadsheet
+          ? await (() => {
+              if (!drive.createNativeSpreadsheet || !drive.writeNativeSpreadsheet)
+                throw new TeamFunctionError('INVALID_RESPONSE');
+              return drive.createNativeSpreadsheet({ name, parentId });
+            })()
+          : await drive.createConvertedFile({
+              name,
+              parentId,
+              sourceMimeType: XLSX_MIME_TYPE,
+              targetMimeType: SPREADSHEET_MIME_TYPE,
+              bytes: deps.buildWorkbook
+                ? await deps.buildWorkbook(sheetRows)
+                : await buildXlsx({ sheetName: PRODUCT_CATALOG_SHEET_NAME, rows: sheetRows })
+            }));
+      let committedFile = file;
+      const created = { driveFileId: file.id, resourceKey: file.resourceKey ?? null };
+      const discard = (why: string) => trashQuietly(deps, drive, created, why);
+      try {
+        // Both depend on the durable provider-file receipt, not on one another.
+        // Drain sharing even when binding fails before entering recovery/cleanup.
+        if (deps.nativeSpreadsheet) {
+          if (!drive.writeNativeSpreadsheet) throw new TeamFunctionError('INVALID_RESPONSE');
+          [committedFile] = await alongside(
+            drive.writeNativeSpreadsheet({
+              fileId: file.id,
+              sheetName: PRODUCT_CATALOG_SHEET_NAME,
+              rows: sheetRows
+            }),
+            ensureAnyoneReader(drive, file.id)
+          );
+          await deps.bindIntent({
+            authority,
+            actorId,
+            name: committedFile.name,
+            sizeBytes: committedFile.size
+          });
+        } else {
+          await alongside(
+            deps.bindIntent({ authority, actorId, name: file.name, sizeBytes: file.size }),
+            ensureAnyoneReader(drive, file.id)
+          );
+        }
+        const sheetUrl = committedFile.webViewLink ?? '';
+        if (!/^https:\/\/[^\s]+$/u.test(sheetUrl)) {
+          throw new TeamFunctionError('INVALID_RESPONSE', { retryable: false });
+        }
+        const committed = await deps.finalize({
+          operationId: authority.operationId,
+          actorId,
+          metadata: committedFile
+        });
+        return {
+          name: committedFile.name,
+          sheetUrl,
+          materialId: committed.materialId,
+          discard,
+          retire: retired => trashQuietly(deps, drive, retired, 'retired catalog')
+        };
+      } catch (error) {
+        // A sheet that is not shared or not committed is not a catalog. It leaves.
+        if (!deps.preserveUncertainOutput) await discard('rolled back');
+        throw error;
+      }
+    }
+  };
+}
+
 export async function createProductCatalog(
   deps: ProductCatalogDeps,
   body: unknown,
@@ -678,6 +822,45 @@ export async function createProductCatalog(
 
   await deps.assertImageContract?.(teamId, request.catalogImageContractVersion);
   const kind: CatalogCreativeKind = request.creativeKind ?? 'video';
+  const space = deps.space;
+  // 057 T096: an R2 space's re-stitched variations arrive as links its video authority proved.
+  const spaceVariationLinks =
+    space &&
+    request.catalogVideoProtocolVersion === 1 &&
+    request.restitchEnabled === true &&
+    deps.videoDelivery?.kind === 'assigned'
+      ? deps.videoDelivery.videoLinks
+      : null;
+  // 057 T102: a link published later leaves the cells empty; the link registers its policy.
+  const spaceDeferred =
+    space && request.catalogVideoProtocolVersion === 1 && deps.videoDelivery?.kind === 'deferred';
+  // 057 T104: a Launch's catalog published at once without re-stitching (its frozen request
+  // keeps the protocol): each creative linked from its own R2 copy or published picture.
+  const spaceCreatives =
+    space &&
+    request.catalogVideoProtocolVersion === 1 &&
+    request.restitchEnabled === false &&
+    request.videoPublication?.mode === 'immediate' &&
+    deps.videoDelivery === undefined;
+  if (space) {
+    // T115: several videos, each linked from its own variations the authority proved.
+    // T117: several creatives or pictures published later: the link registers a target each.
+    if (
+      (kind !== 'video' || (request.creatives?.length ?? 1) > 1) &&
+      !spaceCreatives &&
+      !spaceDeferred &&
+      !(kind === 'video' && spaceVariationLinks?.length)
+    )
+      throw new TeamFunctionError('MULTI_CREATIVE_UNSUPPORTED', { retryable: false });
+    if (
+      request.restitchOperationId ||
+      (request.catalogVideoProtocolVersion !== undefined &&
+        !spaceVariationLinks?.length &&
+        !spaceDeferred &&
+        !spaceCreatives)
+    )
+      throw new TeamFunctionError('STORAGE_BACKEND_MISMATCH', { retryable: false });
+  }
   // Refusals first: nothing below this block may leave anything behind.
   const video = await deps.loadVideo({ teamId, videoId, actorId, permission: 'view' });
   if (video.category !== kind) {
@@ -739,7 +922,7 @@ export async function createProductCatalog(
   // and do not change video permissions until both reads have completed.
   const [destination, videoPermissions] = await alongside(
     deps.destination({ teamId, actorId, folderId: video.parentFolderId }),
-    drive.listAnyonePermissions(liveVideo.id)
+    space ? Promise.resolve([]) : drive.listAnyonePermissions(liveVideo.id)
   );
   const copyDrive = restitched ? await deps.driveFor(restitched.credentialId) : null;
   const liveCopy = restitched && copyDrive ? await deps.proveVideo(restitched, copyDrive) : null;
@@ -754,6 +937,7 @@ export async function createProductCatalog(
 
   let videoShared = false;
   if (
+    !space &&
     kind === 'video' &&
     videoPermissions.length === 0 &&
     !(request.catalogVideoProtocolVersion === 1 && request.restitchEnabled)
@@ -765,23 +949,49 @@ export async function createProductCatalog(
     }
     videoShared = (await ensureAnyoneReader(drive, liveVideo.id, videoPermissions)).added;
   }
-  const originalVideoLink = videoShareLink(
-    liveVideo.id,
-    liveVideo.resourceKey ?? video.resourceKey
-  );
-  // Every other video is shared the same way; a restitched one links its set's outputs instead.
-  const creativeVideoLinks: string[] = [originalVideoLink];
-  for (const creative of proven) {
-    if (kind !== 'video') break;
-    if (!(request.catalogVideoProtocolVersion === 1 && request.restitchEnabled))
-      await shareCreativeVideo(deps, teamId, actorId, creative);
-    creativeVideoLinks.push(
-      videoShareLink(creative.live.id, creative.live.resourceKey ?? creative.material.resourceKey)
-    );
+  // A catalog of variations links no copy of the original: its record names the first variation.
+  // A space's picture catalog has no video at all: its rows' video cells are empty (R19).
+  let creativeVideoLinks: string[];
+  if (spaceCreatives && kind === 'video' && space.immediateVideoLinks) {
+    creativeVideoLinks = await space.immediateVideoLinks({
+      teamId,
+      actorId,
+      videos: [video, ...proven.map(creative => creative.material)]
+    });
+  } else {
+    const originalVideoLink = space
+      ? kind === 'image'
+        ? ''
+        : (spaceVariationLinks?.[0] ??
+          (await space.videoLink({ teamId, actorId, video, deferred: Boolean(spaceDeferred) })))
+      : videoShareLink(liveVideo.id, liveVideo.resourceKey ?? video.resourceKey);
+    // Every other video is shared the same way; a restitched one links its set's outputs instead.
+    // In a space each one is its own R2 copy (T104), or its own first variation (T115).
+    creativeVideoLinks = [originalVideoLink];
+    for (const creative of proven) {
+      if (kind !== 'video') break;
+      if (space) {
+        creativeVideoLinks.push(
+          await space.videoLink({
+            teamId,
+            actorId,
+            video: creative.material,
+            deferred: Boolean(spaceDeferred)
+          })
+        );
+        continue;
+      }
+      if (!(request.catalogVideoProtocolVersion === 1 && request.restitchEnabled))
+        await shareCreativeVideo(deps, teamId, actorId, creative);
+      creativeVideoLinks.push(
+        videoShareLink(creative.live.id, creative.live.resourceKey ?? creative.material.resourceKey)
+      );
+    }
   }
+  const originalVideoLink = creativeVideoLinks[0]!;
   // Without R2 an image creative is linked from Drive, so it is opened to anyone with the
-  // link the same way a video is (and needs `edit` for that).
-  if (kind === 'image' && request.copyVideoToR2 !== true) {
+  // link the same way a video is (and needs `edit` for that). A space's is always R2.
+  if (!space && kind === 'image' && request.copyVideoToR2 !== true) {
     if (videoPermissions.length === 0)
       await shareCreativeVideo(deps, teamId, actorId, { material: video, drive, live: liveVideo });
     for (const creative of proven) await shareCreativeVideo(deps, teamId, actorId, creative);
@@ -854,7 +1064,11 @@ export async function createProductCatalog(
           contractVersion: request.catalogImageContractVersion
         })
       );
-      await createCatalogImageSharer(drive)(images.filter(legacyImage));
+      // An R2 space has no Drive to share a legacy pool picture from; its pool is published.
+      if (space) {
+        if (images.some(legacyImage))
+          throw new TeamFunctionError('STORAGE_BACKEND_MISMATCH', { retryable: false });
+      } else await createCatalogImageSharer(drive)(images.filter(legacyImage));
       let planned = planCatalogRows({
         count: request.productCount,
         settings,
@@ -912,7 +1126,10 @@ export async function createProductCatalog(
       ...(image?.imageId ? { imageId: image.imageId } : {}),
       ...(image && !publicationHeld ? { link: image.link, linkKind: image.linkKind } : {}),
       ...(ownVideo && !publicationHeld
-        ? { link: creativeVideoLinks[ordinal]!, linkKind: 'drive' as const }
+        ? {
+            link: creativeVideoLinks[ordinal]!,
+            linkKind: space ? ('r2' as const) : ('drive' as const)
+          }
         : {}),
       ...(creativeSourceLinks ? { sourceLink: creativeSourceLinks[ordinal]! } : {})
     };
@@ -977,67 +1194,23 @@ export async function createProductCatalog(
     if (deps.rememberSheetRows) sheetRows = await deps.rememberSheetRows(sheetRows);
     if (deps.nativeSpreadsheet) nativeCatalogCellRows(sheetRows);
     await deps.beforeImageWrite?.();
-    const recoveredFile = await deps.readCreatedFile?.(destination.live.id, video.credentialId);
-    const file =
-      recoveredFile ??
-      (deps.nativeSpreadsheet
-        ? await (() => {
-            if (!drive.createNativeSpreadsheet || !drive.writeNativeSpreadsheet)
-              throw new TeamFunctionError('INVALID_RESPONSE');
-            return drive.createNativeSpreadsheet({
-              name: plan.name,
-              parentId: destination.live.id
-            });
-          })()
-        : await drive.createConvertedFile({
-            name: plan.name,
-            parentId: destination.live.id,
-            sourceMimeType: XLSX_MIME_TYPE,
-            targetMimeType: SPREADSHEET_MIME_TYPE,
-            bytes: deps.buildWorkbook
-              ? await deps.buildWorkbook(sheetRows)
-              : await buildXlsx({ sheetName: PRODUCT_CATALOG_SHEET_NAME, rows: sheetRows })
-          }));
-    let committedFile = file;
-    const created = { driveFileId: file.id, resourceKey: file.resourceKey ?? null };
+    // 057: the document is a Google sheet unless the space hands in another writer (an R2
+    // space's feed). The Google writer is the code that stood here, unchanged.
+    const writer = deps.documentWriter ?? googleCatalogDocumentWriter(deps, drive);
+    const document = await writer.write({
+      name: plan.name,
+      parentId: destination.live.id,
+      credentialId: video.credentialId,
+      rows: sheetRows,
+      authority,
+      actorId
+    });
     try {
-      // Both depend on the durable provider-file receipt, not on one another.
-      // Drain sharing even when binding fails before entering recovery/cleanup.
-      if (deps.nativeSpreadsheet) {
-        if (!drive.writeNativeSpreadsheet) throw new TeamFunctionError('INVALID_RESPONSE');
-        [committedFile] = await alongside(
-          drive.writeNativeSpreadsheet({
-            fileId: file.id,
-            sheetName: PRODUCT_CATALOG_SHEET_NAME,
-            rows: sheetRows
-          }),
-          ensureAnyoneReader(drive, file.id)
-        );
-        await deps.bindIntent({
-          authority,
-          actorId,
-          name: committedFile.name,
-          sizeBytes: committedFile.size
-        });
-      } else {
-        await alongside(
-          deps.bindIntent({ authority, actorId, name: file.name, sizeBytes: file.size }),
-          ensureAnyoneReader(drive, file.id)
-        );
-      }
-      const sheetUrl = committedFile.webViewLink ?? '';
-      if (!/^https:\/\/[^\s]+$/u.test(sheetUrl)) {
-        throw new TeamFunctionError('INVALID_RESPONSE', { retryable: false });
-      }
-      const committed = await deps.finalize({
-        operationId: authority.operationId,
-        actorId,
-        metadata: committedFile
-      });
+      const sheetUrl = document.sheetUrl;
       const linked = await deps.link({
         teamId,
         videoId,
-        companionId: committed.materialId,
+        companionId: document.materialId,
         replaces,
         record: {
           sourceLink: request.sourceLink,
@@ -1054,32 +1227,33 @@ export async function createProductCatalog(
             : {}),
           settingsSnapshot: snapshot,
           createdBy: actorId,
-          variant
-        }
+          variant,
+          ...(document.record ?? {})
+        },
+        ...(spaceDeferred ? { publicationKey: request.idempotencyKey } : {})
       });
       if (!linked.linked) {
-        if (!deps.preserveUncertainOutput)
-          await trashQuietly(deps, drive, created, 'lost the race');
+        if (!deps.preserveUncertainOutput) await document.discard('lost the race');
         if (linked.reason === 'EXISTS' && linked.existing) {
           return { outcome: 'existing', catalog: linked.existing, videoShared };
         }
         throw new TeamFunctionError('WRONG_STATE', { retryable: true });
       }
       for (const retired of linked.retired) {
-        await trashQuietly(deps, drive, retired, 'retired catalog');
+        await document.retire(retired);
       }
       if (request.copyVideoToR2)
         await deps.applyVideoR2Option?.({
           teamId,
           actorId,
-          catalogMaterialId: committed.materialId,
+          catalogMaterialId: document.materialId,
           queueCopy: request.catalogVideoProtocolVersion !== 1
         });
       return {
         outcome: replaces ? 'recreated' : 'created',
         catalog: {
-          materialId: committed.materialId,
-          name: committedFile.name,
+          materialId: document.materialId,
+          name: document.name,
           sheetUrl,
           sourceLink: request.sourceLink,
           productCount: request.productCount,
@@ -1090,7 +1264,7 @@ export async function createProductCatalog(
       };
     } catch (error) {
       // A sheet that is not shared, not committed or not linked is not a catalog. It leaves.
-      if (!deps.preserveUncertainOutput) await trashQuietly(deps, drive, created, 'rolled back');
+      if (!deps.preserveUncertainOutput) await document.discard('rolled back');
       throw error;
     }
   } catch (error) {

@@ -35,6 +35,7 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import { teamErrorMessageFor } from '../errors';
 import { SettingsSection } from '../workspace/SettingsSection';
+import { useCatalogFeedSpace } from './CatalogFeedAddress';
 import { CATALOG_IMAGE_PROMPT, recordCatalogImagePrompt } from './catalogImagePrompt';
 import { useCatalogImageImport } from './useCatalogImageImport';
 import './catalog-image-import.css';
@@ -89,6 +90,9 @@ export function CatalogImageImport({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { t, language } = useI18n();
+  // 057: a folder of an R2 space is one of the space's own; nothing here names Google there.
+  const r2Space = useCatalogFeedSpace(teamId);
+  const chooseFolder = r2Space ? 'catalogImagesChooseSpaceFolder' : 'catalogImagesChooseDrive';
   const state = useCatalogImageImport(teamId, client);
   useEffect(() => {
     onBusyChange?.(state.busy);
@@ -692,7 +696,7 @@ export function CatalogImageImport({
                       onClick={() => setPickingFolder(true)}
                     >
                       <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                      {t('catalogImagesChooseDrive')}
+                      {t(chooseFolder)}
                     </Button>
                   )}
                   <Button
@@ -757,7 +761,9 @@ export function CatalogImageImport({
             )}
             {enabled && state.capabilities?.mode === 'legacy' && legacySources && (
               <div>
-                <p className="field-hint">{t('catalogImagesMigrateHint')}</p>
+                <p className="field-hint">
+                  {t(r2Space ? 'catalogImagesMigrateSpaceHint' : 'catalogImagesMigrateHint')}
+                </p>
                 <Button
                   type="button"
                   variant="secondary"
@@ -1474,7 +1480,7 @@ export function CatalogImageImport({
         <FolderPicker
           teamId={teamId}
           client={folderClient}
-          title={t('catalogImagesChooseDrive')}
+          title={t(chooseFolder)}
           nested
           selectionId="material"
           allowRoot={false}

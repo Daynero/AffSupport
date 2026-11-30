@@ -3631,8 +3631,7 @@ text is missing); redefines `private.note_catalog_variant_round_wait` (final cod
 AGENT_REQUIRED/AGENT_ID_CONFLICT wait 2 hours with a growing pause) and
 `private.settle_catalog_round_limits` (sets no computer took up: 6 hours, or 1 hour after the computer
 reported a stop). Undo by removing the three preflight lines, dropping the helper, restoring
-`note_catalog_variant_round_wait` from 20261207175000 and `settle_catalog_round_limits` from
-20261224200000.
+`note_catalog_variant_round_wait` from 20261207175000 and `settle_catalog_round_limits` from 20261224200000.
 
 ## 20261224210000 — publish again, Drive coming back, creation preflight (072, П3/П6)
 
@@ -3642,8 +3641,7 @@ trigger `team_drive_connections_requeue_catalog_publications` with
 `private.team_drive_connection_requeue_catalog_publications`, and `public.team_catalog_creation_preflight`;
 requeues once the `target_unavailable` jobs whose connection is already connected; redefines
 `public.service_read_initial_catalog_video` (adds `waitReason`/`backgroundStalled`). No table or column.
-Undo: drop the trigger and the four functions, restore `service_read_initial_catalog_video` from
-20261207240000. Requeued jobs simply publish or block again; the web hides
+Undo: drop the trigger and the four functions, restore `service_read_initial_catalog_video` from 20261207240000. Requeued jobs simply publish or block again; the web hides
 «Опублікувати ще раз» and the preflight when the functions are missing (PGRST202).
 
 ## 20261224260000 — DISK_FULL and AGENT_STALLED codes (072, П6)
@@ -3769,3 +3767,392 @@ a created output that is a material of a space (any lifecycle) is settled as kep
 launch whose only unfinished generation is `canceled_with_cleanup_pending` can be deleted. No
 table or column. Undo by re-running both functions from 20261207171000 and 20261201167000; a
 generation already closed stays closed, and the checkpoint mark is read by nothing.
+
+## 20261226100000 — 057 storage codes
+
+Additive: twelve rows in `public.team_error_codes` (`SPACE_STORAGE_ERROR_CODES`). Leave them in
+place on rollback; an older client maps an unknown code to its generic sentence.
+
+## 20261226110000 — 057 foundation of R2 spaces
+
+Adds `teams.storage_backend` (fixed after creation), `storage_pilot`, `content_revision`,
+`access_epoch`, `storage_root_material_id`; makes `team_materials.connection_id` and
+`drive_file_id` nullable with `team_materials_storage_shape_check`, `space_object_id` and
+`material_revision`; new tables `space_objects`, `space_object_refs`, `space_storage_usage`,
+`space_storage_reservations`, `space_uploads`, `space_upload_derivatives`,
+`space_derivative_jobs`, `space_object_purges`, `space_storage_reconciliations`,
+`team_space_storage_signals` (Realtime, fenced), `storage_r2_pilots`,
+`private.storage_r2_pilot_events`, `private.space_storage_journal`; the pilot admin RPCs, the
+journal RPC and an hourly retention cron `soty-space-storage-retention`. Replaces
+`private.fence_process_output_adoption()` with the same body plus an early return for a row
+without `drive_file_id`.
+
+While no R2 space exists, every new trigger on `team_materials` is inert (it fires only for rows
+without a connection) and Drive behaviour is unchanged. Undo, only while no `teams` row has
+`storage_backend = 'r2'`: `select cron.unschedule('soty-space-storage-retention')`; drop the
+triggers `team_materials_space_shape`, `team_drive_connections_backend`,
+`teams_storage_backend_fixed`; drop the new tables (signals out of `supabase_realtime` first) and
+functions; drop the two new `team_materials` columns and constraint; re-run
+`private.fence_process_output_adoption()` from 20261206138000. Do not restore `NOT NULL` on the
+two Drive columns once an R2 row has existed — delete those rows first. The new `teams` columns
+may stay: nothing old reads them.
+
+## 20261226120000 — 057 who sees an R2 space
+
+Replaces `public.list_my_teams()` (now `storage_backend = 'drive'` only),
+`private.team_workspace_allowed(uuid)` (a pilot space opens to pilot users only),
+`public.list_team_folder_page`, `list_team_folder_tree`, `list_team_folder_subtree`,
+`list_team_materials` and `list_team_trashed_materials_v2` (an R2 branch at the top; the Drive
+branch is the previous body). Adds `public.list_my_teams_v2()`, the R2 list helpers
+`private.space_list_folder_*`, and the `access_epoch` triggers on `team_members`, `teams` and
+`storage_r2_pilots`. No table or column. While no R2 space exists the result of every replaced
+function is unchanged. Undo by re-running the previous bodies (20261130100000 for the team list
+and the gate, 20261128100000, 20260906080000, 20260906130000, 20260815113000 and 20261207150000
+for the lists) and dropping the new function and triggers; an R2 space then shows to every
+client as a Drive space without a connection.
+
+## 20261226130000 — 057 creating an R2 space
+
+Adds `private.space_create_requests` (idempotency of a creation per person and key),
+`private.space_created_snapshot`, `public.service_create_r2_space` and
+`public.service_space_storage_context` (both service-only). No existing function or table
+changes. Undo by dropping the three functions and the table; spaces already created stay, and a
+retry with an old key then creates a new space instead of returning the old one.
+
+## 20261226140000 — 057 the Drive paths refuse an R2 space
+
+Replaces `public.service_get_material_operation_context` and
+`public.service_get_root_operation_context` (plpgsql now; the previous query behind
+`private.require_drive_space`), patches `public.service_team_recovery` ('claim' calls
+`private.require_recovery_workspace_contract` first) and `private.claim_catalog_sync_jobs` (a
+join on `teams.storage_backend = 'drive'`), and adds `public.service_space_storage_backend`.
+For a Drive space every answer is unchanged. Undo by re-running the two context functions from
+20260801102000 and 20260829110000, re-running the two patched functions without their
+`space_storage_claim_contract` / `space_storage_drive_only` lines (pg_get_functiondef and replace,
+as the patch did), and dropping the three new functions; an R2 space then answers the Drive paths
+with an empty context (PERMISSION_DENIED) instead of STORAGE_BACKEND_MISMATCH. Edge functions
+from this release read a missing `service_space_storage_backend` as Drive.
+
+## 20261226150000 — 057 uploads into an R2 space
+
+Adds `space_uploads.verified_content_id` and `object_etag`, the admit/attach/session/
+completing/complete/reject/abort service functions, the reference triggers on R2 rows of
+`team_materials` (`team_materials_space_refs`, `team_materials_space_refs_deleted`, both
+`when connection_id is null`), the purge-queue trigger on `space_object_refs` and private
+helpers; replaces the R2-only `private.space_list_folder_page` and `private.space_list_folder_tree`
+(folder key = its id, plus `contentId` and `materialRevision`). A Drive space executes none of
+it. Undo by dropping the two triggers on `team_materials` and the one on `space_object_refs`, the
+new functions and the two columns, and re-running the two list functions from 20261226120000;
+R2 references then stop following materials and the meter stops moving.
+
+## 20261226160000 — 057 changing an R2 space
+
+Adds `service_mutate_space_materials`, `service_empty_space_trash` and the R2-folder cascade
+trigger `cascade_space_folder_trash` (`when connection_id is null`). The Drive cascade is
+untouched. Undo by dropping the trigger and the functions; trashing an R2 folder then no longer
+hides its children.
+
+## 20261226170000 — 057 the access epoch for the files host
+
+Adds the service-only `service_space_read_epoch(uuid)`. Undo by dropping it; the space-read
+Worker then answers 503 for every read.
+
+## 20261226180000 — 057 task attachments in an R2 space
+
+Makes `private.task_owned_uploads.upload_operation_id` and `drive_file_id` nullable, adds
+`space_upload_id` with a check that one source is set, adds triggers on `space_uploads`
+(task capture) and `team_task_attachments` (attachment references), and redefines
+`private.task_cleanup_has_reference` (a null Drive id no longer turns the match unknown; a
+material's own space upload receipt is not a reference) and `public.service_claim_task_cleanup`
+(an R2 file is trashed in SQL and settled at once). Both bodies are otherwise the
+20261205122000 ones, so a Drive material is answered as before. Undo by re-running those two
+functions from 20261205122000 and dropping the two triggers and the column; R2 task uploads
+then stay as ordinary materials and their cleanups are never claimed.
+
+## 20261226190000 — 057 tool runs in an R2 space
+
+Adds the service-only `service_space_process_source`, `service_space_process_upload` and
+`service_finalize_space_process_output`, and redefines `private.space_material_category` (a
+tool's output counts under `process`; otherwise the 20261226150000 body). Every new function
+refuses a Drive space, and the category function is read only for R2 rows. Undo by dropping the
+three functions and re-running `private.space_material_category` from 20261226150000; R2 tool
+runs then answer 503 at `/process/start`, and existing outputs move back to `materials` on their
+next reference change.
+
+## 20261226200000 — 057 catalog feeds of R2 spaces
+
+Adds `feed_id`, `feed_revision`, `feed_written_at` and `feed_bytes` to
+`public.team_product_catalogs` (with checks and a unique index on `feed_id`), the service-only
+`service_record_catalog_feed` (an R2 space only: counts the feed's bytes under `catalogs`) and the
+delete trigger `catalog_feed_released` (`when old.feed_id is not null`), which takes them out
+again. A Drive catalog never has a feed, so none of it runs for one. Undo by dropping the trigger,
+its function, `service_record_catalog_feed`, the index, the checks and the four columns; an R2
+catalog then has no feed to rewrite and its updates fail retryably, and the `catalogs` meter keeps
+whatever feed bytes it last counted until the space's ledger is reconciled.
+
+## 20261226210000 — 057 catalog sources of R2 spaces
+
+Replaces `service_catalog_video_r2_claim` (a source material with a space object is claimed with
+its content id, no Drive fields and `sourceKind: 'space'`; the Drive branch is unchanged) and
+`service_catalog_video_r2_verification_advance` (adds the `space-1` part-MD5 state, accepted only
+for a space source; the Drive checks are unchanged), adds `private.catalog_video_r2_space_source`
+and `private.catalog_update_target_usable`, patches `private.claim_catalog_updater_items` to use
+the latter, recreates `service_claim_catalog_updater_items` with two more columns (`feed_id`,
+`feed_revision`, null for every Drive catalog) and a left join on the connection, and adds the
+feed removal queue `private.catalog_feed_removals` (delete trigger on `team_product_catalogs`
+when `old.feed_id is not null`, `service_catalog_feed_claim_removal`,
+`service_catalog_feed_finish_removal`, one more `has_work('sweep')` condition). Undo by restoring
+the two functions from 20261207195000 and 20261208130000, the wrapper from 20261203110000, the
+predicate in the private claim to `catalog_connection_usable`, the `has_work` text, and dropping
+the trigger, the queue and the new functions. Space-sourced copies then fail as
+`VIDEO_R2_SOURCE_UNAVAILABLE`, feed catalogs are no longer claimed by the updater, and queued feed
+CSVs stay in the public bucket until removed by hand (`feeds/{feed_id}.csv`).
+
+## 20261226220000 — 057 what a finished run in an R2 space leaves
+
+Adds the service-only `service_commit_space_transcript` (an R2 transcript only, while its object
+still holds the named content id) and patches `service_record_material_restitch_prep` to read the
+source's bytes identity as `coalesce(drive_version, content_id of its committed object)`; for a
+Drive material that is its Drive version, exactly as before. Undo by dropping the new function and
+re-running the recorder's definition from 20261224300000. R2 transcription results then keep no
+text for search, and R2 re-stitch findings are no longer kept (each answers false as before).
+
+## 20261226230000 — 057 creating a catalog in an R2 space
+
+Adds the service-only `service_space_catalog_material`, `service_space_catalog_names`,
+`service_space_catalog_video_link` (plans or finds the video's R2 copy under its object's content
+id and returns its address), `service_commit_space_catalog_feed` (the feed's companion row: an R2
+row without an object, `text/csv`, committed by the catalog's upload operation) and
+`service_link_space_catalog_feed` (the Drive link function, then `service_record_catalog_feed` and
+the catalog's R2 video preference in the same transaction). Patches two function bodies in place:
+`service_link_product_catalog_companion` (a companion row without a connection may be a CSV feed
+that is already the video's companion, and a retired one keeps its companion fields) and
+`service_catalog_video_r2_resolve_current` (`coalesce` of the Drive identity and the R2 object's
+content id). Every Drive row has a connection and a Drive identity, so both answer as before for
+it. Undo by dropping the five new functions and re-running the two bodies from the migrations that
+last defined them (20261221115000 and 20261207195000). Creating a catalog in an R2 space
+then fails with `STORAGE_BACKEND_MISMATCH`; feed catalogs already made keep their rows and feeds,
+but their updater no longer finds their R2 copy and keeps the address it wrote.
+
+## 20261226240000 — 057 catalog pictures from the files of an R2 space
+
+Widens `team_catalog_image_imports_source_kind_check` to `'space'`, patches two bodies in place —
+`private.catalog_image_control_impl_v2` (`'space'` accepted for an R2 space only and `'drive'` for
+a Drive space only, `'space'` enumerates like `'drive'`, `continue` repeats the job's own source
+kind) and `service_catalog_image_claim_v2` (an enumeration claim names `sourceKind`) — and adds the
+service-only `service_catalog_image_space_enumerate` and `service_catalog_image_space_source`. A
+Drive space's import answers as before. Undo by re-running the two bodies from the migrations that
+last defined them, dropping the two functions and, once no job has `source_kind = 'space'`,
+restoring the check to `('local', 'drive')`. Space imports then fail at `begin` with
+`INVALID_INPUT`; jobs already staged from a space fail their entries as unavailable.
+
+## 20261226260000 — 057 background completion of an R2 catalog's variations
+
+Adds the lease columns of `private.space_catalog_variants` (`job_id`, `lease_hash`,
+`lease_expires_at`), the service-only claim/bind/heartbeat/defer/complete functions,
+`service_list_space_catalog_completions` and `private.space_recovery_receipt`; replaces the R2-only
+`service_space_catalog_variant_run` (answers `background` under a live lease) and patches
+`service_team_recovery` so an R2 receipt names `storageBackend`. A Drive receipt is unchanged. Undo
+by re-running `service_team_recovery` and `service_space_catalog_variant_run` from the migrations
+that last defined them (20261226140000 and 20261226250000), then dropping the new functions and the
+three columns. R2 variations then wait for the page that created the catalog again; runs a lease
+had opened stay ordinary runs of the space.
+
+## 20261226270000 — 057 emptying a tool's output from an R2 trash
+
+Replaces the R2-only `service_empty_space_trash`: a material emptied from the trash takes its
+`processed_from` links with it in the same subtransaction, and the other side is counted again.
+Undo by re-running the body from 20261226160000. A tool's output (or a source that had one) then
+stays in the trash again when it is emptied; nothing already deleted comes back.
+
+## 20261226280000 — 057 an R2 space's catalog copies count in its own ledger
+
+Widens `space_storage_reservations_purpose_check` with `catalog_video`, adds
+`catalog_video_r2_copies.space_counted`, `private.space_free_bytes`,
+`private.space_catalog_copy_uncount` and the three `space_catalog_copy_ledger` triggers, and patches
+the quota line of `service_catalog_video_r2_resolve` (an R2 space checks its free bytes and is
+refused `STORAGE_QUOTA_EXCEEDED`; a Drive space keeps `VIDEO_R2_QUOTA_EXCEEDED` against
+`team_quota_bytes`). Undo by re-running the resolve body from the migration that last defined it,
+dropping the triggers and functions, subtracting the counted copies from each R2 space's
+`catalogs` row (`sum(size_bytes) where space_counted`), releasing the `catalog_video` reservations,
+then dropping the column and restoring the check.
+
+## 20261226290000 — 057 a silent variation run of an R2 space is closed
+
+Adds `private.space_catalog_variant_run_life`, `private.sweep_space_catalog_variant_runs` and the
+pg_cron job `soty-space-catalog-variant-stalled-runs`, and replaces the R2-only
+`service_read_space_catalog_variants` (adds `waitReason`/`retry` and `variantsFailed`). Nothing of
+a Drive space is touched. Undo with `select cron.unschedule('soty-space-catalog-variant-stalled-runs')`,
+re-running the read body from 20261226250000 and dropping the two functions. Runs already closed
+as `AGENT_STALLED` stay closed and their variations keep their next attempt; a silent run then stays
+`working` again until a page hands it over or the member's agent claims after a lapsed lease.
+
+## 20261226300000 — 057 a catalog of an R2 space publishes its video link later
+
+Adds `private.space_catalog_publication_source_version`, `private.register_space_catalog_publication`,
+`private.space_catalog_publication_claimable`, `private.space_catalog_publication_work_due`,
+`service_claim_space_catalog_publication_jobs`, `service_space_catalog_publication_context` and the
+`space_catalog_publication_removed` trigger on `team_materials` (R2 catalog rows only); replaces the
+R2-only `service_link_space_catalog_feed` (registers a scheduled policy with `spacePublicationKey`);
+patches `catalog_publication_source_matches` (a `space-v1:` branch first),
+`catalog_publication_work_due` (`or private.space_catalog_publication_work_due(p_recent)`),
+`service_mark_due_catalog_publications_unsupported` and `service_list_initial_catalog_recovery`
+(both skip R2 spaces). Undo by re-running those four bodies and the link body from the migrations
+that last defined them (20261226250000 for the link), dropping the trigger and the new functions.
+Scheduled R2 policies already registered then have no writer: hold them first
+(`service_save_catalog_publication` with `held`), or their catalogs keep empty video cells; such a
+catalog can no longer be deleted for good until its publication rows are removed by hand.
+
+## 20261226310000 — 057 a Launch's catalog in an R2 space: several videos or pictures
+
+Adds `service_reserve_space_creative_image`, `private.space_creative_image_ledger` (two triggers on
+`private.launch_creative_images`, R2 spaces only), the column `launch_creative_images.space_counted`
+and `private.space_launch_material_version`; replaces the R2-only `service_link_space_catalog_feed`
+(uses every video creative's copy, no video copy for a picture catalog); patches
+`private.launch_sources_from_config` (`coalesce` of the Drive version with the space version, no
+`materialDriveFileId` for a file without a Drive connection) and
+`service_attach_launch_catalog_before_catalog_sub` (`not private.space_is_r2(p_team) and` before the
+Drive publication check). Undo by re-running the link body from 20261226300000 and the two patched
+bodies from the migrations that last defined them (20261221100000 for the sources,
+20261223350000 for the attach), dropping the triggers, the functions and the column. Pictures
+already counted keep their bytes in `space_storage_usage` until recounted; R2 Launch catalogs
+already made keep working, only new R2 Launches fail at their source again.
+
+## 20261226320000 — 057 a re-stitched Launch catalog and bulk launches in an R2 space
+
+Replaces the unique index `space_catalog_variant_sets_intent` (one set per creation) with
+`space_catalog_variant_sets_intent_source` (one per creation and video); adds
+`private.admit_launch_space_catalog_set`, `private.launch_space_video_sets`,
+`private.launch_space_video_generation_json` and the trigger `launch_space_catalog_variants_cancel`
+on `team_launch_generations` (R2 spaces only, `when ... private.space_is_r2(new.team_id)`);
+replaces the R2-only `service_link_space_catalog_feed` (`spaceVariantSetIds`) and
+`service_space_catalog_variant_links` (null for a catalog with several sets); patches
+`service_admit_space_catalog_variants` (a plan's video segment; the set by creation and video),
+`service_accept_launch_catalog_video_generation` (R2 branch before the Drive context, before the
+Drive set acceptance, and `case ... null` for the context's Drive set),
+`accept_launch_catalog_video_segments` (R2 admission before the Drive proof, no Drive set on the
+segment rows), `service_wait_launch_catalog_video` (space sets when there are no Drive sets),
+`get_launch_before_started_at` (`coalesce` with the space progress),
+`private.list_launches_pre_assignment` (an R2 `when` before the Drive branch) and
+`service_attach_launch_catalog_before_catalog_sub` (the R2 sets check before the insert). Undo by
+re-running each patched body from the migrations that last defined it (20261226250000 for the
+admit and the variant links, 20261226310000 for the link and the attach, 20261224290000 for the
+acceptance, 20261224310000 for the list, 20261221110000 for the segments, the wait and the Launch
+read), dropping the trigger and the new functions and recreating the old index — which fails while
+a creation holds more than one set: cancel such Launches first (their generations' sets go
+`canceled`) and delete their extra sets. Every Drive branch is the text it was, so a Drive space is unaffected either way.
+
+## 20261226330000 — 057 a later link for several creatives or pictures in an R2 space
+
+Adds `private.register_space_catalog_creatives_target` and
+`private.space_catalog_creatives_publication_context`; replaces the R2-only
+`private.register_space_catalog_publication` (a 'creatives' target for several creatives or
+pictures), `private.space_catalog_publication_source_version` (a picture is named by its content
+too), `service_space_catalog_publication_context` (a 'creatives' target answers its segments; the
+'source' answer is unchanged) and `private.space_catalog_publication_removed` (the segments of the
+removed targets leave first). Undo by re-running the four bodies from 20261226300000 and dropping
+the two new functions. A catalog already registered with a 'creatives' target then reads as
+`blocked` in the feed's context (its job never publishes): hold such catalogs' publications or
+publish them first. Nothing here is a Drive function.
+
+## 20261226340000 — 057 an R2 space's variations on the member's open Soty
+
+Adds `private.space_catalog_variant_wait_reason`; replaces the R2-only
+`private.launch_space_video_generation_json` (`waitReason`, `spaceSets`) and
+`service_read_space_catalog_variants` (`waitReason: AGENT_REQUIRED`); patches the R2 branch of
+`service_accept_launch_catalog_video_generation` (the delegation check is skipped when the
+admission carries `spaceForeground: true`). Undo by re-running the acceptance body from
+20261226320000 (or replacing the patched line back), the two bodies from 20261226320000 and
+20261226290000, and dropping the new function. Launches already accepted without background work
+keep their sets; their variations then need the page again or background work, as before. No Drive
+line changes.
+
+## 20261226360000 — 057 what an R2 space's storage holds (T053)
+
+Adds `private.space_shared_catalog_uncount`, `private.space_catalog_image_ledger` (trigger
+`space_catalog_image_ledger` on `private.catalog_image_storage`), `private.space_usage_signal` (five
+statement triggers on `space_storage_usage` and `space_storage_reservations`),
+`private.space_pool_bytes`, `private.space_catalog_breakdown` and the reads
+`get_space_storage_summary`, `get_catalog_storage_breakdown`, `list_space_storage_items`; replaces
+the R2-only `private.space_content_changed` (its `usage` row is skipped when the transaction already
+wrote one). The backfill adds an R2 space's charged library pictures under `catalogs` (shared).
+Undo: drop the triggers and functions, re-run `space_content_changed` from 20261226150000, and
+subtract each R2 space's charged `catalog_image_storage` bytes from its `catalogs` row (bytes and
+shared_bytes). Drive spaces: the library trigger returns at its first line for them; nothing else
+of theirs is touched.
+
+## 20261226370000 — 057 an R2 space's pictures made in the background (T121)
+
+Adds `public.service_space_recovery_derivative_actor(bytea, jsonb)` (service role only). Nothing
+else changes; `service_team_recovery` is untouched. Undo: drop the function. Agents that ask
+`derivative_claim` are then refused with an unclassified error and keep working through the page's
+own claims; Drive spaces never call it.
+
+
+## 20261226380000 — 057 the sweeper of R2 spaces (T059)
+
+Adds lease and fence columns to `space_object_purges`, `space_storage_reconciliations` and
+`space_uploads` (settle), the tombstone table `private.space_storage_removed_spaces`, the service
+RPCs of `space-storage-sweeper` (purge claim/finish, trash expiry, upload expiry, uncertain
+reservations, removed spaces, reconciliation pages, R2-only catalog retire and feed claims), the
+triggers `space_restore_within_capacity` (team_materials, R2 restore over the limit),
+`space_storage_before_team_delete` (teams, R2 only) and `space_storage_wake_for_catalog` (on 050's
+copies and feed removals; exits at once for a Drive team), and two pg_cron jobs. Replaces
+`private.space_object_refs_released` (orphan due after a day; wakes the sweeper),
+`service_empty_space_trash` (same body via `private.space_trash_delete`) and
+`private.space_catalog_variant_removed` (cancels a still-running variation run). Undo: unschedule
+`soty-space-storage-sweeper` and `soty-space-storage-reconcile`, drop the three triggers and the
+new functions, restore the three replaced bodies from 20261226150000, 20261226270000 and
+20261226250000; the added columns are inert without them. Drive spaces: no Drive row ever reaches
+the new code paths beyond the first-line exits named above.
+
+## 20261226390000 — 057 the space storage projection (T061)
+
+Adds the view `public.analytics_space_storage` (select for `wishly_analytics_ro` only). Undo: drop
+the view; the `space-storage` CLI command then answers `unsupported`.
+
+## 20261226400000 — 057 an R2 creation whose answer was lost (T041)
+
+Replaces `service_read_space_catalog_variants` (an unfinished R2 creation without a variation set
+answers `outcome: creating` with its lease instead of null) and adds the service-only
+`service_read_space_catalog_request` (the frozen request it is continued from). Undo: restore the
+function from `20261226340000_space_storage_variant_foreground.sql` and drop the reader; drive-ops
+then reads such a creation as nothing again (the dialog calls it «not received» after 90 s).
+
+## 20261226410000 — 057 the cron lane finishes a plain R2 creation
+
+Adds the service-only `public.service_list_space_catalog_creations(integer)`: the unfinished
+creations of an R2 space with no variation set and no re-stitch, once their lease is gone and their
+paced attempt is due. drive-ops `/launches/recover` continues each from
+`service_read_space_catalog_request`. Undo: drop the function; drive-ops then answers
+`spaceCreations: {pending: true}` and such a creation is again continued only by its dialog read.
+Drive spaces: never listed.
+
+## 20261226420000 — 057 the folder tree of an R2 space
+
+Replaces `private.space_list_folder_tree`: the space's root folder is no longer listed (its children
+are the top level, as on Drive) and `indexed_at` falls back to the folder's creation time. Undo:
+restore the body from `20261226120000_space_storage_access.sql`; the tree then shows the root as a
+folder again and every R2 folder reads «still being read». Drive spaces never reach this function.
+
+## 20261226430000 — 057 the text of a video of an R2 space
+
+Patches `public.list_video_text_variants`: the video's version falls back to its space object's
+content id after the Drive version and checksum. Undo: restore the body from
+`20261207090000_retire_translation.sql`; an R2 video's preview then answers NOT_FOUND again. A
+Drive video reads exactly as before.
+
+## 20261226440000 — 057 the R2 creation lanes are dispatched
+
+Patches `private.launch_catalog_recovery_due()`: also due while
+`service_list_space_catalog_completions(1)` or `service_list_space_catalog_creations(1)` has an entry,
+so the minute's catalog-updater dispatch posts to drive-ops `/launches/recover`. Undo: restore the
+body from `20261207176000_catalog_video_cell_publication.sql`; the R2 lanes then run only when other
+Launch or Drive recovery work happens to be due.
+
+## 20261226450000 — 057 the publication read of an R2 catalog
+
+Patches `private.catalog_publication_source_version`: a row without a Drive connection in an R2
+space is versioned by `private.space_catalog_publication_source_version` (`space-v1:<content id>`).
+Undo: restore the body from `20261221116000_catalog_publication_creatives_target.sql`; the
+publication read of an R2 catalog then answers SOURCE_CHANGED again. Drive rows are untouched.

@@ -305,6 +305,27 @@ describe('creating a catalog', () => {
     expect(screen.queryByText(en.productCatalogPreflightDrive)).toBeNull();
   });
 
+  it('057: a space on Soty storage has no Drive to miss and creates', async () => {
+    // Beta acceptance 2026-11-28: the preflight's driveState is «none» for an R2 space (it
+    // never has a connection), and the dialog refused with «not connected to Google Drive».
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    try {
+      const c = client({ catalogCreationPreflight: preflight({ driveState: 'none' }) });
+      open(c);
+      await waitFor(() => expect(c.catalogCreationPreflight).toHaveBeenCalledWith(TEAM_ID));
+      await fillLink();
+      await waitFor(() =>
+        expect((screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement).disabled).toBe(
+          false
+        )
+      );
+      expect(screen.queryByText(en.productCatalogPreflightDrive)).toBeNull();
+    } finally {
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
+  });
+
   it('says why a creation’s videos have not started, with the door to fix it', async () => {
     const key = 'product-catalog:72000000-0000-4000-8000-000000000021';
     localStorage.setItem(`soty:catalog-video-create:v1:${USER}:${TEAM_ID}:${VIDEO.id}`, key);
@@ -367,6 +388,17 @@ describe('codes that used to say «something went wrong»', () => {
   it('a missing Drive folder is chosen again, not reconnected', () => {
     render(wrap(<CatalogFixButton teamId={TEAM_ID} code="ROOT_MISSING" />));
     expect(screen.getByRole('link', { name: 'Choose the Drive folder' })).toBeTruthy();
+  });
+  it('an R2 space names both doors when nothing makes its variations (057 T119)', () => {
+    expect(catalogCodeMessage('AGENT_REQUIRED', t, { space: true })).toBe(
+      en.catalogWaitSpaceAgentRequired
+    );
+    // A Drive catalog keeps its own sentence, and any other code is read as before.
+    expect(catalogCodeMessage('AGENT_REQUIRED', t)).toBe(en.catalogWaitAgentRequired);
+    expect(catalogCodeMessage('AGENT_STALLED', t, { space: true })).toBe(
+      en.catalogWaitAgentStalled
+    );
+    expect(en.catalogWaitSpaceAgentRequired).not.toMatch(/Google|Drive/u);
   });
   it('AGENT_ID_CONFLICT no longer talks about a file name', () => {
     expect(teamErrorMessage('AGENT_ID_CONFLICT', t)).toBe(en.teamErrorAgentIdConflict);

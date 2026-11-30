@@ -189,6 +189,10 @@ export function CatalogCreatedPublicationStatus({
       </p>
     ) : null;
   }
+  // Immediate creation may write the links itself and leave no publication job.
+  if (snapshot.mode === 'immediate' && snapshot.job === null && snapshot.active === null)
+    return null;
+
   let date = snapshot.dueAt ?? '';
   if (snapshot.dueAt)
     try {

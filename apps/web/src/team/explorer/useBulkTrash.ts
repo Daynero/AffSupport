@@ -384,7 +384,8 @@ export function useBulkTrash(
   const start = useCallback(
     async (
       rows: readonly Pick<TeamMaterialRow, 'id' | 'name' | 'category'>[],
-      tailClient: TrashTailClient
+      tailClient: TrashTailClient,
+      onSettled?: () => void
     ) => {
       if (!scopeCurrent()) throw new DOMException('Bulk trash scope ended', 'AbortError');
       if (starting.current === teamId) throw new TeamApiError('WRONG_STATE', true);
@@ -439,6 +440,15 @@ export function useBulkTrash(
           setUncertain(true);
         };
         setGroups(groups => [...groups.filter(item => item.id !== group.id), group]);
+        const dispatch = (acknowledged?: BulkTrashGroup) => {
+          void execute(group, rows, tailClient, acknowledged)
+            .catch(() => {
+              if (current === generation.current && scopeCurrent()) setUncertain(true);
+            })
+            .finally(() => {
+              if (current === generation.current && scopeCurrent()) onSettled?.();
+            });
+        };
         source = 'trash_reconcile';
         let fresh: BulkTrashGroup[];
         try {
@@ -449,9 +459,7 @@ export function useBulkTrash(
           retainAcknowledged();
           flow.diagnostic('trash_reconcile', cause);
           // The start was acknowledged; the work goes ahead on that receipt.
-          void execute(group, rows, tailClient, group).catch(() => {
-            if (current === generation.current && scopeCurrent()) setUncertain(true);
-          });
+          dispatch(group);
           return group;
         }
         if (current !== generation.current || !scopeCurrent())
@@ -461,9 +469,7 @@ export function useBulkTrash(
           flow.stage('unknown', 'PROCESS_RESULT_UNCERTAIN');
           return group;
         }
-        void execute(group, rows, tailClient).catch(() => {
-          if (current === generation.current && scopeCurrent()) setUncertain(true);
-        });
+        dispatch();
         return group;
       } catch (cause) {
         if (current === generation.current && scopeCurrent()) {

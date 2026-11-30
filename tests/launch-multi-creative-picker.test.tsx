@@ -34,6 +34,7 @@ vi.mock('../apps/web/src/team/tasks/TaskAttachmentPicker', () => ({
     return trigger(() => undefined);
   }
 }));
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
 import { LaunchCreativePicker } from '../apps/web/src/team/launches/LaunchCreativePicker';
 afterEach(() => {
   cleanup();
@@ -81,6 +82,31 @@ it('uploads several videos from one drop and shares the products evenly', async 
   expect(patch.materialId).toBe('m1');
   expect(patch.creativeAlias).toBe('clip_1');
   expect(patch.creatives?.map(c => c.copies)).toEqual([25, 25, 25, 25]);
+});
+
+it('rejects an oversized R2 creative from the computer and the space picker', () => {
+  rememberSpaceBackend('team', 'r2');
+  try {
+    const change = picker({ method: 'catalog', catalog: catalog() });
+    const oversized = new File(['x'], 'large.mp4', { type: 'video/mp4' });
+    Object.defineProperty(oversized, 'size', { value: 5_000_000_000 });
+    dropOn([oversized]);
+    expect(screen.getByText(/up to 2 GiB/u)).toBeTruthy();
+    expect(seams.upload).not.toHaveBeenCalled();
+    act(() =>
+      seams.picked([
+        {
+          id: 'large',
+          name: 'large.mp4',
+          category: 'video',
+          sizeBytes: 5_000_000_000
+        }
+      ])
+    );
+    expect(change).not.toHaveBeenCalled();
+  } finally {
+    rememberSpaceBackend('team', 'drive');
+  }
 });
 
 it('raises the product count to the number of creatives', () => {

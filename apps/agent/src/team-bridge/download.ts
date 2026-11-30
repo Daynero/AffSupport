@@ -1,13 +1,9 @@
 import { constants } from 'node:fs';
-import { copyFile, lstat, realpath, unlink } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, realpath, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { TeamTransferGrant } from '@video-compressor/shared';
 import { selectOutputFolder } from '../files/picker.js';
 import { MetadataStripError, stripMetadataInPlace } from '../files/strip-metadata.js';
-import {
-  UPLOADED_VIDEO_OUTPUT_FOLDER,
-  writableUploadedOutputDir
-} from '../files/output-destination.js';
 import { sanitizeFileName, showInFileManager } from '../platform/platform.js';
 import type { TeamOperationEvents } from './events.js';
 import type { TeamProcessDelegate } from './process.js';
@@ -48,12 +44,7 @@ export interface TeamAgentDownloadRequest {
    * exists to remove.
    */
   destination?: string | null;
-  /**
-   * 073: a batch from the explorer's selection names a folder instead of asking for one — the
-   * files land in `Downloads/Soty/<saveInto>` (or the visible fallback when macOS refuses
-   * Downloads), and the answer comes back as `destination` for the rest of the batch.
-   */
-  saveInto?: string | null;
+  folders?: readonly unknown[];
   process?: TeamAgentDownloadProcess | null;
   /** 013 (B5)'s spelling, still accepted so a web and an agent build may differ by one step. */
   compress?: { embed: boolean; suffix: string } | null;
@@ -100,8 +91,6 @@ export interface TeamDownloadBridgeOptions {
   onFailureStage?: (stage: TeamDownloadFailureStage) => void;
   /** 073: how a saved file is cleaned; a test substitutes it. */
   stripMetadata?: (file: string, signal: AbortSignal) => Promise<unknown>;
-  /** 073: resolves a named batch folder under Downloads; a test points it somewhere disposable. */
-  outputFolder?: (folder: string) => Promise<string>;
 }
 
 /** Saves an agent-only download after an explicit native destination choice. */
@@ -116,7 +105,6 @@ export class TeamDownloadBridge {
   readonly #beforeSave: () => Promise<void>;
   readonly #onFailureStage: TeamDownloadBridgeOptions['onFailureStage'];
   readonly #stripMetadata: (file: string, signal: AbortSignal) => Promise<unknown>;
-  readonly #outputFolder: (folder: string) => Promise<string>;
 
   constructor(options: TeamDownloadBridgeOptions) {
     this.#transfer = options.transfer;
@@ -131,17 +119,6 @@ export class TeamDownloadBridge {
     this.#beforeSave = options.beforeSave ?? (async () => {});
     this.#stripMetadata =
       options.stripMetadata ?? ((file, signal) => stripMetadataInPlace(file, { signal }));
-    this.#outputFolder = options.outputFolder ?? (folder => writableUploadedOutputDir(folder));
-  }
-
-  /** `Downloads/Soty/<name>`, created; a name that sanitizes to nothing is "Soty" itself. */
-  async #namedFolder(name: string): Promise<string> {
-    const safe = sanitizeFileName(name).slice(0, 120);
-    const folder =
-      safe && safe !== '.' && safe !== '..'
-        ? path.join(UPLOADED_VIDEO_OUTPUT_FOLDER, safe)
-        : UPLOADED_VIDEO_OUTPUT_FOLDER;
-    return this.#outputFolder(folder);
   }
 
   /** Bound per run, so a delegate reports without knowing who is listening. */
@@ -175,6 +152,12 @@ export class TeamDownloadBridge {
   async download(request: TeamAgentDownloadRequest) {
     request = { ...request, transferGrant: { ...request.transferGrant } };
     const fileName = safeDownloadName(request.fileName);
+    if (request.folders && request.folders.length > 50) throw new Error('INVALID_INPUT');
+    const folders =
+      request.folders?.map(segment => {
+        if (typeof segment !== 'string') throw new Error('INVALID_INPUT');
+        return safeDownloadName(segment);
+      }) ?? [];
     if (this.#closing || this.#active.has(request.operationId)) throw new Error('WRONG_STATE');
     const step = normalizeProcess(request);
     // Register before any wait, including the native destination choice: Stop
@@ -189,7 +172,7 @@ export class TeamDownloadBridge {
     // Keep the synchronous chooser start expected by the native route.
     this.#active.set(request.operationId, active);
     try {
-      return await this.#download(request, fileName, step, controller);
+      return await this.#download(request, fileName, step, controller, folders);
     } finally {
       this.#active.delete(request.operationId);
       complete();
@@ -200,7 +183,8 @@ export class TeamDownloadBridge {
     request: TeamAgentDownloadRequest,
     fileName: string,
     step: NormalizedProcess | null,
-    controller: AbortController
+    controller: AbortController,
+    folders: string[]
   ) {
     let source: DownloadedTeamSource | null = null;
     let failureStage: TeamDownloadFailureStage = 'unknown';
@@ -210,10 +194,7 @@ export class TeamDownloadBridge {
     try {
       const remembered = request.destination ? await existingDirectory(request.destination) : null;
       checkCanceled();
-      const named =
-        remembered ?? (request.saveInto ? await this.#namedFolder(request.saveInto) : null);
-      checkCanceled();
-      const destination = named ?? (await this.#chooseDestination(controller.signal));
+      const destination = remembered ?? (await this.#chooseDestination(controller.signal));
       checkCanceled();
       if (!destination) throw new Error('DOWNLOAD_CANCELED');
       const destinationRoot = await realpath(destination);
@@ -280,7 +261,20 @@ export class TeamDownloadBridge {
         checkCanceled();
         await this.#beforeSave();
         checkCanceled();
-        const target = await copyWithoutOverwrite(produced, destinationRoot, finalName);
+        let fileRoot = destinationRoot;
+        for (const folder of folders) {
+          checkCanceled();
+          const child = path.join(fileRoot, folder);
+          if (path.dirname(child) !== fileRoot) throw new Error('INVALID_INPUT');
+          await mkdir(child).catch(error => {
+            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          });
+          if (!(await lstat(child)).isDirectory() || (await realpath(child)) !== child)
+            throw new Error('INVALID_INPUT');
+          fileRoot = child;
+        }
+        checkCanceled();
+        const target = await copyWithoutOverwrite(produced, fileRoot, finalName);
         if (request.metadata !== 'keep') {
           // Cleaned where it landed: the copy is Soty's own file, the source in the
           // workspace stays as fetched, and an MP4 is patched in place rather than rewritten.

@@ -25,6 +25,7 @@ import {
   type CatalogPublicationCommand
 } from '@video-compressor/shared';
 import { privateCacheActor } from '../team/private-cache-scope';
+import { stableSpaceMediaUrl } from '../team/storage/spaceMediaUrls';
 import { FunctionsFetchError } from '@supabase/supabase-js';
 import {
   executeTariffGrant,
@@ -35,6 +36,8 @@ import { catalogImageClient, getGlobalCatalogImageReadiness } from './team-catal
 import { catalogVideoR2Client } from './team-catalog-video-r2';
 import { taskRpc } from '../team/tasks/diagnostics';
 import {
+  SPACE_TASK_DROP_FOLDER_NAME,
+  SPACE_TILE_VARIANT,
   normalizeCatalogCommandRequest,
   parseCatalogCommandReceipt,
   isCatalogCommandUuid,
@@ -202,7 +205,21 @@ import type {
 import { parseFolderSyncStatus, type FolderSyncStatus } from '../team/syncStatus';
 import { parseUpdaterInterval, type UpdaterInterval } from '../team/catalog-updater/limits';
 import type { Database, Json } from '../lib/database.types';
-import { publicConfig } from '../lib/config';
+import { publicConfig, siteChannel } from '../lib/config';
+import {
+  isR2Space,
+  listsR2Spaces,
+  rememberSpaceBackend,
+  rememberSpaceMaterials,
+  rememberSpaceRoot,
+  spaceMaterialOf,
+  spaceMaterialUrl,
+  spaceRootOf,
+  spaceStorageApi,
+  spaceStorageRequestHeaders,
+  type SpaceMutationInput
+} from './space-storage';
+import { rememberSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import { memberAttempt } from '../team/members/diagnostics';
 import {
@@ -284,6 +301,11 @@ export interface TeamContextSnapshot {
   permissions: TeamPermissions;
   connectionState:
     'none' | 'pending' | 'connected' | 'needs_reauth' | 'unavailable' | 'detached' | 'root_missing';
+  /**
+   * 057: where the space's files live. Absent from the old list (`list_my_teams`), which only
+   * ever returns Drive spaces, so absent means Drive.
+   */
+  storageBackend?: 'drive' | 'r2';
 }
 
 export type UnknownGuard<T> = (value: unknown) => value is T;
@@ -959,14 +981,21 @@ export async function invokeTeamFunction<T>(
   functionName: string,
   body: Record<string, unknown>,
   guard: UnknownGuard<T>,
-  options: { method?: 'GET' | 'POST'; signal?: AbortSignal } = {}
+  options: {
+    method?: 'GET' | 'POST';
+    signal?: AbortSignal;
+    /** 057: what a request declares beyond the session (`x-soty-capabilities`). */
+    headers?: Record<string, string>;
+  } = {}
 ): Promise<T> {
   const supabase = requireSupabaseClient();
+  const extra = {
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.headers ? { headers: options.headers } : {})
+  };
   const { data, error } = await supabase.functions.invoke(
     functionName,
-    options.method === 'GET'
-      ? { method: 'GET', ...(options.signal ? { signal: options.signal } : {}) }
-      : { body, ...(options.signal ? { signal: options.signal } : {}) }
+    options.method === 'GET' ? { method: 'GET', ...extra } : { body, ...extra }
   );
   let payload = data;
   if (error && data === null) {
@@ -1004,7 +1033,10 @@ export function isTeamContextSnapshot(value: unknown): value is TeamContextSnaps
       'unavailable',
       'detached',
       'root_missing'
-    ].includes(String(item.connectionState))
+    ].includes(String(item.connectionState)) ||
+    (item.storageBackend !== undefined &&
+      item.storageBackend !== 'drive' &&
+      item.storageBackend !== 'r2')
   ) {
     return false;
   }
@@ -1361,14 +1393,23 @@ export function parseSpaceRemovalPreview(value: unknown): SpaceRemovalPreview | 
 function mapTeamContext(value: unknown): TeamContextSnapshot | null {
   const row = asRecord(value);
   if (!row) return null;
+  const storageBackend = row.storage_backend ?? row.storageBackend;
   const mapped = {
     id: row.id,
     name: row.name,
     role: row.role,
     permissions: row.permissions,
-    connectionState: row.connection_state ?? row.connectionState
+    connectionState: row.connection_state ?? row.connectionState,
+    ...(storageBackend === undefined ? {} : { storageBackend })
   };
-  return isTeamContextSnapshot(mapped) ? mapped : null;
+  if (!isTeamContextSnapshot(mapped)) return null;
+  // 057 (T029): every snapshot names where its space keeps files, so the file operations below
+  // can route an R2 space away from Drive. Absent means Drive.
+  rememberSpaceBackend(mapped.id, mapped.storageBackend ?? 'drive');
+  const root = row.storage_root_material_id ?? row.rootMaterialId;
+  if (mapped.storageBackend === 'r2' && typeof root === 'string')
+    rememberSpaceRoot(mapped.id, root);
+  return mapped;
 }
 
 function mapInvitation(value: unknown): TeamInvitationSummary | null {
@@ -1782,6 +1823,50 @@ function isTransientServerFailure(error: { message: string; code?: string }): bo
   );
 }
 /** One authenticated, abortable RPC seam; each consumer still validates its own payload. */
+/** 057: set once PostgREST says `list_my_teams_v2` is not there, so the old list is asked directly. */
+let teamListV2Missing = false;
+
+/**
+ * The rows of the team list. Away from the production address the v2 list also returns R2
+ * spaces with their backend; on it, and against a database without v2 (PGRST202), the old list
+ * returns Drive spaces only — the same answer as before 057.
+ */
+async function listTeamRows(options: { signal?: AbortSignal }): Promise<unknown> {
+  if (!teamListV2Missing && listsR2Spaces(siteChannel())) {
+    const { data, error } = await withFreshSession(
+      () => abortable(requireSupabaseClient().rpc('list_my_teams_v2', {}), options),
+      options
+    );
+    if (error?.code !== 'PGRST202') {
+      throwRpc(error);
+      return data;
+    }
+    teamListV2Missing = true;
+  }
+  return invokeTeamRpc('list_my_teams', {}, options);
+}
+
+interface CreatedR2Space {
+  teamId: string;
+  name: string;
+  role: string;
+  permissions: Record<string, unknown>;
+  storageBackend: 'r2';
+  rootMaterialId?: unknown;
+}
+
+function isCreatedR2Space(value: unknown): value is CreatedR2Space {
+  const row = asRecord(value);
+  return (
+    row !== null &&
+    typeof row.teamId === 'string' &&
+    typeof row.name === 'string' &&
+    typeof row.role === 'string' &&
+    asRecord(row.permissions) !== null &&
+    row.storageBackend === 'r2'
+  );
+}
+
 export async function invokeTeamRpc<
   Name extends keyof Database['public']['Functions'],
   Args extends Database['public']['Functions'][NoInfer<Name>]['Args']
@@ -1818,6 +1903,62 @@ export async function wakeCatalogSync(teamId: string): Promise<void> {
 export function requestSpaceAccessRecheck(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(SPACE_ACCESS_RECHECK_EVENT));
+}
+
+/**
+ * 057 (T029): what the files host needs of an R2 space's rows (content id, type, revision,
+ * whether a tile exists), and its root — every row of a root listing names it as its parent.
+ */
+function rememberR2Rows(teamId: string, rows: readonly unknown[], parentFolderId: string | null) {
+  rememberSpaceMaterials(teamId, rows);
+  if (parentFolderId !== null) return;
+  for (const value of rows) {
+    const row = asRecord(value);
+    const parent = row?.parentFolderId ?? row?.parent_folder_id;
+    if (typeof parent === 'string') {
+      rememberSpaceRoot(teamId, parent);
+      return;
+    }
+  }
+}
+
+/** An R2 mutation, answered in the shape the Drive operation answers (T029). */
+async function mutateR2(
+  input: Exclude<SpaceMutationInput, { action: 'create_folder' }>,
+  idempotencyKey: string
+): Promise<TeamFileOperationResult> {
+  const result = await spaceStorageApi.mutate(input);
+  // A copy answers with the source and the new material; the new one is what was made.
+  const made = input.action === 'copy' ? result.materials.at(-1) : result.materials[0];
+  return {
+    operationId: idempotencyKey,
+    state: 'succeeded',
+    materialId: made?.id ?? input.materialIds[0] ?? null,
+    reused: false
+  };
+}
+
+/** An R2 folder, made or (with `ensure`) found, in the shape the Drive ensure routes answer. */
+async function createR2Folder(
+  teamId: string,
+  input: { name: string; parentMaterialId: string | null; ensure: boolean }
+): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
+  const result = await spaceStorageApi.mutate({
+    teamId,
+    action: 'create_folder',
+    parentMaterialId: input.parentMaterialId ?? spaceRootOf(teamId),
+    name: input.name,
+    ...(input.ensure ? { ensure: true as const } : {})
+  });
+  const folder = result.materials.find(material => material.kind === 'folder');
+  if (!folder) throw new TeamApiError('INVALID_RESPONSE', false);
+  return {
+    // An R2 folder is opened by its own id: the lists give it as the folder's provider id.
+    folderId: folder.id,
+    materialId: folder.id,
+    name: folder.name,
+    created: result.created ?? true
+  };
 }
 
 function uploadSessionGuard(value: unknown): value is TeamUploadSession {
@@ -2257,11 +2398,50 @@ export const teamApi = {
   getGlobalCatalogImageReadiness,
   catalogVideoR2: catalogVideoR2Client,
   async listTeams(options: { signal?: AbortSignal } = {}): Promise<TeamContextSnapshot[]> {
-    const data = (await invokeTeamRpc('list_my_teams', {}, options)) ?? [];
+    const data = (await listTeamRows(options)) ?? [];
     if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     const teams = data.map(mapTeamContext);
     if (teams.some(team => team === null)) throw new TeamApiError('INVALID_RESPONSE', false);
     return teams.filter((team): team is TeamContextSnapshot => team !== null);
+  },
+
+  /** 057 (US11): does this person hold the permit to create spaces on Soty storage (R2)? */
+  async isStorageR2Pilot(): Promise<boolean> {
+    try {
+      const { data, error } = await withFreshSession(() =>
+        requireSupabaseClient().rpc('is_storage_r2_pilot')
+      );
+      // Before the release that adds the pilot, the function is missing: nobody is a pilot.
+      return !error && data === true;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
+   * 057 (US11): creates a space whose files live on Soty storage (R2) — no Drive folder step.
+   * The same key returns the same space, so the wizard keeps one key for its whole run.
+   */
+  async createR2Space(name: string, idempotencyKey: string): Promise<TeamContextSnapshot> {
+    const created = await invokeTeamFunction(
+      'space-storage/spaces/create',
+      { name, idempotencyKey },
+      isCreatedR2Space,
+      { headers: spaceStorageRequestHeaders() }
+    );
+    const team = mapTeamContext({
+      id: created.teamId,
+      name: created.name,
+      role: created.role,
+      permissions: created.permissions,
+      connection_state: 'none',
+      storage_backend: 'r2',
+      ...(typeof created.rootMaterialId === 'string'
+        ? { storage_root_material_id: created.rootMaterialId }
+        : {})
+    });
+    if (!team) throw new TeamApiError('INVALID_RESPONSE', false);
+    return team;
   },
 
   async createTeam(name: string): Promise<TeamContextSnapshot> {
@@ -4370,6 +4550,7 @@ export const teamApi = {
     );
     throwRpc(error);
     if (!isFolderPage(data)) throw new TeamApiError('INVALID_RESPONSE', false);
+    if (isR2Space(teamId)) rememberR2Rows(teamId, data.rows, input.parentFolderId);
     return data;
   },
 
@@ -4503,6 +4684,16 @@ export const teamApi = {
   },
 
   async mintThumbnailSession(teamId: string): Promise<ThumbnailSession> {
+    if (isR2Space(teamId)) {
+      // 057: the space's read grant is the session; `thumbnailUrl` builds files-host URLs from it.
+      const grant = await spaceStorageApi.readGrant(teamId);
+      return {
+        token: grant.grant,
+        expiresAt: grant.expiresAt,
+        teamId,
+        endpoint: grant.filesOrigin
+      };
+    }
     return invokeTeamFunction(
       'drive-transfer',
       { action: 'thumbnail_session', teamId },
@@ -4510,11 +4701,41 @@ export const teamApi = {
     );
   },
 
-  thumbnailUrl(session: ThumbnailSession, materialId: string): string {
+  /** Null for an R2 file whose tile has not been made yet (057, T029; tiles arrive with T047). */
+  thumbnailUrl(session: ThumbnailSession, materialId: string): string | null {
+    if (isR2Space(session.teamId)) {
+      const facts = spaceMaterialOf(session.teamId, materialId);
+      if (!facts?.contentId || !facts.thumbnailReady) return null;
+      // T051: the first address of a picture is kept, so the browser's cache answers it.
+      return stableSpaceMediaUrl({
+        filesOrigin: session.endpoint,
+        teamId: session.teamId,
+        contentId: facts.contentId,
+        grant: session.token,
+        variant: SPACE_TILE_VARIANT
+      });
+    }
     const url = new URL(browserFunctionUrl(session.endpoint));
     url.searchParams.set('material', materialId);
     url.searchParams.set('session', session.token);
     return url.toString();
+  },
+
+  /**
+   * 057 T123: an R2 video's hover frames (the `sprite` derivative), kept by address like its
+   * tile. Null for a Drive space, which has no sprite, and for a file whose tile is not in yet.
+   */
+  spriteUrl(session: ThumbnailSession, materialId: string): string | null {
+    if (!isR2Space(session.teamId)) return null;
+    const facts = spaceMaterialOf(session.teamId, materialId);
+    if (!facts?.contentId || !facts.thumbnailReady) return null;
+    return stableSpaceMediaUrl({
+      filesOrigin: session.endpoint,
+      teamId: session.teamId,
+      contentId: facts.contentId,
+      grant: session.token,
+      variant: 'sprite'
+    });
   },
 
   async listMaterials(
@@ -4532,6 +4753,7 @@ export const teamApi = {
     if (materials.some(material => material === null)) {
       throw new TeamApiError('INVALID_RESPONSE', false);
     }
+    if (isR2Space(teamId)) rememberR2Rows(teamId, data ?? [], parentFolderId);
     return materials.filter((item): item is TeamMaterialSummary => item !== null);
   },
 
@@ -4840,6 +5062,9 @@ export const teamApi = {
   },
 
   async startUpload(input: TeamUploadStartInput): Promise<TeamUploadSession> {
+    // 057: an R2 space uploads through `team/storage/spaceUpload.ts` (`uploadTeamFile` routes it
+    // there).
+    if (isR2Space(input.teamId)) throw new TeamApiError('STORAGE_BACKEND_MISMATCH', false);
     const value = await invokeTeamFunction(
       'drive-ops/uploads/start',
       { ...input },
@@ -4936,6 +5161,19 @@ export const teamApi = {
     conflictMode: 'cancel' | 'keep_both';
     idempotencyKey: string;
   }): Promise<TeamFileOperationResult> {
+    if (isR2Space(input.teamId)) {
+      const revision = spaceMaterialOf(input.teamId, input.materialId)?.materialRevision;
+      return mutateR2(
+        {
+          teamId: input.teamId,
+          action: 'rename',
+          materialIds: [input.materialId],
+          name: input.newName,
+          ...(revision ? { expectedRevision: revision } : {})
+        },
+        input.idempotencyKey
+      );
+    }
     const value = await invokeTeamFunction('drive-ops/rename', { ...input }, fileOperationGuard);
     return parseTeamFileOperationResult(value) as TeamFileOperationResult;
   },
@@ -4948,6 +5186,16 @@ export const teamApi = {
     conflictMode: 'cancel' | 'keep_both';
     idempotencyKey: string;
   }): Promise<TeamFileOperationResult> {
+    if (isR2Space(input.teamId))
+      return mutateR2(
+        {
+          teamId: input.teamId,
+          action: 'move',
+          materialIds: [input.materialId],
+          targetFolderId: input.destinationFolderId ?? spaceRootOf(input.teamId)
+        },
+        input.idempotencyKey
+      );
     const value = await invokeTeamFunction('drive-ops/move', { ...input }, fileOperationGuard);
     return parseTeamFileOperationResult(value) as TeamFileOperationResult;
   },
@@ -4960,6 +5208,17 @@ export const teamApi = {
     destinationFolderId: string | null;
     idempotencyKey: string;
   }): Promise<TeamFileOperationResult> {
+    // 057: on R2 a copy is a second material over the same bytes; nothing is copied.
+    if (isR2Space(input.teamId))
+      return mutateR2(
+        {
+          teamId: input.teamId,
+          action: 'copy',
+          materialIds: [input.materialId],
+          targetFolderId: input.destinationFolderId ?? spaceRootOf(input.teamId)
+        },
+        input.idempotencyKey
+      );
     const value = await invokeTeamFunction('drive-ops/copy', { ...input }, fileOperationGuard);
     return parseTeamFileOperationResult(value) as TeamFileOperationResult;
   },
@@ -4971,6 +5230,12 @@ export const teamApi = {
     expectedActorId?: string;
     receiptProtocol?: 2;
   }): Promise<TeamFileOperationResult> {
+    // 057: the server takes the actor from the session; an R2 trash has no Drive receipt.
+    if (isR2Space(input.teamId))
+      return mutateR2(
+        { teamId: input.teamId, action: 'trash', materialIds: [input.materialId] },
+        input.idempotencyKey
+      );
     const actor = catalogMutationActor(
       input.expectedActorId === undefined ? undefined : { expectedActorId: input.expectedActorId }
     );
@@ -4990,6 +5255,12 @@ export const teamApi = {
     expectedActorId?: string;
     receiptProtocol?: 2;
   }): Promise<TeamFileOperationResult> {
+    // 057: an R2 material comes back where it was; the server keeps its parent while trashed.
+    if (isR2Space(input.teamId))
+      return mutateR2(
+        { teamId: input.teamId, action: 'restore', materialIds: [input.materialId] },
+        input.idempotencyKey
+      );
     const actor = catalogMutationActor(
       input.expectedActorId === undefined ? undefined : { expectedActorId: input.expectedActorId }
     );
@@ -5011,6 +5282,31 @@ export const teamApi = {
     materialId: string,
     consumer: 'browser' | 'agent'
   ): Promise<TeamDownloadGrantResult> {
+    if (isR2Space(teamId)) {
+      // 057: the files host streams any size with Range, so the browser takes every R2 file. The
+      // agent trades a ticket for the same address at space-storage `/agent/source` (T033).
+      if (consumer === 'agent') {
+        if (!publicConfig.ok) throw new TeamApiError('INVALID_RESPONSE', false);
+        const issued = await spaceStorageApi.agentDownloadGrant(teamId, materialId);
+        return {
+          kind: 'agent',
+          fileName: issued.fileName,
+          transferUrl: spaceStorageAgentEndpoints(publicConfig.value.supabaseUrl).transferUrl,
+          grant: issued.grant
+        };
+      }
+      const read = await spaceMaterialUrl({ teamId, materialId, download: true });
+      const name = read.facts.name;
+      return {
+        kind: 'browser',
+        ...(name ? { fileName: name } : {}),
+        rangeUrl: read.url,
+        expiresAt: read.expiresAt,
+        disposition: 'attachment',
+        // T051: the files host streams any size; the browser's own download takes it.
+        direct: { sizeBytes: read.facts.sizeBytes }
+      };
+    }
     const value = await invokeTeamFunction(
       'drive-transfer',
       { action: 'grant', purpose: 'download', teamId, materialId, consumer },
@@ -5040,6 +5336,22 @@ export const teamApi = {
     /** A name makes a folder *inside* the drops — how a dropped folder stays one. */
     input?: { name: string; parentMaterialId?: string | null }
   ): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
+    if (isR2Space(teamId)) {
+      // 057 (T031): the drops are an ordinary folder at the root, found by name or made.
+      const drops = input?.parentMaterialId
+        ? null
+        : await createR2Folder(teamId, {
+            name: SPACE_TASK_DROP_FOLDER_NAME,
+            parentMaterialId: spaceRootOf(teamId),
+            ensure: true
+          });
+      if (!input) return drops!;
+      return createR2Folder(teamId, {
+        name: input.name,
+        parentMaterialId: input.parentMaterialId ?? drops!.materialId,
+        ensure: true
+      });
+    }
     const value = await invokeTeamFunction(
       'drive-ops/ensure-task-drop-folder',
       {
@@ -5085,6 +5397,12 @@ export const teamApi = {
     teamId: string,
     input: { name: string; parentMaterialId?: string | null; idempotencyKey?: string }
   ): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
+    if (isR2Space(teamId))
+      return createR2Folder(teamId, {
+        name: input.name,
+        parentMaterialId: input.parentMaterialId ?? null,
+        ensure: true
+      });
     return invokeTeamFunction(
       'drive-ops/ensure-upload-folder',
       {
@@ -5108,6 +5426,23 @@ export const teamApi = {
     );
   },
 
+  /**
+   * «New folder» in the explorer. A Drive space keeps what it always did (the upload folder's
+   * ensure route); an R2 space makes the folder with `create_folder` (057, T029).
+   */
+  async createFolder(
+    teamId: string,
+    input: { name: string; parentMaterialId: string | null | undefined }
+  ): Promise<{ folderId: string; materialId: string; name: string; created: boolean }> {
+    if (isR2Space(teamId))
+      return createR2Folder(teamId, {
+        name: input.name,
+        parentMaterialId: input.parentMaterialId ?? null,
+        ensure: false
+      });
+    return teamApi.ensureUploadFolder(teamId, input);
+  },
+
   async ensureWorkspaceFolder(
     teamId: string
   ): Promise<{ folderId: string; created: boolean; name: string }> {
@@ -5119,6 +5454,13 @@ export const teamApi = {
   },
 
   async startProcess(input: TeamProcessStartInput): Promise<TeamProcessStartResult> {
+    // 057 (T035): a run in an R2 space is opened by space-storage, and remembered so the agent
+    // is handed the space-storage endpoints for it.
+    if (isR2Space(input.teamId)) {
+      const started = await spaceStorageApi.startProcess(input);
+      rememberSpaceRun(started.operationId);
+      return started;
+    }
     const value = await invokeTeamFunction(
       'drive-ops/process/start',
       { ...input },
@@ -5176,8 +5518,27 @@ export const teamApi = {
   async previewMaterial(
     teamId: string,
     materialId: string,
-    mode: 'media' | 'transcript' | 'archive' | 'landing'
+    mode: 'media' | 'transcript' | 'archive' | 'landing',
+    options: { fresh?: boolean } = {}
   ): Promise<TeamPreviewResult> {
+    if (isR2Space(teamId)) {
+      // 057: the original plays from the files host; a video seeks through Range. The other
+      // modes read through the agent or the catalogue, which R2 does not offer yet. A second
+      // attempt after the stream failed takes a new grant (T051: one retry on a refused read).
+      if (mode !== 'media')
+        return { kind: 'unavailable', reason: 'unsupported', allowedActions: ['download'] };
+      const read = await spaceMaterialUrl({
+        teamId,
+        materialId,
+        ...(options.fresh ? { freshGrant: true } : {})
+      });
+      return {
+        kind: 'media',
+        rangeUrl: read.url,
+        mimeType: read.facts.mimeType ?? 'application/octet-stream',
+        expiresAt: read.expiresAt
+      };
+    }
     const value = await invokeTeamFunction(
       'drive-transfer',
       { teamId, materialId, mode },

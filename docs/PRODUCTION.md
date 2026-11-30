@@ -800,6 +800,167 @@ objects to roll back. Any temporary selection-off procedure must use compatible 
 be validated against historical snapshots first. Explicit revocation/team deletion uses durable
 purge evidence; an acknowledged managed-CDN purge does not erase third-party downloaded copies.
 
+## Catalog feeds of R2 spaces (057)
+
+A catalog in an R2 space has no Google sheet: its rows are a CSV feed in the public catalog-video
+bucket (`soty-catalog-videos-{env}-public`), key `feeds/{feed_id}.csv`, served as
+`text/csv; charset=utf-8` at `https://catalog-videos[-beta].soty.pp.ua/feeds/{feed_id}.csv`.
+Every update rewrites the same key and purges that one address with `R2_CATALOG_PURGE_TOKEN`
+(`supabase/functions/_shared/catalog-feed.ts`). The object carries `Cache-Control: public,
+max-age=60`, but the zone forces `cache-control: max-age=14400` on everything it serves
+(evidence/meta-feed-from-r2-2026-11-27.md), so a consumer that honours the browser cache could
+read a four-hour-old feed.
+
+**Required zone cache rule, per environment, before any R2 space has a catalog:**
+
+- Match: hostname `catalog-videos.soty.pp.ua` (beta: `catalog-videos-beta.soty.pp.ua`) and URI
+  path starts with `/feeds/`.
+- Edge TTL: respect origin, at most 60 s. Browser TTL: override to 60 s (or «respect origin»).
+- Everything else on the host keeps the existing year-long immutable video rule.
+
+The purge is the fast path; the rule is the bound if a purge fails (the write still succeeds and
+logs `[catalog-feed] purge failed` with the feed id only). The rule is applied by hand in the
+Cloudflare dashboard together with T002/T062 — nothing in this repository configures the zone.
+Check after applying: `curl -sI <feed url>` shows `cache-control: ... max-age=60` (or lower),
+never `max-age=14400`. Feed bytes count in the space meter under `catalogs`
+(`service_record_catalog_feed`). The feed holds exactly what the public sheet held, product links
+included (a Launch link may carry `fb_capi_token`, as the sheet's did); its id is random, and no
+log line or journal entry carries a row, a link or a token.
+
+## Space bucket and files host (057)
+
+The bytes of an R2 space live in a private bucket `soty-spaces-{env}`. Browsers and agents
+upload parts straight to it on presigned URLs, and read through the `space-read` Worker on
+`files.soty.pp.ua` for next and production (research.md R3/R4). Beta reads through the
+`space-storage` function instead (see «Reads on beta» below). To qualify the real beta bucket, run
+`node scripts/space-storage-qualify.mjs --env-file <functions .env>`. It refuses any bucket that
+does not end in `-beta`, works only under `qualify/` and empties that prefix when it is done.
+The results are in `specs/057-r2-workspaces/evidence/qualification.md`.
+
+**Bucket, as code.** `config/space-storage/r2-cors.json` and `config/space-storage/r2-lifecycle.json`
+hold exactly what the bucket carries. They use the Cloudflare API format, which
+`wrangler r2 bucket {cors,lifecycle} set --file` also takes. Change the file first, then apply it
+as a whole and read it back:
+
+```sh
+cd apps/catalog-image-delivery
+npx --yes wrangler@4.112.0 r2 bucket cors set soty-spaces-beta --file ../../config/space-storage/r2-cors.json --force
+npx --yes wrangler@4.112.0 r2 bucket lifecycle set soty-spaces-beta --file ../../config/space-storage/r2-lifecycle.json --force
+npx --yes wrangler@4.112.0 r2 bucket cors list soty-spaces-beta
+npx --yes wrangler@4.112.0 r2 bucket lifecycle list soty-spaces-beta
+```
+
+- CORS covers the four web origins: `https://next.soty.pp.ua`, `https://soty.pp.ua` and the beta
+  web on `localhost`/`127.0.0.1:5173`. It allows `GET`/`HEAD`/`PUT` with `Content-MD5` among the
+  allowed headers, and it exposes `ETag`, because the browser reads each part's ETag from the
+  PUT response.
+- Lifecycle aborts incomplete multipart uploads after 1 day (`abort-incomplete-multipart`). The
+  bucket also kept R2's own `Default Multipart Abort Rule` (7 days). That rule is harmless, and it
+  stays in the file so the file matches the bucket. There is no rule for staging keys, for two
+  reasons: originals upload straight to `t/{team}/o/{content_id}`, so nothing is written under
+  `t/*/u/*`, and R2 lifecycle conditions are plain prefixes with no wildcards.
+- `soty-spaces-beta` has location hint EEUR and the **default jurisdiction** (not EU). It has no
+  `r2.dev` access and no custom domain. The beta S3 token `soty-beta-catalog-videos` (object
+  read/write) covers it. That token cannot read the bucket's CORS or lifecycle back
+  (`AccessDenied`), so readback goes through `wrangler` or the dashboard.
+
+**Sweeper (057 T059).** `space-storage-sweeper` deletes what nothing in a space refers to any
+more. pg_cron wakes it every minute (`soty-space-storage-sweeper`) and once a day at 03:23
+(`soty-space-storage-reconcile`), through the same vault entries and named secret as the
+catalog-sync workers (`wishly_catalog_sync_url` with `/space-storage-sweeper` in place of
+`/catalog-sync`, `wishly_catalog_sync_secret`). A removal wakes it at once. It needs the
+`R2_SPACE_*` secrets for the space bucket. For the catalogs of R2 spaces it also uses the 050
+configuration (`R2_CATALOG_*`, `R2_CATALOG_VIDEO_*`, `R2_CATALOG_PURGE_TOKEN`). It deletes their
+video copies and feeds in batches and purges the zone cache for all their addresses in one call,
+up to 30 per call. Without that configuration the 050 sweep stays the only one, and it works the
+same rows as before. A day-old incomplete multipart counts as closed because the lifecycle rule
+above aborts it. The sweeper relies on that rule, so do not lengthen it without changing
+`20261226380000_space_storage_sweeper.sql` too: `tests/space-storage-sweeper.test.ts` reads both.
+`npm run analytics -- space-storage [team-id]` shows the queue, the deletion delay and the last
+reconciliation.
+
+**Reads on beta (lead decision 2026-11-28).** The local beta stack's Supabase API listens only on
+`127.0.0.1:54321`, so a Worker on the internet can never read a space's `access_epoch` there and
+every read through `files-beta.soty.pp.ua` would answer 503. Beta therefore reads through
+`GET|HEAD <API>/functions/v1/space-storage/files/t/{team}/…?g=<grant>`
+(`supabase/functions/space-storage/files.ts`). It is the same handler as the Worker
+(`packages/shared/src/team/space-read.ts`): the same grant checks in the same order, Range/206,
+HEAD, `Referrer-Policy: no-referrer`, CSP, `Content-Disposition` and `Cache-Control`, the same
+30-second epoch cache; it streams from the bucket over S3 and keeps no edge cache. The grant is
+never logged. `tests/space-read-local-route.test.ts` holds the two to identical answers.
+
+The route exists only when the function's config says so, and fails closed:
+`CATALOG_IMAGES_ENVIRONMENT` must be `beta` or `dev` **and** `SPACE_FILES_ORIGIN` must be the
+route itself. Under `production`, a missing environment or the Worker's host it answers 404 like
+any unknown path, and `/read-grant` refuses a route-shaped `SPACE_FILES_ORIGIN` in production
+(STORAGE_UNAVAILABLE), so no production grant can point at it. The clients follow the
+`filesOrigin` of the grant: a web bundle built with `VITE_APP_ENVIRONMENT=beta` accepts the
+route, a production bundle refuses it as an invalid answer; the agent already accepts a loopback
+`http:` source URL. The beta web CSP already allows `http://127.0.0.1:*` for images and media.
+
+**Files host, beta (optional, not the read path).** `[env.beta]` in `apps/catalog-image-delivery/wrangler.toml` defines a
+separate Worker, `soty-catalog-image-delivery-beta`. It has the `SPACE_BUCKET` binding to
+`soty-spaces-beta` and the route `files-beta.soty.pp.ua/*`. The production section is not
+touched: its binding is switched on in T062, after `soty-spaces-production` exists. Each of these
+steps on the Cloudflare side needs the owner's authorization:
+
+1. DNS: add a proxied record for `files-beta.soty.pp.ua`, using the usual route-only placeholder
+   `AAAA 100::`, so the route has a hostname to match.
+2. Deploy the beta Worker, which also creates the route: `cd apps/catalog-image-delivery && npm
+run build && npx --yes wrangler@4.112.0 deploy --env beta`.
+3. Set the Worker secrets for `--env beta`:
+   - `SPACE_READ_GRANT_KEYS`, equal to the beta `space-storage` secret of the same name;
+   - `SUPABASE_SERVICE_ROLE_KEY`;
+   - `SUPABASE_URL`, a **public HTTPS** address of the beta API.
+
+   The local beta stack listens only on `127.0.0.1:54321`, and the Worker refuses `http:` outside
+   `dev`. So the beta files host needs a reachable address for that API, for example a
+   Cloudflare Tunnel. Without one, every read answers 503 — which is why beta reads through
+   `space-storage` (above) and these steps are needed only to rehearse the Worker itself.
+
+4. Set the route failure mode for `files-beta.soty.pp.ua/*` to fail closed. The hostname has no
+   origin, so failing open would only swap the daily-limit error for a different one.
+5. Make sure no zone cache rule, transform or page rule matches the files hosts. Responses are
+   `private`, and the Worker keeps its own edge cache, keyed without the grant.
+
+The beta `space-storage` function needs these in its ignored env file:
+
+- `R2_SPACE_BUCKET=soty-spaces-beta`;
+- the account and keys: either `R2_SPACE_ACCOUNT_ID`, `R2_SPACE_ACCESS_KEY_ID` and
+  `R2_SPACE_SECRET_ACCESS_KEY`, or none of the three. With none, the functions read the bucket with
+  the catalog videos token of the same environment (`R2_CATALOG_ACCOUNT_ID`,
+  `R2_CATALOG_VIDEO_ACCESS_KEY_ID`, `R2_CATALOG_VIDEO_SECRET_ACCESS_KEY`), which covers
+  `soty-spaces-beta` on beta and `soty-spaces-production` in production (lead decision
+  2026-11-28: no new secret). The two sets are never mixed;
+- `SPACE_READ_GRANT_KEYS` and `SPACE_READ_GRANT_KEY_VERSION`;
+- `SPACE_FILES_ORIGIN=http://127.0.0.1:54321/functions/v1/space-storage/files` (the beta read
+  route; `https://files-beta.soty.pp.ua` only while rehearsing the Worker behind a tunnel).
+
+Next and production set `SPACE_FILES_ORIGIN=https://files.soty.pp.ua` and never the route.
+
+**Free Workers plan limits** (developers.cloudflare.com/workers/platform/limits, read 2026-11-28):
+
+- 100 000 requests per day **per account**, reset at 00:00 UTC, with error 1027 beyond that when
+  the route fails closed. The same account also serves the production `/g/*` catalog image
+  aliases, so they share this budget.
+- 10 ms CPU per request. Waiting on R2, the cache or `fetch` does not count.
+- 50 subrequests per request. R2 calls count, and Cache API calls share the quota.
+
+Per request, `space-read` makes at most one epoch fetch (cached ≤30 s per isolate), one R2
+`get`/`head`, one cache `match`/`put` and an HMAC check. That is far below the CPU and subrequest
+limits. The daily count is the real bound: every thumbnail in a grid is one request on first
+view, and `immutable` addresses keep repeat views in the same browser from coming back. M2
+measures the actual count (T089).
+
+**Production** (T062):
+
+- create `soty-spaces-production` from the same two config files, with production origins only.
+  Drop the beta loopback origins, and decide on the installed app's loopback origin the way the
+  catalog staging bucket did;
+- add the route `files.soty.pp.ua/*`;
+- uncomment the binding in the production section;
+- add the `/feeds/*` rule from the section above.
+
 ## Intel Mac release contract (049)
 
 New full releases require `macos-arm64`, `macos-x64` and `windows-x64` together. Historical signed channels retain their original platform set; new signed channels declare `platformSetVersion: 2`. Never add fabricated Intel entries to an old release. The runner packages both Mac targets sequentially and binds Windows hosted smoke and final installer checksums to the same source.

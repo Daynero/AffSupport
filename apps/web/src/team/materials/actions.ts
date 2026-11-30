@@ -351,7 +351,8 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionDownload',
     icon: ArrowDownToLine,
     inlinePriority: 65,
-    applies: isFile,
+    applies: (material, context) =>
+      isFile(material) || (material.kind === 'folder' && context.host === 'explorer-row'),
     available: (material, context) => all(ready(material), may(context, 'download'))
   },
   {

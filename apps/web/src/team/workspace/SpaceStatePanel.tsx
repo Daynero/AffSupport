@@ -22,6 +22,19 @@ type Explained = 'detached' | 'needs_reauth' | 'unavailable' | 'pending' | 'root
  * it; everyone else gets told whom to ask, because a control they cannot use
  * would be worse than none.
  */
+/**
+ * Whether the space's files can be listed. A catalog that was indexed once stays browsable even
+ * when the connection needs a person (011, FR-033): exactly the states the chip reports as
+ * `attention`; `unavailable` reads as disconnected and keeps the panel. A space on Soty storage
+ * (057) never has a Drive connection (`connection_state` stays `none`) and is browsable the moment
+ * it exists.
+ */
+export function spaceFilesBrowsable(space: TeamContextSnapshot | null): boolean {
+  if (!space) return false;
+  if (space.storageBackend === 'r2') return true;
+  return ['connected', 'needs_reauth', 'root_missing'].includes(space.connectionState);
+}
+
 export function SpaceStatePanel({
   space,
   canManageDrive
@@ -32,7 +45,7 @@ export function SpaceStatePanel({
 }) {
   const { t } = useI18n();
   const state = space.connectionState;
-  if (state === 'connected') return null;
+  if (state === 'connected' || space.storageBackend === 'r2') return null;
 
   const copy: Record<Explained, { title: TranslationKey; body: TranslationKey }> = {
     detached: { title: 'teamSpaceDetachedTitle', body: 'teamSpaceDetachedBody' },

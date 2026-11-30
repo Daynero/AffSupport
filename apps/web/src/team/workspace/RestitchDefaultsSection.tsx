@@ -142,7 +142,8 @@ export function RestitchDefaultsSection({
   const preparation = useRestitchPreparation(teamId);
   // Preparation touches the space's drive; without one there is nothing to prepare, and the
   // way forward is the connection panel one section down rather than a button that would fail.
-  const driveConnected = activeTeam?.connectionState === 'connected';
+  const supportsPreparation = activeTeam?.storageBackend !== 'r2';
+  const driveConnected = supportsPreparation && activeTeam?.connectionState === 'connected';
   // How much of the space is ready now; read again whenever a run settles, and while the card is
   // open whenever the space reports a change — a re-stitch anywhere counts (071).
   const readiness = useRestitchReadiness(
@@ -609,7 +610,7 @@ export function RestitchDefaultsSection({
         </div>
       )}
 
-      {editable && can('process') && (
+      {supportsPreparation && editable && can('process') && (
         <RestitchPrepareCard
           state={preparation.state}
           readiness={readiness}

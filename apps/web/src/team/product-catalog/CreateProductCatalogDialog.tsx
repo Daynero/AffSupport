@@ -2,6 +2,7 @@ import {
   isCatalogForegroundAdmissionRefused,
   isCatalogForegroundPreparationFailure
 } from '../../api/catalog-video-foreground';
+import { CatalogDocumentLinks, useCatalogFeedSpace } from './CatalogFeedAddress';
 import { CatalogCreatedPublicationStatus } from './CatalogCreatedPublicationStatus';
 import { useOptionalAgent } from '../../AgentContext';
 import { useAgentEventStream } from '../../api/useAgentEventStream';
@@ -78,8 +79,11 @@ import {
 } from './duration-preference';
 import { ProductCatalogProgress } from './ProductCatalogProgress';
 import { CatalogRestitchProgress } from './CatalogRestitchProgress';
+import { SPACE_VARIANTS_UNREACHABLE, useSpaceCatalogVariantRunner } from './spaceCatalogVariants';
 import { ensureRestitchImages } from '../restitch/images';
 import { prepareRestitchScreens } from '../restitch/screens';
+import { isR2Space, spaceMaterialOf } from '../../api/space-storage';
+import { SpaceStorageWarning } from '../storage/SpaceStorageWarning';
 
 export interface CreateProductCatalogClient {
   readCatalogPublication?: typeof teamApi.readCatalogPublication;
@@ -356,6 +360,10 @@ export function CreateProductCatalogDialog({
   );
   const [touched, setTouched] = useState({ link: false, count: false });
   const [restitch, setRestitch] = useState(false);
+  /* 057: an R2 space's catalog is its feed, published at once, its video always the R2 copy:
+     a later publication and the copy option have no path there yet. Re-stitched variations do
+     (T100): the member's own agent makes them, handed over from this page. */
+  const feedSpace = useCatalogFeedSpace(teamId);
   // 050: copy the catalog video to R2; off unless ticked, applied from the next update on.
   const [copyVideoToR2, setCopyVideoToR2] = useState(false);
   const videoProtocol = Boolean(client.createProductCatalogVideo);
@@ -575,7 +583,8 @@ export function CreateProductCatalogDialog({
     ? null
     : !preflight.spaceAllowed
       ? { code: 'SPACE_BLOCKED', text: t('productCatalogPreflightSpaceBlocked') }
-      : preflight.driveState !== 'connected'
+      : // 057: an R2 space never has a Drive connection to miss (its driveState is `none`).
+        !isR2Space(teamId) && preflight.driveState !== 'connected'
         ? { code: 'NEEDS_REAUTH', text: t('productCatalogPreflightDrive') }
         : !preflight.canCreate
           ? { code: 'PERMISSION_DENIED', text: t('teamErrorPermissionDenied') }
@@ -653,6 +662,7 @@ export function CreateProductCatalogDialog({
         let publication: Parameters<
           typeof teamApi.createProductCatalogVideo
         >[0]['videoPublication'] = { mode: 'immediate' };
+        // 057 T102: an R2 space publishes later too (its feed's lane writes the link when due).
         if (videoDraft.delayed) {
           const resolved = resolveCatalogPublicationDraft(
             {
@@ -988,6 +998,15 @@ export function CreateProductCatalogDialog({
           setReadInterrupted(true);
           return;
         }
+        // 057 T041: the read of an R2 creation whose answer was lost says it is still being
+        // made (or its next attempt is not due yet). As after the create itself, that is a
+        // state to read, not an error, and never «not received»: keep reading.
+        const held = teamErrorCodeOf(cause);
+        if (!cancel && !resume && (held === 'GROUP_RECONCILING' || held === 'LEASE_MISMATCH')) {
+          setReadInterrupted(false);
+          setVideoUnknown(true);
+          return;
+        }
         setReadInterrupted(false);
         setVideoUnknown(true);
         // A timeout or lost connection says nothing about the operation; the
@@ -1051,6 +1070,28 @@ export function CreateProductCatalogDialog({
   }, [videoProtocol, videoStorageKey]);
   const checkVideoRef = useRef(checkVideo);
   checkVideoRef.current = checkVideo;
+  // 057 T100: in an R2 space this page hands the variations to the member's own agent.
+  useSpaceCatalogVariantRunner({
+    active: Boolean(
+      feedSpace &&
+      videoPending &&
+      videoPending.state === 'preparing' &&
+      videoPending.registeredCount < videoPending.requestedCount
+    ),
+    teamId,
+    sets: videoPending?.videoSetId
+      ? [{ setId: videoPending.videoSetId, count: videoPending.requestedCount }]
+      : [],
+    onMade: () => {
+      readSoon.current = Date.now() + CREATION_FAST_READ_WINDOW_MS;
+      if (videoKey.current) void checkVideoRef.current();
+    },
+    // T119: Soty not reachable here is not a failure: background work may make them, and when
+    // nothing does the creation's read says so (waitReason AGENT_REQUIRED, shown below).
+    onStopped: code => {
+      if (code !== SPACE_VARIANTS_UNREACHABLE) setFailure(teamErrorMessageFor({ code }, t));
+    }
+  });
   useEffect(() => {
     if (videoProtocol && videoKey.current) void checkVideoRef.current();
   }, [videoProtocol, workspaceRevision, updaterRevision]);
@@ -1218,28 +1259,12 @@ export function CreateProductCatalogDialog({
             </>
           )}
 
-          <div className="team-dialog-actions">
-            <a
-              className="soty-button button-secondary"
-              href={shown.sheetUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={t('productCatalogOpen')}
-            >
-              {t('productCatalogOpenShort')}
-            </a>
-            <Button
-              type="button"
-              variant="secondary"
-              aria-label={t('productCatalogCopyLink')}
-              onClick={() => void copy(shown.sheetUrl)}
-            >
-              {t('productCatalogCopyLinkShort')}
-            </Button>
+          {/* 057: an R2 space shows its feed address here instead of the sheet's links. */}
+          <CatalogDocumentLinks teamId={teamId} url={shown.sheetUrl} name={shown.name}>
             <Button type="button" variant="primary" onClick={onClose}>
               {t('productCatalogDone')}
             </Button>
-          </div>
+          </CatalogDocumentLinks>
         </div>
       </Modal>
     );
@@ -1385,88 +1410,105 @@ export function CreateProductCatalogDialog({
               disabled={busy}
             />
           )}
-          <div className="product-catalog-restitch">
-            <Checkbox
-              checked={restitch}
-              disabled={busy}
-              onChange={checked => {
-                setRestitch(checked);
-                if (checked) setRestitchRequested(true);
-                setProcessed(null);
-              }}
-              label={t('productCatalogRestitch')}
-            />
-            {restitch && restitchDefaults === undefined && !restitchLoadError && (
-              <Skeleton
-                className="product-catalog-restitch-loading"
-                shape="block"
-                label={t('loading')}
+          {(!feedSpace || videoProtocol) && (
+            <div className="product-catalog-restitch">
+              <Checkbox
+                checked={restitch}
+                disabled={busy}
+                onChange={checked => {
+                  setRestitch(checked);
+                  if (checked) setRestitchRequested(true);
+                  setProcessed(null);
+                }}
+                label={t('productCatalogRestitch')}
               />
-            )}
-            {restitch && restitchLoadError && (
-              <div className="product-catalog-dialog-missing" role="alert">
-                <p className="team-inline-note">
-                  {restitchLoadCode
-                    ? teamErrorMessageFor({ code: restitchLoadCode }, t)
-                    : t('productCatalogRestitchLoadFailed')}
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setRestitchReadRevision(value => value + 1)}
-                >
-                  {t('retry')}
-                </Button>
-              </div>
-            )}
-            {restitch &&
-              restitchDefaults !== undefined &&
-              (!restitchDefaults ||
-                !restitchDefaultsSaveable({ ...restitchDefaults, operation: 'restitch' })) && (
-                <div className="product-catalog-dialog-missing" role="status">
-                  <p className="team-inline-note">{t('teamRestitchNotConfigured')}</p>
-                  <SpaceSettingsLink
-                    target={{ kind: 'settings', tab: 'restitch' }}
-                    label={t('launchesOpenRestitchSettings')}
-                  />
-                </div>
-              )}
-            {restitch &&
-              restitchDefaults &&
-              restitchDefaultsSaveable({ ...restitchDefaults, operation: 'restitch' }) && (
-                <RestitchDurationControl
-                  value={duration}
-                  disabled={busy}
-                  labels={{
-                    duration: t('launchesDuration'),
-                    range: t('launchesDurationRange'),
-                    exact: t('launchesDurationExact'),
-                    unit: t('launchesMinutesShort')
-                  }}
-                  onChange={value => {
-                    durationPreference.current = { key: preferenceKey, value };
-                    setDuration(value);
-                    saveCatalogDurationPreference(preferenceKey, value);
-                  }}
+              {restitch && restitchDefaults === undefined && !restitchLoadError && (
+                <Skeleton
+                  className="product-catalog-restitch-loading"
+                  shape="block"
+                  label={t('loading')}
                 />
               )}
-            {restitch && restitchDefaults && !durationValid && (
-              <p className="team-inline-error" role="alert">
-                {t('launchesDurationInvalid')}
-              </p>
-            )}
-          </div>
-          <div className="product-catalog-restitch">
-            <CatalogVideoR2Toggle
-              mode="create"
-              control="checkbox"
-              teamId={teamId}
-              checked={copyVideoToR2}
-              onChange={setCopyVideoToR2}
-              disabled={busy}
-            />
-          </div>
+              {restitch && restitchLoadError && (
+                <div className="product-catalog-dialog-missing" role="alert">
+                  <p className="team-inline-note">
+                    {restitchLoadCode
+                      ? teamErrorMessageFor({ code: restitchLoadCode }, t)
+                      : t('productCatalogRestitchLoadFailed')}
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setRestitchReadRevision(value => value + 1)}
+                  >
+                    {t('retry')}
+                  </Button>
+                </div>
+              )}
+              {restitch &&
+                restitchDefaults !== undefined &&
+                (!restitchDefaults ||
+                  !restitchDefaultsSaveable({ ...restitchDefaults, operation: 'restitch' })) && (
+                  <div className="product-catalog-dialog-missing" role="status">
+                    <p className="team-inline-note">{t('teamRestitchNotConfigured')}</p>
+                    <SpaceSettingsLink
+                      target={{ kind: 'settings', tab: 'restitch' }}
+                      label={t('launchesOpenRestitchSettings')}
+                    />
+                  </div>
+                )}
+              {restitch &&
+                restitchDefaults &&
+                restitchDefaultsSaveable({ ...restitchDefaults, operation: 'restitch' }) && (
+                  <RestitchDurationControl
+                    value={duration}
+                    disabled={busy}
+                    labels={{
+                      duration: t('launchesDuration'),
+                      range: t('launchesDurationRange'),
+                      exact: t('launchesDurationExact'),
+                      unit: t('launchesMinutesShort')
+                    }}
+                    onChange={value => {
+                      durationPreference.current = { key: preferenceKey, value };
+                      setDuration(value);
+                      saveCatalogDurationPreference(preferenceKey, value);
+                    }}
+                  />
+                )}
+              {restitch && restitchDefaults && !durationValid && (
+                <p className="team-inline-error" role="alert">
+                  {t('launchesDurationInvalid')}
+                </p>
+              )}
+            </div>
+          )}
+          {!feedSpace && (
+            <div className="product-catalog-restitch">
+              <CatalogVideoR2Toggle
+                mode="create"
+                control="checkbox"
+                teamId={teamId}
+                checked={copyVideoToR2}
+                onChange={setCopyVideoToR2}
+                disabled={busy}
+              />
+            </div>
+          )}
 
+          {/* 057 (US9.4): the catalog's copy and its variations, from 80 % of an R2 space. */}
+          {feedSpace && (
+            <SpaceStorageWarning
+              teamId={teamId}
+              addBytes={
+                (spaceMaterialOf(teamId, video.id)?.sizeBytes ?? 0) *
+                Math.max(
+                  1,
+                  /^\d+$/u.test(videoDraft.variationCount) ? Number(videoDraft.variationCount) : 1
+                )
+              }
+            />
+          )}
           {phase.kind === 'busy' && phase.step === 'restitch' && (
             <CatalogRestitchProgress
               key={`${teamId}:${restitchOperationId ?? 'preparing'}`}
@@ -1498,7 +1540,9 @@ export function CreateProductCatalogDialog({
             videoPending.registeredCount < videoPending.requestedCount &&
             (videoPending.waitReason ? (
               <div className="product-catalog-dialog-missing" role="status">
-                <p className="team-inline-note">{catalogCodeMessage(videoPending.waitReason, t)}</p>
+                <p className="team-inline-note">
+                  {catalogCodeMessage(videoPending.waitReason, t, { space: Boolean(feedSpace) })}
+                </p>
                 <CatalogFixButton
                   teamId={teamId}
                   code={videoPending.waitReason}
@@ -1508,6 +1552,20 @@ export function CreateProductCatalogDialog({
             ) : videoPending.backgroundStalled ? (
               <CatalogBackgroundStalledNote teamId={teamId} onRetried={() => void checkVideo()} />
             ) : null)}
+          {/* 057 T113: an R2 variation whose run went silent is retried, or has used its tries. */}
+          {videoPending?.retry && videoPending.state === 'preparing' && (
+            <p role="status" className="team-inline-note">
+              {t('catalogVideoVariantRetrying', {
+                attempt: videoPending.retry.attempt,
+                of: videoPending.retry.of
+              })}
+            </p>
+          )}
+          {videoPending?.variantsFailed && videoPending.state === 'unknown' && (
+            <p role="alert" className="team-inline-error">
+              {t('catalogVideoVariantsFailed')}
+            </p>
+          )}
           {/* Only while a video is still owed by the computer: once every video
               is registered the server assembles the catalog on its own. */}
           {(videoPending?.agentSilent || videoPending?.agentUnreachable) &&

@@ -82,6 +82,7 @@ import { createTeamProcessDelegates, TeamProcessBridge } from './team-bridge/pro
 import { createRestitchDelegate } from './team-bridge/restitch.js';
 import { TeamScreenCache } from './team-bridge/screen-cache.js';
 import { TeamPosterBridge } from './team-bridge/poster.js';
+import { SpaceDerivativeBridge } from './team-bridge/r2-derivatives.js';
 import { CreativeLibraryProcessBridge } from './team-bridge/library.js';
 import { TeamTransferClient } from './team-bridge/transfer.js';
 import { TeamSourceCache } from './team-bridge/source-cache.js';
@@ -713,10 +714,17 @@ const teamRecoveryWorker = new TeamRecoveryWorker({
         protectedProcess: protectedCatalogVariantProcess
       }
     : undefined,
+  // 057 T121: an R2 space's pictures, made here between background claims. The bridge is the
+  // page's own (one job at a time across both), declared just below.
+  spaceDerivatives: {
+    busy: () => spaceDerivativeBridge.busy(),
+    run: request => spaceDerivativeBridge.run(request)
+  },
   record: (code, props) => diagnosticsLog.record('team', code, props)
 });
 entitlementGate.onBeforeActorChange(actorId => teamRecoveryWorker.prepareActorChange(actorId));
 const teamPosterBridge = new TeamPosterBridge({ transfer: teamTransfer });
+const spaceDerivativeBridge = new SpaceDerivativeBridge({ transfer: teamTransfer });
 const creativeLibraryProcessBridge = new CreativeLibraryProcessBridge({
   process: teamProcessBridge
 });
@@ -968,10 +976,12 @@ const modules = createToolModules({
     nativeRestitch: nativeRestitchController,
     catalogForeground,
     poster: teamPosterBridge,
+    spaceDerivatives: spaceDerivativeBridge,
     download: teamDownloadBridge,
     landings: teamLandingRenderBridge,
     library: creativeLibraryProcessBridge,
     restitch: teamRestitchPrepareBridge,
+    trimUpload: restitchDelegate,
     events: teamEvents
   }
 });

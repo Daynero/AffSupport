@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseTeamFileOperationResult, type TeamErrorCode } from '@video-compressor/shared';
 import type { TeamTrashedMaterial } from '../../api/team';
 import { teamApi, TeamApiError } from '../../api/team';
+import { isR2Space, spaceStorageApi } from '../../api/space-storage';
+import { useOptionalTeam } from '../TeamContext';
 import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
 import { captureCatalogMutationOwner } from '../catalog-updater/captureCatalogMutationOwner';
 import { withReadDeadline } from '../readCoordinator';
@@ -20,6 +22,7 @@ import { formatDate } from '../../format';
 import { KindIcon } from '../explorer/KindIcon';
 import {
   Button,
+  ConfirmDialog,
   EmptyState,
   Table,
   TableCell,
@@ -42,9 +45,15 @@ export interface TrashViewClient {
     idempotencyKey: string;
     expectedActorId?: string;
   }) => Promise<unknown>;
+  /** 057: an R2 space's own trash is emptied for good at once (FR-048). */
+  emptyTrash?: (teamId: string) => Promise<unknown>;
 }
 
-const defaultClient: TrashViewClient = teamApi;
+const defaultClient: TrashViewClient = {
+  listTrashedMaterials: input => teamApi.listTrashedMaterials(input),
+  restoreMaterial: input => teamApi.restoreMaterial(input),
+  emptyTrash: teamId => spaceStorageApi.emptyTrash(teamId)
+};
 const PAGE_SIZE = 50;
 
 /**
@@ -90,6 +99,11 @@ function TrashViewScope({
   const [loadingMore, setLoadingMore] = useState(false);
   const [exhausted, setExhausted] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  // 057: an R2 space keeps its own trash (30 days, FR-048); Drive's retention is Drive's.
+  const r2 = isR2Space(teamId);
+  const canDelete = useOptionalTeam()?.can('delete') !== false;
+  const [confirmingEmpty, setConfirmingEmpty] = useState(false);
+  const [emptying, setEmptying] = useState(false);
   const restoreFlows = useRef(new Map<string, WorkspaceOperationFlow>());
   const restoreFeedback = useRef(
     new Map<
@@ -242,6 +256,23 @@ function TrashViewScope({
     }
   };
 
+  const emptyTrash = async () => {
+    if (!client.emptyTrash) return;
+    setEmptying(true);
+    try {
+      await client.emptyTrash(teamId);
+      if (!owner.current()) return;
+      push({ tone: 'success', text: t('spaceStorageTrashEmptied') });
+      setConfirmingEmpty(false);
+      // What a task or a catalog still uses stays in the trash: the list is read again.
+      requestPage(null);
+    } catch (cause) {
+      if (owner.current()) push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    } finally {
+      if (owner.current()) setEmptying(false);
+    }
+  };
+
   return (
     <section className="team-trash-view" aria-labelledby="team-trash-title">
       <div className="team-panel-heading">
@@ -249,7 +280,32 @@ function TrashViewScope({
       </div>
       {/* Honest about what this is: Drive's own retention decides how long a
           trashed file can still be restored, and this view cannot change that. */}
-      <p className="team-trash-note">{t('teamTrashRetentionNote')}</p>
+      <p className="team-trash-note">
+        {t(r2 ? 'teamTrashRetentionNoteR2' : 'teamTrashRetentionNote')}
+      </p>
+      {r2 && canDelete && client.emptyTrash && items !== null && items.length > 0 && (
+        <div>
+          <Button
+            size="sm"
+            variant="outline"
+            color="error"
+            onClick={() => setConfirmingEmpty(true)}
+          >
+            {t('spaceStorageEmptyTrash')}
+          </Button>
+        </div>
+      )}
+      {confirmingEmpty && (
+        <ConfirmDialog
+          busy={emptying}
+          onCancel={() => setConfirmingEmpty(false)}
+          onConfirm={() => void emptyTrash()}
+          title={t('spaceStorageEmptyTrashTitle')}
+          body={t('teamTrashEmptyBodyR2')}
+          confirmLabel={t('spaceStorageEmptyTrash')}
+          cancelLabel={t('cancel')}
+        />
+      )}
 
       {items === null && !failed && <LabeledSkeleton label="teamTrashLoading" rows={3} />}
       {failed && (

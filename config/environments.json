@@ -588,6 +588,38 @@
       "note": "Secret counterpart of the video-bucket R2 S3 key."
     },
     {
+      "name": "R2_SPACE_BUCKET",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "Private Soty workspace bucket. Must equal soty-spaces-<environment>. Required when R2 workspaces are enabled."
+    },
+    {
+      "name": "R2_SPACE_ACCOUNT_ID",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "Optional dedicated R2 account for workspace files. Set together with both R2_SPACE S3 keys, or omit all three to use the catalog video credentials."
+    },
+    {
+      "name": "R2_SPACE_ACCESS_KEY_ID",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Optional workspace-bucket S3 key ID, used with the dedicated R2_SPACE account and secret key."
+    },
+    {
+      "name": "R2_SPACE_SECRET_ACCESS_KEY",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Optional secret counterpart of the dedicated workspace-bucket R2 S3 key."
+    },
+    {
       "name": "CATALOG_GLOBAL_ALIAS_KEYS",
       "surface": "functions",
       "required": [],
@@ -634,6 +666,54 @@
       "secret": false,
       "format": "non-empty",
       "note": "052 exact environment/origin/route/keyring binding; mandatory by trusted T0 acceptance, never auto-provisioned or printed."
+    },
+    {
+      "name": "SPACE_FILES_HOST",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "057 space-read Worker (files[-beta].soty.pp.ua). Inactive until the bucket and route exist (T002/T062); never printed."
+    },
+    {
+      "name": "SPACE_BUCKET",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "057 R2 binding of soty-spaces-{env} for the space-read Worker. Inactive until T002/T062."
+    },
+    {
+      "name": "SPACE_READ_GRANT_KEYS",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "057 space-read Worker (files[-beta].soty.pp.ua). Inactive until the bucket and route exist (T002/T062); never printed. Must equal the space-storage secret of the same name."
+    },
+    {
+      "name": "SPACE_ALLOWED_ORIGINS",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "057 space-read Worker (files[-beta].soty.pp.ua). Inactive until the bucket and route exist (T002/T062); never printed."
+    },
+    {
+      "name": "SUPABASE_URL",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": false,
+      "format": "non-empty",
+      "note": "057 space-read Worker (files[-beta].soty.pp.ua). Inactive until the bucket and route exist (T002/T062); never printed. Reads access_epoch through service_space_read_epoch."
+    },
+    {
+      "name": "SUPABASE_SERVICE_ROLE_KEY",
+      "surface": "catalog-image-delivery",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "057 space-read Worker (files[-beta].soty.pp.ua). Inactive until the bucket and route exist (T002/T062); never printed. Reads access_epoch through service_space_read_epoch."
     }
   ]
 }

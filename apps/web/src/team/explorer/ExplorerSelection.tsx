@@ -95,12 +95,9 @@ export function ExplorerSelection<T extends SelectedMaterial>({
     [items]
   );
   const { permissions } = acts;
-  /* 073: the selection's own download — files only; a checked folder is skipped and said so. */
-  const files = useMemo(() => items.filter(item => item.kind !== 'folder'), [items]);
   const [appDialog, setAppDialog] = useState(false);
   const agent = useOptionalAgent();
   const selectionDownload = useSelectionDownload({
-    folderName: acts.currentFolder?.name ?? null,
     onNeedsApp: () => setAppDialog(true)
   });
   if (items.length === 0) return null;
@@ -171,11 +168,11 @@ export function ExplorerSelection<T extends SelectedMaterial>({
       />
     );
   }
-  if (permissions?.download && files.length > 0) {
+  if (permissions?.download && items.length > 0) {
     bar.push(
       <SelectionAct
         key="download"
-        label={t('teamSelectionDownload', { count: files.length })}
+        label={t('teamSelectionDownload', { count: items.length })}
         icon={icon('download')}
         onPress={() => void selectionDownload.download(items, 'clean')}
       />
@@ -228,10 +225,10 @@ export function ExplorerSelection<T extends SelectedMaterial>({
         })
     });
   }
-  if (permissions?.download && files.length > 0) {
+  if (permissions?.download && items.length > 0) {
     more.push({
       id: 'download-with-metadata',
-      label: t('teamSelectionDownloadWithMetadata', { count: files.length }),
+      label: t('teamSelectionDownloadWithMetadata', { count: items.length }),
       icon: icon('downloadWithMetadata'),
       onSelect: () => void selectionDownload.download(items, 'original')
     });

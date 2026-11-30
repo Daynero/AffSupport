@@ -2,6 +2,7 @@ import { ChevronDown, FolderOpen, Monitor, Upload } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   CATALOG_PRODUCT_COUNT_MAX,
+  CATALOG_VIDEO_R2_LIMITS,
   addCreatives,
   balanceCopies,
   dragCopies,
@@ -21,6 +22,7 @@ import {
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons.js';
 import { MaterialPreview } from '../preview/MaterialPreview.js';
 import { TaskAttachmentPicker } from '../tasks/TaskAttachmentPicker.js';
+import { isR2Space, spaceMaterialOf } from '../../api/space-storage.js';
 import { teamApi } from '../../api/team.js';
 import { uploadTeamFile } from '../catalog/material-actions-client.js';
 import {
@@ -53,7 +55,8 @@ import {
 import { creativesPatch, draftCreatives } from './launchCreatives.js';
 
 type PickerError =
-  { kind: 'selection' | 'mixed' | 'duplicate' | 'limit' } | { kind: 'upload'; cause?: unknown };
+  | { kind: 'selection' | 'mixed' | 'duplicate' | 'limit' | 'oversize' }
+  | { kind: 'upload'; cause?: unknown };
 type Picked = { id: string; name: string; kind: LaunchCreativeKind };
 
 function kindOf(category: string | null | undefined): LaunchCreativeKind | null {
@@ -95,6 +98,12 @@ export function LaunchCreativePicker({
   const [names, setNames] = useState<Record<string, string>>({});
   const [touchedAliases, setTouchedAliases] = useState<Set<string>>(new Set());
   const catalogMode = config.method === 'catalog';
+  const videoTooLarge = (kind: LaunchCreativeKind | null, bytes?: number | null) =>
+    catalogMode &&
+    isR2Space(teamId) &&
+    kind === 'video' &&
+    typeof bytes === 'number' &&
+    bytes > CATALOG_VIDEO_R2_LIMITS.maxObjectBytes;
   const creatives = draftCreatives(config);
   const kind: LaunchCreativeKind | null =
     config.creativeKind ??
@@ -140,7 +149,11 @@ export function LaunchCreativePicker({
     actorEpoch === privateCacheEpoch();
 
   /** Every picked file must be of one kind, and of the kind already chosen. */
-  const admissible = (picked: ReadonlyArray<{ kind: LaunchCreativeKind | null }>) => {
+  const admissible = (
+    picked: ReadonlyArray<{ kind: LaunchCreativeKind | null; sizeBytes?: number | null }>
+  ) => {
+    if (picked.some(item => videoTooLarge(item.kind, item.sizeBytes)))
+      return { ok: false as const, error: { kind: 'oversize' as const } };
     const kinds = new Set(picked.map(item => item.kind));
     if (kinds.has(null)) return { ok: false as const, error: { kind: 'selection' as const } };
     if (kinds.size > 1 || (kind && creatives.length > 0 && !kinds.has(kind)))
@@ -186,6 +199,7 @@ export function LaunchCreativePicker({
     if (!allowed(currentRevision) || active.current) return;
     const classified = files.map(file => ({
       file,
+      sizeBytes: file.size,
       kind: kindOf(
         classifyMaterial({
           kind: 'file',
@@ -349,7 +363,9 @@ export function LaunchCreativePicker({
             ? t('launchCreativeDuplicate')
             : error.kind === 'limit'
               ? t('launchCreativesLimit')
-              : t('launchesOneFile');
+              : error.kind === 'oversize'
+                ? t('launchCreativeVideoSizeLimit')
+                : t('launchesOneFile');
   const previewed = creatives.find(creative => creative.materialId === previewId);
   const n = config.catalog?.productCount ?? creatives.length;
   const shareMax = maxCopiesFor(n, creatives.length);
@@ -496,6 +512,13 @@ export function LaunchCreativePicker({
             // A video and a picture cannot share a Launch: once one kind is ticked the other
             // is shown unavailable, not accepted and then refused with the whole choice.
             unavailableWith={(material, chosen) => {
+              if (
+                videoTooLarge(
+                  kindOf(material.category),
+                  material.sizeBytes ?? spaceMaterialOf(teamId, material.id)?.sizeBytes
+                )
+              )
+                return t('launchCreativeVideoSizeLimit');
               if (!catalogMode || chosen.length === 0) return null;
               const first = kindOf(chosen[0]!.category);
               const own = kindOf(material.category);
@@ -513,7 +536,8 @@ export function LaunchCreativePicker({
               const picked = items.map(item => ({
                 id: item.id,
                 name: item.name,
-                kind: kindOf(item.category)
+                kind: kindOf(item.category),
+                sizeBytes: item.sizeBytes ?? spaceMaterialOf(teamId, item.id)?.sizeBytes
               }));
               // The browser's filter is fixed when it opens, so the set is checked again here.
               const verdict = admissible(picked);

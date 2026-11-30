@@ -53,6 +53,22 @@ it('keeps the line’s room while it is read, and shows what was read last at on
   expect(screen.getByText(/Creative-link publication is scheduled for/)).toBeTruthy();
   await waitFor(() => expect(again).toHaveBeenCalledOnce());
 });
+it('does not say publication is pending when immediate creation has no publication job', async () => {
+  const read = vi.fn().mockResolvedValue({
+    ...snapshot,
+    revision: 0,
+    mode: 'immediate',
+    dueAt: null,
+    timeZone: null,
+    job: null
+  });
+  const view = render(
+    <CatalogCreatedPublicationStatus teamId={actor} catalogId={catalog} read={read} />
+  );
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  await waitFor(() => expect(view.container.querySelector('.catalog-publication-line')).toBeNull());
+});
+
 it('shows source-only scheduled publication separately from the created table', async () => {
   const read = vi.fn().mockResolvedValue(snapshot);
   render(<CatalogCreatedPublicationStatus teamId={actor} catalogId={catalog} read={read} />);

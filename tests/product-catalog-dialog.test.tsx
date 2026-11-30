@@ -150,6 +150,108 @@ function renderDialog(
 const confirm = () => screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
 
 describe('creating a catalog', () => {
+  it('in an R2 space offers neither re-stitching nor the R2 copy option (057)', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    try {
+      const client = dialogClient({
+        getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+        canRestitch: vi.fn().mockResolvedValue('yes')
+      });
+      renderDialog(client);
+      const user = userEvent.setup();
+      await user.type(
+        screen.getByLabelText(/^Link(?: · Required)?$/),
+        'https://offer.example.test/'
+      );
+      expect(screen.queryByRole('checkbox', { name: 'Re-stitch video' })).toBeNull();
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+      await waitFor(() => expect(confirm().disabled).toBe(false));
+      await user.click(confirm());
+      await waitFor(() => expect(client.createProductCatalog).toHaveBeenCalled());
+      const sent = vi.mocked(client.createProductCatalog).mock.calls[0]![0];
+      expect(sent).not.toHaveProperty('restitchOperationId');
+      expect(sent).not.toHaveProperty('copyVideoToR2');
+      expect(document.body.textContent ?? '').not.toMatch(/Google/u);
+    } finally {
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
+  });
+
+  it('in an R2 space offers re-stitched variations, published at once by default (057 T099)', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    try {
+      const createProductCatalogVideo = vi.fn().mockResolvedValue(created);
+      const client = dialogClient({
+        getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+        canRestitch: vi.fn().mockResolvedValue('yes'),
+        createProductCatalogVideo
+      } as Partial<DialogClient>);
+      renderDialog(client);
+      const user = userEvent.setup();
+      await user.type(
+        screen.getByLabelText(/^Link(?: · Required)?$/),
+        'https://offer.example.test/'
+      );
+      expect(screen.getByRole('switch', { name: 'Schedule the video link' })).toBeTruthy();
+      expect(screen.queryByRole('checkbox', { name: /Copy the video to R2/u })).toBeNull();
+      await user.click(screen.getByRole('checkbox', { name: 'Re-stitch video' }));
+      const variations = await screen.findByLabelText(/^Video variations/u);
+      await user.clear(variations);
+      await user.type(variations, '10');
+      await waitFor(() => expect(confirm().disabled).toBe(false));
+      await user.click(confirm());
+      await waitFor(() => expect(createProductCatalogVideo).toHaveBeenCalled());
+      const sent = createProductCatalogVideo.mock.calls[0]![0];
+      expect(sent).toMatchObject({
+        catalogVideoProtocolVersion: 1,
+        restitchEnabled: true,
+        videoVariationCount: 10,
+        videoPublication: { mode: 'immediate' }
+      });
+      expect(sent).not.toHaveProperty('copyVideoToR2');
+      expect(document.body.textContent ?? '').not.toMatch(/Google/u);
+    } finally {
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
+  });
+
+  it('in an R2 space publishes the video link later, without «Google» (057 T101)', async () => {
+    const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    try {
+      const createProductCatalogVideo = vi.fn().mockResolvedValue(created);
+      const client = dialogClient({
+        getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+        canRestitch: vi.fn().mockResolvedValue('yes'),
+        createProductCatalogVideo
+      } as Partial<DialogClient>);
+      renderDialog(client);
+      const user = userEvent.setup();
+      await user.type(
+        screen.getByLabelText(/^Link(?: · Required)?$/),
+        'https://offer.example.test/'
+      );
+      await user.click(screen.getByRole('switch', { name: 'Schedule the video link' }));
+      await waitFor(() => expect(confirm().disabled).toBe(false));
+      await user.click(confirm());
+      await waitFor(() => expect(createProductCatalogVideo).toHaveBeenCalled());
+      const sent = createProductCatalogVideo.mock.calls[0]![0];
+      expect(sent).toMatchObject({
+        catalogVideoProtocolVersion: 1,
+        restitchEnabled: false,
+        videoVariationCount: 1,
+        videoPublication: { mode: 'scheduled', timeZone: expect.any(String) }
+      });
+      expect(Date.parse(sent.videoPublication.dueAt)).toBeGreaterThan(Date.now());
+      expect(sent).not.toHaveProperty('copyVideoToR2');
+      expect(document.body.textContent ?? '').not.toMatch(/Google/u);
+    } finally {
+      rememberSpaceBackend(TEAM_ID, 'drive');
+    }
+  });
+
   it('always enables link variation without showing a choice', async () => {
     const client = dialogClient();
     renderDialog(client);
@@ -1202,6 +1304,44 @@ describe('a creation still running behind the catalogs list (1.4.3)', () => {
     expect(screen.queryByText(/_v3_catalog/)).toBeNull();
   });
 
+  it.each([
+    [
+      'retrying after Soty went silent',
+      { waitReason: 'AGENT_STALLED', retry: { attempt: 2, of: 3 } },
+      /The next attempt \(2 of 3\) starts on its own as soon as Soty answers\./u
+    ],
+    [
+      'out of attempts',
+      { state: 'unknown', variantsFailed: true },
+      /A video could not be made in three attempts\. Cancel the creation and create the catalog again\./u
+    ]
+  ])(
+    'says when an R2 variation is %s, never an eternal «working» (057 T113)',
+    async (_label, extra, text) => {
+      const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+      rememberSpaceBackend(TEAM_ID, 'r2');
+      try {
+        localStorage.setItem(
+          `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`,
+          pendingKey
+        );
+        const listClient = client({
+          readProductCatalogVideo: vi.fn().mockResolvedValue({ ...pending, ...extra })
+        });
+        renderList(listClient);
+        await userEvent.click(await screen.findByRole('button', { name: 'Show progress' }));
+        expect(await screen.findByText('Videos ready: 2 of 5')).toBeTruthy();
+        expect(await screen.findByText(text)).toBeTruthy();
+        if ('retry' in extra)
+          expect(screen.getByText(/Soty with background work has not answered/u)).toBeTruthy();
+        else expect(screen.queryByText(/The next attempt/u)).toBeNull();
+        expect(document.body.textContent ?? '').not.toMatch(/Google/u);
+      } finally {
+        rememberSpaceBackend(TEAM_ID, 'drive');
+      }
+    }
+  );
+
   it('shows no running creation when this browser has none', async () => {
     renderList(client());
     expect(await screen.findByText(catalog.name)).toBeTruthy();
@@ -1670,6 +1810,50 @@ describe('beta durable video creation', () => {
       )
     ).toBeNull();
   });
+
+  it('keeps reading a creation whose answer was lost while the server says it is still being made (057 T041)', async () => {
+    // An R2 space: the create answer was lost and the creation is still held (or not due
+    // again). Its read answers GROUP_RECONCILING until the server has continued it under the
+    // same key: never «not received», never a second creation, then the catalog itself.
+    const key = 'product-catalog:47000000-0000-4000-8000-000000000033';
+    const storageKey = `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`;
+    localStorage.setItem(storageKey, key);
+    localStorage.setItem(
+      `${storageKey}:form`,
+      JSON.stringify({
+        key,
+        savedAt: Date.now() - 5 * 60_000,
+        link: 'https://offer.example.test/lost',
+        count: '7',
+        restitch: false,
+        copyVideoToR2: false,
+        videoDraft: { variationCount: '1', delayed: false, date: '', time: '12:00', zone: 'UTC' },
+        name: 'clip_v11_catalog'
+      })
+    );
+    let held = true;
+    const read = vi.fn(async () => {
+      if (held) throw new TeamApiError('GROUP_RECONCILING', true);
+      return created;
+    });
+    const client = dialogClient({
+      getRestitchDefaults: vi.fn().mockResolvedValue(restitchDefaults),
+      createProductCatalogVideo: vi.fn(),
+      readProductCatalogVideo: read
+    });
+    renderDialog(client);
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(localStorage.getItem(storageKey)).toBe(key);
+    expect(screen.queryByText(/never reached the server/)).toBeNull();
+    expect(screen.queryByText(/still being reconciled/)).toBeNull();
+    held = false;
+    expect(await screen.findByText('The catalog is ready', {}, { timeout: 8_000 })).toBeTruthy();
+    expect(read).toHaveBeenCalledWith(TEAM_ID, key, expect.any(Object));
+    expect(client.createProductCatalogVideo).not.toHaveBeenCalled();
+  }, 15_000);
 
   it('lets the person close the window while the server and the agent prepare the videos', async () => {
     // 1.4.3 (beta 2026-11-11): a 40-minute re-stitch kept the window open; the ✕

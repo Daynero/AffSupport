@@ -16,7 +16,8 @@ export function useLaunchProgressWatch(
   active: boolean,
   evidence: string,
   onRefresh?: (signal: AbortSignal) => Promise<void>,
-  cancellationScope?: string
+  cancellationScope?: string,
+  readEarly = false
 ) {
   const callback = useRef(onRefresh);
   callback.current = onRefresh;
@@ -110,6 +111,7 @@ export function useLaunchProgressWatch(
           cancellationScope ? LAUNCH_CANCEL_STATUS_POLL_MS : LAUNCH_STATUS_POLL_MS
         )
       : null;
+    const early = active && readEarly && !cancellationScope ? setTimeout(reconcile, 2_000) : null;
     if (active && cancellationScope) reconcile();
     if (active) {
       window.addEventListener('online', reconcile);
@@ -120,12 +122,13 @@ export function useLaunchProgressWatch(
       controller.current?.abort();
       if (quietTimer) clearTimeout(quietTimer);
       if (poll) clearInterval(poll);
+      if (early) clearTimeout(early);
       if (readTimer.current) clearTimeout(readTimer.current);
       if (retryTimer.current) clearTimeout(retryTimer.current);
       retryTimer.current = null;
       window.removeEventListener('online', reconcile);
       document.removeEventListener('visibilitychange', reconcile);
     };
-  }, [active, observationKey, cancellationScope, refresh]);
+  }, [active, observationKey, cancellationScope, readEarly, refresh]);
   return { quiet, checking, readFailed, readFailedHard, refresh };
 }

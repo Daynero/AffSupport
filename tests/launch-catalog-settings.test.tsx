@@ -301,3 +301,54 @@ it('lands every press of «Generate» on the first visible error, focuses and fl
     Element.prototype.scrollIntoView = original;
   }
 });
+
+it('offers an R2 space only what its Launch catalog can make there (057 T104/T115/T117)', async () => {
+  const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
+  rememberSpaceBackend('r2-team', 'r2');
+  const draft = newLaunchDraft();
+  draft.method = 'catalog';
+  const props = {
+    sources: null,
+    accounts: [],
+    offers: [],
+    buyers: [],
+    onChange: vi.fn(),
+    disabled: false,
+    onRefreshSources: vi.fn()
+  };
+  const several = {
+    ...draft,
+    materialId: '05791070-0000-4000-8000-000000000001',
+    creativeKind: 'video' as const,
+    creatives: [
+      { materialId: '05791070-0000-4000-8000-000000000001', alias: 'a', copies: 50, pinned: null },
+      { materialId: '05791070-0000-4000-8000-000000000002', alias: 'b', copies: 50, pinned: null }
+    ]
+  };
+  const view = render(<LaunchEditor {...props} teamId="r2-team" config={draft} />);
+  // Re-stitching makes the space's own variations (T115); the copy is no option: a space's
+  // catalog is always R2.
+  expect(screen.getByRole('switch', { name: 'Restitch video' })).toBeTruthy();
+  expect(screen.queryByRole('switch', { name: 'Copy the video to R2' })).toBeNull();
+  expect(view.container.querySelector('.launch-editor-catalog-publication')).not.toBeNull();
+  view.rerender(<LaunchEditor {...props} teamId="r2-team" config={several} />);
+  // T117: a later link for several videos is a publication target per video: offered.
+  expect(view.container.querySelector('.launch-editor-catalog-publication')).not.toBeNull();
+  expect(screen.getByRole('switch', { name: 'Restitch video' })).toBeTruthy();
+  view.rerender(
+    <LaunchEditor {...props} teamId="r2-team" config={{ ...several, creativeKind: 'image' }} />
+  );
+  // And for pictures.
+  expect(view.container.querySelector('.launch-editor-catalog-publication')).not.toBeNull();
+  view.rerender(
+    <LaunchEditor
+      {...props}
+      teamId="r2-team"
+      config={{ ...draft, catalog: { ...draft.catalog!, restitchEnabled: true } }}
+    />
+  );
+  expect(screen.getByRole('switch', { name: 'Restitch video' })).toHaveProperty('checked', true);
+  view.rerender(<LaunchEditor {...props} teamId="drive-team" config={several} />);
+  expect(screen.getByRole('switch', { name: 'Restitch video' })).toBeTruthy();
+  expect(view.container.querySelector('.launch-editor-catalog-publication')).not.toBeNull();
+});

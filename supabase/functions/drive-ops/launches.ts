@@ -3,6 +3,7 @@ import {
   type CatalogVideoForegroundExecutor
 } from '../../../packages/shared/dist/team/catalog-video-foreground.js';
 import { prepareLaunchCatalogVideoAdmission } from './launch-catalog-video.ts';
+import { assertSpaceLaunchCatalog } from './launch-space-source.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
 import {
   parseLaunchConfig,
@@ -33,6 +34,14 @@ export interface LaunchGenerationDeps {
   }) => Promise<void>;
   caller: ServiceRpcClient;
   service: ServiceRpcClient;
+  /**
+   * 057 T104/T115: the Launch is an R2 space's. What its catalog cannot make there yet is refused
+   * before anything is accepted (launch-space-source.ts), and its admission reads no Drive
+   * video context (re-stitched, it freezes the space's variation sets); a Drive space's Launch
+   * never sets it.
+   */
+  spaceStorage?: boolean;
+  dispatchCatalog?: (teamId: string, generationId: string, actor: string) => void;
   proveSource?: (
     teamId: string,
     actor: string,
@@ -82,9 +91,13 @@ async function generateLaunchUnchecked(
       (typeof input.expectedExecutorId !== 'string' ||
         !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu.test(
           input.expectedExecutorId
-        )))
+        ))) ||
+    (input.spaceForeground !== undefined && input.spaceForeground !== true)
   )
     throw new TeamFunctionError('INVALID_INPUT');
+  // 057 T119: only an R2 space's page hands its variations to the member's open Soty itself.
+  if (input.spaceForeground === true && !deps.spaceStorage)
+    throw new TeamFunctionError('STORAGE_BACKEND_MISMATCH', { retryable: false });
   const foregroundExecutor =
     input.foregroundExecutor === undefined
       ? undefined
@@ -94,6 +107,10 @@ async function generateLaunchUnchecked(
     (!foregroundExecutor || input.expectedExecutorId !== undefined)
   )
     throw new TeamFunctionError('INVALID_INPUT');
+  // 057 T115: an R2 space's variations run on the member's own agent, never in a paired Drive
+  // foreground session (whose enrollment is a Drive one); T119: the page hands them over itself.
+  if (deps.spaceStorage && foregroundExecutor)
+    throw new TeamFunctionError('STORAGE_BACKEND_MISMATCH', { retryable: false });
   const params = { p_team: input.teamId, p_launch: input.launchId };
   // Lookup before live source resolution, including after an authoritative commit whose reply was lost.
   const previous = await rpc(deps.caller, 'find_launch_generation', {
@@ -149,6 +166,7 @@ async function generateLaunchUnchecked(
     throw new TeamFunctionError('LAUNCH_VERSION_CONFLICT');
   const parsed = parseLaunchConfig(detail.draft);
   if (!parsed.ok) throw new TeamFunctionError('INVALID_INPUT');
+  if (deps.spaceStorage) assertSpaceLaunchCatalog(parsed.value);
   // Both methods use the hosted catalog coordinator after any Launch-owned local child.
   if (parsed.value.method === 'catalog') {
     if (!deps.catalogReady) throw new TeamFunctionError('NO_WORK');
@@ -184,8 +202,11 @@ async function generateLaunchUnchecked(
           actorId: actor,
           launchId: input.launchId,
           config: parsed.value,
+          ...(deps.spaceStorage ? { spaceStorage: true } : {}),
+          ...(deps.spaceStorage && input.spaceForeground === true ? { spaceForeground: true } : {}),
           ...(foregroundExecutor ? { foregroundExecutor } : {}),
-          ...(typeof input.expectedExecutorId === 'string'
+          // An R2 space names no executor (its acceptance requires the member's delegation).
+          ...(typeof input.expectedExecutorId === 'string' && !deps.spaceStorage
             ? { expectedExecutorId: input.expectedExecutorId }
             : {})
         })
@@ -226,7 +247,11 @@ async function generateLaunchUnchecked(
   );
   if (!isRecord(accepted) || typeof accepted.id !== 'string' || typeof accepted.fence !== 'string')
     throw new TeamFunctionError('INVALID_RESPONSE');
-  if (parsed.value.method === 'catalog') return { ...accepted, state: 'accepted' };
+  if (parsed.value.method === 'catalog') {
+    if (!parsed.value.catalog.restitchEnabled && accepted.state === 'accepted')
+      deps.dispatchCatalog?.(input.teamId, accepted.id, actor);
+    return { ...accepted, state: 'accepted' };
+  }
   return rpc(deps.service, 'service_publish_launch_generation', {
     p_team: input.teamId,
     p_generation: accepted.id,

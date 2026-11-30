@@ -46,6 +46,7 @@ import { LaunchDateField } from './LaunchDateField';
 import { launchPixel } from './launchPixel';
 import { newLaunchCatalogConfig } from './launchCatalogDefaults';
 import { CatalogVideoR2Toggle } from '../product-catalog/CatalogVideoR2Toggle';
+import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
 import { teamApi } from '../../api/team';
 
@@ -164,6 +165,11 @@ export function LaunchEditor({
     if (submitted && invalidSubSettings) setSubSettingsOpen(true);
   }, [submitted, invalidSubSettings]);
   const scheduledPublication = config.catalog?.videoPublication?.mode === 'scheduled';
+  /* 057 T104/T115/T117: an R2 space's Launch catalog is its feed, its videos and pictures always
+     R2: re-stitching makes the space's own variations, a later link is offered for one creative,
+     several or pictures alike (a publication target per creative), and the copy option is no
+     option. */
+  const feedSpace = useCatalogFeedSpace(teamId);
   const account = accounts.find(account =>
     account.agents.some(agent => agent.id === config.agentRowId)
   );
@@ -959,19 +965,21 @@ export function LaunchEditor({
                           )}
                         </div>
                       )}
-                      <div className="launch-editor-catalog-row">
-                        <CatalogVideoR2Toggle
-                          mode="create"
-                          teamId={teamId}
-                          control="switch"
-                          media={creativeKind === 'image' ? 'image' : 'video'}
-                          checked={config.catalog!.copyVideoToR2 === true}
-                          disabled={disabled}
-                          onChange={copyVideoToR2 =>
-                            changed({ catalog: { ...config.catalog!, copyVideoToR2 } })
-                          }
-                        />
-                      </div>
+                      {!feedSpace && (
+                        <div className="launch-editor-catalog-row">
+                          <CatalogVideoR2Toggle
+                            mode="create"
+                            teamId={teamId}
+                            control="switch"
+                            media={creativeKind === 'image' ? 'image' : 'video'}
+                            checked={config.catalog!.copyVideoToR2 === true}
+                            disabled={disabled}
+                            onChange={copyVideoToR2 =>
+                              changed({ catalog: { ...config.catalog!, copyVideoToR2 } })
+                            }
+                          />
+                        </div>
+                      )}
                       <div className="launch-editor-catalog-publication flex basis-full flex-col gap-2">
                         <Suspense fallback={null}>
                           <LaunchCatalogVideoFields

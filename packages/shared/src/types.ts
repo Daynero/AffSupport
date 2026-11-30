@@ -1,6 +1,7 @@
 export { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from './team/catalog-global-images.js';
 export * from './native-app-updates.js';
 export { STITCH_ERROR_CODES, type StitchErrorCode } from './stitch-errors.js';
+export { SPACE_STORAGE_ERROR_CODES, type SpaceStorageErrorCode } from './team/space-storage.js';
 
 export type JobStatus =
   | 'analyzing'
@@ -67,10 +68,13 @@ export {
   historicalReleasePlatforms,
   restitchBuiltinScreensSupported,
   restitchSourcesSupported,
+  spaceStorageAgentSupported,
   teamPosterFrameSupported,
   teamProcessPauseSupported,
   toolContractCompatible,
   MIN_POWER_CONTRACT,
+  SPACE_STORAGE_AGENT_CONTRACT,
+  TEAM_LANDING_RENDER_CONTRACT,
   RELEASE_ARTIFACT_ORIGIN,
   RELEASE_ARTIFACT_PATH_PREFIX,
   RELEASE_MANIFEST_PUBLIC_KEY_SPKI_B64,

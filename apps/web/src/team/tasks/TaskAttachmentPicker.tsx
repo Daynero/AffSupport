@@ -34,6 +34,7 @@ export interface TaskAttachmentCandidate {
   name: string;
   category: MaterialCategory | null;
   previewState?: string;
+  sizeBytes?: number | null;
 }
 
 export interface TaskAttachmentPickerClient {
@@ -94,7 +95,8 @@ function toCandidate(material: TeamMaterialSummary): TaskAttachmentCandidate {
     id: material.id,
     name: material.name,
     category: material.category,
-    previewState: material.previewState
+    previewState: material.previewState,
+    sizeBytes: material.sizeBytes
   };
 }
 

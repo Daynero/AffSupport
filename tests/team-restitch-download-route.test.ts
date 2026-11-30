@@ -1,4 +1,8 @@
 import Fastify from 'fastify';
+import multipart from '@fastify/multipart';
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
 import { expect, it, vi } from 'vitest';
 import {
   registerTeamBridgeRoutes,
@@ -141,6 +145,53 @@ it('returns versioned image refusals only through the authenticated, scoped read
     });
     expect(invalid.statusCode).toBe(400);
     expect(refused).toHaveBeenCalledTimes(1);
+  } finally {
+    await app.close();
+  }
+});
+
+it('returns only locally trimmed bytes from a multipart upload and cleans its workspace', async () => {
+  const app = Fastify();
+  await app.register(multipart);
+  let workspace = '';
+  const trimUpload = vi.fn(async (input: { workspace: string; sourceFile: string }) => {
+    workspace = input.workspace;
+    expect(await readFile(input.sourceFile, 'utf8')).toBe('original');
+    const output = path.join(workspace, 'result.mp4');
+    await writeFile(output, 'trimmed');
+    return { file: output, mimeType: 'video/mp4', sizeBytes: 7 };
+  });
+  const busy = registerTeamBridgeRoutes(app, {
+    trimUpload,
+    events: { handler: vi.fn() },
+    acceptingNewTasks: () => true
+  } as unknown as TeamBridgeRoutesDeps);
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/team/uploads/trim',
+      headers: { 'content-type': 'multipart/form-data; boundary=soty-test' },
+      payload: [
+        '--soty-test',
+        'Content-Disposition: form-data; name="options"',
+        '',
+        '{"defaults":{"operation":"unstitch"}}',
+        '--soty-test',
+        'Content-Disposition: form-data; name="file"; filename="source.mp4"',
+        'Content-Type: video/mp4',
+        '',
+        'original',
+        '--soty-test--',
+        ''
+      ].join('\r\n')
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toBe('trimmed');
+    expect(response.headers['content-type']).toBe('video/mp4');
+    await vi.waitFor(() => expect(busy()).toBe(false));
+    await expect(readFile(path.join(workspace, 'result.mp4'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    });
   } finally {
     await app.close();
   }

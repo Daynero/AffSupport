@@ -34,6 +34,7 @@ import {
   TEAM_ASSISTANT_ERROR_CODES,
   TEAM_DRIVE_STORAGE_ERROR_CODES,
   TEAM_CATALOG_HANG_ERROR_CODES,
+  SPACE_STORAGE_ERROR_CODES,
   TEAM_ERROR_CODES,
   OPERATION_GRANT_TTL_SECONDS,
   TRANSCRIPT_INDEX_MAX_BYTES,
@@ -52,6 +53,9 @@ import {
 } from '../packages/shared/src/team/index';
 import {
   AGENT_TOOL_CONTRACTS,
+  SPACE_STORAGE_AGENT_CONTRACT,
+  spaceStorageAgentSupported,
+  TEAM_LANDING_RENDER_CONTRACT,
   WEB_TOOL_REQUIREMENTS,
   toolContractCompatible
 } from '../packages/shared/src/release';
@@ -218,12 +222,21 @@ describe('team contract', () => {
   });
 
   it('negotiates teamWorkspace independently of existing agent tools', () => {
-    expect(AGENT_TOOL_CONTRACTS.teamWorkspace).toBe(2);
+    expect(AGENT_TOOL_CONTRACTS.teamWorkspace).toBe(3);
     expect(WEB_TOOL_REQUIREMENTS.teamWorkspace).toEqual({ teamWorkspace: 1 });
     expect(toolContractCompatible('teamWorkspace', {})).toBe(false);
     expect(toolContractCompatible('teamWorkspace', { teamWorkspace: 1 })).toBe(true);
     expect(toolContractCompatible('teamWorkspace', { teamWorkspace: 2 })).toBe(true);
     expect(toolContractCompatible('compressor', { compressor: 3, imageEmbedding: 2 })).toBe(true);
+  });
+
+  it('asks contract 3 only of a run in an R2 space (057)', () => {
+    expect(SPACE_STORAGE_AGENT_CONTRACT).toBe(3);
+    expect(spaceStorageAgentSupported({ teamWorkspace: 2 })).toBe(false);
+    expect(spaceStorageAgentSupported({ teamWorkspace: 3 })).toBe(true);
+    // The landing routes did not change with R2: a contract-2 agent still serves them.
+    expect(TEAM_LANDING_RENDER_CONTRACT).toBe(2);
+    expect(WEB_TOOL_REQUIREMENTS).not.toHaveProperty('spaceStorage');
   });
 
   it('keeps the applied error-code seed immutable and verifies the complete additive catalog', async () => {
@@ -291,6 +304,10 @@ describe('team contract', () => {
       'supabase/migrations/20261224260000_catalog_hang_error_codes.sql',
       'utf8'
     );
+    const spaceStorageDelta = readFileSync(
+      'supabase/migrations/20261226100000_space_storage_error_codes.sql',
+      'utf8'
+    );
     expect(createHash('sha256').update(mutationDelta.replaceAll('\r\n', '\n')).digest('hex')).toBe(
       '5a4c059890f619a630cd9f221bd2774d6af3a68928913179122147ef1dff9eb9'
     );
@@ -328,6 +345,7 @@ describe('team contract', () => {
     expect(codes(assistantDelta)).toEqual([...TEAM_ASSISTANT_ERROR_CODES]);
     expect(codes(driveStorageDelta)).toEqual([...TEAM_DRIVE_STORAGE_ERROR_CODES]);
     expect(codes(catalogHangDelta)).toEqual([...TEAM_CATALOG_HANG_ERROR_CODES]);
+    expect(codes(spaceStorageDelta)).toEqual([...SPACE_STORAGE_ERROR_CODES]);
     expect(
       [
         ...codes(base),
@@ -349,7 +367,8 @@ describe('team contract', () => {
         ...codes(translationDelta),
         ...codes(assistantDelta),
         ...codes(driveStorageDelta),
-        ...codes(catalogHangDelta)
+        ...codes(catalogHangDelta),
+        ...codes(spaceStorageDelta)
       ].sort()
     ).toEqual([...TEAM_ERROR_CODES].sort());
     const directory = mkdtempSync(join(tmpdir(), 'wishly-team-contract-delta-'));
@@ -477,6 +496,7 @@ describe('team contract', () => {
       await db.db.exec(assistantDelta);
       await db.db.exec(driveStorageDelta);
       await db.db.exec(catalogHangDelta);
+      await db.db.exec(spaceStorageDelta);
       const catalog = await db.root<{ code: string }>(
         'select code from public.team_error_codes order by code'
       );
@@ -493,7 +513,8 @@ describe('team contract', () => {
               !(TEAM_TRANSLATION_ERROR_CODES as readonly string[]).includes(code) &&
               !(TEAM_ASSISTANT_ERROR_CODES as readonly string[]).includes(code) &&
               !(TEAM_DRIVE_STORAGE_ERROR_CODES as readonly string[]).includes(code) &&
-              !(TEAM_CATALOG_HANG_ERROR_CODES as readonly string[]).includes(code)
+              !(TEAM_CATALOG_HANG_ERROR_CODES as readonly string[]).includes(code) &&
+              !(SPACE_STORAGE_ERROR_CODES as readonly string[]).includes(code)
           )
       ).toEqual(before);
       await db.db.exec(publicationDelta);
@@ -504,6 +525,7 @@ describe('team contract', () => {
       await db.db.exec(assistantDelta);
       await db.db.exec(driveStorageDelta);
       await db.db.exec(catalogHangDelta);
+      await db.db.exec(spaceStorageDelta);
       expect(
         (
           await db.root<{ code: string }>('select code from public.team_error_codes order by code')

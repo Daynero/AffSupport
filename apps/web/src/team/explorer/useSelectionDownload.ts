@@ -16,33 +16,51 @@ export interface DownloadableSelection {
   name: string;
   kind: string;
   parentFolderId?: string | null;
+  driveFileId?: string;
 }
 
-/**
- * Downloading a selection (073, owner 2026-11-25: «виділяю багато креативів — масово скачати»).
- *
- * With Soty on the computer every file goes through the space's queue: one corner panel with
- * the file in flight, a bar, pause and stop, as compressing a selection already does — and the
- * files land together in `Downloads/Soty/<folder>` (or «Обрані» from search results) instead of
- * a folder picker per batch. Clean unless the person picked the "with metadata" act.
- *
- * Without Soty the browser takes them one after another — never fifty tabs, and each one saved
- * from a blob (see `browser-download.ts`). The browser path takes files up to 32 MiB; the
- * larger ones are counted and the closing toast says they need Soty, with the way to install it.
- *
- * Folders are not walked: a checked folder is skipped and said so. Walking it means listing
- * Drive recursively behind a click, and a "download" that quietly turns into thousands of files
- * is the surprise this bar exists to prevent; opening the folder and selecting is one step.
- */
-export function useSelectionDownload({
-  folderName,
-  onNeedsApp
-}: {
-  /** The folder open now, which names the batch's folder in Downloads/Soty. */
-  folderName: string | null;
-  /** Opens the way to install or connect Soty. */
-  onNeedsApp?: () => void;
-}) {
+/** Resolve selected folders before enqueueing anything, keeping their relative paths. */
+async function downloadJobs(
+  items: readonly DownloadableSelection[],
+  metadata: DownloadMetadata
+): Promise<AgentQueueItem[]> {
+  const jobs = new Map<string, AgentQueueItem>();
+  const seenFolders = new Set<string>();
+  const batch = { destination: null };
+  const add = (file: DownloadableSelection, folders?: string[]) => {
+    if (!jobs.has(file.id))
+      jobs.set(file.id, {
+        id: file.id,
+        name: file.name,
+        folderId: file.parentFolderId ?? null,
+        tool: 'download',
+        outputName: file.name,
+        deliver: { batch, ...(folders ? { folders } : {}), metadata }
+      });
+  };
+  const walk = async (folder: DownloadableSelection, path: string[]) => {
+    if (seenFolders.has(folder.id)) return;
+    if (path.length > 50 || seenFolders.size >= 10_000) throw new Error('INVALID_INPUT');
+    seenFolders.add(folder.id);
+    let after: Awaited<ReturnType<typeof teamApi.listFolderPage>>['next'] = null;
+    do {
+      const page = await teamApi.listFolderPage(folder.teamId, {
+        parentFolderId: folder.driveFileId ?? folder.id,
+        ...(after ? { after } : {})
+      });
+      for (const row of page.rows) {
+        if (row.kind === 'folder') await walk(row, [...path, row.name]);
+        else add(row, path);
+      }
+      after = page.next;
+    } while (after);
+  };
+  for (const item of items) if (item.kind === 'folder') await walk(item, [item.name]);
+  for (const item of items) if (item.kind !== 'folder') add(item);
+  return [...jobs.values()];
+}
+
+export function useSelectionDownload({ onNeedsApp }: { onNeedsApp?: () => void }) {
   const { t } = useI18n();
   const { push, update } = useToasts();
   const agent = useOptionalAgent();
@@ -54,26 +72,34 @@ export function useSelectionDownload({
     async (items: readonly DownloadableSelection[], metadata: DownloadMetadata) => {
       const files = items.filter(item => item.kind !== 'folder');
       const folders = items.length - files.length;
-      if (folders > 0) {
-        push({ tone: 'info', text: t('teamSelectionDownloadFoldersSkipped', { count: folders }) });
-      }
-      if (files.length === 0) return;
       const appReady =
         agent?.teamWorkspaceAvailability === 'ready' &&
+        (folders === 0 || (agent.toolContracts?.teamFolderDelivery ?? 0) >= 1) &&
         (metadata === 'original' || cleanDeliverySupported(agent.toolContracts ?? {}));
       if (appReady && space?.queue) {
-        const saveInto = folderName ?? t('teamSelectionDownloadFolderFallback');
-        const jobs: AgentQueueItem[] = files.map(item => ({
-          id: item.id,
-          name: item.name,
-          folderId: item.parentFolderId ?? null,
-          tool: 'download',
-          outputName: item.name,
-          deliver: { saveInto, metadata }
-        }));
-        space.queue.enqueue(jobs);
+        if (running.current) return;
+        running.current = true;
+        try {
+          const jobs = await downloadJobs(items, metadata);
+          if (jobs.length) space.queue.enqueue(jobs);
+          else if (folders) push({ tone: 'info', text: t('teamSelectionDownloadFolderEmpty') });
+        } catch (cause) {
+          push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+        } finally {
+          running.current = false;
+        }
         return;
       }
+      if (folders > 0) {
+        push({
+          tone: 'info',
+          text: t('teamSelectionDownloadFoldersSkipped', { count: folders }),
+          ...(onNeedsApp
+            ? { action: { label: t('teamSelectionDownloadGetApp'), run: onNeedsApp } }
+            : {})
+        });
+      }
+      if (files.length === 0) return;
       if (running.current) return;
       running.current = true;
       setBrowserBusy(true);
@@ -136,7 +162,7 @@ export function useSelectionDownload({
           : {})
       });
     },
-    [agent, folderName, onNeedsApp, push, space, t, update]
+    [agent, onNeedsApp, push, space, t, update]
   );
 
   return { download, browserBusy };
