@@ -23,6 +23,7 @@ create table private.quick_catalog_rows (
   lease_until timestamptz,
   next_attempt_at timestamptz not null default clock_timestamp(),
   claims integer not null default 0,
+  updated_at timestamptz not null default clock_timestamp(),
   primary key (attempt_id, ordinal),
   unique (child_key),
   foreign key (attempt_id, team_id) references private.quick_catalog_attempts(id, team_id) on delete cascade
@@ -162,7 +163,7 @@ begin
       for update of r skip locked limit p_limit
     ), claimed as (
       update private.quick_catalog_rows r
-      set state = 'running', claims = claims + 1,
+      set state = 'running', claims = claims + 1, updated_at = clock_timestamp(),
           lease_owner = p_owner, lease_until = clock_timestamp() + interval '180 seconds'
       from due
       where r.attempt_id = due.attempt_id and r.ordinal = due.ordinal
@@ -217,7 +218,7 @@ begin
       catalog_id = catalog,
       error_code = case when catalog is not null then null else coalesce(p_code, 'LAUNCH_RESULT_UNCERTAIN') end,
       next_attempt_at = clock_timestamp() + make_interval(secs => least(900, 12 * row_record.claims)),
-      lease_owner = null, lease_until = null
+      lease_owner = null, lease_until = null, updated_at = clock_timestamp()
   where attempt_id = p_attempt and ordinal = p_ordinal;
   return true;
 end;
@@ -231,7 +232,7 @@ grant execute on function public.service_claim_quick_catalog_rows(uuid, integer,
 
 create view public.analytics_quick_catalog_rows with (security_barrier = true) as
 select a.id as attempt_id, a.team_id, a.actor_id, a.attempt_key, a.created_at, a.canceled_at,
-  r.ordinal, r.child_key, r.state, r.catalog_id, r.error_code, r.claims, r.next_attempt_at
+  r.ordinal, r.child_key, r.state, r.catalog_id, r.error_code, r.claims, r.next_attempt_at, r.updated_at
 from private.quick_catalog_attempts a
 left join private.quick_catalog_rows r on r.attempt_id = a.id and r.team_id = a.team_id;
 
@@ -272,7 +273,7 @@ begin
     returning * into attempt;
 
   update private.quick_catalog_rows
-    set state = 'canceled'
+    set state = 'canceled', updated_at = clock_timestamp()
     where attempt_id = attempt.id and state = 'pending';
   return private.quick_catalog_receipt(attempt.id);
 end;

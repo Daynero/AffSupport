@@ -12,6 +12,7 @@ import {
   getDurableLaunchBatchEvidence,
   mergeDurableLaunchBatchInspection
 } from './launch-batches.js';
+import { inspectQuickCatalogs } from './quick-catalogs.js';
 import { inspectBackgroundSetup } from './background-setup.js';
 import { getGlobalImageEvidence } from './global-images.js';
 import { getNativeUpdateEvidence, inspectNativeUpdate } from './native-app-updates.js';
@@ -2614,7 +2615,7 @@ export async function getInspect(id: string, asOf?: string, limit = 500): Promis
     ...(asOf ? { as_of: asOf } : {})
   });
   const replacements = await getCatalogVideoReplacementEvidence(id, asOf);
-  return inspectBackgroundSetup(
+  const result = await inspectBackgroundSetup(
     mergeCatalogVideoReplacementInspection(
       mergeCatalogGenerationInspection(
         mergeCatalogRenameInspection(mergeDurableLaunchBatchInspection(core, batches), renames),
@@ -2623,6 +2624,7 @@ export async function getInspect(id: string, asOf?: string, limit = 500): Promis
       replacements
     )
   );
+  return inspectQuickCatalogs(result, id, asOf);
 }
 async function getInspectBeforeDurableBatch(
   id: string,

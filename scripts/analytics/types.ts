@@ -34,6 +34,7 @@ export interface AnalyticsSchema {
     analytics_catalog_generations?: boolean;
     analytics_launch_generations?: boolean;
     analytics_launch_batches?: boolean;
+    analytics_quick_catalog_rows?: boolean;
     analytics_catalog_renames?: boolean;
     analytics_catalog_video_replacements?: boolean;
     analytics_launch_cleanup?: boolean;
@@ -303,6 +304,7 @@ export interface InspectAgentIdentity {
 export interface InspectFound {
   catalog_generations?: import('./catalog-generations.js').CatalogGenerationEvidence;
   durable_launch_batches?: import('./launch-batches.js').DurableLaunchBatchEvidence;
+  quick_catalogs?: import('./quick-catalogs.js').QuickCatalogEvidence;
   catalog_renames?: import('./catalog-renames.js').CatalogRenameEvidence;
   catalog_video_replacements?: import('./catalog-video-replacements.js').CatalogVideoReplacementEvidence;
   global_images?: Awaited<ReturnType<typeof import('./global-images.js').getGlobalImageEvidence>>;
@@ -359,6 +361,7 @@ export interface InspectFound {
 export interface InspectNotFound {
   catalog_generations?: import('./catalog-generations.js').CatalogGenerationEvidence;
   durable_launch_batches?: import('./launch-batches.js').DurableLaunchBatchEvidence;
+  quick_catalogs?: import('./quick-catalogs.js').QuickCatalogEvidence;
   catalog_renames?: import('./catalog-renames.js').CatalogRenameEvidence;
   catalog_video_replacements?: import('./catalog-video-replacements.js').CatalogVideoReplacementEvidence;
   catalog_growth_video_recipes?: import('./catalog-growth.js').CatalogGrowthEvidence;

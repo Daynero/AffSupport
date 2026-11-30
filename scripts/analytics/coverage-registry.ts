@@ -850,6 +850,23 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     source: 'authoritative_table',
     note: 'Native screen preparation failures are durably reported through the scoped recovery execute credential before settlement; the closed screen code reaches analytics_catalog_updates and catalog diagnosis without clearing execution/upload fences. team-recovery-worker, team-recovery-handler and team-recovery-delegation cover restart, lost reports and pre-upload authority. screen_fetch_failed journal reasons distinguish transfer, checksum and cache-write failures without image identifiers or provider content; historical missing reasons remain unknown. Catalog and attempt IDs, profile version, trigger, result, safe code and readback confirmation are available through analytics_catalog_updates and the read-only catalog <id> command. Image refresh uses the current space single-image fallback when the live pool is empty, retaining historical rows only if no current source exists. A failed pool read records retry rather than a successful refresh. Worker regressions verify XLSX, the staged snapshot and imagesRefreshed; image URLs stay out of telemetry. Delivery proof means Drive readback of the stable sheet ID and version, not downstream ad ingestion. The video toggle projects current leased heartbeat progress before a round is due and usable-spare readiness; expired measurements remain unknown and 100 percent requires ready. No per-tick events are collected. SQL, registry refresh and catalog-video-readiness regressions verify this projection. Job/operation and usable-spare receipts are fallback evidence; rendering or viewing the readiness icon is not independently observed and does not prove sheet delivery.'
   },
+  {
+    id: 'launches.quick_catalogs',
+    tool: 'team',
+    title: 'Quick catalog batch admission and results',
+    stages: ['batch_committed', 'worker_claimed', 'catalog_registered', 'result_visible'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'authoritative_table',
+    unobservable: [
+      'Current row states do not reconstruct previous transitions.',
+      'A catalog receipt cannot prove delivery to the browser or feed consumption.'
+    ],
+    note: 'Inspect accepts the opaque attempt, child or catalog UUID. The restricted projection exposes durable states, safe codes, claims and timestamps. Tracking URLs, catalog names and creative choices are excluded.'
+  },
   ...(['read', 'save', 'apply'] as const).map((action): Capability => {
     const steps = [
       `launch_defaults_${action}_offer`,
