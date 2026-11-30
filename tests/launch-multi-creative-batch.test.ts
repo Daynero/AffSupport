@@ -100,7 +100,11 @@ function service() {
 describe('a batch of a Launch with four creatives', () => {
   it('prepares every copy with the hand-made blocks and its own sets', async () => {
     const s = service();
-    const readNameTemplateVersion = vi.fn(async () => '4');
+    const readNameTemplates = vi.fn(async () => ({
+      version: '4',
+      campaign: [{ kind: 'field' as const, field: 'offer' as const }],
+      catalog: null
+    }));
     await acceptLaunchBatch(
       s,
       id(20),
@@ -114,9 +118,9 @@ describe('a batch of a Launch with four creatives', () => {
           childRequestKey: id(10 + n)
         }))
       },
-      { readNameTemplateVersion }
+      { readNameTemplates }
     ).catch(() => undefined);
-    expect(readNameTemplateVersion).toHaveBeenCalledExactlyOnceWith(id(21), id(20));
+    expect(readNameTemplates).toHaveBeenCalledExactlyOnceWith(id(21), id(20));
     const prepared = s.accepted()?.p_prepared as Array<Record<string, any>>;
     expect(prepared).toHaveLength(3);
     const sets = new Set<string>();

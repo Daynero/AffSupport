@@ -46,6 +46,7 @@ import { TaskDateFilterControl } from '../tasks/TaskDateFilter';
 import { TaskFiltersButton } from '../tasks/TaskFiltersButton';
 import { encodeDateFilter, parseStoredDateFilter, type TaskDateFilter } from '../tasks/useTasks';
 import { boundedText, persistedViewKey, usePersistedState } from '../persistedView';
+import { LaunchNameSettings } from './LaunchNameSettings';
 import { LaunchCard } from './LaunchCard';
 import { useLaunchMarqueeSelection } from './useLaunchMarqueeSelection';
 import { useOptionalAuth } from '../../auth/AuthContext';
@@ -152,6 +153,7 @@ function LaunchSpaceContent({
   const [items, setItems] = useState<Awaited<ReturnType<typeof launchApi.list>>['items']>([]);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const launchMarquee = useLaunchMarqueeSelection(items, selectedIds, setSelectedIds);
+  const [showNameSettings, setShowNameSettings] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const archiveRunning = useRef(false);
@@ -756,6 +758,9 @@ function LaunchSpaceContent({
               </div>
             </TaskFiltersButton>
           </TaskDateFilterControl>
+          <Button type="button" variant="ghost" onClick={() => setShowNameSettings(true)}>
+            {t('launchNameSettings')}
+          </Button>
           {can('edit') && (
             <Button
               type="button"
@@ -1110,6 +1115,13 @@ function LaunchSpaceContent({
           </Button>
         )}
       </Reveal>
+      {showNameSettings && (
+        <LaunchNameSettings
+          teamId={teamId}
+          editable={can('manage_metadata')}
+          onClose={() => setShowNameSettings(false)}
+        />
+      )}
       {open && ready && (open === 'new' || visibleDetail) && (
         <Modal
           labelledBy="team-launch-dialog-title"

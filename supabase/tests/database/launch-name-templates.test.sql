@@ -1,5 +1,5 @@
 begin;
-select plan(18);
+select plan(21);
 select ok(not has_table_privilege('authenticated', 'private.launch_name_templates', 'select,insert,update,delete'),
   'template storage is private');
 select ok(not has_function_privilege('anon', 'public.get_launch_name_templates(uuid)', 'execute')
@@ -71,5 +71,17 @@ select throws_ok($$select public.service_accept_launch_generation_before_video(
   'c0790000-0000-4000-8000-000000000002','1','template-admit','digest','{}','{}',
   '{"nameTemplateVersion":"1"}')$$,
   'P0002','NOT_FOUND','a current template proceeds to the normal launch lookup');
+select ok(not has_function_privilege('authenticated',
+  'public.service_bind_launch_campaign_names(uuid,uuid,uuid,text,text,text,jsonb)', 'execute')
+  and has_function_privilege('service_role',
+  'public.service_bind_launch_campaign_names(uuid,uuid,uuid,text,text,text,jsonb)', 'execute'),
+  'only the service can bind authoritative campaign names');
+select ok(not has_function_privilege('authenticated',
+  'public.service_launch_bound_catalog_name(uuid,uuid,uuid)', 'execute'),
+  'the generation name projection is service-only');
+select is(public.service_launch_bound_catalog_name(
+  'c0790000-0000-4000-8000-000000000001','c0790000-0000-4000-8000-000000000006',
+  'c0790000-0000-4000-8000-000000000002'),null::text,
+  'an absent generation produces no catalog name');
 select * from finish();
 rollback;

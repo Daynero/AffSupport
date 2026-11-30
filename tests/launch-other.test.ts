@@ -56,13 +56,20 @@ describe('Launch other server orchestration', () => {
   });
   it('sends the observed template version with the admission preview', async () => {
     const d = deps();
-    const readNameTemplateVersion = vi.fn(async () => '4');
-    await generateLaunch({ ...d, readNameTemplateVersion }, input, ACTOR);
-    expect(readNameTemplateVersion).toHaveBeenCalledExactlyOnceWith(input.teamId, ACTOR);
+    const readNameTemplates = vi.fn(async () => ({
+      version: '4',
+      campaign: [{ kind: 'field' as const, field: 'offer' as const }],
+      catalog: null
+    }));
+    await generateLaunch({ ...d, readNameTemplates }, input, ACTOR);
+    expect(readNameTemplates).toHaveBeenCalledExactlyOnceWith(input.teamId, ACTOR);
     expect(d.serviceSpy).toHaveBeenCalledWith(
       'service_accept_launch_generation',
       expect.objectContaining({
-        p_preview: expect.objectContaining({ nameTemplateVersion: '4' })
+        p_preview: expect.objectContaining({
+          nameTemplateVersion: '4',
+          campaigns: expect.arrayContaining([expect.objectContaining({ name: 'ProCaps TR' })])
+        })
       })
     );
   });

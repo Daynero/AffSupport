@@ -1,0 +1,56 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LaunchNameSettings } from '../apps/web/src/team/launches/LaunchNameSettings';
+
+const api = vi.hoisted(() => ({
+  nameTemplates: vi.fn(),
+  setNameTemplates: vi.fn()
+}));
+vi.mock('../apps/web/src/api/team', () => ({ launchApi: api }));
+
+beforeEach(() => {
+  api.nameTemplates.mockReset();
+  api.setNameTemplates.mockReset();
+});
+afterEach(cleanup);
+
+it('saves literal text and selected fields with the loaded version', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '4',
+    campaign: [{ kind: 'field', field: 'offer' }],
+    catalog: null
+  });
+  api.setNameTemplates.mockResolvedValue({ version: '5' });
+  const close = vi.fn();
+  render(<LaunchNameSettings teamId="team" editable onClose={close} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  fireEvent.change(campaign.getByRole('textbox', { name: 'Custom text' }), {
+    target: { value: ' | ' }
+  });
+  fireEvent.click(campaign.getByRole('button', { name: 'Add separator' }));
+  fireEvent.click(campaign.getByRole('button', { name: 'Creative' }));
+  expect(campaign.getByText('ProCaps | Video+2')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(api.setNameTemplates).toHaveBeenCalledWith('team', '4', expect.any(String), {
+    campaign: [
+      { kind: 'field', field: 'offer' },
+      { kind: 'separator', text: ' | ' },
+      { kind: 'field', field: 'creative' }
+    ],
+    catalog: null
+  });
+});
+
+it('renders existing settings for a viewer without write actions', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '4',
+    campaign: [{ kind: 'text', text: 'Saved example' }],
+    catalog: null
+  });
+  render(<LaunchNameSettings teamId="team" editable={false} onClose={vi.fn()} />);
+  expect(await screen.findAllByText('Saved example')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(api.setNameTemplates).not.toHaveBeenCalled();
+});

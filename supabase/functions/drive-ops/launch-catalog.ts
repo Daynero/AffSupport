@@ -1,4 +1,9 @@
 import {
+  catalogNameValues,
+  renderLaunchName
+} from '../../../packages/shared/dist/team/launches/name-template.js';
+import { campaignNameTemplate, type LaunchNameTemplateReader } from './launch-name-templates.ts';
+import {
   parseTeamRestitchDefaults,
   type TeamRestitchDefaults
 } from '../../../packages/shared/dist/team/restitch.js';
@@ -31,6 +36,7 @@ import { CatalogStepYield } from './creative-image-pool.ts';
 import { TEAM_ERROR_CODES } from '../../../packages/shared/dist/team/transport.js';
 export interface LaunchCatalogExecutionDeps {
   service: ServiceRpcClient;
+  readNameTemplates?: LaunchNameTemplateReader;
   /**
    * 057 T115: the Launch is an R2 space's. Its variations are the space's sets: the creation waits
    * for all of them before any catalog exists (never a blank catalog waiting for its videos), and
@@ -123,6 +129,37 @@ export async function executeLaunchCatalog(
     p_actor: actorId,
     p_owner: owner,
     p_fence: fence
+  };
+  let nameTemplateRead: ReturnType<LaunchNameTemplateReader> | undefined;
+  const readTemplates = () =>
+    (nameTemplateRead ??= deps.readNameTemplates?.(teamId, actorId, generationId));
+  const publish = async () => {
+    const templates = await readTemplates();
+    if (
+      templates?.campaign?.some(block => block.kind === 'field' && block.field === 'catalogName')
+    ) {
+      const name = await call(deps.service, 'service_launch_bound_catalog_name', {
+        p_team: teamId,
+        p_generation: generationId,
+        p_actor: actorId
+      });
+      const sources = parseLaunchSources(claimed.sources);
+      if (!sources || typeof name !== 'string' || !name)
+        throw new TeamFunctionError('SOURCE_CHANGED');
+      const preview = launchPreview(config, sources, name, campaignNameTemplate(templates, false));
+      if (!preview.ok) throw new TeamFunctionError('INVALID_INPUT');
+      await call(deps.service, 'service_bind_launch_campaign_names', {
+        ...authority,
+        p_catalog_name: name,
+        p_campaigns: preview.value.campaigns.map(({ ordinal, name }) => ({ ordinal, name }))
+      });
+    }
+    return call(deps.service, 'service_publish_launch_generation', {
+      p_team: teamId,
+      p_generation: generationId,
+      p_actor: actorId,
+      p_fence: fence
+    });
   };
   let currentStage = 'preparing';
   const stage = async (value: string) => {
@@ -278,12 +315,7 @@ export async function executeLaunchCatalog(
     );
     if (restored === true) {
       await stage('result_committing');
-      return await call(deps.service, 'service_publish_launch_generation', {
-        p_team: teamId,
-        p_generation: generationId,
-        p_actor: actorId,
-        p_fence: fence
-      });
+      return await publish();
     }
     await stage('preparing');
     await deps.proveSource(config, claimed.sources);
@@ -292,6 +324,7 @@ export async function executeLaunchCatalog(
     const preview = sources ? launchPreview(config, sources) : null;
     if (
       !protocolVideo &&
+      !(await readTemplates())?.catalog &&
       previous?.catalog &&
       !Object.values(config.subConfig).some(
         value => Array.isArray(value) && value.includes('catalogName')
@@ -310,12 +343,7 @@ export async function executeLaunchCatalog(
       const reused = await call(deps.service, 'service_reuse_launch_catalog', authority);
       if (reused === true) {
         await stage('result_committing');
-        return await call(deps.service, 'service_publish_launch_generation', {
-          p_team: teamId,
-          p_generation: generationId,
-          p_actor: actorId,
-          p_fence: fence
-        });
+        return await publish();
       }
     }
     // Consume the already completed local child; this executor never starts video work.
@@ -447,9 +475,29 @@ export async function executeLaunchCatalog(
             }
           }
         : deps.catalog;
+    const catalogTemplate = (await readTemplates())?.catalog;
     const created = await createDurableProductCatalog(
       {
         ...catalog,
+        ...(catalogTemplate
+          ? {
+              nameForCatalog: input => {
+                const result = renderLaunchName(
+                  catalogTemplate,
+                  catalogNameValues({
+                    ...input,
+                    ordinal: 1,
+                    date: config.launchDate,
+                    offer: sources?.offer,
+                    buyer: sources?.buyer
+                  }),
+                  512
+                );
+                if (!result.name) throw new TeamFunctionError('INVALID_INPUT');
+                return result.name;
+              }
+            }
+          : {}),
         ...(initialVideoAuthority ? { initialVideoAuthority } : {}),
         ...(Object.values(config.subConfig).some(
           value => Array.isArray(value) && value.includes('catalogName')
@@ -536,12 +584,7 @@ export async function executeLaunchCatalog(
       };
     await call(deps.service, 'service_attach_launch_catalog', authority);
     await stage('result_committing');
-    return await call(deps.service, 'service_publish_launch_generation', {
-      p_team: teamId,
-      p_generation: generationId,
-      p_actor: actorId,
-      p_fence: fence
-    });
+    return await publish();
   } catch (error) {
     if (error instanceof CatalogStepYield) {
       // The step stopped between images within this invocation's CPU. Hand the lease on at

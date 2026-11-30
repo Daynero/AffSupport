@@ -17,7 +17,7 @@ import { TeamFunctionError } from '../_shared/errors.ts';
 import { launchFailure, launchRetryAfterMs } from '../_shared/launch-failures.ts';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
 import { prepareLaunchCatalogVideoAdmission } from './launch-catalog-video.ts';
-import type { LaunchNameTemplateVersionReader } from './launch-name-templates.ts';
+import { campaignNameTemplate, type LaunchNameTemplateReader } from './launch-name-templates.ts';
 import { assertSpaceLaunchCatalog } from './launch-space-source.ts';
 
 /**
@@ -27,7 +27,7 @@ import { assertSpaceLaunchCatalog } from './launch-space-source.ts';
  * before.
  */
 export interface LaunchBatchDeps {
-  readNameTemplateVersion?: LaunchNameTemplateVersionReader;
+  readNameTemplates?: LaunchNameTemplateReader;
   spaceStorage?: (teamId: string, actorId: string) => Promise<boolean>;
 }
 
@@ -92,7 +92,7 @@ async function prepareLaunchBatch(
     deps.spaceStorage
       ? (backend ??= deps.spaceStorage(command.teamId, actorId))
       : Promise.resolve(false);
-  let nameTemplateRead: Promise<string | null> | undefined;
+  let nameTemplateRead: ReturnType<LaunchNameTemplateReader> | undefined;
   const prepared: Record<string, unknown>[] = new Array(command.items.length);
   let cursor = 0;
   const prepare = async () => {
@@ -124,11 +124,17 @@ async function prepareLaunchBatch(
         const config = parseLaunchConfig(value.config),
           sources = parseLaunchSources(value.sources);
         if (!config.ok || !sources) throw new TeamFunctionError('INVALID_INPUT');
-        const nameTemplateVersion = await (nameTemplateRead ??= deps.readNameTemplateVersion?.(
+        const templates = await (nameTemplateRead ??= deps.readNameTemplates?.(
           command.teamId,
           actorId
         ));
-        const preview = launchPreview(config.value, sources);
+        const nameTemplateVersion = templates === null ? null : templates?.version;
+        const preview = launchPreview(
+          config.value,
+          sources,
+          undefined,
+          campaignNameTemplate(templates, config.value.method === 'catalog')
+        );
         if (!preview.ok) throw new TeamFunctionError('INVALID_INPUT');
         let video: Awaited<ReturnType<typeof prepareLaunchCatalogVideoAdmission>> | null = null;
         if (config.value.method === 'catalog') {

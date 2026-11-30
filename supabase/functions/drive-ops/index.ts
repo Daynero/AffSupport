@@ -77,7 +77,7 @@ import {
   recoverLaunchBatchOther,
   type LaunchBatchDeps
 } from './launch-batch.ts';
-import { launchNameTemplateVersionReader } from './launch-name-templates.ts';
+import { launchNameTemplateReader } from './launch-name-templates.ts';
 import {
   handleCatalogRename,
   recoverCatalogRenames,
@@ -3095,7 +3095,7 @@ function existingCatalogFrom(row: Record<string, unknown> | null): ExistingCatal
 /** 057 T115: a bulk launch learns which of its spaces is an R2 one (launch-batch.ts). */
 function launchBatchDeps(service: ReturnType<typeof clients>['service']): LaunchBatchDeps {
   return {
-    readNameTemplateVersion: launchNameTemplateVersionReader(service),
+    readNameTemplates: launchNameTemplateReader(service),
     spaceStorage: async (teamId, actorId) =>
       (await spaceStorageBackendOf(service, teamId, actorId)) === 'r2'
   };
@@ -3132,6 +3132,7 @@ function spaceLaunchCatalogExecution(
   });
   return {
     service: configured.service,
+    readNameTemplates: launchNameTemplateReader(configured.service),
     spaceStorage: true,
     // Launch always creates a new reserved variation, never recreates an existing catalog.
     catalog: {
@@ -3871,6 +3872,7 @@ Deno.serve(async request => {
           return executeLaunchCatalog(
             {
               service: configured.service,
+              readNameTemplates: launchNameTemplateReader(configured.service),
               catalog: { ...catalog, readLiveCatalogs: async () => [] },
               readCatalogVideoFailure: scope =>
                 readCatalogVideoFailure(configured.service, scope, async ids => {
@@ -4371,7 +4373,7 @@ Deno.serve(async request => {
         {
           caller: configured.caller,
           service: configured.service,
-          readNameTemplateVersion: launchNameTemplateVersionReader(configured.service),
+          readNameTemplates: launchNameTemplateReader(configured.service),
           prepareForeground: async input => {
             const verified = await authorizeRestitchNativeEnrollment(request, configured.service);
             if (verified.userId !== input.actorId || verified.userId !== userId)

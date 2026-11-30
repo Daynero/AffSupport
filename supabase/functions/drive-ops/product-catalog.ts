@@ -238,6 +238,7 @@ export interface ProductCatalogDeps {
     actorId: string;
     folderId: string | null;
   }): Promise<{ materialId: string | null; live: DriveFileMetadata }>;
+  nameForCatalog?: (input: { fileName: string; variant: number; creativeCount: number }) => string;
   planName(input: {
     teamId: string;
     destinationMaterialId: string | null;
@@ -1045,7 +1046,9 @@ export async function createProductCatalog(
     teamId,
     destinationMaterialId: destination.materialId,
     live: destination.live,
-    name: productCatalogName(video.name, variant, proven.length),
+    name:
+      deps.nameForCatalog?.({ fileName: video.name, variant, creativeCount: proven.length + 1 }) ??
+      productCatalogName(video.name, variant, proven.length),
     idempotencyKey: request.idempotencyKey,
     replacingDriveFileId: live?.driveFileId ?? null
   });

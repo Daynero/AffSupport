@@ -13596,7 +13596,7 @@ export type GeneratedDatabase = {
         Args: {
           p_campaign: Json;
           p_catalog: Json;
-          p_expected_version: string;
+          p_expected_version: string | null;
           p_key: string;
           p_team: string;
         };

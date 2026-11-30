@@ -71,6 +71,7 @@ export interface CapabilitySignal {
     | 'auth_profile_refresh'
     | 'auth_profile_update'
     | `launch_defaults_${'read' | 'save' | 'apply'}_${'offer' | 'workspace'}`
+    | `launch_defaults_${'read' | 'save'}_workspace_names`
     | `launch_copy_marks_${'read' | 'write'}`
     | 'launch_notes_copy'
     | 'launch_account_picker'
@@ -849,35 +850,45 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     source: 'authoritative_table',
     note: 'Native screen preparation failures are durably reported through the scoped recovery execute credential before settlement; the closed screen code reaches analytics_catalog_updates and catalog diagnosis without clearing execution/upload fences. team-recovery-worker, team-recovery-handler and team-recovery-delegation cover restart, lost reports and pre-upload authority. screen_fetch_failed journal reasons distinguish transfer, checksum and cache-write failures without image identifiers or provider content; historical missing reasons remain unknown. Catalog and attempt IDs, profile version, trigger, result, safe code and readback confirmation are available through analytics_catalog_updates and the read-only catalog <id> command. Image refresh uses the current space single-image fallback when the live pool is empty, retaining historical rows only if no current source exists. A failed pool read records retry rather than a successful refresh. Worker regressions verify XLSX, the staged snapshot and imagesRefreshed; image URLs stay out of telemetry. Delivery proof means Drive readback of the stable sheet ID and version, not downstream ad ingestion. The video toggle projects current leased heartbeat progress before a round is due and usable-spare readiness; expired measurements remain unknown and 100 percent requires ready. No per-tick events are collected. SQL, registry refresh and catalog-video-readiness regressions verify this projection. Job/operation and usable-spare receipts are fallback evidence; rendering or viewing the readiness icon is not independently observed and does not prove sheet delivery.'
   },
-  ...(['read', 'save', 'apply'] as const).map((action): Capability => ({
-    id: `launches.defaults.${action}`,
-    tool: 'team' as const,
-    title: `Launch default settings ${action}`,
-    stages: ['requested', 'terminal'],
-    stageEvents: {
-      requested: ['operation_started'],
-      terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
-    },
-    start: (['offer', 'workspace'] as const).map(scope => ({
-      event: 'operation_started',
-      correlate: 'attempt_id' as const,
-      flowStep: `launch_defaults_${action}_${scope}`
-    })),
-    terminal: (['offer', 'workspace'] as const).flatMap(scope =>
-      (['operation_completed', 'operation_failed', 'operation_cancelled'] as const).map(event => ({
-        event,
+  ...(['read', 'save', 'apply'] as const).map((action): Capability => {
+    const steps = [
+      `launch_defaults_${action}_offer`,
+      `launch_defaults_${action}_workspace`
+    ] as const;
+    const flowSteps =
+      action === 'apply' ? steps : [...steps, `launch_defaults_${action}_workspace_names` as const];
+    return {
+      id: `launches.defaults.${action}`,
+      tool: 'team' as const,
+      title: `Launch default settings ${action}`,
+      stages: ['requested', 'terminal'],
+      stageEvents: {
+        requested: ['operation_started'],
+        terminal: ['operation_completed', 'operation_failed', 'operation_cancelled']
+      },
+      start: flowSteps.map(flowStep => ({
+        event: 'operation_started',
         correlate: 'attempt_id' as const,
-        flowStep: `launch_defaults_${action}_${scope}`
-      }))
-    ),
-    platforms: BOTH,
-    producerStatus: 'emitted' as const,
-    source: 'events' as const,
-    unobservable: [
-      'A lost save response may have committed. Missing browser delivery or an unfinished attempt remains unknown; retry the frozen request key or read the protected profile.'
-    ],
-    note: 'Closed action/scope flow_step and opaque flow/attempt IDs only. Read completion proves the RPC returned, apply completion follows the matching draft commit, and save completion follows rendered feedback. Failure proves request failure, not absence of a database commit. Profile values, offer names, buyer IDs, URLs and creative content are excluded. Scope versions and idempotency receipts guard writes. Selection replacement cancels obsolete reads. The explicit apply dialog preserves these seams, including complete age/date/URL/notes restoration and focus return without reopening the offer list: no profile or identical values offer no apply action; keeping manual values and opening profile help are intentionally unobserved, never inferred as an apply or save. Beta disables delivery; producer, SQL, UI, sanitizer and CLI regressions verify the path.'
-  })),
+        flowStep
+      })),
+      terminal: flowSteps.flatMap(flowStep =>
+        (['operation_completed', 'operation_failed', 'operation_cancelled'] as const).map(
+          event => ({
+            event,
+            correlate: 'attempt_id' as const,
+            flowStep
+          })
+        )
+      ),
+      platforms: BOTH,
+      producerStatus: 'emitted' as const,
+      source: 'events' as const,
+      unobservable: [
+        'A lost save response may have committed. Missing browser delivery or an unfinished attempt remains unknown; retry the frozen request key or read the protected profile.'
+      ],
+      note: 'Closed action/scope flow_step and opaque flow/attempt IDs only. Read completion proves the RPC returned, apply completion follows the matching draft commit, and save completion follows rendered feedback. Failure proves request failure, not absence of a database commit. Profile values, offer names, buyer IDs, URLs and creative content are excluded. Scope versions and idempotency receipts guard writes. Selection replacement cancels obsolete reads. The explicit apply dialog preserves these seams, including complete age/date/URL/notes restoration and focus return without reopening the offer list: no profile or identical values offer no apply action; keeping manual values and opening profile help are intentionally unobserved, never inferred as an apply or save. Beta disables delivery; producer, SQL, UI, sanitizer and CLI regressions verify the path.'
+    };
+  }),
   ...(['read', 'write'] as const).map((action): Capability => ({
     id: `launches.copy-marks.${action}`,
     tool: 'team' as const,
