@@ -9012,6 +9012,7 @@ export type GeneratedDatabase = {
         Returns: Json;
       };
       get_launch_defaults: { Args: { p_team: string }; Returns: Json };
+      get_launch_name_templates: { Args: { p_team: string }; Returns: Json };
       get_launch_offer_defaults: { Args: { p_offer: string; p_team: string }; Returns: Json };
       get_launch_restitch_preparation: {
         Args: { p_generation: string; p_team: string };
@@ -13587,6 +13588,16 @@ export type GeneratedDatabase = {
           p_expected_version: string;
           p_key: string;
           p_sub_config: Json;
+          p_team: string;
+        };
+        Returns: Json;
+      };
+      set_launch_name_templates: {
+        Args: {
+          p_campaign: Json;
+          p_catalog: Json;
+          p_expected_version: string;
+          p_key: string;
           p_team: string;
         };
         Returns: Json;

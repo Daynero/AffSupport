@@ -49,7 +49,7 @@ export function isLaunchNameTemplate<Field extends string>(
       (block.kind === 'text' || block.kind === 'separator') &&
       typeof block.text === 'string' &&
       block.text.length > 0 &&
-      block.text.length <= 256
+      [...block.text].length <= 256
     );
   });
 }

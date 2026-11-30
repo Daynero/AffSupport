@@ -2,6 +2,12 @@ import { attachCatalogForeground, catalogForegroundScope } from './catalog-video
 import type { CatalogForegroundExecutor } from './catalog-video-foreground';
 import {
   isRecord,
+  isLaunchNameTemplate,
+  CAMPAIGN_NAME_FIELDS,
+  CATALOG_NAME_FIELDS,
+  type CampaignNameField,
+  type CatalogNameField,
+  type LaunchNameBlock,
   launchDefaultValues,
   parseLaunchDetail,
   parseLaunchSummary,
@@ -426,6 +432,44 @@ export const launchApi = {
     );
     throwRpc(error);
     return dictionary([data])[0];
+  },
+  async nameTemplates(teamId: string) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_launch_name_templates', { p_team: teamId })
+    );
+    throwRpc(error);
+    if (data === null) return null;
+    if (
+      !isRecord(data) ||
+      typeof data.version !== 'string' ||
+      (data.campaign !== null && !isLaunchNameTemplate(data.campaign, CAMPAIGN_NAME_FIELDS)) ||
+      (data.catalog !== null && !isLaunchNameTemplate(data.catalog, CATALOG_NAME_FIELDS))
+    )
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return { campaign: data.campaign, catalog: data.catalog, version: data.version };
+  },
+  async setNameTemplates(
+    teamId: string,
+    version: string | null,
+    key: string,
+    templates: {
+      campaign: LaunchNameBlock<CampaignNameField>[] | null;
+      catalog: LaunchNameBlock<CatalogNameField>[] | null;
+    }
+  ) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('set_launch_name_templates', {
+        p_team: teamId,
+        p_expected_version: version,
+        p_key: key,
+        p_campaign: wire(templates.campaign),
+        p_catalog: wire(templates.catalog)
+      })
+    );
+    throwRpc(error);
+    if (!isRecord(data) || typeof data.version !== 'string')
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return { version: data.version };
   },
   async defaults(teamId: string, offerId?: string) {
     const { data, error } = await withFreshSession(() =>
