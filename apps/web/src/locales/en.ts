@@ -691,13 +691,10 @@ export const en = {
   launchNameCatalog: 'Catalog name',
   launchNameRemove: 'Remove block',
   launchNameEmpty: 'No name',
-  launchNameWithOffer: 'With offer',
-  launchNameWithoutOffer: 'Without offer',
-  launchNameBlockHint: 'Select a block to edit it. Drag anywhere on a block to reorder it.',
+  launchNameBlockHint: 'Click to edit · Drag to reorder',
   launchNameDraftRestored: 'Your unsaved draft was restored.',
   launchNameDraftConflict:
     'Your draft was restored. The workspace template changed since you started. Cancel to discard the draft and reopen the current template.',
-  launchNameBlocks: 'Template blocks',
   launchNameDefaultBlocks:
     'The default name appears below. Add a block to build your own template.',
   launchNameBlockFormat: 'Field format',

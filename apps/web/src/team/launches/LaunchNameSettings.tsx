@@ -2,7 +2,7 @@ import { CollisionPriority, CollisionType, type CollisionDetector } from '@dnd-k
 import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom';
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
-import { ArrowLeft, ArrowRight, GripVertical } from 'lucide-react';
+import { ArrowLeft, ArrowRight, GripVertical, X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -20,7 +20,6 @@ import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchApi } from '../../api/team';
 import {
   Button,
-  Checkbox,
   Chip,
   DropdownMenu,
   IconButton,
@@ -77,8 +76,7 @@ const templateSensors = [
   PointerSensor.configure({
     activatorElements: source => [source.element],
     activationConstraints: () => [new PointerActivationConstraints.Distance({ value: 5 })],
-    preventActivation: event =>
-      !(event.target instanceof Element) || Boolean(event.target.closest('.ui-chip-remove'))
+    preventActivation: event => !(event.target instanceof Element)
   }),
   KeyboardSensor
 ];
@@ -105,12 +103,14 @@ function SortableNameBlock({
   id,
   index,
   editable,
+  kind,
   label,
   children
 }: {
   id: string;
   index: number;
   editable: boolean;
+  kind: LaunchNameBlock<string>['kind'];
   label: string;
   children: React.ReactNode;
 }) {
@@ -126,8 +126,10 @@ function SortableNameBlock({
     <div
       ref={sortable.ref}
       className="launch-name-block"
+      data-kind={kind}
       data-editable={editable || undefined}
       data-dragging={sortable.isDragging || undefined}
+      data-drop-target={sortable.isDropTarget || undefined}
     >
       {editable && (
         <IconButton
@@ -181,9 +183,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   const fieldMenu = useRef<HTMLButtonElement>(null);
   const [showFields, setShowFields] = useState(false);
   const [text, setText] = useState('');
-  const [withoutOffer, setWithoutOffer] = useState(false);
-  const values = withoutOffer ? { ...example, offer: undefined } : example;
-  const rendered = blocks ? renderLaunchName(blocks, values, 2000).name : defaultName;
+  const rendered = blocks ? renderLaunchName(blocks, example, 2000).name : defaultName;
   const insert = (block: LaunchNameBlock<Field>) => {
     setSelected(blocks?.length ?? 0);
     onChange([...(blocks ?? []), block]);
@@ -198,14 +198,19 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   return (
     <section className="flex min-w-0 flex-col gap-3" aria-label={title}>
       <div className="flex flex-col gap-2">
-        <span className="text-caption font-medium">{t('launchNameBlocks')}</span>
-        {editable && Boolean(blocks?.length) && (
-          <span className="text-caption text-ink-muted">{t('launchNameBlockHint')}</span>
-        )}
-        <div className="flex min-h-12 flex-wrap items-center gap-2 rounded-sm border p-2">
-          {!blocks?.length && (
-            <span className="text-caption text-ink-muted">{t('launchNameDefaultBlocks')}</span>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <span className="text-caption font-medium">{t('launchesPreview')}</span>
+          {editable && Boolean(blocks?.length) && (
+            <span className="text-caption text-ink-muted">{t('launchNameBlockHint')}</span>
           )}
+        </div>
+        <div className="launch-name-preview flex min-h-12 flex-wrap items-center gap-1 rounded-sm border p-2">
+          <output
+            className={blocks?.length ? 'sr-only' : 'break-words text-body font-medium'}
+            aria-live="polite"
+          >
+            {rendered || t('launchNameEmpty')}
+          </output>
           <DragDropProvider
             sensors={templateSensors}
             onDragEnd={event => {
@@ -226,12 +231,14 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                   id={blockId(block)}
                   index={index}
                   editable={editable}
+                  kind={block.kind}
                   label={`${t('launchNameReorderBlock')} ${label}`}
                 >
                   <Chip
                     selected={selected === index}
                     size="sm"
                     className="launch-name-token"
+                    title={label}
                     onSelect={editable ? () => setSelected(index) : undefined}
                     onKeyDown={event => {
                       if (!editable || !event.altKey) return;
@@ -240,27 +247,31 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                         reorder(index, index + (event.key === 'ArrowLeft' ? -1 : 1));
                       }
                     }}
-                    onRemove={
-                      editable
-                        ? () => {
-                            setSelected(null);
-                            const rest = blocks.filter((_, slot) => slot !== index);
-                            onChange(rest.length ? rest : null);
-                          }
-                        : undefined
-                    }
-                    removeLabel={`${t('launchNameRemove')} ${label}`}
                   >
-                    {label}
-                    {block.kind === 'field' && block.format ? ` · ${block.format}` : ''}
+                    {block.kind === 'field' ? (
+                      <>
+                        <span className="sr-only">
+                          {label}
+                          {block.format ? ` · ${block.format}` : ''}
+                        </span>
+                        <span aria-hidden="true">
+                          {renderLaunchName([block], example, 2000).name || label}
+                        </span>
+                      </>
+                    ) : (
+                      label || '␣'
+                    )}
                   </Chip>
                 </SortableNameBlock>
               );
             })}
           </DragDropProvider>
         </div>
+        {!blocks?.length && editable && (
+          <span className="text-caption text-ink-muted">{t('launchNameDefaultBlocks')}</span>
+        )}
         {editable && selected !== null && selectedBlock && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="launch-name-inspector flex flex-wrap items-center gap-2">
             {selectedBlock.kind !== 'field' && (
               <Input
                 aria-label={t('launchNameEditBlock')}
@@ -314,25 +325,21 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
             >
               <ArrowRight size={ICON_SIZE} strokeWidth={ICON_STROKE} />
             </IconButton>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={t('launchNameRemove')}
+              onClick={() => {
+                setSelected(null);
+                const remaining = blocks!.filter((_, index) => index !== selected);
+                onChange(remaining.length ? remaining : null);
+              }}
+            >
+              <X size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+            </IconButton>
           </div>
         )}
       </div>
-      <div className="flex flex-col gap-1">
-        <span className="text-caption font-medium">{t('launchesPreview')}</span>
-        <output
-          className="block break-words rounded-sm border px-4 py-3 text-body font-medium"
-          aria-live="polite"
-        >
-          {rendered || t('launchNameEmpty')}
-        </output>
-      </div>
-      {blocks?.some(block => block.kind === 'field' && block.field === 'offer') && (
-        <Checkbox
-          label={t('launchNameWithoutOffer')}
-          checked={withoutOffer}
-          onChange={setWithoutOffer}
-        />
-      )}
       {editable && (
         <>
           <div>

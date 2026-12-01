@@ -87,9 +87,9 @@ it('changes the format of an existing field in place', async () => {
   render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
   const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
   fireEvent.click(campaign.getByRole('button', { name: 'Budget · usd' }));
-  expect(campaign.getByText('$25')).toBeTruthy();
+  expect(campaign.getByRole('status').textContent).toBe('$25');
   fireEvent.click(campaign.getByRole('button', { name: 'Original' }));
-  expect(campaign.getByText('25')).toBeTruthy();
+  expect(campaign.getByRole('status').textContent).toBe('25');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() =>
     expect(api.setNameTemplates).toHaveBeenCalledWith('team', '4', expect.any(String), {

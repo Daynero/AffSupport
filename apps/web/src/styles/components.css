@@ -5592,28 +5592,57 @@
   min-width: 0;
 }
 
+.launch-name-preview {
+  background: var(--color-neutral-surface);
+}
+
 .launch-name-block {
+  position: relative;
   display: inline-flex;
   min-width: 0;
   max-width: 100%;
   align-items: center;
-  border: 1px solid var(--color-neutral-border);
-  border-radius: var(--radius-sm);
 }
 
 .launch-name-block .launch-name-token {
   min-width: 0;
+  min-height: var(--control-height-sm);
+  height: auto;
+  padding-inline: var(--space-2);
   border-radius: var(--radius-sm);
 }
 
+.launch-name-block[data-kind='field'] .launch-name-token {
+  background: var(--color-secondary-soft);
+  color: var(--color-secondary-text);
+}
+
+.launch-name-block[data-kind='text'] .launch-name-token,
+.launch-name-block[data-kind='separator'] .launch-name-token {
+  background: transparent;
+  border-color: transparent;
+}
+
+.launch-name-block[data-editable]:hover .launch-name-token,
+.launch-name-block .launch-name-token.is-selected {
+  border-color: var(--color-secondary-solid);
+}
+
+.launch-name-block[data-drop-target] {
+  box-shadow: inset 0 -2px var(--color-secondary-solid);
+}
+
 .launch-name-block[data-dragging] {
-  background: var(--color-surface);
-  border-color: var(--color-neutral-border-strong);
+  z-index: 1;
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-surface-raised);
+  outline: 2px solid var(--color-secondary-solid);
 }
 
 .launch-name-block[data-editable] {
   cursor: grab;
   touch-action: none;
+  user-select: none;
 }
 
 .launch-name-block[data-editable] :is(.launch-name-grip, .ui-chip-press) {
@@ -5625,6 +5654,20 @@
   cursor: grabbing;
 }
 
-.launch-name-grip {
-  flex: none;
+.launch-name-block .launch-name-grip {
+  position: absolute;
+  inset-inline-start: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.launch-name-block .launch-name-grip:focus-visible {
+  z-index: 2;
+  opacity: 1;
+  background: var(--color-neutral-surface-raised);
+}
+
+.launch-name-inspector > :first-child:is(.ui-field, .ui-input, .ui-input-wrap) {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
