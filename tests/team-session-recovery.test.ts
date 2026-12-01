@@ -26,6 +26,7 @@ const ownerSession = {
 };
 const auth = { refreshSession: vi.fn(), getSession: vi.fn() };
 const rpc = vi.fn();
+const invoke = vi.fn();
 // A PostgREST builder re-executes the same HTTP request when awaited again.
 const request = (...args: unknown[]) =>
   Object.assign(rpc(...args), {
@@ -39,8 +40,9 @@ vi.mock('../apps/web/src/lib/config', () => ({
   }
 }));
 
-vi.mock('@supabase/supabase-js', () => ({
-  createClient: () => ({ auth, rpc })
+vi.mock('@supabase/supabase-js', async importOriginal => ({
+  ...(await importOriginal<typeof import('@supabase/supabase-js')>()),
+  createClient: () => ({ auth, rpc, functions: { invoke } })
 }));
 
 const { withFreshSession, isRejectedApiToken } = await import('../apps/web/src/lib/supabase');
@@ -57,6 +59,53 @@ beforeEach(() => {
   auth.getSession.mockReset().mockResolvedValue({ data: { session: ownerSession }, error: null });
   auth.refreshSession.mockReset();
   rpc.mockReset();
+  invoke.mockReset();
+});
+
+describe('Launch generation session recovery', () => {
+  const authRefusal = () => ({
+    data: null,
+    error: {
+      context: Response.json(
+        { ok: false, error: { code: 'AUTH_REQUIRED', retryable: false } },
+        { status: 401 }
+      )
+    }
+  });
+
+  it('binds one retry to the refreshed session and the original generation request', async () => {
+    const { launchApi } = await import('../apps/web/src/api/launches');
+    const result = { id: 'generation', state: 'accepted' };
+    invoke
+      .mockResolvedValueOnce(authRefusal())
+      .mockResolvedValueOnce({ data: { ok: true, value: result }, error: null });
+    auth.refreshSession.mockResolvedValue({
+      data: { session: { ...ownerSession, access_token: 'new' } },
+      error: null
+    });
+    await expect(launchApi.generate('team', 'launch', '1', 'key')).resolves.toEqual(result);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(auth.refreshSession).toHaveBeenCalledOnce();
+    expect(invoke.mock.calls[1]).toEqual([
+      'drive-ops/launches/generate',
+      { body: invoke.mock.calls[0][1].body, headers: { Authorization: 'Bearer new' } }
+    ]);
+    expect(invoke.mock.calls[1][1].body.requestKey).toBe('key');
+  });
+
+  it('does not retry after the launch was canceled during session refresh', async () => {
+    const { launchApi } = await import('../apps/web/src/api/launches');
+    const controller = new AbortController();
+    invoke.mockResolvedValue(authRefusal());
+    auth.refreshSession.mockImplementation(async () => {
+      controller.abort();
+      return { data: { session: { ...ownerSession, access_token: 'new' } }, error: null };
+    });
+    await expect(
+      launchApi.generate('team', 'launch', '1', 'key', undefined, undefined, controller.signal)
+    ).rejects.toMatchObject({ code: 'AUTH_REQUIRED' });
+    expect(invoke).toHaveBeenCalledOnce();
+  });
 });
 
 describe('recovering a rejected access token', () => {
