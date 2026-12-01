@@ -6,11 +6,12 @@ import {
   renderLaunchName
 } from '../packages/shared/src/team/launches/name-template';
 import { launchCampaignName } from '../packages/shared/src/team/launches/naming';
-import { launchPreview } from '../packages/shared/src/team/launches/preview';
+import { launchNamingPreview, launchPreview } from '../packages/shared/src/team/launches/preview';
 import { launchConfig, launchSources } from './fixtures/launches';
 
 describe('launch name templates', () => {
   it('keeps literal spacing and drops redundant separators around missing fields', () => {
+    const parts: string[] = [];
     const result = renderLaunchName(
       [
         { kind: 'separator', text: '-' },
@@ -22,8 +23,12 @@ describe('launch name templates', () => {
         { kind: 'separator', text: '-' }
       ],
       { creative: 'Video' },
-      100
+      100,
+      (index, value) => {
+        parts[index] = value;
+      }
     );
+    expect(parts.join('')).toBe(result.name);
     expect(result).toEqual({ name: 'Prefix  | Video', truncated: false });
   });
 
@@ -115,6 +120,13 @@ it('only includes the catalog marker for catalog launches', () => {
     ],
     maxLength: 80
   };
+  for (const method of ['catalog', 'other'] as const) {
+    const config = launchConfig({ method });
+    const result = launchPreview(config, launchSources, undefined, template);
+    expect(launchNamingPreview(config, launchSources, template.blocks)).toEqual(
+      result.ok && result.value.campaigns
+    );
+  }
   const catalog = launchPreview(
     launchConfig({ method: 'catalog' }),
     launchSources,

@@ -9,6 +9,7 @@ import { observeBackgroundSetup } from '../catalog-updater/backgroundSetupAnalyt
 import { recoveryInstallation } from '../../api/recovery-installation.js';
 import { useLaunchListSelection } from './useLaunchListSelection.js';
 import { useOptionalToasts } from '../../components/toast';
+import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchBatchLoading, launchMutation } from './analytics';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
@@ -168,7 +169,7 @@ function LaunchSpaceContent({
   const createAnchor = useRef<HTMLButtonElement>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [showQuickCatalogs, setShowQuickCatalogs] = useState(false);
-  const [showNameSettings, setShowNameSettings] = useState(false);
+  const [showNameSettings, setShowNameSettings] = useState<'campaign' | 'catalog' | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const archiveRunning = useRef(false);
@@ -233,6 +234,31 @@ function LaunchSpaceContent({
   const sessionRequest = useRef(0);
   const listRequest = useRef(0);
   const open = query.launchId ?? null;
+  const [campaignTemplate, setCampaignTemplate] =
+    useState<NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['campaign']>(null);
+  const nameRead = useRef(0);
+  const [templateReadError, setTemplateReadError] = useState<unknown>();
+  useEffect(() => {
+    const read = ++nameRead.current;
+    setCampaignTemplate(null);
+    setTemplateReadError(undefined);
+    if (!open) return;
+    const observation = observeLaunchDefaults('read', 'workspace_names');
+    void launchApi
+      .nameTemplates(teamId)
+      .then(value => {
+        observation.finish('success');
+        if (read === nameRead.current) setCampaignTemplate(value?.campaign ?? null);
+      })
+      .catch(cause => {
+        observation.finish('failure', cause);
+        if (read === nameRead.current) setTemplateReadError(cause);
+      });
+    return () => {
+      observation.finish('cancelled');
+      nameRead.current++;
+    };
+  }, [open, teamId]);
   const sessionIdentity = useRef({ open, key: crypto.randomUUID() });
   if (sessionIdentity.current.open !== open)
     sessionIdentity.current = { open, key: crypto.randomUUID() };
@@ -774,7 +800,10 @@ function LaunchSpaceContent({
             </TaskFiltersButton>
           </TaskDateFilterControl>
           <div className="ms-auto flex flex-wrap items-center gap-2">
-            <IconButton label={t('launchNameSettings')} onClick={() => setShowNameSettings(true)}>
+            <IconButton
+              label={t('launchNameSettings')}
+              onClick={() => setShowNameSettings('campaign')}
+            >
               <Settings2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
             </IconButton>
             {actorId && can('upload') ? (
@@ -1172,16 +1201,9 @@ function LaunchSpaceContent({
           teamId={teamId}
           actorId={actorId}
           defaults={defaults?.config.catalog}
+          onNameTemplate={() => setShowNameSettings('catalog')}
           canRename={can('edit')}
           onClose={() => setShowQuickCatalogs(false)}
-        />
-      )}
-      {showNameSettings && (
-        <LaunchNameSettings
-          teamId={teamId}
-          actorId={actorId}
-          editable={can('manage_metadata')}
-          onClose={() => setShowNameSettings(false)}
         />
       )}
       {open && ready && (open === 'new' || visibleDetail) && (
@@ -1231,6 +1253,9 @@ function LaunchSpaceContent({
             historical={Boolean(query.revisionId)}
             onChange={changed}
             onClose={() => route(null)}
+            templateReadError={templateReadError}
+            campaignTemplate={campaignTemplate}
+            onNameTemplate={() => setShowNameSettings('campaign')}
             closeRequestRef={closeRequestRef}
             onDictionaries={async () => {
               const d = await launchApi.dictionaries(teamId);
@@ -1245,6 +1270,20 @@ function LaunchSpaceContent({
             }}
           />
         </Modal>
+      )}
+      {showNameSettings && (
+        <LaunchNameSettings
+          initialTab={showNameSettings}
+          onApplied={campaign => {
+            nameRead.current++;
+            setTemplateReadError(undefined);
+            setCampaignTemplate(campaign);
+          }}
+          teamId={teamId}
+          actorId={actorId}
+          editable={can('manage_metadata')}
+          onClose={() => setShowNameSettings(null)}
+        />
       )}
     </section>
   );

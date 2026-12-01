@@ -95,6 +95,9 @@ const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
   sub3: 'launchesSubSettings'
 };
 export function LaunchSession({
+  onNameTemplate,
+  campaignTemplate,
+  templateReadError,
   teamId,
   detail,
   initialMaterialId,
@@ -117,6 +120,9 @@ export function LaunchSession({
   onDictionaries,
   refusedCode = null
 }: {
+  templateReadError?: unknown;
+  campaignTemplate?: NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['campaign'];
+  onNameTemplate?: () => void;
   teamId: string;
   detail: LaunchDetail | null;
   initialMaterialId?: string | null;
@@ -1030,7 +1036,17 @@ export function LaunchSession({
       setError(t('launchesSourcesUnavailable'));
       return;
     }
-    const preview = launchPreview(parsed.value, sources);
+    const waitForCatalog =
+      parsed.value.method === 'catalog' &&
+      campaignTemplate?.some(block => block.kind === 'field' && block.field === 'catalogName');
+    const preview = launchPreview(
+      parsed.value,
+      sources,
+      undefined,
+      campaignTemplate && !waitForCatalog
+        ? { blocks: campaignTemplate, maxLength: 2000 }
+        : undefined
+    );
     if (!preview.ok) {
       generation.blocked('INVALID_INPUT');
       setError(invalidFieldsMessage(preview.errors));
@@ -2019,6 +2035,9 @@ export function LaunchSession({
             </Alert>
           )}
           <DeferredLaunchEditor
+            templateReadError={templateReadError}
+            campaignTemplate={campaignTemplate}
+            onNameTemplate={onNameTemplate}
             teamId={teamId}
             config={draft.config}
             sourceNotice={

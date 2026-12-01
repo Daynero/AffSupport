@@ -3039,11 +3039,12 @@ function runQuickCatalogRecovery(
 ) {
   return runQuickCatalogRows(
     configured.service,
-    async (catalogRequest, actorId) => {
+    async (catalogRequest, actorId, nameForCatalog) => {
       if (
         (await spaceStorageBackendOf(configured.service, catalogRequest.teamId, actorId)) === 'r2'
       ) {
         return createSpaceProductCatalog(request, configured, catalogRequest, actorId, {
+          nameForCatalog,
           readLiveCatalogs: async () => []
         });
       }
@@ -3064,7 +3065,7 @@ function runQuickCatalogRecovery(
             )
           : undefined;
       return createDurableProductCatalog(
-        { ...catalog, readLiveCatalogs: async () => [], initialVideoAuthority },
+        { ...catalog, nameForCatalog, readLiveCatalogs: async () => [], initialVideoAuthority },
         catalogIntentStore(
           configured.service,
           catalogRequest.teamId,

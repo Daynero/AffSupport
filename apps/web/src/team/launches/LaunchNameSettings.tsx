@@ -2,15 +2,13 @@ import { CollisionPriority, CollisionType, type CollisionDetector } from '@dnd-k
 import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom';
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
-import { ArrowLeft, ArrowRight, GripVertical, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Plus, Undo2, X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   CAMPAIGN_NAME_FIELDS,
   CATALOG_NAME_FIELDS,
   isLaunchNameTemplate,
-  launchCampaignName,
-  productCatalogName,
   renderLaunchName,
   type CampaignNameField,
   type CatalogNameField,
@@ -20,7 +18,7 @@ import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchApi } from '../../api/team';
 import {
   Button,
-  Chip,
+  Popover,
   DropdownMenu,
   IconButton,
   Input,
@@ -111,7 +109,7 @@ const defaultCatalogBlocks: LaunchNameBlock<CatalogNameField>[] = [
 const templateSensors = [
   PointerSensor.configure({
     activatorElements: source => [source.element],
-    activationConstraints: () => [new PointerActivationConstraints.Distance({ value: 5 })],
+    activationConstraints: () => [new PointerActivationConstraints.Distance({ value: 4 })],
     preventActivation: event => !(event.target instanceof Element)
   }),
   KeyboardSensor
@@ -141,45 +139,59 @@ function SortableNameBlock({
   editable,
   kind,
   label,
-  children
+  active,
+  highlighted,
+  children,
+  onHover,
+  onSelect,
+  onMove
 }: {
   id: string;
   index: number;
   editable: boolean;
   kind: LaunchNameBlock<string>['kind'];
   label: string;
+  active: boolean;
+  highlighted: boolean;
   children: React.ReactNode;
+  onHover: (id: string | null) => void;
+  onSelect: (anchor: HTMLElement) => void;
+  onMove: (offset: number) => void;
 }) {
-  const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const sortable = useSortable({
+  const { ref, isDragging } = useSortable({
     id,
     index,
     disabled: !editable,
     collisionDetector: templateBlockCollision,
-    transition: { duration: reducedMotion ? 0 : 200 }
+    transition: {
+      duration: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 160
+    }
   });
   return (
-    <div
-      ref={sortable.ref}
+    <button
+      type="button"
+      ref={ref}
       className="launch-name-block"
       data-kind={kind}
-      data-editable={editable || undefined}
-      data-dragging={sortable.isDragging || undefined}
-      data-drop-target={sortable.isDropTarget || undefined}
+      data-highlighted={highlighted || undefined}
+      data-dragging={isDragging || undefined}
+      aria-label={label}
+      aria-pressed={active}
+      disabled={!editable}
+      onPointerEnter={() => onHover(id)}
+      onPointerLeave={() => onHover(null)}
+      onFocus={() => onHover(id)}
+      onBlur={() => onHover(null)}
+      onClick={event => onSelect(event.currentTarget)}
+      onKeyDown={event => {
+        if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+          event.preventDefault();
+          onMove(event.key === 'ArrowLeft' ? -1 : 1);
+        }
+      }}
     >
-      {editable && (
-        <IconButton
-          ref={sortable.handleRef}
-          label={label}
-          size="sm"
-          title=""
-          className="launch-name-grip"
-        >
-          <GripVertical size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </IconButton>
-      )}
       {children}
-    </div>
+    </button>
   );
 }
 
@@ -187,169 +199,286 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   title,
   fields,
   example,
-  defaultName,
   defaultBlocks,
-  blocks,
+  nameLimit,
+  onDragging,
+  blocks: stored,
   editable,
   onChange
 }: {
   title: string;
   fields: readonly Field[];
   example: Record<Field, string>;
-  defaultName: string;
   defaultBlocks: LaunchNameBlock<Field>[];
+  nameLimit: number;
+  onDragging: (active: boolean) => void;
   blocks: LaunchNameBlock<Field>[] | null;
   editable: boolean;
   onChange: (blocks: LaunchNameBlock<Field>[] | null) => void;
 }) {
   const { t } = useI18n();
-  const blockIds = useRef(new WeakMap<LaunchNameBlock<Field>, string>());
+  const blocks = stored ?? defaultBlocks;
+  const ids = useRef(new WeakMap<LaunchNameBlock<Field>, string>());
   const blockId = (block: LaunchNameBlock<Field>) => {
-    const existing = blockIds.current.get(block);
-    if (existing) return existing;
-    const id = crypto.randomUUID();
-    blockIds.current.set(block, id);
+    const id = ids.current.get(block) ?? crypto.randomUUID();
+    ids.current.set(block, id);
     return id;
   };
-  const [selected, setSelected] = useState<number | null>(null);
-  const selectedBlock = selected === null ? undefined : blocks?.[selected];
-  const replaceSelectedBlock = (updated: LaunchNameBlock<Field>) => {
-    if (selected === null || !selectedBlock || !blocks) return;
-    blockIds.current.set(updated, blockId(selectedBlock));
-    onChange(blocks.map((block, index) => (index === selected ? updated : block)));
+  const anchor = useRef<HTMLElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const [adding, setAdding] = useState(false);
+  const [selected, select] = useState<string | null>(null);
+  const [inspecting, inspect] = useState(false);
+  const [hover, setHover] = useState<string | null>(null);
+  const [mirror, setMirror] = useState<{ preview: boolean; from: number; to: number } | null>(null);
+  const [history, setHistory] = useState<(typeof stored)[]>([]);
+  const selectedIndex = blocks.findIndex(block => blockId(block) === selected);
+  const current = blocks[selectedIndex];
+  const change = (next: typeof stored) => {
+    setHistory(previous => [...previous.slice(-39), stored]);
+    onChange(next);
   };
-  const fieldMenu = useRef<HTMLButtonElement>(null);
-  const [showFields, setShowFields] = useState(false);
-  const [text, setText] = useState('');
-  const rendered = blocks ? renderLaunchName(blocks, example, 2000).name : defaultName;
   const insert = (block: LaunchNameBlock<Field>) => {
-    setSelected(blocks?.length ?? 0);
-    onChange([...(blocks ?? []), block]);
+    change([...blocks, block]);
+    select(blockId(block));
+    setAdding(false);
+    requestAnimationFrame(() => {
+      anchor.current =
+        addButton.current
+          ?.closest('section')
+          ?.querySelector<HTMLElement>('.launch-name-builder [aria-pressed="true"]') ?? null;
+      inspect(Boolean(anchor.current));
+    });
+  };
+  const replace = (block: LaunchNameBlock<Field>) => {
+    if (!current) return;
+    ids.current.set(block, blockId(current));
+    change(blocks.map(item => (item === current ? block : item)));
+  };
+  const moved = (from: number, to: number) => {
+    const next = [...blocks];
+    next.splice(to, 0, next.splice(from, 1)[0]!);
+    return next;
   };
   const reorder = (from: number, to: number) => {
-    if (!blocks || from === to || to < 0 || to >= blocks.length) return;
-    const updated = [...blocks];
-    updated.splice(to, 0, updated.splice(from, 1)[0]!);
-    onChange(updated);
-    setSelected(to);
+    if (from === to || to < 0 || to >= blocks.length) return;
+    change(moved(from, to));
+    select(blockId(blocks[from]!));
   };
-  const renderBlocks = (preview: boolean) => (
-    <DragDropProvider
-      sensors={templateSensors}
-      onDragEnd={event => {
-        const source = event.operation.source;
-        if (event.canceled || !source || !isSortable(source) || !blocks) return;
-        const from = blocks.findIndex(block => blockId(block) === source.id);
-        if (from >= 0) reorder(from, source.index);
-      }}
-    >
-      {blocks?.map((block, index) => {
-        const label =
-          block.kind === 'field'
-            ? t(`launchNameField_${block.field}`)
-            : block.text.replaceAll(' ', '␣');
-        return (
-          <SortableNameBlock
-            key={blockId(block)}
-            id={blockId(block)}
-            index={index}
-            editable={editable}
-            kind={block.kind}
-            label={`${t('launchNameReorderBlock')} ${label}`}
-          >
-            <Chip
-              selected={selected === index}
-              size="sm"
-              className="launch-name-token"
-              title={label}
-              onSelect={editable ? () => setSelected(index) : undefined}
-              onKeyDown={event => {
-                if (!editable || !event.altKey) return;
-                if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                  event.preventDefault();
-                  reorder(index, index + (event.key === 'ArrowLeft' ? -1 : 1));
-                }
+  const label = (block: LaunchNameBlock<Field>) =>
+    block.kind === 'field'
+      ? t(`launchNameField_${block.field}`)
+      : block.text === ' '
+        ? t('launchNameSpace')
+        : block.text;
+  const renderBlocks = (preview: boolean) => {
+    const list = mirror && mirror.preview !== preview ? moved(mirror.from, mirror.to) : blocks;
+    const parts = new Map<number, string>();
+    if (preview)
+      renderLaunchName(list, example, nameLimit, (index, value) => parts.set(index, value));
+    const visibleIndices = [...parts.keys()];
+    return (
+      <DragDropProvider
+        sensors={templateSensors}
+        onDragStart={() => {
+          onDragging(true);
+          inspect(false);
+          setAdding(false);
+        }}
+        onDragOver={event => {
+          const { source, target } = event.operation;
+          if (!source || !target || !isSortable(target) || source.id === target.id) return;
+          const from = blocks.findIndex(block => blockId(block) === source.id);
+          if (from >= 0)
+            setMirror({
+              preview,
+              from,
+              to: preview ? visibleIndices[target.index]! : target.index
+            });
+        }}
+        onDragEnd={event => {
+          onDragging(false);
+          setMirror(null);
+          const source = event.operation.source;
+          if (event.canceled || !event.operation.target || !source || !isSortable(source)) return;
+          const from = blocks.findIndex(block => blockId(block) === source.id);
+          if (from >= 0) reorder(from, preview ? visibleIndices[source.index]! : source.index);
+        }}
+      >
+        {list.map((block, index) => {
+          const id = blockId(block);
+          const name = label(block);
+          const display =
+            block.kind === 'field' && block.field === 'catalogMark' ? t('launchNameMarker') : name;
+          const value = parts.get(index);
+          if (preview && value === undefined) return null;
+          return (
+            <SortableNameBlock
+              key={id}
+              id={id}
+              index={preview ? visibleIndices.indexOf(index) : index}
+              kind={block.kind}
+              editable={editable}
+              active={selected === id}
+              highlighted={hover === id}
+              onHover={setHover}
+              label={
+                preview
+                  ? t('launchesPreview') + ' · ' + name
+                  : name + (block.kind === 'field' && block.format ? ' · ' + block.format : '')
+              }
+              onSelect={element => {
+                anchor.current = element;
+                select(id);
+                inspect(true);
               }}
+              onMove={offset => reorder(index, index + offset)}
             >
-              {preview ? (
-                <>
-                  <span className="sr-only">
-                    {t('launchesPreview')} · {label}
-                  </span>
-                  <span aria-hidden="true">
-                    {block.kind === 'field'
-                      ? renderLaunchName([block], example, 2000).name || label
-                      : block.text || ' '}
-                  </span>
-                </>
-              ) : (
-                <>
-                  {label || '␣'}
-                  {block.kind === 'field' && block.format ? ` · ${block.format}` : ''}
-                </>
-              )}
-            </Chip>
-          </SortableNameBlock>
-        );
-      })}
-    </DragDropProvider>
-  );
+              {preview ? value : display}
+            </SortableNameBlock>
+          );
+        })}
+      </DragDropProvider>
+    );
+  };
+  const rendered = renderLaunchName(blocks, example, nameLimit).name;
   return (
-    <section className="flex min-w-0 flex-col gap-3" aria-label={title}>
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <span className="text-caption font-medium">{t('launchesPreview')}</span>
-          {editable && Boolean(blocks?.length) && (
-            <span className="text-caption text-ink-muted">{t('launchNamePreviewHint')}</span>
+    <section className="launch-name-editor" aria-label={title}>
+      <div className="launch-name-sample">
+        <h3>{t('launchNameExample')}</h3>
+        <output className="sr-only" aria-live="polite">
+          {rendered || t('launchNameEmpty')}
+        </output>
+        <div className="launch-name-preview">
+          {renderBlocks(true)}
+          {!rendered && <span className="text-caption text-ink-muted">{t('launchNameEmpty')}</span>}
+        </div>
+      </div>
+      <div className="launch-name-builder">
+        <h3>{t('launchNameBuilder')}</h3>
+        <div className="launch-name-parts">
+          {renderBlocks(false)}
+          {editable && (
+            <Button
+              ref={addButton}
+              size="sm"
+              variant="outline"
+              disabled={blocks.length >= 100}
+              aria-haspopup="menu"
+              aria-expanded={adding}
+              onClick={() => setAdding(!adding)}
+            >
+              <Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+              {t('launchNameAddBlock')}
+            </Button>
           )}
         </div>
-        <div className="launch-name-preview flex flex-wrap items-center rounded-sm border px-3 py-2">
-          <output
-            className={blocks?.length ? 'sr-only' : 'break-words text-body font-medium'}
-            aria-live="polite"
-          >
-            {rendered || t('launchNameEmpty')}
-          </output>
-          {blocks?.length ? renderBlocks(true) : null}
-        </div>
-        {!blocks?.length && editable && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => onChange(defaultBlocks)}>
-              {t('launchNameEditDefault')}
+        <DropdownMenu
+          open={adding}
+          onClose={() => setAdding(false)}
+          anchor={addButton}
+          label={t('launchNameAddBlock')}
+          items={[
+            {
+              id: 'literal',
+              label: t('launchNameLiteral'),
+              onSelect: () => insert({ kind: 'text', text: t('launchNameLiteral') })
+            },
+            {
+              id: 'separator',
+              label: t('launchNameSeparator'),
+              onSelect: () => insert({ kind: 'separator', text: ' ' })
+            },
+            { heading: t('launchNameFields') },
+            ...fields.map(field => ({
+              id: field,
+              label: t(`launchNameField_${field}`),
+              trailing: example[field],
+              onSelect: () => insert({ kind: 'field', field })
+            }))
+          ]}
+        />
+      </div>
+      {editable && (
+        <div className="flex flex-wrap items-center gap-2">
+          {history.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                onChange(history[history.length - 1] ?? null);
+                setHistory(history.slice(0, -1));
+                inspect(false);
+                select(null);
+              }}
+            >
+              <Undo2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+              {t('launchNameUndo')}
             </Button>
-          </div>
-        )}
-        {Boolean(blocks?.length) && (
-          <div className="launch-name-builder flex flex-col gap-2">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <span className="text-caption font-medium">{t('launchNameBuilder')}</span>
-              {editable && (
-                <span className="text-caption text-ink-muted">{t('launchNameBlockHint')}</span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-1">{renderBlocks(false)}</div>
-          </div>
-        )}
-        {editable && selected !== null && selectedBlock && (
-          <div className="launch-name-inspector flex flex-wrap items-center gap-2">
-            {selectedBlock.kind !== 'field' && (
+          )}
+          {stored && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                change(null);
+                inspect(false);
+                select(null);
+              }}
+            >
+              {t('launchNameRestoreDefault')}
+            </Button>
+          )}
+        </div>
+      )}
+      {editable && current && (
+        <Popover
+          key={selected}
+          open={inspecting}
+          anchor={anchor}
+          frequent
+          initialFocus={current.kind === 'field' ? undefined : 'input'}
+          onClose={() => inspect(false)}
+          label={label(current)}
+        >
+          <div className="launch-name-inspector">
+            <strong>
+              {current.kind === 'field'
+                ? label(current)
+                : t(current.kind === 'text' ? 'launchNameLiteral' : 'launchNameSeparator')}
+            </strong>
+            {current.kind === 'field' ? (
+              <span className="text-caption text-ink-muted">
+                {renderLaunchName([current], example, 2000).name}
+              </span>
+            ) : (
               <Input
                 aria-label={t('launchNameEditBlock')}
-                value={selectedBlock.text}
+                value={current.text}
                 maxLength={256}
-                onChange={event =>
-                  replaceSelectedBlock({ ...selectedBlock, text: event.currentTarget.value })
-                }
+                onFocus={event => event.currentTarget.select()}
+                onChange={event => replace({ ...current, text: event.currentTarget.value })}
               />
             )}
-            {selectedBlock.kind === 'field' &&
-              (selectedBlock.field === 'date' || selectedBlock.field === 'budget') && (
-                <div
-                  role="group"
-                  aria-label={t('launchNameBlockFormat')}
-                  className="flex flex-wrap gap-1"
-                >
-                  {(selectedBlock.field === 'date'
+            {current.kind !== 'field' && (
+              <div className="flex gap-1">
+                {[' ', '-', '_'].map(sign => (
+                  <Button
+                    key={sign}
+                    size="sm"
+                    variant="outline"
+                    aria-pressed={current.text === sign}
+                    onClick={() => replace({ kind: 'separator', text: sign })}
+                  >
+                    {sign === ' ' ? t('launchNameSpace') : sign}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {current.kind === 'field' &&
+              (current.field === 'budget' || current.field === 'date') && (
+                <div className="flex gap-1">
+                  {(current.field === 'date'
                     ? ([undefined, 'DD/MM', 'DD.MM.YYYY'] as const)
                     : ([undefined, 'usd'] as const)
                   ).map(format => (
@@ -357,130 +486,48 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                       key={format ?? 'original'}
                       size="sm"
                       variant="outline"
-                      aria-pressed={selectedBlock.format === format}
-                      onClick={() => replaceSelectedBlock({ ...selectedBlock, format })}
+                      aria-pressed={current.format === format}
+                      onClick={() => replace({ ...current, format })}
                     >
-                      {format === 'usd' ? '$ USD' : (format ?? t('launchNameOriginalFormat'))}
+                      {format ?? t('launchNameOriginalFormat')}
                     </Button>
                   ))}
                 </div>
               )}
-            <IconButton
-              size="sm"
-              variant="ghost"
-              label={t('launchNameMoveEarlier')}
-              title=""
-              disabled={selected === 0}
-              onClick={() => reorder(selected, selected - 1)}
-            >
-              <ArrowLeft size={ICON_SIZE} strokeWidth={ICON_STROKE} />
-            </IconButton>
-            <IconButton
-              size="sm"
-              variant="ghost"
-              label={t('launchNameMoveLater')}
-              title=""
-              disabled={selected === blocks!.length - 1}
-              onClick={() => reorder(selected, selected + 1)}
-            >
-              <ArrowRight size={ICON_SIZE} strokeWidth={ICON_STROKE} />
-            </IconButton>
-            <IconButton
-              size="sm"
-              variant="ghost"
-              label={t('launchNameRemove')}
-              onClick={() => {
-                setSelected(null);
-                const remaining = blocks!.filter((_, index) => index !== selected);
-                onChange(remaining.length ? remaining : null);
-              }}
-            >
-              <X size={ICON_SIZE} strokeWidth={ICON_STROKE} />
-            </IconButton>
-          </div>
-        )}
-      </div>
-      {editable && blocks && (
-        <>
-          <div>
-            <Button
-              ref={fieldMenu}
-              size="sm"
-              variant="outline"
-              aria-haspopup="menu"
-              aria-expanded={showFields}
-              disabled={(blocks?.length ?? 0) >= 100}
-              onClick={() => setShowFields(value => !value)}
-            >
-              {t('launchNameAddField')}
-            </Button>
-            <DropdownMenu
-              open={showFields}
-              onClose={() => setShowFields(false)}
-              anchor={fieldMenu}
-              label={t('launchNameAddField')}
-              items={[
-                ...fields.map(field => ({
-                  id: field,
-                  label: t(`launchNameField_${field}`),
-                  trailing: example[field],
-                  onSelect: () => insert({ kind: 'field', field })
-                })),
-                ...(fields.includes('date' as Field)
-                  ? (['DD/MM', 'DD.MM.YYYY'] as const).map(format => ({
-                      id: format,
-                      label: `${t('launchNameField_date')} · ${format}`,
-                      onSelect: () => insert({ kind: 'field', field: 'date' as Field, format })
-                    }))
-                  : []),
-                ...(fields.includes('budget' as Field)
-                  ? [
-                      {
-                        id: 'budget-usd',
-                        label: `${t('launchNameField_budget')} · USD`,
-                        onSelect: () =>
-                          insert({ kind: 'field', field: 'budget' as Field, format: 'usd' })
-                      }
-                    ]
-                  : [])
-              ]}
-            />
-          </div>
-          <div className="launch-name-add-text flex flex-wrap items-center gap-2">
-            <Input
-              aria-label={t('launchNameLiteral')}
-              placeholder={t('launchNameLiteral')}
-              value={text}
-              maxLength={256}
-              onChange={event => setText(event.currentTarget.value)}
-            />
-            {(['text', 'separator'] as const).map(kind => (
-              <Button
-                key={kind}
+            <div className="flex items-center gap-1">
+              <IconButton
                 size="sm"
-                variant="outline"
-                disabled={!text || (blocks?.length ?? 0) >= 100}
+                variant="ghost"
+                label={t('launchNameMoveEarlier')}
+                disabled={selectedIndex === 0}
+                onClick={() => reorder(selectedIndex, selectedIndex - 1)}
+              >
+                <ArrowLeft size={ICON_SIZE} />
+              </IconButton>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                label={t('launchNameMoveLater')}
+                disabled={selectedIndex === blocks.length - 1}
+                onClick={() => reorder(selectedIndex, selectedIndex + 1)}
+              >
+                <ArrowRight size={ICON_SIZE} />
+              </IconButton>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                label={t('launchNameRemove')}
                 onClick={() => {
-                  insert({ kind, text });
-                  setText('');
+                  change(blocks.filter(item => item !== current));
+                  inspect(false);
+                  select(null);
                 }}
               >
-                {t(kind === 'text' ? 'launchNameAddText' : 'launchNameAddSeparator')}
-              </Button>
-            ))}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!blocks}
-              onClick={() => {
-                setSelected(null);
-                onChange(null);
-              }}
-            >
-              {t('launchNameRestoreDefault')}
-            </Button>
+                <X size={ICON_SIZE} />
+              </IconButton>
+            </div>
           </div>
-        </>
+        </Popover>
       )}
     </section>
   );
@@ -489,11 +536,15 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
 export function LaunchNameSettings({
   teamId,
   actorId = null,
+  onApplied,
+  initialTab = 'campaign',
   editable,
   onClose
 }: {
   teamId: string;
   actorId?: string | null;
+  onApplied?: (campaign: Templates['campaign']) => void;
+  initialTab?: 'campaign' | 'catalog';
   editable: boolean;
   onClose: () => void;
 }) {
@@ -505,6 +556,7 @@ export function LaunchNameSettings({
   const [restoredDraft, setRestoredDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
+  const [draftStored, setDraftStored] = useState<boolean | null>(null);
   const [retry, setRetry] = useState(0);
   const request = useRef<{ payload: string; key: string } | null>(null);
   useEffect(() => {
@@ -551,6 +603,7 @@ export function LaunchNameSettings({
     }
   };
   const updateDraft = (nextCampaign: Draft['campaign'], nextCatalog: Draft['catalog']) => {
+    setDraftStored(null);
     setCampaign(nextCampaign);
     setCatalog(nextCatalog);
     if (
@@ -570,8 +623,9 @@ export function LaunchNameSettings({
           catalog: nextCatalog
         } satisfies Draft)
       );
+      setDraftStored(true);
     } catch {
-      // Keep the edit in memory if the browser rejects draft storage.
+      setDraftStored(false);
     }
   };
 
@@ -590,6 +644,7 @@ export function LaunchNameSettings({
       });
       observation.finish('success');
       clearDraft();
+      onApplied?.(campaign);
       onClose();
     } catch (cause) {
       setError(cause);
@@ -600,16 +655,23 @@ export function LaunchNameSettings({
   };
 
   const panelPrefix = useId();
-  const [templateTab, setTemplateTab] = useState<'campaign' | 'catalog'>('campaign');
+  const [dragging, setDragging] = useState(false);
+  const [templateTab, setTemplateTab] = useState(initialTab);
   return (
     <Modal
       title={t('launchNameSettings')}
+      closeOnEscape={!dragging}
       className="launch-name-modal"
       size="lg"
       onClose={() => !busy && onClose()}
       footer={
         editable && templates !== undefined ? (
           <>
+            {dirty && draftStored !== null && (
+              <span role="status" className="mr-auto text-caption text-ink-muted">
+                {t(draftStored ? 'launchNameDraftSaved' : 'launchNameDraftFailed')}
+              </span>
+            )}
             <Button
               variant="ghost"
               disabled={busy}
@@ -625,14 +687,14 @@ export function LaunchNameSettings({
               disabled={busy || !dirty || !valid || conflict}
               onClick={() => void save()}
             >
-              {t('launchNameSave')}
+              {t('launchNameApply')}
             </Button>
           </>
         ) : undefined
       }
     >
       <div className="flex flex-col gap-4 px-2">
-        {restoredDraft && dirty && (
+        {restoredDraft && dirty && (conflict || draftStored === null) && (
           <p role="status" className="text-caption text-ink-muted">
             {t(conflict ? 'launchNameDraftConflict' : 'launchNameDraftRestored')}
           </p>
@@ -668,20 +730,10 @@ export function LaunchNameSettings({
             >
               <TemplateEditor
                 title={t('launchNameCampaign')}
+                onDragging={setDragging}
+                nameLimit={2000}
                 fields={CAMPAIGN_NAME_FIELDS}
                 example={campaignExample}
-                defaultName={launchCampaignName(
-                  {
-                    launchDate: '2026-11-30',
-                    creativeAlias: 'Video+2',
-                    method: 'catalog',
-                    gender: 'M',
-                    age: 45,
-                    advantagePlus: true
-                  },
-                  { social: 'g1', agentId: '892', offer: 'ProCaps' },
-                  { budget: 25, ordinal: 1, adStart: 1, adEnd: 3 }
-                )}
                 defaultBlocks={defaultCampaignBlocks}
                 blocks={campaign}
                 editable={editable && !busy}
@@ -696,9 +748,19 @@ export function LaunchNameSettings({
             >
               <TemplateEditor
                 title={t('launchNameCatalog')}
+                onDragging={setDragging}
+                nameLimit={512}
                 fields={CATALOG_NAME_FIELDS}
-                example={catalogExample}
-                defaultName={productCatalogName('Video.mp4', 1, 2)}
+                example={
+                  initialTab === 'catalog'
+                    ? {
+                        ...catalogExample,
+                        offer: '',
+                        buyer: '',
+                        date: new Date().toISOString().slice(0, 10)
+                      }
+                    : catalogExample
+                }
                 defaultBlocks={defaultCatalogBlocks}
                 blocks={catalog}
                 editable={editable && !busy}

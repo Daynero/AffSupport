@@ -382,6 +382,7 @@ export interface ModalProps {
   nested?: boolean;
   /** Work is running inside: the surface says so and keeps its controls. */
   busy?: boolean;
+  closeOnEscape?: boolean;
   className?: string;
   children: ReactNode;
   /** Drawn along the bottom, actions right-aligned. */
@@ -408,6 +409,7 @@ export function Modal({
   layout = 'content',
   nested = false,
   busy = false,
+  closeOnEscape = true,
   className,
   children,
   footer,
@@ -417,7 +419,14 @@ export function Modal({
   const surface = useRef<HTMLDivElement>(null);
   const generatedId = useId();
   const close = useCallback(() => onClose(), [onClose]);
-  useDialogBehaviour({ surface, active: open, onClose: close, initialFocus, returnFocus });
+  useDialogBehaviour({
+    surface,
+    active: open,
+    onClose: close,
+    closeOnEscape,
+    initialFocus,
+    returnFocus
+  });
   const leaving = useExitMotionRef<HTMLDivElement>();
 
   if (!open || typeof document === 'undefined') return null;

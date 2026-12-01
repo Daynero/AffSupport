@@ -39,6 +39,7 @@ export type SpaceCatalogRpc = (
 
 export type SpaceCatalogDeps = Pick<
   ProductCatalogDeps,
+  | 'requireVideoLinkVariation'
   | 'loadVideo'
   | 'resolveRestitchedVideo'
   | 'driveFor'

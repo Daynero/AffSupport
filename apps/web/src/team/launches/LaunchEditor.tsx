@@ -20,6 +20,7 @@ import {
 } from '@video-compressor/shared';
 import type { LaunchDictionaryItem } from '../../api/launches';
 import {
+  Button,
   Card,
   Accordion,
   FormField,
@@ -59,6 +60,9 @@ const LaunchCatalogVideoFields = lazy(() =>
   }))
 );
 export function LaunchEditor({
+  campaignTemplate,
+  templateReadError,
+  onNameTemplate,
   teamId,
   config,
   sources,
@@ -77,6 +81,9 @@ export function LaunchEditor({
   submitted = false,
   submitAttempt = 0
 }: {
+  templateReadError?: unknown;
+  campaignTemplate?: Parameters<typeof launchNamingPreview>[2];
+  onNameTemplate?: () => void;
   teamId: string;
   config: LaunchDraft;
   sources: LaunchSourceSnapshot | null;
@@ -453,7 +460,7 @@ export function LaunchEditor({
       help
     );
   };
-  const previewRows = launchNamingPreview(config, localSources);
+  const previewRows = launchNamingPreview(config, localSources, campaignTemplate);
   const missingSubSlots = isLaunchUrl(config.originalUrl)
     ? missingLaunchSubSlots(config.originalUrl)
     : [];
@@ -1070,7 +1077,20 @@ export function LaunchEditor({
           />
         </fieldset>
       </Card>
-      <LaunchPreview value={null} rows={previewRows} />
+      <div className="flex flex-col items-start gap-1">
+        <div className="w-full">
+          {templateReadError ? (
+            <p role="alert">{teamErrorMessageFor(templateReadError, t)}</p>
+          ) : (
+            <LaunchPreview value={null} rows={previewRows} />
+          )}
+        </div>
+        {onNameTemplate && (
+          <Button size="sm" variant="ghost" onClick={onNameTemplate}>
+            {t('launchNameEntry')}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

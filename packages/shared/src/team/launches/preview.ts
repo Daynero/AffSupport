@@ -180,7 +180,8 @@ export function launchSubPreview(
  * otherwise computable text; authoritative generation still validates it all. */
 export function launchNamingPreview(
   config: LaunchDraft,
-  sources: Partial<Pick<LaunchSources, 'social' | 'agentId' | 'offer'>>
+  sources: Partial<Pick<LaunchSources, 'social' | 'agentId' | 'offer' | 'buyer'>>,
+  template?: readonly LaunchNameBlock<CampaignNameField>[] | null
 ): LaunchCampaign[] {
   let rows: LaunchCampaign[];
   try {
@@ -216,24 +217,30 @@ export function launchNamingPreview(
     !isLaunchDate(launchDate)
   )
     return rows;
+  const naming = {
+    creativeAlias: alias,
+    ...(method === 'catalog' && config.creatives ? { creatives: config.creatives } : {}),
+    ...(normalizeLaunchCreativeLabel(config.creativeLabel)
+      ? { creativeLabel: config.creativeLabel }
+      : {}),
+    age,
+    gender,
+    advantagePlus,
+    method,
+    launchDate
+  };
   return rows.map(row => ({
     ...row,
-    name: launchCampaignName(
-      {
-        creativeAlias: alias,
-        // As generation names them: «+N» or the typed name for several creatives.
-        ...(method === 'catalog' && config.creatives ? { creatives: config.creatives } : {}),
-        ...(normalizeLaunchCreativeLabel(config.creativeLabel)
-          ? { creativeLabel: config.creativeLabel }
-          : {}),
-        age,
-        gender,
-        advantagePlus,
-        method,
-        launchDate
-      },
-      { social, agentId, offer },
-      row
-    )
+    name: template
+      ? renderLaunchName(
+          template,
+          launchCampaignNameValues(
+            naming,
+            { social, agentId, offer, buyer: sources.buyer ?? '' },
+            row
+          ),
+          2000
+        ).name
+      : launchCampaignName(naming, { social, agentId, offer }, row)
   }));
 }

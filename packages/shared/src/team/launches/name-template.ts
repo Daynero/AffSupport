@@ -73,27 +73,53 @@ function formatLaunchNameValue(
 export function renderLaunchName<Field extends string>(
   blocks: readonly LaunchNameBlock<Field>[],
   values: Readonly<Partial<Record<Field, string>>>,
-  maxLength: number
+  maxLength: number,
+  onPart?: (index: number, value: string) => void
 ): { name: string; truncated: boolean } {
   let name = '';
   let separator = '';
   const separatorSpans: { start: number; end: number }[] = [];
-  for (const block of blocks) {
+  const spans: { index: number; start: number; end: number }[] = [];
+  let pendingIndex = -1;
+  for (const [index, block] of blocks.entries()) {
     if (block.kind === 'separator') {
-      if (name && !separator) separator = block.text;
+      if (name && !separator) {
+        separator = block.text;
+        pendingIndex = index;
+      }
       continue;
     }
     const value = block.kind === 'field' ? values[block.field] : block.text;
     if (!value?.trim()) continue;
     if (separator) {
+      if (onPart)
+        spans.push({
+          index: pendingIndex,
+          start: name.length,
+          end: name.length + separator.length
+        });
       separatorSpans.push({ start: name.length, end: name.length + separator.length });
     }
+    const start = name.length + separator.length;
     name +=
       separator + (block.kind === 'field' ? formatLaunchNameValue(value, block.format) : value);
+    if (onPart) spans.push({ index, start, end: name.length });
     separator = '';
   }
 
   const leading = name.length - name.trimStart().length;
+  const raw = name;
+  const result = (value: string, truncated: boolean) => {
+    if (onPart)
+      for (const span of spans) {
+        const text = raw.slice(
+          Math.max(leading, span.start),
+          Math.min(leading + value.length, span.end)
+        );
+        if (text) onPart(span.index, text);
+      }
+    return { name: value, truncated };
+  };
   name = name.trim();
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   for (const { index, segment } of segmenter.segment(name)) {
@@ -101,11 +127,11 @@ export function renderLaunchName<Field extends string>(
       const rawIndex = index + leading;
       const clipped = separatorSpans.find(({ start, end }) => start <= rawIndex && rawIndex <= end);
       const cut = clipped ? clipped.start - leading : index;
-      return { name: name.slice(0, cut).trimEnd(), truncated: true };
+      return result(name.slice(0, cut).trimEnd(), true);
     }
   }
 
-  return { name, truncated: false };
+  return result(name, false);
 }
 
 function catalogNameStem(fileName: string): string {

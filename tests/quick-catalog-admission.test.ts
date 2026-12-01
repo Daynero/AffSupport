@@ -48,3 +48,39 @@ it('settles each durable row independently after execution', async () => {
     expect.objectContaining({ p_attempt: attemptKey, p_ordinal: 2 })
   );
 });
+
+it('names each catalog from the accepted row, without an offer in quick mode', async () => {
+  const rpc = vi.fn(async (name: string) => ({
+    data:
+      name === 'service_claim_quick_catalog_rows'
+        ? [
+            {
+              actorId,
+              attemptId: attemptKey,
+              ordinal: 3,
+              request: {
+                ...request,
+                idempotencyKey: `product-catalog:${attemptKey}`,
+                nameSnapshot: {
+                  date: '2026-12-01',
+                  catalog: [
+                    { kind: 'field', field: 'offer' },
+                    { kind: 'separator', text: '-' },
+                    { kind: 'field', field: 'ordinal' },
+                    { kind: 'separator', text: '-' },
+                    { kind: 'field', field: 'creative' },
+                    { kind: 'field', field: 'creativeCount' }
+                  ]
+                }
+              }
+            }
+          ]
+        : true,
+    error: null
+  }));
+  let generated: string | undefined;
+  await runQuickCatalogRows({ rpc }, async (_request, _actor, naming) => {
+    generated = naming?.({ fileName: 'Clip.mp4', variant: 2, creativeCount: 3 });
+  });
+  expect(generated).toBe('3-Clip+2');
+});

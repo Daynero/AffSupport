@@ -1,5 +1,5 @@
 begin;
-select plan(11);
+select plan(12);
 select ok(not has_table_privilege('authenticated', 'private.quick_catalog_rows', 'select,insert,update,delete'),
   'frozen commands are private');
 select ok(not has_function_privilege('authenticated', 'public.service_claim_quick_catalog_rows(uuid,integer,uuid)', 'execute'),
@@ -23,8 +23,14 @@ create function pg_temp.admit_quick() returns jsonb language sql as $$
     '[{"teamId":"c0791000-0000-4000-8000-000000000002","sourceLink":"https://example.invalid/","productCount":1}]'
   )
 $$;
+insert into private.launch_name_templates(team_id,catalog) values (
+  'c0791000-0000-4000-8000-000000000002','[{"kind":"text","text":"original"}]');
 select is(pg_temp.admit_quick()#>>'{rows,0,state}','pending','a batch begins with a durable pending row');
 select is(pg_temp.admit_quick(), pg_temp.admit_quick(), 'replay returns the same attempt and receipt');
+update private.launch_name_templates set catalog = null
+  where team_id = 'c0791000-0000-4000-8000-000000000002';
+select is((select request#>>'{nameSnapshot,catalog,0,text}' from private.quick_catalog_rows
+  where attempt_id = (pg_temp.admit_quick()->>'id')::uuid),'original','a replay preserves the accepted name template');
 select throws_ok($$select public.service_admit_quick_catalogs(
     'c0791000-0000-4000-8000-000000000002','c0791000-0000-4000-8000-000000000001',
     'c0791000-0000-4000-8000-000000000003',

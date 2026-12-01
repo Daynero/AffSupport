@@ -27,14 +27,15 @@ it('saves literal text and selected fields with the loaded version', async () =>
   const close = vi.fn();
   render(<LaunchNameSettings teamId="team" editable onClose={close} />);
   const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
-  fireEvent.change(campaign.getByRole('textbox', { name: 'Custom text' }), {
+  fireEvent.click(campaign.getByRole('button', { name: 'Add block' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Separator' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Edit block text' }), {
     target: { value: ' | ' }
   });
-  fireEvent.click(campaign.getByRole('button', { name: 'Add separator' }));
-  fireEvent.click(campaign.getByRole('button', { name: 'Add field' }));
+  fireEvent.click(campaign.getByRole('button', { name: 'Add block' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: /Creative/ }));
   expect(campaign.getByText('ProCaps | Video+2')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(api.setNameTemplates).toHaveBeenCalledWith('team', '4', expect.any(String), {
     campaign: [
@@ -54,7 +55,7 @@ it('renders existing settings for a viewer without write actions', async () => {
   });
   render(<LaunchNameSettings teamId="team" editable={false} onClose={vi.fn()} />);
   expect(await screen.findAllByText('Saved example')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
   expect(api.setNameTemplates).not.toHaveBeenCalled();
 });
 
@@ -70,10 +71,10 @@ it('edits and reorders a block from an existing template', async () => {
   render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
   const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
   fireEvent.click(campaign.getByRole('button', { name: 'Old' }));
-  fireEvent.change(campaign.getByRole('textbox', { name: 'Edit block text' }), {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Edit block text' }), {
     target: { value: 'New' }
   });
-  fireEvent.click(campaign.getByRole('button', { name: 'Move block earlier' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Move block earlier' }));
   expect(campaign.getByText('NewProCaps')).toBeTruthy();
   fireEvent.keyDown(campaign.getByRole('button', { name: 'Preview · New' }), {
     key: 'ArrowRight',
@@ -94,9 +95,9 @@ it('changes the format of an existing field in place', async () => {
   const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
   fireEvent.click(campaign.getByRole('button', { name: 'Budget · usd' }));
   expect(campaign.getByRole('status').textContent).toBe('$25');
-  fireEvent.click(campaign.getByRole('button', { name: 'Original' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Original' }));
   expect(campaign.getByRole('status').textContent).toBe('25');
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
   await waitFor(() =>
     expect(api.setNameTemplates).toHaveBeenCalledWith('team', '4', expect.any(String), {
       campaign: [{ kind: 'field', field: 'budget' }],
@@ -114,10 +115,11 @@ it('restores an unsaved template after remount and clears it on explicit cancel'
   const settings = <LaunchNameSettings teamId="team" actorId="actor" editable onClose={vi.fn()} />;
   const first = render(settings);
   const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
-  fireEvent.change(campaign.getByRole('textbox', { name: 'Custom text' }), {
+  fireEvent.click(campaign.getByRole('button', { name: 'Add block' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Custom text' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Edit block text' }), {
     target: { value: 'Recovered name' }
   });
-  fireEvent.click(campaign.getByRole('button', { name: 'Add text' }));
   first.unmount();
 
   const restored = render(settings);
@@ -137,9 +139,9 @@ it('starts editing with the complete default campaign and a conditional catalog 
   render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
   const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
   const before = campaign.getByRole('status').textContent;
-  fireEvent.click(campaign.getByRole('button', { name: 'Edit default template' }));
+  expect(before).toBe('[g1-892-Video+2-c] ProCaps $25 m45+ adv+ 30/11 #1(1-3)');
   expect(campaign.getByRole('status').textContent).toBe(before);
   expect(
-    campaign.getByRole('button', { name: 'Catalog marker (catalog launches only)', exact: true })
+    campaign.getByRole('button', { name: 'Catalog marker (catalog launches only)' })
   ).toBeTruthy();
 });

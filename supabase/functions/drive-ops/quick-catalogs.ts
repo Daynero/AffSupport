@@ -1,3 +1,10 @@
+import {
+  CATALOG_NAME_FIELDS,
+  catalogNameValues,
+  isLaunchNameTemplate,
+  renderLaunchName
+} from '../../../packages/shared/dist/team/launches/name-template.js';
+import type { ProductCatalogDeps } from './product-catalog.ts';
 import { TEAM_ERROR_CODES } from '../../../packages/shared/dist/team/transport.js';
 import { isLaunchUuid } from '../../../packages/shared/dist/team/launches.js';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
@@ -66,7 +73,8 @@ export async function runQuickCatalogRows(
   service: ServiceRpcClient,
   execute: (
     request: ReturnType<typeof parseCreateProductCatalogRequest>,
-    actorId: string
+    actorId: string,
+    naming?: ProductCatalogDeps['nameForCatalog']
   ) => Promise<unknown>,
   attemptId?: string
 ) {
@@ -92,7 +100,32 @@ export async function runQuickCatalogRows(
       let code: string | null = null;
       let retry = true;
       try {
-        await execute(parseCreateProductCatalogRequest(row.request), row.actorId);
+        const { nameSnapshot, ...request } = row.request;
+        const parsed = parseCreateProductCatalogRequest(request);
+        const ordinal = Number(row.ordinal);
+        if (
+          nameSnapshot === undefined ||
+          (isRecord(nameSnapshot) && nameSnapshot.catalog === null)
+        ) {
+          await execute(parsed, row.actorId);
+        } else {
+          if (
+            !isRecord(nameSnapshot) ||
+            typeof nameSnapshot.date !== 'string' ||
+            !isLaunchNameTemplate(nameSnapshot.catalog, CATALOG_NAME_FIELDS)
+          )
+            throw new TeamFunctionError('INVALID_RESPONSE');
+          const { catalog, date } = nameSnapshot;
+          await execute(parsed, row.actorId, input => {
+            const { name } = renderLaunchName(
+              catalog,
+              catalogNameValues({ ...input, ordinal, date }),
+              512
+            );
+            if (!name) throw new TeamFunctionError('INVALID_INPUT');
+            return name;
+          });
+        }
       } catch (cause) {
         const failure = launchFailure(cause);
         code = failure.code;

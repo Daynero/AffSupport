@@ -83,6 +83,7 @@ vi.mock('../apps/web/src/team/TeamContext', () => ({
 }));
 vi.mock('../apps/web/src/api/team', () => ({
   launchApi: {
+    nameTemplates: async () => null,
     assignees: async () => seams.members,
     accounts: async () =>
       (seams.accounts as Array<{ agents: Array<Record<string, unknown>> }>).map(account => ({

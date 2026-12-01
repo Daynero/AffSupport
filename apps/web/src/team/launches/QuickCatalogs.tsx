@@ -70,12 +70,14 @@ export function useQuickCatalogCancellation(teamId: string, actorId: string | nu
 }
 
 export function QuickCatalogs({
+  onNameTemplate,
   teamId,
   actorId,
   defaults,
   canRename,
   onClose
 }: {
+  onNameTemplate?: () => void;
   teamId: string;
   actorId: string;
   defaults: LaunchDraft['catalog'];
@@ -254,6 +256,11 @@ export function QuickCatalogs({
       }
     >
       <div className="flex flex-col gap-3 p-4">
+        {onNameTemplate && (
+          <Button size="sm" variant="ghost" onClick={onNameTemplate}>
+            {t('launchNameEntry')}
+          </Button>
+        )}
         {error !== undefined && <p role="alert">{teamErrorMessageFor(error, t)}</p>}
         {attempt ? (
           <>
