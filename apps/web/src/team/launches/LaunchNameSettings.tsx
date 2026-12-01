@@ -1,3 +1,5 @@
+import { CollisionPriority, CollisionType, type CollisionDetector } from '@dnd-kit/abstract';
+import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom';
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { ArrowLeft, ArrowRight, GripVertical } from 'lucide-react';
@@ -55,6 +57,34 @@ const catalogExample = {
   buyer: 'Alex'
 } satisfies Record<CatalogNameField, string>;
 
+const templateSensors = [
+  PointerSensor.configure({
+    activatorElements: source => [source.element],
+    activationConstraints: () => [new PointerActivationConstraints.Distance({ value: 5 })],
+    preventActivation: event =>
+      !(event.target instanceof Element) || Boolean(event.target.closest('.ui-chip-remove'))
+  }),
+  KeyboardSensor
+];
+
+const templateBlockCollision: CollisionDetector = ({ dragOperation, droppable }) => {
+  if (!droppable.shape) return null;
+  const { left, right, top, bottom } = droppable.shape.boundingRectangle;
+  const { center } = droppable.shape;
+  const point = dragOperation.position.current;
+  const outside = Math.hypot(
+    Math.max(left - point.x, 0, point.x - right),
+    Math.max(top - point.y, 0, point.y - bottom)
+  );
+  const centerDistance = Math.hypot(point.x - center.x, point.y - center.y);
+  return {
+    id: droppable.id,
+    priority: outside === 0 ? CollisionPriority.High : CollisionPriority.Normal,
+    type: CollisionType.Collision,
+    value: 1 / (1 + outside + centerDistance / (1 + centerDistance))
+  };
+};
+
 function SortableNameBlock({
   id,
   index,
@@ -73,12 +103,14 @@ function SortableNameBlock({
     id,
     index,
     disabled: !editable,
+    collisionDetector: templateBlockCollision,
     transition: { duration: reducedMotion ? 0 : 200 }
   });
   return (
     <div
       ref={sortable.ref}
       className="launch-name-block"
+      data-editable={editable || undefined}
       data-dragging={sortable.isDragging || undefined}
     >
       {editable && (
@@ -159,6 +191,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
             <span className="text-caption text-ink-muted">{t('launchNameDefaultBlocks')}</span>
           )}
           <DragDropProvider
+            sensors={templateSensors}
             onDragEnd={event => {
               const source = event.operation.source;
               if (event.canceled || !source || !isSortable(source) || !blocks) return;

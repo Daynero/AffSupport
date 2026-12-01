@@ -693,9 +693,10 @@ export const en = {
   launchNameEmpty: 'No name',
   launchNameWithOffer: 'With offer',
   launchNameWithoutOffer: 'Without offer',
-  launchNameBlockHint: 'Select a block to edit it. Drag its handle to change the order.',
+  launchNameBlockHint: 'Select a block to edit it. Drag anywhere on a block to reorder it.',
   launchNameBlocks: 'Template blocks',
-  launchNameDefaultBlocks: 'The default name appears below. Add a block to build your own template.',
+  launchNameDefaultBlocks:
+    'The default name appears below. Add a block to build your own template.',
   launchNameBlockFormat: 'Field format',
   launchNameOriginalFormat: 'Original',
   launchNameEditBlock: 'Edit block text',

@@ -688,7 +688,8 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameEmpty: 'Назва порожня',
   launchNameWithOffer: 'З офером',
   launchNameWithoutOffer: 'Без оферу',
-  launchNameBlockHint: 'Натисніть блок, щоб редагувати. Щоб змінити порядок, потягніть за ручку.',
+  launchNameBlockHint:
+    'Натисніть блок, щоб редагувати. Щоб змінити порядок, перетягніть блок за будь-яку його частину.',
   launchNameBlocks: 'Блоки шаблону',
   launchNameDefaultBlocks: 'Нижче показано типову назву. Додайте блок, щоб зібрати власний шаблон.',
   launchNameBlockFormat: 'Формат поля',

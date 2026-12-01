@@ -5611,12 +5611,20 @@
   border-color: var(--color-neutral-border-strong);
 }
 
-.launch-name-grip {
-  flex: none;
+.launch-name-block[data-editable] {
   cursor: grab;
   touch-action: none;
 }
 
-.launch-name-grip:active {
+.launch-name-block[data-editable] :is(.launch-name-grip, .ui-chip-press) {
+  cursor: grab;
+}
+
+.launch-name-block[data-dragging],
+.launch-name-block[data-dragging] :is(.launch-name-grip, .ui-chip-press) {
   cursor: grabbing;
+}
+
+.launch-name-grip {
+  flex: none;
 }
