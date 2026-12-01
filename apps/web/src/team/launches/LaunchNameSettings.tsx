@@ -32,6 +32,22 @@ import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 
 type Templates = NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>;
+type Draft = Pick<Templates, 'campaign' | 'catalog'> & { version: string | null };
+
+function readDraft(key: string): Draft | null {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Draft | null;
+    return draft &&
+      (draft.version === null || typeof draft.version === 'string') &&
+      (draft.campaign === null || Array.isArray(draft.campaign)) &&
+      (draft.catalog === null || Array.isArray(draft.catalog))
+      ? draft
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 const campaignExample = {
   offer: 'ProCaps',
   buyer: 'Alex',
@@ -405,10 +421,12 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
 
 export function LaunchNameSettings({
   teamId,
+  actorId = null,
   editable,
   onClose
 }: {
   teamId: string;
+  actorId?: string | null;
   editable: boolean;
   onClose: () => void;
 }) {
@@ -416,6 +434,8 @@ export function LaunchNameSettings({
   const [templates, setTemplates] = useState<Templates | null | undefined>();
   const [campaign, setCampaign] = useState<Templates['campaign']>(null);
   const [catalog, setCatalog] = useState<Templates['catalog']>(null);
+  const draftKey = `soty:launch-name-draft:${actorId ?? 'local'}:${teamId}`;
+  const [restoredDraft, setRestoredDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -427,8 +447,10 @@ export function LaunchNameSettings({
       value => {
         if (!active) return;
         setTemplates(value);
-        setCampaign(value?.campaign ?? null);
-        setCatalog(value?.catalog ?? null);
+        const draft = editable ? readDraft(draftKey) : null;
+        setRestoredDraft(draft);
+        setCampaign(draft ? draft.campaign : (value?.campaign ?? null));
+        setCatalog(draft ? draft.catalog : (value?.catalog ?? null));
         setError(undefined);
         request.current = null;
         observation.finish('success');
@@ -443,7 +465,7 @@ export function LaunchNameSettings({
       active = false;
       observation.finish('cancelled');
     };
-  }, [teamId, retry]);
+  }, [teamId, retry, editable, draftKey]);
 
   const valid =
     (campaign === null || isLaunchNameTemplate(campaign, CAMPAIGN_NAME_FIELDS)) &&
@@ -452,8 +474,42 @@ export function LaunchNameSettings({
     JSON.stringify([campaign, catalog]) !==
     JSON.stringify([templates?.campaign ?? null, templates?.catalog ?? null]);
 
+  const conflict =
+    restoredDraft !== null && restoredDraft.version !== (templates?.version ?? null) && dirty;
+  const clearDraft = () => {
+    try {
+      sessionStorage.removeItem(draftKey);
+    } catch {
+      // Storage can be disabled independently of saving settings.
+    }
+  };
+  const updateDraft = (nextCampaign: Draft['campaign'], nextCatalog: Draft['catalog']) => {
+    setCampaign(nextCampaign);
+    setCatalog(nextCatalog);
+    if (
+      JSON.stringify([nextCampaign, nextCatalog]) ===
+      JSON.stringify([templates?.campaign ?? null, templates?.catalog ?? null])
+    ) {
+      clearDraft();
+      setRestoredDraft(null);
+      return;
+    }
+    try {
+      sessionStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          version: restoredDraft ? restoredDraft.version : (templates?.version ?? null),
+          campaign: nextCampaign,
+          catalog: nextCatalog
+        } satisfies Draft)
+      );
+    } catch {
+      // Keep the edit in memory if the browser rejects draft storage.
+    }
+  };
+
   const save = async () => {
-    if (busy || templates === undefined || !editable || !dirty || !valid) return;
+    if (busy || templates === undefined || !editable || !dirty || !valid || conflict) return;
     const payload = JSON.stringify([templates?.version, campaign, catalog]);
     if (request.current?.payload !== payload)
       request.current = { payload, key: crypto.randomUUID() };
@@ -466,6 +522,7 @@ export function LaunchNameSettings({
         catalog
       });
       observation.finish('success');
+      clearDraft();
       onClose();
     } catch (cause) {
       setError(cause);
@@ -486,12 +543,19 @@ export function LaunchNameSettings({
       footer={
         editable && templates !== undefined ? (
           <>
-            <Button variant="ghost" disabled={busy} onClick={onClose}>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                clearDraft();
+                onClose();
+              }}
+            >
               {t('cancel')}
             </Button>
             <Button
               variant="primary"
-              disabled={busy || !dirty || !valid}
+              disabled={busy || !dirty || !valid || conflict}
               onClick={() => void save()}
             >
               {t('launchNameSave')}
@@ -501,6 +565,11 @@ export function LaunchNameSettings({
       }
     >
       <div className="flex flex-col gap-4 px-2">
+        {restoredDraft && dirty && (
+          <p role="status" className="text-caption text-ink-muted">
+            {t(conflict ? 'launchNameDraftConflict' : 'launchNameDraftRestored')}
+          </p>
+        )}
         {error !== undefined && (
           <div role="alert" className="flex flex-wrap items-center gap-2">
             {teamErrorMessageFor(error, t)}
@@ -548,7 +617,7 @@ export function LaunchNameSettings({
                 )}
                 blocks={campaign}
                 editable={editable && !busy}
-                onChange={setCampaign}
+                onChange={blocks => updateDraft(blocks, catalog)}
               />
             </div>
             <div
@@ -564,7 +633,7 @@ export function LaunchNameSettings({
                 defaultName={productCatalogName('Video.mp4', 1, 2)}
                 blocks={catalog}
                 editable={editable && !busy}
-                onChange={setCatalog}
+                onChange={blocks => updateDraft(campaign, blocks)}
               />
             </div>
           </>

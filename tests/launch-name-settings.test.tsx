@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../apps/web/src/api/team', () => ({ launchApi: api }));
 
 beforeEach(() => {
+  sessionStorage.clear();
   api.nameTemplates.mockReset();
   api.setNameTemplates.mockReset();
 });
@@ -96,4 +97,27 @@ it('changes the format of an existing field in place', async () => {
       catalog: null
     })
   );
+});
+
+it('restores an unsaved template after remount and clears it on explicit cancel', async () => {
+  api.nameTemplates.mockResolvedValue({ version: '4', campaign: null, catalog: null });
+  const settings = <LaunchNameSettings teamId="team" actorId="actor" editable onClose={vi.fn()} />;
+  const first = render(settings);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  fireEvent.change(campaign.getByRole('textbox', { name: 'Custom text' }), {
+    target: { value: 'Recovered name' }
+  });
+  fireEvent.click(campaign.getByRole('button', { name: 'Add text' }));
+  first.unmount();
+
+  const restored = render(settings);
+  expect(await screen.findByText('Your unsaved draft was restored.')).toBeTruthy();
+  expect(screen.getByText('Recovered name')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  restored.unmount();
+
+  render(settings);
+  await screen.findByRole('region', { name: 'Campaign name' });
+  expect(screen.queryByText('Recovered name')).toBeNull();
+  expect(api.setNameTemplates).not.toHaveBeenCalled();
 });

@@ -690,6 +690,9 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameWithoutOffer: 'Без оферу',
   launchNameBlockHint:
     'Натисніть блок, щоб редагувати. Щоб змінити порядок, перетягніть блок за будь-яку його частину.',
+  launchNameDraftRestored: 'Незбережену чернетку відновлено.',
+  launchNameDraftConflict:
+    'Чернетку відновлено. Шаблон простору змінився після початку редагування. Скасуйте чернетку й відкрийте налаштування знову, щоб побачити поточний шаблон.',
   launchNameBlocks: 'Блоки шаблону',
   launchNameDefaultBlocks: 'Нижче показано типову назву. Додайте блок, щоб зібрати власний шаблон.',
   launchNameBlockFormat: 'Формат поля',

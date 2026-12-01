@@ -1179,6 +1179,7 @@ function LaunchSpaceContent({
       {showNameSettings && (
         <LaunchNameSettings
           teamId={teamId}
+          actorId={actorId}
           editable={can('manage_metadata')}
           onClose={() => setShowNameSettings(false)}
         />
