@@ -4,6 +4,7 @@ export const CAMPAIGN_NAME_FIELDS = [
   'social',
   'accountSuffix',
   'creative',
+  'catalogMarker',
   'catalogName',
   'budget',
   'gender',

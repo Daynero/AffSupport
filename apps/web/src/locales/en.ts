@@ -695,8 +695,7 @@ export const en = {
   launchNameDraftRestored: 'Your unsaved draft was restored.',
   launchNameDraftConflict:
     'Your draft was restored. The workspace template changed since you started. Cancel to discard the draft and reopen the current template.',
-  launchNameDefaultBlocks:
-    'The default name appears below. Add a block to build your own template.',
+  launchNameEditDefault: 'Edit default template',
   launchNameBlockFormat: 'Field format',
   launchNameOriginalFormat: 'Original',
   launchNameEditBlock: 'Edit block text',
@@ -713,6 +712,7 @@ export const en = {
   launchNameField_buyer: 'Buyer',
   launchNameField_social: 'Social network',
   launchNameField_accountSuffix: 'Account suffix',
+  launchNameField_catalogMarker: 'Catalog marker (catalog launches only)',
   launchNameField_creative: 'Creative',
   launchNameField_catalogName: 'Catalog name',
   launchNameField_budget: 'Budget',

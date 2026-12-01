@@ -106,3 +106,27 @@ it('uses the same campaign template renderer in launch preview', () => {
     'Reserved | 3'
   ]);
 });
+
+it('only includes the catalog marker for catalog launches', () => {
+  const template = {
+    blocks: [
+      { kind: 'field' as const, field: 'creative' as const },
+      { kind: 'field' as const, field: 'catalogMarker' as const }
+    ],
+    maxLength: 80
+  };
+  const catalog = launchPreview(
+    launchConfig({ method: 'catalog' }),
+    launchSources,
+    'Reserved',
+    template
+  );
+  const direct = launchPreview(
+    launchConfig({ method: 'other' }),
+    launchSources,
+    undefined,
+    template
+  );
+  expect(catalog.ok && catalog.value.campaigns[0]?.name).toBe('v5-c');
+  expect(direct.ok && direct.value.campaigns[0]?.name).toBe('v5');
+});

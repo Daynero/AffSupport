@@ -690,7 +690,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameDraftRestored: 'Незбережену чернетку відновлено.',
   launchNameDraftConflict:
     'Чернетку відновлено. Шаблон простору змінився після початку редагування. Скасуйте чернетку й відкрийте налаштування знову, щоб побачити поточний шаблон.',
-  launchNameDefaultBlocks: 'Нижче показано типову назву. Додайте блок, щоб зібрати власний шаблон.',
+  launchNameEditDefault: 'Редагувати типовий шаблон',
   launchNameBlockFormat: 'Формат поля',
   launchNameOriginalFormat: 'Як є',
   launchNameEditBlock: 'Редагувати текст блока',
@@ -707,6 +707,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameField_buyer: 'Баєр',
   launchNameField_social: 'Соцмережа',
   launchNameField_accountSuffix: 'Суфікс акаунта',
+  launchNameField_catalogMarker: 'Позначка каталогу (лише для запусків із каталогом)',
   launchNameField_creative: 'Креатив',
   launchNameField_catalogName: 'Назва каталогу',
   launchNameField_budget: 'Бюджет',

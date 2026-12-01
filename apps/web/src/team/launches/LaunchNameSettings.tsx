@@ -53,6 +53,7 @@ const campaignExample = {
   social: 'g1',
   accountSuffix: '892',
   creative: 'Video+2',
+  catalogMarker: '-c',
   catalogName: 'Video+2_v1_catalog',
   budget: '25',
   gender: 'm',
@@ -71,6 +72,41 @@ const catalogExample = {
   offer: 'ProCaps',
   buyer: 'Alex'
 } satisfies Record<CatalogNameField, string>;
+
+const defaultCampaignBlocks: LaunchNameBlock<CampaignNameField>[] = [
+  { kind: 'text', text: '[' },
+  { kind: 'field', field: 'social' },
+  { kind: 'text', text: '-' },
+  { kind: 'field', field: 'accountSuffix' },
+  { kind: 'text', text: '-' },
+  { kind: 'field', field: 'creative' },
+  { kind: 'field', field: 'catalogMarker' },
+  { kind: 'text', text: ']' },
+  { kind: 'separator', text: ' ' },
+  { kind: 'field', field: 'offer' },
+  { kind: 'separator', text: ' ' },
+  { kind: 'field', field: 'budget', format: 'usd' },
+  { kind: 'separator', text: ' ' },
+  { kind: 'field', field: 'gender' },
+  { kind: 'field', field: 'age' },
+  { kind: 'text', text: '+' },
+  { kind: 'separator', text: ' ' },
+  { kind: 'field', field: 'advantagePlus' },
+  { kind: 'separator', text: ' ' },
+  { kind: 'field', field: 'date', format: 'DD/MM' },
+  { kind: 'text', text: ' #' },
+  { kind: 'field', field: 'ordinal' },
+  { kind: 'text', text: '(' },
+  { kind: 'field', field: 'adRange' },
+  { kind: 'text', text: ')' }
+];
+const defaultCatalogBlocks: LaunchNameBlock<CatalogNameField>[] = [
+  { kind: 'field', field: 'creative' },
+  { kind: 'field', field: 'creativeCount' },
+  { kind: 'text', text: '_v' },
+  { kind: 'field', field: 'variant' },
+  { kind: 'text', text: '_catalog' }
+];
 
 const templateSensors = [
   PointerSensor.configure({
@@ -152,6 +188,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   fields,
   example,
   defaultName,
+  defaultBlocks,
   blocks,
   editable,
   onChange
@@ -160,6 +197,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   fields: readonly Field[];
   example: Record<Field, string>;
   defaultName: string;
+  defaultBlocks: LaunchNameBlock<Field>[];
   blocks: LaunchNameBlock<Field>[] | null;
   editable: boolean;
   onChange: (blocks: LaunchNameBlock<Field>[] | null) => void;
@@ -268,7 +306,11 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
           </DragDropProvider>
         </div>
         {!blocks?.length && editable && (
-          <span className="text-caption text-ink-muted">{t('launchNameDefaultBlocks')}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => onChange(defaultBlocks)}>
+              {t('launchNameEditDefault')}
+            </Button>
+          </div>
         )}
         {editable && selected !== null && selectedBlock && (
           <div className="launch-name-inspector flex flex-wrap items-center gap-2">
@@ -340,7 +382,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
           </div>
         )}
       </div>
-      {editable && (
+      {editable && blocks && (
         <>
           <div>
             <Button
@@ -622,6 +664,7 @@ export function LaunchNameSettings({
                   { social: 'g1', agentId: '892', offer: 'ProCaps' },
                   { budget: 25, ordinal: 1, adStart: 1, adEnd: 3 }
                 )}
+                defaultBlocks={defaultCampaignBlocks}
                 blocks={campaign}
                 editable={editable && !busy}
                 onChange={blocks => updateDraft(blocks, catalog)}
@@ -638,6 +681,7 @@ export function LaunchNameSettings({
                 fields={CATALOG_NAME_FIELDS}
                 example={catalogExample}
                 defaultName={productCatalogName('Video.mp4', 1, 2)}
+                defaultBlocks={defaultCatalogBlocks}
                 blocks={catalog}
                 editable={editable && !busy}
                 onChange={blocks => updateDraft(campaign, blocks)}
