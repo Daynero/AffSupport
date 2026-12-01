@@ -108,6 +108,20 @@ const defaultCatalogBlocks: LaunchNameBlock<CatalogNameField>[] = [
   { kind: 'text', text: '_catalog' }
 ];
 
+const fieldColors = {
+  social: 'info',
+  accountSuffix: 'info',
+  buyer: 'info',
+  offer: 'success',
+  catalogMark: 'success',
+  catalogName: 'success',
+  budget: 'primary',
+  date: 'info',
+  ordinal: 'warning',
+  adRange: 'warning',
+  variant: 'warning'
+} as const satisfies Partial<Record<CampaignNameField | CatalogNameField, string>>;
+
 const templateSensors = [
   PointerSensor.configure({
     activatorElements: source => [source.element],
@@ -233,83 +247,106 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
     onChange(updated);
     setSelected(to);
   };
+  const renderBlocks = (preview: boolean) => (
+    <DragDropProvider
+      sensors={templateSensors}
+      onDragEnd={event => {
+        const source = event.operation.source;
+        if (event.canceled || !source || !isSortable(source) || !blocks) return;
+        const from = blocks.findIndex(block => blockId(block) === source.id);
+        if (from >= 0) reorder(from, source.index);
+      }}
+    >
+      {blocks?.map((block, index) => {
+        const label =
+          block.kind === 'field'
+            ? t(`launchNameField_${block.field}`)
+            : block.text.replaceAll(' ', '␣');
+        return (
+          <SortableNameBlock
+            key={blockId(block)}
+            id={blockId(block)}
+            index={index}
+            editable={editable}
+            kind={block.kind}
+            label={`${t('launchNameReorderBlock')} ${label}`}
+          >
+            <Chip
+              selected={selected === index}
+              size="sm"
+              color={
+                block.kind === 'field'
+                  ? (fieldColors[block.field as keyof typeof fieldColors] ?? 'secondary')
+                  : 'neutral'
+              }
+              className="launch-name-token"
+              title={label}
+              onSelect={editable ? () => setSelected(index) : undefined}
+              onKeyDown={event => {
+                if (!editable || !event.altKey) return;
+                if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                  event.preventDefault();
+                  reorder(index, index + (event.key === 'ArrowLeft' ? -1 : 1));
+                }
+              }}
+            >
+              {preview ? (
+                <>
+                  <span className="sr-only">
+                    {t('launchesPreview')} · {label}
+                  </span>
+                  <span aria-hidden="true">
+                    {block.kind === 'field'
+                      ? renderLaunchName([block], example, 2000).name || label
+                      : block.text || ' '}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {label || '␣'}
+                  {block.kind === 'field' && block.format ? ` · ${block.format}` : ''}
+                </>
+              )}
+            </Chip>
+          </SortableNameBlock>
+        );
+      })}
+    </DragDropProvider>
+  );
   return (
     <section className="flex min-w-0 flex-col gap-3" aria-label={title}>
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <span className="text-caption font-medium">{t('launchesPreview')}</span>
           {editable && Boolean(blocks?.length) && (
-            <span className="text-caption text-ink-muted">{t('launchNameBlockHint')}</span>
+            <span className="text-caption text-ink-muted">{t('launchNamePreviewHint')}</span>
           )}
         </div>
-        <div className="launch-name-preview flex min-h-12 flex-wrap items-center gap-1 rounded-sm border p-2">
+        <div className="launch-name-preview flex flex-wrap items-center rounded-sm border px-3 py-2">
           <output
             className={blocks?.length ? 'sr-only' : 'break-words text-body font-medium'}
             aria-live="polite"
           >
             {rendered || t('launchNameEmpty')}
           </output>
-          <DragDropProvider
-            sensors={templateSensors}
-            onDragEnd={event => {
-              const source = event.operation.source;
-              if (event.canceled || !source || !isSortable(source) || !blocks) return;
-              const from = blocks.findIndex(block => blockId(block) === source.id);
-              if (from >= 0) reorder(from, source.index);
-            }}
-          >
-            {blocks?.map((block, index) => {
-              const label =
-                block.kind === 'field'
-                  ? t(`launchNameField_${block.field}`)
-                  : block.text.replaceAll(' ', '␣');
-              return (
-                <SortableNameBlock
-                  key={blockId(block)}
-                  id={blockId(block)}
-                  index={index}
-                  editable={editable}
-                  kind={block.kind}
-                  label={`${t('launchNameReorderBlock')} ${label}`}
-                >
-                  <Chip
-                    selected={selected === index}
-                    size="sm"
-                    className="launch-name-token"
-                    title={label}
-                    onSelect={editable ? () => setSelected(index) : undefined}
-                    onKeyDown={event => {
-                      if (!editable || !event.altKey) return;
-                      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                        event.preventDefault();
-                        reorder(index, index + (event.key === 'ArrowLeft' ? -1 : 1));
-                      }
-                    }}
-                  >
-                    {block.kind === 'field' ? (
-                      <>
-                        <span className="sr-only">
-                          {label}
-                          {block.format ? ` · ${block.format}` : ''}
-                        </span>
-                        <span aria-hidden="true">
-                          {renderLaunchName([block], example, 2000).name || label}
-                        </span>
-                      </>
-                    ) : (
-                      label || '␣'
-                    )}
-                  </Chip>
-                </SortableNameBlock>
-              );
-            })}
-          </DragDropProvider>
+          {blocks?.length ? renderBlocks(true) : null}
         </div>
         {!blocks?.length && editable && (
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" onClick={() => onChange(defaultBlocks)}>
               {t('launchNameEditDefault')}
             </Button>
+          </div>
+        )}
+        {Boolean(blocks?.length) && (
+          <div className="launch-name-builder flex flex-col gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <span className="text-caption font-medium">{t('launchNameBuilder')}</span>
+              {editable && (
+                <span className="text-caption text-ink-muted">{t('launchNameBlockHint')}</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">{renderBlocks(false)}</div>
           </div>
         )}
         {editable && selected !== null && selectedBlock && (

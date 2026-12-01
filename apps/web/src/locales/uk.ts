@@ -686,6 +686,8 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameCatalog: 'Назва каталогу',
   launchNameRemove: 'Прибрати блок',
   launchNameEmpty: 'Назва порожня',
+  launchNamePreviewHint: 'Перетягніть частину назви',
+  launchNameBuilder: 'Конструктор шаблону',
   launchNameBlockHint: 'Клік — редагувати · перетягування — змінити порядок',
   launchNameDraftRestored: 'Незбережену чернетку відновлено.',
   launchNameDraftConflict:

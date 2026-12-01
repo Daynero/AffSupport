@@ -691,6 +691,8 @@ export const en = {
   launchNameCatalog: 'Catalog name',
   launchNameRemove: 'Remove block',
   launchNameEmpty: 'No name',
+  launchNamePreviewHint: 'Drag parts to reorder',
+  launchNameBuilder: 'Template builder',
   launchNameBlockHint: 'Click to edit · Drag to reorder',
   launchNameDraftRestored: 'Your unsaved draft was restored.',
   launchNameDraftConflict:

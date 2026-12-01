@@ -5608,13 +5608,13 @@
   min-width: 0;
   min-height: var(--control-height-sm);
   height: auto;
-  padding-inline: var(--space-2);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
 }
 
 .launch-name-block[data-kind='field'] .launch-name-token {
-  background: var(--color-secondary-soft);
-  color: var(--color-secondary-text);
+  background: var(--ui-soft);
+  color: var(--ui-text);
 }
 
 .launch-name-block[data-kind='text'] .launch-name-token,
@@ -5670,4 +5670,30 @@
 .launch-name-inspector > :first-child:is(.ui-field, .ui-input, .ui-input-wrap) {
   flex: 1 1 12rem;
   min-width: 0;
+}
+
+.launch-name-preview .launch-name-block .launch-name-token {
+  min-height: var(--control-height-xs);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--text-body);
+}
+
+.launch-name-preview .launch-name-token :is(.ui-chip-press, .ui-chip-label) {
+  white-space: pre;
+}
+
+.launch-name-preview .launch-name-block .launch-name-token.is-selected,
+.launch-name-preview .launch-name-block[data-editable]:hover .launch-name-token {
+  background: var(--ui-soft);
+}
+
+.launch-name-builder {
+  padding-block-start: var(--space-2);
+}
+
+.launch-name-builder .launch-name-block[data-kind='text'] .launch-name-token,
+.launch-name-builder .launch-name-block[data-kind='separator'] .launch-name-token {
+  background: var(--color-neutral-surface-muted);
 }

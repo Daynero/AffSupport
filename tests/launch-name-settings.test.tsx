@@ -75,6 +75,12 @@ it('edits and reorders a block from an existing template', async () => {
   });
   fireEvent.click(campaign.getByRole('button', { name: 'Move block earlier' }));
   expect(campaign.getByText('NewProCaps')).toBeTruthy();
+  fireEvent.keyDown(campaign.getByRole('button', { name: 'Preview · New' }), {
+    key: 'ArrowRight',
+    altKey: true
+  });
+  expect(campaign.getByRole('status').textContent).toBe('ProCapsNew');
+  expect(campaign.getByRole('button', { name: 'New', pressed: true })).toBeTruthy();
 });
 
 it('changes the format of an existing field in place', async () => {
