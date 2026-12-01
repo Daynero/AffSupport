@@ -76,7 +76,11 @@ function SortableNameBlock({
     transition: { duration: reducedMotion ? 0 : 200 }
   });
   return (
-    <div ref={sortable.ref} className="launch-name-block">
+    <div
+      ref={sortable.ref}
+      className="launch-name-block"
+      data-dragging={sortable.isDragging || undefined}
+    >
       {editable && (
         <IconButton
           ref={sortable.handleRef}
@@ -121,6 +125,11 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   };
   const [selected, setSelected] = useState<number | null>(null);
   const selectedBlock = selected === null ? undefined : blocks?.[selected];
+  const replaceSelectedBlock = (updated: LaunchNameBlock<Field>) => {
+    if (selected === null || !selectedBlock || !blocks) return;
+    blockIds.current.set(updated, blockId(selectedBlock));
+    onChange(blocks.map((block, index) => (index === selected ? updated : block)));
+  };
   const fieldMenu = useRef<HTMLButtonElement>(null);
   const [showFields, setShowFields] = useState(false);
   const [text, setText] = useState('');
@@ -208,14 +217,34 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                 aria-label={t('launchNameEditBlock')}
                 value={selectedBlock.text}
                 maxLength={256}
-                onChange={event => {
-                  const value = event.currentTarget.value;
-                  const updated = { ...selectedBlock, text: value };
-                  blockIds.current.set(updated, blockId(selectedBlock));
-                  onChange(blocks!.map((block, index) => (index === selected ? updated : block)));
-                }}
+                onChange={event =>
+                  replaceSelectedBlock({ ...selectedBlock, text: event.currentTarget.value })
+                }
               />
             )}
+            {selectedBlock.kind === 'field' &&
+              (selectedBlock.field === 'date' || selectedBlock.field === 'budget') && (
+                <div
+                  role="group"
+                  aria-label={t('launchNameBlockFormat')}
+                  className="flex flex-wrap gap-1"
+                >
+                  {(selectedBlock.field === 'date'
+                    ? ([undefined, 'DD/MM', 'DD.MM.YYYY'] as const)
+                    : ([undefined, 'usd'] as const)
+                  ).map(format => (
+                    <Button
+                      key={format ?? 'original'}
+                      size="sm"
+                      variant="outline"
+                      aria-pressed={selectedBlock.format === format}
+                      onClick={() => replaceSelectedBlock({ ...selectedBlock, format })}
+                    >
+                      {format === 'usd' ? '$ USD' : (format ?? t('launchNameOriginalFormat'))}
+                    </Button>
+                  ))}
+                </div>
+              )}
             <IconButton
               size="sm"
               variant="ghost"

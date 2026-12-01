@@ -75,3 +75,25 @@ it('edits and reorders a block from an existing template', async () => {
   fireEvent.click(campaign.getByRole('button', { name: 'Move block earlier' }));
   expect(campaign.getByText('NewProCaps')).toBeTruthy();
 });
+
+it('changes the format of an existing field in place', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '4',
+    campaign: [{ kind: 'field', field: 'budget', format: 'usd' }],
+    catalog: null
+  });
+  api.setNameTemplates.mockResolvedValue({ version: '5' });
+  render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  fireEvent.click(campaign.getByRole('button', { name: 'Budget · usd' }));
+  expect(campaign.getByText('$25')).toBeTruthy();
+  fireEvent.click(campaign.getByRole('button', { name: 'Original' }));
+  expect(campaign.getByText('25')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(api.setNameTemplates).toHaveBeenCalledWith('team', '4', expect.any(String), {
+      campaign: [{ kind: 'field', field: 'budget' }],
+      catalog: null
+    })
+  );
+});
