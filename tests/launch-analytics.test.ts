@@ -125,6 +125,25 @@ describe('Launch diagnostic contract', () => {
       launch_code: 'RESTITCH_NO_SCREENS'
     });
   });
+  it('retains a final generation auth refusal with flow correlation', () => {
+    const tracker = { track: vi.fn() };
+    launchAction(
+      { launchId: LAUNCH, flowId: FLOW },
+      'generate',
+      'failure',
+      'AUTH_REQUIRED',
+      undefined,
+      tracker
+    );
+    expect(tracker.track).toHaveBeenCalledWith('error_occurred', {
+      flow_id: FLOW,
+      workflow_id: LAUNCH,
+      error_stage: 'library',
+      error_code: 'AUTH_REQUIRED',
+      error_fingerprint: 'launches:generate:AUTH_REQUIRED',
+      outcome: 'failure'
+    });
+  });
   it('sends the producing generation with a visible generated revision', () => {
     const tracker = { track: vi.fn() };
     launchVisible({ launchId: LAUNCH, revisionId: REVISION, generationId: GENERATION }, tracker);

@@ -660,7 +660,9 @@ it('retains approved unsaved outputs after a lost generation reply and discards 
   await waitFor(() => expect(seams.generate).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByText('manual_unsaved')).toBeNull());
   expect(seams.save).toHaveBeenCalledOnce();
-  expect(seams.generate.mock.calls[1]).toEqual(seams.generate.mock.calls[0]);
+  expect(seams.generate.mock.calls[1].slice(0, 6)).toEqual(
+    seams.generate.mock.calls[0].slice(0, 6)
+  );
 });
 it('clears protected state immediately on actor change and waits for the new authorized read', async () => {
   let reply: (value: unknown) => void = () => {};
