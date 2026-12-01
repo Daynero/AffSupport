@@ -5612,20 +5612,14 @@
   border-radius: var(--radius-sm);
 }
 
-.launch-name-block[data-kind='field'] .launch-name-token {
-  background: var(--ui-soft);
-  color: var(--ui-text);
+.launch-name-block[data-editable]:hover .launch-name-token {
+  border-color: var(--color-neutral-border-strong);
 }
 
-.launch-name-block[data-kind='text'] .launch-name-token,
-.launch-name-block[data-kind='separator'] .launch-name-token {
-  background: transparent;
-  border-color: transparent;
-}
-
-.launch-name-block[data-editable]:hover .launch-name-token,
 .launch-name-block .launch-name-token.is-selected {
+  background: var(--color-secondary-softer);
   border-color: var(--color-secondary-solid);
+  color: var(--color-secondary-text);
 }
 
 .launch-name-block[data-drop-target] {
@@ -5684,16 +5678,24 @@
   white-space: pre;
 }
 
-.launch-name-preview .launch-name-block .launch-name-token.is-selected,
 .launch-name-preview .launch-name-block[data-editable]:hover .launch-name-token {
-  background: var(--ui-soft);
+  background: var(--color-neutral-surface-muted);
+}
+
+.launch-name-preview .launch-name-block .launch-name-token.is-selected {
+  background: var(--color-secondary-softer);
 }
 
 .launch-name-builder {
   padding-block-start: var(--space-2);
 }
 
-.launch-name-builder .launch-name-block[data-kind='text'] .launch-name-token,
-.launch-name-builder .launch-name-block[data-kind='separator'] .launch-name-token {
+.launch-name-builder .launch-name-block[data-kind='field'] .launch-name-token:not(.is-selected) {
   background: var(--color-neutral-surface-muted);
+  color: var(--color-neutral-text);
+}
+
+.launch-name-builder .launch-name-block:not([data-kind='field']) .launch-name-token:not(.is-selected) {
+  background: transparent;
+  color: var(--color-neutral-text-muted);
 }

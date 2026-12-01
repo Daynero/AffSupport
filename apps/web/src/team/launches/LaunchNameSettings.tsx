@@ -108,20 +108,6 @@ const defaultCatalogBlocks: LaunchNameBlock<CatalogNameField>[] = [
   { kind: 'text', text: '_catalog' }
 ];
 
-const fieldColors = {
-  social: 'info',
-  accountSuffix: 'info',
-  buyer: 'info',
-  offer: 'success',
-  catalogMark: 'success',
-  catalogName: 'success',
-  budget: 'primary',
-  date: 'info',
-  ordinal: 'warning',
-  adRange: 'warning',
-  variant: 'warning'
-} as const satisfies Partial<Record<CampaignNameField | CatalogNameField, string>>;
-
 const templateSensors = [
   PointerSensor.configure({
     activatorElements: source => [source.element],
@@ -274,11 +260,6 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
             <Chip
               selected={selected === index}
               size="sm"
-              color={
-                block.kind === 'field'
-                  ? (fieldColors[block.field as keyof typeof fieldColors] ?? 'secondary')
-                  : 'neutral'
-              }
               className="launch-name-token"
               title={label}
               onSelect={editable ? () => setSelected(index) : undefined}
