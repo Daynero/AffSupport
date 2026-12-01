@@ -566,7 +566,15 @@ it('turns Repeat after a lost acceptance reply into retry of the failed generati
     await result.current.retry(null, config, null, null);
   });
   expect(api.retryGeneration).toHaveBeenCalledOnce();
-  expect(api.generate).toHaveBeenLastCalledWith('team', 'launch', '1', key);
+  expect(api.generate).toHaveBeenLastCalledWith(
+    'team',
+    'launch',
+    '1',
+    key,
+    undefined,
+    undefined,
+    expect.any(AbortSignal)
+  );
   expect(api.save).toHaveBeenCalledOnce();
   expect(result.current.hasUnresolvedRequest).toBe(false);
 });
@@ -618,7 +626,7 @@ it('keeps the original request when Repeat cannot reconcile, and fences duplicat
   await act(async () => {
     await result.current.retry(null, config, null, null);
   });
-  expect(api.generate.mock.calls[1]).toEqual(original);
+  expect(api.generate.mock.calls[1].slice(0, 6)).toEqual(original.slice(0, 6));
   expect(api.save).toHaveBeenCalledOnce();
 });
 
@@ -696,7 +704,15 @@ it('resumes interrupted catalog work with the same reservation rather than a new
   });
   expect(api.retryGeneration.mock.calls[1]).toEqual(api.retryGeneration.mock.calls[0]);
   expect(api.save).not.toHaveBeenCalled();
-  expect(api.generate).toHaveBeenCalledWith('team', 'launch', '1', 'original-generation-key');
+  expect(api.generate).toHaveBeenCalledWith(
+    'team',
+    'launch',
+    '1',
+    'original-generation-key',
+    undefined,
+    undefined,
+    expect.any(AbortSignal)
+  );
 });
 
 it('fences cancellation requested while the initial save reply is in flight without starting generation', async () => {
@@ -1370,7 +1386,15 @@ it('freezes paired-session enrollment with the original Launch request across lo
     );
   });
   const original = api.generate.mock.calls.at(-1)!;
-  expect(original).toEqual(['team', 'paired-launch', '7', expect.any(String), undefined, proof]);
+  expect(original).toEqual([
+    'team',
+    'paired-launch',
+    '7',
+    expect.any(String),
+    undefined,
+    proof,
+    expect.any(AbortSignal)
+  ]);
   expect(foreground.prepare).toHaveBeenLastCalledWith(
     {
       kind: 'launch',
@@ -1530,7 +1554,7 @@ it('replays an unknown canonical POST with the same omitted proof after optional
   await act(async () => {
     await expect(result.current.retry(null, config, null, null)).rejects.toThrow('lost POST again');
   });
-  expect(api.generate.mock.calls.at(-1)).toEqual(first);
+  expect(api.generate.mock.calls.at(-1)?.slice(0, 6)).toEqual(first?.slice(0, 6));
   expect(foreground.prepare).toHaveBeenCalledOnce();
   expect(result.current.hasUnresolvedRequest).toBe(true);
 });

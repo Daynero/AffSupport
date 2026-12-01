@@ -488,7 +488,8 @@ export const launchApi = {
     version: string,
     key: string,
     expectedExecutorId?: string,
-    foregroundExecutor?: CatalogForegroundExecutor
+    foregroundExecutor?: CatalogForegroundExecutor,
+    signal?: AbortSignal
   ) {
     return invokeTeamFunction(
       'drive-ops/launches/generate',
@@ -504,7 +505,8 @@ export const launchApi = {
             : {})
       },
       (v: unknown): v is { id: string; state: string } =>
-        isRecord(v) && typeof v.id === 'string' && typeof v.state === 'string'
+        isRecord(v) && typeof v.id === 'string' && typeof v.state === 'string',
+      { signal, recoverRejectedSession: true }
     );
   },
   async cancel(teamId: string, id: string, generationId: string, key: string) {
