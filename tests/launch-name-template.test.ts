@@ -111,7 +111,7 @@ it('only includes the catalog marker for catalog launches', () => {
   const template = {
     blocks: [
       { kind: 'field' as const, field: 'creative' as const },
-      { kind: 'field' as const, field: 'catalogMarker' as const }
+      { kind: 'field' as const, field: 'catalogMark' as const }
     ],
     maxLength: 80
   };

@@ -1,3 +1,8 @@
+-- 079: the campaign name template gains `catalogMark` — `-c` when the launch is made with a
+-- catalog, nothing otherwise. The built-in name always wrote it that way; a template could only
+-- write a literal `-c` into every name, catalog or not. Only the accepted field list changes.
+begin;
+
 create or replace function public.set_launch_name_templates(
   p_team uuid,
   p_expected_version text,
@@ -19,7 +24,7 @@ begin
 
   if octet_length(payload::text) > 65536 or
      not private.launch_name_template_valid(p_campaign, array[
-       'offer', 'buyer', 'social', 'accountSuffix', 'creative', 'catalogMarker', 'catalogName', 'budget',
+       'offer', 'buyer', 'social', 'accountSuffix', 'creative', 'catalogMark', 'catalogName', 'budget',
        'gender', 'age', 'advantagePlus', 'date', 'ordinal', 'adRange'
      ]) or
      not private.launch_name_template_valid(p_catalog, array[
@@ -54,3 +59,5 @@ begin
   return receipt;
 end;
 $$;
+
+commit;

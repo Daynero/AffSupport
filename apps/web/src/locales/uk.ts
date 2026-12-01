@@ -707,7 +707,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameField_buyer: 'Баєр',
   launchNameField_social: 'Соцмережа',
   launchNameField_accountSuffix: 'Суфікс акаунта',
-  launchNameField_catalogMarker: 'Позначка каталогу (лише для запусків із каталогом)',
+  launchNameField_catalogMark: 'Позначка каталогу (лише для запусків із каталогом)',
   launchNameField_creative: 'Креатив',
   launchNameField_catalogName: 'Назва каталогу',
   launchNameField_budget: 'Бюджет',

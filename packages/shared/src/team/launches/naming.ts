@@ -79,7 +79,7 @@ export function launchCampaignNameValues(
     social: sources.social,
     accountSuffix: sources.agentId.slice(-3),
     creative: launchCreativeLabel(config),
-    catalogMarker: config.method === 'catalog' ? '-c' : undefined,
+    catalogMark: config.method === 'catalog' ? '-c' : undefined,
     catalogName,
     budget: String(campaign.budget),
     gender: config.gender.toLowerCase(),

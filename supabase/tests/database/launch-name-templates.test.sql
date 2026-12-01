@@ -39,17 +39,17 @@ set local "request.jwt.claim.sub" = 'c0790000-0000-4000-8000-000000000002';
 select is(public.get_launch_name_templates('c0790000-0000-4000-8000-000000000001'), null::jsonb,
   'an unconfigured team uses the default');
 select is(public.set_launch_name_templates('c0790000-0000-4000-8000-000000000001',null,'template-create',
-  '[{"kind":"text","text":"  Intro  "},{"kind":"field","field":"catalogMarker"}]',null), '{"version":"1"}'::jsonb,
+  '[{"kind":"text","text":"  Intro  "},{"kind":"field","field":"catalogMark"}]',null), '{"version":"1"}'::jsonb,
   'owner sets the campaign format with a catalog marker');
 select is(public.set_launch_name_templates('c0790000-0000-4000-8000-000000000001',null,'template-create',
-  '[{"kind":"text","text":"  Intro  "},{"kind":"field","field":"catalogMarker"}]',null), '{"version":"1"}'::jsonb,
+  '[{"kind":"text","text":"  Intro  "},{"kind":"field","field":"catalogMark"}]',null), '{"version":"1"}'::jsonb,
   'retry returns the accepted version even when the expected version is now stale');
 select throws_ok(
   $$select public.set_launch_name_templates('c0790000-0000-4000-8000-000000000001',null,'template-stale',null,null)$$,
   '40001','LAUNCH_VERSION_CONFLICT','a new request cannot overwrite the current version');
 set local "request.jwt.claim.sub" = 'c0790000-0000-4000-8000-000000000003';
 select is(public.get_launch_name_templates('c0790000-0000-4000-8000-000000000001')->'campaign',
-  '[{"kind":"text","text":"  Intro  "},{"kind":"field","field":"catalogMarker"}]'::jsonb,'viewer reads the saved literal text and catalog marker');
+  '[{"kind":"text","text":"  Intro  "},{"kind":"field","field":"catalogMark"}]'::jsonb,'viewer reads the saved literal text and catalog marker');
 select throws_ok(
   $$select public.set_launch_name_templates('c0790000-0000-4000-8000-000000000001','1','template-viewer',null,null)$$,
   '42501','PERMISSION_DENIED','viewer cannot edit the template');

@@ -712,7 +712,7 @@ export const en = {
   launchNameField_buyer: 'Buyer',
   launchNameField_social: 'Social network',
   launchNameField_accountSuffix: 'Account suffix',
-  launchNameField_catalogMarker: 'Catalog marker (catalog launches only)',
+  launchNameField_catalogMark: 'Catalog marker (catalog launches only)',
   launchNameField_creative: 'Creative',
   launchNameField_catalogName: 'Catalog name',
   launchNameField_budget: 'Budget',
