@@ -27,6 +27,7 @@ const TABLES = [
   'analytics_launch_batches',
   'analytics_quick_catalog_rows',
   'analytics_catalog_renames',
+  'analytics_catalog_kept_names',
   'analytics_catalog_video_replacements',
   'analytics_catalog_generations',
   'analytics_launch_cleanup',
@@ -99,6 +100,9 @@ async function probe(): Promise<AnalyticsSchema> {
         ? { analytics_catalog_video_replacements: true }
         : {}),
       ...(has('table', 'analytics_catalog_renames') ? { analytics_catalog_renames: true } : {}),
+      ...(has('table', 'analytics_catalog_kept_names')
+        ? { analytics_catalog_kept_names: true }
+        : {}),
       ...Object.fromEntries(
         [
           'analytics_catalog_global_coverage',
@@ -262,6 +266,8 @@ export function missingObjects(schema: AnalyticsSchema): string[] {
         table !== 'analytics_launch_batches' &&
         table !== 'analytics_quick_catalog_rows' &&
         table !== 'analytics_catalog_renames' &&
+        // 079: the rename reader reports its own blind spot when absent.
+        table !== 'analytics_catalog_kept_names' &&
         table !== 'analytics_catalog_video_replacements' &&
         table !== 'analytics_catalog_video_r2_coverage' &&
         table !== 'analytics_catalog_video_r2_verification' &&

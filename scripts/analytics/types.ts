@@ -36,6 +36,7 @@ export interface AnalyticsSchema {
     analytics_launch_batches?: boolean;
     analytics_quick_catalog_rows?: boolean;
     analytics_catalog_renames?: boolean;
+    analytics_catalog_kept_names?: boolean;
     analytics_catalog_video_replacements?: boolean;
     analytics_launch_cleanup?: boolean;
     analytics_launch_assignments?: boolean;

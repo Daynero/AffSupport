@@ -841,6 +841,13 @@ it('a direct (R2) rename keeps a used name and never keeps intermediate names (0
     )
   )[0].value;
   expect(JSON.stringify(search)).toContain(f.material);
+  // The analytics projection tells the kept name's path and places, never the name.
+  const kept = await db.root<Record<string, unknown>>(
+    'select operation_id,path,places from public.analytics_catalog_kept_names where material_id=$1',
+    [f.material]
+  );
+  expect(kept).toEqual([{ operation_id: null, path: 'direct', places: ['sub'] }]);
+  expect(JSON.stringify(kept)).not.toContain('Used name');
 });
 
 it('a catalog nothing used renames fully on every path (079 FR-023/024)', async () => {

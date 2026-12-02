@@ -26,6 +26,9 @@ beforeAll(async () => {
     state text,error_code text,origin text,created_at timestamptz,updated_at timestamptz,
     confirmed_at timestamptz,dispatched boolean,attempt_count integer,next_attempt_at timestamptz
   )`);
+  await db.exec(`create table public.analytics_catalog_kept_names (
+    team_id uuid,material_id uuid,operation_id uuid,path text,places text[],kept_at timestamptz
+  )`);
 }, 30000);
 afterAll(async () => {
   await db?.close();
@@ -194,4 +197,38 @@ it('rejects non-UUID flow correlation before it reaches the existing event seam'
   expect(delivered).toHaveLength(3);
   expect(delivered.every(event => event.flow_id === null)).toBe(true);
   expect(JSON.stringify(delivered)).not.toContain('private catalog name');
+});
+
+it('says whether a confirmed rename kept the old name, and where it is used, without the name (079)', async () => {
+  const kept = batchUuid(940),
+    full = batchUuid(941);
+  await receipt(batchUuid(942), { target: kept });
+  await receipt(batchUuid(943), { target: full });
+  await db.db.query(
+    `insert into public.analytics_catalog_kept_names values
+      ($1,$2,$3,'rename_command','{sub,link}','2026-11-13T11:00:00Z'),
+      ($1,$2,null,'direct','{}','2026-11-13T11:30:00Z')`,
+    [team, kept, batchUuid(5)]
+  );
+  const keeping = await getCatalogRenameEvidence(kept, asOf);
+  expect(keeping.records[0]?.name_kept).toBe(true);
+  expect(keeping.kept_names).toEqual([
+    expect.objectContaining({ path: 'direct', operation_id: null, places: [] }),
+    expect.objectContaining({ path: 'rename_command', places: ['link', 'sub'] })
+  ]);
+  const renamedFully = await getCatalogRenameEvidence(full, asOf);
+  expect(renamedFully.records[0]?.name_kept).toBe(false);
+  expect(renamedFully.kept_names).toEqual([]);
+});
+
+it('drops a kept-name row whose place is not one of the closed places', async () => {
+  const target = batchUuid(944);
+  await db.db.query(
+    `insert into public.analytics_catalog_kept_names values($1,$2,null,'direct','{secret-campaign}','2026-11-13T11:00:00Z')`,
+    [team, target]
+  );
+  const result = await getCatalogRenameEvidence(target, asOf);
+  expect(result.kept_names).toEqual([]);
+  expect(result.invalid_record_count).toBe(1);
+  expect(JSON.stringify(result)).not.toContain('secret-campaign');
 });

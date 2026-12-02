@@ -25,11 +25,27 @@ export interface CatalogRenameRecord {
   attempt_count: number | null;
   next_attempt_at: string | null;
   snapshot_at_as_of: 'available' | 'unknown';
+  /**
+   * 079: a confirmed rename either kept the old name (it was used somewhere) or renamed
+   * fully. `null` when unknown: not confirmed, or no kept-name projection on this server.
+   */
+  name_kept: boolean | null;
+}
+/** 079: an old name kept for a catalog. Never the name itself. */
+export interface CatalogKeptNameRecord {
+  team_id: string;
+  material_id: string;
+  operation_id: string | null;
+  path: 'rename_command' | 'direct';
+  /** Where the name is used now (not at the time of the rename); empty: no longer used. */
+  places: ('campaign' | 'link' | 'sub')[];
+  kept_at: string;
 }
 export interface CatalogRenameEvidence {
   supported: boolean;
   scope: 'current_snapshot_not_transition_history';
   records: CatalogRenameRecord[];
+  kept_names: CatalogKeptNameRecord[];
   truncated: boolean;
   invalid_record_count: number;
   blind_spots: string[];
@@ -44,6 +60,7 @@ export async function getCatalogRenameEvidence(
     supported: !!(await getSchema()).tables.analytics_catalog_renames,
     scope: 'current_snapshot_not_transition_history',
     records: [],
+    kept_names: [],
     truncated: false,
     invalid_record_count: 0,
     blind_spots: []
@@ -110,9 +127,11 @@ export async function getCatalogRenameEvidence(
       dispatched: current ? row.dispatched : null,
       attempt_count: current ? row.attempt_count : null,
       next_attempt_at: current && instant(row.next_attempt_at) ? iso(row.next_attempt_at) : null,
-      snapshot_at_as_of: current ? 'available' : 'unknown'
+      snapshot_at_as_of: current ? 'available' : 'unknown',
+      name_kept: null
     });
   }
+  await readKeptNames(result, id, asOf);
   result.blind_spots.push(
     'Current rename receipts prove server/provider settlement separately from browser delivery; they do not reconstruct transition history or prove that the new name was displayed.'
   );
@@ -181,4 +200,60 @@ export function mergeCatalogRenameInspection(
     events: [],
     catalog_renames: evidence
   };
+}
+
+const PLACES = ['campaign', 'link', 'sub'] as const;
+
+/** Kept old names of the catalogs the lookup reached, and whether each confirmed rename kept one. */
+async function readKeptNames(result: CatalogRenameEvidence, id: string, asOf?: string) {
+  if (!(await getSchema()).tables.analytics_catalog_kept_names) {
+    result.blind_spots.push(
+      'Kept-name evidence is unavailable on this server; whether a rename kept the old name is unknown.'
+    );
+    return;
+  }
+  const materials = [...new Set([id, ...result.records.map(row => row.material_id)])];
+  const rows = await query<Record<string, unknown>>(
+    `select team_id::text,material_id::text,operation_id::text,path,places,kept_at::text
+     from public.analytics_catalog_kept_names
+     where (team_id=$1::uuid or material_id=any($2::uuid[]) or operation_id=$1::uuid)
+       and kept_at<=$3::timestamptz
+     order by kept_at desc limit 101`,
+    [id, materials, asOf ?? '9999-12-31T23:59:59Z']
+  );
+  if (rows.length > 100) {
+    result.truncated = true;
+    result.blind_spots.push('Only the 100 most recent kept names are returned.');
+  }
+  for (const row of rows.slice(0, 100)) {
+    const places = row.places;
+    if (
+      !isLaunchUuid(row.team_id) ||
+      !isLaunchUuid(row.material_id) ||
+      (row.operation_id !== null && !isLaunchUuid(row.operation_id)) ||
+      (row.path !== 'rename_command' && row.path !== 'direct') ||
+      (row.path === 'rename_command') !== (row.operation_id !== null) ||
+      !Array.isArray(places) ||
+      !places.every(place => PLACES.includes(place)) ||
+      !instant(row.kept_at)
+    ) {
+      result.invalid_record_count++;
+      continue;
+    }
+    result.kept_names.push({
+      team_id: row.team_id,
+      material_id: row.material_id,
+      operation_id: row.operation_id as string | null,
+      path: row.path,
+      places: [...new Set(places as CatalogKeptNameRecord['places'])].sort(),
+      kept_at: iso(row.kept_at)
+    });
+  }
+  for (const record of result.records)
+    if (record.state === 'confirmed' && record.operation_id)
+      record.name_kept = result.kept_names.some(kept => kept.operation_id === record.operation_id);
+  if (result.kept_names.length)
+    result.blind_spots.push(
+      'Places of a kept name are its current usage, not the usage at the time of the rename.'
+    );
 }
