@@ -457,17 +457,32 @@ restorePathGrants();
  * report as idle while the UI shows it running.
  */
 let powerSaveChain = Promise.resolve();
+/**
+ * What power.json holds. The limit and the keep-awake choice share the file, so each save
+ * writes the other's stored value back; read when the save runs, not when it was asked for,
+ * so two saves in a row cannot undo one another.
+ */
+let storedPowerLimit: number | undefined;
+let storedKeepAwake: boolean | undefined;
 const powerGovernor = new PowerGovernor({
   busy: () => modules.some(module => module.busy()),
   onError: (error, message) => logError(error, message),
   persist: limitPercent => {
-    powerSaveChain = powerSaveChain.catch(() => {}).then(() => savePowerLimit(limitPercent));
+    powerSaveChain = powerSaveChain
+      .catch(() => {})
+      .then(async () => {
+        await savePowerLimit(limitPercent, undefined, storedKeepAwake);
+        storedPowerLimit = limitPercent;
+      });
     return powerSaveChain;
   }
 });
 const restoredPower = await loadPowerState();
-if (restoredPower)
+if (restoredPower) {
   powerGovernor.adoptPersistedLimit(restoredPower.limitPercent, restoredPower.updatedAt);
+  storedPowerLimit = restoredPower.limitPercent;
+  storedKeepAwake = restoredPower.keepAwake;
+}
 // Deep spawn sites resolve the budget through this rather than threading a
 // governor through every intermediate signature.
 setActiveGovernor(powerGovernor);
@@ -479,8 +494,20 @@ setActiveGovernor(powerGovernor);
 const keepAwake = new KeepAwake({
   working: () => modules.some(module => (module.working ? module.working() : module.busy())),
   enabled: () => process.env.SOTY_KEEP_AWAKE !== '0',
+  chosen: storedKeepAwake,
+  persist: enabled => {
+    powerSaveChain = powerSaveChain
+      .catch(() => {})
+      .then(async () => {
+        await savePowerLimit(storedPowerLimit ?? powerGovernor.limitPercent(), undefined, enabled);
+        storedKeepAwake = enabled;
+      });
+    return powerSaveChain;
+  },
+  onChange: () => powerGovernor.keepAwakeChanged(),
   onError: (error, message) => logError(error, message)
 });
+powerGovernor.setKeepAwake(keepAwake);
 const powerSampler = new PowerSampler({
   governor: powerGovernor,
   onError: (error, message) => logError(error, message)
@@ -1070,8 +1097,8 @@ async function flushUpdateWorkload() {
       `module_${module.id}`,
       module.flushForUpdate && (() => module.flushForUpdate!())
     );
-  await powerSaveChain;
-  await savePowerLimit(powerGovernor.limitPercent());
+  await powerSaveChain.catch(() => {});
+  await savePowerLimit(powerGovernor.limitPercent(), undefined, storedKeepAwake);
   await diagnosticsLog.flushForUpdate();
   await syncUpdateStateFiles([
     defaultStatePath(),

@@ -12,9 +12,10 @@ import {
   clampPowerLimit,
   powerThrottleSupported,
   DEFAULT_POWER_LIMIT,
+  type KeepAwakeState,
   type PowerState
 } from '@video-compressor/shared';
-import { fetchPowerState, toolEventUrl, setPowerLimit } from '../api/client';
+import { fetchPowerState, toolEventUrl, setPowerKeepAwake, setPowerLimit } from '../api/client';
 import { useAgentEventStream } from '../api/useAgentEventStream';
 import { useOptionalAgent } from '../AgentContext';
 
@@ -57,6 +58,15 @@ export interface PowerContextValue {
    * rather than pretending.
    */
   limitApplied: boolean;
+  /**
+   * The computer staying awake while Soty works, as the switch should show it — including a
+   * choice not yet answered. Null where there is nothing to offer: no local app reachable,
+   * one that predates the switch, or a computer that has no way to ask.
+   */
+  keepAwake: KeepAwakeState | null;
+  setKeepAwake: (enabled: boolean) => void;
+  /** True when the last attempt to change the switch failed; the switch shows the old choice. */
+  keepAwakeFailed: boolean;
 }
 
 const PowerContext = createContext<PowerContextValue | null>(null);
@@ -77,6 +87,10 @@ export function PowerProvider({ children }: { children: ReactNode }) {
   const [watchers, setWatchers] = useState(0);
   /** True once a choice was made that no agent was there to accept. */
   const [unapplied, setUnapplied] = useState(false);
+  const [pendingAwake, setPendingAwake] = useState<boolean | null>(null);
+  const [awakeFailed, setAwakeFailed] = useState(false);
+  /** Counts choices, so an answer to an earlier one cannot overwrite a later one. */
+  const awakeChoice = useRef(0);
 
   const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const desired = useRef<number | null>(null);
@@ -128,6 +142,25 @@ export function PowerProvider({ children }: { children: ReactNode }) {
     },
     [commit, connected, supported]
   );
+
+  const setKeepAwake = useCallback((enabled: boolean) => {
+    const choice = (awakeChoice.current += 1);
+    setPendingAwake(enabled);
+    setAwakeFailed(false);
+    setPowerKeepAwake(enabled)
+      .then(next => {
+        if (awakeChoice.current !== choice) return;
+        setState(next);
+        setPendingAwake(null);
+      })
+      .catch(() => {
+        if (awakeChoice.current !== choice) return;
+        // Back to what the local app actually holds: a switch left where the person put it
+        // would claim a choice nothing is honouring.
+        setPendingAwake(null);
+        setAwakeFailed(true);
+      });
+  }, []);
 
   // Initial snapshot, plus the deferred value once a connection appears.
   useEffect(() => {
@@ -200,9 +233,26 @@ export function PowerProvider({ children }: { children: ReactNode }) {
       setLimit,
       watch,
       error,
-      limitApplied: !unapplied
+      limitApplied: !unapplied,
+      keepAwake:
+        status === 'ready' && state?.keepAwake?.supported
+          ? { ...state.keepAwake, enabled: pendingAwake ?? state.keepAwake.enabled }
+          : null,
+      setKeepAwake,
+      keepAwakeFailed: awakeFailed
     }),
-    [error, pending, setLimit, state, status, unapplied, watch]
+    [
+      awakeFailed,
+      error,
+      pending,
+      pendingAwake,
+      setKeepAwake,
+      setLimit,
+      state,
+      status,
+      unapplied,
+      watch
+    ]
   );
 
   return <PowerContext.Provider value={value}>{children}</PowerContext.Provider>;

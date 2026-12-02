@@ -7,7 +7,7 @@ import { useMachineLoad } from '../lib/machine-load';
 import { PowerLever } from './PowerLever';
 import { PowerLoadMeter, useLoadMeter } from './PowerLoadMeter';
 import { PowerReadout, PowerThrottleNotice } from './PowerReadout';
-import { IconButton } from './ui/index';
+import { IconButton, Switch } from './ui/index';
 
 /**
  * The header control: a power icon that opens the throttle.
@@ -19,7 +19,17 @@ import { IconButton } from './ui/index';
  */
 export function PowerThrottle() {
   const { t } = useI18n();
-  const { limitPercent, setLimit, status, watch, error, limitApplied } = usePower();
+  const {
+    limitPercent,
+    setLimit,
+    status,
+    watch,
+    error,
+    limitApplied,
+    keepAwake,
+    setKeepAwake,
+    keepAwakeFailed
+  } = usePower();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -127,6 +137,21 @@ export function PowerThrottle() {
             <p className="power-panel__pending">{t('powerLimitNotApplied')}</p>
           ) : null}
           {error ? <p className="power-panel__error">{t('powerLimitFailed')}</p> : null}
+          {/* Shown only where the local app can actually do it: a switch that changes nothing
+              is worse than no switch. */}
+          {keepAwake ? (
+            <div className="power-panel__awake">
+              <Switch
+                size="sm"
+                label={t('powerKeepAwake')}
+                checked={keepAwake.enabled}
+                onChange={setKeepAwake}
+              />
+            </div>
+          ) : null}
+          {keepAwake && keepAwakeFailed ? (
+            <p className="power-panel__error">{t('powerKeepAwakeFailed')}</p>
+          ) : null}
         </div>
       ) : null}
     </div>

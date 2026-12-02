@@ -1958,6 +1958,26 @@ export interface PowerState {
   holdingToLimit: boolean;
   activeChildren: number;
   updatedAt: string;
+  /**
+   * Whether Soty holds off the computer's idle sleep while it works. Absent from a local app
+   * that predates it; the interface then shows nothing rather than a switch that does nothing.
+   */
+  keepAwake?: KeepAwakeState;
+}
+
+/**
+ * The computer staying awake for the length of a job.
+ *
+ * Only idle sleep, and only while work is running: the display may still sleep, and a closed
+ * lid or the sleep menu still put the computer to sleep.
+ */
+export interface KeepAwakeState {
+  /** The person's choice; on unless they turned it off. */
+  enabled: boolean;
+  /** True while the system is being asked right now — work is running. */
+  holding: boolean;
+  /** False where this computer offers no way to ask. */
+  supported: boolean;
 }
 
 export type PowerEvent = PowerState;
@@ -1987,10 +2007,27 @@ export function parsePowerLimitRequest(
   return { ok: true, value: { limitPercent: raw } };
 }
 
+export interface KeepAwakeRequest {
+  enabled: boolean;
+}
+
+/** Narrows an untrusted request body; only a real boolean is a choice. */
+export function parseKeepAwakeRequest(
+  input: unknown
+): { ok: true; value: KeepAwakeRequest } | { ok: false; error: string } {
+  if (typeof input !== 'object' || input === null || Array.isArray(input))
+    return { ok: false, error: 'KEEP_AWAKE_INVALID' };
+  const raw = (input as Record<string, unknown>).enabled;
+  if (typeof raw !== 'boolean') return { ok: false, error: 'KEEP_AWAKE_INVALID' };
+  return { ok: true, value: { enabled: raw } };
+}
+
 /** On-disk shape of power.json. Read as `unknown` and parsed, never trusted. */
 export interface PersistedPowerState {
   limitPercent: number;
   updatedAt: string;
+  /** Written only once the person chose; absent means on. */
+  keepAwake?: boolean;
 }
 
 export function parsePersistedPowerState(
@@ -2007,7 +2044,10 @@ export function parsePersistedPowerState(
     ok: true,
     value: {
       limitPercent: Math.round(record.limitPercent),
-      updatedAt: typeof record.updatedAt === 'string' ? record.updatedAt : new Date(0).toISOString()
+      updatedAt:
+        typeof record.updatedAt === 'string' ? record.updatedAt : new Date(0).toISOString(),
+      // Anything but a real boolean is "never chosen", which is on.
+      ...(typeof record.keepAwake === 'boolean' ? { keepAwake: record.keepAwake } : {})
     }
   };
 }

@@ -79,9 +79,19 @@ export async function loadPowerState(
  */
 export async function savePowerLimit(
   limitPercent: number,
-  filePath = powerStatePath()
+  filePath = powerStatePath(),
+  /**
+   * The keep-awake choice, written beside the limit because it is the same kind of fact: this
+   * computer's, and the agent's to honour. Left out until the person has chosen, so a file
+   * from before the switch and a file after it read the same.
+   */
+  keepAwake?: boolean
 ): Promise<void> {
-  const state: PersistedPowerState = { limitPercent, updatedAt: new Date().toISOString() };
+  const state: PersistedPowerState = {
+    limitPercent,
+    updatedAt: new Date().toISOString(),
+    ...(keepAwake === undefined ? {} : { keepAwake })
+  };
   const directory = path.dirname(filePath);
   await mkdir(directory, { recursive: true, mode: OWNER_ONLY_DIRECTORY });
   await tightenDirectory(directory);

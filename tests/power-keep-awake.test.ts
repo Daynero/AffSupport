@@ -21,13 +21,24 @@ class FakeHelper extends EventEmitter {
     return true;
   });
 }
-function fixture(options: { enabled?: () => boolean; spawnThrows?: boolean } = {}) {
+function fixture(
+  options: {
+    enabled?: () => boolean;
+    spawnThrows?: boolean;
+    chosen?: boolean;
+    persist?: (enabled: boolean) => Promise<void>;
+    onChange?: () => void;
+  } = {}
+) {
   let working = false;
   const helpers: FakeHelper[] = [];
   const record = vi.fn();
   const keepAwake = new KeepAwake({
     working: () => working,
     enabled: options.enabled,
+    chosen: options.chosen,
+    persist: options.persist,
+    onChange: options.onChange,
     spawnHelper: () => {
       if (options.spawnThrows) throw new Error('ENOENT');
       const helper = new FakeHelper();
@@ -183,6 +194,102 @@ describe('keeping the computer awake while Soty works', () => {
     vi.advanceTimersByTime(600_000);
     expect(f.helpers).toHaveLength(1);
     f.keepAwake.stop();
+  });
+
+  it('honours the choice the person made before the last restart', () => {
+    const f = fixture({ chosen: false });
+    f.work(true);
+    f.keepAwake.start();
+    vi.advanceTimersByTime(60_000);
+    expect(f.helpers).toHaveLength(0);
+    expect(f.keepAwake.state()).toEqual({ enabled: false, holding: false, supported: true });
+  });
+
+  it('stores the choice before applying it, and applies it at once', async () => {
+    const stored: boolean[] = [];
+    const changes = vi.fn();
+    const f = fixture({
+      persist: async enabled => {
+        stored.push(enabled);
+      },
+      onChange: changes
+    });
+    f.work(true);
+    f.keepAwake.start();
+    expect(f.keepAwake.state()).toEqual({ enabled: true, holding: true, supported: true });
+    changes.mockClear();
+
+    await f.keepAwake.setEnabled(false);
+    expect(stored).toEqual([false]);
+    expect(f.helpers[0]?.killed).toBe(true);
+    expect(f.keepAwake.state()).toEqual({ enabled: false, holding: false, supported: true });
+    expect(f.record).toHaveBeenLastCalledWith(
+      'released',
+      expect.objectContaining({ reason: 'switched_off' })
+    );
+    expect(changes).toHaveBeenCalled();
+
+    // Work is still running: turning it back on holds again without waiting for a poll.
+    await f.keepAwake.setEnabled(true);
+    expect(stored).toEqual([false, true]);
+    expect(f.helpers).toHaveLength(2);
+    expect(f.keepAwake.state()).toEqual({ enabled: true, holding: true, supported: true });
+  });
+
+  it('keeps the old choice when the new one could not be stored', async () => {
+    const f = fixture({
+      persist: async () => {
+        throw new Error('EACCES');
+      }
+    });
+    f.work(true);
+    f.keepAwake.start();
+    await expect(f.keepAwake.setEnabled(false)).rejects.toThrow('EACCES');
+    expect(f.keepAwake.state()).toEqual({ enabled: true, holding: true, supported: true });
+    expect(f.helpers[0]?.killed).toBe(false);
+  });
+
+  it('tries the helper again when the person turns the switch back on', async () => {
+    const f = fixture();
+    f.work(true);
+    f.keepAwake.start();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      f.helpers.at(-1)?.emit('exit', 1);
+      vi.advanceTimersByTime(5_000);
+    }
+    expect(f.keepAwake.state().supported).toBe(false);
+    const before = f.helpers.length;
+    await f.keepAwake.setEnabled(true);
+    expect(f.helpers.length).toBe(before + 1);
+    expect(f.keepAwake.state()).toEqual({ enabled: true, holding: true, supported: true });
+  });
+
+  it('offers no switch where the installation turned it off or the computer cannot ask', () => {
+    expect(fixture({ enabled: () => false }).keepAwake.state().supported).toBe(false);
+    const none = new KeepAwake({ working: () => true, spawnHelper: null, record: vi.fn() });
+    expect(none.state()).toEqual({ enabled: true, holding: false, supported: false });
+  });
+
+  it('says so when a hold begins and when it ends', () => {
+    const changes = vi.fn();
+    const f = fixture({ onChange: changes });
+    f.keepAwake.start();
+    expect(changes).not.toHaveBeenCalled();
+    f.work(true);
+    f.keepAwake.poke();
+    expect(changes).toHaveBeenCalledTimes(1);
+    f.work(false);
+    vi.advanceTimersByTime(65_000);
+    expect(changes).toHaveBeenCalledTimes(2);
+    // A listener that throws must not break the hold itself.
+    const loud = fixture({
+      onChange: () => {
+        throw new Error('listener');
+      }
+    });
+    loud.work(true);
+    loud.keepAwake.start();
+    expect(loud.keepAwake.holding()).toBe(true);
   });
 
   it('ends the helper when the agent shuts down, and holds nothing afterwards', () => {

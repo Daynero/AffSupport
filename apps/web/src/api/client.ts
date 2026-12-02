@@ -304,6 +304,14 @@ export function setPowerLimit(limitPercent: number): Promise<PowerState> {
   return requestBody<PowerState>('/api/power/limit', { limitPercent });
 }
 
+/**
+ * The person's choice to keep the computer awake while Soty works. Only asked of a local app
+ * whose state carries `keepAwake`; the answer is the whole state, authoritative as above.
+ */
+export function setPowerKeepAwake(enabled: boolean): Promise<PowerState> {
+  return requestBody<PowerState>('/api/power/keep-awake', { enabled });
+}
+
 /* ── Diagnostics journal (031 FR-054) ─────────────────────────────────────── */
 
 /**

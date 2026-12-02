@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import type { KeepAwakeState } from '@video-compressor/shared';
 import { currentPlatform } from '../platform/platform.js';
 import { diagnostics, durationBucket } from '../server/diagnostics-log.js';
 
@@ -58,8 +59,17 @@ const MAX_FAILED_STARTS = 3;
 export interface KeepAwakeOptions {
   /** Whether Soty is doing work right now. Read often; must be cheap and must not throw. */
   working: () => boolean;
-  /** The person's switch; absent means on. */
+  /**
+   * The installation's own off switch (`SOTY_KEEP_AWAKE=0`); absent means allowed. Not the
+   * person's choice: while it says no, the switch in the interface is not offered at all.
+   */
   enabled?: () => boolean;
+  /** The person's choice as it was last stored; absent means never chosen, which is on. */
+  chosen?: boolean;
+  /** Stores the person's choice before it is applied. Rejecting leaves it unchanged. */
+  persist?: (enabled: boolean) => Promise<void>;
+  /** Called when the hold begins or ends, so an open window can say so. */
+  onChange?: () => void;
   platform?: NodeJS.Platform;
   /** Injectable for tests; defaults to the platform's real helper. Null: nothing to spawn. */
   spawnHelper?: (() => ChildProcess) | null;
@@ -94,6 +104,7 @@ export class KeepAwake {
   private failedStarts = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private closed = false;
+  private chosen: boolean;
   private readonly spawnHelper: (() => ChildProcess) | null;
   private readonly pollMs: number;
   private readonly lingerMs: number;
@@ -115,6 +126,47 @@ export class KeepAwake {
         diagnostics.record('power', 'keep_awake', { state, ...props });
       });
     this.onError = options.onError ?? (() => {});
+    this.chosen = options.chosen ?? true;
+  }
+
+  /** The installation allows it at all. A predicate that throws is read as "allowed". */
+  private allowed(): boolean {
+    try {
+      return this.options.enabled?.() ?? true;
+    } catch (error) {
+      this.onError(error, 'Could not read whether keeping awake is allowed');
+      return true;
+    }
+  }
+
+  /** What the interface shows: the choice, whether it is in force now, whether it can be. */
+  state(): KeepAwakeState {
+    return {
+      enabled: this.chosen,
+      holding: this.holding(),
+      supported: this.allowed() && !this.unavailable()
+    };
+  }
+
+  /**
+   * The person's switch. Stored first: a choice that would not survive a restart is not shown
+   * as made. Turning it on again also forgives earlier failed starts — the person asking is
+   * reason enough to try the helper once more.
+   */
+  async setEnabled(enabled: boolean): Promise<void> {
+    if (this.options.persist) await this.options.persist(enabled);
+    this.chosen = enabled;
+    if (enabled && this.spawnHelper) this.failedStarts = 0;
+    this.poke();
+    this.changed();
+  }
+
+  private changed(): void {
+    try {
+      this.options.onChange?.();
+    } catch (error) {
+      this.onError(error, 'Could not announce the keep-awake state');
+    }
   }
 
   /** True while the system is being asked to stay awake. */
@@ -140,9 +192,10 @@ export class KeepAwake {
    */
   poke(): void {
     if (this.closed) return;
+    const on = this.chosen && this.allowed();
     let wanted = false;
     try {
-      wanted = (this.options.enabled?.() ?? true) && this.options.working();
+      wanted = on && this.options.working();
     } catch (error) {
       this.onError(error, 'Could not read whether Soty is working');
     }
@@ -152,10 +205,9 @@ export class KeepAwake {
       if (!this.helper) this.hold();
       return;
     }
-    // Switched off by the person: released at once, not after the linger.
-    const switchedOff = this.options.enabled?.() === false;
-    if (this.helper && (switchedOff || now - this.lastWorkAt >= this.lingerMs))
-      this.release('idle');
+    // Switched off: released at once, not after the linger.
+    if (this.helper && (!on || now - this.lastWorkAt >= this.lingerMs))
+      this.release(on ? 'idle' : 'switched_off');
   }
 
   /** Ends the hold and the polling for good; the agent is shutting down. */
@@ -188,6 +240,7 @@ export class KeepAwake {
       // something outside ended it — the next poll starts another while work goes on.
       if (this.now() - startedAt < EARLY_DEATH_MS) {
         this.failed(error);
+        this.changed();
         return;
       }
       this.failedStarts = 0;
@@ -195,13 +248,15 @@ export class KeepAwake {
         reason: 'helper_exited',
         held: durationBucket(this.now() - startedAt)
       });
+      this.changed();
     };
     helper.once('error', gone);
     helper.once('exit', () => gone());
     this.record('held', {});
+    this.changed();
   }
 
-  private release(reason: 'idle' | 'shutdown'): void {
+  private release(reason: 'idle' | 'shutdown' | 'switched_off'): void {
     const helper = this.helper;
     if (!helper) return;
     this.helper = null;
@@ -217,6 +272,7 @@ export class KeepAwake {
     } catch (error) {
       this.onError(error, 'Could not end the keep-awake helper');
     }
+    if (reason !== 'shutdown') this.changed();
   }
 
   private failed(error: unknown): void {

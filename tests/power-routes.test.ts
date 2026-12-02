@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PowerGovernor } from '../apps/agent/src/power/governor.js';
 import { registerPowerRoutes } from '../apps/agent/src/power/routes.js';
+import { KeepAwake } from '../apps/agent/src/power/keep-awake.js';
 import { POWER_LIMIT_MAX, POWER_LIMIT_MIN, type PowerState } from '../packages/shared/src/types.js';
 
 const ALLOWED_ORIGIN = 'http://127.0.0.1:5173';
@@ -18,7 +19,12 @@ interface Harness {
   watchers: () => number;
 }
 
-function harness(options: { persist?: (limit: number) => Promise<void> } = {}): Harness {
+function harness(
+  options: {
+    persist?: (limit: number) => Promise<void>;
+    keepAwake?: KeepAwake;
+  } = {}
+): Harness {
   const app = Fastify({ logger: false });
   apps.push(app);
   const governor = new PowerGovernor({
@@ -26,6 +32,7 @@ function harness(options: { persist?: (limit: number) => Promise<void> } = {}): 
     pauseSupported: true,
     persist: options.persist
   });
+  if (options.keepAwake) governor.setKeepAwake(options.keepAwake);
   const broadcasts: PowerState[] = [];
   let watchers = 0;
   const events = registerPowerRoutes(app, {
@@ -197,5 +204,97 @@ describe('sampling lifecycle', () => {
     expect(frame).toContain('"limitPercent":40');
     controller.abort();
     await reader?.cancel().catch(() => {});
+  });
+});
+
+describe('POST /api/power/keep-awake', () => {
+  function holder(persist?: (enabled: boolean) => Promise<void>, onChange?: () => void) {
+    // No helper is ever spawned: nothing here reports work.
+    return new KeepAwake({
+      working: () => false,
+      spawnHelper: () => {
+        throw new Error('no helper in a route test');
+      },
+      persist,
+      onChange,
+      record: () => {}
+    });
+  }
+
+  it('reports the switch in the snapshot only where a holder is wired', async () => {
+    const without = harness();
+    const bare = (await without.app.inject({ method: 'GET', url: '/api/power' })).json();
+    expect('keepAwake' in bare).toBe(false);
+
+    const withHolder = harness({ keepAwake: holder() });
+    const state = (
+      await withHolder.app.inject({ method: 'GET', url: '/api/power' })
+    ).json() as PowerState;
+    expect(state.keepAwake).toEqual({ enabled: true, holding: false, supported: true });
+  });
+
+  it('stores the choice, applies it and tells every open window', async () => {
+    const stored: boolean[] = [];
+    let h: Harness | null = null;
+    h = harness({
+      keepAwake: holder(
+        async enabled => {
+          stored.push(enabled);
+        },
+        () => h?.governor.keepAwakeChanged()
+      )
+    });
+    const response = await h.app.inject({
+      method: 'POST',
+      url: '/api/power/keep-awake',
+      payload: { enabled: false }
+    });
+    expect(response.statusCode).toBe(200);
+    expect((response.json() as PowerState).keepAwake?.enabled).toBe(false);
+    expect(stored).toEqual([false]);
+    expect(h.broadcasts.at(-1)?.keepAwake?.enabled).toBe(false);
+    // The limit's own timestamp is not the switch's to move.
+    expect((response.json() as PowerState).limitPercent).toBe(POWER_LIMIT_MAX);
+  });
+
+  it('refuses anything that is not a real choice', async () => {
+    const { app } = harness({ keepAwake: holder() });
+    for (const payload of [{}, { enabled: 'no' }, { enabled: 0 }, { enabled: null }, [true]]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/power/keep-awake',
+        payload
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: 'KEEP_AWAKE_INVALID' });
+    }
+  });
+
+  it('tells a client out of step that there is no switch here', async () => {
+    const { app } = harness();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/power/keep-awake',
+      payload: { enabled: false }
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: 'KEEP_AWAKE_UNSUPPORTED' });
+  });
+
+  it('leaves the choice as it was when it could not be stored', async () => {
+    const { app } = harness({
+      keepAwake: holder(async () => {
+        throw new Error('EACCES');
+      })
+    });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/power/keep-awake',
+      payload: { enabled: false }
+    });
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual({ error: 'POWER_PERSIST_FAILED' });
+    const state = (await app.inject({ method: 'GET', url: '/api/power' })).json() as PowerState;
+    expect(state.keepAwake?.enabled).toBe(true);
   });
 });

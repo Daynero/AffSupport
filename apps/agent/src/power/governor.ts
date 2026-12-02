@@ -5,6 +5,7 @@ import {
   powerModeFor,
   DEFAULT_POWER_LIMIT,
   POWER_LIMIT_MAX,
+  type KeepAwakeState,
   type PowerSample,
   type PowerState
 } from '@video-compressor/shared';
@@ -200,7 +201,14 @@ export interface PowerGovernorOptions {
   persist?: (limitPercent: number) => Promise<void>;
 }
 
+/** What the governor needs from the keep-awake holder; structural, so tests pass a stub. */
+export interface KeepAwakeSource {
+  state(): KeepAwakeState;
+  setEnabled(enabled: boolean): Promise<void>;
+}
+
 export class PowerGovernor {
+  private keepAwake: KeepAwakeSource | null = null;
   private limit = DEFAULT_POWER_LIMIT;
   private updatedAt = new Date(0).toISOString();
   private readonly children = new Map<number, ManagedChild>();
@@ -265,6 +273,27 @@ export class PowerGovernor {
 
   setChangeListener(listener: (() => void) | null) {
     this.onChange = listener;
+  }
+
+  /**
+   * Where the keep-awake state comes from (power/keep-awake.ts). Set after construction: the
+   * holder reads the tool modules, which do not exist yet when the governor is built.
+   */
+  setKeepAwake(source: KeepAwakeSource | null) {
+    this.keepAwake = source;
+  }
+
+  /** Persists the person's choice, then applies it. Rejecting leaves the choice unchanged. */
+  async setKeepAwakeEnabled(enabled: boolean): Promise<void> {
+    if (!this.keepAwake) throw new Error('KEEP_AWAKE_UNSUPPORTED');
+    // The holder announces the change itself (keepAwakeChanged), as it does for a hold that
+    // begins or ends; `updatedAt` stays the limit's own.
+    await this.keepAwake.setEnabled(enabled);
+  }
+
+  /** The hold began or ended; every open window should say so. */
+  keepAwakeChanged(): void {
+    this.onChange?.();
   }
 
   limitPercent(): number {
@@ -555,6 +584,7 @@ export class PowerGovernor {
       // Read through the accessor, never the field: a snapshot is exactly where
       // a stale capability would become a promise the lever cannot keep.
       throttlingSupported: this.throttlingSupported(),
+      ...(this.keepAwake ? { keepAwake: this.keepAwake.state() } : {}),
       activeChildren,
       updatedAt: this.updatedAt
     };

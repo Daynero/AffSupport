@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   MACHINE_LOAD_CHANNEL,
+  parseKeepAwakeRequest,
   parsePowerLimitRequest,
   type MachineLoad,
   type PowerEvent
@@ -89,6 +90,23 @@ export function registerPowerRoutes(
       deps.onError?.(error, 'Could not persist the power limit');
       // The limit was NOT applied: the lever must never show a value that will
       // not survive a restart.
+      return reply.code(500).send({ error: 'POWER_PERSIST_FAILED' });
+    }
+    return governor.state();
+  });
+
+  app.post('/api/power/keep-awake', async (request, reply) => {
+    const parsed = parseKeepAwakeRequest(request.body);
+    if (!parsed.ok) return reply.code(400).send({ error: parsed.error });
+    // A switch is only offered where the state carries one; a request without it is a client
+    // out of step, told so rather than answered as if the choice had been taken.
+    if (!governor.state().keepAwake)
+      return reply.code(409).send({ error: 'KEEP_AWAKE_UNSUPPORTED' });
+    try {
+      await governor.setKeepAwakeEnabled(parsed.value.enabled);
+    } catch (error) {
+      deps.onError?.(error, 'Could not persist the keep-awake choice');
+      // Not applied: the switch must never show a choice that will not survive a restart.
       return reply.code(500).send({ error: 'POWER_PERSIST_FAILED' });
     }
     return governor.state();

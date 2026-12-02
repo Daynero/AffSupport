@@ -1194,6 +1194,8 @@ export const en = {
   powerThrottleUnsupported: 'This limit applies to work started from now on',
   powerLimitFailed: 'Could not apply that limit',
   powerLimitNotApplied: 'Saved for when Soty is running — not in force yet',
+  powerKeepAwake: 'Keep the computer awake while Soty works',
+  powerKeepAwakeFailed: 'Could not change it — try again',
   powerLoadTitle: 'Load: {usage} · Power limit: {limit}%',
   powerLoadCpu: 'CPU {percent}%',
   powerLoadGpu: 'GPU {percent}%',

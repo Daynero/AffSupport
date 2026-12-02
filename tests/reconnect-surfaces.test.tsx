@@ -328,7 +328,10 @@ describe('the other surfaces', () => {
       setLimit: vi.fn(),
       watch: vi.fn(() => () => {}),
       error: null,
-      limitApplied: false
+      limitApplied: false,
+      keepAwake: null,
+      setKeepAwake: vi.fn(),
+      keepAwakeFailed: false
     };
     render(
       <PowerContextOverride value={value}>

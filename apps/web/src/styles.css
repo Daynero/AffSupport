@@ -10167,6 +10167,15 @@ body {
   text-align: center;
 }
 
+/* The keep-awake switch: one quiet line under the readout, the same weight as the notes
+   around it, so the lever stays the panel's one loud control. */
+.power-panel__awake {
+  display: flex;
+  justify-content: center;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
 /* A quiet vertical rail with a precise thumb. The 44px hit area stays generous
    while the visible control remains light and avoids edge-overlap artefacts. */
 .power-lever {

@@ -1188,6 +1188,8 @@ export const uk: Record<keyof typeof en, string> = {
   powerThrottleUnsupported: 'Ліміт діє для роботи, що почнеться далі',
   powerLimitFailed: 'Не вдалося застосувати ліміт',
   powerLimitNotApplied: 'Збережено до запуску Soty — поки не діє',
+  powerKeepAwake: 'Не даємо компʼютеру заснути, поки йде робота',
+  powerKeepAwakeFailed: 'Не вдалося змінити — спробуйте ще раз',
   powerLoadTitle: 'Навантаження: {usage} · Ліміт потужності: {limit}%',
   powerLoadCpu: 'CPU {percent}%',
   powerLoadGpu: 'GPU {percent}%',
