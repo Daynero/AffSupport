@@ -125,7 +125,11 @@ export function registerTeamBridgeRoutes(
       return reply.type(result.mimeType).header('Content-Length', result.sizeBytes).send(output);
     } catch (error) {
       await cleanup().catch(() => undefined);
-      return reply.code(422).send({ error: safeErrorCode(error, 'PROCESS_FAILED') });
+      // The reason tells the page "nothing to cut" (upload the original) from a failed cut.
+      const reason = refusalReason(error);
+      return reply
+        .code(422)
+        .send({ error: safeErrorCode(error, 'PROCESS_FAILED'), ...(reason ? { reason } : {}) });
     }
   });
   app.get('/api/team/catalog-video/foreground/capabilities', async () => ({

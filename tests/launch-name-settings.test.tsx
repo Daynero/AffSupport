@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { TeamApiError } from '../apps/web/src/api/team';
 import { LaunchNameSettings } from '../apps/web/src/team/launches/LaunchNameSettings';
 
 const api = vi.hoisted(() => ({
   nameTemplates: vi.fn(),
   setNameTemplates: vi.fn()
 }));
-vi.mock('../apps/web/src/api/team', () => ({ launchApi: api }));
+vi.mock('../apps/web/src/api/team', async original => ({
+  ...(await original<typeof import('../apps/web/src/api/team')>()),
+  launchApi: api
+}));
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -143,5 +148,103 @@ it('starts editing with the complete default campaign and a conditional catalog 
   expect(campaign.getByRole('status').textContent).toBe(before);
   expect(
     campaign.getByRole('button', { name: 'Catalog marker (catalog launches only)' })
+  ).toBeTruthy();
+});
+
+it('opens a block inspector from the keyboard without starting a drag', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '4',
+    campaign: [
+      { kind: 'field', field: 'offer' },
+      { kind: 'text', text: 'Old' }
+    ],
+    catalog: null
+  });
+  render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  const block = campaign.getByRole('button', { name: 'Old' });
+  block.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(await screen.findByRole('textbox', { name: 'Edit block text' })).toBeTruthy();
+  expect(block.hasAttribute('data-dragging')).toBe(false);
+});
+
+it('retries a failed save with the same edits instead of reloading them away', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '4',
+    campaign: [{ kind: 'text', text: 'Old' }],
+    catalog: null
+  });
+  api.setNameTemplates
+    .mockRejectedValueOnce(new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true))
+    .mockResolvedValueOnce({ version: '5' });
+  const close = vi.fn();
+  render(<LaunchNameSettings teamId="team" editable onClose={close} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  fireEvent.click(campaign.getByRole('button', { name: 'Old' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Edit block text' }), {
+    target: { value: 'New' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Repeat' }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(api.nameTemplates).toHaveBeenCalledOnce();
+  const [first, second] = api.setNameTemplates.mock.calls;
+  expect(second).toEqual(first);
+  expect(second![3]).toEqual({ campaign: [{ kind: 'text', text: 'New' }], catalog: null });
+});
+
+it('keeps the own draft on top of a newer server version after a conflict', async () => {
+  api.nameTemplates
+    .mockResolvedValueOnce({
+      version: '4',
+      campaign: [{ kind: 'text', text: 'Old' }],
+      catalog: null
+    })
+    .mockResolvedValueOnce({
+      version: '6',
+      campaign: [{ kind: 'text', text: 'Theirs' }],
+      catalog: null
+    });
+  api.setNameTemplates
+    .mockRejectedValueOnce(new TeamApiError('LAUNCH_VERSION_CONFLICT', false))
+    .mockResolvedValueOnce({ version: '7' });
+  const close = vi.fn();
+  render(<LaunchNameSettings teamId="team" editable onClose={close} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  fireEvent.click(campaign.getByRole('button', { name: 'Old' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Edit block text' }), {
+    target: { value: 'Mine' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep my draft' }));
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(api.setNameTemplates).toHaveBeenLastCalledWith('team', '6', expect.any(String), {
+    campaign: [{ kind: 'text', text: 'Mine' }],
+    catalog: null
+  });
+});
+
+it('says why Apply is unavailable when a text block is empty', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '4',
+    campaign: [{ kind: 'text', text: 'Old' }],
+    catalog: null
+  });
+  render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  fireEvent.click(campaign.getByRole('button', { name: 'Old' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Edit block text' }), {
+    target: { value: '' }
+  });
+  expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(
+    screen.getByText('Campaign name: a text block is empty. Type some text or remove the block.')
   ).toBeTruthy();
 });

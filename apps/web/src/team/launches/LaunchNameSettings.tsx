@@ -1,5 +1,5 @@
 import { CollisionPriority, CollisionType, type CollisionDetector } from '@dnd-kit/abstract';
-import { KeyboardSensor, PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom';
+import { PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom';
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
 import { ArrowLeft, ArrowRight, Plus, Undo2, X } from 'lucide-react';
@@ -17,6 +17,7 @@ import {
 import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchApi } from '../../api/team';
 import {
+  Alert,
   Button,
   Popover,
   DropdownMenu,
@@ -26,7 +27,7 @@ import {
   Tabs
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { teamErrorMessageFor } from '../errors';
+import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
 
 type Templates = NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>;
 type Draft = Pick<Templates, 'campaign' | 'catalog'> & { version: string | null };
@@ -106,14 +107,38 @@ const defaultCatalogBlocks: LaunchNameBlock<CatalogNameField>[] = [
   { kind: 'text', text: '_catalog' }
 ];
 
+/*
+ * Pointer only. dnd-kit's keyboard sensor starts a drag on Space/Enter and swallows the click,
+ * so a keyboard user could never open a block's inspector. From the keyboard a block moves with
+ * Alt+Arrow (below) or with the inspector's own move buttons.
+ */
 const templateSensors = [
   PointerSensor.configure({
     activatorElements: source => [source.element],
     activationConstraints: () => [new PointerActivationConstraints.Distance({ value: 4 })],
     preventActivation: event => !(event.target instanceof Element)
-  }),
-  KeyboardSensor
+  })
 ];
+
+/** A motion token in milliseconds; the token layer already collapses it under reduced motion. */
+function motionMs(token: string): number {
+  if (typeof document === 'undefined') return 0;
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+  const value = Number.parseFloat(raw);
+  if (!Number.isFinite(value)) return 0;
+  return raw.endsWith('ms') ? value : value * 1000;
+}
+
+/** Why a template cannot be applied, or null when it can. */
+function invalidReason(
+  blocks: LaunchNameBlock<string>[] | null
+): 'launchNameInvalidNoBlocks' | 'launchNameInvalidEmptyText' | null {
+  if (blocks === null) return null;
+  if (blocks.length === 0) return 'launchNameInvalidNoBlocks';
+  if (blocks.some(block => block.kind !== 'field' && block.text.length === 0))
+    return 'launchNameInvalidEmptyText';
+  return null;
+}
 
 const templateBlockCollision: CollisionDetector = ({ dragOperation, droppable }) => {
   if (!droppable.shape) return null;
@@ -163,9 +188,7 @@ function SortableNameBlock({
     index,
     disabled: !editable,
     collisionDetector: templateBlockCollision,
-    transition: {
-      duration: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 160
-    }
+    transition: { duration: motionMs('--motion-fast') }
   });
   return (
     <button
@@ -559,6 +582,8 @@ export function LaunchNameSettings({
   const [busy, setBusy] = useState(false);
   const [draftStored, setDraftStored] = useState<boolean | null>(null);
   const [retry, setRetry] = useState(0);
+  /** What the last failure interrupted, so Retry repeats that and not something else. */
+  const [failed, setFailed] = useState<'load' | 'save' | null>(null);
   const request = useRef<{ payload: string; key: string } | null>(null);
   useEffect(() => {
     let active = true;
@@ -572,12 +597,14 @@ export function LaunchNameSettings({
         setCampaign(draft ? draft.campaign : (value?.campaign ?? null));
         setCatalog(draft ? draft.catalog : (value?.catalog ?? null));
         setError(undefined);
+        setFailed(null);
         request.current = null;
         observation.finish('success');
       },
       cause => {
         if (!active) return;
         setError(cause);
+        setFailed('load');
         observation.finish('failure', cause);
       }
     );
@@ -594,8 +621,14 @@ export function LaunchNameSettings({
     JSON.stringify([campaign, catalog]) !==
     JSON.stringify([templates?.campaign ?? null, templates?.catalog ?? null]);
 
+  const versionConflict = failed === 'save' && teamErrorCodeOf(error) === 'LAUNCH_VERSION_CONFLICT';
   const conflict =
-    restoredDraft !== null && restoredDraft.version !== (templates?.version ?? null) && dirty;
+    versionConflict ||
+    (restoredDraft !== null && restoredDraft.version !== (templates?.version ?? null) && dirty);
+  const invalid = [
+    { part: t('launchNameCampaign'), reason: invalidReason(campaign) },
+    { part: t('launchNameCatalog'), reason: invalidReason(catalog) }
+  ].find(entry => entry.reason !== null);
   const clearDraft = () => {
     try {
       sessionStorage.removeItem(draftKey);
@@ -630,6 +663,37 @@ export function LaunchNameSettings({
     }
   };
 
+  /**
+   * Take the space's current version and put this draft on top of it: the server's newer
+   * template is read again, the edits on screen stay, and Apply targets the new version.
+   */
+  const keepDraft = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const latest = await launchApi.nameTemplates(teamId);
+      const version = latest?.version ?? null;
+      setTemplates(latest);
+      setRestoredDraft(null);
+      setError(undefined);
+      setFailed(null);
+      request.current = null;
+      try {
+        sessionStorage.setItem(
+          draftKey,
+          JSON.stringify({ version, campaign, catalog } satisfies Draft)
+        );
+      } catch {
+        // Storage can be disabled independently of saving settings.
+      }
+    } catch (cause) {
+      setError(cause);
+      setFailed('load');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const save = async () => {
     if (busy || templates === undefined || !editable || !dirty || !valid || conflict) return;
     const payload = JSON.stringify([templates?.version, campaign, catalog]);
@@ -649,6 +713,7 @@ export function LaunchNameSettings({
       onClose();
     } catch (cause) {
       setError(cause);
+      setFailed('save');
       observation.finish('failure', cause);
     } finally {
       setBusy(false);
@@ -668,10 +733,17 @@ export function LaunchNameSettings({
       footer={
         editable && templates !== undefined ? (
           <>
-            {dirty && draftStored !== null && (
+            {dirty && invalid?.reason ? (
               <span role="status" className="mr-auto text-caption text-ink-muted">
-                {t(draftStored ? 'launchNameDraftSaved' : 'launchNameDraftFailed')}
+                {t(invalid.reason, { part: invalid.part })}
               </span>
+            ) : (
+              dirty &&
+              draftStored !== null && (
+                <span role="status" className="mr-auto text-caption text-ink-muted">
+                  {t(draftStored ? 'launchNameDraftSaved' : 'launchNameDraftFailed')}
+                </span>
+              )
             )}
             <Button
               variant="ghost"
@@ -695,18 +767,43 @@ export function LaunchNameSettings({
       }
     >
       <div className="flex flex-col gap-4 px-2">
-        {restoredDraft && dirty && (conflict || draftStored === null) && (
-          <p role="status" className="text-caption text-ink-muted">
-            {t(conflict ? 'launchNameDraftConflict' : 'launchNameDraftRestored')}
-          </p>
+        {editable && conflict ? (
+          <Alert
+            color="warning"
+            live="status"
+            action={
+              <Button size="sm" disabled={busy} onClick={() => void keepDraft()}>
+                {t('launchNameKeepDraft')}
+              </Button>
+            }
+          >
+            {t('launchNameDraftConflict')}
+          </Alert>
+        ) : (
+          restoredDraft &&
+          dirty &&
+          draftStored === null && (
+            <p role="status" className="text-caption text-ink-muted">
+              {t('launchNameDraftRestored')}
+            </p>
+          )
         )}
-        {error !== undefined && (
-          <div role="alert" className="flex flex-wrap items-center gap-2">
+        {error !== undefined && !versionConflict && (
+          <Alert
+            color="error"
+            live="alert"
+            action={
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => (failed === 'save' ? void save() : setRetry(value => value + 1))}
+              >
+                {t('retry')}
+              </Button>
+            }
+          >
             {teamErrorMessageFor(error, t)}
-            <Button size="sm" disabled={busy} onClick={() => setRetry(value => value + 1)}>
-              {t('retry')}
-            </Button>
-          </div>
+          </Alert>
         )}
         {templates === undefined && error === undefined && (
           <p role="status">{t('launchesDefaultsLoading')}</p>

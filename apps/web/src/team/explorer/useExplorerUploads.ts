@@ -1,11 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
-import {
-  NATIVE_DIRECTORY_READ_MAX_BYTES,
-  type NativeDirectoryFileSource,
-  type TeamPermissions
-} from '@video-compressor/shared';
+import { type TeamPermissions } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
-import { selectNativeDirectory, trimVideoForUpload } from '../../api/client';
+import { selectNativeDirectory } from '../../api/client';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -28,53 +24,10 @@ import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
 import type { UploadFile } from './ExplorerDropZone';
 import type { ExplorerShellClient } from './ExplorerShell';
-import {
-  isVideoUpload,
-  rememberVideoChoice,
-  unstitchDefaults,
-  type UploadVideoChoice
-} from './uploadVideoChoice';
+import { isVideoUpload, rememberVideoChoice, type UploadVideoChoice } from './uploadVideoChoice';
+import { prepareTrimmedUpload } from './trimmedUpload';
 import { openSpaceStorage, spaceStorageNotice } from '../storage/SpaceStorageWarning';
 import { useStorageWords } from '../storage/useSpaceStorage';
-
-async function prepareTrimmedUpload(
-  source: File | NativeDirectoryFileSource,
-  signal?: AbortSignal
-): Promise<File> {
-  try {
-    if (source instanceof File) return await trimVideoForUpload(source, unstitchDefaults(), signal);
-    const directory = await navigator.storage.getDirectory();
-    const temporaryName = crypto.randomUUID();
-    const temporary = await directory.getFileHandle(temporaryName, { create: true });
-    try {
-      const writer = await temporary.createWritable();
-      try {
-        const chunkBytes = NATIVE_DIRECTORY_READ_MAX_BYTES;
-        for (let start = 0; start < source.size; start += chunkBytes) {
-          signal?.throwIfAborted();
-          const end = Math.min(start + chunkBytes, source.size);
-          const bytes = await source.readChunk(start, end, signal);
-          if (bytes.size !== end - start) throw new Error('SOURCE_CHANGED');
-          await writer.write(bytes);
-        }
-        await writer.close();
-      } catch (cause) {
-        await writer.abort().catch(() => undefined);
-        throw cause;
-      }
-      const file = new File([await temporary.getFile()], source.name, { type: source.type });
-      return await trimVideoForUpload(file, unstitchDefaults(), signal);
-    } finally {
-      await directory.removeEntry(temporaryName).catch(() => undefined);
-    }
-  } catch (cause) {
-    const code =
-      cause instanceof Error && cause.message === 'AGENT_UPDATE_REQUIRED'
-        ? 'AGENT_UPDATE_REQUIRED'
-        : 'PROCESS_FAILED';
-    throw Object.assign(new Error(code, { cause }), { code });
-  }
-}
 
 /** The one question a drop with videos in it waits on (070): how many, and the answer. */
 export interface UploadVideoQuestion {

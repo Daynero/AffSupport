@@ -19,24 +19,39 @@ export interface DownloadableSelection {
   driveFileId?: string;
 }
 
+/**
+ * How many files one download may queue. Folders were capped, files were not: a selection of a
+ * few deep folders could walk tens of thousands of rows before anything happened, with nothing
+ * on screen. Past this the person is told to pick fewer folders instead.
+ */
+export const SELECTION_DOWNLOAD_MAX_FILES = 2000;
+
+class TooManyFilesError extends Error {
+  constructor() {
+    super('TOO_MANY_FILES');
+  }
+}
+
 /** Resolve selected folders before enqueueing anything, keeping their relative paths. */
 async function downloadJobs(
   items: readonly DownloadableSelection[],
-  metadata: DownloadMetadata
+  metadata: DownloadMetadata,
+  onFound: (count: number) => void
 ): Promise<AgentQueueItem[]> {
   const jobs = new Map<string, AgentQueueItem>();
   const seenFolders = new Set<string>();
   const batch = { destination: null };
   const add = (file: DownloadableSelection, folders?: string[]) => {
-    if (!jobs.has(file.id))
-      jobs.set(file.id, {
-        id: file.id,
-        name: file.name,
-        folderId: file.parentFolderId ?? null,
-        tool: 'download',
-        outputName: file.name,
-        deliver: { batch, ...(folders ? { folders } : {}), metadata }
-      });
+    if (jobs.has(file.id)) return;
+    if (jobs.size >= SELECTION_DOWNLOAD_MAX_FILES) throw new TooManyFilesError();
+    jobs.set(file.id, {
+      id: file.id,
+      name: file.name,
+      folderId: file.parentFolderId ?? null,
+      tool: 'download',
+      outputName: file.name,
+      deliver: { batch, ...(folders ? { folders } : {}), metadata }
+    });
   };
   const walk = async (folder: DownloadableSelection, path: string[]) => {
     if (seenFolders.has(folder.id)) return;
@@ -52,6 +67,7 @@ async function downloadJobs(
         if (row.kind === 'folder') await walk(row, [...path, row.name]);
         else add(row, path);
       }
+      onFound(jobs.size);
       after = page.next;
     } while (after);
   };
@@ -62,10 +78,12 @@ async function downloadJobs(
 
 export function useSelectionDownload({ onNeedsApp }: { onNeedsApp?: () => void }) {
   const { t } = useI18n();
-  const { push, update } = useToasts();
+  const { push, update, dismiss } = useToasts();
   const agent = useOptionalAgent();
   const space = useOptionalSpaceAgentQueue();
   const [browserBusy, setBrowserBusy] = useState(false);
+  /** Folders are being walked into a file list; nothing is queued yet. */
+  const [preparing, setPreparing] = useState(false);
   const running = useRef(false);
 
   const download = useCallback(
@@ -76,17 +94,42 @@ export function useSelectionDownload({ onNeedsApp }: { onNeedsApp?: () => void }
         agent?.teamWorkspaceAvailability === 'ready' &&
         (folders === 0 || (agent.toolContracts?.teamFolderDelivery ?? 0) >= 1) &&
         (metadata === 'original' || cleanDeliverySupported(agent.toolContracts ?? {}));
+      // A second press while the first is still running is answered, not dropped.
+      const busyNotice = () => push({ tone: 'info', text: t('teamSelectionDownloadBusy') });
       if (appReady && space?.queue) {
-        if (running.current) return;
+        if (running.current) {
+          busyNotice();
+          return;
+        }
         running.current = true;
+        const notice =
+          folders > 0
+            ? push({
+                tone: 'info',
+                sticky: true,
+                text: t('teamSelectionDownloadPreparing', { count: 0 })
+              })
+            : null;
+        if (notice) setPreparing(true);
         try {
-          const jobs = await downloadJobs(items, metadata);
+          const jobs = await downloadJobs(items, metadata, count => {
+            if (notice) update(notice, { text: t('teamSelectionDownloadPreparing', { count }) });
+          });
+          if (notice) dismiss(notice);
           if (jobs.length) space.queue.enqueue(jobs);
           else if (folders) push({ tone: 'info', text: t('teamSelectionDownloadFolderEmpty') });
         } catch (cause) {
-          push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+          if (notice) dismiss(notice);
+          push({
+            tone: 'error',
+            text:
+              cause instanceof TooManyFilesError
+                ? t('teamSelectionDownloadTooMany', { count: SELECTION_DOWNLOAD_MAX_FILES })
+                : teamErrorMessageFor(cause, t)
+          });
         } finally {
           running.current = false;
+          setPreparing(false);
         }
         return;
       }
@@ -100,7 +143,10 @@ export function useSelectionDownload({ onNeedsApp }: { onNeedsApp?: () => void }
         });
       }
       if (files.length === 0) return;
-      if (running.current) return;
+      if (running.current) {
+        busyNotice();
+        return;
+      }
       running.current = true;
       setBrowserBusy(true);
       const toast = push({
@@ -162,8 +208,8 @@ export function useSelectionDownload({ onNeedsApp }: { onNeedsApp?: () => void }
           : {})
       });
     },
-    [agent, onNeedsApp, push, space, t, update]
+    [agent, dismiss, onNeedsApp, push, space, t, update]
   );
 
-  return { download, browserBusy };
+  return { download, browserBusy, preparing };
 }

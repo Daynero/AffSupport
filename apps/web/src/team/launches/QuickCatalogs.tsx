@@ -1,12 +1,12 @@
-import { teamApi } from '../../api/team';
+import { TeamApiError, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
 import { useEffect, useRef, useState } from 'react';
 import { balanceCopies, draftCreatives, type LaunchDraft } from '@video-compressor/shared';
 import { isR2Space } from '../../api/space-storage';
 import { quickCatalogApi, type QuickCatalogReceipt } from '../../api/quick-catalogs';
-import { Button, Checkbox, Input, Modal } from '../../components/ui/index';
+import { Alert, Button, Checkbox, Input, Modal } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
-import { teamErrorMessageFor } from '../errors';
+import { teamErrorMessage, teamErrorMessageFor } from '../errors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
 
 type Row = { id: string; sourceLink: string; config: LaunchDraft };
@@ -29,6 +29,15 @@ const CANCEL_WAKE = 'soty:quick-catalog-cancel';
 const cancelPrefix = (teamId: string, actorId: string) =>
   `soty.quick-catalog-cancel.${teamId}.${actorId}.`;
 
+/**
+ * A refusal the server will repeat word for word: retrying it only burns requests.
+ * `INVALID_RESPONSE` is left out on purpose — the request may have landed and only its
+ * answer was unreadable, so the attempt key is still the way to find it again.
+ */
+function isFinalRefusal(cause: unknown): boolean {
+  return cause instanceof TeamApiError && !cause.retryable && cause.code !== 'INVALID_RESPONSE';
+}
+
 export function useQuickCatalogCancellation(teamId: string, actorId: string | null) {
   useEffect(() => {
     if (!actorId) return;
@@ -47,8 +56,10 @@ export function useQuickCatalogCancellation(teamId: string, actorId: string | nu
           try {
             await quickCatalogApi.cancel(teamId, actorId, key.slice(prefix.length));
             localStorage.removeItem(key);
-          } catch {
-            // The persisted key is retried by the same actor after reconnect.
+          } catch (cause) {
+            // A refusal (no permission, a finished attempt) is final: retrying it every two
+            // seconds forever helps nobody. Anything else is retried after reconnect.
+            if (cause instanceof TeamApiError && !cause.retryable) localStorage.removeItem(key);
           }
         }
       } finally {
@@ -102,11 +113,14 @@ export function QuickCatalogs({
   const [renaming, setRenaming] = useState(false);
   const [receipt, setReceipt] = useState<QuickCatalogReceipt | null>(null);
   const [error, setError] = useState<unknown>();
+  /** The server has no attempt under the remembered key: it never arrived. */
+  const [missing, setMissing] = useState(false);
   const [invalidRows, setInvalidRows] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const active = useRef<string | null>(null);
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const frozen = useRef<{ key: string; rows: Record<string, unknown>[] } | null>(null);
+  const stuck = Boolean(attempt) && !receipt && missing && !frozen.current && !busy;
   const terminal =
     receipt?.canceled ||
     Boolean(receipt?.rows.every(row => ['ready', 'failed', 'canceled'].includes(row.state)));
@@ -118,12 +132,19 @@ export function QuickCatalogs({
     const observe = async () => {
       try {
         const result = await quickCatalogApi.read(teamId, attempt);
-        if (!disposed && currentAttempt.current === attempt && result) {
-          setReceipt(result);
-          setError(undefined);
+        if (!disposed && currentAttempt.current === attempt) {
+          setMissing(result === null);
+          if (result) {
+            setReceipt(result);
+            setError(undefined);
+          }
         }
       } catch (cause) {
-        if (!disposed && currentAttempt.current === attempt) setError(cause);
+        if (!disposed && currentAttempt.current === attempt) {
+          setError(cause);
+          // A refusal the server will repeat: the way out is to start over, not to wait.
+          if (isFinalRefusal(cause)) setMissing(true);
+        }
       } finally {
         if (!disposed && currentAttempt.current === attempt)
           timer = window.setTimeout(() => void observe(), 1500);
@@ -203,13 +224,37 @@ export function QuickCatalogs({
         setReceipt(current => (current?.attemptKey === key ? current : confirmed));
       }
     } catch (cause) {
-      if (active.current === key) setError(cause);
+      if (active.current === key) {
+        setError(cause);
+        // Refused outright: nothing was admitted, so the rows go back to the form to be fixed
+        // rather than leaving a "pending" that no server will ever answer.
+        if (isFinalRefusal(cause)) discardAttempt();
+      }
     } finally {
       if (active.current === key) {
         active.current = null;
         setBusy(false);
       }
     }
+  }
+
+  /** Fence the attempt (R2 spaces), so a late admission is canceled, then forget it. */
+  function cancelAttempt() {
+    if (attempt) localStorage.setItem(cancelPrefix(teamId, actorId) + attempt, '1');
+    window.dispatchEvent(new Event(CANCEL_WAKE));
+    active.current = null;
+    setBusy(false);
+    setError(undefined);
+    discardAttempt();
+  }
+
+  /** Forget the remembered attempt and return to the (still filled) form. */
+  function discardAttempt() {
+    localStorage.removeItem(storageKey);
+    frozen.current = null;
+    setMissing(false);
+    setReceipt(null);
+    setAttempt(null);
   }
 
   async function saveName() {
@@ -261,7 +306,11 @@ export function QuickCatalogs({
             {t('launchNameEntry')}
           </Button>
         )}
-        {error !== undefined && <p role="alert">{teamErrorMessageFor(error, t)}</p>}
+        {error !== undefined && (
+          <Alert color="error" live="alert">
+            {teamErrorMessageFor(error, t)}
+          </Alert>
+        )}
         {attempt ? (
           <>
             {receipt ? (
@@ -328,48 +377,37 @@ export function QuickCatalogs({
                         </div>
                       )
                     ) : row.errorCode ? (
-                      row.errorCode
+                      teamErrorMessage(row.errorCode, t)
                     ) : (
                       t('quickCatalogPending')
                     )}
                   </li>
                 ))}
               </ol>
+            ) : stuck ? (
+              // After a reload the rows of a submit that never arrived are gone and the server
+              // has nothing under the key: without this the page would wait for ever.
+              <Alert
+                color="warning"
+                live="status"
+                action={
+                  <Button size="sm" onClick={isR2Space(teamId) ? cancelAttempt : discardAttempt}>
+                    {t('quickCatalogStartOver')}
+                  </Button>
+                }
+              >
+                {t('quickCatalogNotReceived')}
+              </Alert>
             ) : (
               <p role="status">{t('quickCatalogPending')}</p>
             )}
             {!receipt && frozen.current && !busy && (
               <Button onClick={() => void submit()}>{t('retry')}</Button>
             )}
-            {!terminal && isR2Space(teamId) && (
-              <Button
-                onClick={() => {
-                  localStorage.setItem(cancelPrefix(teamId, actorId) + attempt, '1');
-                  window.dispatchEvent(new Event(CANCEL_WAKE));
-                  localStorage.removeItem(storageKey);
-                  frozen.current = null;
-                  active.current = null;
-                  setBusy(false);
-                  setAttempt(null);
-                  setReceipt(null);
-                  setError(undefined);
-                }}
-              >
-                {t('cancel')}
-              </Button>
+            {!terminal && !stuck && isR2Space(teamId) && (
+              <Button onClick={cancelAttempt}>{t('cancel')}</Button>
             )}
-            {terminal && (
-              <Button
-                onClick={() => {
-                  localStorage.removeItem(storageKey);
-                  frozen.current = null;
-                  setReceipt(null);
-                  setAttempt(null);
-                }}
-              >
-                {t('quickCatalogNew')}
-              </Button>
-            )}
+            {terminal && <Button onClick={discardAttempt}>{t('quickCatalogNew')}</Button>}
           </>
         ) : (
           <>

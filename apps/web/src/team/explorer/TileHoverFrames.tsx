@@ -126,7 +126,7 @@ export function TileHoverFrames({
         <video
           className="team-explorer-tile-start"
           src={firstFrameUrl}
-          preload="auto"
+          preload="metadata"
           muted
           playsInline
           data-ready={firstFrameReady}

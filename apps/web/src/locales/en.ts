@@ -707,7 +707,10 @@ export const en = {
   launchNameBlockHint: 'Click to edit · Drag to reorder',
   launchNameDraftRestored: 'Your unsaved draft was restored.',
   launchNameDraftConflict:
-    'Your draft was restored. The workspace template changed since you started. Cancel to discard the draft and reopen the current template.',
+    'The workspace template changed while you were editing. Keep your draft on top of the new version, or cancel it.',
+  launchNameKeepDraft: 'Keep my draft',
+  launchNameInvalidNoBlocks: '{part}: add at least one block to apply.',
+  launchNameInvalidEmptyText: '{part}: a text block is empty. Type some text or remove the block.',
   launchNameEditDefault: 'Edit default template',
   launchNameBlockFormat: 'Field format',
   launchNameOriginalFormat: 'Original',
@@ -747,6 +750,8 @@ export const en = {
   quickCatalogRestitch: 'Restitch',
   quickCatalogVariations: 'Video variations',
   quickCatalogGenerate: 'Generate',
+  quickCatalogNotReceived: 'The server did not receive this batch. Start over.',
+  quickCatalogStartOver: 'Start over',
   launchesFull: 'Full launch',
   launchesNew: 'New launch',
   launchesResult: 'Result',
@@ -3289,6 +3294,10 @@ export const en = {
   teamSelectionDownloadNeedsApp:
     'Files larger than 32 MB: {count} — Soty on your computer downloads those.',
   teamSelectionDownloadGetApp: 'Open Soty',
+  teamSelectionDownloadPreparing: 'Preparing the file list… Found: {count}',
+  teamSelectionDownloadTooMany:
+    'The selected folders hold more than {count} files. Select fewer folders and download in parts.',
+  teamSelectionDownloadBusy: 'The previous download is still being prepared. Please wait.',
   teamDownloadQueueTitle: 'Downloading',
   teamDownloadQueueDone: 'Files downloaded: {count} — in Downloads/Soty',
   teamDownloadQueueDoneSome: 'Downloaded: {count}, failed: {failed}',
