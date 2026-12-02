@@ -177,7 +177,18 @@ export function LaunchNameTemplateText<Field extends string>({
       nodes.push(chip(block.field, index));
     });
     if (text) nodes.push(document.createTextNode(text));
+    const focused = document.activeElement === element;
     element.replaceChildren(...nodes);
+    caret.current = null;
+    // A redraw under the caret (Cmd+Z here) would drop it; keep typing at the end instead.
+    if (focused) {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      range.collapse(false);
+      const selection = document.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
   });
 
   useEffect(() => {
@@ -320,6 +331,11 @@ export function LaunchNameTemplateText<Field extends string>({
           onCompositionEnd={read}
           onKeyDown={event => {
             if (event.key === 'Enter') event.preventDefault();
+            // «{» is how a variable starts in pasted text; typed, it opens the list right here.
+            if (event.key === '{' && editable && blocks.length < 100) {
+              event.preventDefault();
+              setMenu(true);
+            }
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
               // The browser's own undo does not know what the builder did; one history for both.
               event.preventDefault();
