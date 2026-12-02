@@ -99,20 +99,25 @@ export default function LocalAppDialog({
   // A phone can open a space and work in it; it cannot run Soty (077). Offering it three
   // installers it cannot use reads as a broken page, so it is told where the act lives.
   const installable = canInstallAgentHere();
+  // Asked from a space or from the site's bar, not from a tool's page: "this tool" names
+  // nothing there, so the answer says what the computer does and what works without it.
+  const inSpace = tool === 'teamWorkspace';
   const title = updatePending
     ? t('localAppBusyUpdateTitle')
     : needsUpdate
       ? t('localAppUpdateTitle')
       : installed
         ? t('localAppOpenTitle')
-        : t('localAppDialogTitle');
+        : inSpace
+          ? t('agentLockDialogTitle')
+          : t('localAppDialogTitle');
   const body = updatePending
     ? t('localAppBusyUpdateBody')
     : needsUpdate
       ? t(nativeUpdate ? 'appUpdateRequired' : 'localAppUpdateBody')
       : installed
-        ? t('localAppOpenBody')
-        : t('localAppDialogBody');
+        ? t(inSpace ? 'agentLockOpenBody' : 'localAppOpenBody')
+        : t(inSpace ? 'agentLockDialogBody' : 'localAppDialogBody');
 
   useEffect(() => {
     analytics.track('setup_prompt_shown', {

@@ -527,6 +527,17 @@ a {
     background var(--dur-control) var(--ease-standard);
 }
 
+/* The badge of a site opened without Soty is the way to what that means (077). */
+.connection-badge-action {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.connection-badge-action:hover {
+  color: var(--color-text);
+}
+
 .connection-badge i,
 .status-badge i {
   width: 7px;

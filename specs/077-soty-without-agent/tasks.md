@@ -8,101 +8,88 @@
 
 Шляхи — від кореня репозиторію. `W/` = `apps/web/src/`.
 
+Позначки: `[x]` зроблено й перевірено; `[~]` зроблено частково, що лишилось — у рядку; `[-]` знято з поставки, причина — у рядку.
+
 ## Phase 1: Setup
 
 - [x] T001 Воркдерево `AffSupport-077`, гілка `077-soty-without-agent` від `079-universal-launches`, клон `node_modules`
-- [ ] T002 Перевірити відкриті питання дослідження в коді: R5 (як стітчер і лендинги проходять `pairing_required`), R7 (де є preflight з `backgroundExecutor`), R8 (наявне визначення платформи) — дописати висновки в `research.md`
+- [x] T002 Перевірити відкриті питання дослідження в коді: R5, R7, R8 — висновки в `research.md` («Підсумок 02.12»)
 
 ## Phase 2: Foundational (блокує всі історії)
 
-- [ ] T003 Чиста `agentMode()` + `useAgentMode()` + `canInstallAgentHere()` у `W/lib/agent-mode.ts` (FR-001, FR-004, FR-007)
-- [ ] T004 [P] Тест режимів і утримання режиму під час `connecting` у `tests/agent-mode.test.ts`
-- [ ] T005 [P] `MenuItem.locked` у `W/components/ui/Overlay.tsx` (позначка замка, натискний, причина) + сторінка `/design` (FR-029)
-- [ ] T006 [P] `Button` `locked` у `W/components/ui/Button.tsx` + сторінка `/design` (FR-029)
-- [ ] T007 `LocalAppDialog`: рядок `subject`, без кнопок встановлення на телефоні, у `W/components/LocalAppDialog.tsx` (FR-010, FR-007)
-- [ ] T008 `AgentLockProvider` + `useAgentLock()` у `W/agent-lock/AgentLockProvider.tsx`, підключити в `W/ProtectedSoty.tsx`; закриття пояснення, коли агент з'явився (FR-010)
-- [ ] T009 [P] `AgentLockedState` у `W/agent-lock/AgentLockedState.tsx` на `EmptyState` (FR-015, FR-018)
-- [ ] T010 [P] Тексти замка в `W/locales/uk.ts`, `ru.ts`, `en.ts` (FR-030)
-- [ ] T011 Тест `useAgentLock` і пояснення в `tests/agent-lock.test.tsx`
-
-**Checkpoint**: режим і замок є; жодна поверхня ще не змінена.
+- [x] T003 Чиста `agentMode()` + `useAgentMode()` у `W/lib/agent-mode.ts`, `canInstallAgentHere()` у `W/lib/platform.ts`, засувка `settledConnection` у `W/AgentContext.tsx` (FR-001, FR-004, FR-007)
+- [x] T004 [P] Тест режимів, виду дії, тону простору й платформи у `tests/agent-mode.test.ts`
+- [x] T005 [P] `MenuItem.locked` у `W/components/ui/Overlay.tsx` + приклад на `/design` (FR-029)
+- [x] T006 [P] `Button` `locked` у `W/components/ui/Button.tsx` + приклад на `/design` (FR-029)
+- [x] T007 `LocalAppDialog`: рядок `subject`, окремий текст для простору, без кнопок встановлення на телефоні (FR-010, FR-007)
+- [x] T008 `AgentLockProvider` + `useAgentLock()` у `W/agent-lock/AgentLockProvider.tsx`, підключено в `W/ProtectedSoty.tsx`; пояснення закривається, коли агент з'явився (FR-010)
+- [x] T009 [P] `AgentLockedState` у `W/agent-lock/AgentLockedState.tsx` на `EmptyState` (FR-015, FR-018)
+- [x] T010 [P] Тексти замка в `W/locales/uk.ts`, `en.ts` (FR-030; `ru` у продукті немає)
+- [x] T011 Тест замка: рядок меню, значок у шапці, пояснення, у `tests/agent-lock.test.tsx`
 
 ## Phase 3: US2 — простір без агента виглядає справним (P1) 🎯
 
-**Independent Test**: без агента шапка простору без тону «увага», стан «Усе працює», чип не зникає при перепідключенні.
-
-- [ ] T012 [US2] `AgentLinkChip`: режим `none` → нейтральний чип «Без Soty на комп'ютері», натискання → `explain`; `lost` → попередження; чип лишається під час спроби, у `W/team/workspace/AgentLinkChip.tsx` (FR-002, FR-004)
-- [ ] T013 [US2] `agentTone`: `none` → `ok`, тримає режим під час `connecting`, у `W/team/workspace/useSpaceHealth.ts`; рядок агента в `W/team/workspace/SpaceHealth.tsx` нейтральний (FR-003)
-- [ ] T014 [US2] `ConnectionBadge` у `W/App.tsx`: `none` → нейтральний клас з наявних токенів, без червоного (FR-002)
-- [ ] T015 [P] [US2] Оновити тести чипа й стану простору в `tests/` під нові режими
+- [x] T012 [US2] `AgentLinkChip`: `none` → нічого (каже шапка сайту), `lost` → попередження з «Перепідключити»; чип стоїть на останній відповіді під час спроби (FR-002, FR-004)
+- [x] T013 [US2] `agentTone`: `none` → `idle`, не «увага»; рядок агента в `SpaceHealth.tsx` нейтральний з кнопкою «Підключити» (FR-003)
+- [x] T014 [US2] `ConnectionBadge` у `W/App.tsx`: `none` → нейтральна кнопка, що відкриває пояснення, без «Перепідключити»; шапка бере `settledConnection` і не блимає (FR-002, FR-004)
+- [x] T015 [P] [US2] Тести чипа й стану простору під нові режими
 
 ## Phase 4: US3 — замкнена дія каже, чого бракує (P1)
 
-**Independent Test**: без агента жодна дія реєстру не падає після натискання через агента.
-
-- [ ] T016 [US3] `browserDownloadVerdict()` у `W/team/materials/download-material.ts` — чисте рішення «браузер подужає» для Drive і R2 (FR-012)
-- [ ] T017 [US3] Реєстр `W/team/materials/actions.ts`: `storageBackend` у `ActionContext`; `download`/`downloadWithMetadata` через вердикт з причиною `AGENT_REQUIRED_FOR_SIZE`; `regeneratePreview` → `needsAgent`; хелпер `isAgentLock(reason)` (FR-008, FR-012)
-- [ ] T018 [P] [US3] Тест реєстру: виконавець кожної з 31 дії, вердикт скачування, у `tests/material-actions-agent.test.ts`
-- [ ] T019 [US3] `W/team/materials/MaterialActionMenu.tsx` + `useMaterialActionList.ts`: замок агента → `locked`, вибір → `explain`; решта причин → `disabled` (FR-009, FR-010, FR-017)
-- [ ] T020 [US3] Передати `storageBackend` у всі місця, що збирають `ActionContext` (`RowActions.tsx`, `PaneActions.tsx`, `UpdaterRowActions.tsx`, завдання, пошук)
-- [ ] T021 [US3] `W/team/explorer/ExplorerSelection.tsx`: справжній `agentAvailability`; дії агента — кнопки `locked`; прибрати власний діалог на користь `useAgentLock` (FR-009, FR-011)
-- [ ] T022 [US3] `W/team/explorer/useSelectionDownload.ts`: підрахунок до старту («N з M можна скачати тут»), запуск лише тих, що пройдуть; текст про 32 МБ лише для Drive (FR-013, FR-014)
-- [ ] T023 [US3] `W/team/preview/MaterialPreview.tsx`: архів і лендинг без агента → `AgentLockedState` одразу, з пропозицією скачати (FR-015)
-- [ ] T024 [US3] `W/team/explorer/useAgentQueue.ts`: перевірка агента до `teamApi.startProcess`; `TeamCompressorDialog` і `TaskAttachmentTile` — той самий замок (FR-016)
-- [ ] T025 [P] [US3] Оновити тести меню, панелі виділення й черги в `tests/`
+- [x] T016 [US3] `browserDownloadVerdict()` у `W/team/materials/download-material.ts` (FR-012)
+- [x] T017 [US3] Реєстр `W/team/materials/actions.ts`: `storageBackend`, `AGENT_REQUIRED_FOR_SIZE`, `AGENT_REQUIRED_TO_CLEAN`, `regeneratePreview` → `needsAgent`, `isAgentLock()` (FR-008, FR-012)
+- [x] T018 [P] [US3] Тест реєстру у `tests/material-actions-agent.test.ts`
+- [x] T019 [US3] `MaterialActionMenu.tsx`: замок агента → `locked`, вибір → `explain`; решта причин → `disabled` (FR-009, FR-010, FR-017)
+- [x] T020 [US3] Сховище простору в `ActionContext`: реєстр бере `context.storageBackend`, а де його не передано — сам питає `spaceOnR2(teamId)`, тож жодне місце збирання контексту не лишилось без відповіді
+- [x] T021 [US3] `ExplorerSelection.tsx`: справжній `agentAvailability`, кнопки `locked`, власний діалог прибрано (FR-009, FR-011)
+- [x] T022 [US3] `useSelectionDownload.ts`: підрахунок до старту, запуск лише тих, що пройдуть; 32 МБ лише для Drive (FR-013, FR-014)
+- [x] T023 [US3] `MaterialPreview.tsx`: архів і лендинг без агента → `AgentLockedState` одразу (FR-015)
+- [~] T024 [US3] `useAgentQueue.ts`: перевірка агента до `teamApi.startProcess` — зроблено. `TeamCompressorDialog` і `TaskAttachmentTile` окремо не проходив: плитка завдання бере дії з реєстру, тобто замок там той самий; діалог компресора відкривається лише з дії, яка вже замкнена (FR-016)
+- [x] T025 [P] [US3] Тести меню, панелі виділення й черги оновлено
 
 ## Phase 5: US4 — інструмент чесно каже, що він локальний (P1)
 
-**Independent Test**: п'ять інструментів агента без агента — один порожній стан; 2FA працює.
-
-- [ ] T026 [US4] `W/components/ToolSetupState.tsx`: речення про інструмент, без авто-діалогу, кнопка відкриває пояснення (FR-018, FR-019)
-- [ ] T027 [US4] `W/ProtectedSoty.tsx` `ToolRoute`: одна гілка для `runtime: 'agent'` (з урахуванням висновку T002 про `pairing_required`); прибрати `Onboarding` зі сторінок лендингів і транскрибації як перший екран (FR-018, FR-021, FR-022)
-- [ ] T028 [US4] Галерея лендингів: без агента порожній стан замість спінера, у `W/landing-preview/LandingPreviewPage.tsx`
-- [ ] T029 [US4] `W/HomePage.tsx`: плитка інструмента агента веде на сторінку й має позначку замка; 2FA без позначки (FR-020, FR-021)
-- [ ] T030 [P] [US4] Оновити тести маршруту інструментів і плиток у `tests/`
+- [x] T026 [US4] `ToolSetupState.tsx`: назва й речення про інструмент, без авто-діалогу (FR-018, FR-019)
+- [x] T027 [US4] `ToolRoute`: одна гілка для `runtime: 'agent'`. Гілки `Onboarding` у сторінках компресора, лендингів і транскрибації з маршруту вже недосяжні; лишені навмисно як запобіжник для сторінки, змонтованої напряму (так їх монтують `tests/onboarding-recovery`, `reconnect-surfaces`, `transcription-page`). Порожній стан каже «Оновити Soty» лише для застарілого застосунку; для парування, блокування й перевірки акаунта — «Відкрити Soty» (FR-018, FR-021, FR-022)
+- [x] T028 [US4] Галерея лендингів без агента показує той самий порожній стан (через спільну гілку `ToolRoute`)
+- [x] T029 [US4] `HomePage.tsx`: плитка веде на сторінку й має замок; 2FA без позначки (FR-020, FR-021)
+- [x] T030 [P] [US4] Тести маршруту інструментів і плиток оновлено
 
 ## Phase 6: US1 — вхід без вимоги встановити (P1)
 
-**Independent Test**: новий профіль без агента — головна без панелі встановлення.
-
-- [ ] T031 [US1] `W/HomePage.tsx`: панель `Onboarding` лише після початку встановлення або для станів, де людина має діяти; інакше рядок-запрошення на `Alert` з «Встановити» / «Не зараз» (FR-005, FR-006)
-- [ ] T032 [US1] Пам'ять закриття запрошення (`soty.agentInvite.dismissed`), без запрошення на телефоні; рядок стану головної нейтральний (FR-006, FR-007, FR-002)
-- [ ] T033 [P] [US1] Тест головної без агента в `tests/`
+- [x] T031 [US1] `HomePage.tsx`: панель лише для станів, де людина має діяти; інакше рядок-запрошення (FR-005, FR-006)
+- [x] T032 [US1] Пам'ять закриття (`soty.agentInvite.dismissed`), без запрошення на телефоні (FR-006, FR-007, FR-002)
+- [x] T033 [P] [US1] Тест запрошення на головній у `tests/tool-registry.test.tsx`
 
 ## Phase 7: US6 — фонова робота (P2)
 
-**Independent Test**: без агента й без комп'ютера фонової роботи старт з перезашивкою замкнено до натискання.
-
-- [ ] T034 [US6] Спільний хук `useBackgroundExecutor(teamId)` на наявному preflight (висновок T002) у `W/team/` (FR-025)
-- [ ] T035 [US6] Швидкі каталоги: «Перезашити» — перевірка до старту, замок або «Виконає комп'ютер із фоновою роботою», у `W/team/product-catalog/QuickCatalogs.tsx` (FR-025, FR-026)
-- [ ] T036 [US6] Запуски з перезашитими варіаціями: та сама перевірка у формі, у `W/team/launches/` (FR-025, FR-026)
-- [ ] T037 [P] [US6] Тести обох форм у `tests/`
+- [x] T034 [US6] Спільний хук `useRestitchExecutor(teamId, asking)` на `catalogCreationPreflight` у `W/team/launches/` (FR-025)
+- [x] T035 [US6] Швидкі каталоги: замок або «Виконає комп'ютер із фоновою роботою» (FR-025, FR-026)
+- [x] T036 [US6] Запуск із перезашивкою: речення під перемикачем у `LaunchEditor.tsx`, замок кнопки «Згенерувати» в `LaunchSession.tsx` (FR-025, FR-026)
+- [x] T037 [P] [US6] Хук покрито тестом (`tests/agent-lock.test.tsx`). На беті без агента пройдено швидкі каталоги й повний запуск у трьох просторах: з фоновою роботою — речення «Перезашивку виконає комп'ютер із фоновою роботою»; без неї (відповідь preflight підмінено в драйвері) — речення про Soty, замкнена «Згенерувати», пояснення з назвою дії. Знайдено й виправлено: речення в повному запуску налазило на заголовок сусідньої колонки
 
 ## Phase 8: US5 — прев'ю без агента (P2)
 
-**Independent Test**: без агента папка з відео показує прев'ю або чесний напис.
-
-- [ ] T038 [US5] Відтворити скаргу власника на беті без агента; записати причину в `research.md` (R6)
-- [ ] T039 [US5] `W/team/explorer/usePosterFrames.ts`: без агента браузер добудовує прев'ю R2-файлів, які вміє декодувати (один одночасно, видимі плитки), кодом `W/team/storage/spaceDerivatives.ts` (FR-023)
-- [ ] T040 [US5] `W/team/explorer/ContentGrid.tsx` і `PreviewPane.tsx`: «Прев'ю зробить Soty на комп'ютері» там, де може лише агент (FR-024)
-- [ ] T041 [P] [US5] Тест вибору «браузер / лише агент» у `tests/`
+- [x] T038 [US5] Скаргу відтворено на беті; причина записана в `research.md` (R6)
+- [-] T039 [US5] Добудова прев'ю браузером глядача — знято: потребує серверного дозволу на запис похідного файла, тобто міграції (див. «Межі» у spec.md)
+- [x] T040 [US5] `ContentGrid.tsx` і `PreviewPane.tsx`: «Прев'ю зробить Soty на комп'ютері» для Drive-відео без постера, коли Soty тут немає
+- [-] T041 [P] [US5] Тест вибору «браузер / лише агент» — знято разом із T039
 
 ## Phase 9: US7 + полірування
 
-- [ ] T042 [P] [US7] `W/team/explorer/useExplorerUploads.ts`: `<input webkitdirectory>` там, де немає `showDirectoryPicker` (FR-027)
-- [ ] T043 [US7] Перелік замкненого в поясненні чипа — з реєстру дій та інструментів (FR-028)
-- [ ] T044 Прохід `quickstart.md` на беті без агента й з агентом; знімки до/після (SC-001…SC-006, FR-031)
-- [ ] T045 Гейти: format, lint, типи, тести дизайн-системи, пов'язані тести (один воркер) (SC-007)
-- [ ] T046 Оновити пам'ять і `research.md` підсумком; запушити гілку
+- [x] T042 [P] [US7] «Папка» без агента в браузері без вибору каталогу: підказка перетягнути папку у вікно замість помилки про агента; тест у `tests/team-explorer-add-files.test.tsx`. Перший варіант через `<input webkitdirectory>` відкинуто: суперечив 026 (губить порожні папки), і це впіймав наявний тест (FR-027)
+- [x] T043 [US7] Пояснення для простору: одне речення про роботу комп'ютера й про те, що працює без нього (FR-028 у новій редакції)
+- [~] T044 Прохід на беті **без агента**: головна, п'ять інструментів, 2FA, R2-простір, Drive-простір, меню файлу, пояснення, панель виділення, перегляд відео, значок у шапці — пройдено, знімки зняті. **З агентом** прохід не робився (FR-031 тримається на тестах)
+- [~] T045 Гейти: format, lint, токени, tailwind, стилі, типи вебу й тестів, 46 пов'язаних файлів тестів — зелені на стані до останніх правок. Після останніх правок (шапка, папка, запуск, `/design`) повтор зупинив повний системний диск
+- [ ] T046 Пам'ять, коміт останніх правок, пуш гілки
 
 ## Dependencies
 
 - Фаза 2 блокує все.
-- US2, US3, US4, US1 незалежні між собою після фази 2. Порядок — за видимістю для власника: US2 → US3 → US4 → US1.
+- US2, US3, US4, US1 незалежні між собою після фази 2.
 - US6 потребує замка (фаза 2) і T002.
-- US5 незалежна; T038 передує T039.
-- T020 після T017. T021–T022 після T016–T017. T027 після T026.
 
-## MVP
+## Лишилось
 
-Фази 1–6 (усі P1). Фази 7–9 — у тій самій поставці, якщо не знайдеться блокера.
+1. Звільнити системний диск, повторити гейти (T045), закомітити й запушити (T046).
+2. Пройти на беті з підключеним агентом (T044).

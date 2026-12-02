@@ -4173,6 +4173,8 @@ export const en = {
   teamExplorerFolderName: 'Folder name',
   teamExplorerFolderUnsupported:
     'Folder selection needs a compatible desktop browser or a connected, up-to-date Soty agent. Connect or update the agent, then try again.',
+  teamExplorerFolderDropInstead:
+    'In this browser the Folder button works with Soty on the computer. Drop the folder on the page — it uploads that way without it.',
   teamExplorerFolderReadFailed: 'Could not read that folder. Check access and try again.',
   teamExplorerUploadIncomplete: 'Some items could not be added. Check the result and retry.',
   teamExplorerDropInto: 'Drop to upload to “{name}”',
@@ -5526,6 +5528,11 @@ export const en = {
   agentLockSubject: '“{subject}” is done by Soty on a computer.',
   agentLockSizeNote: 'Files over 32 MB from Google Drive are downloaded by Soty on a computer',
   agentLockCleanNote: 'A cleaned copy of this file is made by Soty on a computer',
+  agentLockDialogTitle: 'Soty on your computer',
+  agentLockDialogBody:
+    'Compressing, restitching, transcription and landing work are done by the Soty app on your computer. Spaces, files, tasks and launches work without it. Install it once — the locked actions open by themselves.',
+  agentLockOpenBody:
+    'Soty is already installed on this computer. Open the app — the locked actions open by themselves.',
   agentLockMobileTitle: 'Soty on a computer does this',
   agentLockMobileBody:
     'Open Soty on a computer — this action is available there. Everything else works here too.',

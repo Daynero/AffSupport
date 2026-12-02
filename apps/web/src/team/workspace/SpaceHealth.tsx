@@ -119,11 +119,6 @@ export function SpaceHealth(props: SpaceHealthProps) {
     .slice(MAX_CHIPS)
     .reduce((count, entry) => count + ('group' in entry ? entry.group.length : 1), 0);
   const chipFor = (source: HealthSource) => shown.some(e => 'source' in e && e.source === source);
-  // A space without Soty is not a problem and is not counted as one (077), but the reader is
-  // still owed a word for it and a way in: the quiet chip stands beside "all good" while
-  // there is room, and never takes a place from something that needs putting right.
-  const { mode: agentModeNow } = useAgentLock();
-  const quietAgentChip = agentModeNow === 'none' && shown.length < MAX_CHIPS;
   const group = shown.find((entry): entry is { group: HealthSource[] } => 'group' in entry);
 
   const chips: Record<Exclude<HealthSource, 'storage'>, ReactNode> = {
@@ -170,11 +165,6 @@ export function SpaceHealth(props: SpaceHealthProps) {
             {chips[entry.source]}
           </span>
         ) : null
-      )}
-      {quietAgentChip && (
-        <span className="team-space-health-chip">
-          <AgentLinkChip />
-        </span>
       )}
       <span ref={anchor} className="team-space-health-anchor">
         {group ? (

@@ -18,33 +18,19 @@ import { WorkspaceChip } from './WorkspaceChip';
  * "connect Soty" on every page load is noise.
  *
  * A space opened with no Soty at all is not one of the reasons (077). It is a way of
- * working — everything the server and the browser do is there — so the chip for it is
- * quiet, says so, and opens what is locked and how to unlock it. It was a warning that
- * read as a broken space, and it left and came back on every reconnect, with the space
- * announcing "all good" in between: the chip now stands on the last answer an attempt
- * gave, and only spins while the next one is asked.
+ * working — everything the server and the browser do is there — and the site's bar says
+ * so once, on every page; a second chip here said the same words sixty pixels lower. The
+ * chip also stands on the last answer an attempt gave: it used to leave and come back on
+ * every reconnect, with the space announcing "all good" in between.
  */
 export function AgentLinkChip() {
   const { t } = useI18n();
   const agent = useOptionalAgent();
-  const { mode, explain } = useAgentLock();
+  const { mode } = useAgentLock();
   if (!agent) return null;
-  if (mode === 'pending' || mode === 'ready') return null;
+  // `none` is said once, by the badge in the site's bar; the space has nothing to add to it.
+  if (mode === 'pending' || mode === 'ready' || mode === 'none') return null;
   const attempting = agent.connection === 'checking' || agent.connection === 'connecting';
-  if (mode === 'none') {
-    return (
-      <WorkspaceChip
-        tone="quiet"
-        busy={attempting}
-        label={t('agentChipNoneLabel')}
-        opensDialog
-        onPress={() => explain()}
-        className="team-agent-link-chip"
-      >
-        {t('agentChipNone')}
-      </WorkspaceChip>
-    );
-  }
   if (mode === 'lost') {
     return (
       <span className="team-agent-link">

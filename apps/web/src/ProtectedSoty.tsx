@@ -75,7 +75,9 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   const { t } = useI18n();
   // Status only: this sits above every page and has no interest in a
   // progress tick.
-  const { connection } = useAgentStatus();
+  // The bar stands on the last answer an attempt gave (077): the page asks again every few
+  // seconds, and a badge that said "looking for Soty" each time read as a fault.
+  const { connection, settledConnection } = useAgentStatus();
   // The tab the installer came from follows the app into the space once it connects (070).
   useInstallHandoff(connection, path);
   // A space's header carries its own reconnect (070 T031); while it is on screen the bar
@@ -84,7 +86,7 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   return (
     <div className="app-shell">
       <HintLayer />
-      <Header connection={connection} t={t} reconnect={!spaceReconnects} />
+      <Header connection={settledConnection ?? connection} t={t} reconnect={!spaceReconnects} />
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />
       </div>

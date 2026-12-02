@@ -4145,6 +4145,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamExplorerFolderName: 'Назва папки',
   teamExplorerFolderUnsupported:
     'Для вибору папки потрібен сумісний настільний браузер або підключений оновлений агент Soty. Підключіть чи оновіть агент і спробуйте знову.',
+  teamExplorerFolderDropInstead:
+    'У цьому браузері кнопка «Папка» працює із Soty на комп’ютері. Перетягніть папку у вікно — так вона завантажиться й без нього.',
   teamExplorerFolderReadFailed: 'Не вдалося прочитати папку. Перевірте доступ і спробуйте знову.',
   teamExplorerUploadIncomplete: 'Не всі елементи додано. Перевірте результат і повторіть спробу.',
   teamExplorerDropInto: 'Відпустіть, щоб завантажити в «{name}»',
@@ -5500,6 +5502,11 @@ export const uk: Record<keyof typeof en, string> = {
   agentLockSubject: '«{subject}» — це робить Soty на комп’ютері.',
   agentLockSizeNote: 'Файли понад 32 МБ з Google Drive скачує Soty на комп’ютері',
   agentLockCleanNote: 'Очищену копію цього файлу робить Soty на комп’ютері',
+  agentLockDialogTitle: 'Soty на комп’ютері',
+  agentLockDialogBody:
+    'Стискання, перезашивку, транскрибацію й роботу з лендінгами виконує застосунок Soty на вашому комп’ютері. Простори, файли, завдання й запуски працюють і без нього. Встановіть його один раз — замкнені дії відкриються самі.',
+  agentLockOpenBody:
+    'Soty вже встановлено на цьому комп’ютері. Відкрийте застосунок — замкнені дії відкриються самі.',
   agentLockMobileTitle: 'Це робить Soty на комп’ютері',
   agentLockMobileBody: 'Відкрийте Soty на комп’ютері — там ця дія доступна. Усе інше працює й тут.',
   agentChipNone: 'Без Soty на комп’ютері',

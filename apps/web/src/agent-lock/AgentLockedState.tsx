@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import type { SotyToolId } from '@video-compressor/shared';
+import { useOptionalAgentStatus } from '../AgentContext';
 import { agentKnown } from '../api/client';
 import { SotyMark } from '../components/SotyLogo';
 import { Button, EmptyState } from '../components/ui/index';
 import { useI18n } from '../i18n';
+import { agentActionKind } from '../lib/agent-mode';
 import { canInstallAgentHere } from '../lib/platform';
 import { useAgentLock } from './AgentLockProvider';
 
@@ -42,7 +44,18 @@ export function AgentLockedState({
   const lock = useAgentLock(tool);
   // A phone is told where the act lives and is not offered an installer it cannot run.
   const installable = canInstallAgentHere();
-  const update = lock.mode === 'action';
+  // "Update" only for an app that answered and is too old. An app that is here and only
+  // needs pairing, an unblocked link or an account check is opened, not updated.
+  const agent = useOptionalAgentStatus();
+  const update =
+    lock.mode === 'action' &&
+    agent !== null &&
+    agentActionKind({
+      connection: agent.settledConnection ?? agent.connection,
+      availability:
+        tool === 'teamWorkspace' ? agent.teamWorkspaceAvailability : agent.toolAvailability(tool)
+    }) === 'update';
+  const present = lock.mode === 'action' || lock.mode === 'lost' || agentKnown();
   return (
     <EmptyState
       size={size}
@@ -55,7 +68,7 @@ export function AgentLockedState({
         <>
           {installable && (
             <Button color="primary" onClick={() => lock.explain({ subject, tool })}>
-              {t(update ? 'agentLockUpdate' : agentKnown() ? 'openSoty' : 'agentLockInstall')}
+              {t(update ? 'agentLockUpdate' : present ? 'openSoty' : 'agentLockInstall')}
             </Button>
           )}
           {secondary}

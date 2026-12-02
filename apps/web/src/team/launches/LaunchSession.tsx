@@ -64,6 +64,8 @@ import { useSpaceLaunchVariants } from './useSpaceLaunchVariants';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import { catalogComparable, withCatalogGenerationDefaults } from './catalogGenerationDefaults';
 import { useLaunchCopy } from './useLaunchCopy';
+import { useRestitchExecutor } from './useRestitchExecutor';
+import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useLaunchAutosave } from './useLaunchAutosave';
 import { useExitAfterUpload } from './useExitAfterUpload';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
@@ -226,6 +228,16 @@ export function LaunchSession({
     );
   };
   const [catalogImagesUnavailable, setCatalogImagesUnavailable] = useState(false);
+  // 077: a launch that re-stitches needs a computer to do it. Asked before the start, so
+  // the answer is a locked button with its reason, not a batch nobody prepares.
+  const agentLock = useAgentLock();
+  const restitchNobody =
+    useRestitchExecutor(
+      teamId,
+      draft.config.method === 'catalog' &&
+        Boolean(draft.config.catalog?.restitchEnabled) &&
+        !historical
+    ) === 'none';
   const [working, setWorking] = useState(false);
   const [autosaving, setAutosaving] = useState(false);
   const preparationStatusId = useId();
@@ -2191,7 +2203,12 @@ export function LaunchSession({
                     sourceChanged ||
                     detail?.generation?.state === 'failed'
                   }
-                  onClick={() => void generate()}
+                  locked={restitchNobody}
+                  onClick={() =>
+                    restitchNobody
+                      ? agentLock.explain({ subject: t('launchesRestitch') })
+                      : void generate()
+                  }
                 >
                   <span className="sm:hidden">{t('launchesGenerateShort')}</span>
                   <span className="hidden sm:inline">{t('launchesGenerate')}</span>
