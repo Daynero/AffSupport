@@ -5777,6 +5777,8 @@
   padding-inline: calc(var(--space-1) / 4);
   border-radius: calc(var(--radius-sm) / 2);
   background-color: var(--color-secondary-softer);
+  /* An edge, not a gap: two variables side by side stay two, and no space appears between them. */
+  box-shadow: inset 0 0 0 1px var(--color-secondary-border);
   color: var(--color-secondary-text);
   font-weight: 500;
   cursor: default;
@@ -5786,7 +5788,9 @@
 }
 .launch-name-variable[data-highlighted] {
   background-color: var(--color-secondary-soft);
-  box-shadow: inset 0 -2px var(--color-secondary-solid);
+  box-shadow:
+    inset 0 0 0 1px var(--color-secondary-border),
+    inset 0 -2px var(--color-secondary-solid);
 }
 .launch-name-inspector {
   padding: var(--space-2);
