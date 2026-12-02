@@ -1,5 +1,5 @@
 import { useId, useState, type KeyboardEvent } from 'react';
-import { ImageIcon, Play, RotateCcw, X } from 'lucide-react';
+import { ImageIcon, Play, RotateCcw, Video, X } from 'lucide-react';
 import {
   LAUNCH_CREATIVE_LABEL_MAX,
   launchCreativeLabelInput,
@@ -36,6 +36,7 @@ export function LaunchCreativeThumbnail({
 }) {
   const { t } = useI18n();
   const [broken, setBroken] = useState<string | null>(null);
+  const shown = thumbnailUrl !== null && broken !== thumbnailUrl;
   return (
     <Button
       className="launch-creative-thumbnail"
@@ -44,12 +45,15 @@ export function LaunchCreativeThumbnail({
       aria-label={label ?? t('launchesPreviewCreative')}
       onClick={onPreview}
     >
-      {thumbnailUrl && broken !== thumbnailUrl ? (
-        <img src={thumbnailUrl} alt="" onError={() => setBroken(thumbnailUrl)} />
-      ) : (
+      {shown ? (
+        <img src={thumbnailUrl ?? undefined} alt="" onError={() => setBroken(thumbnailUrl)} />
+      ) : kind === 'image' ? (
         <ImageIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+      ) : (
+        // No poster yet: one mark that says «video», not a picture icon with a play badge on it.
+        <Video size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
       )}
-      {kind !== 'image' && (
+      {shown && kind !== 'image' && (
         <span className="launch-creative-play">
           <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </span>

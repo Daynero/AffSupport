@@ -506,13 +506,13 @@ export function QuickCatalogs({
                 {readyCount > 0 ? t('quickCatalogCancelAll', { count: readyCount }) : t('cancel')}
               </Button>
             )}
-            {terminal ? (
+            {/* Done too: links copied, the way out is plain, not only «another batch». */}
+            <Button variant="ghost" onClick={onClose}>
+              {t('quickCatalogClose')}
+            </Button>
+            {terminal && (
               <Button variant="primary" onClick={discardAttempt}>
                 {t('quickCatalogNew')}
-              </Button>
-            ) : (
-              <Button variant="ghost" onClick={onClose}>
-                {t('quickCatalogClose')}
               </Button>
             )}
           </>

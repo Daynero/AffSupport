@@ -763,6 +763,7 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogRestitchSettings: 'Налаштування перезашивки',
   quickCatalogCopyLink: 'Копіювати посилання',
   quickCatalogOpenLink: 'Відкрити каталог',
+  quickCatalogBatchNamed: '{name} і ще {more}',
   quickCatalogBatchTitle: 'Швидкі каталоги · {count}',
   quickCatalogBatchReady: 'Готово {ready} з {total}',
   quickCatalogBatchReadyFailed: 'Готово {ready} з {total} · помилок {failed}',
