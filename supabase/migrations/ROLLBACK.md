@@ -3814,3 +3814,33 @@ is used instead of a walk over every open pool catalog of the space. An id that 
 lowercase uuid text is refused, as the text comparison refused it. No table or column. Undo by
 re-running the function body that production held before (the one with `a.id::text`): large
 spaces then time out again in the updater's pre-write check.
+
+## 20261225100000 — a withdrawn delegation can be renewed by name
+
+Patches `public.service_team_recovery` (through `pg_get_functiondef`, failing if the text it
+replaces is missing): automatic setup naming `renewalDelegationId` is no longer refused when that
+delegation — still this person's, space's and computer's — is already revoked; it proceeds as a
+fresh setup. Every other live delegation of the computer still refuses automatic setup
+(AUTH_REQUIRED). Production 2026-11-27: a desktop whose handle the server had refused renewed it by
+name after a sign-out had withdrawn it, and PERMISSION_DENIED kept background work off for good.
+Undo by restoring `and d.revoked_at is null` to the renewal check; such desktops then need their
+journal removed by hand again.
+
+## 20261225110000 — a walked scan waiting for its feed is not a failed scan
+
+Patches `public.get_team_storage_health(uuid)` and `private.claim_catalog_sync_jobs(text, integer,
+integer)` (through `pg_get_functiondef`, failing if the text they replace is missing). Health: a
+finite scan pending behind the replay barrier reads as indexing while the space's change feed
+confirms progress within 15 minutes, not `sync_failed`. Scheduler: a feed that such a scan waits for
+is claimed before every other ready job. No table or column. Undo by re-running both functions from
+their previous definitions (20260924100000 and the 034 patch of the claim); a scan waiting for a
+slow feed then reads «Останнє сканування не вдалося» again after 15 minutes.
+
+## 20261225120000 — a catalog in the previous Drive folder can be taken out of Soty
+
+Adds `public.forget_team_detached_catalog(uuid, uuid)` (members who may delete): a catalog whose
+Drive connection is detached is marked removed in Soty exactly as the sync marks a sheet deleted on
+Drive (`lifecycle` 'missing', `missing_reason` 'removed', audit `catalog.forgotten`); Drive is not
+touched and the sheet stays in that folder. Any other catalog answers WRONG_STATE. Undo with
+`drop function public.forget_team_detached_catalog(uuid, uuid)`; a catalog already taken out is
+brought back by setting its `lifecycle` to 'active' and `missing_reason`/`missing_at` to null.
