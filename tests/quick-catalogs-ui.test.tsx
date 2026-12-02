@@ -115,6 +115,48 @@ it('without a space template the row shows the standing catalog name', async () 
   expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
 });
 
+it('says on the row what a started row still lacks, and skips empty rows', async () => {
+  renderCatalogs();
+  fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  expect(screen.getByRole('alert').textContent).toBe('Add a creative');
+  expect(api.submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getAllByRole('button', { name: 'pick creative' })[0]!);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('shows each row in place: ready with its link, the rest still working, and copies all links', async () => {
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      {
+        ordinal: 1,
+        catalogId: 'c0790000-0000-4000-8000-0000000000c1',
+        state: 'ready',
+        name: 'A_v1_catalog',
+        url: 'https://catalog.example.invalid/a.xlsx',
+        errorCode: null
+      },
+      { ordinal: 2, catalogId: null, state: 'running', name: null, url: null, errorCode: null }
+    ]
+  });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  renderCatalogs();
+  expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
+  expect(screen.getByText('Catalog 2')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Copy all links' }));
+  await waitFor(() =>
+    expect(writeText).toHaveBeenCalledWith('A_v1_catalog — https://catalog.example.invalid/a.xlsx')
+  );
+});
+
 function Cancellation() {
   useQuickCatalogCancellation(TEAM, ACTOR);
   return null;
