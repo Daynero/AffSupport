@@ -4163,7 +4163,6 @@ else changes; `service_team_recovery` is untouched. Undo: drop the function. Age
 `derivative_claim` are then refused with an unclassified error and keep working through the page's
 own claims; Drive spaces never call it.
 
-
 ## 20261226380000 — 057 the sweeper of R2 spaces (T059)
 
 Adds lease and fence columns to `space_object_purges`, `space_storage_reconciliations` and
