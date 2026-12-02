@@ -63,30 +63,36 @@ const problemsOf = (row: Row) =>
  * drive-ops/quick-catalogs.ts, the space's catalog template (or the standing default when the
  * space has none), the first creative and `+N` for the rest. Offer and buyer are not known
  * here, so a template that uses them shows those parts only once the catalog exists.
+ * The variant reads `N`: it is the video's next number across the whole space, taken when the
+ * catalog is made, so rows of one batch and other launches share it (beta 2026-12-02: a row
+ * and its duplicate both previewed `_v1_` and got v2 and v1). The result row shows the real one.
  */
+const VARIANT_PROBE = 987_654_321;
+const unknownVariant = (name: string) => name.split(String(VARIANT_PROBE)).join('N');
+
 export function quickCatalogName(
   row: Row,
   ordinal: number,
   template: readonly LaunchNameBlock<CatalogNameField>[] | null,
-  date: string,
-  variant = 1
+  date: string
 ): string | null {
   const creatives = draftCreatives(row.config);
   const first = creatives[0]?.alias.trim();
   if (!first) return null;
-  if (!template) return productCatalogName(first, variant, creatives.length - 1);
+  if (!template)
+    return unknownVariant(productCatalogName(first, VARIANT_PROBE, creatives.length - 1));
   const { name } = renderLaunchName(
     template,
     catalogNameValues({
       fileName: first,
       creativeCount: creatives.length,
-      variant,
+      variant: VARIANT_PROBE,
       ordinal,
       date
     }),
     512
   );
-  return name || null;
+  return name ? unknownVariant(name) : null;
 }
 
 const cancelPrefix = (teamId: string, actorId: string) =>
@@ -220,31 +226,11 @@ export function QuickCatalogs({
   }, [teamId, templateRevision]);
   // The server dates the name by the attempt's UTC day.
   const today = new Date().toISOString().slice(0, 10);
-  // Rows with the same creatives would all read «_v1_» here, yet the batch makes them v1, v2,
-  // …: beta 2026-12-02, a duplicated row showed the same name as its source. Variants already
-  // in the space are not known until the catalog exists, so this is the batch's own count.
-  const previewNames: (string | null)[] = [];
-  {
-    const seen = new Map<string, number>();
-    let ordinal = 0;
-    for (const row of rows) {
-      if (template === undefined || !filled(row)) {
-        previewNames.push(null);
-        continue;
-      }
-      ordinal += 1;
-      const base = quickCatalogName(row, ordinal, template, today);
-      if (!base) {
-        previewNames.push(null);
-        continue;
-      }
-      const variant = (seen.get(base) ?? 0) + 1;
-      seen.set(base, variant);
-      previewNames.push(
-        variant === 1 ? base : quickCatalogName(row, ordinal, template, today, variant)
-      );
-    }
-  }
+  const previewNames = rows.map((row, index) =>
+    template === undefined || !filled(row)
+      ? null
+      : quickCatalogName(row, rows.slice(0, index + 1).filter(filled).length, template, today)
+  );
   const filledCount = rows.filter(filled).length;
   const active = useRef<string | null>(null);
   const inputs = useRef(new Map<string, HTMLInputElement>());

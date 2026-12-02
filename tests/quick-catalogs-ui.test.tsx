@@ -122,16 +122,15 @@ it('names each row the way the server will, and counts what it will make', async
 it('without a space template the row shows the standing catalog name', async () => {
   renderCatalogs();
   fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
-  expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
+  expect(await screen.findByText('A_vN_catalog')).toBeTruthy();
 });
 
-it('a duplicated row is the next variant of its source, not the same name (beta 2026-12-02)', async () => {
+it('the variant is not promised before the catalog exists (beta 2026-12-02)', async () => {
   renderCatalogs();
   fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
-  expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
+  expect(await screen.findByText('A_vN_catalog')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
-  expect(screen.getByText('A_v1_catalog')).toBeTruthy();
-  expect(screen.getByText('A_v2_catalog')).toBeTruthy();
+  expect(screen.getAllByText('A_vN_catalog')).toHaveLength(2);
 });
 
 it('says on the row what a started row still lacks, and skips empty rows', async () => {
