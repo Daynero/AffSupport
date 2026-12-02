@@ -4,7 +4,11 @@
 
 ```ts
 type AgentMode = 'pending' | 'ready' | 'none' | 'lost' | 'action';
-function agentMode(input: { connection: ConnectionState; connectedOnce: boolean; compatible: boolean }): AgentMode | null; // null = перехідний стан, тримати попередній
+function agentMode(input: {
+  connection: ConnectionState;
+  connectedOnce: boolean;
+  compatible: boolean;
+}): AgentMode | null; // null = перехідний стан, тримати попередній
 function useAgentMode(scope?: 'teamWorkspace' | SotyToolId): AgentMode;
 function canInstallAgentHere(): boolean;
 ```
@@ -33,11 +37,11 @@ function useAgentLock(scope?: 'teamWorkspace' | SotyToolId): AgentLock;
 
 ## Правило поверхонь
 
-| Причина недоступності | Меню | Панель виділення / перегляд | Значки при наведенні |
-| --- | --- | --- | --- |
-| замок агента | `locked` + причина | `locked` + причина | сховано |
-| немає прав | відсутнє | відсутнє | сховано |
-| інше (кошик, не готовий) | `disabled` + причина | `disabled` | сховано |
+| Причина недоступності    | Меню                 | Панель виділення / перегляд | Значки при наведенні |
+| ------------------------ | -------------------- | --------------------------- | -------------------- |
+| замок агента             | `locked` + причина   | `locked` + причина          | сховано              |
+| немає прав               | відсутнє             | відсутнє                    | сховано              |
+| інше (кошик, не готовий) | `disabled` + причина | `disabled`                  | сховано              |
 
 ## `ToolSetupState`
 

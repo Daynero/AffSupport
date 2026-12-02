@@ -5508,20 +5508,26 @@ export const uk: Record<keyof typeof en, string> = {
   agentChipNoneAction: 'Підключити',
   spaceHealthAgentNone: 'Не підключено — стискання, перезашивка й розшифровка замкнені',
   teamSelectionDownloadHere: 'Скачати {here} з {total}',
-  teamSelectionDownloadHereLabel: '{here} з {total} можна скачати тут, решту — через Soty на комп’ютері',
+  teamSelectionDownloadHereLabel:
+    '{here} з {total} можна скачати тут, решту — через Soty на комп’ютері',
   agentLockInstall: 'Встановити Soty',
   agentLockUpdate: 'Оновити Soty',
   agentLockPreviewArchiveTitle: 'Архів відкриває Soty на комп’ютері',
   agentLockPreviewLandingTitle: 'Лендинг показує Soty на комп’ютері',
   agentLockPreviewBody: 'Скачати файл можна й без нього.',
-  toolRunsInSoty: 'Працює в Soty на цьому комп’ютері. Встановіть його один раз — і інструмент відкриється тут.',
-  toolRunsInSotyKnown: 'Працює в Soty на цьому комп’ютері. Відкрийте застосунок — і інструмент відкриється тут.',
-  toolRunsInSotyUpdate: 'Потребує новішої версії Soty на цьому комп’ютері. Оновіть його — і інструмент відкриється тут.',
+  toolRunsInSoty:
+    'Працює в Soty на цьому комп’ютері. Встановіть його один раз — і інструмент відкриється тут.',
+  toolRunsInSotyKnown:
+    'Працює в Soty на цьому комп’ютері. Відкрийте застосунок — і інструмент відкриється тут.',
+  toolRunsInSotyUpdate:
+    'Потребує новішої версії Soty на цьому комп’ютері. Оновіть його — і інструмент відкриється тут.',
   toolRunsInSotyMobile: 'Працює в Soty на комп’ютері. Відкрийте цю сторінку там.',
   homeAgentInviteTitle: 'Soty на комп’ютері стискає, перезашиває й розшифровує відео',
   homeAgentInviteBody: 'Простори, файли, завдання й запуски працюють і без нього.',
   homeAgentInviteLater: 'Не зараз',
   toolTileNeedsSoty: 'Потрібен Soty на комп’ютері',
   restitchExecutorBackground: 'Перезашивку виконає комп’ютер із фоновою роботою.',
-  restitchExecutorNone: 'Перезашивку робить Soty на комп’ютері. Без нього створюйте без перезашивки.'
+  restitchExecutorNone:
+    'Перезашивку робить Soty на комп’ютері. Без нього створюйте без перезашивки.',
+  teamExplorerPreviewBySoty: 'Прев’ю зробить Soty на комп’ютері'
 };

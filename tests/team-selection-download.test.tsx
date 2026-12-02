@@ -114,7 +114,8 @@ describe('downloading a selection (073)', () => {
     );
     expect(saved).toHaveLength(1);
     expect(new Uint8Array(await saved[0]!.arrayBuffer())).toEqual(photo);
-    expect(await screen.findByText(/Files larger than 32 MB: 1/u)).toBeTruthy();
+    // 077: the count, without the 32 MB that is true of a Drive space only.
+    expect(await screen.findByText(/1 more are downloaded by Soty on a computer/u)).toBeTruthy();
     act(() => screen.getByRole('button', { name: 'Open Soty' }).click());
     expect(onNeedsApp).toHaveBeenCalledOnce();
   });

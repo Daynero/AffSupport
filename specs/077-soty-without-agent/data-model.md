@@ -6,13 +6,13 @@
 
 `'pending' | 'ready' | 'none' | 'lost' | 'action'`
 
-| Режим | Умова |
-| --- | --- |
-| `pending` | перша перевірка ще не дала результату |
-| `ready` | `connected` і контракт сумісний |
-| `action` | `connection_blocked`, `entitlement_blocked`, `agent_update_required`, `web_update_required`, `pairing_required`, або `connected` з несумісним контрактом |
-| `lost` | не `connected`, але `connectedOnce` |
-| `none` | не `connected` і не було в цій вкладці |
+| Режим     | Умова                                                                                                                                                    |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pending` | перша перевірка ще не дала результату                                                                                                                    |
+| `ready`   | `connected` і контракт сумісний                                                                                                                          |
+| `action`  | `connection_blocked`, `entitlement_blocked`, `agent_update_required`, `web_update_required`, `pairing_required`, або `connected` з несумісним контрактом |
+| `lost`    | не `connected`, але `connectedOnce`                                                                                                                      |
+| `none`    | не `connected` і не було в цій вкладці                                                                                                                   |
 
 Перехід: поки `connection ∈ {checking, connecting}`, показаний режим — останній усталений (`pending`, якщо усталеного ще не було).
 

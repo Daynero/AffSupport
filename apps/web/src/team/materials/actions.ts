@@ -421,11 +421,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     applies: (material, context) =>
       carriesMetadata(material) && !material.draft && context.host !== 'palette',
     available: (material, context) =>
-      all(
-        ready(material),
-        may(context, 'download'),
-        browserOrAgent(material, context, 'original')
-      )
+      all(ready(material), may(context, 'download'), browserOrAgent(material, context, 'original'))
   },
   {
     id: 'downloadRestitched',

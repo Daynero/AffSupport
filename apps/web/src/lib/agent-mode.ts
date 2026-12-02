@@ -36,7 +36,8 @@ export function agentMode(input: {
     connection === 'pairing_required'
   )
     return 'action';
-  return connectedOnce ? 'lost' : 'none';
+  // `disconnected` is only ever said of a link that was there: the provider's own word for it.
+  return connectedOnce || connection === 'disconnected' ? 'lost' : 'none';
 }
 
 /** Whether work the computer does cannot be started now. True through the first check too. */

@@ -5527,14 +5527,16 @@ export const en = {
   agentLockSizeNote: 'Files over 32 MB from Google Drive are downloaded by Soty on a computer',
   agentLockCleanNote: 'A cleaned copy of this file is made by Soty on a computer',
   agentLockMobileTitle: 'Soty on a computer does this',
-  agentLockMobileBody: 'Open Soty on a computer — this action is available there. Everything else works here too.',
+  agentLockMobileBody:
+    'Open Soty on a computer — this action is available there. Everything else works here too.',
   agentChipNone: 'Without Soty on a computer',
   agentChipNoneLabel: 'What works without Soty on a computer',
   agentChipSearching: 'Looking for Soty…',
   agentChipNoneAction: 'Connect',
   spaceHealthAgentNone: 'Not connected — compression, restitching and transcription are locked',
   teamSelectionDownloadHere: 'Download {here} of {total}',
-  teamSelectionDownloadHereLabel: '{here} of {total} can be downloaded here, the rest through Soty on a computer',
+  teamSelectionDownloadHereLabel:
+    '{here} of {total} can be downloaded here, the rest through Soty on a computer',
   agentLockInstall: 'Install Soty',
   agentLockUpdate: 'Update Soty',
   agentLockPreviewArchiveTitle: 'Archives are opened by Soty on a computer',
@@ -5542,12 +5544,15 @@ export const en = {
   agentLockPreviewBody: 'The file can still be downloaded without it.',
   toolRunsInSoty: 'Runs in Soty on this computer. Install it once and the tool opens here.',
   toolRunsInSotyKnown: 'Runs in Soty on this computer. Open the app and the tool opens here.',
-  toolRunsInSotyUpdate: 'Needs a newer version of Soty on this computer. Update it and the tool opens here.',
+  toolRunsInSotyUpdate:
+    'Needs a newer version of Soty on this computer. Update it and the tool opens here.',
   toolRunsInSotyMobile: 'Runs in Soty on a computer. Open this page there.',
   homeAgentInviteTitle: 'Soty on your computer compresses, restitches and transcribes video',
   homeAgentInviteBody: 'Spaces, files, tasks and launches work without it too.',
   homeAgentInviteLater: 'Not now',
   toolTileNeedsSoty: 'Needs Soty on a computer',
   restitchExecutorBackground: 'A computer with background work will do the restitching.',
-  restitchExecutorNone: 'Restitching is done by Soty on a computer. Without it, create without restitching.'
+  restitchExecutorNone:
+    'Restitching is done by Soty on a computer. Without it, create without restitching.',
+  teamExplorerPreviewBySoty: 'Soty on a computer will make the preview'
 } as const;

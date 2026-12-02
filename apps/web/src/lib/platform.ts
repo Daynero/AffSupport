@@ -67,6 +67,9 @@ export function currentWindowsX64Supported(): boolean {
  * and an offer to install there is an offer nobody can take: the page says what the
  * computer does and leaves the button out. An iPad reports itself as a Mac, so the touch
  * points are what tells the two apart.
+ *
+ * False only on evidence of a phone or a tablet. A desktop this cannot name — a profile
+ * that hides its platform, as media buyers' browsers do — keeps the offer it always had.
  */
 export function agentInstallableOn(input: {
   platform: string;
@@ -75,8 +78,7 @@ export function agentInstallableOn(input: {
 }): boolean {
   if (/android|iphone|ipad|ipod|mobile/iu.test(input.userAgent)) return false;
   const family = platformFromUserAgent(`${input.platform} ${input.userAgent}`);
-  if (family === 'macos') return input.maxTouchPoints <= 1;
-  return family === 'windows';
+  return family !== 'macos' || input.maxTouchPoints <= 1;
 }
 
 export function canInstallAgentHere(): boolean {
