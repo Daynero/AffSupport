@@ -23,7 +23,7 @@ afterAll(async () => {
   await db?.close();
 });
 
-async function waitingRow(teamId: string) {
+async function waitingRow(teamId: string, wait = "interval '10 seconds'") {
   const attempt = (
     await db.root<{ id: string }>(
       'insert into private.quick_catalog_attempts(team_id,actor_id,attempt_key) values($1,$2,gen_random_uuid()) returning id',
@@ -31,7 +31,7 @@ async function waitingRow(teamId: string) {
     )
   )[0]!.id;
   await db.root(
-    "insert into private.quick_catalog_rows(attempt_id,team_id,ordinal,request,state,next_attempt_at,claims) values($1,$2,1,'{}','running',clock_timestamp()+interval '10 minutes',3)",
+    `insert into private.quick_catalog_rows(attempt_id,team_id,ordinal,request,state,next_attempt_at,claims) values($1,$2,1,'{}','running',clock_timestamp()+${wait},3)`,
     [attempt, teamId]
   );
   return attempt;
@@ -49,6 +49,8 @@ const due = async () =>
 it('a copy turning ready wakes only the waiters of its own space', async () => {
   const here = await waitingRow(team);
   const there = await waitingRow(other);
+  // Backing off after an error, not waiting for a copy: left alone.
+  const backoff = await waitingRow(team, "interval '10 minutes'");
   const credential = (
     await db.root<{ id: string }>(
       "insert into private.google_drive_credentials(google_permission_id,google_account_email,scope,vault_secret_id,connected_by) values('copy-wakes','wakes@soty.invalid','https://www.googleapis.com/auth/drive.file',gen_random_uuid(),$1) returning id",
@@ -80,6 +82,7 @@ it('a copy turning ready wakes only the waiters of its own space', async () => {
   );
   expect(await gate(here)).toBe(false);
   expect(await gate(there)).toBe(true);
+  expect(await gate(backoff)).toBe(true);
 });
 
 it('a due quick row is due recovery, so an early wake dispatches the worker', async () => {
