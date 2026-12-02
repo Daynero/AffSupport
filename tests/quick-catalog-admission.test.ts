@@ -91,3 +91,39 @@ it('names each catalog from the accepted row, without an offer in quick mode', a
   });
   expect(generated).toBe('3-Clip+2');
 });
+
+it('waits for re-stitched variations without spending a claim, and reports their progress', async () => {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+    calls.push([name, args]);
+    return {
+      data:
+        name === 'service_claim_quick_catalog_rows'
+          ? [
+              {
+                actorId,
+                attemptId: attemptKey,
+                ordinal: 1,
+                request: { ...request, idempotencyKey: `product-catalog:${attemptKey}` }
+              }
+            ]
+          : true,
+      error: null
+    };
+  });
+  await runQuickCatalogRows({ rpc }, async () => ({
+    outcome: 'preparing_video',
+    catalogIntentId: attemptKey,
+    videoSetId: attemptKey,
+    requestedCount: 2,
+    registeredCount: 1,
+    state: 'preparing'
+  }));
+  expect(
+    calls.find(([name]) => name === 'service_note_quick_catalog_row_progress')?.[1]
+  ).toMatchObject({ p_done: 1, p_total: 2 });
+  expect(calls.find(([name]) => name === 'service_settle_quick_catalog_row')?.[1]).toMatchObject({
+    p_code: null,
+    p_yield: true
+  });
+});

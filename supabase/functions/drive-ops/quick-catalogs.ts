@@ -103,6 +103,8 @@ export async function runQuickCatalogRows(
       let yielded = false;
       // Only a pass that held the creation and stopped for copies gives its lease back.
       let releaseIntent = false;
+      let outcome: unknown = null;
+      let videoProgress: { done: number; total: number } | null = null;
       try {
         const { nameSnapshot, ...request } = row.request;
         const ordinal = Number(row.ordinal);
@@ -110,7 +112,7 @@ export async function runQuickCatalogRows(
           nameSnapshot === undefined ||
           (isRecord(nameSnapshot) && nameSnapshot.catalog === null)
         ) {
-          await execute(parseCreateProductCatalogRequest(request), row.actorId);
+          outcome = await execute(parseCreateProductCatalogRequest(request), row.actorId);
         } else {
           if (
             !isRecord(nameSnapshot) ||
@@ -124,7 +126,29 @@ export async function runQuickCatalogRows(
             ...request,
             nameTemplate: { catalog: nameSnapshot.catalog, date: nameSnapshot.date, ordinal }
           });
-          await execute(parsed, row.actorId);
+          outcome = await execute(parsed, row.actorId);
+        }
+        // The agent is still making the re-stitched variations: the creation checkpointed
+        // «interrupted» (its lease is free) and comes back when they are ready. That is a wait,
+        // not a failed attempt — it neither spends a claim nor reads as LAUNCH_RESULT_UNCERTAIN.
+        // An agent that went silent is not waited on for free: that pass counts.
+        if (isRecord(outcome) && outcome.outcome === 'preparing_video') {
+          const state = outcome.state;
+          if (state === 'canceled' || state === 'cancel_requested') {
+            code = 'PROCESS_CANCELED';
+            retry = false;
+          } else {
+            yielded = outcome.agentSilent !== true;
+            if (!yielded) code = 'AGENT_REQUIRED';
+            if (
+              Number.isSafeInteger(outcome.registeredCount) &&
+              Number.isSafeInteger(outcome.requestedCount)
+            )
+              videoProgress = {
+                done: Number(outcome.registeredCount),
+                total: Number(outcome.requestedCount)
+              };
+          }
         }
       } catch (cause) {
         if (cause instanceof CatalogStepYield) {
@@ -138,6 +162,14 @@ export async function runQuickCatalogRows(
           retry = failure.retryable;
         }
       }
+      if (videoProgress)
+        await rpc(service, 'service_note_quick_catalog_row_progress', {
+          p_attempt: row.attemptId,
+          p_ordinal: row.ordinal,
+          p_owner: owner,
+          p_done: videoProgress.done,
+          p_total: videoProgress.total
+        }).catch(() => undefined);
       return rpc(service, 'service_settle_quick_catalog_row', {
         p_attempt: row.attemptId,
         p_ordinal: row.ordinal,
