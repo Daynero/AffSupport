@@ -26,20 +26,11 @@ vi.mock('../apps/web/src/api/team', () => ({
 
 const {
   copyMaterialWithTail,
-  moveMaterialWithTail,
   renameMaterialWithTail,
   trashMaterialWithTail,
   transcriptNameFor,
   productCatalogNameFor
 } = await import('../apps/web/src/team/materials/tail');
-
-/**
- * One mechanism for every file operation (owner, 2026-09-02).
- *
- * A video owns a transcript. Before this, the row menu's rename and move
- * carried it and everything else — a drag, a paste, a copy, a delete — did
- * not, so the two files drifted apart depending on which surface was used.
- */
 
 const TEAM = 'team-1';
 const VIDEO = { id: 'video-1', name: 'clip.mp4', category: 'video' };
@@ -52,14 +43,6 @@ function client() {
       materialId: `copy-of-${input.materialId}`,
       reused: false
     })),
-    moveMaterial: vi.fn(
-      async (input: { materialId: string; destinationFolderId: string | null }) => ({
-        operationId: `move:${input.materialId}`,
-        state: 'succeeded' as const,
-        materialId: input.materialId,
-        reused: false
-      })
-    ),
     renameMaterial: vi.fn(async (input: { materialId: string; newName: string }) => ({
       operationId: `rename:${input.materialId}`,
       state: 'succeeded' as const,
@@ -144,60 +127,6 @@ describe('a material and what belongs to it', () => {
     expect(shared.linked).toEqual([]);
   });
 
-  it('moves the transcript to the same folder', async () => {
-    shared.companion = { id: 'txt-1', name: 'clip.txt' };
-    const api = client();
-
-    await moveMaterialWithTail({
-      teamId: TEAM,
-      material: VIDEO,
-      destinationFolderId: 'folder-2',
-      client: api
-    });
-
-    expect(api.moveMaterial.mock.calls.map(([input]) => input.materialId)).toEqual([
-      'txt-1',
-      'video-1'
-    ]);
-    expect(api.moveMaterial.mock.calls[0]![0]).toMatchObject({
-      materialId: 'txt-1',
-      destinationFolderId: 'folder-2'
-    });
-  });
-
-  it('waits for all catalog folders before moving the video', async () => {
-    shared.companion = { id: 'txt-1', name: 'clip.txt' };
-    shared.catalog = { id: 'sheet-1', name: 'clip catalog' };
-    const api = client();
-    let finishCatalog!: () => void;
-    const pendingCatalog = new Promise<void>(resolve => {
-      finishCatalog = resolve;
-    });
-    api.moveMaterial.mockImplementation(async input => {
-      if (input.materialId === 'sheet-1') await pendingCatalog;
-      return {
-        operationId: 'operation',
-        state: 'succeeded',
-        materialId: input.materialId,
-        reused: false
-      };
-    });
-    const moving = moveMaterialWithTail({
-      teamId: TEAM,
-      material: VIDEO,
-      destinationFolderId: 'folder-2',
-      client: api
-    });
-    await vi.waitFor(() => expect(api.moveMaterial).toHaveBeenCalledTimes(2));
-    expect(api.moveMaterial.mock.calls.map(([input]) => input.materialId)).toEqual([
-      'txt-1',
-      'sheet-1'
-    ]);
-    finishCatalog();
-    await moving;
-    expect(api.moveMaterial.mock.calls[2]![0].materialId).toBe('video-1');
-  });
-
   it('renames the transcript after the video', async () => {
     shared.companion = { id: 'txt-1', name: 'clip.txt' };
     const api = client();
@@ -227,21 +156,6 @@ describe('a material and what belongs to it', () => {
       'video-1',
       'txt-1'
     ]);
-  });
-
-  it('still performs the operation when the tail cannot be read', async () => {
-    const { teamApi } = await import('../apps/web/src/api/team');
-    vi.mocked(teamApi.getTranscriptCompanion).mockRejectedValueOnce(new Error('DRIVE_UNAVAILABLE'));
-    const api = client();
-
-    await moveMaterialWithTail({
-      teamId: TEAM,
-      material: VIDEO,
-      destinationFolderId: null,
-      client: api
-    });
-
-    expect(api.moveMaterial).toHaveBeenCalledTimes(1);
   });
 
   describe('the product catalog (022)', () => {
@@ -286,23 +200,6 @@ describe('a material and what belongs to it', () => {
         'IN 40_v3_catalog'
       ]);
       shared.variations = [];
-    });
-
-    it('moves the catalog to the same folder', async () => {
-      shared.catalog = { id: 'sheet-1', name: 'clip catalog' };
-      const api = client();
-
-      await moveMaterialWithTail({
-        teamId: TEAM,
-        material: VIDEO,
-        destinationFolderId: 'folder-2',
-        client: api
-      });
-
-      expect(api.moveMaterial.mock.calls[0]![0]).toMatchObject({
-        materialId: 'sheet-1',
-        destinationFolderId: 'folder-2'
-      });
     });
 
     it('trashes the catalog with the video', async () => {

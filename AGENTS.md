@@ -19,6 +19,15 @@ do not invoke an expensive model just to classify routine questions. The agent
 cannot switch the active model unless the runtime provides that capability, so
 state the recommendation rather than implying an automatic handoff occurred.
 
+## Codex context and token usage
+
+Keep each thread focused on one task. Inspect targeted line ranges and JSON
+fields. Keep full logs, dumps and screenshots in files for inspection as
+needed. For work that spans sessions, preserve decisions and verification
+evidence in the relevant existing spec, plan or task file. When delegation is
+authorized, give each agent a bounded brief and ask for a concise result with
+evidence. See [Codex context and token usage](docs/CODEX_TOKENS.md).
+
 ## Soty Analytics
 
 When the user asks about statistics, analytics, users, or usage of Soty —

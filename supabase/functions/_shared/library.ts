@@ -31,7 +31,7 @@ export interface LibraryGroupMember {
   driveFileId: string;
   resourceKey: string | null;
   parentFolderId: string | null;
-  role: 'source' | 'transcript' | 'translation';
+  role: 'source' | 'transcript' | 'translation' | 'product_catalog';
 }
 
 export interface LibraryGroupIntent {
@@ -172,7 +172,7 @@ function parseGroupMember(value: unknown): LibraryGroupMember | null {
     !PROVIDER_ID.test(value.drive_file_id) ||
     (value.resource_key !== null && typeof value.resource_key !== 'string') ||
     (value.parent_folder_id !== null && typeof value.parent_folder_id !== 'string') ||
-    !['source', 'transcript', 'translation'].includes(String(value.role))
+    !['source', 'transcript', 'translation', 'product_catalog'].includes(String(value.role))
   ) {
     return null;
   }
@@ -370,14 +370,24 @@ export async function applyLibraryGroupMutation(input: {
         rootFolderId: input.rootFolderId,
         allowTrashedTarget: input.intent.action === 'restore'
       });
-      requireDriveCapability(
-        live,
-        input.intent.action === 'move'
-          ? 'canMoveItemWithinDrive'
-          : input.intent.action === 'trash'
-            ? 'canTrash'
-            : 'canUntrash'
-      );
+      const moving = input.intent.action === 'move';
+      const alreadyAtDestination = moving && live.parents.includes(destination!.id);
+      const newName =
+        moving && member.role === 'source' && input.sourceName !== live.name
+          ? input.sourceName
+          : null;
+      if (!alreadyAtDestination) {
+        requireDriveCapability(
+          live,
+          moving
+            ? live.driveId === destination!.driveId
+              ? 'canMoveItemWithinDrive'
+              : 'canMoveItemOutOfDrive'
+            : input.intent.action === 'trash'
+              ? 'canTrash'
+              : 'canUntrash'
+        );
+      }
       if (
         (await rpc('service_begin_material_group_dispatch_v2', {
           ...identity,
@@ -385,23 +395,28 @@ export async function applyLibraryGroupMutation(input: {
         })) !== true
       )
         throw new TeamFunctionError('GROUP_RECONCILING', { retryable: true });
-      providerStarted = true;
-      const updated = await input.drive.updateFileMetadata({
-        fileId: live.id,
-        resourceKey: member.resourceKey,
-        ...(input.intent.action === 'move'
-          ? {
-              ...(member.role === 'source' && input.sourceName ? { name: input.sourceName } : {}),
-              addParentId: input.destinationFolderId!,
-              removeParentIds: live.parents
-            }
-          : {
-              trashed: input.intent.action === 'trash',
-              ...(input.intent.action === 'restore' && input.destinationFolderId
-                ? { addParentId: input.destinationFolderId, removeParentIds: live.parents }
-                : {})
-            })
-      });
+      let updated = live;
+      // A fresh provider read proves placement for a member already in the destination.
+      if (!alreadyAtDestination || newName) {
+        providerStarted = true;
+        updated = await input.drive.updateFileMetadata({
+          fileId: live.id,
+          resourceKey: member.resourceKey,
+          ...(moving
+            ? {
+                ...(newName ? { name: newName } : {}),
+                ...(alreadyAtDestination
+                  ? {}
+                  : { addParentId: input.destinationFolderId!, removeParentIds: live.parents })
+              }
+            : {
+                trashed: input.intent.action === 'trash',
+                ...(input.intent.action === 'restore' && input.destinationFolderId
+                  ? { addParentId: input.destinationFolderId, removeParentIds: live.parents }
+                  : {})
+              })
+        });
+      }
       const changesParent =
         input.intent.action === 'move' ||
         (input.intent.action === 'restore' && !!input.destinationFolderId);

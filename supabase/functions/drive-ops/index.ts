@@ -1456,18 +1456,21 @@ async function handleMove(
     permission: 'edit'
   });
   if (
-    liveSource.driveId === destination.live.driveId
+    !liveSource.parents.includes(destination.live.id) &&
+    (liveSource.driveId === destination.live.driveId
       ? !liveSource.capabilities.canMoveItemWithinDrive
-      : !liveSource.capabilities.canMoveItemOutOfDrive
+      : !liveSource.capabilities.canMoveItemOutOfDrive)
   ) {
     throw new TeamFunctionError('PERMISSION_DENIED', { retryable: false });
   }
-  const names = await nameCandidates(destination.client, destination.live);
+  const names = (await nameCandidates(destination.client, destination.live)).filter(
+    candidate => candidate.materialId !== liveSource.id
+  );
   const plan = buildUploadConflictPlan(
     {
       teamId: common.teamId,
       destinationFolderId: destination.context.materialId,
-      name: source.name,
+      name: liveSource.name,
       mimeType: source.mimeType ?? 'application/octet-stream',
       sizeBytes: source.sizeBytes ?? 0,
       conflictMode: conflictMode.value,

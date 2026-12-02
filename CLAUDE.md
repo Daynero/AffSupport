@@ -31,6 +31,10 @@ your own list of checks; it drifts from CI the first time a gate is added.
 a build or the suite, and run vitest single-worker
 (`--pool=forks --poolOptions.forks.singleFork=true`).
 
+**Tokens are spent per turn, on the whole context.** Short focused sessions,
+small subagents, screenshots kept in files — the reasoning and the usage
+script are in [`docs/CLAUDE_CODE_TOKENS.md`](docs/CLAUDE_CODE_TOKENS.md).
+
 ## Where the design system is enforced, not just described
 
 A rule nothing enforces lasts until the next hurry. These run in CI:

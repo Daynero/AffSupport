@@ -1,3 +1,4 @@
+import { MaterialViewSwitch, type MaterialView } from './MaterialViewSwitch';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   CatalogMatchField,
@@ -113,6 +114,7 @@ export function MaterialResults({
     onSetTag: (material: CatalogMaterialItem, color: TeamMaterialTagColor | null) => void;
   };
 }) {
+  const [view, setView] = useState<MaterialView>('list');
   const { t } = useI18n();
   /*
    * A search result is not a row this component owns — the page it belongs to
@@ -162,9 +164,10 @@ export function MaterialResults({
             ? t('teamCatalogCountOne')
             : t('teamCatalogCountMany', { count: result.total })}
         </strong>
+        <MaterialViewSwitch view={view} onChange={setView} />
         <small>{t(FRESHNESS_COPY[result.catalogFreshness.state])}</small>
       </div>
-      <ul className="team-catalog-results" ref={listRef}>
+      <ul data-view={view} className="team-catalog-results" ref={listRef}>
         {result.items.map((material, index) => {
           const typeLabel = catalogMaterialTypeLabel(material, t);
           const categoryGlyph = catalogMaterialGlyph(material);

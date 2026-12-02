@@ -1,6 +1,8 @@
-import { moveMaterialWithTail, type MoveTailClient, type TailMaterial } from '../materials/tail';
+import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
+import type { MoveTailClient } from '../materials/tail';
 
-export interface MoveItem extends TailMaterial {
+export interface MoveItem {
+  id: string;
   sourceFolderId?: string | null;
 }
 
@@ -47,15 +49,15 @@ export async function moveWorkspaceMaterials(input: {
   input.onProgress?.(progress());
   for (const item of input.items) {
     try {
-      const result = await moveMaterialWithTail({
-        teamId: input.teamId,
-        material: item,
-        destinationFolderId: input.destinationFolderId,
-        conflictMode: input.conflictMode,
-        client: input.client
-      });
-      if (result.state !== 'succeeded')
-        throw Object.assign(new Error('MOVE_NOT_COMPLETE'), { code: 'MOVE_NOT_COMPLETE' });
+      requireCompletedFileOperation(
+        await input.client.moveMaterial({
+          teamId: input.teamId,
+          materialId: item.id,
+          destinationFolderId: input.destinationFolderId,
+          conflictMode: input.conflictMode,
+          idempotencyKey: crypto.randomUUID()
+        })
+      );
       completed += 1;
       affected.add(item.sourceFolderId ?? null);
       affected.add(input.destinationFolderId);

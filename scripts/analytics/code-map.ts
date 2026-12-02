@@ -1373,6 +1373,18 @@ function build(): Record<string, CodeLocation> {
       'Whether loading the launch detail session failed, was cancelled, or reached the committed detail session; correlate the detail-session attempt before retrying.'
   };
 
+  map['launches:generate:AUTH_REQUIRED'] = {
+    files: [
+      'apps/web/src/api/launches.ts',
+      'apps/web/src/api/team.ts',
+      'apps/web/src/lib/supabase.ts',
+      'supabase/functions/drive-ops/index.ts',
+      'supabase/functions/_shared/auth.ts'
+    ],
+    check:
+      'Correlate the generate flow with its admission receipt. The browser can refresh once after an explicit 401 and replay its original request only within the same session. A final auth refusal does not identify the upstream auth cause.'
+  };
+
   // `investigate`'s stale-agent hypothesis: the user runs an older local app than others do.
   map['agent:stale_version'] = {
     files: ['apps/web/src/components/ReleaseUpdateNotice.tsx', WEB_AGENT_CONTEXT, AGENT_QUEUE],
@@ -1892,6 +1904,7 @@ export const CODE_MAP: Readonly<Record<string, CodeLocation>> = Object.freeze({
   },
   'material:group:execution': {
     files: [
+      'supabase/migrations/20261217190000_move_linked_product_catalogs.sql',
       'supabase/migrations/20261207161000_material_group_claim_epochs.sql',
       'supabase/migrations/20261207151000_material_group_execution.sql',
       'supabase/migrations/20261207152000_confirmed_material_group_reconciliation.sql',

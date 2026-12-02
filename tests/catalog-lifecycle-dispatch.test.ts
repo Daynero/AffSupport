@@ -218,6 +218,124 @@ async function fixture(options: { legacy?: boolean; operator?: string } = {}) {
     input
   };
 }
+it.each(['normal move', 'repair', 'catalog reply lost'] as const)(
+  'keeps the catalog variations in the video move receipt (%s)',
+  async scenario => {
+    const f = await fixture();
+    const repairing = scenario === 'repair';
+    const [video] = await db.root<{ id: string }>(
+      `insert into public.team_materials(team_id,connection_id,drive_file_id,parent_folder_id,name,kind,category,mime_type)
+       select team_id,connection_id,'video',$2,'Video.mp4','file','video','video/mp4'
+       from public.team_materials where id=$1 returning id`,
+      [f.materialId, repairing ? 'vid' : 'root']
+    );
+    await db.root(
+      `insert into public.team_materials(team_id,connection_id,drive_file_id,parent_folder_id,name,kind,mime_type,companion_of,companion_kind)
+       select video.team_id,video.connection_id,companion.file_id,companion.parent_id,companion.file_id,'file',
+              companion.mime_type,video.id,companion.kind
+         from public.team_materials video cross join (values
+           ('catalog-one',$2,'application/vnd.google-apps.spreadsheet','product_catalog'),
+           ('catalog-two','root','application/vnd.google-apps.spreadsheet','product_catalog'),
+           ('legacy-transcript','root','text/plain','transcript')
+         ) companion(file_id,parent_id,mime_type,kind) where video.id=$1`,
+      [video.id, repairing ? 'vid' : 'root']
+    );
+    const key = crypto.randomUUID();
+    const [operation] = await db.root<{ operation_id: string }>(
+      "select * from public.service_start_team_operation($1,$2,'move',$4,$5,$3,null,null,null,null)",
+      [f.teamId, actor, video.id, key, await materialGroupRequestNonce(key)]
+    );
+    await db.root(
+      "select public.service_transition_team_operation($1,'running','moving',25,null,null,false)",
+      [operation.operation_id]
+    );
+    const intent = parseLibraryGroupIntent(
+      await db.root(
+        "select * from public.service_create_material_lifecycle_intent($1,$2,$3,$4,'move','vid')",
+        [f.teamId, actor, operation.operation_id, video.id]
+      )
+    );
+    expect(intent?.members.map(member => member.role)).toEqual([
+      'transcript',
+      'product_catalog',
+      'product_catalog',
+      'source'
+    ]);
+    const drive = {
+      getFile: vi.fn(async (id: string) => {
+        if (id === 'vid')
+          return { ...metadata(id), mimeType: 'application/vnd.google-apps.folder' };
+        const inDestination = repairing && (id === 'video' || id === 'catalog-one');
+        return { ...metadata(id), ...(inDestination ? { parents: ['vid'] } : {}) };
+      }),
+      updateFileMetadata: vi.fn(
+        async ({ fileId, addParentId }: { fileId: string; addParentId: string }) => {
+          if (scenario === 'catalog reply lost' && fileId.startsWith('catalog-')) {
+            throw new TeamFunctionError('DRIVE_UNAVAILABLE');
+          }
+          return { ...metadata(fileId), parents: [addParentId] };
+        }
+      )
+    };
+    const move = applyLibraryGroupMutation({
+      service: { rpc: sqlRpc },
+      drive: drive as never,
+      rootFolderId: 'root',
+      intent: intent!,
+      destinationFolderId: 'vid',
+      sourceName: 'video'
+    });
+    const complete = () =>
+      db.root<{ receipt: { state: string } }>(
+        'select public.service_complete_material_group_intent($1) receipt',
+        [intent!.intentId]
+      );
+    const diagnostics = () =>
+      db.root(
+        'select state,member_count,confirmed_count,has_unconfirmed_dispatch from public.analytics_material_group_execution where id=$1',
+        [intent!.intentId]
+      );
+    if (scenario === 'catalog reply lost') {
+      await expect(move).rejects.toMatchObject({ code: 'GROUP_RECONCILING' });
+      expect(drive.updateFileMetadata.mock.calls.some(([input]) => input.fileId === 'video')).toBe(
+        false
+      );
+      await expect(complete()).rejects.toThrow('GROUP_RECONCILING');
+      expect(await diagnostics()).toEqual([
+        {
+          state: 'dispatch_unconfirmed',
+          member_count: 4,
+          confirmed_count: 1,
+          has_unconfirmed_dispatch: true
+        }
+      ]);
+      return;
+    }
+    await move;
+    expect(drive.updateFileMetadata.mock.calls.map(([input]) => input.fileId).sort()).toEqual(
+      repairing
+        ? ['catalog-two', 'legacy-transcript']
+        : ['catalog-one', 'catalog-two', 'legacy-transcript', 'video']
+    );
+    expect((await complete())[0]?.receipt.state).toBe('succeeded');
+    expect(
+      await db.root(
+        'select drive_file_id,parent_folder_id,placement_state from public.team_materials where id=$1 or companion_of=$1 order by drive_file_id',
+        [video.id]
+      )
+    ).toEqual(
+      ['catalog-one', 'catalog-two', 'legacy-transcript', 'video'].map(drive_file_id => ({
+        drive_file_id,
+        parent_folder_id: 'vid',
+        placement_state: 'ready'
+      }))
+    );
+    expect(await diagnostics()).toEqual([
+      { state: 'registered', member_count: 4, confirmed_count: 4, has_unconfirmed_dispatch: false }
+    ]);
+  }
+);
+
 async function state(id: string) {
   const [row] = await db.root<{
     execution_protocol: number | null;

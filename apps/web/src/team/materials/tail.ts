@@ -12,8 +12,8 @@ import type { TeamFileOperationResult } from '@video-compressor/shared';
  * video arrived without its text, and deleting from the wrong menu left an
  * orphan .txt behind.
  *
- * So every one of those goes through this module instead. Adding an operation
- * means adding it here: a new companion such as a poster is one change rather than six.
+ * Move resolves its companions in the hosted lifecycle intent. This module
+ * handles companions for the remaining file operations.
  *
  * The landing's tail is not here because it is not a second file: the copy's
  * render is cloned server-side by `service_clone_material_extras`, inside the
@@ -285,41 +285,6 @@ export async function reuseTranscriptFor(input: {
     video,
     destinationFolderId,
     client
-  });
-}
-
-/** Moves companions first, then their video. The source keeps showing one complete
- * video until the move finishes, instead of exposing orphan catalog folders. */
-export async function moveMaterialWithTail(input: {
-  teamId: string;
-  material: TailMaterial;
-  destinationFolderId: string | null;
-  conflictMode?: 'cancel' | 'keep_both';
-  client: MoveTailClient;
-}): Promise<TeamFileOperationResult> {
-  const { teamId, material, destinationFolderId, client } = input;
-  const tail = await tailOf(teamId, material);
-  await Promise.all(
-    [tail.transcript, ...tail.catalogs]
-      .filter(companion => companion !== null)
-      .map(companion =>
-        client
-          .moveMaterial({
-            teamId,
-            materialId: companion.id,
-            destinationFolderId,
-            conflictMode: 'keep_both',
-            idempotencyKey: key()
-          })
-          .catch(() => undefined)
-      )
-  );
-  return client.moveMaterial({
-    teamId,
-    materialId: material.id,
-    destinationFolderId,
-    conflictMode: input.conflictMode ?? 'cancel',
-    idempotencyKey: key()
   });
 }
 

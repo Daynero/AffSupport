@@ -350,7 +350,7 @@ export function useMaterialActions(input: {
         try {
           const outcome = await moveWorkspaceMaterials({
             teamId,
-            items: [{ ...tailMaterial, sourceFolderId: material.parentFolderId ?? null }],
+            items: [{ id: material.id, sourceFolderId: material.parentFolderId ?? null }],
             // The picker names the space root with a `'root'` sentinel; the move
             // API expects `null` there. Passing the literal string moves nothing.
             destinationFolderId: folderId === 'root' ? null : folderId,
@@ -363,7 +363,7 @@ export function useMaterialActions(input: {
           dismiss(progressToast);
         }
       }),
-    [client, dismiss, material.parentFolderId, push, run, t, tailMaterial, teamId, update]
+    [client, dismiss, material.id, material.parentFolderId, push, run, t, teamId, update]
   );
 
   const restore = useCallback(

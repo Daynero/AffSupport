@@ -703,9 +703,8 @@ function ExplorerBody({
   }, [client, teamId]);
 
   /*
-   * Every file operation in this screen goes through the tail module, and it
-   * needs exactly these four. Built once so a drag, a paste, a menu and a
-   * delete cannot drift apart in what they remember to carry.
+   * Shared file operations for drag, paste and the row menu. The hosted move
+   * resolves linked files from the material ID.
    */
   const tailClient = useMemo<TailClient>(
     () => ({
@@ -717,14 +716,12 @@ function ExplorerBody({
     [actionsClient]
   );
 
-  /** What the tail module needs to know about a row the drag only names by id. */
+  /** Include the source folder when the drop only supplies material IDs. */
   const rowFor = useCallback(
     (materialId: string) => {
       const row = page.rows.find(candidate => candidate.id === materialId);
       return {
         id: materialId,
-        name: row?.name ?? '',
-        category: row?.category ?? null,
         sourceFolderId: row?.parentFolderId ?? currentFolderId ?? null
       };
     },

@@ -185,7 +185,7 @@ describe('workspace move coordinator', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it('routes a list drop onto a folder through the coordinator', async () => {
+  it('moves two selected videos through one hosted move per video', async () => {
     const team = makeTeam({ permissions: DEFAULT_ROLE_PERMISSIONS.admin, role: 'admin' });
     localStorage.setItem('wishly.active-team.v1', team.id);
     const base = {
@@ -202,7 +202,22 @@ describe('workspace move coordinator', () => {
     };
     const rows: TeamMaterialRow[] = [
       { ...base, id: 'folder', name: 'Target', kind: 'folder', driveFileId: 'drive-target' },
-      { ...base, id: 'file', name: 'source.txt', kind: 'document', driveFileId: 'drive-file' }
+      {
+        ...base,
+        id: 'video-1',
+        name: 'First.mp4',
+        kind: 'video',
+        category: 'video',
+        driveFileId: 'drive-video-1'
+      },
+      {
+        ...base,
+        id: 'video-2',
+        name: 'Second.mp4',
+        kind: 'video',
+        category: 'video',
+        driveFileId: 'drive-video-2'
+      }
     ];
     const folders: TeamFolderNode[] = [
       {
@@ -217,15 +232,15 @@ describe('workspace move coordinator', () => {
         thumbnailReadyCount: 0
       }
     ];
-    const moveMaterial = vi.fn(async () => ({
-      operationId: 'move-op',
+    const moveMaterial = vi.fn(async ({ materialId }: { materialId: string }) => ({
+      operationId: 'move-' + materialId,
       state: 'succeeded' as const,
-      materialId: 'file',
+      materialId,
       reused: false
     }));
     const client = {
       listFolderTree: vi.fn().mockResolvedValue(folders),
-      listFolderPage: vi.fn(async (): Promise<FolderPage> => ({ rows, total: 2, next: null })),
+      listFolderPage: vi.fn(async (): Promise<FolderPage> => ({ rows, total: 3, next: null })),
       listFolderSubtree: vi.fn().mockResolvedValue({
         videos: [],
         landings: [],
@@ -270,17 +285,20 @@ describe('workspace move coordinator', () => {
         </TeamProvider>
       </ToastProvider>
     );
-    const file = (await screen.findByText('source.txt')).closest('[role="row"]')!;
+    const file = (await screen.findByText('First.mp4')).closest('[role="row"]')!;
+    fireEvent.click(screen.getByRole('checkbox', { name: /First.mp4/u }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Second.mp4/u }));
     const folder = screen
       .getAllByText('Target')
       .map(element => element.closest('[role="row"]'))
       .find((row): row is HTMLElement => row instanceof HTMLElement)!;
     fireEvent.dragStart(file, { dataTransfer });
     fireEvent.drop(folder, { dataTransfer });
-    await waitFor(() =>
-      expect(moveMaterial).toHaveBeenCalledWith(
+    await waitFor(() => expect(moveMaterial).toHaveBeenCalledTimes(2));
+    expect(moveMaterial.mock.calls.map(([input]) => input)).toEqual(
+      ['video-1', 'video-2'].map(materialId =>
         expect.objectContaining({
-          materialId: 'file',
+          materialId,
           destinationFolderId: 'drive-target',
           conflictMode: 'keep_both'
         })

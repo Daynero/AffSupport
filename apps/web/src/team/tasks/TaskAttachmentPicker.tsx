@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { MaterialViewSwitch, type MaterialView } from '../catalog/MaterialViewSwitch';
+import { useThumbnailSession } from '../explorer/useThumbnailSession';
+import { useRef, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -154,6 +156,14 @@ export function TaskAttachmentPicker({
     [accept, found, materials]
   );
 
+  const [view, setView] = useState<MaterialView>('list');
+  const session = useThumbnailSession({
+    teamId,
+    client: teamApi,
+    enabled: open && view === 'grid'
+  });
+  const anchor = useRef<{ id: string; rows: typeof shown } | null>(null);
+
   useEffect(() => {
     setPath([]);
     setSelected(new Map());
@@ -229,8 +239,26 @@ export function TaskAttachmentPicker({
     if (unique.size > 0) onAdd([...unique.values()]);
   };
 
-  const toggle = (material: TeamMaterialSummary) => {
+  const toggle = (material: TeamMaterialSummary, shift: boolean) => {
     if (material.kind === 'folder' || attachedMaterialIds.has(material.id)) return;
+    const start =
+      shift && !single && anchor.current?.rows === shown
+        ? shown.findIndex(row => row.id === anchor.current?.id)
+        : -1;
+    if (start >= 0) {
+      const end = shown.indexOf(material);
+      const range = shown.slice(Math.min(start, end), Math.max(start, end) + 1);
+      setSelected(current => {
+        const next = new Map(current);
+        for (const row of range) {
+          if (row.kind !== 'folder' && !attachedMaterialIds.has(row.id))
+            next.set(row.id, toCandidate(row));
+        }
+        return next;
+      });
+      return;
+    }
+    anchor.current = { id: material.id, rows: shown };
     const candidate = toCandidate(material);
     setSelected(current => {
       const next = new Map(current);
@@ -244,6 +272,7 @@ export function TaskAttachmentPicker({
   };
 
   const close = () => {
+    anchor.current = null;
     setOpen(false);
     setSelected(new Map());
     setSearch('');
@@ -290,6 +319,7 @@ export function TaskAttachmentPicker({
           <div className="team-task-picker-dialog">
             <div className="team-task-picker-dialog-heading">
               <h2 id={pickerTitleId}>{title ?? t('teamTaskAttachmentPickerTitle')}</h2>
+              <MaterialViewSwitch view={view} onChange={setView} />
             </div>
             {searchable && (
               <div className="team-task-picker-search">
@@ -367,7 +397,10 @@ export function TaskAttachmentPicker({
                 />
               )}
               {!loading && !searching && !error && shown.length > 0 && (
-                <ul className="team-task-picker-results team-task-picker-folder-results">
+                <ul
+                  data-view={view}
+                  className="team-task-picker-results team-task-picker-folder-results"
+                >
                   {shown.map(material => {
                     const isFolder = material.kind === 'folder';
                     const isAttached = attachedMaterialIds.has(material.id);
@@ -381,20 +414,28 @@ export function TaskAttachmentPicker({
                           }`.trim()}
                           aria-pressed={isFolder ? undefined : selectedMaterial}
                           disabled={isAttached}
-                          onClick={() => {
+                          onClick={event => {
                             if (isFolder) {
                               setPath(current => [
                                 ...current,
                                 { id: material.providerId ?? material.id, name: material.name }
                               ]);
                             } else {
-                              toggle(material);
+                              toggle(material, event.shiftKey);
                             }
                           }}
                         >
                           <span className="team-task-picker-item-type" aria-hidden="true">
                             {isFolder ? (
                               <Folder size={18} strokeWidth={ICON_STROKE} />
+                            ) : view === 'grid' &&
+                              session &&
+                              ['video', 'image'].includes(material.category ?? '') ? (
+                              <img
+                                loading="lazy"
+                                alt=""
+                                src={teamApi.thumbnailUrl(session, material.id)}
+                              />
                             ) : (
                               <MediaIcon category={material.category} />
                             )}

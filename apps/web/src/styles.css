@@ -20122,3 +20122,30 @@ a.history-subject {
 .admin-pool-meta span {
   color: var(--color-text-muted);
 }
+
+.team-task-picker-results[data-view='grid'],
+.team-catalog-results[data-view='grid'] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+}
+.team-task-picker-results[data-view='grid'] button,
+.team-catalog-results[data-view='grid'] > li {
+  grid-template-columns: minmax(0, 1fr);
+}
+.team-catalog-results[data-view='grid'] .team-catalog-material-heading {
+  display: grid;
+}
+.team-task-picker-results[data-view='grid'] .team-task-picker-item-type,
+.team-catalog-results[data-view='grid'] .team-catalog-material-glyph {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.team-task-picker-item-type img,
+.team-catalog-results[data-view='grid'] .team-catalog-material-glyph img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}

@@ -884,26 +884,34 @@ export async function invokeTeamFunction<T>(
   functionName: string,
   body: Record<string, unknown>,
   guard: UnknownGuard<T>,
-  options: { method?: 'GET' | 'POST'; signal?: AbortSignal } = {}
+  options: { method?: 'GET' | 'POST'; signal?: AbortSignal; recoverRejectedSession?: boolean } = {}
 ): Promise<T> {
   const supabase = requireSupabaseClient();
-  const { data, error } = await supabase.functions.invoke(
-    functionName,
-    options.method === 'GET'
-      ? { method: 'GET', ...(options.signal ? { signal: options.signal } : {}) }
-      : { body, ...(options.signal ? { signal: options.signal } : {}) }
-  );
-  let payload = data;
-  if (error && data === null) {
-    payload = await envelopeFromInvokeError(error);
+  const invoke = async (token?: string) => {
+    const { data, error } = await supabase.functions.invoke(functionName, {
+      ...(options.method === 'GET' ? { method: 'GET' } : { body }),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {})
+    });
+    const payload = error && data === null ? await envelopeFromInvokeError(error) : data;
+    const response = error?.context;
+    const parsed = parseTeamEdgeResult(payload);
+    const rejected =
+      response instanceof Response &&
+      response.status === 401 &&
+      !parsed.ok &&
+      parsed.error.code === 'AUTH_REQUIRED';
+    return { payload, parsed, invokeError: error, error: rejected ? { status: 401 } : null };
+  };
+  const { payload, parsed, invokeError } = options.recoverRejectedSession
+    ? await withFreshSession(() => invoke(), { signal: options.signal, retryWithToken: invoke })
+    : await invoke();
+  if (invokeError && payload === null) {
     // A transport failure carries no envelope at all; that alone is retryable.
-    if (payload === null) {
-      if (error instanceof FunctionsFetchError)
-        throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
-      throw new TeamApiError('DRIVE_UNAVAILABLE', true);
-    }
+    if (invokeError instanceof FunctionsFetchError)
+      throw new TeamApiError('TEAM_TRANSPORT_UNAVAILABLE', true);
+    throw new TeamApiError('DRIVE_UNAVAILABLE', true);
   }
-  const parsed = parseTeamEdgeResult(payload);
   if (!parsed.ok) {
     throw new TeamApiError(parsed.error.code, parsed.error.retryable, parsed.error.details);
   }

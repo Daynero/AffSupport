@@ -354,16 +354,15 @@ export function useLaunchGeneration(
         return withLaunchTransientRetry(
           () =>
             launchReply(
-              pending.expectedExecutorId || foregroundExecutor
-                ? launchApi.generate(
-                    teamId,
-                    pending.id,
-                    pending.version,
-                    pending.key,
-                    foregroundExecutor ? undefined : pending.expectedExecutorId,
-                    foregroundExecutor
-                  )
-                : launchApi.generate(teamId, pending.id, pending.version, pending.key)
+              launchApi.generate(
+                teamId,
+                pending.id,
+                pending.version,
+                pending.key,
+                foregroundExecutor ? undefined : pending.expectedExecutorId,
+                foregroundExecutor,
+                controller.signal
+              )
             ),
           {
             signal: controller.signal,
@@ -556,7 +555,17 @@ export function useLaunchGeneration(
           retryIntent.current = null;
         }
         await active(
-          launchReply(launchApi.generate(teamId, detail.id, gen.inputVersion, gen.requestKey))
+          launchReply(
+            launchApi.generate(
+              teamId,
+              detail.id,
+              gen.inputVersion,
+              gen.requestKey,
+              undefined,
+              undefined,
+              controller.signal
+            )
+          )
         );
       }
       if (attempt !== execution.current) return;

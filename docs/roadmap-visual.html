@@ -1,0 +1,254 @@
+<style>
+#soty-roadmap-v1 {
+  --ink: #17223c;
+  --muted: #63708c;
+  --line: #d7dff0;
+  --paper: #f6f8fd;
+  --white: #ffffff;
+  --violet: #7259e8;
+  --blue: #4084ea;
+  --teal: #1a9d91;
+  --amber: #d78a24;
+  color: var(--ink);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 18px 16px 20px;
+  border-radius: 28px;
+  background: linear-gradient(145deg, #f7f9fd, #eef2f9);
+}
+#soty-roadmap-v1 * { box-sizing: border-box; }
+#soty-roadmap-v1 .hero {
+  position: relative;
+  overflow: hidden;
+  padding: 28px 30px;
+  border-radius: 24px;
+  color: #fff;
+  background: radial-gradient(ellipse at 90% 0%, rgba(136, 117, 255, .8), transparent 42%), linear-gradient(125deg, #17213c, #273c69 68%, #39558c);
+}
+#soty-roadmap-v1 .eyebrow {
+  margin: 0 0 8px;
+  color: #c9d7ff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+#soty-roadmap-v1 .hero h1 {
+  margin: 0;
+  font-size: clamp(27px, 4vw, 39px);
+  line-height: 1.08;
+  letter-spacing: -.035em;
+}
+#soty-roadmap-v1 .hero-copy {
+  max-width: 690px;
+  margin: 12px 0 0;
+  color: #e4eaff;
+  font-size: 15px;
+  line-height: 1.55;
+}
+#soty-roadmap-v1 .north-star {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 690px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255,255,255,.22);
+  color: #fff;
+  line-height: 1.5;
+}
+#soty-roadmap-v1 .north-star-mark {
+  flex: 0 0 auto;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 10px;
+  color: #16213e;
+  background: #c9f4e8;
+  font-size: 17px;
+}
+#soty-roadmap-v1 .roadmap-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 28px 0 16px;
+}
+#soty-roadmap-v1 .roadmap-label h2 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: -.02em;
+}
+#soty-roadmap-v1 .roadmap-label span {
+  color: var(--muted);
+  font-size: 12px;
+}
+#soty-roadmap-v1 .timeline {
+  position: relative;
+  display: grid;
+  gap: 13px;
+  margin-left: 15px;
+  padding-left: 27px;
+}
+#soty-roadmap-v1 .timeline::before {
+  position: absolute;
+  top: 18px;
+  bottom: 20px;
+  left: 0;
+  width: 2px;
+  content: "";
+  background: linear-gradient(var(--violet), var(--blue) 34%, var(--teal) 68%, #b7c2d7);
+}
+#soty-roadmap-v1 .stage {
+  position: relative;
+  padding: 17px 19px 16px;
+  border: 1px solid #e0e6f1;
+  border-radius: 17px;
+  background: var(--white);
+  box-shadow: 0 5px 18px rgba(35, 51, 91, .055);
+}
+#soty-roadmap-v1 .stage::before {
+  position: absolute;
+  top: 19px;
+  left: -35px;
+  width: 14px;
+  height: 14px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  content: "";
+  background: var(--violet);
+  box-shadow: 0 0 0 2px var(--violet);
+}
+#soty-roadmap-v1 .stage[data-tone="blue"]::before { background: var(--blue); box-shadow: 0 0 0 2px var(--blue); }
+#soty-roadmap-v1 .stage[data-tone="teal"]::before { background: var(--teal); box-shadow: 0 0 0 2px var(--teal); }
+#soty-roadmap-v1 .stage[data-tone="soft"]::before { background: #8b9bb8; box-shadow: 0 0 0 2px #8b9bb8; }
+#soty-roadmap-v1 .stage[data-tone="amber"]::before { background: var(--amber); box-shadow: 0 0 0 2px var(--amber); }
+#soty-roadmap-v1 .stage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 11px;
+  margin-bottom: 9px;
+}
+#soty-roadmap-v1 .stage-no {
+  display: inline-grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border-radius: 9px;
+  color: #5643c4;
+  background: #efedff;
+  font-size: 12px;
+  font-weight: 800;
+}
+#soty-roadmap-v1 .stage[data-tone="blue"] .stage-no { color: #2867c3; background: #eaf2ff; }
+#soty-roadmap-v1 .stage[data-tone="teal"] .stage-no { color: #117a71; background: #e5f7f3; }
+#soty-roadmap-v1 .stage[data-tone="soft"] .stage-no { color: #536582; background: #edf1f7; }
+#soty-roadmap-v1 .stage[data-tone="amber"] .stage-no { color: #a26512; background: #fff2dc; }
+#soty-roadmap-v1 .stage h3 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
+#soty-roadmap-v1 .when {
+  margin-left: auto;
+  padding: 5px 9px;
+  border-radius: 999px;
+  color: #5945c5;
+  background: #f0eeff;
+  font-size: 11px;
+  font-weight: 700;
+}
+#soty-roadmap-v1 .stage[data-tone="blue"] .when { color: #2867c3; background: #edf4ff; }
+#soty-roadmap-v1 .stage[data-tone="teal"] .when { color: #117a71; background: #eaf8f5; }
+#soty-roadmap-v1 .stage[data-tone="soft"] .when { color: #536582; background: #f0f3f8; }
+#soty-roadmap-v1 .stage[data-tone="amber"] .when { color: #a26512; background: #fff5e6; }
+#soty-roadmap-v1 .stage p { margin: 0; color: #586680; font-size: 13px; line-height: 1.55; }
+#soty-roadmap-v1 .items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 11px;
+}
+#soty-roadmap-v1 .item {
+  padding: 6px 9px;
+  border: 1px solid #e7eaf2;
+  border-radius: 9px;
+  color: #34415c;
+  background: #fafbfe;
+  font-size: 11px;
+  line-height: 1.25;
+}
+#soty-roadmap-v1 .foot {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  margin: 18px 0 0 42px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+#soty-roadmap-v1 .foot b { color: var(--ink); }
+@media (max-width: 520px) {
+  #soty-roadmap-v1 { padding: 10px; border-radius: 20px; }
+  #soty-roadmap-v1 .hero { padding: 22px 20px; border-radius: 19px; }
+  #soty-roadmap-v1 .timeline { margin-left: 9px; padding-left: 23px; }
+  #soty-roadmap-v1 .stage { padding: 14px; }
+  #soty-roadmap-v1 .stage::before { left: -31px; }
+  #soty-roadmap-v1 .when { margin-left: 0; }
+  #soty-roadmap-v1 .foot { margin-left: 32px; }
+}
+</style>
+
+<div id="soty-roadmap-v1" aria-label="Попередня візуальна дорожня карта Soty">
+  <header class="hero">
+    <p class="eyebrow">Soty · напрям розвитку</p>
+    <h1>Менше очікування.<br>Більше ясності.</h1>
+    <p class="hero-copy">Перша чернетка шляху від поточних задач до нових можливостей. Не календар і не обіцянка строків — порядок за залежностями.</p>
+    <div class="north-star">
+      <span class="north-star-mark" aria-hidden="true">↗</span>
+      <span><strong>Головна ціль</strong><br>Щоб усе працювало швидше, запускалося за секунди й було зрозумілим та інтуїтивним.</span>
+    </div>
+  </header>
+
+  <div class="roadmap-label">
+    <h2>Шлях по етапах</h2>
+    <span>незалежні роботи можуть іти паралельно</span>
+  </div>
+
+  <div class="timeline" role="list" aria-label="Етапи дорожньої карти">
+    <article class="stage" data-tone="violet" role="listitem">
+      <div class="stage-head"><span class="stage-no">01</span><h3>Довести основу</h3><span class="when">Зараз</span></div>
+      <p>Поточний фокус: зняти зайве тертя у ключових сценаріях і перейти до власного сховища.</p>
+      <div class="items"><span class="item">R2 для просторів і матеріалів</span><span class="item">Швидкі запуски</span><span class="item">Детальні запуски</span></div>
+    </article>
+
+    <article class="stage" data-tone="blue" role="listitem">
+      <div class="stage-head"><span class="stage-no">02</span><h3>Зібрати рекламну картину</h3><span class="when">Наступний фундамент</span></div>
+      <p>Підключити джерело даних і визначити зрозумілу структуру акаунтів, перш ніж будувати аналітику.</p>
+      <div class="items"><span class="item">AIO API</span><span class="item">Спенди</span><span class="item">Соц → БМ → РК</span><span class="item">Сетапи й стани</span></div>
+    </article>
+
+    <article class="stage" data-tone="teal" role="listitem">
+      <div class="stage-head"><span class="stage-no">03</span><h3>Бачити й реагувати</h3><span class="when">Після підключення даних</span></div>
+      <p>Зробити стан кампаній наочним і перетворити потрібні показники на своєчасні сигнали.</p>
+      <div class="items"><span class="item">Графіки спендів</span><span class="item">Де запущено кожен РК</span><span class="item">Переміщення РК між БМ</span><span class="item">Резервні БМ</span><span class="item">Telegram: перевищення CPL</span></div>
+    </article>
+
+    <article class="stage" data-tone="blue" role="listitem">
+      <div class="stage-head"><span class="stage-no">04</span><h3>Зробити помічника ближчим</h3><span class="when">Після основи</span></div>
+      <p>Давати помічнику контекст одним рухом і швидко пояснювати, як працюють інструменти.</p>
+      <div class="items"><span class="item">Перетягування файлів і сутностей у чат</span><span class="item">Скріншоти й швидкий голос</span><span class="item">Зрозумілий режим без агента</span><span class="item">«Бджілка» з відеопідказками</span><span class="item">Єдиний довідник</span></div>
+    </article>
+
+    <article class="stage" data-tone="soft" role="listitem">
+      <div class="stage-head"><span class="stage-no">05</span><h3>Додати швидкі desktop-дії</h3><span class="when">Пізніше</span></div>
+      <p>Діставати потрібне поверх інших вікон, не перемикаючись між застосунками.</p>
+      <div class="items"><span class="item">2FA оверлей і глобальний хоткей</span><span class="item">Оверлей результату запуску</span><span class="item">macOS і Windows</span></div>
+    </article>
+
+    <article class="stage" data-tone="amber" role="listitem">
+      <div class="stage-head"><span class="stage-no">06</span><h3>Експериментувати з відео</h3><span class="when">На потім · експеримент</span></div>
+      <p>Перетворювати картинки каталогу на короткі ролики, а далі — дослідити пакетні варіації монтажу та аудіо.</p>
+      <div class="items"><span class="item">Коротке відео зі статичних картинок</span><span class="item">Випадкові послідовності й рух</span><span class="item">Музика або озвучення</span></div>
+    </article>
+  </div>
+  <p class="foot"><span aria-hidden="true">✳</span><span><b>Порядок попередній.</b> Спершу дані й структура, потім графіки та сповіщення. Інші напрямки уточнимо разом; дати поки не задавали.</span></p>
+</div>
