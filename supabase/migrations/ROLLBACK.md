@@ -4237,3 +4237,30 @@ Replaces `public.list_quick_catalog_attempts`: each item also carries `names`, t
 first three ready catalogs that are still active, in row order. Nothing else in the answer changes.
 Undo: restore the body from `20261226650000_quick_catalog_row_cancel_and_list.sql`; the launch list
 then titles every batch «Quick catalogs · N» again. A client that does not read `names` is unaffected.
+
+## 20261226800000 — background work names a miss of Soty's own server
+
+Registers the error code `BACKEND_UNREACHABLE`. Undo: nothing to undo while an agent that sends it
+is installed — removing the row makes the server refuse that agent's reports. With no such agent
+left: `delete from public.team_error_codes where code='BACKEND_UNREACHABLE'`.
+
+## 20261226810000 — a catalog variant that never started is requeued without spending a retry
+
+Adds `private.catalog_video_variants.unstarted_requeues` (0–8, default 0) and patches two functions
+at their seams: `private.release_silent_catalog_video_variants` (a silent operation that consumed no
+execution fence, heartbeat, grant, upload or output is requeued without counting as a retry) and
+`public.service_claim_catalog_video_set` (a set holding an admitted, live operation is claimed
+before fresh ones). Undo: restore both bodies from the migrations that last defined them
+(`pg_get_functiondef` on a database without this migration, or remove the block marked
+`unstarted_requeues` and the `interrupted_first` ordering); the column may stay, nothing else reads
+it. A never-started variant then spends its two retries again and ends PROCESS_RESULT_UNCERTAIN.
+
+## 20261226820000 — an abandoned rotate request is refused instead of withdrawing the permission
+
+Patches `private.service_team_recovery_core`: a rotate that presents the previous handle and whose
+`receivedAt` stamp (set by the `team-recovery` edge function) is 20 seconds to 10 minutes old answers
+RATE_LIMITED and changes nothing. Without a stamp the function behaves as before, so the migration
+is safe ahead of the function and with any agent. Undo: remove the block marked
+`abandoned_rotation` (or restore the body from the migration that last defined it); a rotate
+request the computer gave up on can then again revoke the delegation when it reaches the database
+late. The edge function may keep sending the stamp — an unpatched database ignores it.
