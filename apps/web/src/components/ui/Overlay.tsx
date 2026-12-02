@@ -15,6 +15,8 @@ import { Popover as HeroPopover } from '@heroui/react/popover';
 import { MenuSection as HeroMenuSection } from '@heroui/react/menu-section';
 import { Header } from 'react-aria-components/Header';
 import { Text } from 'react-aria-components/Text';
+import { Lock } from 'lucide-react';
+import { ICON_STROKE } from '../icons';
 import { useAnchoredLayer } from './useAnchoredLayer';
 import { uiClasses, type UiSize } from './types';
 
@@ -629,6 +631,15 @@ export interface MenuItem {
    */
   note?: ReactNode;
   /**
+   * The item cannot run yet, and choosing it is how the reader finds out what to do (077).
+   *
+   * `disabled` is for what nothing here can change: no permission, a file in the bin. A
+   * locked item is waiting on something the reader can supply, so it stays reachable,
+   * carries a lock where a shortcut would be, and its `onSelect` opens the explanation
+   * instead of the act. Give it a `note`; do not give it `disabled`.
+   */
+  locked?: boolean;
+  /**
    * Present when the item is one answer to a question the menu is asking —
    * a sort key, a direction, a filter. It then reads as a radio rather than a
    * command, and carries a tick.
@@ -866,7 +877,8 @@ export function DropdownMenu({
                     className={[
                       'ui-menu-item',
                       item.destructive ? 'is-destructive' : '',
-                      item.checked ? 'is-checked' : ''
+                      item.checked ? 'is-checked' : '',
+                      item.locked ? 'is-locked' : ''
                     ]
                       .filter(Boolean)
                       .join(' ')}
@@ -901,7 +913,13 @@ export function DropdownMenu({
                         </Text>
                       )}
                     </span>
-                    {item.trailing && <span className="ui-menu-trailing">{item.trailing}</span>}
+                    {item.locked ? (
+                      <span className="ui-menu-trailing ui-menu-lock" aria-hidden="true">
+                        <Lock strokeWidth={ICON_STROKE} />
+                      </span>
+                    ) : (
+                      item.trailing && <span className="ui-menu-trailing">{item.trailing}</span>
+                    )}
                   </HeroMenuItem>
                 ))}
               </HeroMenuSection>

@@ -1,5 +1,6 @@
 import { Suspense, type ComponentType, useEffect, useState } from 'react';
 import { AgentProvider, useAgent, useAgentStatus } from './AgentContext';
+import { AgentLockProvider } from './agent-lock/AgentLockProvider';
 import { Header } from './App';
 import { ProfileOnboarding } from './auth/AuthScreens';
 import HomePage from './HomePage';
@@ -49,9 +50,11 @@ export default function ProtectedSoty({ path, route = path }: { path: string; ro
     <AgentProvider>
       <PowerProvider>
         <ReleaseTesterGate>
-          <TeamProvider client={teamApi}>
-            <ApplicationShell path={path} route={route} />
-          </TeamProvider>
+          <AgentLockProvider>
+            <TeamProvider client={teamApi}>
+              <ApplicationShell path={path} route={route} />
+            </TeamProvider>
+          </AgentLockProvider>
           <ReleaseUpdateNotice />
           <ProfileOnboarding />
         </ReleaseTesterGate>
@@ -72,7 +75,9 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   const { t } = useI18n();
   // Status only: this sits above every page and has no interest in a
   // progress tick.
-  const { connection } = useAgentStatus();
+  // The bar stands on the last answer an attempt gave (077): the page asks again every few
+  // seconds, and a badge that said "looking for Soty" each time read as a fault.
+  const { connection, settledConnection } = useAgentStatus();
   // The tab the installer came from follows the app into the space once it connects (070).
   useInstallHandoff(connection, path);
   // A space's header carries its own reconnect (070 T031); while it is on screen the bar
@@ -81,7 +86,7 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
   return (
     <div className="app-shell">
       <HintLayer />
-      <Header connection={connection} t={t} reconnect={!spaceReconnects} />
+      <Header connection={settledConnection ?? connection} t={t} reconnect={!spaceReconnects} />
       <div className="page-viewport">
         <ProtectedApplication path={path} route={route} />
       </div>
@@ -125,14 +130,10 @@ function ToolRoute({ tool }: { tool: WebTool }) {
   // no capability to check, no version to be compatible with, and no setup
   // screen that would tell the truth.
   if (tool.runtime === 'browser') return <ToolPage tool={tool} />;
-  if (tool.capability) {
-    if (capabilities.includes(tool.capability) && toolAvailable(tool.id))
-      return <ToolPage tool={tool} />;
-    // A connected agent without the capability cannot serve this tool — send the
-    // user home. Before connecting, keep the page mounted so it can pair/onboard.
-    if (connection === 'connected') return <RedirectHome />;
-    return <ToolPage tool={tool} />;
-  }
+  // A connected agent without the capability cannot serve this tool at all — a build for
+  // another platform, say — and there is nothing to set up: send the user home.
+  if (tool.capability && connection === 'connected' && !capabilities.includes(tool.capability))
+    return <RedirectHome />;
   // An installation the signed manifest no longer supports does not get to open
   // a tool and find out the hard way. This is checked before every other path,
   // including the one that keeps a page mounted through a dropped connection:
@@ -147,6 +148,10 @@ function ToolRoute({ tool }: { tool: WebTool }) {
   // software they are already running. Anyone who has connected once keeps
   // their page.
   if (connectedOnce && connection !== 'agent_update_required') return <ToolPage tool={tool} />;
+  // One way of standing without Soty, for every tool the app runs (077). A tool with a
+  // capability used to mount its own page here "so it can pair": the stitcher then drew a
+  // warning over a page of disabled controls, the landing tools an install panel, and the
+  // gallery a spinner that never stopped — four answers to one question.
   return <ToolSetupGate tool={tool} connection={connection} />;
 }
 

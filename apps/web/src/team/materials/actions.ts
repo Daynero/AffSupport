@@ -1,3 +1,5 @@
+import { spaceOnR2 } from '../storage/spaceSignals';
+import { browserDownloadVerdict, type DownloadMetadata } from './download-material';
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowDownToLine,
@@ -173,6 +175,11 @@ export interface ActionContext {
   currentFolderId?: string | null;
   /** Whether the local app is there for the work, and if not, why (032 FR-013). */
   agentAvailability: LinkAvailability;
+  /**
+   * Where the space keeps its files. Left out by every surface: the registry reads it from
+   * the space itself. Present so a test can say which it is asking about.
+   */
+  storageBackend?: 'drive' | 'r2';
   storageConnected: boolean;
   restitchConfigured: boolean;
   catalogSettingsReady: boolean;
@@ -190,6 +197,10 @@ export const UNAVAILABLE_REASONS = [
   'NO_PERMISSION',
   'AGENT_REQUIRED',
   'AGENT_UPDATE_REQUIRED',
+  /** The browser's path does not take a file this large; Soty's does (077). */
+  'AGENT_REQUIRED_FOR_SIZE',
+  /** The browser cannot make the clean copy of this file; Soty can (077). */
+  'AGENT_REQUIRED_TO_CLEAN',
   'STORAGE_DISCONNECTED',
   'CATALOG_SETTINGS_MISSING',
   'RESTITCH_UNCONFIGURED',
@@ -200,6 +211,25 @@ export const UNAVAILABLE_REASONS = [
 export type UnavailableReason = (typeof UNAVAILABLE_REASONS)[number];
 
 export type Availability = { ok: true } | { ok: false; reason: UnavailableReason };
+
+/**
+ * The reasons that are a lock rather than a refusal (077).
+ *
+ * Every other reason is something this screen cannot change — no permission, a file in the
+ * bin. These four are the same thing said four ways: Soty on a computer does this, and it
+ * is not here (or is too old). A surface draws them as a lock, keeps the control pressable,
+ * and the press opens the one explanation with the way to get Soty.
+ */
+const AGENT_LOCKS: ReadonlySet<UnavailableReason> = new Set<UnavailableReason>([
+  'AGENT_REQUIRED',
+  'AGENT_UPDATE_REQUIRED',
+  'AGENT_REQUIRED_FOR_SIZE',
+  'AGENT_REQUIRED_TO_CLEAN'
+]);
+
+export function isAgentLock(availability: Availability): boolean {
+  return !availability.ok && AGENT_LOCKS.has(availability.reason);
+}
 
 const OK: Availability = { ok: true };
 const no = (reason: UnavailableReason): Availability => ({ ok: false, reason });
@@ -261,6 +291,29 @@ const needsAgent = (context: ActionContext): Availability =>
     : context.agentAvailability === 'too_old'
       ? no('AGENT_UPDATE_REQUIRED')
       : no('AGENT_REQUIRED');
+
+/**
+ * A download the browser can finish on its own is nobody's business but the browser's;
+ * one it cannot is Soty's, and is locked while Soty is away (077). A folder is always
+ * Soty's: the browser's path saves files one at a time.
+ */
+const browserOrAgent = (
+  material: MaterialRef,
+  context: ActionContext,
+  metadata: DownloadMetadata
+): Availability => {
+  if (context.agentAvailability === 'ready') return OK;
+  if (material.kind === 'folder') return needsAgent(context);
+  const verdict = browserDownloadVerdict({
+    backend: context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive'),
+    sizeBytes: material.sizeBytes,
+    fileName: material.name,
+    metadata
+  });
+  if (verdict.ok) return OK;
+  if (context.agentAvailability === 'too_old') return no('AGENT_UPDATE_REQUIRED');
+  return no(verdict.why === 'size' ? 'AGENT_REQUIRED_FOR_SIZE' : 'AGENT_REQUIRED_TO_CLEAN');
+};
 
 /**
  * The registry.
@@ -353,7 +406,8 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     inlinePriority: 65,
     applies: (material, context) =>
       isFile(material) || (material.kind === 'folder' && context.host === 'explorer-row'),
-    available: (material, context) => all(ready(material), may(context, 'download'))
+    available: (material, context) =>
+      all(ready(material), may(context, 'download'), browserOrAgent(material, context, 'clean'))
   },
   {
     // 073: the original, tags and all — kept one level down, in the menu only, because the
@@ -366,7 +420,8 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     inlinePriority: null,
     applies: (material, context) =>
       carriesMetadata(material) && !material.draft && context.host !== 'palette',
-    available: (material, context) => all(ready(material), may(context, 'download'))
+    available: (material, context) =>
+      all(ready(material), may(context, 'download'), browserOrAgent(material, context, 'original'))
   },
   {
     id: 'downloadRestitched',
@@ -472,7 +527,10 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     icon: Sparkles,
     inlinePriority: null,
     applies: isLanding,
-    available: (material, context) => all(ready(material), may(context, 'edit'))
+    // The picture of a landing is rendered by Soty and by nothing else (077): it was offered
+    // as if anyone could, and failed after the press.
+    available: (material, context) =>
+      all(ready(material), may(context, 'edit'), needsAgent(context))
   },
   {
     id: 'editText',

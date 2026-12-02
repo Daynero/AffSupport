@@ -218,9 +218,8 @@ describe('material actions', () => {
   it('give the nearest true reason: not running, too old, or nothing', () => {
     const lost = transcribe.available(video, context('disconnected'));
     expect(lost).toEqual({ ok: false, reason: 'AGENT_REQUIRED' });
-    expect(materialUnavailableMessage('AGENT_REQUIRED', t)).toBe(
-      'Soty не запущений на цьому комп’ютері'
-    );
+    // 077: said as what it is — Soty on a computer does this — not as what is wrong.
+    expect(materialUnavailableMessage('AGENT_REQUIRED', t)).toBe('Робить Soty на комп’ютері');
 
     const old = transcribe.available(video, context('too_old'));
     expect(old).toEqual({ ok: false, reason: 'AGENT_UPDATE_REQUIRED' });

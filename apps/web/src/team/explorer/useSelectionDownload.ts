@@ -17,6 +17,7 @@ export interface DownloadableSelection {
   kind: string;
   parentFolderId?: string | null;
   driveFileId?: string;
+  sizeBytes?: number | null;
 }
 
 /**
@@ -87,7 +88,15 @@ export function useSelectionDownload({ onNeedsApp }: { onNeedsApp?: () => void }
   const running = useRef(false);
 
   const download = useCallback(
-    async (items: readonly DownloadableSelection[], metadata: DownloadMetadata) => {
+    async (
+      items: readonly DownloadableSelection[],
+      metadata: DownloadMetadata,
+      /**
+       * How many of the selection were left out because only Soty can deliver them (077):
+       * the caller counted before the press, and the closing notice says so with the rest.
+       */
+      { heldBack = 0 }: { heldBack?: number } = {}
+    ) => {
       const files = items.filter(item => item.kind !== 'folder');
       const folders = items.length - files.length;
       const appReady =
@@ -156,7 +165,7 @@ export function useSelectionDownload({ onNeedsApp }: { onNeedsApp?: () => void }
         progress: 0
       });
       let saved = 0;
-      let needsApp = 0;
+      let needsApp = heldBack;
       let failed = 0;
       let lastError: unknown = null;
       try {

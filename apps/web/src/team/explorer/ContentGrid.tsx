@@ -1,3 +1,4 @@
+import { useAgentMode } from '../../lib/agent-mode';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   LandingRenderPointer,
@@ -350,11 +351,24 @@ function Tile({
   const image = thumbnail ?? renderImage;
   // A landing's picture is its own render; Drive's thumbnail has nothing to
   // add, so "no thumbnail in Google Drive yet" under a rendered page is noise.
+  /*
+   * Who is missing, when a picture is (077). A video Drive made no thumbnail for, and an R2
+   * file the uploading browser could not read, both get their picture from Soty on a
+   * computer and from nobody else. With Soty away the tile said "Google Drive gave no
+   * thumbnail" or "preview on its way" — one blames a third party, the other promises
+   * something nobody is making. It says who will make it.
+   */
+  const agentMode = useAgentMode();
+  const sotyAway = agentMode !== 'ready' && agentMode !== 'pending';
+  const sotyMakesPoster =
+    sotyAway && !onR2 && row.kind === 'video' && row.previewState === 'unavailable';
   const reason =
     KIND_REASON[row.kind] ??
-    (row.kind !== 'landing' && row.previewState === 'unavailable' && row.previewReason
-      ? (`teamExplorerThumbnail_${row.previewReason}` as TranslationKey)
-      : undefined);
+    (sotyMakesPoster
+      ? ('teamExplorerPreviewBySoty' as TranslationKey)
+      : row.kind !== 'landing' && row.previewState === 'unavailable' && row.previewReason
+        ? (`teamExplorerThumbnail_${row.previewReason}` as TranslationKey)
+        : undefined);
   /* 057 (FR-038): an R2 picture or video whose pictures are still being made — by an agent,
      for a format the uploading browser could not read. The file itself is already there. */
   const previewPending =
@@ -433,7 +447,9 @@ function Tile({
           >
             <KindIcon kind={row.kind} />
             {previewPending && (
-              <span className="team-explorer-tile-pending">{t('teamExplorerPreviewPending')}</span>
+              <span className="team-explorer-tile-pending">
+                {t(sotyAway ? 'teamExplorerPreviewBySoty' : 'teamExplorerPreviewPending')}
+              </span>
             )}
           </span>
         )}

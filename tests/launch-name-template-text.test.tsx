@@ -138,3 +138,68 @@ it('typing «{» in the line opens the variable list', async () => {
   fireEvent.keyDown(line, { key: '{' });
   expect(await screen.findByRole('menuitem', { name: /Offer/ })).toBeTruthy();
 });
+
+it('markup the browser leaves in the line is drawn away, caret where it was', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '4',
+    campaign: [
+      { kind: 'text', text: 'AB' },
+      { kind: 'field', field: 'offer' },
+      { kind: 'text', text: 'CD' }
+    ],
+    catalog: null
+  });
+  render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  const line = campaign.getByRole('textbox', { name: 'Template' });
+  line.focus();
+  // A bold run dropped after the variable, the caret inside it after «X».
+  const bold = document.createElement('b');
+  bold.textContent = 'XY';
+  line.insertBefore(bold, line.lastChild);
+  const range = document.createRange();
+  range.setStart(bold.firstChild!, 1);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
+  fireEvent.input(line);
+  await waitFor(() =>
+    expect(campaign.getByText('ABProCapsXYCD', { selector: 'output' })).toBeTruthy()
+  );
+  expect(line.querySelector('b')).toBeNull();
+  expect(line.textContent).toBe('ABOfferXYCD');
+  const caret = document.getSelection()!.getRangeAt(0);
+  expect(caret.startContainer.textContent).toBe('XYCD');
+  expect(caret.startOffset).toBe(1);
+});
+
+it('a variable copied within the line is a second block, not the same one twice', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '4',
+    campaign: [{ kind: 'field', field: 'offer' }],
+    catalog: null
+  });
+  render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  const line = campaign.getByRole('textbox', { name: 'Template' });
+  const chip = line.querySelector<HTMLElement>('[data-field]')!;
+  line.append(document.createTextNode('-'), chip.cloneNode(true));
+  fireEvent.input(line);
+  const builder = within(campaign.getByText('Name builder').parentElement!);
+  await waitFor(() => expect(builder.getAllByRole('button', { name: 'Offer' })).toHaveLength(2));
+  expect([...line.querySelectorAll<HTMLElement>('[data-field]')].map(c => c.dataset.index)).toEqual(
+    ['0', '2']
+  );
+});
+
+it('Escape in the variable list goes back to typing in the line', async () => {
+  api.nameTemplates.mockResolvedValue({ version: '4', campaign: null, catalog: null });
+  render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  const line = campaign.getByRole('textbox', { name: 'Template' });
+  pasteInto(line, 'TR ');
+  fireEvent.keyDown(line, { key: '{' });
+  const offer = await screen.findByRole('menuitem', { name: /Offer/ });
+  fireEvent.keyDown(offer, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('menuitem', { name: /Offer/ })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(line));
+});

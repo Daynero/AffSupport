@@ -1,3 +1,6 @@
+import { useAgentLock } from '../../agent-lock/AgentLockProvider';
+import { AgentLockedState } from '../../agent-lock/AgentLockedState';
+import { spaceOnR2 } from '../storage/spaceSignals';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   CatalogMaterialItem,
@@ -101,6 +104,8 @@ const defaultClient: MaterialPreviewClient = {
 type DisplayState =
   | { kind: 'loading' }
   | { kind: 'error'; code: string }
+  /** Soty on a computer opens this, and is not here (077). Nothing was asked of anyone. */
+  | { kind: 'locked' }
   | TeamPreviewResult
   | ArchiveView
   | LandingPreviewView;
@@ -156,7 +161,24 @@ export function MaterialPreview({
   materialRef.current = material;
   /* A repeat after the stream failed asks for a fresh read (an R2 grant refused, T051). */
   const freshRead = attempt > 0;
+  /*
+   * An archive and a landing in a Drive space are unpacked by Soty on this computer, and by
+   * nothing else (077). Asking anyway opened an operation on the server, called an app that
+   * was not there, and ended in an error with a "reconnect" under it — for a person who may
+   * never have had Soty. Known before the request, it is said before the request.
+   */
+  const agentLock = useAgentLock();
+  const needsSoty =
+    (mode === 'archive' || mode === 'landing') &&
+    !spaceOnR2(teamId) &&
+    agentLock.mode !== 'ready' &&
+    agentLock.mode !== 'pending';
   useEffect(() => {
+    if (needsSoty) {
+      operationId.current = null;
+      setState({ kind: 'locked' });
+      return;
+    }
     let active = true;
     operationId.current = null;
     closed.current.clear();
@@ -216,7 +238,7 @@ export function MaterialPreview({
       attempt.finish('cancelled');
       void closeOperation(operationId.current);
     };
-  }, [attempt, client, closeOperation, freshRead, materialId, mode, teamId]);
+  }, [attempt, client, closeOperation, freshRead, materialId, mode, needsSoty, teamId]);
 
   const close = () => {
     void closeOperation(operationId.current).finally(onClose);
@@ -375,6 +397,23 @@ export function MaterialPreview({
           <ArchiveManifest entries={state.entries} truncated={state.truncated} />
         )}
         {state.kind === 'landing' && <LandingPreviewFrame preview={state} preset={landingPreset} />}
+        {state.kind === 'locked' && (
+          <AgentLockedState
+            size="sm"
+            title={t(
+              mode === 'landing' ? 'agentLockPreviewLandingTitle' : 'agentLockPreviewArchiveTitle'
+            )}
+            description={client.downloadMaterial ? t('agentLockPreviewBody') : undefined}
+            subject={material.name}
+            secondary={
+              client.downloadMaterial && (
+                <Button variant="secondary" onClick={download}>
+                  {t('materialActionDownload')}
+                </Button>
+              )
+            }
+          />
+        )}
         {state.kind === 'unavailable' && (
           <PreviewUnavailable
             reason={state.reason}

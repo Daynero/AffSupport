@@ -335,8 +335,11 @@ const LOCAL_RUN: Record<string, TranslationKey> = {
  */
 const UNAVAILABLE: Record<UnavailableReason, TranslationKey> = {
   NO_PERMISSION: 'materialReasonNoPermission',
-  AGENT_REQUIRED: 'materialReasonAgentRequired',
+  // Said as what it is, not as what is wrong (077): Soty on a computer does this.
+  AGENT_REQUIRED: 'agentLockNote',
   AGENT_UPDATE_REQUIRED: 'teamErrorAgentUpdateRequired',
+  AGENT_REQUIRED_FOR_SIZE: 'agentLockSizeNote',
+  AGENT_REQUIRED_TO_CLEAN: 'agentLockCleanNote',
   STORAGE_DISCONNECTED: 'materialReasonStorageDisconnected',
   CATALOG_SETTINGS_MISSING: 'materialReasonCatalogSettings',
   RESTITCH_UNCONFIGURED: 'materialReasonRestitchUnconfigured',

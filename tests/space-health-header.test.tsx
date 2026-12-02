@@ -172,7 +172,8 @@ describe('the space health in the header', () => {
   it('shows the one source that needs a person as its own chip, with a word and an action', () => {
     const view = renderHealth({}, { agent: lostAgent() });
     expect(screen.queryByRole('button', { name: 'Space status: all working' })).toBeNull();
-    expect(screen.getByText('Connect Soty')).toBeTruthy();
+    // 077: a link that dropped is said as that — "connect" is for a Soty that was never here.
+    expect(screen.getByText('Soty disconnected')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reconnect' })).toBeTruthy();
     expect(view.container.querySelectorAll('.ui-chip')).toHaveLength(1);
   });
@@ -189,7 +190,7 @@ describe('the space health in the header', () => {
     // The updater's trouble is on its own chip in the header (070, phase 9д), not one of these.
     expect(chips.map(chip => chip.textContent)).toEqual([
       'View only · Drive disconnected',
-      'Connect Soty',
+      'Soty disconnected',
       '1 more'
     ]);
     fireEvent.click(screen.getByRole('button', { name: /1 more need attention/u }));

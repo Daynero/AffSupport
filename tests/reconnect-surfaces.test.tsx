@@ -24,7 +24,8 @@ vi.mock('../apps/web/src/AgentContext.js', async importOriginal => {
     ...real,
     useAgent: () => current.value,
     useOptionalAgent: () => current.value,
-    useAgentStatus: () => current.value
+    useAgentStatus: () => current.value,
+    useOptionalAgentStatus: () => current.value
   };
 });
 vi.mock('../apps/web/src/analytics/service.js', () => ({
@@ -433,7 +434,8 @@ describe('the other surfaces', () => {
 
   it('team workspace chip: lost asks for the link back; too old asks for the update', () => {
     const view = render(<AgentLinkChip />);
-    expect(screen.getByText('Підключіть Soty')).toBeTruthy();
+    // 077: a link that dropped is said as that, with the way back beside it.
+    expect(screen.getByText('Soty від’єднано')).toBeTruthy();
     expect(screen.getByRole('button', { name: RECONNECT })).toBeTruthy();
 
     current.value = fakeAgentValue({
@@ -444,7 +446,7 @@ describe('the other surfaces', () => {
     view.rerender(<AgentLinkChip />);
     expect(screen.getByText(t('localAppUpdateTitle'))).toBeTruthy();
     expect(screen.queryByRole('button', { name: RECONNECT })).toBeNull();
-    expect(screen.queryByText('Підключіть Soty')).toBeNull();
+    expect(screen.queryByText('Soty від’єднано')).toBeNull();
 
     current.value = fakeAgentValue({ state: emptyQueueState });
     view.rerender(<AgentLinkChip />);

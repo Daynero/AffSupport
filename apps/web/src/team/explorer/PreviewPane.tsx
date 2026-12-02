@@ -35,6 +35,8 @@ import { useTeam } from '../TeamContext';
 import { MaterialRank } from '../ranks/MaterialRank';
 import { carriesRank } from '../ranks/creativeRanks';
 import { rememberPreviewPoster } from '../preview/previewPoster';
+import { useAgentMode } from '../../lib/agent-mode';
+import { isR2Space } from '../../api/space-storage';
 
 /**
  * What the selected row looks like, before it is opened (011, FR-016): the
@@ -109,6 +111,9 @@ export function PreviewPane({
   const isOwner = teams.find(team => team.id === teamId)?.role === 'owner';
   const canEditNote = teams.find(team => team.id === teamId)?.permissions.manage_metadata === true;
   const session = useThumbnailSession({ teamId, client, enabled: row !== null });
+  const agentMode = useAgentMode();
+  const sotyAway = agentMode !== 'ready' && agentMode !== 'pending';
+  const onR2 = isR2Space(teamId);
   const [render, setRender] = useState<RenderArtifactRef | null>(null);
   // A new row (or a new version of the same one) deserves a fresh attempt — unless the same
   // picture has just failed on its tile, which it would again.
@@ -195,6 +200,10 @@ export function PreviewPane({
 
   const image = broken ? null : visual(row, session, render, client);
   const reason = KIND_REASON[row.kind];
+  // 077. A Drive video without a poster, opened where no Soty runs: the card says who makes
+  // the picture, as its tile in the grid does, instead of blaming Google for not having one.
+  const sotyMakesPoster =
+    sotyAway && !onR2 && row.kind === 'video' && row.previewState === 'unavailable';
 
   return (
     <aside ref={leaving} className="team-explorer-pane" aria-label={t('teamExplorerPaneLabel')}>
@@ -301,10 +310,15 @@ export function PreviewPane({
         notes={
           <>
             {reason && <p className="team-explorer-tile-reason">{t(reason)}</p>}
-            {row.previewState === 'unavailable' && row.previewReason && (
-              <p className="team-explorer-tile-reason">
-                {t(`teamExplorerThumbnail_${row.previewReason}` as never)}
-              </p>
+            {sotyMakesPoster ? (
+              <p className="team-explorer-tile-reason">{t('teamExplorerPreviewBySoty')}</p>
+            ) : (
+              row.previewState === 'unavailable' &&
+              row.previewReason && (
+                <p className="team-explorer-tile-reason">
+                  {t(`teamExplorerThumbnail_${row.previewReason}` as never)}
+                </p>
+              )
             )}
             {row.kind === 'landing' && row.landingRender && row.landingRender.state !== 'ready' && (
               <p className="team-explorer-tile-reason">

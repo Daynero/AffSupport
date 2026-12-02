@@ -1,3 +1,5 @@
+import { useAgentLock } from '../../agent-lock/AgentLockProvider';
+import { useRestitchExecutor } from './useRestitchExecutor';
 import { Check, Copy, ExternalLink, Pencil, Trash2, X } from 'lucide-react';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
@@ -187,6 +189,9 @@ export function QuickCatalogs({
     ...rows.filter(restitchApplies).map(row => draftCreatives(row.config).length)
   );
   const [restitch, setRestitch] = useState(defaults?.restitchEnabled ?? false);
+  // 077: who would re-stitch, known before Start instead of from the rows after it.
+  const agentLock = useAgentLock();
+  const executor = useRestitchExecutor(teamId, restitch);
   const [variationCount, setVariationCount] = useState(defaults?.videoVariationCount ?? 1);
   const [attempt, setAttemptState] = useState<string | null>(
     () => openAttempt ?? localStorage.getItem(storageKey)
@@ -527,7 +532,16 @@ export function QuickCatalogs({
             <Button variant="ghost" onClick={onClose}>
               {t('cancel')}
             </Button>
-            <Button variant="primary" disabled={busy} onClick={() => void submit()}>
+            <Button
+              variant="primary"
+              disabled={busy}
+              locked={restitch && executor === 'none'}
+              onClick={() =>
+                restitch && executor === 'none'
+                  ? agentLock.explain({ subject: t('quickCatalogRestitch') })
+                  : void submit()
+              }
+            >
               {filledCount > 0
                 ? t(quickCatalogCountKey(language, filledCount), { count: filledCount })
                 : t('quickCatalogGenerate')}
@@ -878,6 +892,11 @@ export function QuickCatalogs({
                 </Button>
               )}
             </div>
+            {restitch && (executor === 'none' || executor === 'background') && (
+              <p className="text-caption text-ink-muted" role="status">
+                {t(executor === 'none' ? 'restitchExecutorNone' : 'restitchExecutorBackground')}
+              </p>
+            )}
             {restitch && (
               <LaunchRestitchDurationField
                 value={duration}
