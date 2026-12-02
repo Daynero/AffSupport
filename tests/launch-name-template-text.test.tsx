@@ -129,3 +129,12 @@ it('typing in the line edits the literal it sits in', async () => {
     expect(campaign.getByText('AB-ProCaps', { selector: 'output' })).toBeTruthy()
   );
 });
+
+it('typing «{» in the line opens the variable list', async () => {
+  api.nameTemplates.mockResolvedValue({ version: '4', campaign: null, catalog: null });
+  render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  const line = campaign.getByRole('textbox', { name: 'Template' });
+  fireEvent.keyDown(line, { key: '{' });
+  expect(await screen.findByRole('menuitem', { name: /Offer/ })).toBeTruthy();
+});

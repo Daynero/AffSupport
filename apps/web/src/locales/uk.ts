@@ -701,7 +701,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameEmpty: 'Назва порожня',
   launchNamePreviewHint: 'Перетягніть частину назви',
   launchNameTemplateText: 'Шаблон',
-  launchNameTemplateTextHint: 'Вставте готову назву або поставте курсор і додайте змінну',
+  launchNameTemplateTextHint: 'Вставте готову назву. Змінна — кнопкою або клавішею {',
   launchNameTemplateTextPlaceholder: 'Вставте готову назву або наберіть текст',
   launchNameInsertVariable: 'Змінна',
   launchNameBuilder: 'Конструктор назви',
