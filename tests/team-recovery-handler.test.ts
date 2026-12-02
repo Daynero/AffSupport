@@ -38,6 +38,38 @@ function request(body: unknown, origin = false) {
   });
 }
 describe('native recovery protocol', () => {
+  it('stamps a rotation with the time this server received it, never one from the body', async () => {
+    // Production 2026-12-02: a rotation carried out a minute after it arrived revoked a
+    // working delegation. The database can only tell if the server says when it arrived.
+    const d = deps();
+    vi.mocked(d.rpc).mockResolvedValueOnce({ refresh: SECRET, claim: SECRET });
+    const before = Date.now();
+    await handleRecovery(
+      request({ action: 'rotate', rotationId: ID, receivedAt: '2000-01-01T00:00:00.000Z' }),
+      d
+    );
+    const input = vi.mocked(d.rpc).mock.calls[0]![2];
+    expect(input.receivedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u);
+    expect(Date.parse(String(input.receivedAt))).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(String(input.receivedAt))).toBeLessThanOrEqual(Date.now());
+  });
+  it('does not rotate for a computer that has already stopped waiting', async () => {
+    const d = deps();
+    const gone = new AbortController();
+    const incoming = new Request('https://synthetic.test', {
+      method: 'POST',
+      headers: { 'x-team-recovery-credential': SECRET },
+      body: JSON.stringify({ protocolVersion: 2, action: 'rotate', rotationId: ID }),
+      signal: gone.signal
+    });
+    // Gone after its body was read and before the database is asked.
+    d.hash = async () => {
+      gone.abort();
+      return 'hashed';
+    };
+    await expect(handleRecovery(incoming, d)).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    expect(d.rpc).not.toHaveBeenCalled();
+  });
   it('cuts off oversized native requests before authorization or cloud work', async () => {
     const d = deps();
     const cancel = vi.fn();

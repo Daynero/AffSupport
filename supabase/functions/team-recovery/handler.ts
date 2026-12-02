@@ -112,6 +112,10 @@ export async function handleRecovery(
   request: Request,
   deps: RecoveryHandlerDeps
 ): Promise<unknown> {
+  // When this server received the request, on its own clock and before anything can wait.
+  // A rotation the database carries out long after this moment has nobody waiting for it
+  // (migration 20261226820000); the body can never set it.
+  const receivedAt = new Date().toISOString();
   if (request.method !== 'POST' || Number(request.headers.get('content-length') ?? 0) > 262144) {
     void request.body?.cancel().catch(() => undefined);
     throw new TeamFunctionError('INVALID_INPUT');
@@ -185,11 +189,15 @@ export async function handleRecovery(
     });
   }
   if (action === 'rotate') {
+    // The computer has already gone (it waits ten seconds, then asks again): rotating for
+    // nobody would leave a handle no computer holds. Its next request is the one to answer.
+    if (request.signal.aborted) throw new TeamFunctionError('RATE_LIMITED');
     const refresh = deps.token();
     const claim = deps.token();
     const value = object(
       await deps.rpc('rotate', hash, {
         rotationId: uuid(body.rotationId),
+        receivedAt,
         refresh,
         refreshHash: await deps.hash(refresh),
         claim,

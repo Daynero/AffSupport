@@ -1135,7 +1135,23 @@ export class TeamRecoveryWorker {
     const timer = setTimeout(() => {
       this.#timers.delete(r.delegationId);
       if (this.#updatePaused) return;
-      const task = this.#tick(r).finally(() => this.#running.delete(r.delegationId));
+      // One tick per space at a time. A second one (a hold released while work is still
+      // running asks every space to go on at once) would read its own copy of the handle,
+      // and two copies rotating apart is how a computer ends up presenting a handle the
+      // server has already replaced. The request is kept: it runs when this tick has ended,
+      // unless the tick has itself arranged its next one by then.
+      const running = this.#running.get(r.delegationId);
+      if (running) {
+        void running
+          .finally(() => {
+            if (!this.#timers.has(r.delegationId)) this.#schedule(r, 0);
+          })
+          .catch(() => undefined);
+        return;
+      }
+      const task: Promise<void> = this.#tick(r).finally(() => {
+        if (this.#running.get(r.delegationId) === task) this.#running.delete(r.delegationId);
+      });
       this.#running.set(r.delegationId, task);
       void task.catch(() => undefined);
     }, ms);

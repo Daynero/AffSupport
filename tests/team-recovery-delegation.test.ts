@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   handleRecovery,
   type RecoveryHandlerDeps
@@ -1096,6 +1097,119 @@ describe('scoped background delegation', () => {
       expect(await retryRotation(20)).toEqual({ error: 'AUTH_REQUIRED' });
       expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: true }]);
     }
+  });
+  // Production 2026-12-02 13:17:53: a rotation that stayed on its way to the database for a
+  // minute was carried out after the computer had already rotated with its second request.
+  // 39 delegations were withdrawn that week, and others lost the handle they held.
+  const arrived = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+  const lateRotation = (extra: Record<string, unknown>) =>
+    call('rotate', H(2), {
+      rotationId: ROTATION,
+      refresh: 'f'.repeat(43),
+      refreshHash: H(30),
+      claim: 'g'.repeat(43),
+      claimHash: H(31),
+      ...extra
+    });
+  it.each([
+    ['whose credentials the computer already used', 'last_claim_at=clock_timestamp()'],
+    ['whose credentials the computer has not used yet', null]
+  ])(
+    'refuses an abandoned rotation %s and leaves what the computer holds untouched',
+    async (_name, evidence) => {
+      await enroll();
+      await rotate();
+      await expireReplay();
+      if (evidence) await db.root(`update private.team_recovery_delegations set ${evidence}`);
+      await expect(lateRotation({ receivedAt: arrived(69) })).rejects.toThrow(/RATE_LIMITED/);
+      // Not revoked, not rotated again: the handle and the claim the computer received work.
+      expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: false }]);
+      await expect(call('authorize_claim', H(4))).resolves.toBeDefined();
+      await expect(call('authorize_claim', H(31))).rejects.toThrow(/AUTH_REQUIRED/);
+    }
+  );
+  it('handles a rotation with no arrival stamp exactly as before (older edge function)', async () => {
+    await enroll();
+    await rotate();
+    await expireReplay();
+    await db.root('update private.team_recovery_delegations set last_claim_at=clock_timestamp()');
+    expect(await lateRotation({})).toEqual({ error: 'AUTH_REQUIRED' });
+    expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: true }]);
+    await enroll();
+    await rotate();
+    await expireReplay();
+    expect(await lateRotation({})).toMatchObject({ refresh: 'f'.repeat(43) });
+    expect(await family()).toEqual([{ previous: H(2), current: H(30), revoked: false }]);
+  });
+  it('handles a rotation that arrived a moment ago exactly as before', async () => {
+    // A computer that really lost a reply asks again with a fresh request.
+    await enroll();
+    await rotate();
+    await expireReplay();
+    expect(await lateRotation({ receivedAt: arrived(2) })).toMatchObject({
+      refresh: 'f'.repeat(43)
+    });
+    expect(await family()).toEqual([{ previous: H(2), current: H(30), revoked: false }]);
+    await enroll();
+    await rotate();
+    await expireReplay();
+    await db.root('update private.team_recovery_delegations set last_claim_at=clock_timestamp()');
+    expect(await lateRotation({ receivedAt: arrived(2) })).toEqual({ error: 'AUTH_REQUIRED' });
+    expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: true }]);
+  });
+  it.each([
+    ['is not a timestamp', 'yesterday'],
+    ['is a number', 1764681473],
+    ['lies in the future', new Date(Date.now() + 3_600_000).toISOString()],
+    ['is older than any request can wait', new Date(Date.now() - 3_600_000).toISOString()],
+    ['carries a time zone the server never writes', '2026-12-02T13:16:17+02:00']
+  ])('ignores an arrival stamp that %s: the two clocks disagree', async (_name, receivedAt) => {
+    await enroll();
+    await rotate();
+    await expireReplay();
+    expect(await lateRotation({ receivedAt })).toMatchObject({ refresh: 'f'.repeat(43) });
+    expect(await family()).toEqual([{ previous: H(2), current: H(30), revoked: false }]);
+  });
+  it('never refuses a rotation that presents the current handle, however long it waited', async () => {
+    // Only the two branches that destroy a working delegation are guarded.
+    await enroll();
+    expect(
+      await call('rotate', H(2), {
+        rotationId: ROTATION,
+        refresh: 'b'.repeat(43),
+        refreshHash: H(3),
+        claim: 'c'.repeat(43),
+        claimHash: H(4),
+        receivedAt: arrived(69)
+      })
+    ).toMatchObject({ refresh: 'b'.repeat(43) });
+    expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: false }]);
+  });
+  it('answers an abandoned rotation from the cached reply while that reply is still kept', async () => {
+    await enroll();
+    const first = await rotate();
+    expect(await lateRotation({ receivedAt: arrived(45) })).toEqual(first);
+    expect(await family()).toEqual([{ previous: H(2), current: H(3), revoked: false }]);
+  });
+  it('applies the patch once: a second run of the migration changes nothing', async () => {
+    const definition = async () =>
+      (
+        await db.root<{ d: string }>(
+          "select pg_get_functiondef('private.service_team_recovery_core(text,bytea,jsonb)'::regprocedure) d"
+        )
+      )[0]!.d;
+    const before = await definition();
+    expect(before.split('abandoned_rotation').length - 1).toBe(1);
+    await db.db.exec(
+      readFileSync(
+        new URL(
+          '../supabase/migrations/20261226820000_recovery_abandoned_rotation.sql',
+          import.meta.url
+        ),
+        'utf8'
+      )
+    );
+    expect(await definition()).toBe(before);
   });
   it('rejects an expired delegation even while its claim credential is still valid', async () => {
     await enroll();

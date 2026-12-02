@@ -2118,6 +2118,98 @@ describe('waiting for the Soty server', () => {
   });
 });
 
+describe('one tick per space', () => {
+  /** Requests answered by hand, with the most that were ever unanswered at once. */
+  function byHand(f: Awaited<ReturnType<typeof fixture>>) {
+    const waiting: Array<(response: Response) => void> = [];
+    let most = 0;
+    f.fetcher.mockImplementation(
+      () =>
+        new Promise<Response>(resolve => {
+          const settle = (response: Response) => {
+            waiting.splice(waiting.indexOf(settle), 1);
+            resolve(response);
+          };
+          waiting.push(settle);
+          most = Math.max(most, waiting.length);
+        })
+    );
+    return {
+      answer: (response: Response) => waiting[0]?.(response),
+      unanswered: () => waiting.length,
+      most: () => most
+    };
+  }
+  const nothingToDo = () =>
+    new Response(JSON.stringify({ ok: true, value: { job: null, operationCredential: null } }));
+
+  it('keeps a released update hold from starting a second tick beside a running one', async () => {
+    // Two ticks would each read their own copy of the handle; rotating apart is how a
+    // computer presents a handle the server has already replaced.
+    const f = await fixture();
+    const requests = byHand(f);
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledOnce());
+    const resume = f.worker.pauseForUpdate();
+    resume();
+    // Well inside the request's own timeout: the first one is simply still unanswered.
+    await vi.advanceTimersByTimeAsync(1_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(f.worker.busyForUpdate()).toBe(true);
+    requests.answer(nothingToDo());
+    await f.worker.idle();
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
+    // The running tick arranged its own next claim; the kept request adds none of its own.
+    await vi.advanceTimersByTimeAsync(0);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs * 2);
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledTimes(2));
+    expect(requests.most()).toBe(1);
+  });
+
+  it('never has two requests of one space unanswered, however often the hold is released', async () => {
+    const f = await fixture();
+    const requests = byHand(f);
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledOnce());
+    for (let round = 0; round < 5; round += 1) {
+      f.worker.pauseForUpdate()();
+      await vi.advanceTimersByTimeAsync(200);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(requests.unanswered()).toBe(1);
+      requests.answer(nothingToDo());
+      await f.worker.idle();
+      // The next request is the tick's own next claim, after it — never one beside it.
+      await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs * 2);
+      await vi.waitFor(() => expect(requests.unanswered()).toBe(1));
+    }
+    expect(requests.most()).toBe(1);
+    requests.answer(nothingToDo());
+    await f.worker.idle();
+  });
+
+  it('drops the kept request when the space is gone by the time the tick ends', async () => {
+    const f = await fixture();
+    const requests = byHand(f);
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledOnce());
+    f.worker.pauseForUpdate()();
+    await vi.advanceTimersByTimeAsync(0);
+    // The app is closing: what was kept must not start anything afterwards.
+    const closing = f.worker.shutdown();
+    requests.answer(nothingToDo());
+    await closing;
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs * 2);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(f.fetcher).toHaveBeenCalledOnce();
+  });
+});
+
 describe('native app update scheduler quiescence', () => {
   it('does not start a restored recovery tick until its owning update hold resumes', async () => {
     const f = await fixture();
