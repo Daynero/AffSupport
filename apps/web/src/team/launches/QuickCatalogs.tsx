@@ -30,6 +30,8 @@ import { LaunchRestitchDurationField } from './LaunchRestitchDurationField';
 import { quickCatalogCountKey, useI18n } from '../../i18n';
 import { teamErrorMessage, teamErrorMessageFor } from '../errors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
+import { spaceRouteFor } from '../SpaceSettingsLink';
+import { navigateTo } from '../../lib/navigation';
 
 type Row = { id: string; sourceLink: string; config: LaunchDraft };
 const blank = (productCount: number): Row => ({
@@ -841,6 +843,19 @@ export function QuickCatalogs({
                     {t('quickCatalogVariationsMax', { max: productCount })}
                   </span>
                 </label>
+              )}
+              {restitch && (
+                // 079 US1.5: the rest of the re-stitch comes from the space's settings (071);
+                // they open over this dialog, which keeps the table as it is.
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    navigateTo(spaceRouteFor(teamId, { kind: 'settings', tab: 'restitch' }))
+                  }
+                >
+                  {t('quickCatalogRestitchSettings')}
+                </Button>
               )}
             </div>
             {restitch && (

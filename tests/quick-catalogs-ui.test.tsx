@@ -288,3 +288,15 @@ it('drops a cancel fence the server refuses for good, keeps one that may still s
   const refusedCalls = api.cancel.mock.calls.filter(call => call[2] === 'refused').length;
   expect(refusedCalls).toBe(1);
 });
+
+it('re-stitch shows the way to the space re-stitch settings (US1.5)', async () => {
+  window.history.replaceState(null, '', `/team/${TEAM}/launches`);
+  renderCatalogs();
+  expect(screen.queryByRole('button', { name: 'Re-stitching settings' })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Re-stitching settings' }));
+  const query = new URLSearchParams(window.location.search);
+  expect(window.location.pathname).toBe(`/team/${TEAM}/launches`);
+  expect(query.get('settings')).toBe('1');
+  expect(query.get('tab')).toBe('restitch');
+});
