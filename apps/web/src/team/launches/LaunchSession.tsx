@@ -1429,9 +1429,20 @@ export function LaunchSession({
      launch with nothing there (a batch launch refused before it started) lit the tab over the
      settings; now the settings tab is the one shown and the address follows it. */
   const resultAvailable = Boolean(
-    displayedRevision || showProgress || resultPending || resultStopped || openingGenerationResult
+    displayedRevision ||
+    showProgress ||
+    resultPending ||
+    resultStopped ||
+    openingGenerationResult ||
+    // Committed, its revision still on the way: the link is a moment off, not missing.
+    (!historical && detail?.generation?.state === 'succeeded')
   );
-  const shownTab = tab === 'result' && !resultAvailable ? 'settings' : tab;
+  // Once this launch had a result to show, the tab stays where the person is: a blink between
+  // the progress and the committed revision must not throw them back to the settings.
+  const resultSeenFor = useRef<string | null>(null);
+  if (resultAvailable) resultSeenFor.current = detail?.id ?? 'new';
+  const resultSeen = resultSeenFor.current === (detail?.id ?? 'new');
+  const shownTab = tab === 'result' && !resultAvailable && !resultSeen ? 'settings' : tab;
   const tabCorrected = shownTab !== tab;
   useEffect(() => {
     if (tabCorrected) onTab('settings', true);
@@ -1621,7 +1632,7 @@ export function LaunchSession({
               {
                 id: 'result',
                 label: t('launchesResult'),
-                disabled: !resultAvailable
+                disabled: !resultAvailable && !resultSeen
               },
               { id: 'settings', label: t('launchesSettings') }
             ]}

@@ -37,6 +37,14 @@ import {
 } from '../_shared/product-catalog.ts';
 import { isRecord } from '../_shared/validation.ts';
 import { RESTITCH_DURATION_MODES } from '../../../packages/shared/dist/team/restitch.js';
+import {
+  CATALOG_NAME_FIELDS,
+  catalogNameValues,
+  isLaunchNameTemplate,
+  renderLaunchName,
+  type CatalogNameField,
+  type LaunchNameBlock
+} from '../../../packages/shared/dist/team/launches/name-template.js';
 import { buildXlsx, type XlsxCell } from '../_shared/xlsx.ts';
 import { catalogIdPrefix } from '../_shared/product-details.ts';
 
@@ -74,7 +82,8 @@ const BODY_KEYS = new Set([
   'foregroundExecutor',
   'copyVideoToR2',
   'creativeKind',
-  'creatives'
+  'creatives',
+  'nameTemplate'
 ]);
 /** Same alphabet as a Launch alias (`validation.ts`). */
 const CREATIVE_ALIAS = /^[A-Za-z0-9_-]{1,160}$/u;
@@ -337,7 +346,18 @@ export interface CatalogCreationVideoPreferences {
   > & { finalDurationRangeSeconds?: readonly [number, number] };
   videoPublication: import('../../../packages/shared/dist/team/catalog-publication.js').CatalogVideoPublicationRequest;
 }
+/**
+ * 079: the catalog-name template a quick catalog was admitted with, frozen with the request so
+ * whichever pass finishes the creation (the quick worker, a resume, a read) names it the same.
+ */
+export interface CatalogNameTemplateSnapshot {
+  catalog: LaunchNameBlock<CatalogNameField>[];
+  date: string;
+  ordinal: number;
+}
+
 export interface CreateProductCatalogRequest extends Partial<CatalogCreationVideoPreferences> {
+  nameTemplate?: CatalogNameTemplateSnapshot;
   catalogImageContractVersion?: 2 | 3;
   /** 050: copy the catalog video to R2 and issue the R2 link from the next update on. */
   copyVideoToR2?: boolean;
@@ -418,8 +438,10 @@ export function parseCreateProductCatalogRequest(body: unknown): CreateProductCa
   )
     throw new TeamFunctionError('MULTI_CREATIVE_UNSUPPORTED', { retryable: false });
   if (creatives?.creativeKind === 'image' && videoPreferences.restitchEnabled) invalid();
+  const nameTemplate = parseCatalogNameTemplateSnapshot(body.nameTemplate);
   return {
     ...videoPreferences,
+    ...(nameTemplate ? { nameTemplate } : {}),
     ...(creatives ?? {}),
     ...([2, 3].includes(Number(body.catalogImageContractVersion))
       ? { catalogImageContractVersion: body.catalogImageContractVersion as 2 | 3 }
@@ -434,6 +456,39 @@ export function parseCreateProductCatalogRequest(body: unknown): CreateProductCa
     restitchOperationId: typeof restitchOperationId === 'string' ? restitchOperationId : null,
     idempotencyKey
   };
+}
+
+function parseCatalogNameTemplateSnapshot(value: unknown): CatalogNameTemplateSnapshot | null {
+  if (value === undefined) return null;
+  if (
+    !isRecord(value) ||
+    !isLaunchNameTemplate(value.catalog, CATALOG_NAME_FIELDS) ||
+    typeof value.date !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/u.test(value.date) ||
+    !Number.isSafeInteger(value.ordinal) ||
+    Number(value.ordinal) < 1 ||
+    Number(value.ordinal) > 100
+  )
+    invalid();
+  return {
+    catalog: value.catalog as LaunchNameBlock<CatalogNameField>[],
+    date: value.date,
+    ordinal: Number(value.ordinal)
+  };
+}
+
+/** The name a frozen template gives this catalog; INVALID_INPUT when it renders empty. */
+export function catalogNameFromSnapshot(
+  snapshot: CatalogNameTemplateSnapshot,
+  input: { fileName: string; variant: number; creativeCount: number }
+): string {
+  const { name } = renderLaunchName(
+    snapshot.catalog,
+    catalogNameValues({ ...input, ordinal: snapshot.ordinal, date: snapshot.date }),
+    512
+  );
+  if (!name) throw new TeamFunctionError('INVALID_INPUT');
+  return name;
 }
 
 /** 062: the creative list of a request: distinct materials, the first is the request's video, shares add up. */
@@ -1047,9 +1102,14 @@ export async function createProductCatalog(
     teamId,
     destinationMaterialId: destination.materialId,
     live: destination.live,
-    name:
-      deps.nameForCatalog?.({ fileName: video.name, variant, creativeCount: proven.length + 1 }) ??
-      productCatalogName(video.name, variant, proven.length),
+    name: (() => {
+      const input = { fileName: video.name, variant, creativeCount: proven.length + 1 };
+      return (
+        deps.nameForCatalog?.(input) ??
+        (request.nameTemplate ? catalogNameFromSnapshot(request.nameTemplate, input) : null) ??
+        productCatalogName(video.name, variant, proven.length)
+      );
+    })(),
     idempotencyKey: request.idempotencyKey,
     replacingDriveFileId: live?.driveFileId ?? null
   });

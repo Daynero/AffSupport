@@ -1,8 +1,6 @@
 import {
   CATALOG_NAME_FIELDS,
-  catalogNameValues,
-  isLaunchNameTemplate,
-  renderLaunchName
+  isLaunchNameTemplate
 } from '../../../packages/shared/dist/team/launches/name-template.js';
 import type { ProductCatalogDeps } from './product-catalog.ts';
 import { TEAM_ERROR_CODES } from '../../../packages/shared/dist/team/transport.js';
@@ -105,13 +103,12 @@ export async function runQuickCatalogRows(
       let yielded = false;
       try {
         const { nameSnapshot, ...request } = row.request;
-        const parsed = parseCreateProductCatalogRequest(request);
         const ordinal = Number(row.ordinal);
         if (
           nameSnapshot === undefined ||
           (isRecord(nameSnapshot) && nameSnapshot.catalog === null)
         ) {
-          await execute(parsed, row.actorId);
+          await execute(parseCreateProductCatalogRequest(request), row.actorId);
         } else {
           if (
             !isRecord(nameSnapshot) ||
@@ -119,16 +116,13 @@ export async function runQuickCatalogRows(
             !isLaunchNameTemplate(nameSnapshot.catalog, CATALOG_NAME_FIELDS)
           )
             throw new TeamFunctionError('INVALID_RESPONSE');
-          const { catalog, date } = nameSnapshot;
-          await execute(parsed, row.actorId, input => {
-            const { name } = renderLaunchName(
-              catalog,
-              catalogNameValues({ ...input, ordinal, date }),
-              512
-            );
-            if (!name) throw new TeamFunctionError('INVALID_INPUT');
-            return name;
+          // Frozen with the request: a resume or a read that finishes this creation names it
+          // the same way (before, only this worker knew the template).
+          const parsed = parseCreateProductCatalogRequest({
+            ...request,
+            nameTemplate: { catalog: nameSnapshot.catalog, date: nameSnapshot.date, ordinal }
           });
+          await execute(parsed, row.actorId);
         }
       } catch (cause) {
         if (

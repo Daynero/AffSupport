@@ -3,6 +3,7 @@ import {
   admitQuickCatalogs,
   runQuickCatalogRows
 } from '../supabase/functions/drive-ops/quick-catalogs';
+import { catalogNameFromSnapshot } from '../supabase/functions/drive-ops/product-catalog';
 
 const teamId = 'c0790000-0000-4000-8000-000000000001';
 const actorId = 'c0790000-0000-4000-8000-000000000002';
@@ -79,8 +80,14 @@ it('names each catalog from the accepted row, without an offer in quick mode', a
     error: null
   }));
   let generated: string | undefined;
-  await runQuickCatalogRows({ rpc }, async (_request, _actor, naming) => {
-    generated = naming?.({ fileName: 'Clip.mp4', variant: 2, creativeCount: 3 });
+  await runQuickCatalogRows({ rpc }, async request => {
+    // Frozen with the request, so a resume or a read that finishes it names it the same.
+    expect(request.nameTemplate).toMatchObject({ date: '2026-12-01', ordinal: 3 });
+    generated = catalogNameFromSnapshot(request.nameTemplate!, {
+      fileName: 'Clip.mp4',
+      variant: 2,
+      creativeCount: 3
+    });
   });
   expect(generated).toBe('3-Clip+2');
 });
