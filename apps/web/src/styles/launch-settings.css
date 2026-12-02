@@ -377,7 +377,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ui-button.launch-creative-tile-remove {
+.ui-icon-button.launch-creative-tile-remove {
   position: absolute;
   inset-block-start: var(--space-1);
   inset-inline-end: var(--space-1);
