@@ -9,9 +9,11 @@ import { filterCatalogRows } from '../apps/web/src/team/catalog-updater/useCatal
 import {
   matchingCatalogRenameReceipt,
   catalogRenameApi,
+  r2CatalogRenameApi,
   type CatalogRenameClient
 } from '../apps/web/src/api/catalog-rename.js';
 import { TeamApiError, type CatalogRegistryRow } from '../apps/web/src/api/team.js';
+import { spaceStorageApi } from '../apps/web/src/api/space-storage.js';
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope.js';
 import { WorkspaceMutationJournal } from '../apps/web/src/team/workspace/mutationJournal.js';
 import { launchConfig, launchSources } from './fixtures/launches.js';
@@ -396,4 +398,37 @@ it('shows only names still used, with where they are used (079 US4)', async () =
   expect(screen.getByText('Old name in links and campaigns: In both')).toBeTruthy();
   expect(screen.getByText('Old name in campaigns: In campaign')).toBeTruthy();
   expect(screen.queryByText(/Unused original/u)).toBeNull();
+});
+
+it('an R2 rename confirms in one request with a receipt the dialog accepts (beta 2026-12-02)', async () => {
+  vi.spyOn(spaceStorageApi, 'mutate').mockResolvedValue({
+    materials: [{ id: materialId, name: 'New catalog' }],
+    contentRevision: '2'
+  } as unknown as Awaited<ReturnType<typeof spaceStorageApi.mutate>>);
+  vi.spyOn(catalogRenameApi, 'context').mockResolvedValue({
+    ...context,
+    currentName: 'New catalog'
+  });
+  const input = {
+    teamId,
+    materialId,
+    expectedActorId: actor,
+    requestKey,
+    newName: 'New catalog',
+    expectedMaterialVersion: context.materialVersion,
+    impactVersion: context.impactVersion,
+    acknowledgeBoundNames: true
+  };
+  const submitted = await r2CatalogRenameApi.submit(input);
+  expect(matchingCatalogRenameReceipt(submitted, input)).toMatchObject({
+    state: 'confirmed',
+    currentName: 'New catalog'
+  });
+  const read = await r2CatalogRenameApi.status({
+    teamId,
+    materialId,
+    expectedActorId: actor,
+    requestKey
+  });
+  expect(matchingCatalogRenameReceipt(read, input).state).toBe('confirmed');
 });

@@ -109,11 +109,14 @@ export const r2CatalogRenameApi: CatalogRenameClient = {
     current();
     const renamed = result.materials.find(material => material.id === command.materialId);
     if (!renamed) throw new TeamApiError('INVALID_RESPONSE', false);
+    // An R2 rename is this one request, so the request key is its operation: a confirmed
+    // receipt must name one (parseCatalogRenameReceipt), and without it the dialog waited
+    // for ever on a rename that had already happened (beta 2026-12-02).
     return {
       teamId: command.teamId,
       materialId: command.materialId,
       requestKey: command.requestKey,
-      operationId: null,
+      operationId: command.requestKey,
       state: 'confirmed',
       currentName: renamed.name,
       errorCode: null
@@ -127,7 +130,7 @@ export const r2CatalogRenameApi: CatalogRenameClient = {
       teamId: input.teamId,
       materialId: input.materialId,
       requestKey: input.requestKey,
-      operationId: null,
+      operationId: input.requestKey,
       state: 'confirmed',
       currentName: context.currentName,
       errorCode: null
