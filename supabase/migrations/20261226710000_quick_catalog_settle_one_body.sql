@@ -7,7 +7,9 @@
 -- * a canceled attempt or row ends canceled, without an error code.
 
 drop function public.service_settle_quick_catalog_row(uuid, integer, uuid, text, boolean, boolean, boolean);
-drop function private.quick_catalog_settle_before_copy_wake(uuid, integer, uuid, text, boolean, boolean, boolean);
+-- private.quick_catalog_settle_before_copy_wake stays, unused and closed to every role: a
+-- migration only adds (production runs the previous build on this database). A later
+-- release's «-- soty:cleanup» migration drops it.
 
 create function public.service_settle_quick_catalog_row(
   p_attempt uuid, p_ordinal integer, p_owner uuid, p_code text, p_retry boolean,
