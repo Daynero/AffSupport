@@ -659,6 +659,16 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     check:
       'Pair stage and runId with pipeline_stage_completed; an absent completion alone does not distinguish interruption from missing journal delivery.'
   },
+  'stitcher:verification_failed': {
+    files: [AGENT_STITCH_PIPELINE, 'apps/agent/src/stitcher/verify.ts'],
+    check:
+      'Read at (body or output), check and mismatches, then the millisecond differences against toleranceMs: unmeasured means the probe could not read the file, a large videoDeltaMs a lost or doubled segment, trackGapMs a sound track of another length. Pair runId with pipeline_failed.'
+  },
+  'power:keep_awake': {
+    files: ['apps/agent/src/power/keep-awake.ts', 'apps/agent/src/index.ts'],
+    check:
+      'state held and released bracket the time the system was asked not to idle-sleep; work that stalled with no held record before it ran on a computer free to sleep. unavailable means the helper could not start three times.'
+  },
   'stitcher:pipeline_failed': {
     files: [
       'apps/agent/src/team-bridge/restitch.ts',

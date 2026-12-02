@@ -141,7 +141,7 @@ it('says which step of a variant failed: the admission, the process or the check
     const x = fixture(1),
       events: CatalogVariantObservation[] = [];
     arrange(x);
-    const executor = new CatalogVariantExecutor(x.authority, event => events.push(event));
+    const executor = new CatalogVariantExecutor(x.authority, event => events.push(event), [0]);
     await expect(executor.run(new AbortController().signal)).rejects.toThrow();
     return events.find(event => event.stage === 'unknown')!;
   };
@@ -239,4 +239,171 @@ it('stays unknown when a claimed retry is not what the authority snapshot shows'
     new CatalogVariantExecutor(x.authority).run(new AbortController().signal)
   ).rejects.toThrow('PROCESS_RESULT_UNCERTAIN');
   expect(x.authority.execute).toHaveBeenCalledTimes(1);
+});
+
+// Production 2026-11-26..12-03: 229 variants were admitted on the server while the computer
+// read «no answer», left the set, and the server gave each up as silent fifteen minutes later.
+const NO_WAIT = [0, 0, 0, 0, 0];
+function recovering(count = 1) {
+  const x = fixture(count),
+    events: CatalogVariantObservation[] = [],
+    order: string[] = [];
+  for (const name of ['admit', 'reconcile', 'execute'] as const) {
+    const original = vi.mocked(x.authority[name]).getMockImplementation()!;
+    vi.mocked(x.authority[name]).mockImplementation((async (...args: unknown[]) => {
+      order.push(name);
+      return (original as (...a: unknown[]) => unknown)(...args);
+    }) as never);
+  }
+  const executor = new CatalogVariantExecutor(x.authority, event => events.push(event), NO_WAIT);
+  const lose = (name: 'admit' | 'reconcile', code: string, times = 1) => {
+    const base = vi.mocked(x.authority[name]).getMockImplementation()!;
+    let left = times;
+    vi.mocked(x.authority[name]).mockImplementation((async (...args: unknown[]) => {
+      if (left > 0) {
+        left -= 1;
+        order.push(name);
+        throw Error(code);
+      }
+      return (base as (...a: unknown[]) => unknown)(...args);
+    }) as never);
+  };
+  return { ...x, events, order, executor, lose };
+}
+it.each(['BACKEND_UNREACHABLE', 'PROCESS_RESULT_UNCERTAIN', 'DRIVE_UNAVAILABLE'])(
+  'continues the operation the server already holds when the admission reply was lost (%s)',
+  async code => {
+    const x = recovering();
+    x.lose('admit', code);
+    vi.mocked(x.authority.reconcile).mockImplementationOnce(async () => {
+      x.order.push('reconcile');
+      return { kind: 'admitted', operationId: id(77) };
+    });
+    const result = await x.executor.run(new AbortController().signal);
+    // The server is asked what it holds before anything else, and no second admission is made.
+    expect(x.order).toEqual(['admit', 'reconcile', 'execute']);
+    expect(vi.mocked(x.authority.execute).mock.calls[0]![0]).toMatchObject({
+      requestId: id(10),
+      operationId: id(77)
+    });
+    expect(result.children[0]).toMatchObject({ state: 'registered', operationId: id(77) });
+    expect(x.events.some(event => event.stage === 'unknown')).toBe(false);
+  }
+);
+it('admits again under the same request only after the server says it holds nothing', async () => {
+  const x = recovering();
+  x.lose('admit', 'BACKEND_UNREACHABLE');
+  vi.mocked(x.authority.reconcile).mockImplementationOnce(async () => {
+    x.order.push('reconcile');
+    return { kind: 'absent' };
+  });
+  await x.executor.run(new AbortController().signal);
+  expect(x.order).toEqual(['admit', 'reconcile', 'admit', 'execute']);
+  const admissions = vi.mocked(x.authority.admit).mock.calls.map(([child]) => child.requestId);
+  expect(admissions).toEqual([id(10), id(10)]);
+});
+it('keeps asking what the server holds, never admitting again, while the server stays silent', async () => {
+  const x = recovering();
+  x.lose('admit', 'BACKEND_UNREACHABLE');
+  x.lose('reconcile', 'BACKEND_UNREACHABLE', 99);
+  await expect(x.executor.run(new AbortController().signal)).rejects.toThrow('BACKEND_UNREACHABLE');
+  // Bounded: one question per pause, then the run ends as it always did.
+  expect(x.order).toEqual(['admit', ...NO_WAIT.map(() => 'reconcile')]);
+  expect(x.authority.execute).not.toHaveBeenCalled();
+  expect(x.read().children[0]).toMatchObject({ state: 'unknown', operationId: null });
+  expect(x.events.find(event => event.stage === 'unknown')).toMatchObject({
+    step: 'admit',
+    errorCode: 'BACKEND_UNREACHABLE'
+  });
+  // The network came back: the next run starts with the same question, and continues.
+  vi.mocked(x.authority.reconcile).mockImplementation(async () => {
+    x.order.push('reconcile');
+    return { kind: 'admitted', operationId: id(77) };
+  });
+  x.order.length = 0;
+  await new CatalogVariantExecutor(x.authority, undefined, NO_WAIT).run(
+    new AbortController().signal
+  );
+  expect(x.order).toEqual(['reconcile', 'execute']);
+});
+it('takes a registration the lost reply hid, without running the variant again', async () => {
+  const x = recovering(2);
+  x.lose('admit', 'BACKEND_UNREACHABLE');
+  vi.mocked(x.authority.reconcile).mockImplementationOnce(async () => {
+    x.order.push('reconcile');
+    return { kind: 'registered', operationId: id(77), outputId: id(177) };
+  });
+  const result = await x.executor.run(new AbortController().signal);
+  expect(result.children[0]).toMatchObject({
+    state: 'registered',
+    operationId: id(77),
+    outputId: id(177)
+  });
+  // The second variant runs as usual; the first never did.
+  expect(x.authority.execute).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(x.authority.execute).mock.calls[0]![0].index).toBe(1);
+});
+it('does not ask again when the admission was definitely refused', async () => {
+  const x = recovering();
+  x.lose('admit', 'SOURCE_CHANGED');
+  await expect(x.executor.run(new AbortController().signal)).rejects.toThrow('SOURCE_CHANGED');
+  expect(x.order).toEqual(['admit']);
+});
+it('keeps the name of a definite refusal that answers the second admission', async () => {
+  const x = recovering();
+  x.lose('admit', 'BACKEND_UNREACHABLE');
+  vi.mocked(x.authority.reconcile).mockImplementationOnce(async () => {
+    x.order.push('reconcile');
+    x.lose('admit', 'SOURCE_CHANGED');
+    return { kind: 'absent' };
+  });
+  await expect(x.executor.run(new AbortController().signal)).rejects.toThrow('SOURCE_CHANGED');
+  expect(x.order).toEqual(['admit', 'reconcile', 'admit']);
+});
+it.each(['PERMISSION_DENIED', 'WRONG_STATE', 'INVALID_RESPONSE'])(
+  'reports the admission’s own failure when the question is refused (%s)',
+  async refusal => {
+    // A cancelled set refuses the question with its own code; the caller recognises the
+    // cancellation by the admission's, and a refusal here must never read as a revoked
+    // permission of this computer.
+    const x = recovering();
+    x.lose('admit', 'PROCESS_RESULT_UNCERTAIN');
+    x.lose('reconcile', refusal);
+    await expect(x.executor.run(new AbortController().signal)).rejects.toThrow(
+      'PROCESS_RESULT_UNCERTAIN'
+    );
+    expect(x.order).toEqual(['admit', 'reconcile']);
+  }
+);
+it('ends as before when the server itself does not know what became of the admission', async () => {
+  const x = recovering();
+  x.lose('admit', 'BACKEND_UNREACHABLE');
+  // The fixture's reconcile answers `unknown`.
+  await expect(x.executor.run(new AbortController().signal)).rejects.toThrow('BACKEND_UNREACHABLE');
+  expect(x.order).toEqual(['admit', 'reconcile']);
+  expect(x.read().children[0]!.state).toBe('unknown');
+});
+it('admits at most three times when every reply is lost and the server holds nothing', async () => {
+  const x = recovering();
+  x.lose('admit', 'BACKEND_UNREACHABLE', 99);
+  vi.mocked(x.authority.reconcile).mockImplementation(async () => {
+    x.order.push('reconcile');
+    return { kind: 'absent' };
+  });
+  await expect(x.executor.run(new AbortController().signal)).rejects.toThrow('BACKEND_UNREACHABLE');
+  expect(x.order).toEqual(['admit', 'reconcile', 'admit', 'reconcile', 'admit']);
+});
+it('stops the recovery at once when the run is stopped during a pause', async () => {
+  const x = fixture(1),
+    controller = new AbortController();
+  vi.mocked(x.authority.admit).mockImplementationOnce(async () => {
+    setTimeout(() => controller.abort(), 5);
+    throw Error('BACKEND_UNREACHABLE');
+  });
+  const executor = new CatalogVariantExecutor(x.authority, () => {}, [60_000]);
+  const started = Date.now();
+  await expect(executor.run(controller.signal)).rejects.toThrow('PROCESS_CANCELED');
+  expect(Date.now() - started).toBeLessThan(5_000);
+  expect(x.authority.reconcile).not.toHaveBeenCalled();
+  expect(x.authority.admit).toHaveBeenCalledTimes(1);
 });

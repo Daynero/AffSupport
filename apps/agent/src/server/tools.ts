@@ -77,6 +77,12 @@ export interface ToolModule {
   register(app: FastifyInstance, ctx: ToolContext): void;
   busy(): boolean;
   /**
+   * Whether the tool is doing work a sleeping computer would interrupt. Absent means `busy()`;
+   * a tool whose `busy()` also counts waiting or asking (it holds an app update, not the
+   * computer's sleep) answers this separately — see power/keep-awake.ts.
+   */
+  working?(): boolean;
+  /**
    * Stop one run. Resolves false when there is no such run, or it has already finished.
    *
    * Required rather than optional, so "this tool cannot be stopped" is a compile error
@@ -136,6 +142,19 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
   let trimUploadBusy = () => false;
   const { stitcher } = deps;
   const directoryIntake = new DirectoryIntake();
+  /** Everything the team bridge runs on this computer, except the background worker's asking. */
+  const teamWorkActive = () =>
+    teamWorkspace.preview.busy() ||
+    teamWorkspace.process.busy() ||
+    teamWorkspace.poster.busy() ||
+    Boolean(teamWorkspace.spaceDerivatives?.busy()) ||
+    teamWorkspace.download.busy() ||
+    teamWorkspace.landings.busy() ||
+    teamWorkspace.library.busy() ||
+    teamWorkspace.restitch.busy() ||
+    trimUploadBusy() ||
+    (teamWorkspace.nativeRestitch?.busy() ?? false) ||
+    (teamWorkspace.catalogForeground?.busy() ?? false);
   return [
     {
       id: 'files',
@@ -261,19 +280,10 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
           acceptingNewTasks: ctx.acceptingNewTasks
         });
       },
-      busy: () =>
-        teamWorkspace.preview.busy() ||
-        teamWorkspace.process.busy() ||
-        teamWorkspace.poster.busy() ||
-        Boolean(teamWorkspace.spaceDerivatives?.busy()) ||
-        teamWorkspace.download.busy() ||
-        teamWorkspace.landings.busy() ||
-        teamWorkspace.library.busy() ||
-        teamWorkspace.restitch.busy() ||
-        trimUploadBusy() ||
-        (teamWorkspace.nativeRestitch?.busy() ?? false) ||
-        (teamWorkspace.catalogForeground?.busy() ?? false) ||
-        (teamWorkspace.recovery?.busyForUpdate() ?? false),
+      busy: () => teamWorkActive() || (teamWorkspace.recovery?.busyForUpdate() ?? false),
+      // The background worker asks for work every thirty seconds; only a set it is actually
+      // running counts as work that sleep would interrupt.
+      working: () => teamWorkActive() || (teamWorkspace.recovery?.working() ?? false),
       // Cancellation belongs to whichever tool is doing the work; the bridge holds nothing
       // to stop. Reported as "no such run" rather than pretended away.
       cancel: async id => teamWorkspace.nativeRestitch?.cancelOperation(id) ?? false,

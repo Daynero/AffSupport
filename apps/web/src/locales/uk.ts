@@ -4548,6 +4548,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Файл не вдалося прочитати — можливо, він пошкоджений або захищений.',
   teamErrorRateLimited: 'Забагато запитів. Зачекайте мить і спробуйте ще раз.',
   teamErrorDriveUnavailable: 'Google Drive не відповідає. Спробуйте трохи згодом.',
+  teamErrorBackendUnreachable:
+    'Немає зв’язку із сервером Soty. Робота продовжиться, коли зв’язок повернеться.',
   teamErrorDriveStorageFull:
     'На Google Диску закінчилось місце. Звільніть місце або очистіть Кошик на Диску — після цього Soty продовжить сам.',
   teamErrorGoogleAccountNotApproved:

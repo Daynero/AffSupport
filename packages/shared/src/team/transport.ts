@@ -64,6 +64,15 @@ export const TEAM_DRIVE_STORAGE_ERROR_CODES = ['DRIVE_STORAGE_FULL'] as const;
  */
 export const TEAM_CATALOG_HANG_ERROR_CODES = ['DISK_FULL', 'AGENT_STALLED'] as const;
 
+/**
+ * Soty's own server did not answer the computer: no connection, a timeout, a gateway page.
+ * Production 2026-11-26..12-03 labelled every such miss DRIVE_UNAVAILABLE, so a laptop that
+ * lost Wi-Fi or slept read as «Google Drive не відповідає» and spent the retry budget of
+ * background work. It is a wait for the network, never a verdict about Drive or the video.
+ * Seeded by 20261226800000_backend_unreachable_error_code.sql.
+ */
+export const TEAM_BACKEND_REACH_ERROR_CODES = ['BACKEND_UNREACHABLE'] as const;
+
 export const TEAM_ASSISTANT_ERROR_CODES = [
   'INSUFFICIENT_CREDITS',
   'AI_MONTH_EXHAUSTED',
@@ -190,6 +199,7 @@ export const TEAM_ERROR_CODES = [
   'DRIVE_UNAVAILABLE',
   ...TEAM_DRIVE_STORAGE_ERROR_CODES,
   ...TEAM_CATALOG_HANG_ERROR_CODES,
+  ...TEAM_BACKEND_REACH_ERROR_CODES,
   // 057 — Soty spaces on R2; seeded by 20261226100000_space_storage_error_codes.sql.
   ...SPACE_STORAGE_ERROR_CODES,
   'NEEDS_REAUTH',

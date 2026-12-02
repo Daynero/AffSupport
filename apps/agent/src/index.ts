@@ -57,6 +57,7 @@ import {
   processIsAlive
 } from './runtime/launcher-watchdog.js';
 import { PowerGovernor } from './power/governor.js';
+import { KeepAwake } from './power/keep-awake.js';
 import { loadPowerState, savePowerLimit, powerStatePath } from './power/store.js';
 import { PowerSampler } from './power/sampler.js';
 import { activeThreadBudget, setActiveGovernor } from './power/spawn.js';
@@ -470,6 +471,16 @@ if (restoredPower)
 // Deep spawn sites resolve the budget through this rather than threading a
 // governor through every intermediate signature.
 setActiveGovernor(powerGovernor);
+/**
+ * Holds off idle sleep exactly while a tool reports work (power/keep-awake.ts). Declared here,
+ * before the producers that poke it; started below once the tool modules exist.
+ * `SOTY_KEEP_AWAKE=0` turns it off for a machine whose owner wants it to sleep regardless.
+ */
+const keepAwake = new KeepAwake({
+  working: () => modules.some(module => (module.working ? module.working() : module.busy())),
+  enabled: () => process.env.SOTY_KEEP_AWAKE !== '0',
+  onError: (error, message) => logError(error, message)
+});
 const powerSampler = new PowerSampler({
   governor: powerGovernor,
   onError: (error, message) => logError(error, message)
@@ -739,7 +750,8 @@ const teamRecoveryWorker = new TeamRecoveryWorker({
     busy: () => spaceDerivativeBridge.busy(),
     run: request => spaceDerivativeBridge.run(request)
   },
-  record: (code, props) => diagnosticsLog.record('team', code, props)
+  record: (code, props) => diagnosticsLog.record('team', code, props),
+  onWorkStarted: () => keepAwake.poke()
 });
 entitlementGate.onBeforeActorChange(actorId => teamRecoveryWorker.prepareActorChange(actorId));
 const teamPosterBridge = new TeamPosterBridge({ transfer: teamTransfer });
@@ -1008,6 +1020,8 @@ const modules = createToolModules({
     events: teamEvents
   }
 });
+
+keepAwake.start();
 
 // Every background producer is paused through its own admission seam. Existing
 // claims continue; the final flush proves their results reached durable storage.
@@ -1280,6 +1294,7 @@ async function shutdown(code: number, reason: ShutdownReason) {
     if (transcriptionPersistTimer) await persistTranscriptionState();
     await transcriptionSaveChain;
     for (const module of modules) await module.shutdown();
+    keepAwake.stop();
     // Resume anything the duty cycler left stopped before the process exits: a
     // suspended child would outlive the agent and never make progress again.
     await nativeUpdates?.close();

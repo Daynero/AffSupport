@@ -55,15 +55,32 @@ export const RECOVERY_BUDGET = Object.freeze({
   heartbeatMs: 30_000,
   leaseMs: 120_000,
   requestMs: 10_000,
-  /** Variant admission works in Drive (and may rebase the set) before it answers. */
-  admitRequestMs: 45_000,
+  /**
+   * Variant admission works in Drive (and may rebase the set) before it answers. The broker
+   * itself waits 40 s for that work, then answers: 45 s here left five seconds for everything
+   * around it, and an admission the server had finished read as a lost reply.
+   */
+  admitRequestMs: 60_000,
   episodeMs: 600_000,
   /** Self-resumes per hour, spaced by a doubling pause up to episodeBackoffMaxMs. */
   episodesPerHour: 8,
   episodeBackoffMaxMs: 15 * 60_000,
   installationClaimsPerMinute: 12,
   installationProbesPerMinute: 6,
-  retryMs: [2_000, 4_000, 8_000, 16_000, 30_000] as readonly number[]
+  retryMs: [2_000, 4_000, 8_000, 16_000, 30_000] as readonly number[],
+  /**
+   * Soty's own server did not answer (BACKEND_UNREACHABLE): the pauses between asking again,
+   * the last one repeated. A wait for the network, never an episode of the retry budget — a
+   * laptop that slept or lost Wi-Fi used to spend the hour's budget on it and then sit out the
+   * hour while the server gave its work up as silent (production 2026-11-26..12-03).
+   */
+  backendWaitMs: [5_000, 10_000, 20_000, 40_000, 60_000, 120_000] as readonly number[],
+  /**
+   * A variant's admission whose reply was lost: the pauses before asking the server whether it
+   * holds the operation (and admitting again only when it says it does not). Bounded: after
+   * the last one the run ends as before and the worker waits for the network.
+   */
+  admitRecoveryMs: [2_000, 4_000, 8_000, 16_000, 30_000] as readonly number[]
 });
 export interface WorkspaceRecovery {
   id: string;

@@ -144,6 +144,7 @@ const COPY: Record<TeamErrorCode, TranslationKey> = {
   CORRUPT_OR_PROTECTED: 'teamErrorCorruptOrProtected',
   RATE_LIMITED: 'teamErrorRateLimited',
   DRIVE_UNAVAILABLE: 'teamErrorDriveUnavailable',
+  BACKEND_UNREACHABLE: 'teamErrorBackendUnreachable',
   DRIVE_STORAGE_FULL: 'teamErrorDriveStorageFull',
   // 072 — the computer running Soty is out of disk; background work never ran a round.
   DISK_FULL: 'teamErrorDiskFull',

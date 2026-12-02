@@ -147,6 +147,15 @@ async function fixture(
     getSecrets: () => data
   };
 }
+/**
+ * The server answering that it cannot do the work right now. The retry budget is spent on
+ * answers like this one; a request that got no answer at all waits instead (see «waiting for
+ * the Soty server» below), so the budget's own tests must not use a network failure.
+ */
+const serverUnavailable = () =>
+  new Response(JSON.stringify({ ok: false, error: { code: 'DRIVE_UNAVAILABLE' } }), {
+    status: 503
+  });
 describe('background recovery worker', () => {
   it('restores the same secure enrollment ticket after a native crash and expired reply window', async () => {
     const f = await fixture();
@@ -156,7 +165,9 @@ describe('background recovery worker', () => {
     const setup = await f.worker.beginAutomatic(TEAM, endpoint, ACTOR);
     if (!('enrollmentId' in setup)) throw new Error('expected enrollment');
     f.fetcher.mockRejectedValueOnce(new Error('lost response'));
-    await expect(f.worker.enroll(setup.enrollmentId, REQUEST)).rejects.toThrow('DRIVE_UNAVAILABLE');
+    await expect(f.worker.enroll(setup.enrollmentId, REQUEST)).rejects.toThrow(
+      'BACKEND_UNREACHABLE'
+    );
     const saved = await f.journal.load();
     expect(saved.enrollments).toHaveLength(1);
     expect(JSON.stringify(saved)).not.toContain('ticketDigest');
@@ -478,7 +489,9 @@ describe('background recovery worker', () => {
     await f.worker.load();
     const setup = f.worker.begin(TEAM, 'http://127.0.0.1:54321/functions/v1/team-recovery');
     f.fetcher.mockRejectedValueOnce(new Error('network'));
-    await expect(f.worker.enroll(setup.enrollmentId, REQUEST)).rejects.toThrow('DRIVE_UNAVAILABLE');
+    await expect(f.worker.enroll(setup.enrollmentId, REQUEST)).rejects.toThrow(
+      'BACKEND_UNREACHABLE'
+    );
     await expect(f.worker.enroll(setup.enrollmentId, OP)).rejects.toThrow('INVALID_INPUT');
     f.fetcher.mockResolvedValueOnce(
       new Response(
@@ -558,7 +571,7 @@ describe('background recovery worker', () => {
       retryEpisodes: Array.from({ length: RECOVERY_BUDGET.episodesPerHour }, () => Date.now())
     };
     await f.journal.save(saved);
-    f.fetcher.mockRejectedValueOnce(new Error('network'));
+    f.fetcher.mockResolvedValueOnce(serverUnavailable());
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
     await f.worker.idle();
@@ -1407,7 +1420,7 @@ describe('background recovery worker', () => {
   it('retains the jittered retry delay across restart', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const f = await fixture();
-    f.fetcher.mockRejectedValueOnce(new Error('network'));
+    f.fetcher.mockResolvedValueOnce(serverUnavailable());
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
     await f.worker.idle();
@@ -1483,7 +1496,7 @@ describe('background recovery worker', () => {
             }
           })
         );
-      throw new Error('network');
+      return serverUnavailable();
     });
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
@@ -1530,7 +1543,7 @@ describe('background recovery worker', () => {
   it('stops retrying after one bounded transient episode and preserves the request ID', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const f = await fixture();
-    f.fetcher.mockRejectedValue(new Error('network'));
+    f.fetcher.mockImplementation(async () => serverUnavailable());
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
     await f.worker.idle();
@@ -1890,6 +1903,218 @@ describe('background recovery worker', () => {
     expect(restarted.status(TEAM).enabled).toBe(false);
     expect(f.process.process).toHaveBeenCalledOnce();
     expect(f.fetcher).toHaveBeenCalledTimes(count);
+  });
+});
+
+// Production 2026-11-26..12-03: every miss of Soty's own server read DRIVE_UNAVAILABLE and was
+// an episode of the retry budget — 263 of 316 exhausted requests. A laptop that slept or lost
+// Wi-Fi sat out the hour, and the server gave its admitted work up as silent meanwhile.
+describe('waiting for the Soty server', () => {
+  const idleClaim = () =>
+    new Response(JSON.stringify({ ok: true, value: { job: null, operationCredential: null } }), {
+      status: 200
+    });
+  /** The server back and answering every action: a rotation when asked, otherwise no work. */
+  const online: typeof fetch = async (_url, init) => {
+    const action = JSON.parse(String(init?.body)).action;
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        value:
+          action === 'rotate'
+            ? {
+                refresh: 'r'.repeat(43),
+                claim: 'c'.repeat(43),
+                claimExpiresAt: new Date(Date.now() + 300000).toISOString()
+              }
+            : action === 'probe'
+              ? { allowed: true }
+              : { job: null, operationCredential: null }
+      })
+    );
+  };
+  const states = (f: Awaited<ReturnType<typeof fixture>>) =>
+    f.record.mock.calls
+      .filter(([code]) => code === 'recovery_state')
+      .map(([, props]) => props as Record<string, unknown>);
+
+  it('asks again with a growing pause and never spends the retry budget or parks the space', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const f = await fixture();
+    f.fetcher.mockRejectedValue(new TypeError('fetch failed'));
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    let calls = 1;
+    // Far more failures than an hour's eight episodes: the last pause repeats.
+    const pauses = [
+      ...RECOVERY_BUDGET.backendWaitMs,
+      ...Array.from({ length: 12 }, () => RECOVERY_BUDGET.backendWaitMs.at(-1)!)
+    ];
+    for (const pause of pauses) {
+      await vi.advanceTimersByTimeAsync(pause - 1);
+      await f.worker.idle();
+      expect(f.fetcher).toHaveBeenCalledTimes(calls);
+      await vi.advanceTimersByTimeAsync(1);
+      await f.worker.idle();
+      expect(f.fetcher).toHaveBeenCalledTimes((calls += 1));
+      expect(f.worker.status(TEAM)).toMatchObject({ state: 'claiming', reason: null });
+    }
+    expect(Math.max(...RECOVERY_BUDGET.backendWaitMs)).toBeLessThanOrEqual(120_000);
+    const saved = (await f.journal.load()).checkpoints[0]!;
+    expect(saved.stage).toBe('claiming');
+    expect(saved.retryEpisodes ?? []).toEqual([]);
+    // Said once per outage, with its honest name; never as Drive.
+    expect(states(f)).toEqual([
+      expect.objectContaining({
+        stage: 'waiting',
+        reason: 'backend_unreachable',
+        error_code: 'BACKEND_UNREACHABLE'
+      })
+    ]);
+    // The network is back: the very next attempt works, and says how long the wait was.
+    // (The wait outlived the claim credential, so that attempt rotates first.)
+    f.fetcher.mockImplementation(online);
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.backendWaitMs.at(-1)!);
+    await f.worker.idle();
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
+    expect(states(f).at(-1)).toMatchObject({
+      stage: 'resumed',
+      reason: 'backend_reachable',
+      waited: 'under_1h'
+    });
+    expect(states(f).filter(state => state.stage === 'resumed')).toHaveLength(1);
+    // A later outage is a new one: it starts from the shortest pause and is said again.
+    f.fetcher.mockRejectedValue(new TypeError('fetch failed'));
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs);
+    await f.worker.idle();
+    const before = f.fetcher.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.backendWaitMs[0]!);
+    await f.worker.idle();
+    expect(f.fetcher).toHaveBeenCalledTimes(before + 1);
+    expect(states(f).filter(state => state.stage === 'waiting')).toHaveLength(2);
+  });
+
+  it('spreads the retries of a wake so computers do not ask in step', async () => {
+    const f = await fixture();
+    f.fetcher.mockRejectedValue(new TypeError('fetch failed'));
+    const first = RECOVERY_BUDGET.backendWaitMs[0]!;
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    await vi.advanceTimersByTimeAsync(first * 0.8 - 1);
+    await f.worker.idle();
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await f.worker.idle();
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a gateway page', () => new Response('<html>502 Bad Gateway</html>', { status: 502 })],
+    ['an answer without a code', () => new Response('{"message":"boot error"}', { status: 500 })],
+    ['a timeout', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))]
+  ])('reads %s as the server not reached, not as Drive', async (_name, answer) => {
+    const f = await fixture();
+    f.fetcher.mockImplementation(async () => answer());
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(states(f)).toEqual([
+      expect.objectContaining({ stage: 'waiting', error_code: 'BACKEND_UNREACHABLE' })
+    ]);
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'claiming', reason: null });
+  });
+
+  it('does not park a space whose hourly budget is already spent', async () => {
+    const f = await fixture();
+    const saved = await f.journal.load();
+    saved.checkpoints[0] = {
+      ...saved.checkpoints[0]!,
+      retryEpisodes: Array.from({ length: RECOVERY_BUDGET.episodesPerHour }, () => Date.now())
+    };
+    await f.journal.save(saved);
+    f.fetcher.mockRejectedValueOnce(new TypeError('fetch failed'));
+    f.fetcher.mockImplementation(async () => idleClaim());
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'claiming', reason: null });
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.backendWaitMs[0]! * 1.2);
+    await f.worker.idle();
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
+  });
+
+  it('still spends the budget on a failure the server itself answered', async () => {
+    const f = await fixture();
+    f.fetcher.mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ ok: false, error: { code: 'DRIVE_UNAVAILABLE' } }), {
+          status: 503
+        })
+    );
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    for (const delay of RECOVERY_BUDGET.retryMs) {
+      await vi.advanceTimersByTimeAsync(delay);
+      await f.worker.idle();
+    }
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'blocked', reason: 'retry_exhausted' });
+    expect(states(f).some(state => state.stage === 'waiting')).toBe(false);
+  });
+
+  it('never sends its own reading to the server as the code of a block', async () => {
+    const f = await fixture();
+    const saved = await f.journal.load();
+    saved.checkpoints[0] = {
+      ...saved.checkpoints[0]!,
+      stage: 'blocked',
+      reason: 'retry_exhausted',
+      blockCode: 'BACKEND_UNREACHABLE'
+    };
+    await f.journal.save(saved);
+    f.fetcher.mockImplementation(
+      async (_url, init) =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            value:
+              JSON.parse(String(init?.body)).action === 'probe' ? { allowed: true } : { job: null }
+          })
+        )
+    );
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    const probe = f.fetcher.mock.calls
+      .map(([, init]) => JSON.parse(String(init?.body)))
+      .find(body => body.action === 'probe');
+    expect(probe.localState).toEqual({
+      stage: 'blocked',
+      reason: 'retry_exhausted',
+      code: 'DRIVE_UNAVAILABLE'
+    });
+  });
+
+  it('asks again after an attempt whose own failure handling failed', async () => {
+    // A journal that could not be written used to end the delegation's schedule for good:
+    // nothing asked again until the app restarted.
+    const f = await fixture();
+    f.fetcher.mockImplementation(async () => idleClaim());
+    await f.worker.load();
+    const save = vi.spyOn(f.journal, 'save').mockRejectedValue(new Error('EIO'));
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(f.fetcher).not.toHaveBeenCalled();
+    save.mockRestore();
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.probeMs);
+    await f.worker.idle();
+    expect(f.fetcher).toHaveBeenCalled();
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'settled', reason: null });
   });
 });
 

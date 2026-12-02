@@ -27,7 +27,7 @@ import { buildScreenSegment } from './segments.js';
 import { ensureSilenceBank } from './silence.js';
 import { runTool, toolSucceeded } from './run.js';
 import { stripMetadataInPlace } from '../files/strip-metadata.js';
-import { measureSegment, verifyOutput } from './verify.js';
+import { measureSegment, toleranceSeconds, verifyOutput } from './verify.js';
 import { diagnostics, durationBucket } from '../server/diagnostics-log.js';
 /**
  * What the media half needs, which is a decided plan rather than a chosen row.
@@ -80,6 +80,62 @@ export type StitchPipeline = (context: PipelineContext) => Promise<PipelineResul
  * source — belongs to the queue, so the one irreversible step happens after this has
  * returned successfully and nowhere else.
  */
+/** The journal's words for `compareToPlan`'s mismatches: closed, short, no separators. */
+const MISMATCH_WORDS: Readonly<Record<string, string>> = {
+  duration: 'duration',
+  'container-duration': 'container',
+  'tracks-disagree': 'tracks',
+  'frame-count': 'frames',
+  'video-codec': 'vcodec',
+  'audio-codec': 'acodec',
+  dimensions: 'size',
+  'pixel-format': 'pixfmt'
+};
+/** A difference in whole milliseconds, bounded so a broken probe cannot write a wild number. */
+const deltaMs = (seconds: number) =>
+  Number.isFinite(seconds) ? Math.max(-600_000, Math.min(600_000, Math.round(seconds * 1000))) : 0;
+
+/**
+ * Which check refused the file, and by how much.
+ *
+ * Production 2026-11-26..12-03: STITCH_VERIFICATION_FAILED seventeen times for one person,
+ * every one at the last stage, and the journal held the code alone — so nothing said whether
+ * the file was a frame long, had lost its sound, or could not be read at all. Words from a
+ * closed list and differences in milliseconds; never a name, a path or a codec string.
+ */
+export function verificationFailureProps(
+  at: 'body' | 'output',
+  facts:
+    | { check: 'unmeasured' | 'no_packet_times' }
+    | { check: 'body_length'; measuredSeconds: number; plannedSeconds: number; tolerance: number }
+    | { verification: StitchVerification; expected: StitchPlan; tolerance: number }
+): Record<string, string | number | boolean> {
+  if ('check' in facts) {
+    if (facts.check !== 'body_length') return { at, check: facts.check };
+    return {
+      at,
+      check: facts.check,
+      videoDeltaMs: deltaMs(facts.measuredSeconds - facts.plannedSeconds),
+      toleranceMs: deltaMs(facts.tolerance)
+    };
+  }
+  const { verification, expected } = facts;
+  const words = verification.mismatches.map(mismatch => MISMATCH_WORDS[mismatch] ?? 'other');
+  return {
+    at,
+    check: words[0] ?? 'other',
+    mismatches: [...new Set(words)].join('+').slice(0, 64),
+    videoDeltaMs: deltaMs(verification.videoTrackSeconds - expected.promisedDurationSeconds),
+    containerDeltaMs: deltaMs(verification.durationSeconds - expected.promisedDurationSeconds),
+    trackGapMs: deltaMs(verification.videoTrackSeconds - verification.audioTrackSeconds),
+    frameDelta: Math.max(
+      -100_000,
+      Math.min(100_000, verification.frameCount - expected.promisedFrameCount)
+    ),
+    toleranceMs: deltaMs(facts.tolerance)
+  };
+}
+
 export const runStitchPipeline: StitchPipeline = async context => {
   const { request, workDir, threads } = context;
   const { profile, plan, screens } = request;
@@ -102,6 +158,22 @@ export const runStitchPipeline: StitchPipeline = async context => {
     diagnostics.record('stitcher', 'pipeline_stage_started', { ...identity, stage: phase });
   };
   diagnostics.record('stitcher', 'pipeline_stage_started', { ...identity, stage: phase });
+  /** Says why before the run answers STITCH_VERIFICATION_FAILED; the answer itself is unchanged. */
+  const refused = (
+    props: ReturnType<typeof verificationFailureProps>,
+    extra: Record<string, boolean> = {}
+  ) => {
+    // A stopped run reads as unmeasurable too; its own signal already says what happened.
+    if (context.signal.aborted) return;
+    diagnostics.record('stitcher', 'verification_failed', {
+      ...identity,
+      ...props,
+      hasAudio: profile.hasAudio,
+      startScreen: Boolean(plan.startScreen),
+      endScreen: Boolean(plan.endScreen),
+      ...extra
+    });
+  };
 
   let silenceBankPath: string | null = null;
   if (profile.hasAudio && (plan.startScreen || plan.endScreen)) {
@@ -147,6 +219,22 @@ export const runStitchPipeline: StitchPipeline = async context => {
     bodyConcatSeconds === null ||
     Math.abs(measuredBody.videoTrackSeconds - plannedBodySeconds) > bodyToleranceSeconds
   ) {
+    refused(
+      verificationFailureProps(
+        'body',
+        !measuredBody
+          ? { check: 'unmeasured' }
+          : bodyConcatSeconds === null
+            ? { check: 'no_packet_times' }
+            : {
+                check: 'body_length',
+                measuredSeconds: measuredBody.videoTrackSeconds,
+                plannedSeconds: plannedBodySeconds,
+                tolerance: bodyToleranceSeconds
+              }
+      ),
+      { bodyFromCache: body.value.fromCache }
+    );
     return { ok: false, error: 'STITCH_VERIFICATION_FAILED' };
   }
 
@@ -285,9 +373,24 @@ export const runStitchPipeline: StitchPipeline = async context => {
   nextPhase('verification');
   context.onStage('verifying');
   const verification = await verifyOutput(staged, expected, profile, { signal: context.signal });
-  if (!verification) return { ok: false, error: 'STITCH_VERIFICATION_FAILED' };
-  if (!verification.withinTolerance)
+  if (!verification) {
+    refused(verificationFailureProps('output', { check: 'unmeasured' }), {
+      bodyFromCache: body.value.fromCache,
+      joined: joining
+    });
+    return { ok: false, error: 'STITCH_VERIFICATION_FAILED' };
+  }
+  if (!verification.withinTolerance) {
+    refused(
+      verificationFailureProps('output', {
+        verification,
+        expected,
+        tolerance: toleranceSeconds(profile)
+      }),
+      { bodyFromCache: body.value.fromCache, joined: joining }
+    );
     return { ok: false, error: 'STITCH_VERIFICATION_FAILED', verification };
+  }
   /*
    * 073: a re-stitched video goes to Facebook, a catalog or somebody's disk, and the body was
    * copied with its source's tags — the phone, the date it was shot, sometimes where. Cleaned

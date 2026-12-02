@@ -41,6 +41,8 @@ export async function runCatalogVariantRecovery(input: {
     ended?: () => void
   ) => Promise<TeamFileOperationResult>;
   progress?: (setId: string, ready: number, total: number) => void;
+  /** The pauses of a lost admission's recovery; a test passes zeros so it does not wait. */
+  admitRecoveryMs?: readonly number[];
 }): Promise<string | null> {
   const current = () => {
     if (input.signal.aborted)
@@ -282,46 +284,54 @@ export async function runCatalogVariantRecovery(input: {
       } as TeamProcessRequest;
     }
   });
-  const executor = new CatalogVariantExecutor({
-    load: async () =>
-      (await invoke('variant_load', { setId })) as unknown as CatalogVariantSnapshot,
-    save: async (expectedRevision, snapshot) => {
-      const result = await invoke('variant_save', { setId, expectedRevision, snapshot });
-      if (typeof result.saved !== 'boolean') throw new Error('INVALID_RESPONSE');
-      return result.saved;
-    },
-    reconcile: async child => {
-      const result = await invoke('variant_reconcile', body(child));
-      if (
-        result.kind === 'unknown' &&
-        isRecord(result.retry) &&
-        typeof result.retry.attempt === 'number' &&
-        Number.isSafeInteger(result.retry.attempt) &&
-        result.retry.attempt >= 1 &&
-        result.retry.attempt <= 2
-      )
-        return { kind: 'unknown', retry: { attempt: result.retry.attempt } };
-      if (result.kind === 'absent' || result.kind === 'unknown') return { kind: result.kind };
-      if (
-        (result.kind === 'registered' || result.kind === 'admitted') &&
-        typeof result.operationId === 'string' &&
-        UUID.test(result.operationId)
-      ) {
-        if (result.kind === 'admitted')
-          return { kind: 'admitted', operationId: result.operationId };
-        if (typeof result.outputId === 'string' && UUID.test(result.outputId))
-          return { kind: 'registered', operationId: result.operationId, outputId: result.outputId };
-      }
-      throw new Error('INVALID_RESPONSE');
-    },
-    admit: async child => {
-      const result = await invoke('variant_admit', body(child));
-      if (typeof result.operationId !== 'string' || !UUID.test(result.operationId))
+  const executor = new CatalogVariantExecutor(
+    {
+      load: async () =>
+        (await invoke('variant_load', { setId })) as unknown as CatalogVariantSnapshot,
+      save: async (expectedRevision, snapshot) => {
+        const result = await invoke('variant_save', { setId, expectedRevision, snapshot });
+        if (typeof result.saved !== 'boolean') throw new Error('INVALID_RESPONSE');
+        return result.saved;
+      },
+      reconcile: async child => {
+        const result = await invoke('variant_reconcile', body(child));
+        if (
+          result.kind === 'unknown' &&
+          isRecord(result.retry) &&
+          typeof result.retry.attempt === 'number' &&
+          Number.isSafeInteger(result.retry.attempt) &&
+          result.retry.attempt >= 1 &&
+          result.retry.attempt <= 2
+        )
+          return { kind: 'unknown', retry: { attempt: result.retry.attempt } };
+        if (result.kind === 'absent' || result.kind === 'unknown') return { kind: result.kind };
+        if (
+          (result.kind === 'registered' || result.kind === 'admitted') &&
+          typeof result.operationId === 'string' &&
+          UUID.test(result.operationId)
+        ) {
+          if (result.kind === 'admitted')
+            return { kind: 'admitted', operationId: result.operationId };
+          if (typeof result.outputId === 'string' && UUID.test(result.outputId))
+            return {
+              kind: 'registered',
+              operationId: result.operationId,
+              outputId: result.outputId
+            };
+        }
         throw new Error('INVALID_RESPONSE');
-      return { operationId: result.operationId };
+      },
+      admit: async child => {
+        const result = await invoke('variant_admit', body(child));
+        if (typeof result.operationId !== 'string' || !UUID.test(result.operationId))
+          throw new Error('INVALID_RESPONSE');
+        return { operationId: result.operationId };
+      },
+      execute: process
     },
-    execute: process
-  });
+    undefined,
+    input.admitRecoveryMs
+  );
   try {
     await executor.run(input.signal, (ready, total) => input.progress?.(setId, ready, total));
   } catch (error) {

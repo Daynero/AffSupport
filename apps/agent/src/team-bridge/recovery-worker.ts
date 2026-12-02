@@ -19,6 +19,7 @@ import {
   type AppEnvironment,
   type TeamErrorCode
 } from '@video-compressor/shared';
+import { durationBucket } from '../server/diagnostics-log.js';
 import {
   platformRecoverySecrets,
   RECOVERY_SECRET_LOST,
@@ -92,6 +93,23 @@ function diagnosticCode(error: unknown): string {
   if (error instanceof Error && /^[A-Z][A-Z0-9_]{1,63}$/u.test(error.message)) return error.message;
   const code = error instanceof Error && 'code' in error ? error.code : undefined;
   return typeof code === 'string' && /^E[A-Z]{1,30}$/u.test(code) ? code : 'UNCLASSIFIED';
+}
+/**
+ * BACKEND_UNREACHABLE is this computer's own reading — it steers the worker's waiting and is
+ * what the journal says. It never becomes the failure code of a piece of work on the server:
+ * two dozen server functions sort a variant's or a round's failure by the transient class
+ * they know (DRIVE_UNAVAILABLE), and a code they do not know would read as a final one. The
+ * one seam every request of the worker leaves through keeps that class.
+ */
+function serverFacing(body: Record<string, unknown>): Record<string, unknown> {
+  const state = body.localState;
+  return {
+    ...body,
+    ...(body.failureCode === 'BACKEND_UNREACHABLE' ? { failureCode: 'DRIVE_UNAVAILABLE' } : {}),
+    ...(isRecord(state) && state.code === 'BACKEND_UNREACHABLE'
+      ? { localState: { ...state, code: 'DRIVE_UNAVAILABLE' } }
+      : {})
+  };
 }
 function isLostHandle(error: unknown) {
   return error instanceof Error && error.message === RECOVERY_SECRET_LOST;
@@ -196,6 +214,11 @@ export interface RecoveryWorkerOptions {
   fetch?: typeof fetch;
   now?: () => number;
   record?: (code: string, props: Record<string, string | number | boolean>) => void;
+  /**
+   * Told the moment a claimed set begins: whoever keeps the computer awake during work must
+   * not wait out its own poll (a set claimed in a dark wake has seconds before the next sleep).
+   */
+  onWorkStarted?: () => void;
 }
 /** One persisted claim per delegation; all media runs through the existing bridge/governor. */
 /** How long a credential the server refused waits before the worker asks the server again. */
@@ -256,6 +279,14 @@ export class TeamRecoveryWorker {
   #installation: string = randomUUID();
   #emptyClaimRecordedAt = new Map<string, number>();
   #failures = new Map<string, { count: number; since: number }>();
+  /**
+   * Waits for Soty's own server, per delegation: how many times in a row it did not answer,
+   * since when, and which attempt saw it last. Not the retry budget — see BACKEND_UNREACHABLE.
+   */
+  #outages = new Map<string, { count: number; since: number; attempt: number }>();
+  /** Counts answers of the server and attempts of the worker; clocks may stand still in a suspend. */
+  #backendAnswers = 0;
+  #attempts = 0;
   /** 072: when this process last probed each delegation (the server allows one a minute). */
   #lastProbeAt = new Map<string, number>();
   /** 072: the blocked code the server holds for each delegation, as this computer reported it. */
@@ -886,6 +917,15 @@ export class TeamRecoveryWorker {
       for (const r of this.#registrations) this.#schedule(r, 0);
     };
   }
+  /**
+   * A claimed set is being worked on right now. Not `busyForUpdate`: asking the server for
+   * work every thirty seconds is not work, and must not keep a computer awake for good.
+   */
+  working(): boolean {
+    for (const delegationId of this.#variantControllers.keys())
+      if (this.#variantStates.get(delegationId)?.state === 'running') return true;
+    return false;
+  }
   busyForUpdate() {
     return (
       this.#running.size > 0 ||
@@ -1153,7 +1193,11 @@ export class TeamRecoveryWorker {
       response = await this.#fetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-team-recovery-credential': credential },
-        body: JSON.stringify({ action, ...body, protocolVersion: TEAM_RECOVERY_PROTOCOL_VERSION }),
+        body: JSON.stringify({
+          action,
+          ...serverFacing(body),
+          protocolVersion: TEAM_RECOVERY_PROTOCOL_VERSION
+        }),
         redirect: 'error',
         signal: AbortSignal.timeout(
           action === 'variant_admit' ? RECOVERY_BUDGET.admitRequestMs : RECOVERY_BUDGET.requestMs
@@ -1161,13 +1205,18 @@ export class TeamRecoveryWorker {
       });
       value = await response.json();
     } catch {
-      throw new RecoveryRequestError('DRIVE_UNAVAILABLE', 0);
+      // No connection, a timeout, or a gateway page instead of an answer: Soty's own server
+      // was not reached. It used to read DRIVE_UNAVAILABLE — «Google Drive не відповідає» for
+      // a laptop that slept — and spend the retry budget (production 2026-11-26..12-03).
+      throw new RecoveryRequestError('BACKEND_UNREACHABLE', 0);
     }
+    this.#backendAnswers += 1;
     if (!response.ok || !isRecord(value) || value.ok !== true || !isRecord(value.value)) {
+      // An answer without a code is the platform's own (a gateway error in JSON), not Drive's.
       const code =
         isRecord(value) && isRecord(value.error) && typeof value.error.code === 'string'
           ? value.error.code
-          : 'DRIVE_UNAVAILABLE';
+          : 'BACKEND_UNREACHABLE';
       const header = response.headers.get('retry-after');
       const seconds = header && /^\d+$/u.test(header) ? Number(header) * 1000 : 0;
       const date = header && !seconds ? Date.parse(header) - this.#now() : 0;
@@ -1236,7 +1285,33 @@ export class TeamRecoveryWorker {
     );
     this.#schedule(r, REJECTED_REASK_MS);
   }
+  /**
+   * One attempt, and what must hold whatever it did. An attempt that threw out of its own
+   * failure handling (a journal that could not be written, a report that failed) used to end
+   * the delegation's schedule for good: nothing asked again until the app restarted, and the
+   * space's background work read as «зупинилось». It is asked again after a probe's pause.
+   */
   async #tick(r: RecoveryRegistration) {
+    const attempt = (this.#attempts += 1);
+    const answersBefore = this.#backendAnswers;
+    try {
+      await this.#attempt(r, attempt);
+    } catch {
+      if (!this.#timers.has(r.delegationId)) this.#schedule(r, RECOVERY_BUDGET.probeMs);
+    }
+    const outage = this.#outages.get(r.delegationId);
+    if (outage && outage.attempt !== attempt && this.#backendAnswers > answersBefore) {
+      this.#outages.delete(r.delegationId);
+      this.options.record?.('recovery_state', {
+        team_id: r.teamId,
+        stage: 'resumed',
+        reason: 'backend_reachable',
+        waited: durationBucket(this.#now() - outage.since),
+        delegation_id: r.delegationId
+      });
+    }
+  }
+  async #attempt(r: RecoveryRegistration, attempt: number) {
     let requestId =
       this.#checkpoints.find(c => c.delegationId === r.delegationId)?.requestId ?? randomUUID();
     try {
@@ -1447,6 +1522,11 @@ export class TeamRecoveryWorker {
                 total,
                 state: ready === total ? 'ready' : 'running'
               });
+              try {
+                this.options.onWorkStarted?.();
+              } catch {
+                /* Keeping the computer awake cannot change the work. */
+              }
             }
           });
           if (setId) {
@@ -1635,6 +1715,48 @@ export class TeamRecoveryWorker {
       const code = error instanceof Error ? error.message : '';
       if (isLostHandle(error)) {
         await this.#handleLost(r, requestId);
+        return;
+      }
+      if (code === 'BACKEND_UNREACHABLE') {
+        // Soty's own server did not answer: this computer has no network, slept, or the
+        // platform is briefly away. Nothing about the work is known to have failed, so it is
+        // not an episode of the retry budget and never parks the delegation: the worker asks
+        // again after a growing, jittered pause (two minutes at most, so a wake or a returned
+        // network is noticed well inside the server's fifteen minutes of patience), and the
+        // next attempt starts where every attempt starts — reconciling what was in flight.
+        const outage = this.#outages.get(r.delegationId) ?? {
+          count: 0,
+          since: this.#now(),
+          attempt
+        };
+        const steps = RECOVERY_BUDGET.backendWaitMs;
+        const base = steps[Math.min(outage.count, steps.length - 1)]!;
+        const delay = Math.round(base * (0.8 + Math.random() * 0.4));
+        if (outage.count === 0)
+          this.options.record?.('recovery_state', {
+            team_id: r.teamId,
+            error_code: 'BACKEND_UNREACHABLE',
+            stage: 'waiting',
+            reason: 'backend_unreachable',
+            request_id: requestId,
+            delegation_id: r.delegationId
+          });
+        this.#outages.set(r.delegationId, {
+          count: outage.count + 1,
+          since: outage.since,
+          attempt
+        });
+        this.#retryNotBefore.set(
+          r.delegationId,
+          Math.max(this.#retryNotBefore.get(r.delegationId) ?? 0, this.#now() + delay)
+        );
+        // Scheduled before the journal is written: a disk that refuses the write must not
+        // be what stops this computer from asking again.
+        this.#schedule(
+          r,
+          Math.max(delay, (this.#retryNotBefore.get(r.delegationId) ?? 0) - this.#now())
+        );
+        await this.#save().catch(() => undefined);
         return;
       }
       if (code === 'PROCESS_RESULT_UNCERTAIN') {

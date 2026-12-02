@@ -46,7 +46,12 @@ const SPAWN_ALLOWLIST = [
   // request, for the header's load meter (machine-load): the Windows twin of
   // the ioreg reading above. Suspending it under the limit would freeze the
   // very figure that shows the limit at work.
-  'power/windows-graphics.ts'
+  'power/windows-graphics.ts',
+  // The helper that asks the system not to idle-sleep while Soty works: `caffeinate`
+  // watching this process on macOS, one resident PowerShell holding the execution state
+  // on Windows. It does no work of its own, and suspending it under the limit would drop
+  // the very request that keeps the limited work running.
+  'power/keep-awake.ts'
 ];
 
 /** Only the governor may stop or resume a managed child. */
