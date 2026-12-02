@@ -769,6 +769,7 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogNeedLink: 'Додайте посилання',
   quickCatalogNeedCreative: 'Додайте креатив',
   quickCatalogImagesNoRestitch: 'Картинки не перезашиваються',
+  quickCatalogSeveralNoRestitch: 'Кілька відео поки не перезашиваються',
   quickCatalogNameTemplate: 'Шаблон назви каталогу',
   quickCatalogVariationsMax: 'до {max}',
   quickCatalogNotReceived: 'Сервер не отримав цей пакет. Почніть заново.',

@@ -24,14 +24,34 @@ vi.mock('../apps/web/src/api/team', async importOriginal => {
 });
 vi.mock('../apps/web/src/team/launches/LaunchCreativePicker', () => ({
   LaunchCreativePicker: ({ onChange }: { onChange: (patch: object) => void }) => (
-    <button
-      type="button"
-      onClick={() =>
-        onChange({ materialId: 'c0790000-0000-4000-8000-0000000000aa', creativeAlias: 'A' })
-      }
-    >
-      pick creative
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          onChange({ materialId: 'c0790000-0000-4000-8000-0000000000aa', creativeAlias: 'A' })
+        }
+      >
+        pick creative
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          onChange({
+            materialId: 'c0790000-0000-4000-8000-0000000000aa',
+            creativeAlias: 'A',
+            creativeKind: 'video',
+            creatives: ['aa', 'bb'].map((id, index) => ({
+              materialId: `c0790000-0000-4000-8000-0000000000${id}`,
+              alias: index ? 'B' : 'A',
+              copies: 50,
+              pinned: null
+            }))
+          })
+        }
+      >
+        pick two videos
+      </button>
+    </>
   )
 }));
 
@@ -321,4 +341,21 @@ it('a row that waits for its re-stitched videos says how many are ready', async 
   });
   renderCatalogs();
   expect(await screen.findByText('Re-stitching videos: 1 of 3')).toBeTruthy();
+});
+
+it('in an R2 space a row of several videos says it is not re-stitched, and goes without', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  api.submit.mockReturnValue(new Promise(() => undefined));
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  expect(screen.getByText('Several videos are not restitched yet')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
+  const rows = JSON.stringify(api.submit.mock.calls[0]);
+  expect(rows).toContain('"restitchEnabled":false');
+  expect(rows).not.toContain('"restitchEnabled":true');
 });
