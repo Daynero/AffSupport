@@ -1014,30 +1014,30 @@ export function ConnectionBadge({
   // The page finds the app by itself once it runs, so the fact needs no "reconnect" beside it.
   const { explain } = useAgentLock();
   const without = state === 'not_installed_or_not_running';
-  const body = (
-    <>
-      <i aria-hidden="true" />
-      {/* Its own element, so a phone can keep the dot and drop the words from
-          sight without dropping them from the page (024): cut to fit, the chip
-          read "підк". */}
-      <span className="connection-badge-text">{t(keys[state])}</span>
-    </>
-  );
+  // Its own element, so a phone can keep the dot and drop the words from sight without
+  // dropping them from the page (024): cut to fit, the chip read "підк".
+  const words = <span className="connection-badge-text">{t(keys[state])}</span>;
   return (
     <>
       {without ? (
-        <button
-          type="button"
+        // The inventory's button wearing the badge's skin: the press, the focus ring and the
+        // keyboard come from the one place every other control takes them from.
+        <Button
+          color="neutral"
+          variant="soft"
+          size="sm"
           className={`connection-badge connection-badge-action connection-${state}`}
           aria-label={t('agentChipNoneLabel')}
           aria-haspopup="dialog"
+          leading={<i />}
           onClick={() => explain()}
         >
-          {body}
-        </button>
+          {words}
+        </Button>
       ) : (
         <span className={`connection-badge connection-${state}`} title={t(keys[state])}>
-          {body}
+          <i aria-hidden="true" />
+          {words}
         </span>
       )}
       {/* The way out, beside the fact (032, FR-010). A browser that blocks

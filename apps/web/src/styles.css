@@ -528,14 +528,15 @@ a {
 }
 
 /* The badge of a site opened without Soty is the way to what that means (077). */
+/* The badge as a button (077): the inventory's button in the badge's skin. Its hover answers
+   with the text colour alone; the plate stays the badge's. */
 .connection-badge-action {
   border: 0;
-  font-family: inherit;
-  cursor: pointer;
 }
 
-.connection-badge-action:hover {
+.connection-badge-action:hover:not(:disabled) {
   color: var(--color-text);
+  background: var(--color-surface-muted);
 }
 
 .connection-badge i,
