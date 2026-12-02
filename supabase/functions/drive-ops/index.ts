@@ -78,6 +78,7 @@ import {
   type LaunchBatchDeps
 } from './launch-batch.ts';
 import { admitQuickCatalogs, runQuickCatalogRows } from './quick-catalogs.ts';
+import { CatalogStepYield } from './creative-image-pool.ts';
 import { launchNameTemplateReader } from './launch-name-templates.ts';
 import {
   handleCatalogRename,
@@ -4667,7 +4668,15 @@ Deno.serve(async request => {
           ? 'drive'
           : 'r2';
       if (backend === 'r2') {
-        value = await createSpaceProductCatalog(request, configured, catalogRequest, userId);
+        // Its videos' public R2 copies still being made stops the step without failing it;
+        // the dialog keeps polling on GROUP_RECONCILING and resumes once they are ready.
+        value = await createSpaceProductCatalog(request, configured, catalogRequest, userId).catch(
+          (error: unknown) => {
+            if (error instanceof CatalogStepYield)
+              throw new TeamFunctionError('GROUP_RECONCILING', { retryable: true });
+            throw error;
+          }
+        );
       } else {
         if (
           catalogRequest.catalogVideoProtocolVersion === 1 &&
