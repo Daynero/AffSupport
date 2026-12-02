@@ -68,18 +68,19 @@ export function quickCatalogName(
   row: Row,
   ordinal: number,
   template: readonly LaunchNameBlock<CatalogNameField>[] | null,
-  date: string
+  date: string,
+  variant = 1
 ): string | null {
   const creatives = draftCreatives(row.config);
   const first = creatives[0]?.alias.trim();
   if (!first) return null;
-  if (!template) return productCatalogName(first, 1, creatives.length - 1);
+  if (!template) return productCatalogName(first, variant, creatives.length - 1);
   const { name } = renderLaunchName(
     template,
     catalogNameValues({
       fileName: first,
       creativeCount: creatives.length,
-      variant: 1,
+      variant,
       ordinal,
       date
     }),
@@ -219,6 +220,31 @@ export function QuickCatalogs({
   }, [teamId, templateRevision]);
   // The server dates the name by the attempt's UTC day.
   const today = new Date().toISOString().slice(0, 10);
+  // Rows with the same creatives would all read «_v1_» here, yet the batch makes them v1, v2,
+  // …: beta 2026-12-02, a duplicated row showed the same name as its source. Variants already
+  // in the space are not known until the catalog exists, so this is the batch's own count.
+  const previewNames: (string | null)[] = [];
+  {
+    const seen = new Map<string, number>();
+    let ordinal = 0;
+    for (const row of rows) {
+      if (template === undefined || !filled(row)) {
+        previewNames.push(null);
+        continue;
+      }
+      ordinal += 1;
+      const base = quickCatalogName(row, ordinal, template, today);
+      if (!base) {
+        previewNames.push(null);
+        continue;
+      }
+      const variant = (seen.get(base) ?? 0) + 1;
+      seen.set(base, variant);
+      previewNames.push(
+        variant === 1 ? base : quickCatalogName(row, ordinal, template, today, variant)
+      );
+    }
+  }
   const filledCount = rows.filter(filled).length;
   const active = useRef<string | null>(null);
   const inputs = useRef(new Map<string, HTMLInputElement>());
@@ -682,11 +708,7 @@ export function QuickCatalogs({
         ) : (
           <>
             {rows.map((row, index) => {
-              const ordinal = rows.slice(0, index + 1).filter(filled).length;
-              const name =
-                template === undefined || !filled(row)
-                  ? null
-                  : quickCatalogName(row, ordinal, template, today);
+              const name = previewNames[index] ?? null;
               return (
                 <div key={row.id} className="flex min-w-0 flex-col gap-3 rounded-sm border p-3">
                   <div className="flex min-w-0 items-center gap-2">
