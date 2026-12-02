@@ -129,13 +129,13 @@ it('restores an unsaved template after remount and clears it on explicit cancel'
 
   const restored = render(settings);
   expect(await screen.findByText('Your unsaved draft was restored.')).toBeTruthy();
-  expect(screen.getByText('Existing-Recovered name')).toBeTruthy();
+  expect(screen.getByText('Existing-Recovered name', { selector: 'output' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   restored.unmount();
 
   render(settings);
   await screen.findByRole('region', { name: 'Campaign name' });
-  expect(screen.queryByText('Existing-Recovered name')).toBeNull();
+  expect(screen.queryByText('Existing-Recovered name', { selector: 'output' })).toBeNull();
   expect(api.setNameTemplates).not.toHaveBeenCalled();
 });
 
