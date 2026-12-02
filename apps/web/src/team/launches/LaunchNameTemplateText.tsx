@@ -159,15 +159,16 @@ export function LaunchNameTemplateText<Field extends string>({
     return element;
   };
 
-  // Draw the blocks only when they came from elsewhere; what was typed is already on screen,
-  // and redrawing it would throw the caret away.
-  useLayoutEffect(() => {
+  /**
+   * Draw the blocks into the line. A caret given as a position (letters and variables before it)
+   * comes back there; otherwise, while the line has focus, typing goes on at the end.
+   */
+  const draw = (next: readonly LaunchNameBlock<Field>[], at?: number) => {
     const element = root.current;
-    if (!element || shown.current === blocks) return;
-    shown.current = blocks;
+    if (!element) return;
     const nodes: Node[] = [];
     let text = '';
-    blocks.forEach((block, index) => {
+    next.forEach((block, index) => {
       if (block.kind !== 'field') {
         text += block.text;
         return;
@@ -180,15 +181,56 @@ export function LaunchNameTemplateText<Field extends string>({
     const focused = document.activeElement === element;
     element.replaceChildren(...nodes);
     caret.current = null;
-    // A redraw under the caret (Cmd+Z here) would drop it; keep typing at the end instead.
-    if (focused) {
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      range.collapse(false);
-      const selection = document.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
+    if (!focused) return;
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(false);
+    let left = at ?? Infinity;
+    for (const node of nodes) {
+      const size = node.nodeType === Node.TEXT_NODE ? (node.textContent ?? '').length : 1;
+      if (left > size) {
+        left -= size;
+        continue;
+      }
+      if (node.nodeType === Node.TEXT_NODE) range.setStart(node, left);
+      else if (left === 0) range.setStartBefore(node);
+      else range.setStartAfter(node);
+      range.collapse(true);
+      break;
     }
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    caret.current = range.cloneRange();
+  };
+
+  /** Where the caret is, as letters and variables before it. */
+  const caretAt = (element: HTMLElement) => {
+    const selection = document.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    if (!range || !element.contains(range.endContainer)) return undefined;
+    const before = document.createRange();
+    before.selectNodeContents(element);
+    before.setEnd(range.endContainer, range.endOffset);
+    let count = 0;
+    const walk = (node: Node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) count += clean(child.textContent ?? '').length;
+        else if (child instanceof HTMLElement && child.dataset.field) count += 1;
+        else walk(child);
+      }
+    };
+    walk(before.cloneContents());
+    return count;
+  };
+
+  // Draw the blocks only when they came from elsewhere; what was typed is already on screen,
+  // and redrawing it would throw the caret away. A redraw under the caret (Cmd+Z here) keeps
+  // typing at the end.
+  useLayoutEffect(() => {
+    if (!root.current || shown.current === blocks) return;
+    shown.current = blocks;
+    draw(blocks);
   });
 
   useEffect(() => {
@@ -217,30 +259,50 @@ export function LaunchNameTemplateText<Field extends string>({
     const previous = shown.current ?? blocks;
     const parts: TemplatePart<Field>[] = [];
     const chips: { element: HTMLElement; block: FieldBlock<Field> }[] = [];
+    const taken = new Set<FieldBlock<Field>>();
+    // Markup the browser left in the line (a dropped bold run, a <br> after clearing it).
+    let foreign = false;
     const walk = (node: Node) => {
       for (const child of node.childNodes) {
         if (child.nodeType === Node.TEXT_NODE) parts.push(clean(child.textContent ?? ''));
         else if (child instanceof HTMLElement && child.dataset.field) {
           const known = previous[Number(child.dataset.index)];
+          // A variable dragged as a copy is a new block, not a second place for the same one.
           const block =
             child.dataset.index !== undefined &&
             known?.kind === 'field' &&
-            known.field === child.dataset.field
+            known.field === child.dataset.field &&
+            !taken.has(known)
               ? known
               : ({ kind: 'field', field: child.dataset.field as Field } as FieldBlock<Field>);
+          taken.add(block);
           parts.push(block);
           chips.push({ element: child, block });
-        } else if (child instanceof HTMLElement && child.tagName !== 'BR') walk(child);
+        } else if (child instanceof HTMLElement) {
+          foreign = true;
+          walk(child);
+        }
       }
     };
     walk(element);
-    const next = blocksFromParts(parts, previous).slice(0, 100);
+    const all = blocksFromParts(parts, previous);
+    const next = all.slice(0, 100);
+    const same = JSON.stringify(next) === JSON.stringify(previous);
+    if (foreign || next.length < all.length) {
+      // The line no longer shows the blocks as they are: draw them again, caret where it was.
+      draw(next, caretAt(element));
+      shown.current = same ? previous : next;
+      if (!same) onChange(next);
+      return;
+    }
+    // Nothing changed: what is shown stays the blocks it shows, so nothing redraws it later.
+    if (same) return;
     for (const { element: chipElement, block } of chips) {
       const index = next.indexOf(block);
       if (index >= 0) chipElement.dataset.index = String(index);
     }
     shown.current = next;
-    if (JSON.stringify(next) !== JSON.stringify(previous)) onChange(next);
+    onChange(next);
   };
 
   const fieldFor = (name: string) => {
@@ -279,11 +341,14 @@ export function LaunchNameTemplateText<Field extends string>({
    * The menu hands focus back to its button when it closes; take it back to the line, caret
    * right after the variable, so the next letters typed land there.
    */
-  const returnToLine = () => {
+  const returnToLine = (unlessMoved = false) => {
     window.setTimeout(() => {
       const element = root.current;
       const range = caret.current;
       if (!element || !range) return;
+      // Closed by a click elsewhere: focus went where the person wanted it.
+      const left = document.activeElement;
+      if (unlessMoved && left && left !== document.body && left !== button.current) return;
       element.focus();
       const selection = document.getSelection();
       selection?.removeAllRanges();
@@ -394,7 +459,11 @@ export function LaunchNameTemplateText<Field extends string>({
       </div>
       <DropdownMenu
         open={menu}
-        onClose={() => setMenu(false)}
+        onClose={() => {
+          setMenu(false);
+          // Escape after «{» typed in the line goes back to typing there, not to the button.
+          returnToLine(true);
+        }}
         anchor={button}
         label={t('launchNameInsertVariable')}
         items={fields.map(field => ({
