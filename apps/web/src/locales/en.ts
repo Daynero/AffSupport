@@ -744,6 +744,7 @@ export const en = {
   launchNameField_variant: 'Catalog variant',
   quickCatalogs: 'Quick catalogs',
   quickCatalogPending: 'Waiting for the catalog',
+  quickCatalogRestitching: 'Re-stitching videos: {done} of {total}',
   quickCatalogNew: 'New batch',
   quickCatalogLink: 'Tracking link',
   quickCatalogDuplicate: 'Duplicate',

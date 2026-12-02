@@ -10,12 +10,24 @@ interface QuickCatalogRowReceipt {
   name: string | null;
   url: string | null;
   errorCode: string | null;
+  /** Re-stitched variations ready of all, while the row still works; absent from old servers. */
+  videoProgress?: { done: number; total: number } | null;
 }
 export interface QuickCatalogReceipt {
   id: string;
   attemptKey: string;
   canceled: boolean;
   rows: QuickCatalogRowReceipt[];
+}
+function isVideoProgress(value: unknown): value is { done: number; total: number } {
+  return (
+    isRecord(value) &&
+    Number.isSafeInteger(value.total) &&
+    Number.isSafeInteger(value.done) &&
+    Number(value.total) > 0 &&
+    Number(value.done) >= 0 &&
+    Number(value.done) <= Number(value.total)
+  );
 }
 function isReceipt(data: unknown): data is QuickCatalogReceipt {
   return (
@@ -33,7 +45,8 @@ function isReceipt(data: unknown): data is QuickCatalogReceipt {
         ['pending', 'running', 'ready', 'failed', 'canceled'].includes(String(row.state)) &&
         (row.name === null || typeof row.name === 'string') &&
         (row.url === null || (typeof row.url === 'string' && /^https:\/\//iu.test(row.url))) &&
-        (row.errorCode === null || typeof row.errorCode === 'string')
+        (row.errorCode === null || typeof row.errorCode === 'string') &&
+        (row.videoProgress == null || isVideoProgress(row.videoProgress))
     )
   );
 }

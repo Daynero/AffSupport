@@ -621,7 +621,12 @@ export function QuickCatalogs({
                       ) : (
                         <span className="flex items-center gap-2 text-caption text-ink-muted">
                           <Spinner />
-                          {t('quickCatalogPending')}
+                          {row.videoProgress
+                            ? t('quickCatalogRestitching', {
+                                done: row.videoProgress.done,
+                                total: row.videoProgress.total
+                              })
+                            : t('quickCatalogPending')}
                         </span>
                       )}
                       {isR2Space(teamId) && !receipt.canceled && rowState(row) !== 'canceled' && (

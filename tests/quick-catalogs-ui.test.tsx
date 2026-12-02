@@ -300,3 +300,25 @@ it('re-stitch shows the way to the space re-stitch settings (US1.5)', async () =
   expect(query.get('settings')).toBe('1');
   expect(query.get('tab')).toBe('restitch');
 });
+
+it('a row that waits for its re-stitched videos says how many are ready', async () => {
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      {
+        ordinal: 1,
+        catalogId: null,
+        state: 'pending',
+        name: null,
+        url: null,
+        errorCode: null,
+        videoProgress: { done: 1, total: 3 }
+      }
+    ]
+  });
+  renderCatalogs();
+  expect(await screen.findByText('Re-stitching videos: 1 of 3')).toBeTruthy();
+});

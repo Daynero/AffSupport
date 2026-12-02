@@ -739,6 +739,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameField_variant: 'Варіант каталогу',
   quickCatalogs: 'Швидкі каталоги',
   quickCatalogPending: 'Очікуємо готовий каталог',
+  quickCatalogRestitching: 'Перезашиваємо відео: {done} з {total}',
   quickCatalogNew: 'Новий пакет',
   quickCatalogLink: 'Посилання',
   quickCatalogDuplicate: 'Дублювати',
