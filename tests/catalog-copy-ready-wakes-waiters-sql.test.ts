@@ -96,3 +96,41 @@ it('a due quick row is due recovery, so an early wake dispatches the worker', as
   );
   expect(await due()).toBe(true);
 });
+
+it('a row that yields after a copy turned ready during its run resumes at once', async () => {
+  await db.root("update private.quick_catalog_rows set state='ready'");
+  const owner = '60000000-0000-4000-8000-000000000979';
+  const claim = async (attempt: string) =>
+    db.root(
+      "update private.quick_catalog_rows set state='running',claims=1,lease_owner=$2,lease_until=clock_timestamp()+interval '180 seconds',updated_at=clock_timestamp() where attempt_id=$1",
+      [attempt, owner]
+    );
+  const settleYield = async (attempt: string) =>
+    (
+      await db.root<{ settled: boolean }>(
+        'select public.service_settle_quick_catalog_row($1,1,$2,null,true,true) settled',
+        [attempt, owner]
+      )
+    )[0]!.settled;
+
+  // Beta 2026-12-02: the copy turned ready while the row held its lease, so the wake skipped it.
+  const missed = await waitingRow(team);
+  await claim(missed);
+  await db.root(
+    "update private.catalog_video_r2_copies set state='verifying',ready_at=null where team_id=$1",
+    [team]
+  );
+  await db.root(
+    "update private.catalog_video_r2_copies set state='ready',ready_at=clock_timestamp() where team_id=$1",
+    [team]
+  );
+  expect(await gate(missed)).toBe(true);
+  expect(await settleYield(missed)).toBe(true);
+  expect(await gate(missed)).toBe(false);
+
+  // Nothing turned ready during the run: the ordinary 15 s gate.
+  const quiet = await waitingRow(team);
+  await claim(quiet);
+  expect(await settleYield(quiet)).toBe(true);
+  expect(await gate(quiet)).toBe(true);
+});
