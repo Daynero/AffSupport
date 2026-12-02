@@ -15,12 +15,15 @@ import { useI18n } from '../../i18n';
 export function QuickCatalogList({
   teamId,
   epoch,
-  onOpen
+  onOpen,
+  onCount
 }: {
   teamId: string;
   /** Bumped when a batch was made, canceled or closed. */
   epoch: number;
   onOpen: (attemptKey: string) => void;
+  /** How many batches stand in the list, so the launch list does not call itself empty. */
+  onCount?: (count: number) => void;
 }) {
   const { t, language } = useI18n();
   const [items, setItems] = useState<QuickCatalogAttemptSummary[]>([]);
@@ -28,6 +31,11 @@ export function QuickCatalogList({
   const [loadingMore, setLoadingMore] = useState(false);
   const read = useRef(0);
   const active = items.some(item => item.active > 0);
+
+  useEffect(() => {
+    onCount?.(items.length);
+  }, [items.length, onCount]);
+  useEffect(() => () => onCount?.(0), [onCount]);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -77,15 +85,26 @@ export function QuickCatalogList({
                 className="quick-catalog-batch"
                 onClick={() => onOpen(item.attemptKey)}
               >
+                {/* Named by what it made (beta 2026-12-03): seven «Quick catalogs · 1» alike
+                    could not be told apart without opening each. */}
                 <span className="flex min-w-0 flex-col">
-                  <span className="font-medium">
-                    {t('quickCatalogBatchTitle', { count: item.total })}
+                  <span className="truncate font-medium" title={item.names.join(', ') || undefined}>
+                    {item.names.length
+                      ? item.total > 1
+                        ? t('quickCatalogBatchNamed', {
+                            name: item.names[0]!,
+                            more: item.total - 1
+                          })
+                        : item.names[0]
+                      : t('quickCatalogBatchTitle', { count: item.total })}
                   </span>
                   <span className="text-caption text-ink-muted">
-                    {stamp.format(new Date(item.createdAt))}
+                    {item.names.length
+                      ? `${t('quickCatalogBatchTitle', { count: item.total })} · ${stamp.format(new Date(item.createdAt))}`
+                      : stamp.format(new Date(item.createdAt))}
                   </span>
                 </span>
-                <span className="flex min-w-0 flex-col items-end gap-1 text-caption">
+                <span className="flex shrink-0 flex-col items-end gap-1 text-caption">
                   <span className={item.failed ? 'text-error-text' : 'text-ink-muted'}>
                     {item.failed
                       ? t('quickCatalogBatchReadyFailed', {

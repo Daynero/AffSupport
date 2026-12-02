@@ -62,6 +62,8 @@ export interface QuickCatalogAttemptSummary {
   ready: number;
   failed: number;
   active: number;
+  /** Its first ready catalogs' names, three at most; empty from a server without them. */
+  names: string[];
 }
 const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
 const isCursor = (value: unknown): value is QuickCatalogCursor & Record<string, unknown> =>
@@ -69,9 +71,10 @@ const isCursor = (value: unknown): value is QuickCatalogCursor & Record<string, 
   isLaunchUuid(value.id) &&
   typeof value.createdAt === 'string' &&
   Number.isFinite(Date.parse(value.createdAt));
-function isAttemptPage(
-  data: unknown
-): data is { items: QuickCatalogAttemptSummary[]; next: QuickCatalogCursor | null } {
+function isAttemptPage(data: unknown): data is {
+  items: (Omit<QuickCatalogAttemptSummary, 'names'> & { names?: string[] })[];
+  next: QuickCatalogCursor | null;
+} {
   return (
     isRecord(data) &&
     Array.isArray(data.items) &&
@@ -80,7 +83,11 @@ function isAttemptPage(
       item =>
         isCursor(item) &&
         isLaunchUuid(item.attemptKey) &&
-        ['total', 'ready', 'failed', 'active'].every(key => count(item[key]))
+        ['total', 'ready', 'failed', 'active'].every(key => count(item[key])) &&
+        (item.names === undefined ||
+          (Array.isArray(item.names) &&
+            item.names.length <= 3 &&
+            item.names.every(name => typeof name === 'string')))
     ) &&
     (data.next === null || isCursor(data.next))
   );
@@ -139,7 +146,10 @@ export const quickCatalogApi = {
     );
     throwRpc(error);
     if (!isAttemptPage(data)) throw new TeamApiError('INVALID_RESPONSE', false);
-    return data;
+    return {
+      items: data.items.map(item => ({ ...item, names: item.names ?? [] })),
+      next: data.next
+    };
   },
   async read(teamId: string, attemptKey: string) {
     const { data, error } = await withFreshSession(() =>

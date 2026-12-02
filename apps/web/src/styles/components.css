@@ -5806,10 +5806,11 @@
   transition: background-color var(--motion-fast);
 }
 .launch-name-variable[data-highlighted] {
-  background-color: var(--color-secondary-soft);
-  box-shadow:
-    inset 0 0 0 1px var(--color-secondary-border),
-    inset 0 -2px var(--color-secondary-solid);
+  /* Filled, not underlined: a 2px line under a chip that is already tinted and edged read as
+     unchanged next to the builder's highlighted block (beta 2026-12-03). */
+  background-color: var(--color-secondary-solid);
+  color: var(--color-secondary-on-solid);
+  box-shadow: inset 0 0 0 1px var(--color-secondary-solid);
 }
 .launch-name-inspector {
   padding: var(--space-2);
