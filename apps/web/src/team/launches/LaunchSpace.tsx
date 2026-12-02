@@ -1032,6 +1032,11 @@ function LaunchSpaceContent({
                   : undefined
               }
               actionsDisabled={archiveBusy || launchDeleteLocked(value.generationState)}
+              deleteNote={
+                launchDeleteLocked(value.generationState)
+                  ? t('launchesArchiveLockedNote')
+                  : undefined
+              }
             />
           ))}
         </div>

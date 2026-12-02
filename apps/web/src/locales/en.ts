@@ -911,6 +911,7 @@ export const en = {
   launchesDefaultsReviewed: 'Reviewed; keep my Launch draft',
   launchesCopy: 'Copy launch',
   launchesArchive: 'Delete launch',
+  launchesArchiveLockedNote: 'Cancel the launch generation first.',
   launchesCardActions: 'Launch actions',
   launchesSelectCard: 'Select launch',
   launchesCopyLink: 'Copy link to launch',

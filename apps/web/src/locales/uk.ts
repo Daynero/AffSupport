@@ -907,6 +907,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchesDefaultsReviewed: 'Переглянуто; залишити мою чернетку запуску',
   launchesCopy: 'Копіювати запуск',
   launchesArchive: 'Видалити запуск',
+  launchesArchiveLockedNote: 'Спершу скасуйте генерацію запуску.',
   launchesCardActions: 'Дії із запуском',
   launchesSelectCard: 'Обрати запуск',
   launchesCopyLink: 'Скопіювати посилання на запуск',
