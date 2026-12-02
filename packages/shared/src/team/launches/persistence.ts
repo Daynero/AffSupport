@@ -3,6 +3,7 @@ import { parseCatalogVideoRowProgress } from '../catalog-video-progress.js';
 import { parseLaunchNotes } from './notes.js';
 import { parseLaunchAssignmentState } from '../launch-assignment.js';
 import { isRecord } from '../contract.js';
+import { parseCatalogNameUsages } from '../catalog-name-usage.js';
 import {
   LAUNCH_GENERATION_STATES,
   LAUNCH_STEP_STATES,
@@ -202,6 +203,7 @@ export function parseLaunchRevision(value: unknown): LaunchRevision | null {
       (c.boundNames !== undefined &&
         (!Array.isArray(c.boundNames) ||
           !c.boundNames.every((name: unknown) => typeof name === 'string'))) ||
+      (c.boundUsages !== undefined && parseCatalogNameUsages(c.boundUsages) === null) ||
       typeof c.url !== 'string' ||
       (c.available !== undefined && typeof c.available !== 'boolean') ||
       (c.restitchMaterialId !== null && typeof c.restitchMaterialId !== 'string')
@@ -214,6 +216,9 @@ export function parseLaunchRevision(value: unknown): LaunchRevision | null {
       name: c.name,
       ...(typeof c.currentName === 'string' ? { currentName: c.currentName } : {}),
       ...(Array.isArray(c.boundNames) ? { boundNames: [...c.boundNames] as string[] } : {}),
+      ...(c.boundUsages !== undefined
+        ? { boundUsages: parseCatalogNameUsages(c.boundUsages) ?? [] }
+        : {}),
       url: c.url,
       available: typeof c.available === 'boolean' ? c.available : true,
       restitchMaterialId: c.restitchMaterialId

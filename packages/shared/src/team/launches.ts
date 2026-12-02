@@ -5,6 +5,7 @@ import type { LaunchNote } from './launches/notes.js';
 import type { LaunchAnalyticsStage } from './launches/lifecycle.js';
 import type { LaunchAssignmentState } from './launch-assignment.js';
 import type { CatalogVideoRowProgress } from './catalog-video-progress.js';
+import type { CatalogNameUsage } from './catalog-name-usage.js';
 export const LAUNCH_SCHEMA_VERSION = 1;
 export const LAUNCH_CAMPAIGN_MAX = 100;
 export const LAUNCH_BUDGET_MAX = 999999;
@@ -251,6 +252,8 @@ export interface LaunchRevision {
     /** Live material name; the original name above remains immutable. */
     currentName?: string;
     boundNames?: string[];
+    /** Names still used, with where (079 US4); absent from older servers. */
+    boundUsages?: CatalogNameUsage[];
     url: string;
     available?: boolean;
     restitchMaterialId: string | null;

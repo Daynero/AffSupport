@@ -1,3 +1,4 @@
+import { parseCatalogNameUsages, type CatalogNameUsage } from './catalog-name-usage.js';
 import { isRecord } from './contract.js';
 import { isLaunchUuid } from './launches.js';
 import { TEAM_ERROR_CODES, type TeamErrorCode } from './transport.js';
@@ -10,6 +11,8 @@ export interface CatalogRenameContext {
   impactVersion: string;
   /** Only names whose immutable saved links are proven to depend on them. */
   boundNames: string[];
+  /** The same names with the places that use them (079); absent from older servers. */
+  boundUsages?: CatalogNameUsage[];
   requiresAcknowledgement: boolean;
 }
 export interface CatalogRenameRequest {
@@ -56,6 +59,9 @@ export function parseCatalogRenameContext(value: unknown): CatalogRenameContext 
     value.requiresAcknowledgement !== value.boundNames.length > 0
   )
     return null;
+  const usages =
+    value.boundUsages === undefined ? undefined : parseCatalogNameUsages(value.boundUsages);
+  if (usages === null) return null;
   return {
     teamId: value.teamId,
     materialId: value.materialId,
@@ -63,6 +69,7 @@ export function parseCatalogRenameContext(value: unknown): CatalogRenameContext 
     materialVersion: value.materialVersion,
     impactVersion: value.impactVersion,
     boundNames: [...value.boundNames],
+    ...(usages ? { boundUsages: usages } : {}),
     requiresAcknowledgement: value.requiresAcknowledgement
   };
 }

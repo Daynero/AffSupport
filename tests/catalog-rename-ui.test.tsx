@@ -267,8 +267,9 @@ it('copies canonical result names while preserving immutable links and legacy la
       disabled={false}
     />
   );
-  expect(screen.getByText('Name saved in links: Original catalog')).toBeTruthy();
-  expect(screen.getByText('Name saved in links: Shared historical name')).toBeTruthy();
+  // An older server sends names without places: they were always link evidence.
+  expect(screen.getByText('Old name in links: Original catalog')).toBeTruthy();
+  expect(screen.getByText('Old name in links: Shared historical name')).toBeTruthy();
   expect(screen.getByText('Previously saved result label: Legacy result label')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Copy Catalog name' }));
   await waitFor(() => expect(write).toHaveBeenCalledWith('New catalog'));
@@ -352,4 +353,47 @@ it('loads rename only on intent and lets a later authoritative name replace the 
   );
   fireEvent.click(screen.getByRole('button', { name: 'Copy Catalog name' }));
   await waitFor(() => expect(write).toHaveBeenLastCalledWith('Original catalog'));
+});
+it('shows only names still used, with where they are used (079 US4)', async () => {
+  const config = launchConfig();
+  const preview = launchPreview(config, launchSources);
+  if (!preview.ok) throw new Error('fixture');
+  const revision: LaunchRevision = {
+    id: requestKey,
+    revisionNo: 1,
+    kind: 'generated',
+    config,
+    sources: launchSources,
+    baselineRevisionId: null,
+    baseline: preview.value,
+    overrides: {},
+    catalog: {
+      id: operationId,
+      materialId,
+      variant: 1,
+      name: 'Unused original',
+      currentName: 'Renamed catalog',
+      boundNames: ['In campaign', 'In both'],
+      boundUsages: [
+        { name: 'In both', places: ['campaign', 'sub'] },
+        { name: 'In campaign', places: ['campaign'] }
+      ],
+      url: 'https://example.invalid/catalog',
+      restitchMaterialId: null
+    },
+    createdAt: '2026-11-13T10:00:00Z'
+  };
+  render(
+    <LaunchResult
+      revision={revision}
+      overrides={revision.overrides}
+      onChange={vi.fn()}
+      onSave={vi.fn()}
+      editable
+      disabled={false}
+    />
+  );
+  expect(screen.getByText('Old name in links and campaigns: In both')).toBeTruthy();
+  expect(screen.getByText('Old name in campaigns: In campaign')).toBeTruthy();
+  expect(screen.queryByText(/Unused original/u)).toBeNull();
 });

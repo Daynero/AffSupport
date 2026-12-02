@@ -788,15 +788,18 @@ export const uk: Record<keyof typeof en, string> = {
   launchCatalogRenameTitle: 'Перейменувати каталог',
   launchCatalogRenameOk: 'ОК',
   launchCatalogRenameWarning:
-    'Каталог отримає нову назву. У готових посиланнях залишиться стара — ми покажемо її додатково під новою назвою, щоб ви могли звіритися.',
+    'Цю назву вже використано. Готові посилання й назви кампаній не зміняться. Стару назву покажемо дрібно під новою.',
   launchCatalogRenameNotSubmitted:
     'Перейменування не розпочалося. Цей запит не змінив назву каталогу. Спробуйте ще раз.',
   launchCatalogRenamePending:
     'Перейменовуємо каталог. Це вікно можна закрити — результат оновиться автоматично.',
   launchCatalogRenameLoading: 'Отримуємо актуальну назву каталогу…',
   launchCatalogRenameConnecting: 'Відновлюємо зв’язок із каталогом…',
-  launchCatalogRenameBoundName: 'Назва в посиланнях: {name}',
-  launchCatalogRenameOriginalName: 'Назва під час створення: {name}',
+  launchCatalogRenameBoundName: 'Стара назва в посиланнях: {name}',
+  launchCatalogRenameOldName: 'Стара назва {where}: {name}',
+  launchCatalogNameInLinks: 'в посиланнях',
+  launchCatalogNameInCampaigns: 'в кампаніях',
+  launchCatalogNameInBoth: 'в посиланнях і кампаніях',
   launchCatalogRenameLegacyName: 'Попередній підпис результату: {name}',
   launchCatalogRenameAliases: 'Попередні назви: {names}',
   launchCreativeChooseOrDrop: 'Оберіть креатив або перетягніть сюди',

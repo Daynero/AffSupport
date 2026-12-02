@@ -793,15 +793,18 @@ export const en = {
   launchCatalogRenameTitle: 'Rename catalog',
   launchCatalogRenameOk: 'OK',
   launchCatalogRenameWarning:
-    'The catalog will get its new name. Existing links will keep the old name, which we will also show beneath the new one for reference.',
+    'This name is already in use. Links and campaign names already made keep it. We show the old name small under the new one.',
   launchCatalogRenameNotSubmitted:
     'The rename did not start. This request did not change the catalog name. Please try again.',
   launchCatalogRenamePending:
     'Renaming the catalog. You can close this window; the result will update automatically.',
   launchCatalogRenameLoading: 'Loading the current catalog name…',
   launchCatalogRenameConnecting: 'Reconnecting to the catalog…',
-  launchCatalogRenameBoundName: 'Name saved in links: {name}',
-  launchCatalogRenameOriginalName: 'Name at creation: {name}',
+  launchCatalogRenameBoundName: 'Old name in links: {name}',
+  launchCatalogRenameOldName: 'Old name {where}: {name}',
+  launchCatalogNameInLinks: 'in links',
+  launchCatalogNameInCampaigns: 'in campaigns',
+  launchCatalogNameInBoth: 'in links and campaigns',
   launchCatalogRenameLegacyName: 'Previously saved result label: {name}',
   launchCatalogRenameAliases: 'Previous names: {names}',
   launchCreativeChooseOrDrop: 'Choose a creative or drop it here',

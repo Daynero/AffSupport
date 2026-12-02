@@ -302,7 +302,7 @@ it('rejects viewer/cross-actor mutation and stale binding acknowledgements', asy
   await expect(f.apply(command)).rejects.toThrow('SOURCE_CHANGED');
   expect(f.patch).not.toHaveBeenCalled();
 });
-it('commits one canonical operation, exhaustive old-name aliases/search and idempotent receipt', async () => {
+it('commits one canonical operation and drops an old name nothing used (079 US4.1)', async () => {
   const f = await fixture('Original searchable catalog');
   const command = await f.command();
   const completed = await f.apply(command);
@@ -313,23 +313,13 @@ it('commits one canonical operation, exhaustive old-name aliases/search and idem
   });
   expect(await f.apply(command)).toEqual(completed);
   expect(f.patch).toHaveBeenCalledOnce();
-  expect(await f.aliases()).toEqual([{ name: 'Original searchable catalog' }]);
+  expect(await f.aliases()).toEqual([]);
   const listed = await db.asUser<{ name: string; name_aliases: string[] }>(
     ACTOR,
     'select name,name_aliases from public.list_team_product_catalogs($1)where catalog_id=$2',
     [team, f.material]
   );
-  expect(listed).toEqual([
-    { name: command.newName, name_aliases: ['Original searchable catalog'] }
-  ]);
-  const search = (
-    await db.asUser<{ value: { items: Array<{ id: string }> } }>(
-      ACTOR,
-      'select public.search_materials($1,$2) value',
-      [team, 'Original searchable catalog']
-    )
-  )[0].value;
-  expect(JSON.stringify(search)).toContain(f.material);
+  expect(listed).toEqual([{ name: command.newName, name_aliases: [] }]);
   await expect(f.apply({ ...command, newName: 'Another' })).rejects.toThrow(
     'REQUEST_REUSE_CONFLICT'
   );
@@ -349,7 +339,7 @@ it('renames a freshly written catalog whose Drive content version is ahead of th
     errorCode: null
   });
   expect(f.patch).toHaveBeenCalledOnce();
-  expect(await f.aliases()).toEqual([{ name: 'Fresh catalog' }]);
+  expect(await f.aliases()).toEqual([]);
 });
 it('still refuses a rename whose source name moved after the dialog read it', async () => {
   const f = await fixture('Seen name');
@@ -741,4 +731,127 @@ it('fences a late material/name binding into a catalog intent while rename is un
   expect(
     await db.root('select checkpoint from private.catalog_generation_intents where id=$1', [intent])
   ).toEqual([{ checkpoint: {} }]);
+});
+
+/** A finished launch whose revision points at the catalog; returns its revision id. */
+async function boundLaunch(
+  material: string,
+  catalogName: string,
+  opts: { campaignName?: string; subValue?: string; overrideCampaignName?: string } = {}
+) {
+  const url = 'https://offer.test/?manual=plain';
+  const launch = (
+    await db.asUser<{ value: { id: string } }>(
+      ACTOR,
+      'select public.save_launch_draft($1,null,null,$2,$3::jsonb,null)value',
+      [team, crypto.randomUUID(), JSON.stringify({ originalUrl: url })]
+    )
+  )[0].value.id;
+  const revision = (
+    await db.root<{ id: string }>(
+      "insert into public.team_launch_revisions(team_id,launch_id,revision_no,result_kind,config,sources,original_url,generated_url,sub_values,result_overrides,created_by)values($1,$2,1,'generated','{\"method\":\"catalog\"}','{}',$3,$3,$4::jsonb,$5::jsonb,$6)returning id",
+      [
+        team,
+        launch,
+        url,
+        JSON.stringify(opts.subValue ? { sub1: opts.subValue } : {}),
+        JSON.stringify(
+          opts.overrideCampaignName
+            ? { campaigns: { '1': { name: opts.overrideCampaignName } } }
+            : {}
+        ),
+        ACTOR
+      ]
+    )
+  )[0].id;
+  await db.root(
+    "insert into public.team_launch_revision_catalogs(team_id,revision_id,catalog_id,material_id,variant,name_snapshot,sheet_url,settings_snapshot)values($1,$2,$3,$3,1,$4,'https://docs.google.com/spreadsheets/d/sheet/edit','{}')",
+    [team, revision, material, catalogName]
+  );
+  await db.root(
+    'insert into public.team_launch_campaigns(team_id,revision_id,ordinal,budget_usd,ad_start,ad_end,name)values($1,$2,1,25,1,3,$3)',
+    [team, revision, opts.campaignName ?? 'Offer $25 F25+ #1(1-3)']
+  );
+  return revision;
+}
+const usages = async (material: string) =>
+  (
+    await db.root<{ value: unknown }>('select private.catalog_bound_usages($1,$2)value', [
+      team,
+      material
+    ])
+  )[0].value;
+
+it('treats the catalog name inside a campaign name as a use (079 US4.3)', async () => {
+  const f = await fixture('Spring catalog');
+  const revision = await boundLaunch(f.material, 'Spring catalog', {
+    campaignName: 'Offer | Spring catalog | $25'
+  });
+  expect(await usages(f.material)).toEqual([{ name: 'Spring catalog', places: ['campaign'] }]);
+  expect(await f.context()).toMatchObject({
+    boundNames: ['Spring catalog'],
+    boundUsages: [{ name: 'Spring catalog', places: ['campaign'] }],
+    requiresAcknowledgement: true
+  });
+  expect(await f.apply(await f.command('Summer catalog'))).toMatchObject({ state: 'confirmed' });
+  expect(await f.aliases()).toEqual([{ name: 'Spring catalog' }]);
+  const projection = (
+    await db.root<{ value: { catalog: unknown } }>(
+      'select private.launch_revision_json($1,$2)value',
+      [team, revision]
+    )
+  )[0].value;
+  expect(projection.catalog).toMatchObject({
+    currentName: 'Summer catalog',
+    boundUsages: [{ name: 'Spring catalog', places: ['campaign'] }]
+  });
+  const listed = await db.asUser<{ name_aliases: string[] }>(
+    ACTOR,
+    'select name_aliases from public.list_team_product_catalogs($1)where catalog_id=$2',
+    [team, f.material]
+  );
+  expect(listed).toEqual([{ name_aliases: ['Spring catalog'] }]);
+});
+
+it('counts an edited campaign name in the result and names every place', async () => {
+  const f = await fixture('Edited catalog');
+  await boundLaunch(f.material, 'Edited catalog', {
+    subValue: 'buyer-Edited catalog',
+    overrideCampaignName: 'Edited catalog / manual'
+  });
+  expect(await usages(f.material)).toEqual([
+    { name: 'Edited catalog', places: ['campaign', 'sub'] }
+  ]);
+});
+
+it('a direct (R2) rename keeps a used name and never keeps intermediate names (079 US4.4)', async () => {
+  const f = await fixture('Used name');
+  await boundLaunch(f.material, 'Used name', { subValue: 'buyer-Used name' });
+  const rename = (name: string) =>
+    db.root('update public.team_materials set name=$2 where id=$1', [f.material, name]);
+  await rename('Middle name');
+  await rename('Final name');
+  expect(await f.aliases()).toEqual([{ name: 'Used name' }]);
+  expect(await usages(f.material)).toEqual([{ name: 'Used name', places: ['sub'] }]);
+  const search = (
+    await db.asUser<{ value: { items: Array<{ id: string }> } }>(
+      ACTOR,
+      'select public.search_materials($1,$2) value',
+      [team, 'Used name']
+    )
+  )[0].value;
+  expect(JSON.stringify(search)).toContain(f.material);
+});
+
+it('a catalog nothing used renames fully on every path (079 FR-023/024)', async () => {
+  const f = await fixture('Quick catalog');
+  await db.root('update public.team_materials set name=$2 where id=$1', [f.material, 'Renamed']);
+  expect(await f.aliases()).toEqual([]);
+  expect(await usages(f.material)).toEqual([]);
+  // An alias for a name nothing used is refused at the table itself.
+  await db.root(
+    'insert into private.catalog_name_aliases(team_id,material_id,name,operation_id)values($1,$2,$3,null)',
+    [team, f.material, 'Never used']
+  );
+  expect(await f.aliases()).toEqual([]);
 });

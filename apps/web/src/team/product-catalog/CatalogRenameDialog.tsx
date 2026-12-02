@@ -7,7 +7,7 @@ import type {
 import { Button, FormField, Input, Modal } from '../../components/ui/index.js';
 import { useI18n } from '../../i18n.js';
 import {
-  catalogRenameApi,
+  catalogRenameClientFor,
   matchingCatalogRenameReceipt,
   type CatalogRenameClient
 } from '../../api/catalog-rename.js';
@@ -31,6 +31,7 @@ import {
   type TeamFileAttemptFlow
 } from '../../analytics/service.js';
 import { reportFileAttemptError } from '../catalog/useMaterialActions.js';
+import { catalogNameWhereKey, oldCatalogNames } from './catalogNameUsage.js';
 
 export interface CatalogRenameDialogProps {
   teamId: string;
@@ -61,8 +62,9 @@ export function CatalogRenameDialog(props: CatalogRenameDialogProps) {
   const epoch = usePrivateCacheEpoch();
   return (
     <CatalogRenameSession
-      key={`${epoch}:${props.teamId}:${props.materialId}:${privateClientId(props.client ?? catalogRenameApi)}`}
+      key={`${epoch}:${props.teamId}:${props.materialId}:${privateClientId(props.client ?? catalogRenameClientFor(props.teamId))}`}
       {...props}
+      client={props.client ?? catalogRenameClientFor(props.teamId)}
     />
   );
 }
@@ -75,7 +77,7 @@ function CatalogRenameSession({
   onClose,
   onRenamed,
   surface = 'material',
-  client = catalogRenameApi
+  client = catalogRenameClientFor(teamId)
 }: CatalogRenameDialogProps) {
   const { t } = useI18n();
   const inputId = useId();
@@ -336,8 +338,11 @@ function CatalogRenameSession({
           <div className="catalog-rename-warning" role="note">
             <p>{t('launchCatalogRenameWarning')}</p>
             <ul>
-              {context.boundNames.map(bound => (
-                <li key={bound}>{bound}</li>
+              {oldCatalogNames('', context.boundUsages, context.boundNames).map(usage => (
+                <li key={usage.name}>
+                  {usage.name}{' '}
+                  <span className="text-muted">{t(catalogNameWhereKey(usage.places))}</span>
+                </li>
               ))}
             </ul>
           </div>

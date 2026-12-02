@@ -7,6 +7,7 @@ import {
   type CatalogRenameReceipt
 } from '@video-compressor/shared';
 import { invokeTeamFunction, TeamApiError } from './team.js';
+import { isR2Space, spaceStorageApi } from './space-storage.js';
 import { privateCacheActor, privateCacheEpoch } from '../team/private-cache-scope.js';
 
 export interface CatalogRenameRead {
@@ -85,3 +86,56 @@ export const catalogRenameApi: CatalogRenameClient = {
     return result === null ? null : matchingCatalogRenameReceipt(result, input);
   }
 };
+
+/**
+ * R2 spaces (057): a catalog has no Drive file, so the name lives only in
+ * Soty and one space mutation renames it at once. The rename context (which
+ * names are in use, 079 US4) is the same server read as on Drive; the server
+ * keeps a used old name by itself whichever path renamed the catalog.
+ */
+export const r2CatalogRenameApi: CatalogRenameClient = {
+  context: (input, signal) => catalogRenameApi.context(input, signal),
+  async submit(input, signal) {
+    const current = capture(input.expectedActorId);
+    const command = parseCatalogRenameRequest(input);
+    if (!command) throw new TeamApiError('INVALID_INPUT', false);
+    signal?.throwIfAborted();
+    const result = await spaceStorageApi.mutate({
+      teamId: command.teamId,
+      action: 'rename',
+      materialIds: [command.materialId],
+      name: command.newName
+    });
+    current();
+    const renamed = result.materials.find(material => material.id === command.materialId);
+    if (!renamed) throw new TeamApiError('INVALID_RESPONSE', false);
+    return {
+      teamId: command.teamId,
+      materialId: command.materialId,
+      requestKey: command.requestKey,
+      operationId: null,
+      state: 'confirmed',
+      currentName: renamed.name,
+      errorCode: null
+    };
+  },
+  // The mutation is one request: a fence left by a closed tab settles on the
+  // name the server holds now.
+  async status(input, signal) {
+    const context = await catalogRenameApi.context(input, signal);
+    return {
+      teamId: input.teamId,
+      materialId: input.materialId,
+      requestKey: input.requestKey,
+      operationId: null,
+      state: 'confirmed',
+      currentName: context.currentName,
+      errorCode: null
+    };
+  }
+};
+
+/** The rename client for this space's storage. */
+export function catalogRenameClientFor(teamId: string): CatalogRenameClient {
+  return isR2Space(teamId) ? r2CatalogRenameApi : catalogRenameApi;
+}

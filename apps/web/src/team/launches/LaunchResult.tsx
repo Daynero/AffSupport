@@ -21,6 +21,7 @@ import { LaunchResultCreatives } from './LaunchResultCreatives';
 import { launchAction } from './analytics';
 import { campaignCountLabel } from './campaignCountLabel';
 import { LazyCatalogRenameDialog } from '../product-catalog/LazyCatalogRenameDialog.js';
+import { catalogNameWhereKey, oldCatalogNames } from '../product-catalog/catalogNameUsage.js';
 
 const CatalogCreatedPublicationStatus = lazy(() =>
   import('../product-catalog/CatalogCreatedPublicationStatus').then(module => ({
@@ -215,19 +216,19 @@ export function LaunchResult({
                     ) : undefined
                   }
                 />
-                {[...new Set(revision.catalog.boundNames ?? [])]
-                  .filter(name => name !== catalogName)
-                  .map(name => (
-                    <p key={name} className="launch-result-hint">
-                      {t('launchCatalogRenameBoundName', { name })}
-                    </p>
-                  ))}
-                {revision.catalog.name !== catalogName &&
-                  !(revision.catalog.boundNames ?? []).includes(revision.catalog.name) && (
-                    <p className="launch-result-hint">
-                      {t('launchCatalogRenameOriginalName', { name: revision.catalog.name })}
-                    </p>
-                  )}
+                {/* Only a name still used somewhere stays visible (079 US4). */}
+                {oldCatalogNames(
+                  catalogName,
+                  revision.catalog.boundUsages,
+                  revision.catalog.boundNames
+                ).map(usage => (
+                  <p key={usage.name} className="launch-result-hint">
+                    {t('launchCatalogRenameOldName', {
+                      name: usage.name,
+                      where: t(catalogNameWhereKey(usage.places))
+                    })}
+                  </p>
+                ))}
                 {legacyCatalogName && (
                   <p className="launch-result-hint">
                     {t('launchCatalogRenameLegacyName', { name: legacyCatalogName })}
