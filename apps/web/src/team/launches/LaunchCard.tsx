@@ -37,7 +37,8 @@ export function LaunchCard({
   selected = false,
   onSelectedChange,
   queueState,
-  actionsDisabled = false
+  actionsDisabled = false,
+  deleteNote
 }: {
   value: LaunchSummary;
   onOpen: () => void;
@@ -46,6 +47,8 @@ export function LaunchCard({
   selected?: boolean;
   onSelectedChange?: (selected: boolean, modifiers?: { shiftKey: boolean }) => void;
   actionsDisabled?: boolean;
+  /** Why "Delete" cannot run now, shown under it while it is dimmed. */
+  deleteNote?: string;
   queueState?: LaunchCardState;
 }) {
   const { t, language } = useI18n();
@@ -236,6 +239,7 @@ export function LaunchCard({
                         icon: <Trash2 size={ICON_SIZE} />,
                         destructive: true,
                         disabled: actionsDisabled,
+                        ...(actionsDisabled && deleteNote ? { note: deleteNote } : {}),
                         onSelect: onDelete
                       }
                     ]

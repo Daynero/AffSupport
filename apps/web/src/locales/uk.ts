@@ -184,6 +184,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogWaitNeedsReauth:
     'Простір утратив підключення до Google Drive — відео не готуються, доки власник не підключить Drive знову.',
   catalogWaitSpaceBlocked: 'Простір призупинено — відео не готуються, доки тариф не продовжено.',
+  catalogWaitImagePoolUnconfirmed:
+    'Картинки для каталогу зараз не підтверджено, тому каталог не зібрано. Відео збережено — продовжте створення за кілька хвилин.',
   catalogWaitAgentUpdateRequired:
     'Soty на комп’ютері з фоновою роботою застарів — оновіть його, і відео почнуть готуватися.',
   catalogFixReconnectDrive: 'Підключити Drive знову',
@@ -490,6 +492,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogVideoR2StatusDrive: 'Drive',
   catalogVideoR2StatusPending: 'Копія готується',
   catalogVideoR2StatusCopied: 'Копія готова, таблиця ще на Drive',
+  catalogDeleteDetachedNote:
+    'Каталоги з попередньої папки Drive Soty лише прибере зі списку: доступу до тієї папки в нього вже немає, тож таблиці лишаться там на Google Drive.',
   catalogVideoR2DeleteWarning:
     'Каталоги з відео в R2 видаляються остаточно: відео з R2 зникає одразу, посилання на нього в таблиці перестають працювати, а в кошику Soty такого каталогу не буде.',
   catalogVideoR2AvailabilityFailed: 'Не вдалося перевірити, чи доступне копіювання відео в R2.',
@@ -1016,6 +1020,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchesDefaultsReviewed: 'Переглянуто; залишити мою чернетку запуску',
   launchesCopy: 'Копіювати запуск',
   launchesArchive: 'Видалити запуск',
+  launchesArchiveLockedNote: 'Спершу скасуйте генерацію запуску.',
   launchesCardActions: 'Дії із запуском',
   launchesSelectCard: 'Обрати запуск',
   launchesCopyLink: 'Скопіювати посилання на запуск',
