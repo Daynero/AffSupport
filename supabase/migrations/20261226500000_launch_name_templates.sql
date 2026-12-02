@@ -117,7 +117,7 @@ begin
   );
   select * into saved from private.launch_name_templates where team_id = p_team;
   if saved.version::text is distinct from p_expected_version then
-    raise exception 'LAUNCH_VERSION_CONFLICT' using errcode = '40001';
+    raise exception 'LAUNCH_VERSION_CONFLICT' using errcode = 'PT409';
   end if;
 
   insert into private.launch_name_templates as current_templates(team_id, campaign, catalog)

@@ -103,7 +103,7 @@ begin
     where team_id = p_team and actor_id = p_actor and attempt_key = p_attempt_key;
   if found then
     if attempt.command_digest is not null and attempt.command_digest <> digest then
-      raise exception 'REQUEST_REUSE_CONFLICT' using errcode = '40001';
+      raise exception 'REQUEST_REUSE_CONFLICT' using errcode = 'PT409';
     end if;
     return private.quick_catalog_receipt(attempt.id);
   end if;

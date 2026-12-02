@@ -84,6 +84,7 @@ import { TeamScreenCache } from './team-bridge/screen-cache.js';
 import { TeamPosterBridge } from './team-bridge/poster.js';
 import { SpaceDerivativeBridge } from './team-bridge/r2-derivatives.js';
 import { CreativeLibraryProcessBridge } from './team-bridge/library.js';
+import { fetchSourceRange } from './team-bridge/r2-transfer.js';
 import { TeamTransferClient } from './team-bridge/transfer.js';
 import { TeamSourceCache } from './team-bridge/source-cache.js';
 import { defaultQualityForInstalledModels, whisperAvailable } from './whisper/tools.js';
@@ -293,6 +294,29 @@ const stitchQueue = new StitchQueue({
   }
 });
 stitcherEvents.publishOn(channelHub, 'stitcher');
+
+/**
+ * A catalog variant's process may only reach Soty's backend, or Google's upload host with a PUT;
+ * anything else is refused before a byte leaves the computer.
+ */
+function assertProcessDestination(
+  input: Parameters<typeof fetch>[0],
+  init: RequestInit | undefined
+): void {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.origin === config.backendOrigin) return;
+  if (
+    url.protocol === 'https:' &&
+    ['www.googleapis.com', 'content.googleapis.com'].includes(url.hostname) &&
+    !url.port &&
+    !url.username &&
+    !url.password &&
+    !url.hash &&
+    init?.method === 'PUT'
+  )
+    return;
+  throw new Error('PERMISSION_DENIED');
+}
 
 function broadcast(type: AgentEventType = 'state') {
   agentEvents.broadcast({ type, state: queue.state() });
@@ -572,29 +596,21 @@ const protectedCatalogVariantProcess: NonNullable<
   ended
 ) => {
   if (isRecord(request.options) && typeof request.options.restitchSelectionRootId !== 'string') {
-    const authorizedFetch: typeof fetch = async (input, init) => {
+    const authorizedInit = async (
+      input: Parameters<typeof fetch>[0],
+      init: RequestInit | undefined
+    ): Promise<RequestInit> => {
       await authorizeParent();
       upstreamSignal.throwIfAborted();
-      const url = new URL(input instanceof Request ? input.url : String(input));
-      if (
-        url.origin !== config.backendOrigin &&
-        !(
-          url.protocol === 'https:' &&
-          ['www.googleapis.com', 'content.googleapis.com'].includes(url.hostname) &&
-          !url.port &&
-          !url.username &&
-          !url.password &&
-          !url.hash &&
-          init?.method === 'PUT'
-        )
-      )
-        throw new Error('PERMISSION_DENIED');
-      return fetch(input, {
+      assertProcessDestination(input, init);
+      return {
         ...init,
         redirect: init?.redirect === 'manual' ? 'manual' : 'error',
         signal: AbortSignal.any([upstreamSignal, ...(init?.signal ? [init.signal] : [])])
-      });
+      };
     };
+    const authorizedFetch: typeof fetch = async (input, init) =>
+      fetch(input, await authorizedInit(input, init));
     return settleCatalogVariantProcess({
       operationId: request.operationId,
       signal: upstreamSignal,
@@ -605,6 +621,8 @@ const protectedCatalogVariantProcess: NonNullable<
         teamProcessBridge.processProtected(request, {
           transfer: new TeamTransferClient({
             fetchImpl: authorizedFetch,
+            rangeFetchImpl: async (url, init) =>
+              fetchSourceRange(url, await authorizedInit(url, init)),
             sourceCache: teamSourceCache
           }),
           delegate: restitchDelegate,
@@ -638,30 +656,29 @@ const protectedCatalogVariantProcess: NonNullable<
       enrollment.enrollmentId,
       request.operationId,
       async ({ provider, context, sourceFetch, authorize, signal }) => {
-        const protectedFetch: typeof fetch = async (input, init) => {
+        const protectedInit = async (
+          input: Parameters<typeof fetch>[0],
+          init: RequestInit | undefined
+        ): Promise<RequestInit> => {
           await authorizeParent();
           await authorize();
           signal.throwIfAborted();
-          const url = new URL(input instanceof Request ? input.url : String(input));
-          if (url.href === request.transferUrl) return sourceFetch(input, init);
-          if (
-            url.origin !== config.backendOrigin &&
-            !(
-              url.protocol === 'https:' &&
-              ['www.googleapis.com', 'content.googleapis.com'].includes(url.hostname) &&
-              !url.port &&
-              !url.username &&
-              !url.password &&
-              !url.hash &&
-              init?.method === 'PUT'
-            )
-          )
-            throw new Error('PERMISSION_DENIED');
-          return fetch(input, {
+          assertProcessDestination(input, init);
+          return {
             ...init,
             redirect: init?.redirect === 'manual' ? 'manual' : 'error',
             signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])])
-          });
+          };
+        };
+        const protectedFetch: typeof fetch = async (input, init) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          if (url.href === request.transferUrl) {
+            await authorizeParent();
+            await authorize();
+            signal.throwIfAborted();
+            return sourceFetch(input, init);
+          }
+          return fetch(input, await protectedInit(input, init));
         };
         const delegate = createRestitchDelegate({
           embedding: () => queue.state().settings.imageEmbedding,
@@ -687,6 +704,8 @@ const protectedCatalogVariantProcess: NonNullable<
             teamProcessBridge.processProtected(request, {
               transfer: new TeamTransferClient({
                 fetchImpl: protectedFetch,
+                rangeFetchImpl: async (url, init) =>
+                  fetchSourceRange(url, await protectedInit(url, init)),
                 sourceCache: teamSourceCache
               }),
               delegate,

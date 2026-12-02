@@ -6,7 +6,12 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TeamFileOperationResult, TeamTransferGrant } from '@video-compressor/shared';
 import type { TeamSourceCache } from './source-cache.js';
-import { isSpaceAgentSourceUrl, isSpaceStorageBase, SpaceR2Transfer } from './r2-transfer.js';
+import {
+  isSpaceAgentSourceUrl,
+  isSpaceStorageBase,
+  SpaceR2Transfer,
+  type SpaceRangeFetch
+} from './r2-transfer.js';
 import { TeamSourceIntegrityError } from './source-integrity.js';
 
 const MAX_RANGE_BYTES = 32 * 1024 * 1024;
@@ -107,6 +112,8 @@ export interface TeamResultUploadRequest {
 
 export interface TeamTransferClientOptions {
   fetchImpl?: typeof fetch;
+  /** 057: how an R2 source range is read (see `SpaceTransferOptions.rangeFetchImpl`). */
+  rangeFetchImpl?: SpaceRangeFetch;
   temporaryRoot?: string;
   /**
    * Sources already held on this computer, by content identity. When the first ranged read
@@ -133,6 +140,7 @@ export class TeamTransferClient {
       options.space ??
       new SpaceR2Transfer({
         ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+        ...(options.rangeFetchImpl ? { rangeFetchImpl: options.rangeFetchImpl } : {}),
         temporaryRoot: this.#temporaryRoot,
         sourceCache:
           cache?.placeContent && cache.keepContent

@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, realpath, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { access, copyFile, link, lstat, mkdir, realpath, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { TeamTransferGrant } from '@video-compressor/shared';
 import { selectOutputFolder } from '../files/picker.js';
@@ -261,7 +262,9 @@ export class TeamDownloadBridge {
         checkCanceled();
         await this.#beforeSave();
         checkCanceled();
-        let fileRoot = destinationRoot;
+        // Compared by the disk's own spelling: on a case-insensitive disk (macOS, Windows) an
+        // existing «Promo» answers for «promo», and macOS may store a Cyrillic name decomposed.
+        let fileRoot = folders.length > 0 ? await realpath(destinationRoot) : destinationRoot;
         for (const folder of folders) {
           checkCanceled();
           const child = path.join(fileRoot, folder);
@@ -269,9 +272,10 @@ export class TeamDownloadBridge {
           await mkdir(child).catch(error => {
             if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
           });
-          if (!(await lstat(child)).isDirectory() || (await realpath(child)) !== child)
-            throw new Error('INVALID_INPUT');
-          fileRoot = child;
+          if (!(await lstat(child)).isDirectory()) throw new Error('INVALID_INPUT');
+          const real = await realpath(child);
+          if (path.dirname(real) !== fileRoot) throw new Error('INVALID_INPUT');
+          fileRoot = real;
         }
         checkCanceled();
         const target = await copyWithoutOverwrite(produced, fileRoot, finalName);
@@ -371,14 +375,39 @@ async function copyWithoutOverwrite(source: string, destinationRoot: string, fil
     const candidateName = attempt === 0 ? fileName : `${stem} (${attempt})${extension}`;
     const candidate = path.join(destinationRoot, candidateName);
     if (path.dirname(candidate) !== destinationRoot) throw new Error('INVALID_INPUT');
+    if (await exists(candidate)) continue;
+    // Copied under a hidden name first: a copy cut short (full disk, unplugged drive) never
+    // leaves a truncated file under the clean name.
+    const partial = path.join(destinationRoot, `.${randomUUID()}.soty-partial`);
     try {
-      await copyFile(source, candidate, constants.COPYFILE_EXCL);
-      return candidate;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      await copyFile(source, partial, constants.COPYFILE_EXCL);
+      if (await placeExclusively(partial, candidate)) return candidate;
+    } finally {
+      await unlink(partial).catch(() => undefined);
     }
   }
   throw new Error('NAME_CONFLICT');
+}
+
+async function exists(file: string): Promise<boolean> {
+  return access(file).then(
+    () => true,
+    () => false
+  );
+}
+
+/** Puts `from` at `to` unless something already holds that name; false when it does. */
+async function placeExclusively(from: string, to: string): Promise<boolean> {
+  try {
+    await link(from, to);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    // FAT/exFAT drives have no hard links: a rename after the check is the best they allow.
+    if (await exists(to)) return false;
+    await rename(from, to);
+    return true;
+  }
 }
 
 interface NormalizedProcess {

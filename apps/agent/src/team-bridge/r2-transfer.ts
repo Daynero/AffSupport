@@ -67,8 +67,16 @@ export function isSpaceStorageBase(value: string): boolean {
   return url !== null && url.pathname.replace(/\/$/u, '').endsWith(FUNCTION_PATH);
 }
 
+export type SpaceRangeFetch = (url: string, init: RequestInit) => Promise<Response>;
+
 export interface SpaceTransferOptions {
   fetchImpl?: typeof fetch;
+  /**
+   * How a source range is read. Defaults to the native HTTP reader below; a caller that wraps
+   * `fetchImpl` for authorization wraps `fetchSourceRange` the same way instead of handing its
+   * Undici-based fetch here (an Undici body paused for a disk write can end the process).
+   */
+  rangeFetchImpl?: SpaceRangeFetch;
   temporaryRoot?: string;
   /** Where part journals live; a resumed upload finds them here. Defaults under temporaryRoot. */
   journalRoot?: string;
@@ -94,7 +102,7 @@ interface UploadJournal {
 
 export class SpaceR2Transfer {
   readonly #fetch: typeof fetch;
-  readonly #fetchRange: (url: string, init: RequestInit) => Promise<Response>;
+  readonly #fetchRange: SpaceRangeFetch;
   readonly #temporaryRoot: string;
   readonly #journalRoot: string;
   readonly #sourceCache: Pick<TeamSourceCache, 'placeContent' | 'keepContent'> | null;
@@ -103,7 +111,7 @@ export class SpaceR2Transfer {
 
   constructor(options: SpaceTransferOptions = {}) {
     this.#fetch = options.fetchImpl ?? fetch;
-    this.#fetchRange = options.fetchImpl ?? fetchSourceRange;
+    this.#fetchRange = options.rangeFetchImpl ?? options.fetchImpl ?? fetchSourceRange;
     this.#temporaryRoot = options.temporaryRoot ?? os.tmpdir();
     this.#journalRoot = options.journalRoot ?? path.join(this.#temporaryRoot, 'soty-space-uploads');
     this.#sourceCache = options.sourceCache ?? null;
@@ -588,7 +596,11 @@ export class SpaceR2Transfer {
 // Node's bundled Undici can terminate the process if the peer ends a socket while
 // a streamed body is paused for a disk write (nodejs/undici#5360). The native HTTP
 // stream handles that as a stream error. The caller still owns retries and integrity.
-function fetchSourceRange(url: string, init: RequestInit): Promise<Response> {
+// A stalled socket (Wi-Fi change, a Mac waking from sleep) gets no answer and no error; after
+// this long without a byte in either direction the request is destroyed and the range retried.
+const SOURCE_RANGE_IDLE_MS = 60_000;
+
+export function fetchSourceRange(url: string, init: RequestInit): Promise<Response> {
   return new Promise((resolve, reject) => {
     const address = new URL(url);
     const get = address.protocol === 'https:' ? httpsGet : httpGet;
@@ -619,7 +631,10 @@ function fetchSourceRange(url: string, init: RequestInit): Promise<Response> {
         resolve(new Response(body, { status, headers: responseHeaders }));
       }
     );
-    request.once('error', () => reject(transient(0)));
+    // `on`, not `once`: a second error from the same request must not become an uncaught one.
+    // After the response settles, a late error reaches the body stream; here it is only swallowed.
+    request.on('error', () => reject(transient(0)));
+    request.setTimeout(SOURCE_RANGE_IDLE_MS, () => request.destroy(transient(0)));
   });
 }
 

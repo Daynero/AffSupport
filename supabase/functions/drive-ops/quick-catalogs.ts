@@ -11,6 +11,7 @@ import type { ServiceRpcClient } from '../_shared/credentials.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
 import { isRecord } from '../_shared/validation.ts';
+import { CatalogStepYield } from './creative-image-pool.ts';
 import { parseCreateProductCatalogRequest } from './product-catalog.ts';
 
 async function rpc(service: ServiceRpcClient, name: string, args: Record<string, unknown>) {
@@ -99,6 +100,9 @@ export async function runQuickCatalogRows(
 
       let code: string | null = null;
       let retry = true;
+      // A step that stopped to wait (R2 copies of its videos still being made, or another pass
+      // holding the creation) is not a failed attempt: it comes back soon without spending one.
+      let yielded = false;
       try {
         const { nameSnapshot, ...request } = row.request;
         const parsed = parseCreateProductCatalogRequest(request);
@@ -127,16 +131,24 @@ export async function runQuickCatalogRows(
           });
         }
       } catch (cause) {
-        const failure = launchFailure(cause);
-        code = failure.code;
-        retry = failure.retryable;
+        if (
+          cause instanceof CatalogStepYield ||
+          (cause instanceof TeamFunctionError && cause.code === 'GROUP_RECONCILING')
+        ) {
+          yielded = true;
+        } else {
+          const failure = launchFailure(cause);
+          code = failure.code;
+          retry = failure.retryable;
+        }
       }
       return rpc(service, 'service_settle_quick_catalog_row', {
         p_attempt: row.attemptId,
         p_ordinal: row.ordinal,
         p_owner: owner,
         p_code: code,
-        p_retry: retry
+        p_retry: retry,
+        ...(yielded ? { p_yield: true } : {})
       });
     })
   );

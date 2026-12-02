@@ -46,7 +46,7 @@ select is(public.set_launch_name_templates('c0790000-0000-4000-8000-000000000001
   'retry returns the accepted version even when the expected version is now stale');
 select throws_ok(
   $$select public.set_launch_name_templates('c0790000-0000-4000-8000-000000000001',null,'template-stale',null,null)$$,
-  '40001','LAUNCH_VERSION_CONFLICT','a new request cannot overwrite the current version');
+  'PT409','LAUNCH_VERSION_CONFLICT','a new request cannot overwrite the current version');
 set local "request.jwt.claim.sub" = 'c0790000-0000-4000-8000-000000000003';
 select is(public.get_launch_name_templates('c0790000-0000-4000-8000-000000000001')->'campaign',
   '[{"kind":"text","text":"  Intro  "},{"kind":"field","field":"catalogMark"}]'::jsonb,'viewer reads the saved literal text and catalog marker');
@@ -65,7 +65,7 @@ select throws_ok($$select public.service_accept_launch_generation_before_video(
   'c0790000-0000-4000-8000-000000000001','c0790000-0000-4000-8000-000000000006',
   'c0790000-0000-4000-8000-000000000002','1','template-admit','digest','{}','{}',
   '{"nameTemplateVersion":null}')$$,
-  '40001','LAUNCH_VERSION_CONFLICT','stale template fails before generation is admitted');
+  'PT409','LAUNCH_VERSION_CONFLICT','stale template fails before generation is admitted');
 select throws_ok($$select public.service_accept_launch_generation_before_video(
   'c0790000-0000-4000-8000-000000000001','c0790000-0000-4000-8000-000000000006',
   'c0790000-0000-4000-8000-000000000002','1','template-admit','digest','{}','{}',

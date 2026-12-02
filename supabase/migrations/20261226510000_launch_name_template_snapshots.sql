@@ -84,7 +84,7 @@ begin
     select * into templates from private.launch_name_templates where team_id = p_team;
     if p_preview->'nameTemplateVersion' is distinct from
        coalesce(to_jsonb(templates.version::text), 'null'::jsonb) then
-      raise exception 'LAUNCH_VERSION_CONFLICT' using errcode = '40001';
+      raise exception 'LAUNCH_VERSION_CONFLICT' using errcode = 'PT409';
     end if;
   end if;
 

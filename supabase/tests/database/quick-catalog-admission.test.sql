@@ -1,5 +1,5 @@
 begin;
-select plan(12);
+select plan(16);
 select ok(not has_table_privilege('authenticated', 'private.quick_catalog_rows', 'select,insert,update,delete'),
   'frozen commands are private');
 select ok(not has_function_privilege('authenticated', 'public.service_claim_quick_catalog_rows(uuid,integer,uuid)', 'execute'),
@@ -35,13 +35,28 @@ select throws_ok($$select public.service_admit_quick_catalogs(
     'c0791000-0000-4000-8000-000000000002','c0791000-0000-4000-8000-000000000001',
     'c0791000-0000-4000-8000-000000000003',
     '[{"teamId":"c0791000-0000-4000-8000-000000000002","sourceLink":"https://other.invalid/","productCount":1}]'
-  )$$,'40001','REQUEST_REUSE_CONFLICT','a retry cannot replace the frozen command');
+  )$$,'PT409','REQUEST_REUSE_CONFLICT','a retry cannot replace the frozen command');
 select is(jsonb_array_length(public.service_claim_quick_catalog_rows(
   'c0791000-0000-4000-8000-000000000004',4,(pg_temp.admit_quick()->>'id')::uuid)),
   1,'a worker leases the pending row');
 select is(jsonb_array_length(public.service_claim_quick_catalog_rows(
   'c0791000-0000-4000-8000-000000000005',4,(pg_temp.admit_quick()->>'id')::uuid)),
   0,'another worker cannot claim the same lease');
+select ok(public.service_settle_quick_catalog_row(
+  (pg_temp.admit_quick()->>'id')::uuid, 1, 'c0791000-0000-4000-8000-000000000004', null, true, true),
+  'a step waiting for its video copies settles as a yield');
+select is((select state || ':' || claims from private.quick_catalog_rows
+  where attempt_id = (pg_temp.admit_quick()->>'id')::uuid),'pending:0',
+  'a yield comes back without spending a claim');
+update private.quick_catalog_rows set state = 'running', claims = 24, lease_owner = gen_random_uuid(),
+  lease_until = clock_timestamp() - interval '1 second'
+  where attempt_id = (pg_temp.admit_quick()->>'id')::uuid;
+select is(jsonb_array_length(public.service_claim_quick_catalog_rows(
+  'c0791000-0000-4000-8000-000000000005',4,(pg_temp.admit_quick()->>'id')::uuid)),
+  0,'a row whose workers kept dying is not claimed again');
+select is((select state from private.quick_catalog_rows
+  where attempt_id = (pg_temp.admit_quick()->>'id')::uuid),'failed',
+  'it ends failed instead of staying due');
 select ok(not has_table_privilege('authenticated', 'public.analytics_quick_catalog_rows', 'select'),
   'end users cannot query the diagnostic projection');
 set local role authenticated;

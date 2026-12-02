@@ -102,7 +102,7 @@ export function registerTeamBridgeRoutes(
           : null;
       if (options?.defaults?.operation !== 'unstitch') throw new Error('INVALID_INPUT');
       workspace = await mkdtemp(path.join(tmpdir(), 'soty-trim-upload-'));
-      const sourceFile = path.join(workspace, 'source' + path.extname(part.filename).slice(0, 12));
+      const sourceFile = path.join(workspace, 'source' + safeTrimExtension(part.filename));
       await pipeline(part.file, createWriteStream(sourceFile), { signal: controller.signal });
       if (part.file.truncated) throw new Error('LIMIT_EXCEEDED');
       const result = await trimUpload({
@@ -853,4 +853,13 @@ function safeErrorCode(
 function retiredCommand(reply: FastifyReply) {
   recordRetiredCommand();
   return reply.code(409).send({ error: 'FEATURE_RETIRED' });
+}
+
+/**
+ * The extension of an uploaded name, or none. Only letters and digits survive: on Windows
+ * `clip.mp4:x` would name an alternate data stream and `*` or `?` fails the write.
+ */
+function safeTrimExtension(filename: string): string {
+  const extension = path.extname(filename);
+  return /^\.[a-z0-9]{1,8}$/iu.test(extension) ? extension : '';
 }
