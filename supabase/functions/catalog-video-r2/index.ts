@@ -116,6 +116,12 @@ Deno.serve(async request => {
               r2,
               enabled,
               route,
+              chainNext: async () => {
+                const { error } = await client.rpc('service_catalog_video_r2_kick', {
+                  p_route: 'claim'
+                });
+                if (error) throw error;
+              },
               driveFor: async (credential, signal) =>
                 new GoogleDriveClient(await token(credential), (input, init) =>
                   fetch(input, {

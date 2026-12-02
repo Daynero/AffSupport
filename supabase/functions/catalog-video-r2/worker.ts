@@ -13,6 +13,7 @@ import {
   type CatalogVideoR2Rpc
 } from '../_shared/catalog-video-r2.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
+import { isRecord } from '../_shared/validation.ts';
 import { keepLease } from '../_shared/lease-keeper.ts';
 import { Md5, md5Hex } from '../_shared/md5.ts';
 // @deno-types="../../../packages/shared/dist/team/space-storage.d.ts"
@@ -73,6 +74,12 @@ export interface CatalogVideoR2WorkerDeps {
   spaceFor?(teamId: string, signal: AbortSignal): Promise<CatalogVideoSpaceSource>;
   /** Overridable for tests; the real budget is the edge invocation limit. */
   budgetMs?: number;
+  /**
+   * 079 US6: start the next claim as soon as this one is done. Without it the next
+   * planned copy waited for the 30-second cron, so a launch with several new videos
+   * got them one per half-minute (beta 2026-11-29: 3 MB copies ready after 20-50 s).
+   */
+  chainNext?: () => Promise<unknown>;
   random?: () => number;
   now?: () => number;
 }
@@ -386,14 +393,20 @@ export async function runCatalogVideoR2Worker(deps: CatalogVideoR2WorkerDeps): P
   const worker = `catalog-video-r2:${crypto.randomUUID()}`;
   const rpc = (name: string, parameters: Record<string, unknown>) =>
     videoR2Rpc(deps.service, name, parameters);
+  let chained = false;
   try {
     if (deps.route === 'sweep') return await sweep(deps, rpc, worker, abort.signal);
     if (!deps.enabled) return { disabled: true };
-    return await copyOne(deps, rpc, worker, abort, startedAt, budget, now);
+    const result = await copyOne(deps, rpc, worker, abort, startedAt, budget, now);
+    chained = !(isRecord(result) && result.idle === true);
+    return result;
   } finally {
     clearTimeout(deadline);
     abort.abort();
     release();
+    // After the permit is free, so the next invocation is not turned away as busy.
+    // Best effort: the cron still claims anything a lost chain leaves behind.
+    if (chained && deps.chainNext) void deps.chainNext().catch(() => undefined);
   }
 }
 

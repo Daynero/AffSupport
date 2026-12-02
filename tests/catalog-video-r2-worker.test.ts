@@ -411,6 +411,24 @@ describe('catalog video R2 worker', () => {
     }
   );
 
+  it('starts the next claim at once after a copy, and not after an idle claim (079 US6)', async () => {
+    const h = harness({ sourceMd5: 'match' });
+    const chainNext = vi.fn(async () => undefined);
+    expect(await runCatalogVideoR2Worker({ ...h.deps, chainNext })).toMatchObject({
+      outcome: 'ready'
+    });
+    expect(chainNext).toHaveBeenCalledOnce();
+    const idle = vi.fn(async () => undefined);
+    expect(
+      await runCatalogVideoR2Worker({
+        ...h.deps,
+        service: { rpc: async () => ({ data: null, error: null }) } as typeof h.deps.service,
+        chainNext: idle
+      })
+    ).toEqual({ idle: true });
+    expect(idle).not.toHaveBeenCalled();
+  });
+
   it('copies a video in parts, verifies it, promotes it and marks it ready with the full hash', async () => {
     const h = harness({ sourceMd5: 'match' });
     const result = await runCatalogVideoR2Worker(h.deps);
