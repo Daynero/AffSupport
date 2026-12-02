@@ -4231,3 +4231,10 @@ Patches `private.catalog_publication_source_version`: a row without a Drive conn
 space is versioned by `private.space_catalog_publication_source_version` (`space-v1:<content id>`).
 Undo: restore the body from `20261221116000_catalog_publication_creatives_target.sql`; the
 publication read of an R2 catalog then answers SOURCE_CHANGED again. Drive rows are untouched.
+
+## 20261226720000 — 079 a quick catalog batch is listed by its catalogs' names
+
+Replaces `public.list_quick_catalog_attempts`: each item also carries `names`, the names of its
+first three ready catalogs that are still active, in row order. Nothing else in the answer changes.
+Undo: restore the body from `20261226650000_quick_catalog_row_cancel_and_list.sql`; the launch list
+then titles every batch «Quick catalogs · N» again. A client that does not read `names` is unaffected.
