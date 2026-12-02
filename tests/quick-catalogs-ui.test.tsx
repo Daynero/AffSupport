@@ -235,8 +235,9 @@ it('removes one row at once, before the server answers (US2.6)', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Remove catalog 2' }));
   expect(screen.getByText('Canceled')).toBeTruthy();
   expect(api.cancelRow).toHaveBeenCalledWith(TEAM, ACTOR, KEY, 2);
-  // Every row is now settled: the batch is done and offers a new one.
+  // Every row is now settled: the batch is done and offers a new one, or just closing.
   expect(screen.getByRole('button', { name: 'New batch' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
   await act(async () => answer(twoRows('canceled')));
   expect(screen.queryByRole('button', { name: 'Remove catalog 2' })).toBeNull();
   rememberSpaceBackend(TEAM, 'drive');
@@ -253,7 +254,18 @@ it('lists past batches and opens one by its key (US1.9)', async () => {
         total: 10,
         ready: 8,
         failed: 2,
-        active: 0
+        active: 0,
+        names: []
+      },
+      {
+        id: 'c0790000-0000-4000-8000-0000000000d2',
+        attemptKey: 'c0790000-0000-4000-8000-0000000000d3',
+        createdAt: '2026-12-02T09:00:00Z',
+        total: 2,
+        ready: 2,
+        failed: 0,
+        active: 0,
+        names: ['TR 84_v1_catalog', 'TR 85_v1_catalog']
       }
     ],
     next: null
@@ -262,6 +274,8 @@ it('lists past batches and opens one by its key (US1.9)', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /Quick catalogs · 10/ }));
   expect(open).toHaveBeenCalledWith(KEY);
   expect(screen.getByText('8 of 10 ready · 2 failed')).toBeTruthy();
+  // A batch with ready catalogs is named by them, so two batches can be told apart.
+  expect(screen.getByText('TR 84_v1_catalog and 1 more')).toBeTruthy();
 });
 
 it('a batch opened from the list does not replace the one this browser remembers', async () => {

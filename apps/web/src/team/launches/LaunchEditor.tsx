@@ -1,5 +1,5 @@
 import { LaunchNotesEditor } from './LaunchNotes';
-import { CircleHelp, RefreshCw } from 'lucide-react';
+import { CircleHelp, Pencil, RefreshCw } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
@@ -1104,7 +1104,9 @@ export function LaunchEditor({
           )}
         </div>
         {onNameTemplate && (
+          // The same entry as the quick catalog form's: a pencil says it opens an editor.
           <Button size="sm" variant="ghost" onClick={onNameTemplate}>
+            <Pencil size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
             {t('launchNameEntry')}
           </Button>
         )}

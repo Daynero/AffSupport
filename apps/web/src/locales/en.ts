@@ -768,6 +768,7 @@ export const en = {
   quickCatalogRestitchSettings: 'Re-stitching settings',
   quickCatalogCopyLink: 'Copy link',
   quickCatalogOpenLink: 'Open catalog',
+  quickCatalogBatchNamed: '{name} and {more} more',
   quickCatalogBatchTitle: 'Quick catalogs · {count}',
   quickCatalogBatchReady: '{ready} of {total} ready',
   quickCatalogBatchReadyFailed: '{ready} of {total} ready · {failed} failed',

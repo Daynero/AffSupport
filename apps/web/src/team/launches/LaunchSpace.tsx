@@ -172,6 +172,8 @@ function LaunchSpaceContent({
   /** `true`: the remembered or a new batch; a key: that batch, opened from the list. */
   const [showQuickCatalogs, setShowQuickCatalogs] = useState<boolean | string>(false);
   const [quickListEpoch, setQuickListEpoch] = useState(0);
+  /** Quick catalog batches above the grid: with any, the list is not «no launches yet». */
+  const [quickCount, setQuickCount] = useState(0);
   const [nameTemplateRevision, setNameTemplateRevision] = useState(0);
   const [showNameSettings, setShowNameSettings] = useState<'campaign' | 'catalog' | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
@@ -1057,6 +1059,7 @@ function LaunchSpaceContent({
             teamId={teamId}
             epoch={quickListEpoch}
             onOpen={key => setShowQuickCatalogs(key)}
+            onCount={setQuickCount}
           />
         )}
         <div
@@ -1178,7 +1181,7 @@ function LaunchSpaceContent({
         )}
         {/* Not under an error: "no launches yet" below "the server answered unexpectedly"
             said the list was read and empty when it had not been read at all. */}
-        {ready && !items.length && !listFailed && (
+        {ready && !items.length && !listFailed && (filtersActive || !quickCount) && (
           /* The empty pattern (070, T080): one sentence, and the way out of it as the action. */
           <EmptyState
             size="sm"
