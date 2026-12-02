@@ -264,6 +264,22 @@ export function LaunchNameTemplateText<Field extends string>({
     read();
   };
 
+  /**
+   * The menu hands focus back to its button when it closes; take it back to the line, caret
+   * right after the variable, so the next letters typed land there.
+   */
+  const returnToLine = () => {
+    window.setTimeout(() => {
+      const element = root.current;
+      const range = caret.current;
+      if (!element || !range) return;
+      element.focus();
+      const selection = document.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    });
+  };
+
   const textOf = (fragment: DocumentFragment) => {
     let text = '';
     const walk = (node: Node) => {
@@ -372,6 +388,7 @@ export function LaunchNameTemplateText<Field extends string>({
           onSelect: () => {
             setMenu(false);
             place([chip(field)]);
+            returnToLine();
           }
         }))}
       />

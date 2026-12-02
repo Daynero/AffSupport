@@ -5758,7 +5758,8 @@
   color: var(--color-neutral-text-muted);
 }
 .launch-name-variable {
-  padding-inline: var(--space-1);
+  /* Thin, so the padding never reads as a space the name does not have. */
+  padding-inline: calc(var(--space-1) / 4);
   border-radius: calc(var(--radius-sm) / 2);
   background-color: var(--color-secondary-softer);
   color: var(--color-secondary-text);

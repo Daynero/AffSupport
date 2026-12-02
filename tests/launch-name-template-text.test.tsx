@@ -91,6 +91,8 @@ it('a pasted name becomes the template, and a variable lands after it', async ()
     expect(campaign.getByText('TR 84 Video+2 $25ProCaps', { selector: 'output' })).toBeTruthy()
   );
   expect(line.querySelectorAll('[data-field]')).toHaveLength(2);
+  // The menu gives focus back to its button; the line takes it back, so typing goes on there.
+  await waitFor(() => expect(document.activeElement).toBe(line));
 });
 
 it('an edit in the builder redraws the line', async () => {
