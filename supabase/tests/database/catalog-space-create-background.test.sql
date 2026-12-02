@@ -83,9 +83,13 @@ select ok(not (pg_temp.k(11) = any(pg_temp.listed())),'a Drive creation is never
 -- `/launches/recover` only while private.launch_catalog_recovery_due() says so, and it asked
 -- neither R2 listing, so on a quiet stack nothing ever finished an R2 creation in the background.
 select ok(private.launch_catalog_recovery_due(),'a waiting R2 creation makes the recovery dispatch due');
-select ok(strpos(pg_get_functiondef('private.launch_catalog_recovery_due()'::regprocedure),'service_list_space_catalog_creations') > 0,
+-- 20261226660000 wraps the check (quick rows and their cleanup); the R2 listings stay in
+-- the wrapped body.
+select ok(strpos(pg_get_functiondef('private.launch_catalog_recovery_due()'::regprocedure)
+    || pg_get_functiondef('private.launch_catalog_recovery_due_before_quick_wake()'::regprocedure),'service_list_space_catalog_creations') > 0,
  'the dispatch asks the plain R2 listing');
-select ok(strpos(pg_get_functiondef('private.launch_catalog_recovery_due()'::regprocedure),'service_list_space_catalog_completions') > 0,
+select ok(strpos(pg_get_functiondef('private.launch_catalog_recovery_due()'::regprocedure)
+    || pg_get_functiondef('private.launch_catalog_recovery_due_before_quick_wake()'::regprocedure),'service_list_space_catalog_completions') > 0,
  'and the R2 variations listing');
 
 -- The pacing the lane asks for after a failure takes it off the list.
