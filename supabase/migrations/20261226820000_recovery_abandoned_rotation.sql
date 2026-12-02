@@ -21,8 +21,9 @@
 --  * no stamp (the edge function not deployed yet, or any other caller) — nothing changes;
 --  * a rotation presenting the current handle — nothing changes, whatever its age: only the
 --    two branches that destroy a working delegation are guarded;
---  * a stamp that is not a timestamp, lies in the future, or is older than ten minutes says
---    the two clocks disagree, not that a request waited — it is ignored.
+--  * a stamp that is not a timestamp (or is shaped like one and names no real moment), lies
+--    in the future, or is older than ten minutes says the two clocks disagree, not that a
+--    request waited — it is ignored, and can never fail the request by itself.
 do $patch$
 declare d text;
  needle text:=$find$   end if;
@@ -36,11 +37,20 @@ begin
    -- abandoned_rotation: carried out long after the server received it, so the computer
    -- that sent it has stopped waiting (it asks again after ten seconds). Refused before it
    -- can revoke or replace what that computer now holds; nothing is changed.
-   if (p_input->>'receivedAt') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$'
-     and (p_input->>'receivedAt')::timestamptz<clock_timestamp()-interval '20 seconds'
-     and (p_input->>'receivedAt')::timestamptz>clock_timestamp()-interval '10 minutes' then
-    raise exception 'RATE_LIMITED';
-   end if;
+   declare abandoned boolean:=false;
+   begin
+    begin
+     abandoned:=coalesce((p_input->>'receivedAt') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$'
+       and (p_input->>'receivedAt')::timestamptz<clock_timestamp()-interval '20 seconds'
+       and (p_input->>'receivedAt')::timestamptz>clock_timestamp()-interval '10 minutes',false);
+    exception when data_exception then
+     -- Shaped like a timestamp and not one (30 February, hour 25): a stamp that cannot be
+     -- read is ignored like any other, never an error of its own.
+     abandoned:=false;
+    end;
+    -- The same text the function's other rate limits raise; the edge function maps by it.
+    if abandoned then raise exception 'RATE_LIMITED';end if;
+   end;
    -- The same rotation, retried after its reply was lost and its cached reply expired: the
 $add$);
  execute d;

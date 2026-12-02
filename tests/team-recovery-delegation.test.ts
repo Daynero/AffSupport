@@ -1162,7 +1162,13 @@ describe('scoped background delegation', () => {
     ['is a number', 1764681473],
     ['lies in the future', new Date(Date.now() + 3_600_000).toISOString()],
     ['is older than any request can wait', new Date(Date.now() - 3_600_000).toISOString()],
-    ['carries a time zone the server never writes', '2026-12-02T13:16:17+02:00']
+    ['carries a time zone the server never writes', '2026-12-02T13:16:17+02:00'],
+    ['names a day no month has', '2026-02-30T13:16:17.000Z'],
+    ['names a month no year has', '2026-13-02T13:16:17Z'],
+    ['names an hour no day has', '2026-12-02T25:16:17.123456Z'],
+    ['is empty', ''],
+    ['is null', null],
+    ['is an object', { at: 'now' }]
   ])('ignores an arrival stamp that %s: the two clocks disagree', async (_name, receivedAt) => {
     await enroll();
     await rotate();
