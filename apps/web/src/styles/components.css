@@ -5601,10 +5601,16 @@
 .ui-modal.launch-name-modal {
   border-radius: var(--radius-md);
 }
-/* Many rows scroll inside; the title and «Згенерувати» stay on screen (079 UI review). */
+/* Many rows scroll inside; the title and «Згенерувати» stay on screen (079 UI review).
+   The dialog hangs from the top rather than the centre: a centred dialog grew upwards on
+   every «Дублювати», so the row and its button moved away from under the pointer and a
+   second click in the same place missed (spec 079 US1.3). */
 .ui-modal.quick-catalogs-modal {
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
+  align-self: start;
+  margin-top: var(--space-6);
+  max-height: calc(100dvh - var(--space-6) * 2 - var(--space-4) * 2);
 }
 .ui-modal.quick-catalogs-modal > .ui-modal-body {
   overflow-y: auto;
