@@ -59,3 +59,33 @@ export function currentWindowsX64Supported(): boolean {
   if (typeof navigator === 'undefined') return true;
   return windowsX64Supported(`${navigator.platform} ${navigator.userAgent}`);
 }
+
+/**
+ * Whether the local app can be installed on the device this page is open on (077).
+ *
+ * Soty ships for macOS and Windows. A phone or a tablet can open a space and work in it,
+ * and an offer to install there is an offer nobody can take: the page says what the
+ * computer does and leaves the button out. An iPad reports itself as a Mac, so the touch
+ * points are what tells the two apart.
+ *
+ * False only on evidence of a phone or a tablet. A desktop this cannot name — a profile
+ * that hides its platform, as media buyers' browsers do — keeps the offer it always had.
+ */
+export function agentInstallableOn(input: {
+  platform: string;
+  userAgent: string;
+  maxTouchPoints: number;
+}): boolean {
+  if (/android|iphone|ipad|ipod|mobile/iu.test(input.userAgent)) return false;
+  const family = platformFromUserAgent(`${input.platform} ${input.userAgent}`);
+  return family !== 'macos' || input.maxTouchPoints <= 1;
+}
+
+export function canInstallAgentHere(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  return agentInstallableOn({
+    platform: navigator.platform,
+    userAgent: navigator.userAgent,
+    maxTouchPoints: navigator.maxTouchPoints ?? 0
+  });
+}

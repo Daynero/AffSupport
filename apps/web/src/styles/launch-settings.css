@@ -238,6 +238,14 @@
 .launch-editor-catalog-row:has(> .launch-editor-variations) {
   align-items: flex-start;
 }
+/* Who re-stitches (077): a line of its own under the switch, wrapping inside the column. */
+.launch-editor-restitch-note {
+  min-width: 0;
+  flex-basis: 100%;
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
 .launch-editor-variations {
   min-width: 0;
   flex: 1 1 0;

@@ -365,6 +365,17 @@ export function useAgentQueue({
         checkStopped();
         // Only the download branch above runs a `download`; nothing else may reach the space.
         if (next.tool === 'download') throw new Error('INVALID_INPUT');
+        // The computer does this work (077). With no Soty there is nobody to hand it to, and
+        // an operation opened on the server for nobody stays there as a failure: the check
+        // comes before the server is told anything. Every door into this queue is locked
+        // while Soty is away; this is for the press that got through anyway.
+        if (agentCtx && agentCtx.teamWorkspaceAvailability !== 'ready') {
+          throw new Error(
+            agentCtx.teamWorkspaceAvailability === 'too_old'
+              ? 'AGENT_UPDATE_REQUIRED'
+              : 'AGENT_REQUIRED'
+          );
+        }
         const result = await teamApi.startProcess({
           teamId,
           materialId: next.id,
@@ -528,7 +539,18 @@ export function useAgentQueue({
         changed();
       }
     })();
-  }, [actionsClient, agentCtx?.toolContracts, changed, push, t, tActive, tPaused, tQueue, teamId]);
+  }, [
+    actionsClient,
+    agentCtx?.teamWorkspaceAvailability,
+    agentCtx?.toolContracts,
+    changed,
+    push,
+    t,
+    tActive,
+    tPaused,
+    tQueue,
+    teamId
+  ]);
 
   // The queue drained: one closing toast, counters reset. A pause dies with the
   // queue it was holding; leaving it set would silently swallow the next batch.

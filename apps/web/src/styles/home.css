@@ -452,6 +452,18 @@
   font-weight: var(--weight-label);
 }
 
+/* 077: the note is a lock — Soty on a computer runs this tool. The tile still opens. */
+.home-tile-note.is-locked {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.home-tile-note.is-locked svg {
+  flex: none;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
 /* Decoration over the tile's stretched link: "Open →" said it and swallowed the
    click, so pressing the very words that promise to open the space did nothing. */
 .home-tile-trailing {

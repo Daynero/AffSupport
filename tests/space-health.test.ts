@@ -38,7 +38,7 @@ const updater = (overrides: Partial<CatalogUpdaterState> = {}): CatalogUpdaterSt
 
 const healthy: SpaceHealthInput = {
   storage: { health: connected, stale: false },
-  agent: { connection: 'connected', availability: 'ready' },
+  agent: { connection: 'connected', availability: 'ready', mode: 'ready' },
   realtime: { state: 'connected', graceElapsed: false },
   work: { batchRunning: false, sessionOnly: false },
   updater: updater()
@@ -68,11 +68,25 @@ describe('each source on its own', () => {
 
   it('agent: says nothing during the first check, and needs a person for every other miss', () => {
     expect(agentTone(null)).toBe('idle');
-    expect(agentTone({ connection: 'checking', availability: 'disconnected' })).toBe('idle');
-    expect(agentTone({ connection: 'connecting', availability: 'disconnected' })).toBe('idle');
-    expect(agentTone({ connection: 'connected', availability: 'ready' })).toBe('ok');
+    expect(
+      agentTone({ connection: 'checking', availability: 'disconnected', mode: 'pending' })
+    ).toBe('idle');
+    expect(
+      agentTone({ connection: 'connecting', availability: 'disconnected', mode: 'pending' })
+    ).toBe('idle');
+    expect(agentTone({ connection: 'connected', availability: 'ready', mode: 'ready' })).toBe('ok');
     for (const availability of ['disconnected', 'too_old', 'blocked', 'account'] as const)
-      expect(agentTone({ connection: 'disconnected', availability })).toBe('attention');
+      expect(agentTone({ connection: 'disconnected', availability, mode: 'lost' })).toBe(
+        'attention'
+      );
+    // 077: a space opened without Soty at all is not a space with a problem.
+    expect(
+      agentTone({
+        connection: 'not_installed_or_not_running',
+        availability: 'disconnected',
+        mode: 'none'
+      })
+    ).toBe('idle');
   });
 
   it('live updates: quiet inside the grace, attention after it or when switched off', () => {
@@ -124,7 +138,7 @@ describe('the summary', () => {
     const summary = summarizeSpaceHealth({
       ...healthy,
       storage: { health: null, stale: false },
-      agent: { connection: 'checking', availability: 'disconnected' },
+      agent: { connection: 'checking', availability: 'disconnected', mode: 'pending' },
       realtime: { state: 'connecting', graceElapsed: false }
     });
     expect(summary.kind).toBe('ok');
@@ -135,7 +149,7 @@ describe('the summary', () => {
   it('names the one source that needs a person', () => {
     const summary = summarizeSpaceHealth({
       ...healthy,
-      agent: { connection: 'disconnected', availability: 'disconnected' }
+      agent: { connection: 'disconnected', availability: 'disconnected', mode: 'lost' }
     });
     expect(summary.kind).toBe('attention');
     expect(summary.attention).toEqual(['agent']);
@@ -158,7 +172,7 @@ describe('the summary', () => {
         health: { kind: 'attention', reason: 'needs_reauth', fixer: 'owner' },
         stale: false
       },
-      agent: { connection: 'disconnected', availability: 'too_old' },
+      agent: { connection: 'disconnected', availability: 'too_old', mode: 'action' },
       realtime: { state: 'disabled', graceElapsed: false },
       work: { batchRunning: false, sessionOnly: true },
       updater: updater({ failingCount: 2 })
@@ -188,8 +202,8 @@ describe('the summary', () => {
       { health: connected, stale: true }
     ];
     const agents: Array<SpaceHealthInput['agent']> = [
-      { connection: 'connected', availability: 'ready' },
-      { connection: 'disconnected', availability: 'disconnected' }
+      { connection: 'connected', availability: 'ready', mode: 'ready' },
+      { connection: 'disconnected', availability: 'disconnected', mode: 'lost' }
     ];
     const lives: Array<SpaceHealthInput['realtime']> = [
       { state: 'connected', graceElapsed: false },

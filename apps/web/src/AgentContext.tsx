@@ -136,6 +136,15 @@ export interface AgentContextValue {
   state: QueueState;
   setState: Dispatch<SetStateAction<QueueState>>;
   connectedOnce: boolean;
+  /**
+   * The last answer a connection attempt actually gave (077).
+   *
+   * `connection` passes through `checking` and `connecting` on every attempt, and a surface
+   * that draws from it changes its mind twice per reconnect: the chip left, the space said
+   * "all good", the chip came back. What a person is shown is this — the standing answer —
+   * until the attempt in flight has one of its own. `checking` until the first answer.
+   */
+  settledConnection?: ConnectionState;
   agentVersion: string | null;
   agentRuntime?: {
     platform?: string | null;
@@ -892,6 +901,11 @@ export function AgentProvider({ children }: { children: ReactNode }) {
    * Memoised so a queue snapshot arriving four times a second does not hand
    * every status consumer a new object to compare against.
    */
+  const settledConnectionRef = useRef<ConnectionState>('checking');
+  if (connection !== 'checking' && connection !== 'connecting')
+    settledConnectionRef.current = connection;
+  const settledConnection = settledConnectionRef.current;
+
   const status = useMemo(() => {
     const connected = connection === 'connected';
     const availability = (compatible: boolean): Availability => {
@@ -907,6 +921,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       lastKnownAgent,
       accountCheckPending,
       connectedOnce,
+      settledConnection,
       agentVersion,
       agentRuntime,
       agentBuildId,
@@ -962,6 +977,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     lastKnownAgent,
     accountCheckPending,
     connectedOnce,
+    settledConnection,
     agentVersion,
     agentRuntime,
     agentBuildId,

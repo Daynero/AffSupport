@@ -275,6 +275,13 @@ export default function DesignSystemPage() {
               <Button color="primary" disabled>
                 disabled
               </Button>
+              {/* 077: cannot run yet, and the press says why — pressable, unlike disabled. */}
+              <Button color="primary" locked>
+                locked
+              </Button>
+              <Button color="neutral" variant="outline" locked>
+                locked
+              </Button>
               <Button color="error" variant="soft">
                 destructive
               </Button>
@@ -743,6 +750,20 @@ export default function DesignSystemPage() {
                 items={[
                   { id: 'open', label: 'Open', onSelect: () => {} },
                   { id: 'rename', label: 'Rename', onSelect: () => {} },
+                  {
+                    id: 'compress',
+                    label: 'Compress',
+                    locked: true,
+                    note: 'Done by Soty on a computer',
+                    onSelect: () => {}
+                  },
+                  {
+                    id: 'share',
+                    label: 'Share',
+                    disabled: true,
+                    note: 'No permission',
+                    onSelect: () => {}
+                  },
                   'separator',
                   { id: 'delete', label: 'Delete', destructive: true, onSelect: () => {} }
                 ]}

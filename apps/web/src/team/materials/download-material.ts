@@ -55,6 +55,64 @@ const NEEDS_AGENT = 'AGENT_REQUIRED';
  */
 export const DIRECT_CLEAN_MAX_BYTES = 256 * 1024 * 1024;
 
+/** The largest file the Drive relay hands a browser; the server refuses a larger one. */
+export const DRIVE_BROWSER_MAX_BYTES = 32 * 1024 * 1024;
+
+/** The containers `stripMediaMetadata` walks. Any other picture or video is cleaned by Soty. */
+const BROWSER_CLEANABLE = new Set([
+  'jpg',
+  'jpeg',
+  'jfif',
+  'png',
+  'apng',
+  'webp',
+  'gif',
+  'heic',
+  'heif',
+  'avif',
+  'mp4',
+  'm4v',
+  'mov',
+  'qt',
+  '3gp',
+  '3g2'
+]);
+
+export type BrowserDownloadVerdict =
+  | { ok: true }
+  /** `size`: too large for the browser's path. `clean`: only Soty can make the clean copy. */
+  | { ok: false; why: 'size' | 'clean' };
+
+/**
+ * Whether the browser alone can deliver this download — asked before the press (077).
+ *
+ * `downloadMaterial` below finds the same thing out by trying, which is right for running
+ * it and wrong for offering it: without Soty, a download that would end in "open Soty" is
+ * a locked one, and the menu has to know that while it is being drawn. The two must agree;
+ * `tests/material-actions-agent.test.ts` holds them together.
+ *
+ * A size nobody knows is given the benefit of the doubt: the attempt is the check.
+ */
+export function browserDownloadVerdict(input: {
+  backend: 'drive' | 'r2';
+  sizeBytes: number | null | undefined;
+  fileName: string;
+  metadata: DownloadMetadata;
+}): BrowserDownloadVerdict {
+  const { backend, fileName, metadata } = input;
+  const size = input.sizeBytes ?? null;
+  const dot = fileName.lastIndexOf('.');
+  const extension = dot >= 0 ? fileName.slice(dot + 1).toLowerCase() : '';
+  const mustClean = metadata === 'clean' && isMetadataBearingFileName(fileName);
+  if (backend === 'drive' && size !== null && size > DRIVE_BROWSER_MAX_BYTES)
+    return { ok: false, why: 'size' };
+  if (!mustClean) return { ok: true };
+  if (!BROWSER_CLEANABLE.has(extension)) return { ok: false, why: 'clean' };
+  if (backend === 'r2' && size !== null && size > DIRECT_CLEAN_MAX_BYTES)
+    return { ok: false, why: 'clean' };
+  return { ok: true };
+}
+
 function codeOf(error: unknown): string | null {
   if (error instanceof Error) {
     const code = (error as { code?: unknown }).code;

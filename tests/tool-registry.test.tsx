@@ -41,12 +41,15 @@ vi.mock('../apps/web/src/AgentContext.js', () => ({
     attempt: null,
     reconnect: vi.fn()
   }),
-  useOptionalAgent: () => null
+  useOptionalAgent: () => null,
+  // No status context: the lock reads the page as one drawn outside the app shell.
+  useOptionalAgentStatus: () => null
 }));
-// The setup dialog is a heavy component with its own release plumbing; what
-// matters here is only whether the home screen decided to show one.
-vi.mock('../apps/web/src/components/LocalAppDialog.js', () => ({
-  default: ({ tool }: { tool: string }) => `setup-dialog:${tool}`
+// 077: the one explanation behind every locked thing. What matters here is only whether
+// the home screen asked for it, and on whose behalf.
+const explain = vi.hoisted(() => vi.fn());
+vi.mock('../apps/web/src/agent-lock/AgentLockProvider.js', () => ({
+  useAgentLock: () => ({ mode: 'none', locked: true, explain })
 }));
 vi.mock('../apps/web/src/analytics/service.js', () => ({
   analytics: { track: vi.fn(), setLocale: vi.fn() }
@@ -90,6 +93,7 @@ function space(id: string, name: string, role: TeamContextSnapshot['role']): Tea
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  explain.mockClear();
   localStorage.setItem('language', 'en');
   agent.connection = 'connected';
   agent.capabilities = ['landing'];
@@ -332,7 +336,7 @@ describe('a tool that runs in the browser', () => {
     }
   });
 
-  it('leaves an agent tool waiting for the local app, as before', () => {
+  it('says an agent tool needs Soty on a computer, and still opens its page', () => {
     agent.connection = 'disconnected';
     agent.toolAvailable.mockImplementation(() => false);
     const navigate = vi.fn();
@@ -347,13 +351,13 @@ describe('a tool that runs in the browser', () => {
     // The tile says why before anyone presses it …
     const described = tileFor(target.labelKey).getAttribute('aria-describedby') ?? '';
     const note = document.getElementById(described.split(' ').pop() ?? '');
-    expect(note?.textContent).toBe(translate('en', 'agentRequired'));
+    expect(note?.textContent).toBe(translate('en', 'toolTileNeedsSoty'));
 
-    // … and pressing it answers with the setup dialog, in place, not with an
-    // empty tool page.
+    // … and pressing it opens the tool's own page (077), which says what the tool is and
+    // how to get Soty. A dialog over the home page could only say the second.
     fireEvent.click(tileFor(target.labelKey));
-    expect(navigate).not.toHaveBeenCalled();
-    expect(screen.getByText(`setup-dialog:${target.id}`)).toBeTruthy();
+    expect(navigate).toHaveBeenCalledWith(target.path);
+    expect(explain).not.toHaveBeenCalled();
   });
 
   it('puts the way to start the local app beside its state, once', () => {
@@ -367,6 +371,23 @@ describe('a tool that runs in the browser', () => {
     const how = screen.getAllByRole('button', { name: translate('en', 'homeHowToStart') });
     expect(how).toHaveLength(1);
     fireEvent.click(how[0]);
-    expect(screen.getByText(/^setup-dialog:/)).toBeTruthy();
+    expect(explain).toHaveBeenCalledOnce();
+  });
+
+  it('invites a first-time visitor to install Soty instead of putting a setup panel in the way', () => {
+    agent.connection = 'not_installed_or_not_running';
+    agent.toolAvailable.mockImplementation(() => false);
+    renderHome();
+
+    // 077: the spaces and the tools are what the page opens with; the install panel is gone.
+    expect(document.querySelector('.home-panel')).toBeNull();
+    expect(screen.getByText(translate('en', 'homeAgentInviteTitle'))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: translate('en', 'agentLockInstall') }));
+    expect(explain).toHaveBeenCalledOnce();
+
+    // "Not now" is remembered: the invitation is said once, not on every visit.
+    fireEvent.click(screen.getByRole('button', { name: translate('en', 'homeAgentInviteLater') }));
+    expect(screen.queryByText(translate('en', 'homeAgentInviteTitle'))).toBeNull();
+    expect(localStorage.getItem('soty.agentInvite.dismissed')).toBe('1');
   });
 });

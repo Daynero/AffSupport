@@ -527,6 +527,18 @@ a {
     background var(--dur-control) var(--ease-standard);
 }
 
+/* The badge of a site opened without Soty is the way to what that means (077). */
+/* The badge as a button (077): the inventory's button in the badge's skin. Its hover answers
+   with the text colour alone; the plate stays the badge's. */
+.connection-badge-action {
+  border: 0;
+}
+
+.connection-badge-action:hover:not(:disabled) {
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+}
+
 .connection-badge i,
 .status-badge i {
   width: 7px;
@@ -559,14 +571,16 @@ a {
   background: var(--color-accent-soft);
 }
 
+/* A link that dropped is something to put right, and is said as a warning (077). A page
+   opened with no Soty at all is neither: `connection-not_installed_or_not_running` wears the
+   badge's own neutral plate — it was the error red, on a site that works without the app. */
 .connection-agent_update_required,
-.connection-web_update_required {
+.connection-web_update_required,
+.connection-disconnected {
   color: var(--color-warning);
   background: var(--color-warning-soft);
 }
 
-.connection-disconnected,
-.connection-not_installed_or_not_running,
 .connection-connection_blocked,
 .connection-entitlement_blocked {
   color: var(--color-error);

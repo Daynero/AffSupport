@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { type TeamPermissions } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
 import { selectNativeDirectory } from '../../api/client';
+import { useAgentMode } from '../../lib/agent-mode';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -510,10 +511,18 @@ export function useExplorerUploads({
     ]
   );
 
+  const agentReady = useAgentMode() === 'ready';
   const pickFolder = useCallback(async () => {
     const picker = (window as Window & { showDirectoryPicker?: () => Promise<unknown> })
       .showDirectoryPicker;
     if (!picker) {
+      // No directory picker in this browser. Soty on the computer reads the folder for it;
+      // without Soty the folder still comes in whole by being dropped on the page (077).
+      // A plain folder input is not offered: it loses empty folders (026).
+      if (!agentReady) {
+        push({ tone: 'info', text: t('teamExplorerFolderDropInstead') });
+        return;
+      }
       try {
         const selection = await selectNativeDirectory();
         if (selection.kind === 'selected')
@@ -530,7 +539,7 @@ export function useExplorerUploads({
       if ((error as { name?: string }).name !== 'AbortError')
         push({ tone: 'error', text: t('teamExplorerFolderReadFailed') });
     }
-  }, [push, t, uploadDrop]);
+  }, [agentReady, push, t, uploadDrop]);
 
   const createFolder = useCallback(
     async (name: string) => {
