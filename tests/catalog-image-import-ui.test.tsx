@@ -196,6 +196,21 @@ it('keeps the gallery concise and preserves a queued selection when Add is close
   expect(transfer.upload).not.toHaveBeenCalled();
 });
 
+it('reads an unfinished server-side import again on its own', async () => {
+  const client = fixture();
+  const running = job('running');
+  vi.mocked(client.listImports).mockResolvedValue({
+    items: [running],
+    hasMore: false,
+    nextCursor: null
+  });
+  vi.mocked(client.getImport).mockResolvedValue(running);
+  mount(client);
+  await waitFor(() => expect(client.listImports).toHaveBeenCalledTimes(1));
+  // A folder import moves on the server; the dialog must not stay at «0 of N».
+  await waitFor(() => expect(client.listImports).toHaveBeenCalledTimes(2), { timeout: 4500 });
+}, 8000);
+
 it('keeps an uncertain current import visible without opening history and only checks its result', async () => {
   const client = fixture();
   const uncertain = job('awaiting_reconciliation');

@@ -377,6 +377,18 @@ export function useCatalogImageImport(teamId: string, client: CatalogImageClient
       void refresh();
     }
   }, [revision, refresh]);
+  // A folder import runs on the server: nothing in the space's revision says when it moves, so
+  // an unfinished job is read again every few seconds (it stayed at «Готово: 0 із 16» while the
+  // server had finished all of them).
+  // Not one awaiting reconciliation: the server checks that on its own schedule, and a person's
+  // «Перевірити стан» reads it.
+  const unfinishedJobId =
+    job && !terminal(job) && job.state !== 'awaiting_reconciliation' ? job.id : null;
+  useEffect(() => {
+    if (!unfinishedJobId) return;
+    const timer = setInterval(() => void refresh(), 3000);
+    return () => clearInterval(timer);
+  }, [unfinishedJobId, refresh]);
   useEffect(() => {
     if (!job || !terminal(job)) return;
     const flow = observedFlows.current.get(job.id);

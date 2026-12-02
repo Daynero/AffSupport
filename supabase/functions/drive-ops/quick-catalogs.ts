@@ -101,6 +101,8 @@ export async function runQuickCatalogRows(
       // A step that stopped to wait (R2 copies of its videos still being made, or another pass
       // holding the creation) is not a failed attempt: it comes back soon without spending one.
       let yielded = false;
+      // Only a pass that held the creation and stopped for copies gives its lease back.
+      let releaseIntent = false;
       try {
         const { nameSnapshot, ...request } = row.request;
         const ordinal = Number(row.ordinal);
@@ -125,10 +127,10 @@ export async function runQuickCatalogRows(
           await execute(parsed, row.actorId);
         }
       } catch (cause) {
-        if (
-          cause instanceof CatalogStepYield ||
-          (cause instanceof TeamFunctionError && cause.code === 'GROUP_RECONCILING')
-        ) {
+        if (cause instanceof CatalogStepYield) {
+          yielded = true;
+          releaseIntent = true;
+        } else if (cause instanceof TeamFunctionError && cause.code === 'GROUP_RECONCILING') {
           yielded = true;
         } else {
           const failure = launchFailure(cause);
@@ -142,7 +144,8 @@ export async function runQuickCatalogRows(
         p_owner: owner,
         p_code: code,
         p_retry: retry,
-        ...(yielded ? { p_yield: true } : {})
+        ...(yielded ? { p_yield: true } : {}),
+        ...(releaseIntent ? { p_release_intent: true } : {})
       });
     })
   );
