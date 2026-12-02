@@ -1,4 +1,4 @@
-import { Check, Copy, Pencil, Trash2, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Pencil, Trash2, X } from 'lucide-react';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
 import { useEffect, useRef, useState } from 'react';
@@ -6,7 +6,6 @@ import {
   balanceCopies,
   catalogNameValues,
   draftCreatives,
-  isLaunchUrl,
   productCatalogName,
   renderLaunchName,
   type CatalogNameField,
@@ -27,7 +26,6 @@ import {
   Spinner,
   type RestitchDurationValue
 } from '../../components/ui/index';
-import { CopyResultField } from './CopyResultField';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField';
 import { quickCatalogCountKey, useI18n } from '../../i18n';
 import { teamErrorMessage, teamErrorMessageFor } from '../errors';
@@ -197,6 +195,10 @@ export function QuickCatalogs({
       : {})
   }));
   const [copiedAll, setCopiedAll] = useState<'copied' | 'failed' | null>(null);
+  const [copiedRow, setCopiedRow] = useState<{
+    ordinal: number;
+    outcome: 'copied' | 'failed';
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   /** `undefined` while unknown: then no row shows a name rather than a wrong one. */
   const [template, setTemplate] = useState<
@@ -385,6 +387,21 @@ export function QuickCatalogs({
     setMissing(false);
     setReceipt(null);
     setAttempt(null);
+  }
+
+  /** A row's link to the clipboard; the button says copied, or that it could not. */
+  async function copyLink(ordinal: number, url: string) {
+    let outcome: 'copied' | 'failed' = 'copied';
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      outcome = 'failed';
+    }
+    setCopiedRow({ ordinal, outcome });
+    window.setTimeout(
+      () => setCopiedRow(current => (current?.ordinal === ordinal ? null : current)),
+      1500
+    );
   }
 
   async function copyAll() {
@@ -598,14 +615,45 @@ export function QuickCatalogs({
                       )}
                     </div>
                     {rowState(row) === 'ready' && row.url && (
-                      <CopyResultField
-                        compact
-                        openExternal
-                        label={t('launchesCatalogUrl')}
-                        validate={isLaunchUrl}
-                        baseline={row.url}
-                        value={row.url}
-                      />
+                      <div className="flex min-w-0 items-center gap-1">
+                        <a
+                          href={row.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={row.url}
+                          className="min-w-0 flex-1 truncate text-caption text-ink-muted"
+                        >
+                          {row.url}
+                        </a>
+                        <IconButton
+                          size="sm"
+                          label={t(
+                            copiedRow?.ordinal !== row.ordinal
+                              ? 'quickCatalogCopyLink'
+                              : copiedRow.outcome === 'copied'
+                                ? 'launchesCopied'
+                                : 'quickCatalogCopyAllFailed'
+                          )}
+                          onClick={() => void copyLink(row.ordinal, row.url!)}
+                        >
+                          {copiedRow?.ordinal === row.ordinal && copiedRow.outcome === 'copied' ? (
+                            <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                          ) : (
+                            <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                          )}
+                        </IconButton>
+                        <IconButton
+                          size="sm"
+                          label={t('quickCatalogOpenLink')}
+                          onClick={() => window.open(row.url!, '_blank', 'noopener,noreferrer')}
+                        >
+                          <ExternalLink
+                            size={ICON_SIZE}
+                            strokeWidth={ICON_STROKE}
+                            aria-hidden="true"
+                          />
+                        </IconButton>
+                      </div>
                     )}
                   </li>
                 ))}

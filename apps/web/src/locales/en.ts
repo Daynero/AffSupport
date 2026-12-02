@@ -756,6 +756,8 @@ export const en = {
   quickCatalogGenerateFew: 'Generate {count} catalogs',
   quickCatalogGenerateMany: 'Generate {count} catalogs',
   quickCatalogRowTitle: 'Catalog {number}',
+  quickCatalogCopyLink: 'Copy link',
+  quickCatalogOpenLink: 'Open catalog',
   quickCatalogBatchTitle: 'Quick catalogs · {count}',
   quickCatalogBatchReady: '{ready} of {total} ready',
   quickCatalogBatchReadyFailed: '{ready} of {total} ready · {failed} failed',
