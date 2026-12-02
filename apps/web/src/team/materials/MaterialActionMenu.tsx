@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { MoreHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DropdownMenu, IconButton, type MenuEntry } from '../../components/ui/index';
@@ -110,13 +111,24 @@ export function MaterialActionMenu({
 
   return (
     <>
-      {at && (
-        <span
-          ref={point}
-          aria-hidden="true"
-          style={{ position: 'fixed', left: at.x, top: at.y, width: 0, height: 0 }}
-        />
-      )}
+      {/* In the page's own coordinates, under the body: the menu's placement measures its
+          anchor from an offset parent, and a fixed point has none (the menu opened at the top
+          of the window, far from the click); inside a transformed tile it would also move. */}
+      {at &&
+        createPortal(
+          <span
+            ref={point}
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: at.x + window.scrollX,
+              top: at.y + window.scrollY,
+              width: 0,
+              height: 0
+            }}
+          />,
+          document.body
+        )}
       <IconButton
         title=""
         ref={trigger}
