@@ -122,6 +122,12 @@ export interface CatalogIntentStore {
     intent: CatalogIntent
   ) => Promise<{ state: string; materialId: string | null } | null>;
   retryChild?: (intent: CatalogIntent, owner: string) => Promise<number>;
+  /**
+   * 079: a step outside a Launch that stops to wait (R2 copies of its videos) gives the lease
+   * back, so the pass a ready copy wakes is not refused GROUP_RECONCILING for 3 minutes. A
+   * Launch hands its lease on through service_yield_launch_generation instead.
+   */
+  yieldLease?: (intent: CatalogIntent, owner: string) => Promise<void>;
 
   begin(payload: Record<string, unknown>, owner: string): Promise<CatalogIntent>;
   checkpoint(
@@ -174,7 +180,13 @@ export function catalogIntentStore(
     p_fence: intent.fence
   });
   return {
-    ...(launch ? { yieldable: true } : {}),
+    ...(launch
+      ? { yieldable: true }
+      : {
+          async yieldLease(intent: CatalogIntent, owner: string) {
+            await call('service_yield_catalog_intent_lease', common(intent, owner));
+          }
+        }),
     async resources(intent, owner) {
       const value = await call('service_plan_catalog_resources', common(intent, owner));
       if (!isRecord(value)) throw new TeamFunctionError('INVALID_RESPONSE');
@@ -1192,7 +1204,10 @@ export async function createDurableProductCatalog(
   } catch (error) {
     // A yield is not an interruption: the intent keeps its state and its lease is handed on
     // by the Launch (service_yield_launch_generation) to the invocation that continues it.
-    if (error instanceof CatalogStepYield) throw error;
+    if (error instanceof CatalogStepYield) {
+      await store.yieldLease?.(intent, owner).catch(() => undefined);
+      throw error;
+    }
     const failure = launchFailure(error);
     await deps
       .finalizeImageUses?.(
