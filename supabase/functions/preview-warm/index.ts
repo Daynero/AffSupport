@@ -25,8 +25,8 @@ import { readThumbnailBytes } from '../_shared/thumbnails.ts';
 /**
  * Prepares provider thumbnails ahead of use (011, FR-014/FR-015): claims
  * pending materials in indexed folders, fetches each provider thumbnail into
- * the connected Drive cache, and records the outcome against the version it was
- * fetched for. Nothing here needs a member's local app.
+ * the connected Drive cache, and records the outcome against the catalog's
+ * version of the file. Nothing here needs a member's local app.
  */
 interface RpcFailure {
   code?: string;
@@ -190,6 +190,23 @@ Deno.serve(async request => {
           checksum: live.checksum,
           thumbnailLink: live.thumbnailLink ?? null
         };
+      },
+      catalogChecksum: async row => {
+        const { data, error } = await service
+          .from('team_materials')
+          .select('checksum,drive_version')
+          .eq('id', row.materialId)
+          .eq('team_id', row.teamId)
+          .eq('lifecycle', 'active')
+          .maybeSingle();
+        const material: unknown = data;
+        // A row the sync moved on since the claim answers for another version: no match.
+        if (error || !isRecord(material) || material.drive_version !== row.driveVersion) {
+          return null;
+        }
+        return typeof material.checksum === 'string' && material.checksum.length > 0
+          ? material.checksum
+          : null;
       },
       fetchThumbnail: async (row, thumbnailLink) => {
         const drive = await driveFor(row.credentialId);
