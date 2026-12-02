@@ -275,6 +275,13 @@ export function QuickCatalogs({
     };
   }, [attempt, teamId, terminal]);
 
+  // A finished batch stays in the launch list; remembered, it came back over the form every
+  // time «Швидкі каталоги» was opened for a new one (beta 2026-12-02). Still shown here.
+  useEffect(() => {
+    if (terminal && attempt && localStorage.getItem(storageKey) === attempt)
+      localStorage.removeItem(storageKey);
+  }, [attempt, storageKey, terminal]);
+
   const update = (id: string, change: (row: Row) => Row) =>
     setRows(current => current.map(row => (row.id === id ? change(row) : row)));
 

@@ -192,6 +192,17 @@ const twoRows = (second: 'running' | 'canceled') => ({
   ]
 });
 
+it('forgets a finished batch, so the next open is a new form; the list keeps it', async () => {
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue(twoRows('canceled'));
+  renderCatalogs();
+  expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
+  await waitFor(() => expect(localStorage.getItem(storageKey)).toBeNull());
+  cleanup();
+  renderCatalogs();
+  expect(screen.getByRole('button', { name: 'Generate' })).toBeTruthy();
+});
+
 it('removes one row at once, before the server answers (US2.6)', async () => {
   rememberSpaceBackend(TEAM, 'r2');
   localStorage.setItem(storageKey, KEY);
