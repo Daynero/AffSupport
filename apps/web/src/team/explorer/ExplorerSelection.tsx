@@ -8,13 +8,14 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import type { useOptionalAddToTask } from '../tasks/AddToTask';
 import {
   MATERIAL_ACTION_BY_ID,
+  isAgentLock,
   type ActionContext,
   type MaterialActionId,
   type MaterialRef
 } from '../materials/actions';
 import type { ProcessOrigin, ProcessableFolder, ScopeFile } from '../processing/processScope';
 import { useOptionalAgent } from '../../AgentContext';
-import LocalAppDialog from '../../components/LocalAppDialog';
+import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useSelectionDownload } from './useSelectionDownload';
 
 /**
@@ -28,6 +29,8 @@ export interface SelectedMaterial {
   kind: string;
   category: MaterialCategory | null;
   parentFolderId?: string | null;
+  /** Where the row has it: what decides whether the browser alone can download the file. */
+  sizeBytes?: number | null;
 }
 
 /** What a selection can be handed to — the same acts in the folder and in the results. */
@@ -95,10 +98,10 @@ export function ExplorerSelection<T extends SelectedMaterial>({
     [items]
   );
   const { permissions } = acts;
-  const [appDialog, setAppDialog] = useState(false);
   const agent = useOptionalAgent();
+  const agentLock = useAgentLock();
   const selectionDownload = useSelectionDownload({
-    onNeedsApp: () => setAppDialog(true)
+    onNeedsApp: () => agentLock.explain({ subject: t('materialActionDownload') })
   });
   if (items.length === 0) return null;
 
@@ -107,7 +110,9 @@ export function ExplorerSelection<T extends SelectedMaterial>({
     permissions,
     isOwner: false,
     currentFolderId: acts.currentFolderId,
-    agentAvailability: 'ready',
+    // The real answer (077). It was a constant `ready`: every act Soty does stood enabled on
+    // the bar and failed after the press.
+    agentAvailability: agent?.teamWorkspaceAvailability ?? 'ready',
     storageConnected: true,
     restitchConfigured: true,
     catalogSettingsReady: true,
@@ -123,6 +128,28 @@ export function ExplorerSelection<T extends SelectedMaterial>({
       const availability = action.available(ref, context);
       // The agent and the storage are asked when the act starts; only a permission is final.
       return availability.ok || availability.reason !== 'NO_PERMISSION';
+    });
+  };
+  /**
+   * Soty on a computer does this act, and is not here (077): every item it would take is
+   * locked for that one reason. Drawn as a lock; the press opens the explanation.
+   */
+  const lockedFor = (id: MaterialActionId, among: readonly T[] = items) => {
+    const action = MATERIAL_ACTION_BY_ID.get(id);
+    if (!action) return false;
+    const taken = among.map(refOf).filter(ref => action.applies(ref, context));
+    return taken.length > 0 && taken.every(ref => isAgentLock(action.available(ref, context)));
+  };
+  /** What the browser can download on its own — counted before the press, not after. */
+  const downloadableHere = (id: 'download' | 'downloadWithMetadata') => {
+    const action = MATERIAL_ACTION_BY_ID.get(id)!;
+    // A file the clean download does not concern (a document) is the plain download's.
+    const plain = MATERIAL_ACTION_BY_ID.get('download')!;
+    return items.filter(item => {
+      const ref = refOf(item);
+      if (ref.kind === 'folder') return context.agentAvailability === 'ready';
+      const asked = action.applies(ref, context) ? action : plain;
+      return !isAgentLock(asked.available(ref, context));
     });
   };
   const icon = (id: MaterialActionId) => {
@@ -154,6 +181,8 @@ export function ExplorerSelection<T extends SelectedMaterial>({
             : t('teamExplorerProcessSelectionMany', { count: processable.length })
         }
         icon={<Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+        locked={lockedFor('process', processable)}
+        onLocked={() => agentLock.explain({ subject: t('teamExplorerProcessSelection') })}
         onPress={() =>
           /* The bound (500 files) is the dialog's to say now, before Start (070, T061). */
           run({
@@ -169,12 +198,29 @@ export function ExplorerSelection<T extends SelectedMaterial>({
     );
   }
   if (permissions?.download && items.length > 0) {
+    const here = downloadableHere('download');
+    const part = here.length > 0 && here.length < items.length;
     bar.push(
       <SelectionAct
         key="download"
-        label={t('teamSelectionDownload', { count: items.length })}
+        label={
+          part
+            ? t('teamSelectionDownloadHere', { here: here.length, total: items.length })
+            : t('teamSelectionDownload', { count: items.length })
+        }
+        description={
+          part
+            ? t('teamSelectionDownloadHereLabel', { here: here.length, total: items.length })
+            : undefined
+        }
         icon={icon('download')}
-        onPress={() => void selectionDownload.download(items, 'clean')}
+        locked={here.length === 0}
+        onLocked={() => agentLock.explain({ subject: t('materialActionDownload') })}
+        onPress={() =>
+          void selectionDownload.download(here, 'clean', {
+            heldBack: items.length - here.length
+          })
+        }
       />
     );
   }
@@ -216,21 +262,41 @@ export function ExplorerSelection<T extends SelectedMaterial>({
           ? t('teamCompressSelectedVideos', { count: videos.length })
           : t('teamCompressSelected'),
       icon: icon('compress'),
+      ...(lockedFor('compress', videos) ? { locked: true, note: t('agentLockNote') } : {}),
       onSelect: () =>
-        acts.onCompress({
-          intent: 'compress',
-          initial: 'selection',
-          selection: videos.map(item => scopeFileOf(item, acts.currentFolderId)),
-          folder: acts.currentFolder ?? null
-        })
+        lockedFor('compress', videos)
+          ? agentLock.explain({ subject: t('materialActionCompress') })
+          : acts.onCompress({
+              intent: 'compress',
+              initial: 'selection',
+              selection: videos.map(item => scopeFileOf(item, acts.currentFolderId)),
+              folder: acts.currentFolder ?? null
+            })
     });
   }
   if (permissions?.download && items.length > 0) {
+    const here = downloadableHere('downloadWithMetadata');
+    const none = here.length === 0;
     more.push({
       id: 'download-with-metadata',
       label: t('teamSelectionDownloadWithMetadata', { count: items.length }),
       icon: icon('downloadWithMetadata'),
-      onSelect: () => void selectionDownload.download(items, 'original')
+      ...(none
+        ? { locked: true, note: t('agentLockNote') }
+        : here.length < items.length
+          ? {
+              note: t('teamSelectionDownloadHereLabel', {
+                here: here.length,
+                total: items.length
+              })
+            }
+          : {}),
+      onSelect: () =>
+        none
+          ? agentLock.explain({ subject: t('materialActionDownloadWithMetadata') })
+          : void selectionDownload.download(here, 'original', {
+              heldBack: items.length - here.length
+            })
     });
   }
   if (permissions?.download && offers('downloadRestitched', videos)) {
@@ -238,7 +304,13 @@ export function ExplorerSelection<T extends SelectedMaterial>({
       id: 'download-restitched',
       label: t('teamRestitchDownloadRestitched'),
       icon: icon('downloadRestitched'),
-      onSelect: () => acts.onDownloadRestitched(videos)
+      ...(lockedFor('downloadRestitched', videos)
+        ? { locked: true, note: t('agentLockNote') }
+        : {}),
+      onSelect: () =>
+        lockedFor('downloadRestitched', videos)
+          ? agentLock.explain({ subject: t('materialActionDownloadRestitched') })
+          : acts.onDownloadRestitched(videos)
     });
   }
 
@@ -269,13 +341,6 @@ export function ExplorerSelection<T extends SelectedMaterial>({
         clearLabel={t('teamExplorerClearSelectionCount', { count: items.length })}
         onClear={onClear}
       />
-      {appDialog && (
-        <LocalAppDialog
-          tool="teamWorkspace"
-          connection={agent?.connection ?? 'disconnected'}
-          onClose={() => setAppDialog(false)}
-        />
-      )}
     </>
   );
 }
@@ -288,6 +353,7 @@ function refOf(item: SelectedMaterial): MaterialRef {
     kind: item.kind === 'folder' ? 'folder' : 'file',
     category: item.category,
     parentFolderId: item.parentFolderId ?? null,
+    sizeBytes: item.sizeBytes ?? null,
     availability: 'ready'
   };
 }
@@ -295,13 +361,21 @@ function refOf(item: SelectedMaterial): MaterialRef {
 /** One act on the selection: its icon and its word — CSS takes the word only where room runs out. */
 function SelectionAct({
   label,
+  description,
   icon,
   onPress,
+  locked = false,
+  onLocked,
   destructive = false
 }: {
   label: string;
+  /** The fuller sentence, where the label alone leaves something unsaid. */
+  description?: string;
   icon: ReactNode;
   onPress: () => void;
+  /** Soty on a computer does this, and is not here: the press explains instead (077). */
+  locked?: boolean;
+  onLocked?: () => void;
   destructive?: boolean;
 }) {
   return (
@@ -310,9 +384,11 @@ function SelectionAct({
       variant="ghost"
       color={destructive ? 'error' : 'neutral'}
       className="team-explorer-selection-act"
-      aria-label={label}
+      aria-label={description ?? label}
+      title={description}
       leading={icon}
-      onClick={onPress}
+      locked={locked}
+      onClick={locked && onLocked ? onLocked : onPress}
     >
       <span className="team-explorer-selection-act-label ui-selection-act-label">{label}</span>
     </Button>

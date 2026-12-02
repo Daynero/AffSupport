@@ -3,6 +3,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { DropdownMenu, IconButton } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
+import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { materialMenuEntries } from '../materials/MaterialActionMenu';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
 import type { CatalogRegistryRow } from '../../api/team';
@@ -69,6 +70,7 @@ export function UpdaterRowActions({
   lockedReason?: string;
 }) {
   const { t } = useI18n();
+  const agentLock = useAgentLock();
   const [open, setOpen] = useState(false);
   /* The sheet's details card (070, T025), the one the explorer's pane shows, over the updater. */
   const [detailOpen, setDetailOpen] = useState(false);
@@ -186,7 +188,7 @@ export function UpdaterRowActions({
                 }
               ]
             : []),
-          ...materialMenuEntries(list, t)
+          ...materialMenuEntries(list, t, subject => agentLock.explain({ subject }))
         ]}
       />
       {host.dialogs}

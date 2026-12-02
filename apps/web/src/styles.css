@@ -559,14 +559,16 @@ a {
   background: var(--color-accent-soft);
 }
 
+/* A link that dropped is something to put right, and is said as a warning (077). A page
+   opened with no Soty at all is neither: `connection-not_installed_or_not_running` wears the
+   badge's own neutral plate — it was the error red, on a site that works without the app. */
 .connection-agent_update_required,
-.connection-web_update_required {
+.connection-web_update_required,
+.connection-disconnected {
   color: var(--color-warning);
   background: var(--color-warning-soft);
 }
 
-.connection-disconnected,
-.connection-not_installed_or_not_running,
 .connection-connection_blocked,
 .connection-entitlement_blocked {
   color: var(--color-error);

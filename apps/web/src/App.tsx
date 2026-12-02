@@ -1000,7 +1000,8 @@ export function ConnectionBadge({
     checking: 'connectingAgent',
     connecting: 'lookingForAgent',
     connected: 'agentConnected',
-    not_installed_or_not_running: 'agentNotRunning',
+    // Not a fault to report (077): the site works without the app, and says which way it is.
+    not_installed_or_not_running: 'agentChipNone',
     pairing_required: 'agentReady',
     agent_update_required: 'agentUpdateRequired',
     web_update_required: 'webUpdateRequired',

@@ -1,27 +1,30 @@
-import { useState } from 'react';
 import type { SotyToolId } from '@video-compressor/shared';
 import { useAgent } from '../AgentContext';
+import { AgentLockedState } from '../agent-lock/AgentLockedState';
 import { RECONNECT_SURFACES, type ReconnectSurface } from '../analytics/events';
+import { agentKnown } from '../api/client';
 import type { ConnectionState } from '../connection';
 import { useI18n } from '../i18n';
-import type { WebTool } from '../lib/tool-registry';
 import { usePageEntrance } from '../lib/navigation';
-import LocalAppDialog from './LocalAppDialog';
+import { canInstallAgentHere } from '../lib/platform';
+import type { WebTool } from '../lib/tool-registry';
 import { ReconnectAction } from './ReconnectAction';
-import { SotyMark } from './SotyLogo';
-import { Button, EmptyState } from './ui/index';
 
 /**
- * A tool opened with no Soty on this computer (070, T039, FR-029).
+ * A tool opened with no Soty on this computer (070, T039, FR-029; 077).
  *
  * The page used to be an empty `<main>` under the setup dialog, and closing
  * the dialog sent the person home — so the only answer to "why is this empty"
  * was a modal that, once dismissed, took the tool away. Now the page itself
- * says what the tool needs, in the inventory's empty state, on an opaque
- * stage as the home and account pages stand, with the download and the
- * reconnect as its actions. The dialog still opens on arrival — it carries the
- * per-platform installers and the install notes, and the state's download
- * button reopens it — but closing it leaves the person on the tool's own page.
+ * says what the tool is and that Soty on this computer runs it, in the one
+ * locked state the product has, on an opaque stage as the home and account
+ * pages stand.
+ *
+ * Every tool the app runs stands here the same way (077). There were four: this
+ * screen with the setup dialog opened over it on arrival, an install panel, a
+ * warning above a page of disabled controls, and a spinner that never stopped.
+ * And the dialog no longer opens by itself — it said under a scrim what the page
+ * behind it was already saying. The button opens it, for the person who wants it.
  */
 export function ToolSetupState({
   tool,
@@ -33,7 +36,6 @@ export function ToolSetupState({
   const { t } = useI18n();
   const { toolAvailability } = useAgent();
   const entering = usePageEntrance();
-  const [dialogOpen, setDialogOpen] = useState(true);
   // The dialog's own rule (032 FR-013): "update" only for an app that answered
   // and is too old, never for a link that dropped.
   // Only a tool that runs in the local app reaches this screen: `ToolRoute`
@@ -46,39 +48,35 @@ export function ToolSetupState({
   const reconnectSurface = (RECONNECT_SURFACES as readonly string[]).includes(surface)
     ? (surface as ReconnectSurface)
     : 'home';
+  const installable = canInstallAgentHere();
 
   return (
-    <>
-      <main className={`page-container tool-setup-page${entering ? ' page-enter' : ''}`}>
-        <EmptyState
-          size="md"
-          titleAs="h2"
-          className="tool-setup-state"
-          icon={<SotyMark size={48} />}
-          title={t(needsUpdate ? 'toolNeedsSotyUpdateTitle' : 'toolNeedsSotyTitle')}
-          description={t(needsUpdate ? 'toolNeedsSotyUpdateBody' : 'toolNeedsSotyBody', {
-            tool: name
-          })}
-          action={
-            <>
-              {/* The download is a choice of platform with notes on installing it, and the
-                  dialog is where that choice already lives; this button reopens it rather than
-                  drawing a second, smaller copy of the same three installers here. */}
-              <Button color="primary" onClick={() => setDialogOpen(true)}>
-                {t(needsUpdate ? 'toolNeedsSotyUpdate' : 'toolNeedsSotyDownload')}
-              </Button>
-              {!needsUpdate && <ReconnectAction surface={reconnectSurface} size="md" />}
-            </>
-          }
-        />
-      </main>
-      {dialogOpen && (
-        <LocalAppDialog
-          tool={toolId}
-          connection={connection}
-          onClose={() => setDialogOpen(false)}
-        />
-      )}
-    </>
+    <main className={`page-container tool-setup-page${entering ? ' page-enter' : ''}`}>
+      <AgentLockedState
+        size="md"
+        titleAs="h2"
+        className="tool-setup-state"
+        tool={toolId}
+        subject={name}
+        title={name}
+        description={
+          <>
+            {t(tool.captionKey)}{' '}
+            {t(
+              !installable
+                ? 'toolRunsInSotyMobile'
+                : needsUpdate
+                  ? 'toolRunsInSotyUpdate'
+                  : agentKnown()
+                    ? 'toolRunsInSotyKnown'
+                    : 'toolRunsInSoty'
+            )}
+          </>
+        }
+        secondary={
+          installable && !needsUpdate && <ReconnectAction surface={reconnectSurface} size="md" />
+        }
+      />
+    </main>
   );
 }

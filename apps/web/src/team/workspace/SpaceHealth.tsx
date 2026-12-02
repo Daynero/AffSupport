@@ -22,6 +22,8 @@ import {
   useStorageWords
 } from '../storage/useSpaceStorage';
 import { useTeam } from '../TeamContext';
+import { useAgentLock } from '../../agent-lock/AgentLockProvider';
+import { agentActionKind } from '../../lib/agent-mode';
 import { AgentLinkChip } from './AgentLinkChip';
 import { BackgroundWorkChip } from './BackgroundWorkChip';
 import { RealtimeChip } from './RealtimeChip';
@@ -117,6 +119,11 @@ export function SpaceHealth(props: SpaceHealthProps) {
     .slice(MAX_CHIPS)
     .reduce((count, entry) => count + ('group' in entry ? entry.group.length : 1), 0);
   const chipFor = (source: HealthSource) => shown.some(e => 'source' in e && e.source === source);
+  // A space without Soty is not a problem and is not counted as one (077), but the reader is
+  // still owed a word for it and a way in: the quiet chip stands beside "all good" while
+  // there is room, and never takes a place from something that needs putting right.
+  const { mode: agentModeNow } = useAgentLock();
+  const quietAgentChip = agentModeNow === 'none' && shown.length < MAX_CHIPS;
   const group = shown.find((entry): entry is { group: HealthSource[] } => 'group' in entry);
 
   const chips: Record<Exclude<HealthSource, 'storage'>, ReactNode> = {
@@ -163,6 +170,11 @@ export function SpaceHealth(props: SpaceHealthProps) {
             {chips[entry.source]}
           </span>
         ) : null
+      )}
+      {quietAgentChip && (
+        <span className="team-space-health-chip">
+          <AgentLinkChip />
+        </span>
       )}
       <span ref={anchor} className="team-space-health-anchor">
         {group ? (
@@ -243,6 +255,13 @@ function HealthPanel({
   const { t } = useI18n();
   const { realtimeState, retryRealtime } = useTeam();
   const agent = useOptionalAgent();
+  const agentLock = useAgentLock();
+  const agentKind = agent
+    ? agentActionKind({
+        connection: agent.settledConnection ?? agent.connection,
+        availability: agent.teamWorkspaceAvailability
+      })
+    : 'connect';
   const render = useOptionalBackgroundRender();
   const batch = useOptionalLibraryProcessing();
   const updater = useUpdaterSummary(props.updater, props.updaterOffsetMs);
@@ -334,32 +353,45 @@ function HealthPanel({
           ) : undefined
         },
     agent: {
-      status: !agent
-        ? t('lookingForAgent')
-        : tones.agent === 'idle'
+      status:
+        !agent || agentLock.mode === 'pending'
           ? t('lookingForAgent')
-          : agent.teamWorkspaceAvailability === 'ready'
+          : agentLock.mode === 'ready'
             ? // The row is "Soty on this computer"; "Soty connected" said the name twice.
               t('spaceHealthAgentConnected')
-            : agent.teamWorkspaceAvailability === 'too_old'
-              ? t('localAppUpdateTitle')
-              : agent.teamWorkspaceAvailability === 'blocked'
-                ? t('linkBrowserBlocked')
-                : agent.teamWorkspaceAvailability === 'account'
-                  ? t('entitlementBlocked')
-                  : t('linkConnectSoty'),
-      action:
-        agent && tones.agent === 'attention' ? (
-          agent.teamWorkspaceAvailability === 'blocked' ? (
-            <a className={smallButton} href={agentLocalUrl()}>
-              {t('linkOpenInSoty')}
-            </a>
-          ) : agent.teamWorkspaceAvailability === 'disconnected' ? (
-            /* The same surface as the chip it stands in for (070, T031): a reconnect pressed
-               here is counted where the header's reconnects always were. */
-            <ReconnectAction surface="team_shell" size="xs" />
-          ) : undefined
-        ) : undefined
+            : agentLock.mode === 'none'
+              ? // Not a fault (077): the row says what is locked, and its button says how.
+                t('spaceHealthAgentNone')
+              : agentLock.mode === 'lost'
+                ? t('agentDisconnected')
+                : agentKind === 'update'
+                  ? t('localAppUpdateTitle')
+                  : agentKind === 'blocked'
+                    ? t('linkBrowserBlocked')
+                    : agentKind === 'account'
+                      ? t('entitlementBlocked')
+                      : t('linkConnectSoty'),
+      action: !agent ? undefined : agentLock.mode === 'none' ? (
+        <Button
+          size="xs"
+          variant="outline"
+          color="neutral"
+          onClick={() => {
+            close();
+            agentLock.explain();
+          }}
+        >
+          {t('agentChipNoneAction')}
+        </Button>
+      ) : tones.agent !== 'attention' ? undefined : agentKind === 'blocked' ? (
+        <a className={smallButton} href={agentLocalUrl()}>
+          {t('linkOpenInSoty')}
+        </a>
+      ) : agentLock.mode === 'lost' || agentKind === 'connect' ? (
+        /* The same surface as the chip it stands in for (070, T031): a reconnect pressed
+           here is counted where the header's reconnects always were. */
+        <ReconnectAction surface="team_shell" size="xs" />
+      ) : undefined
     },
     realtime: {
       status:

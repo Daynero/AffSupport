@@ -1,5 +1,7 @@
 import { Button as HeroButton, type ButtonProps as HeroButtonProps } from '@heroui/react/button';
 import { useCallback, useRef, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { Lock } from 'lucide-react';
+import { ICON_STROKE } from '../icons';
 import {
   heroSize,
   heroVariant,
@@ -107,6 +109,15 @@ export interface ButtonProps extends Pick<
   leading?: ReactNode;
   /** Drawn after the label. */
   trailing?: ReactNode;
+  /**
+   * The act cannot run yet, and pressing is how the reader finds out what to do (077).
+   *
+   * Not `disabled`: a disabled button answers nothing, and the product's rule is that what
+   * cannot be done is either absent or explained. A locked button stays pressable, carries
+   * a lock after its label, and its press opens the explanation instead of the act — the
+   * same reading as `PictoToggle`'s `unavailable`.
+   */
+  locked?: boolean;
   children?: ReactNode;
   className?: string;
   disabled?: boolean;
@@ -145,6 +156,7 @@ export function Button({
   square = false,
   leading,
   trailing,
+  locked = false,
   className,
   disabled,
   children,
@@ -186,7 +198,7 @@ export function Button({
         color: resolvedColor,
         variant: resolvedVariant,
         size,
-        states: { loading, block, square, disabled: disabled || loading },
+        states: { loading, block, square, locked, disabled: disabled || loading },
         className
       })}
     >
@@ -198,9 +210,9 @@ export function Button({
       {children !== undefined && children !== null && children !== false && (
         <span className="ui-button-label">{children}</span>
       )}
-      {trailing && (
+      {(trailing || locked) && (
         <span className="ui-button-trailing" aria-hidden="true">
-          {trailing}
+          {locked ? <Lock strokeWidth={ICON_STROKE} /> : trailing}
         </span>
       )}
       {loading && (
