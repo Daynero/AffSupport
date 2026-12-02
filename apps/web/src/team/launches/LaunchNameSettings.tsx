@@ -362,7 +362,8 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
             <Button
               ref={addButton}
               size="sm"
-              variant="outline"
+              color="success"
+              variant="soft"
               disabled={blocks.length >= 100}
               aria-haspopup="menu"
               aria-expanded={adding}
