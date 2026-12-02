@@ -358,3 +358,12 @@ it('in an R2 space a row of several videos is re-stitched, a variation each at l
   expect(rows).toContain('"restitchEnabled":true');
   expect(rows).toContain('"videoVariationCount":2');
 });
+
+it('re-stitch shows at least one variation per video of a row (062 US3.3)', () => {
+  renderCatalogs();
+  fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  expect(
+    (screen.getByRole('spinbutton', { name: 'Video variations' }) as HTMLInputElement).value
+  ).toBe('2');
+});

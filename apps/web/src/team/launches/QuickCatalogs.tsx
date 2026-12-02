@@ -178,6 +178,14 @@ export function QuickCatalogs({
   /** Whether this row's videos are re-stitched: pictures never are. */
   const restitchApplies = (row: Row) => (row.config.creativeKind ?? 'video') === 'video';
   const [rows, setRows] = useState<Row[]>(() => [blank(productCount)]);
+  /**
+   * 062 US3.3: at least one variation per video. A row of several videos gets that many
+   * anyway, and the field showed 1 over it (beta 2026-12-02); it now shows what will be made.
+   */
+  const minVariations = Math.max(
+    1,
+    ...rows.filter(restitchApplies).map(row => draftCreatives(row.config).length)
+  );
   const [restitch, setRestitch] = useState(defaults?.restitchEnabled ?? false);
   const [variationCount, setVariationCount] = useState(defaults?.videoVariationCount ?? 1);
   const [attempt, setAttemptState] = useState<string | null>(
@@ -838,12 +846,16 @@ export function QuickCatalogs({
                     type="number"
                     width="narrow"
                     aria-label={t('quickCatalogVariations')}
-                    min={1}
+                    min={minVariations}
                     max={productCount}
-                    value={variationCount}
+                    value={Math.max(variationCount, minVariations)}
                     onChange={event => {
                       const value = event.currentTarget.valueAsNumber;
-                      if (Number.isSafeInteger(value) && value >= 1 && value <= productCount)
+                      if (
+                        Number.isSafeInteger(value) &&
+                        value >= minVariations &&
+                        value <= productCount
+                      )
                         setVariationCount(value);
                     }}
                   />
