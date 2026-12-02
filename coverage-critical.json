@@ -127,6 +127,11 @@
     "apps/agent/src/stitcher/run.ts": 90,
     "apps/agent/src/files/strip-metadata.ts": 66,
     "packages/shared/src/machine-load.ts": 98,
-    "packages/shared/src/media-metadata.ts": 77
+    "packages/shared/src/media-metadata.ts": 77,
+    "packages/shared/src/team/catalog-name-usage.ts": 90,
+    "packages/shared/src/team/launches/name-template.ts": 85,
+    "packages/shared/src/team/space-read-grant.ts": 95,
+    "packages/shared/src/team/space-storage-md5.ts": 99,
+    "packages/shared/src/team/space-storage.ts": 65
   }
 }
