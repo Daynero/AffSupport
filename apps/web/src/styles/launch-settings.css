@@ -351,6 +351,38 @@
   color: var(--color-neutral-text);
   background: var(--color-neutral-surface);
 }
+/* 079 US1.2: a quick catalog row's creatives as a strip of thumbnails that scrolls
+   sideways; the row never grows taller however many there are. */
+.launch-creative-tiles {
+  display: flex;
+  min-width: 0;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0 0 var(--space-1);
+  overflow-x: auto;
+  list-style: none;
+}
+.launch-creative-tile {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  width: calc(var(--space-5) * 4);
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.launch-creative-tile-name {
+  overflow: hidden;
+  color: var(--color-ink-muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-button.launch-creative-tile-remove {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  background: var(--color-neutral-surface);
+}
 .launch-creative-name {
   display: flex;
   min-width: 0;

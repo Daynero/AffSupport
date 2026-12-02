@@ -1,4 +1,4 @@
-import { ChevronDown, FolderOpen, Monitor, Upload } from 'lucide-react';
+import { ChevronDown, FolderOpen, Monitor, Upload, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   CATALOG_PRODUCT_COUNT_MAX,
@@ -27,10 +27,10 @@ import { teamApi } from '../../api/team.js';
 import { uploadTeamFile } from '../catalog/material-actions-client.js';
 import {
   Button,
-  Chip,
   DropdownMenu,
   FileTrigger,
   FormField,
+  IconButton,
   type FileTriggerHandle
 } from '../../components/ui/index.js';
 import { creativeSelectKey, useI18n } from '../../i18n.js';
@@ -51,7 +51,8 @@ import {
 import {
   LaunchCreativeLabelField,
   LaunchCreativeRow,
-  LaunchCreativeShareRow
+  LaunchCreativeShareRow,
+  LaunchCreativeThumbnail
 } from './LaunchCreativeList.js';
 import { creativesPatch, draftCreatives } from './launchCreatives.js';
 
@@ -411,20 +412,31 @@ export function LaunchCreativePicker({
         }}
       >
         {compact && creatives.length > 0 && (
-          <ul
-            className="m-0 flex min-w-0 list-none gap-2 overflow-x-auto p-0"
-            aria-label={t('launchesCreatives')}
-          >
+          // 079 US1.2: the chosen creatives stand in the row as thumbnails; more than fit scroll
+          // sideways and the row keeps its height. A thumbnail opens the preview.
+          <ul className="launch-creative-tiles" aria-label={t('launchesCreatives')}>
             {creatives.map((creative, index) => (
-              <li key={creative.materialId} className="shrink-0">
-                <Chip
-                  size="sm"
-                  title={creative.alias}
-                  onRemove={unavailable ? undefined : () => remove(index)}
-                  removeLabel={t('launchCreativeRemoveOf', { name: creative.alias })}
-                >
-                  <span className="block max-w-40 truncate">{creative.alias}</span>
-                </Chip>
+              <li key={creative.materialId} className="launch-creative-tile">
+                <LaunchCreativeThumbnail
+                  thumbnailUrl={thumbnailFor(creative.materialId)}
+                  kind={kind}
+                  disabled={false}
+                  label={t('launchResultPreviewCreative', { name: creative.alias })}
+                  onPreview={() => setPreviewId(creative.materialId)}
+                />
+                <span className="launch-creative-tile-name" title={creative.alias}>
+                  {creative.alias}
+                </span>
+                {!unavailable && (
+                  <IconButton
+                    size="xs"
+                    className="launch-creative-tile-remove"
+                    label={t('launchCreativeRemoveOf', { name: creative.alias })}
+                    onClick={() => remove(index)}
+                  >
+                    <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  </IconButton>
+                )}
               </li>
             ))}
           </ul>

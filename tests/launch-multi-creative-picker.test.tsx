@@ -258,3 +258,29 @@ it('heads the list «Creatives» once there is more than one', () => {
   } as LaunchDraft);
   expect(screen.getByText('Creatives')).toBeTruthy();
 });
+
+it('in a quick catalog row, shows each creative as a thumbnail that previews and can be removed (079 US1.2)', () => {
+  const change = vi.fn();
+  render(
+    <LaunchCreativePicker
+      teamId="team"
+      config={{
+        method: 'catalog',
+        catalog: catalog(),
+        materialId: 'm1',
+        creativeAlias: 'clip_1',
+        creativeKind: 'video',
+        creatives: [creative(1, 50), creative(2, 50)]
+      }}
+      disabled={false}
+      compact
+      onChange={change}
+    />
+  );
+  expect(screen.getByRole('button', { name: 'Preview clip_1' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Preview clip_2' })).toBeTruthy();
+  expect(screen.getByTitle('clip_2').textContent).toBe('clip_2');
+  fireEvent.click(screen.getByRole('button', { name: 'Remove clip_2' }));
+  const patch = change.mock.calls.at(-1)![0] as LaunchDraft;
+  expect(patch.creatives?.map(c => c.materialId)).toEqual(['m1']);
+});
