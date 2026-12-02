@@ -1,5 +1,5 @@
 begin;
-select plan(16);
+select plan(20);
 select ok(not has_table_privilege('authenticated', 'private.quick_catalog_rows', 'select,insert,update,delete'),
   'frozen commands are private');
 select ok(not has_function_privilege('authenticated', 'public.service_claim_quick_catalog_rows(uuid,integer,uuid)', 'execute'),
@@ -72,5 +72,18 @@ select is(public.service_admit_quick_catalogs(
   'c0791000-0000-4000-8000-000000000006',
   '[{"teamId":"c0791000-0000-4000-8000-000000000002","sourceLink":"https://example.invalid/","productCount":1}]'
 )->'rows','[]'::jsonb,'late admission cannot create rows for a canceled key');
+set local role authenticated;
+set local "request.jwt.claim.sub" = 'c0791000-0000-4000-8000-000000000001';
+select is(public.list_quick_catalog_attempts('c0791000-0000-4000-8000-000000000002')#>>'{items,0,attemptKey}',
+  'c0791000-0000-4000-8000-000000000003','a batch is listed once among the launches');
+select throws_ok($$select public.cancel_quick_catalog_row('c0791000-0000-4000-8000-000000000002',
+  'c0791000-0000-4000-8000-000000000003',9,'c0791000-0000-4000-8000-000000000001')$$,
+  'P0002','NOT_FOUND','a row that does not exist cannot be canceled');
+select is(public.cancel_quick_catalog_row('c0791000-0000-4000-8000-000000000002',
+  'c0791000-0000-4000-8000-000000000003',1,'c0791000-0000-4000-8000-000000000001')#>>'{rows,0,state}',
+  'canceled','one row is taken away on its own');
+select is(jsonb_array_length(public.list_quick_catalog_attempts('c0791000-0000-4000-8000-000000000002')->'items'),
+  0,'a batch with every row taken away leaves the list');
+reset role;
 select * from finish();
 rollback;
