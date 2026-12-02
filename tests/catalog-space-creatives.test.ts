@@ -361,8 +361,9 @@ describe('a Launch catalog of an R2 space', () => {
       resolvedOffset: '+02:00',
       dueAt: '2026-12-01T08:00:00.000Z'
     };
+    // Re-stitched several videos published at once have a path now (each its own set).
     for (const overrides of [
-      { restitchEnabled: true, videoVariationCount: 2 },
+      { restitchEnabled: true, videoVariationCount: 2, videoPublication: scheduled },
       { videoPublication: scheduled },
       {
         creativeKind: 'image',

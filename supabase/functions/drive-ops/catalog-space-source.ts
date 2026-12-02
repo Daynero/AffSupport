@@ -255,8 +255,14 @@ export function spaceCatalogSeveral(request: CreateProductCatalogRequest): boole
 
 /** What an R2 space cannot make yet, refused before a creation intent exists (same as the generator). */
 export function assertSpaceCatalogRequest(request: CreateProductCatalogRequest): void {
-  // Re-stitched or later-published several creatives need a set or a target per creative.
-  if (spaceCatalogSeveral(request) && !spaceCatalogCreatives(request))
+  // Several videos re-stitched and published at once: each video has its own variation set
+  // (the plan's segments) and its own links (variationLinkOf), as on Drive (062 US2). Later
+  // publication of several creatives still needs a target per creative, and is refused.
+  const severalRestitched =
+    (request.creativeKind ?? 'video') === 'video' &&
+    spaceCatalogVariations(request) &&
+    request.videoPublication?.mode === 'immediate';
+  if (spaceCatalogSeveral(request) && !spaceCatalogCreatives(request) && !severalRestitched)
     throw new TeamFunctionError('MULTI_CREATIVE_UNSUPPORTED', { retryable: false });
   if (
     request.restitchOperationId ||

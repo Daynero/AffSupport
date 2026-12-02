@@ -265,24 +265,31 @@ describe('a catalog of an R2 space', () => {
     expect(f.bucket.feeds.putFeed).not.toHaveBeenCalled();
   });
 
+  it('admits several videos re-stitched and published at once (062 US2 on R2)', () => {
+    expect(() =>
+      assertSpaceCatalogRequest(
+        spaceCatalogRequest(
+          parseCreateProductCatalogRequest(
+            request({
+              creativeKind: 'video',
+              creatives: [
+                { materialId: VIDEO, alias: 'a', copies: 2 },
+                { materialId: COPY, alias: 'b', copies: 1 }
+              ],
+              catalogVideoProtocolVersion: 1,
+              restitchEnabled: true,
+              videoVariationCount: 2,
+              videoPublication: { mode: 'immediate' }
+            })
+          )
+        )
+      )
+    ).not.toThrow();
+  });
+
   it('refuses what has no R2 path yet, before anything is read', async () => {
     const cases: Array<[Record<string, unknown>, string]> = [
-      [{ restitchOperationId: COPY }, 'STORAGE_BACKEND_MISMATCH'],
-      [
-        {
-          creativeKind: 'video',
-          creatives: [
-            { materialId: VIDEO, alias: 'a', copies: 2 },
-            { materialId: COPY, alias: 'b', copies: 1 }
-          ],
-          // T104: several creatives published at once are made; re-stitched ones are not yet.
-          catalogVideoProtocolVersion: 1,
-          restitchEnabled: true,
-          videoVariationCount: 2,
-          videoPublication: { mode: 'immediate' }
-        },
-        'MULTI_CREATIVE_UNSUPPORTED'
-      ]
+      [{ restitchOperationId: COPY }, 'STORAGE_BACKEND_MISMATCH']
     ];
     for (const [overrides, code] of cases) {
       const f = setup();
