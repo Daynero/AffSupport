@@ -134,6 +134,15 @@ export function normalizeReservedName(value: unknown): string {
   return displayDriveName(value).toLocaleLowerCase('en-US');
 }
 
+function reservedNameOrNull(value: unknown): string | null {
+  try {
+    return normalizeReservedName(value);
+  } catch (error) {
+    if (error instanceof TeamFunctionError && error.code === 'INVALID_INPUT') return null;
+    throw error;
+  }
+}
+
 export function validateUploadStartRequest(value: unknown): UploadStartRequest {
   if (!isRecord(value)) inputError();
   const conflictMode = value.conflictMode;
@@ -183,7 +192,13 @@ export function buildUploadConflictPlan(
   request: UploadStartRequest,
   existing: ReadonlyArray<{ materialId: string; name: string }>
 ): UploadConflictPlan {
-  const byKey = new Map(existing.map(item => [normalizeReservedName(item.name), item]));
+  // A name Soty could never write (a "/" or a control character typed in Drive) cannot collide
+  // with the one being planned, so it must not fail the whole plan either.
+  const byKey = new Map<string, { materialId: string; name: string }>();
+  for (const item of existing) {
+    const key = reservedNameOrNull(item.name);
+    if (key !== null) byKey.set(key, item);
+  }
   const requestedKey = normalizeReservedName(request.name);
   const collision = byKey.get(requestedKey);
   if (!collision) {

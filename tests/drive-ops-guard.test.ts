@@ -100,6 +100,30 @@ describe('Drive operation authority and exact-target guards', () => {
     ).toThrow('NOT_FOUND');
   });
 
+  it('ignores a neighbour whose Drive name Soty could never write', () => {
+    // A catalog renamed in Drive to "Pro Caps TR f20 vid34 /2" stopped every later TR catalog.
+    const request = validateUploadStartRequest({
+      teamId: TEAM_ID,
+      destinationFolderId: DESTINATION_ID,
+      name: 'TR 34_v10_catalog',
+      mimeType: 'application/vnd.google-apps.spreadsheet',
+      sizeBytes: 0,
+      conflictMode: 'keep_both',
+      idempotencyKey: 'launch:catalog-0001'
+    });
+    expect(
+      buildUploadConflictPlan(request, [
+        { materialId: 'a', name: 'Pro Caps TR f20 vid34 /2' },
+        { materialId: 'b', name: 'TR\u0007 bell' },
+        { materialId: 'c', name: 'TR 34_v10_catalog' }
+      ])
+    ).toEqual({
+      name: 'TR 34_v10_catalog (2)',
+      reservationKey: 'tr 34_v10_catalog (2)',
+      replaceMaterialId: null
+    });
+  });
+
   it('keeps keep-both deterministic and forbids replace for a separate version', () => {
     const base = validateUploadStartRequest({
       teamId: TEAM_ID,
