@@ -86,7 +86,7 @@ import { workspaceAnnouncementEnabled } from './lib/feature-flags';
  * single action, and an honest zero reads calmer than a dishonest seven.
  */
 import { useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
-import { ArrowRight, LayoutDashboard, Plus } from 'lucide-react';
+import { ArrowRight, LayoutDashboard, Lock, Plus } from 'lucide-react';
 import { Onboarding } from './App';
 import { useAgent, type Availability } from './AgentContext';
 import { useI18n, type TranslationKey } from './i18n';
@@ -95,11 +95,12 @@ import { agentKnown } from './api/pairing-token';
 import { teamApi, type TeamContextSnapshot } from './api/team';
 import type { SpaceAccess } from '@video-compressor/shared';
 import { formatTariffShortDay } from './team/tariffs/format';
-import { Badge, Button, Card, Skeleton } from './components/ui/index';
+import { Alert, Badge, Button, Card, Skeleton } from './components/ui/index';
 import { ReconnectAction } from './components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from './components/icons';
 import FeatureLockDialog from './components/FeatureLockDialog';
-import LocalAppDialog from './components/LocalAppDialog';
+import { useAgentLock } from './agent-lock/AgentLockProvider';
+import { canInstallAgentHere } from './lib/platform';
 import type { ConnectionState } from './connection';
 import { isLocked } from './lib/feature-flags';
 import { usePageEntrance } from './lib/navigation';
@@ -128,7 +129,8 @@ const STATUS_LABEL: Record<ConnectionState, TranslationKey> = {
   checking: 'connectingAgent',
   connecting: 'lookingForAgent',
   connected: 'agentConnected',
-  not_installed_or_not_running: 'agentNotRunning',
+  // A way of working, not a fault (077) — the same words the header's badge uses.
+  not_installed_or_not_running: 'agentChipNone',
   pairing_required: 'agentReady',
   agent_update_required: 'agentUpdateRequired',
   web_update_required: 'webUpdateRequired',
@@ -152,7 +154,7 @@ const NEEDS_PANEL: ReadonlySet<ConnectionState> = new Set<ConnectionState>([
 /** What a tile says under its caption for each reason it will not open; nothing when it will. */
 const TILE_NOTE: Record<Availability, TranslationKey | undefined> = {
   ready: undefined,
-  disconnected: 'agentRequired',
+  disconnected: 'toolTileNeedsSoty',
   too_old: 'agentUpdateRequired',
   blocked: 'linkBrowserBlocked',
   account: 'entitlementBlocked'
@@ -163,6 +165,25 @@ const DIALOG_HELPS: ReadonlySet<ConnectionState> = new Set<ConnectionState>([
   'not_installed_or_not_running',
   'disconnected'
 ]);
+
+const AGENT_INVITE_DISMISSED_KEY = 'soty.agentInvite.dismissed';
+
+function agentInviteDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(AGENT_INVITE_DISMISSED_KEY) === '1';
+  } catch {
+    // Storage refused (a private window): the invitation is simply shown again.
+    return false;
+  }
+}
+
+function dismissAgentInvite(): void {
+  try {
+    window.localStorage.setItem(AGENT_INVITE_DISMISSED_KEY, '1');
+  } catch {
+    // Not remembered, then; it is still put away for this visit.
+  }
+}
 
 /** A click the browser should keep: a new tab, a new window, a download. */
 function plainClick(event: MouseEvent<HTMLAnchorElement>): boolean {
@@ -201,6 +222,7 @@ function Tile({
   title,
   caption,
   note,
+  locked = false,
   badge,
   trailing,
   quiet = false
@@ -215,6 +237,8 @@ function Tile({
   caption?: ReactNode;
   /** Why it will not simply open right now. Muted, and never colour alone. */
   note?: ReactNode;
+  /** The note is a lock: Soty on a computer runs this, and the tile still opens (077). */
+  locked?: boolean;
   badge?: ReactNode;
   trailing?: ReactNode;
   quiet?: boolean;
@@ -270,7 +294,8 @@ function Tile({
           </p>
         )}
         {note && (
-          <p className="home-tile-note" id={`${id}-note`}>
+          <p className={locked ? 'home-tile-note is-locked' : 'home-tile-note'} id={`${id}-note`}>
+            {locked && <Lock strokeWidth={ICON_STROKE} aria-hidden="true" />}
             {note}
           </p>
         )}
@@ -292,7 +317,9 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
   const spacesTitleId = useId();
   const [help, setHelp] = useState(false);
   const [lockedTool, setLockedTool] = useState<WebTool | null>(null);
-  const [setupTool, setSetupTool] = useState<AgentWebTool | null>(null);
+  const agentLock = useAgentLock();
+  /* The invitation to install, said once and put away for good when asked (077). */
+  const [inviteDismissed, setInviteDismissed] = useState(agentInviteDismissed);
   const connected = connection === 'connected';
 
   useEffect(() => {
@@ -325,14 +352,16 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
       navigate(tool.path);
       return;
     }
-    // The tile said why it would not open; pressing it anyway is asking how to
-    // fix that, and the answer is given here rather than on an empty tool page.
+    // The tile said Soty on a computer runs this; pressing it anyway is asking what it is
+    // and how to get it (077). The tool's own page answers both — it is no longer empty —
+    // where a dialog over the home page could only answer the second, and a link to the
+    // tool from anywhere else lands on the same answer.
     analytics.track(connected ? 'tool_blocked_incompatible' : 'blocked_action_attempted', {
       tool_identifier: tool.analyticsId,
       action_identifier: 'open_tool',
       outcome: 'blocked'
     });
-    setSetupTool(tool);
+    navigate(tool.path);
   };
 
   /**
@@ -417,15 +446,28 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
   const anyAgentTool = catalogueTools.find(
     (tool): tool is AgentWebTool => tool.runtime === 'agent'
   );
+  /*
+   * Someone who has never had Soty here (077). They used to be met by the install panel,
+   * above their spaces and with no way to put it away: the first thing the product said
+   * was "install something first", to a person who may have come to read a task from a
+   * borrowed laptop. They are now shown their spaces, and one line that says what Soty on
+   * a computer adds — with a way to get it and a way to say "not now" that is remembered.
+   * A phone is not offered what it cannot run.
+   */
   const firstVisit =
     (connection === 'not_installed_or_not_running' || connection === 'connecting') &&
     !connectedOnce &&
     !agentKnown();
-  const showPanel = NEEDS_PANEL.has(connection) || firstVisit;
+  const showInvite = firstVisit && !inviteDismissed && canInstallAgentHere();
+  // The panel is for a Soty that is here and needs something done — pair, update, reload.
+  const showPanel = NEEDS_PANEL.has(connection);
   const offerHowToStart = !showPanel && DIALOG_HELPS.has(connection) && Boolean(anyAgentTool);
   const statusColor = connected
     ? 'success'
-    : connection === 'checking' || connection === 'connecting'
+    : connection === 'checking' ||
+        connection === 'connecting' ||
+        // Working without Soty is not a warning (077); a link that dropped still is.
+        (connection === 'not_installed_or_not_running' && !connectedOnce)
       ? 'neutral'
       : 'warning';
   // D2. Someone who has connected before is looking at a dropped connection,
@@ -615,7 +657,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
         {/* Hidden while the panel below is shown, too (070, 9k): the panel says the same fact and
             carries the way out, and the header already has the chip — three statements of one fact
             stacked in the top 200 px of the page. */}
-        <div className="home-head" hidden={connection === 'connected' || showPanel}>
+        <div className="home-head" hidden={connection === 'connected' || showPanel || showInvite}>
           {/* Only when there is something to say. The header above already
               carries "connected" on every page; repeating it four lines lower
               put the same green chip on the screen twice. What the header does
@@ -643,13 +685,48 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
                 variant="link"
                 size="sm"
                 aria-haspopup="dialog"
-                onClick={() => setSetupTool(anyAgentTool)}
+                onClick={() => agentLock.explain({ tool: anyAgentTool.id })}
               >
                 {t('homeHowToStart')}
               </Button>
             )}
           </div>
         </div>
+
+        {showInvite && !showPanel && (
+          <Alert
+            color="neutral"
+            variant="soft"
+            live="none"
+            className="home-agent-invite"
+            title={t('homeAgentInviteTitle')}
+            action={
+              <>
+                <Button
+                  size="sm"
+                  color="primary"
+                  aria-haspopup="dialog"
+                  onClick={() => agentLock.explain({ tool: anyAgentTool?.id })}
+                >
+                  {t('agentLockInstall')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  color="neutral"
+                  onClick={() => {
+                    dismissAgentInvite();
+                    setInviteDismissed(true);
+                  }}
+                >
+                  {t('homeAgentInviteLater')}
+                </Button>
+              </>
+            }
+          >
+            {t('homeAgentInviteBody')}
+          </Alert>
+        )}
 
         {showPanel && (
           <div className="home-panel">
@@ -707,6 +784,7 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
                       title={t(tool.labelKey)}
                       caption={t(tool.captionKey)}
                       note={note}
+                      locked={noteKey === 'toolTileNeedsSoty'}
                       quiet={!openable}
                       badge={
                         tool.status === 'coming-soon' ? (
@@ -740,15 +818,8 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
           onUnlocked={() => {
             const tool = lockedTool;
             setLockedTool(null);
-            if (tool.runtime === 'browser' || connected) navigate(tool.path);
+            navigate(tool.path);
           }}
-        />
-      )}
-      {setupTool && (
-        <LocalAppDialog
-          tool={setupTool.id}
-          connection={connection}
-          onClose={() => setSetupTool(null)}
         />
       )}
     </>

@@ -4,6 +4,7 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS, type FolderPage } from '@video-compressor/shared';
+import { AgentContextOverride } from '../apps/web/src/AgentContext';
 import { ToastProvider } from '../apps/web/src/components/toast';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import {
@@ -16,6 +17,7 @@ import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
 import { teamApi } from '../apps/web/src/api/team';
 import { selectNativeDirectory } from '../apps/web/src/api/client';
 import { makeTeam } from './team-space-fixtures';
+import { fakeAgentValue } from './support/fake-agent';
 import {
   dropDirectory,
   dropFile,
@@ -220,6 +222,27 @@ describe('Add files chooser', () => {
     expect(teamApi.ensureUploadFolder).not.toHaveBeenCalled();
     await waitFor(() => expect(selectNativeDirectory).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/Connect or update the agent/u)).toBeTruthy();
+  });
+
+  it('without Soty says how the folder still comes in, and asks nothing of an app that is not there', async () => {
+    render(
+      <AgentContextOverride
+        value={fakeAgentValue({
+          connection: 'not_installed_or_not_running',
+          settledConnection: 'not_installed_or_not_running',
+          connectedOnce: false,
+          teamWorkspaceAvailable: false,
+          teamWorkspaceAvailability: 'disconnected'
+        })}
+      >
+        {shell()}
+      </AgentContextOverride>
+    );
+    await chooseFolder();
+    expect(await screen.findByText(/Drop the folder on the page/u)).toBeTruthy();
+    expect(selectNativeDirectory).not.toHaveBeenCalled();
+    // Still no plain folder input: it loses empty folders (026).
+    expect(document.querySelector('input[webkitdirectory]')).toBeNull();
   });
 
   it('uses the native scoped fallback to create an empty-only folder', async () => {

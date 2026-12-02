@@ -3314,7 +3314,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamSelectionDownloadFolderFallback: 'Обрані',
   teamSelectionDownloadProgress: 'Скачуємо: {done} з {total}',
   teamSelectionDownloadSaved: 'Скачано файлів: {count}.',
-  teamSelectionDownloadNeedsApp: 'Файлів більших за 32 МБ: {count} — їх скачує Soty на комп’ютері.',
+  teamSelectionDownloadNeedsApp: 'Ще {count} скачує Soty на комп’ютері.',
   teamSelectionDownloadGetApp: 'Відкрити Soty',
   teamSelectionDownloadPreparing: 'Готуємо список файлів… Знайдено: {count}',
   teamSelectionDownloadTooMany:
@@ -4155,6 +4155,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamExplorerFolderName: 'Назва папки',
   teamExplorerFolderUnsupported:
     'Для вибору папки потрібен сумісний настільний браузер або підключений оновлений агент Soty. Підключіть чи оновіть агент і спробуйте знову.',
+  teamExplorerFolderDropInstead:
+    'У цьому браузері кнопка «Папка» працює із Soty на комп’ютері. Перетягніть папку у вікно — так вона завантажиться й без нього.',
   teamExplorerFolderReadFailed: 'Не вдалося прочитати папку. Перевірте доступ і спробуйте знову.',
   teamExplorerUploadIncomplete: 'Не всі елементи додано. Перевірте результат і повторіть спробу.',
   teamExplorerDropInto: 'Відпустіть, щоб завантажити в «{name}»',
@@ -5505,5 +5507,44 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageEmptyTrashTitle: 'Очистити кошик?',
   spaceStorageEmptyTrashBody:
     'Звільнить {size} одразу. Повернути нічого не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
-  spaceStorageTrashEmptied: 'Кошик очищено'
+  spaceStorageTrashEmptied: 'Кошик очищено',
+  agentLockNote: 'Робить Soty на комп’ютері',
+  agentLockSubject: '«{subject}» — це робить Soty на комп’ютері.',
+  agentLockSizeNote: 'Файли понад 32 МБ з Google Drive скачує Soty на комп’ютері',
+  agentLockCleanNote: 'Очищену копію цього файлу робить Soty на комп’ютері',
+  agentLockDialogTitle: 'Soty на комп’ютері',
+  agentLockDialogBody:
+    'Стискання, перезашивку, транскрибацію й роботу з лендінгами виконує застосунок Soty на вашому комп’ютері. Простори, файли, завдання й запуски працюють і без нього. Встановіть його один раз — замкнені дії відкриються самі.',
+  agentLockOpenBody:
+    'Soty вже встановлено на цьому комп’ютері. Відкрийте застосунок — замкнені дії відкриються самі.',
+  agentLockMobileTitle: 'Це робить Soty на комп’ютері',
+  agentLockMobileBody: 'Відкрийте Soty на комп’ютері — там ця дія доступна. Усе інше працює й тут.',
+  agentChipNone: 'Без Soty на комп’ютері',
+  agentChipNoneLabel: 'Що працює без Soty на комп’ютері',
+  agentChipSearching: 'Шукаємо Soty…',
+  agentChipNoneAction: 'Підключити',
+  spaceHealthAgentNone: 'Не підключено — стискання, перезашивка й розшифровка замкнені',
+  teamSelectionDownloadHere: 'Скачати {here} з {total}',
+  teamSelectionDownloadHereLabel:
+    '{here} з {total} можна скачати тут, решту — через Soty на комп’ютері',
+  agentLockInstall: 'Встановити Soty',
+  agentLockUpdate: 'Оновити Soty',
+  agentLockPreviewArchiveTitle: 'Архів відкриває Soty на комп’ютері',
+  agentLockPreviewLandingTitle: 'Лендинг показує Soty на комп’ютері',
+  agentLockPreviewBody: 'Скачати файл можна й без нього.',
+  toolRunsInSoty:
+    'Працює в Soty на цьому комп’ютері. Встановіть його один раз — і інструмент відкриється тут.',
+  toolRunsInSotyKnown:
+    'Працює в Soty на цьому комп’ютері. Відкрийте застосунок — і інструмент відкриється тут.',
+  toolRunsInSotyUpdate:
+    'Потребує новішої версії Soty на цьому комп’ютері. Оновіть його — і інструмент відкриється тут.',
+  toolRunsInSotyMobile: 'Працює в Soty на комп’ютері. Відкрийте цю сторінку там.',
+  homeAgentInviteTitle: 'Soty на комп’ютері стискає, перезашиває й розшифровує відео',
+  homeAgentInviteBody: 'Простори, файли, завдання й запуски працюють і без нього.',
+  homeAgentInviteLater: 'Не зараз',
+  toolTileNeedsSoty: 'Потрібен Soty на комп’ютері',
+  restitchExecutorBackground: 'Перезашивку виконає комп’ютер із фоновою роботою.',
+  restitchExecutorNone:
+    'Перезашивку робить Soty на комп’ютері. Без нього створюйте без перезашивки.',
+  teamExplorerPreviewBySoty: 'Прев’ю зробить Soty на комп’ютері'
 };

@@ -3330,8 +3330,7 @@ export const en = {
   teamSelectionDownloadFolderFallback: 'Selected',
   teamSelectionDownloadProgress: 'Downloading: {done} of {total}',
   teamSelectionDownloadSaved: 'Files downloaded: {count}.',
-  teamSelectionDownloadNeedsApp:
-    'Files larger than 32 MB: {count} — Soty on your computer downloads those.',
+  teamSelectionDownloadNeedsApp: '{count} more are downloaded by Soty on a computer.',
   teamSelectionDownloadGetApp: 'Open Soty',
   teamSelectionDownloadPreparing: 'Preparing the file list… Found: {count}',
   teamSelectionDownloadTooMany:
@@ -4184,6 +4183,8 @@ export const en = {
   teamExplorerFolderName: 'Folder name',
   teamExplorerFolderUnsupported:
     'Folder selection needs a compatible desktop browser or a connected, up-to-date Soty agent. Connect or update the agent, then try again.',
+  teamExplorerFolderDropInstead:
+    'In this browser the Folder button works with Soty on the computer. Drop the folder on the page — it uploads that way without it.',
   teamExplorerFolderReadFailed: 'Could not read that folder. Check access and try again.',
   teamExplorerUploadIncomplete: 'Some items could not be added. Check the result and retry.',
   teamExplorerDropInto: 'Drop to upload to “{name}”',
@@ -5532,5 +5533,43 @@ export const en = {
   spaceStorageEmptyTrashTitle: 'Empty the trash?',
   spaceStorageEmptyTrashBody:
     'Frees {size} at once. Nothing in it can be brought back; whatever a task or a catalog still uses stays in the trash.',
-  spaceStorageTrashEmptied: 'Trash emptied'
+  spaceStorageTrashEmptied: 'Trash emptied',
+  agentLockNote: 'Soty on a computer does this',
+  agentLockSubject: '“{subject}” is done by Soty on a computer.',
+  agentLockSizeNote: 'Files over 32 MB from Google Drive are downloaded by Soty on a computer',
+  agentLockCleanNote: 'A cleaned copy of this file is made by Soty on a computer',
+  agentLockDialogTitle: 'Soty on your computer',
+  agentLockDialogBody:
+    'Compressing, restitching, transcription and landing work are done by the Soty app on your computer. Spaces, files, tasks and launches work without it. Install it once — the locked actions open by themselves.',
+  agentLockOpenBody:
+    'Soty is already installed on this computer. Open the app — the locked actions open by themselves.',
+  agentLockMobileTitle: 'Soty on a computer does this',
+  agentLockMobileBody:
+    'Open Soty on a computer — this action is available there. Everything else works here too.',
+  agentChipNone: 'Without Soty on a computer',
+  agentChipNoneLabel: 'What works without Soty on a computer',
+  agentChipSearching: 'Looking for Soty…',
+  agentChipNoneAction: 'Connect',
+  spaceHealthAgentNone: 'Not connected — compression, restitching and transcription are locked',
+  teamSelectionDownloadHere: 'Download {here} of {total}',
+  teamSelectionDownloadHereLabel:
+    '{here} of {total} can be downloaded here, the rest through Soty on a computer',
+  agentLockInstall: 'Install Soty',
+  agentLockUpdate: 'Update Soty',
+  agentLockPreviewArchiveTitle: 'Archives are opened by Soty on a computer',
+  agentLockPreviewLandingTitle: 'Landings are shown by Soty on a computer',
+  agentLockPreviewBody: 'The file can still be downloaded without it.',
+  toolRunsInSoty: 'Runs in Soty on this computer. Install it once and the tool opens here.',
+  toolRunsInSotyKnown: 'Runs in Soty on this computer. Open the app and the tool opens here.',
+  toolRunsInSotyUpdate:
+    'Needs a newer version of Soty on this computer. Update it and the tool opens here.',
+  toolRunsInSotyMobile: 'Runs in Soty on a computer. Open this page there.',
+  homeAgentInviteTitle: 'Soty on your computer compresses, restitches and transcribes video',
+  homeAgentInviteBody: 'Spaces, files, tasks and launches work without it too.',
+  homeAgentInviteLater: 'Not now',
+  toolTileNeedsSoty: 'Needs Soty on a computer',
+  restitchExecutorBackground: 'A computer with background work will do the restitching.',
+  restitchExecutorNone:
+    'Restitching is done by Soty on a computer. Without it, create without restitching.',
+  teamExplorerPreviewBySoty: 'Soty on a computer will make the preview'
 } as const;

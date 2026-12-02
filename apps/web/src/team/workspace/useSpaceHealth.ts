@@ -1,3 +1,4 @@
+import { useAgentMode, type AgentMode } from '../../lib/agent-mode';
 import { useEffect, useState } from 'react';
 import type { StorageHealth } from '@video-compressor/shared';
 import { useOptionalAgent, type Availability } from '../../AgentContext';
@@ -44,7 +45,7 @@ export interface SpaceHealthInput {
     stale: boolean;
   };
   /** `null` outside the agent's provider (a test, a page with no local app). */
-  agent: { connection: ConnectionState; availability: Availability } | null;
+  agent: { connection: ConnectionState; availability: Availability; mode: AgentMode } | null;
   realtime: { state: TeamRealtimeState; graceElapsed: boolean };
   work: { batchRunning: boolean; sessionOnly: boolean };
   updater: CatalogUpdaterState | null;
@@ -83,8 +84,13 @@ export function agentTone(agent: SpaceHealthInput['agent']): HealthTone {
   if (!agent) return 'idle';
   // The first check says nothing either way (AgentLinkChip): a chip that flashes
   // "connect Soty" on every page load is noise.
-  if (agent.connection === 'checking' || agent.connection === 'connecting') return 'idle';
-  return agent.availability === 'ready' ? 'ok' : 'attention';
+  if (agent.mode === 'pending') return 'idle';
+  if (agent.mode === 'ready') return 'ok';
+  // A space opened without Soty is not a space with a problem (077): everything the server
+  // and the browser do is there. Only a link that dropped, or a Soty that is here and
+  // cannot work, is something to put right.
+  if (agent.mode === 'none') return 'idle';
+  return 'attention';
 }
 
 export function realtimeTone(realtime: SpaceHealthInput['realtime']): HealthTone {
@@ -167,12 +173,17 @@ export function useSpaceHealth({
   const { realtimeState } = useTeam();
   const graceElapsed = useRealtimeGrace(realtimeState);
   const agent = useOptionalAgent();
+  const agentModeNow = useAgentMode();
   const batch = useOptionalLibraryProcessing();
   const operations = useOptionalWorkspaceOperations();
   const summary = summarizeSpaceHealth({
     storage: { health: storage, stale: storageStale(staleSince) },
     agent: agent
-      ? { connection: agent.connection, availability: agent.teamWorkspaceAvailability }
+      ? {
+          connection: agent.connection,
+          availability: agent.teamWorkspaceAvailability,
+          mode: agentModeNow
+        }
       : null,
     realtime: { state: realtimeState, graceElapsed },
     work: {

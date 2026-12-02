@@ -50,7 +50,8 @@ vi.mock('../apps/web/src/AgentContext.js', async () => {
     }),
     // The header's power throttle reads the agent optionally, so it can render
     // its "not connected" state instead of throwing outside a provider.
-    useOptionalAgent: () => null
+    useOptionalAgent: () => null,
+    useOptionalAgentStatus: () => null
   };
 });
 vi.mock('../apps/web/src/analytics/service.js', () => ({

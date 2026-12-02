@@ -12,6 +12,7 @@ import {
 } from '../release-manifest';
 import {
   currentBrowserPlatform,
+  canInstallAgentHere,
   currentWindowsX64Supported,
   platformFromAgentCapabilities
 } from '../lib/platform';
@@ -28,10 +29,16 @@ import { ErrorState } from './ui/index';
 export default function LocalAppDialog({
   tool,
   connection,
+  subject,
   onClose
 }: {
   tool: SotyToolId;
   connection: ConnectionState;
+  /**
+   * What the person asked for when this opened from a locked control (077): the dialog
+   * then starts by saying that Soty on a computer does it, before it says how to get Soty.
+   */
+  subject?: string;
   onClose?: () => void;
 }) {
   const { t } = useI18n();
@@ -89,20 +96,28 @@ export default function LocalAppDialog({
   // leads. The installers stay on screen either way, so guessing wrong here
   // never strands anyone.
   const installed = openingHelps && agentKnown();
+  // A phone can open a space and work in it; it cannot run Soty (077). Offering it three
+  // installers it cannot use reads as a broken page, so it is told where the act lives.
+  const installable = canInstallAgentHere();
+  // Asked from a space or from the site's bar, not from a tool's page: "this tool" names
+  // nothing there, so the answer says what the computer does and what works without it.
+  const inSpace = tool === 'teamWorkspace';
   const title = updatePending
     ? t('localAppBusyUpdateTitle')
     : needsUpdate
       ? t('localAppUpdateTitle')
       : installed
         ? t('localAppOpenTitle')
-        : t('localAppDialogTitle');
+        : inSpace
+          ? t('agentLockDialogTitle')
+          : t('localAppDialogTitle');
   const body = updatePending
     ? t('localAppBusyUpdateBody')
     : needsUpdate
       ? t(nativeUpdate ? 'appUpdateRequired' : 'localAppUpdateBody')
       : installed
-        ? t('localAppOpenBody')
-        : t('localAppDialogBody');
+        ? t(inSpace ? 'agentLockOpenBody' : 'localAppOpenBody')
+        : t(inSpace ? 'agentLockDialogBody' : 'localAppDialogBody');
 
   useEffect(() => {
     analytics.track('setup_prompt_shown', {
@@ -202,9 +217,10 @@ export default function LocalAppDialog({
         <div className="local-app-mark">
           <SotyMark size={54} />
         </div>
-        <h2 id={titleId}>{title}</h2>
-        <p>{body}</p>
-        {installed && (
+        <h2 id={titleId}>{installable ? title : t('agentLockMobileTitle')}</h2>
+        {subject && installable && <p>{t('agentLockSubject', { subject })}</p>}
+        <p>{installable ? body : t('agentLockMobileBody')}</p>
+        {installable && installed && (
           // Above the installers, not beside them: someone who already has Soty
           // and is being shown a download button reads the whole dialog as "it
           // did not work", and downloading it a second time does not help them.
@@ -218,7 +234,7 @@ export default function LocalAppDialog({
             {t('openSoty')}
           </a>
         )}
-        <div className="platform-download-actions">
+        <div className="platform-download-actions" hidden={!installable}>
           {needsUpdate && nativeUpdate ? (
             <Button color="primary" onClick={openNativeAppUpdate}>
               {t('appUpdateDetails')}
@@ -241,13 +257,13 @@ export default function LocalAppDialog({
             </>
           )}
         </div>
-        {installNotice && !(needsUpdate && nativeUpdate) && (
+        {installable && installNotice && !(needsUpdate && nativeUpdate) && (
           <p className="platform-install-notice">
             {installNotice}
             {windowsFirst && ` ${t('windowsRequirements')}`}
           </p>
         )}
-        <div className="inline-actions">
+        <div className="inline-actions" hidden={!installable}>
           {openingHelps && !installed && (
             <a
               className="ui-button ui-button--outline ui-button--md ui-color-neutral"

@@ -25,6 +25,7 @@ import {
 import { InstallerDownload } from './components/InstallerDownload';
 import { type ConnectionState } from './connection';
 import { formatSize } from './format';
+import { useAgentLock } from './agent-lock/AgentLockProvider';
 import { fileCountKey, type TranslationKey, useI18n, type Translate } from './i18n';
 import { mergeSettingsPatches } from './settings-patch';
 import {
@@ -1000,7 +1001,8 @@ export function ConnectionBadge({
     checking: 'connectingAgent',
     connecting: 'lookingForAgent',
     connected: 'agentConnected',
-    not_installed_or_not_running: 'agentNotRunning',
+    // Not a fault to report (077): the site works without the app, and says which way it is.
+    not_installed_or_not_running: 'agentChipNone',
     pairing_required: 'agentReady',
     agent_update_required: 'agentUpdateRequired',
     web_update_required: 'webUpdateRequired',
@@ -1008,15 +1010,36 @@ export function ConnectionBadge({
     entitlement_blocked: 'entitlementBlocked',
     disconnected: 'agentDisconnected'
   };
+  // 077: with no Soty the badge is the one place that says so, and the way to what it means.
+  // The page finds the app by itself once it runs, so the fact needs no "reconnect" beside it.
+  const { explain } = useAgentLock();
+  const without = state === 'not_installed_or_not_running';
+  // Its own element, so a phone can keep the dot and drop the words from sight without
+  // dropping them from the page (024): cut to fit, the chip read "підк".
+  const words = <span className="connection-badge-text">{t(keys[state])}</span>;
   return (
     <>
-      <span className={`connection-badge connection-${state}`} title={t(keys[state])}>
-        <i aria-hidden="true" />
-        {/* Its own element, so a phone can keep the dot and drop the words from
-          sight without dropping them from the page (024): cut to fit, the chip
-          read "підк". */}
-        <span className="connection-badge-text">{t(keys[state])}</span>
-      </span>
+      {without ? (
+        // The inventory's button wearing the badge's skin: the press, the focus ring and the
+        // keyboard come from the one place every other control takes them from.
+        <Button
+          color="neutral"
+          variant="soft"
+          size="sm"
+          className={`connection-badge connection-badge-action connection-${state}`}
+          aria-label={t('agentChipNoneLabel')}
+          aria-haspopup="dialog"
+          leading={<i />}
+          onClick={() => explain()}
+        >
+          {words}
+        </Button>
+      ) : (
+        <span className={`connection-badge connection-${state}`} title={t(keys[state])}>
+          <i aria-hidden="true" />
+          {words}
+        </span>
+      )}
       {/* The way out, beside the fact (032, FR-010). A browser that blocks
           loopback blocks every retry, so there the one action is the Agent's
           own copy of this page. */}
@@ -1038,7 +1061,6 @@ export function ConnectionBadge({
 /** The states the header offers to reconnect from: Soty is, or was, reachable. */
 const RECONNECTABLE: ReadonlySet<ConnectionState> = new Set<ConnectionState>([
   'disconnected',
-  'not_installed_or_not_running',
   'pairing_required'
 ]);
 

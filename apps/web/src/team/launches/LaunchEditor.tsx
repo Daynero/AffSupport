@@ -46,6 +46,7 @@ import { LaunchBudgetPreview } from './LaunchBudgetPreview';
 import { LaunchDateField } from './LaunchDateField';
 import { launchPixel } from './launchPixel';
 import { newLaunchCatalogConfig } from './launchCatalogDefaults';
+import { useRestitchExecutor } from './useRestitchExecutor';
 import { CatalogVideoR2Toggle } from '../product-catalog/CatalogVideoR2Toggle';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
@@ -109,6 +110,10 @@ export function LaunchEditor({
   submitAttempt?: number;
 }) {
   const { t } = useI18n();
+  const executor = useRestitchExecutor(
+    teamId,
+    config.method === 'catalog' && Boolean(config.catalog?.restitchEnabled) && !disabled
+  );
   const prefix = useId();
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const [subSettingsOpen, setSubSettingsOpen] = useState(false);
@@ -970,6 +975,19 @@ export function LaunchEditor({
                               </Suspense>
                             </div>
                           )}
+                          {/* 077: who will re-stitch, said where it is switched on — not after
+                              Start, by rows nobody was there to prepare. On a line of its own
+                              under the switch, so it wraps inside this column. */}
+                          {config.catalog.restitchEnabled &&
+                            (executor === 'none' || executor === 'background') && (
+                              <p role="status" className="launch-editor-restitch-note">
+                                {t(
+                                  executor === 'none'
+                                    ? 'restitchExecutorNone'
+                                    : 'restitchExecutorBackground'
+                                )}
+                              </p>
+                            )}
                         </div>
                       )}
                       {!feedSpace && (

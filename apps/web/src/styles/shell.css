@@ -69,6 +69,11 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  /* The badge as a button keeps an empty label slot beside the dot (077); with a gap the dot
+     stood off centre. */
+  .topbar .connection-badge-action {
+    gap: 0;
+  }
 }
 
 /* ---- The account button ------------------------------------------------ */

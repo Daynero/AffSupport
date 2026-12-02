@@ -153,6 +153,11 @@
   display: inline-flex;
   flex: none;
 }
+/* Locked (077): the label steps back and the lock after it says why. Still pressable. */
+.ui-button.is-locked .ui-button-label,
+.ui-button.is-locked .ui-button-leading {
+  opacity: 0.6;
+}
 
 /* A glyph beside a label at the product's small icon size (070). The slot is shrink-to-fit, so
    the base `max-width: 100%` resolved against it and held every leading and trailing icon in the
@@ -3197,6 +3202,20 @@
 .ui-menu-trailing {
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
+}
+/* Locked (077): waiting on something the reader can supply. Quieter than a command, not
+   dimmed like a disabled one — it still answers a press, and its reason is not a warning. */
+.ui-menu-item.is-locked .ui-menu-label,
+.ui-menu-item.is-locked .ui-menu-icon {
+  color: var(--color-neutral-text-muted);
+}
+.ui-menu-lock {
+  display: inline-flex;
+  flex: none;
+}
+.ui-menu-lock svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
 }
 /* A separator in the items becomes a new section in the collection, so the line is drawn between
    sections: without it groups were told apart by a gap nobody could read (024). */
