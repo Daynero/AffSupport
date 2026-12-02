@@ -343,7 +343,7 @@ it('a row that waits for its re-stitched videos says how many are ready', async 
   expect(await screen.findByText('Re-stitching videos: 1 of 3')).toBeTruthy();
 });
 
-it('in an R2 space a row of several videos says it is not re-stitched, and goes without', async () => {
+it('in an R2 space a row of several videos is re-stitched, a variation each at least', async () => {
   rememberSpaceBackend(TEAM, 'r2');
   api.submit.mockReturnValue(new Promise(() => undefined));
   renderCatalogs();
@@ -352,10 +352,9 @@ it('in an R2 space a row of several videos says it is not re-stitched, and goes 
   });
   fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
-  expect(screen.getByText('Several videos are not restitched yet')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   const rows = JSON.stringify(api.submit.mock.calls[0]);
-  expect(rows).toContain('"restitchEnabled":false');
-  expect(rows).not.toContain('"restitchEnabled":true');
+  expect(rows).toContain('"restitchEnabled":true');
+  expect(rows).toContain('"videoVariationCount":2');
 });

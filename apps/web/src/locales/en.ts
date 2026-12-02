@@ -774,7 +774,6 @@ export const en = {
   quickCatalogNeedLink: 'Add a link',
   quickCatalogNeedCreative: 'Add a creative',
   quickCatalogImagesNoRestitch: 'Images are not restitched',
-  quickCatalogSeveralNoRestitch: 'Several videos are not restitched yet',
   quickCatalogNameTemplate: 'Catalog name template',
   quickCatalogVariationsMax: 'up to {max}',
   quickCatalogNotReceived: 'The server did not receive this batch. Start over.',

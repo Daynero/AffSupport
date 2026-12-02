@@ -175,14 +175,8 @@ export function QuickCatalogs({
   const { t, language } = useI18n();
   const productCount = defaults?.productCount ?? 100;
   const storageKey = `soty.quick-catalogs.${teamId}.${actorId}`;
-  /**
-   * Whether this row's videos are re-stitched. Pictures never are; in an R2 space a row of
-   * several videos is not yet either: the server refuses it (MULTI_CREATIVE_UNSUPPORTED), and
-   * before, the row failed only after «Згенерувати» (beta 2026-12-02). It goes without.
-   */
-  const restitchApplies = (row: Row) =>
-    (row.config.creativeKind ?? 'video') === 'video' &&
-    !(isR2Space(teamId) && draftCreatives(row.config).length > 1);
+  /** Whether this row's videos are re-stitched: pictures never are. */
+  const restitchApplies = (row: Row) => (row.config.creativeKind ?? 'video') === 'video';
   const [rows, setRows] = useState<Row[]>(() => [blank(productCount)]);
   const [restitch, setRestitch] = useState(defaults?.restitchEnabled ?? false);
   const [variationCount, setVariationCount] = useState(defaults?.videoVariationCount ?? 1);
@@ -629,7 +623,8 @@ export function QuickCatalogs({
                       ) : (
                         <span className="flex items-center gap-2 text-caption text-ink-muted">
                           <Spinner />
-                          {row.videoProgress
+                          {/* All variations ready: what is left is the catalog itself. */}
+                          {row.videoProgress && row.videoProgress.done < row.videoProgress.total
                             ? t('quickCatalogRestitching', {
                                 done: row.videoProgress.done,
                                 total: row.videoProgress.total
@@ -812,11 +807,6 @@ export function QuickCatalogs({
                   {restitch && row.config.creativeKind === 'image' && (
                     <p className="m-0 text-caption text-ink-muted">
                       {t('quickCatalogImagesNoRestitch')}
-                    </p>
-                  )}
-                  {restitch && row.config.creativeKind !== 'image' && !restitchApplies(row) && (
-                    <p className="m-0 text-caption text-ink-muted">
-                      {t('quickCatalogSeveralNoRestitch')}
                     </p>
                   )}
                 </div>
