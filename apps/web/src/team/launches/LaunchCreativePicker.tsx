@@ -387,7 +387,8 @@ export function LaunchCreativePicker({
       error={selectionError}
     >
       <div
-        className="flex min-w-0 max-w-xl flex-col gap-2"
+        // In a compact row (quick catalogs) the strip is as wide as the link above it.
+        className={`flex min-w-0 flex-col gap-2${compact ? '' : ' max-w-xl'}`}
         onDragOver={event => {
           if (event.dataTransfer.types?.includes('Files')) {
             event.preventDefault();

@@ -844,6 +844,15 @@ export function LaunchNameSettings({
               aria-label={t('launchNameCatalog')}
               hidden={templateTab !== 'catalog'}
             >
+              {!(catalog ?? defaultCatalogBlocks).some(
+                block => block.kind === 'field' && block.field === 'creative'
+              ) && (
+                // Names are free text, so nothing breaks — but every catalog would be called
+                // the same and the owner could no longer tell them apart (079 UI review).
+                <Alert color="warning" live="status" className="mb-3">
+                  {t('launchNameCatalogWithoutCreative')}
+                </Alert>
+              )}
               <TemplateEditor
                 title={t('launchNameCatalog')}
                 onDragging={setDragging}

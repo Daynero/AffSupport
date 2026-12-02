@@ -248,3 +248,27 @@ it('says why Apply is unavailable when a text block is empty', async () => {
     screen.getByText('Campaign name: a text block is empty. Type some text or remove the block.')
   ).toBeTruthy();
 });
+
+it('warns when a catalog template has no creative, so every catalog would share one name', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: [
+      { kind: 'field', field: 'creativeCount' },
+      { kind: 'text', text: '_catalog' }
+    ]
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  expect(
+    await screen.findByText(
+      'Without the «Creative» block, catalogs of different videos get the same name.'
+    )
+  ).toBeTruthy();
+});
+
+it('does not warn for the standing catalog template', async () => {
+  api.nameTemplates.mockResolvedValue({ version: '3', campaign: null, catalog: null });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  await screen.findByRole('tab', { name: 'Catalog name' });
+  expect(screen.queryByText(/Without the «Creative» block/)).toBeNull();
+});

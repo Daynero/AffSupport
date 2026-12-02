@@ -11,6 +11,11 @@ import { TeamApiError } from '../apps/web/src/api/team';
 
 const api = vi.hoisted(() => ({ submit: vi.fn(), cancel: vi.fn(), read: vi.fn() }));
 vi.mock('../apps/web/src/api/quick-catalogs', () => ({ quickCatalogApi: api }));
+const names = vi.hoisted(() => ({ nameTemplates: vi.fn() }));
+vi.mock('../apps/web/src/api/team', async importOriginal => {
+  const actual = await importOriginal<typeof import('../apps/web/src/api/team')>();
+  return { ...actual, launchApi: { ...actual.launchApi, nameTemplates: names.nameTemplates } };
+});
 vi.mock('../apps/web/src/team/launches/LaunchCreativePicker', () => ({
   LaunchCreativePicker: ({ onChange }: { onChange: (patch: object) => void }) => (
     <button
@@ -49,6 +54,8 @@ beforeEach(() => {
   api.submit.mockReset();
   api.cancel.mockReset();
   api.read.mockReset();
+  names.nameTemplates.mockReset();
+  names.nameTemplates.mockResolvedValue(null);
 });
 afterEach(() => {
   cleanup();
@@ -72,14 +79,40 @@ it('returns a refused submit to the form instead of a pending that never ends', 
     target: { value: 'https://example.invalid/offer' }
   });
   fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
   await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
   expect(await screen.findByRole('alert')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Generate' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Generate 1 catalog' })).toBeTruthy();
   expect(localStorage.getItem(storageKey)).toBeNull();
   expect((screen.getByRole('textbox', { name: 'Tracking link 1' }) as HTMLInputElement).value).toBe(
     'https://example.invalid/offer'
   );
+});
+
+it('names each row the way the server will, and counts what it will make', async () => {
+  names.nameTemplates.mockResolvedValue({
+    version: '1',
+    campaign: null,
+    catalog: [
+      { kind: 'field', field: 'creative' },
+      { kind: 'text', text: '_n' },
+      { kind: 'field', field: 'ordinal' }
+    ]
+  });
+  renderCatalogs();
+  expect(screen.getByText('Catalog 1')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  expect(await screen.findByText('A_n1')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+  expect(screen.getByText('Catalog 2')).toBeTruthy();
+  expect(screen.getByText('A_n2')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Generate 2 catalogs' })).toBeTruthy();
+});
+
+it('without a space template the row shows the standing catalog name', async () => {
+  renderCatalogs();
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
 });
 
 function Cancellation() {

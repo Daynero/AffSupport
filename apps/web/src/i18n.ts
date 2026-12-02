@@ -138,6 +138,13 @@ export function launchCreativeCountKey(language: Language, count: number): Trans
   return category === 'few' ? 'launchResultCreativesFew' : 'launchResultCreativesMany';
 }
 
+/** «Згенерувати 3 каталоги» — the quick catalogs button names what it will make. */
+export function quickCatalogCountKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'quickCatalogGenerateOne';
+  return category === 'few' ? 'quickCatalogGenerateFew' : 'quickCatalogGenerateMany';
+}
+
 /** «140 товарів». */
 export function launchProductCountKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);

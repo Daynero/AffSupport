@@ -5586,6 +5586,15 @@
 .ui-modal.launch-name-modal {
   border-radius: var(--radius-md);
 }
+/* Many rows scroll inside; the title and «Згенерувати» stay on screen (079 UI review). */
+.ui-modal.quick-catalogs-modal {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+.ui-modal.quick-catalogs-modal > .ui-modal-body {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
 
 /* The sample reads like text; its matching parts in the builder read like controls. */
 .launch-name-editor,

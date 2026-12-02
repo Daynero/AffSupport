@@ -169,6 +169,7 @@ function LaunchSpaceContent({
   const createAnchor = useRef<HTMLButtonElement>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [showQuickCatalogs, setShowQuickCatalogs] = useState(false);
+  const [nameTemplateRevision, setNameTemplateRevision] = useState(0);
   const [showNameSettings, setShowNameSettings] = useState<'campaign' | 'catalog' | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
@@ -1202,6 +1203,7 @@ function LaunchSpaceContent({
           actorId={actorId}
           defaults={defaults?.config.catalog}
           onNameTemplate={() => setShowNameSettings('catalog')}
+          templateRevision={nameTemplateRevision}
           canRename={can('edit')}
           onClose={() => setShowQuickCatalogs(false)}
         />
@@ -1275,6 +1277,7 @@ function LaunchSpaceContent({
         <LaunchNameSettings
           initialTab={showNameSettings}
           onApplied={campaign => {
+            setNameTemplateRevision(revision => revision + 1);
             nameRead.current++;
             setTemplateReadError(undefined);
             setCampaignTemplate(campaign);
