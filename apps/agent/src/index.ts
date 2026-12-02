@@ -743,7 +743,11 @@ const teamRecoveryWorker = new TeamRecoveryWorker({
 });
 entitlementGate.onBeforeActorChange(actorId => teamRecoveryWorker.prepareActorChange(actorId));
 const teamPosterBridge = new TeamPosterBridge({ transfer: teamTransfer });
-const spaceDerivativeBridge = new SpaceDerivativeBridge({ transfer: teamTransfer });
+// 079 US6.3: the same content cache the re-stitch uploads into, so the poster and thumbnails
+// of a fresh output are made from the local file rather than downloaded back from R2.
+const spaceDerivativeBridge = new SpaceDerivativeBridge({
+  transfer: new TeamTransferClient({ sourceCache: teamSourceCache })
+});
 const creativeLibraryProcessBridge = new CreativeLibraryProcessBridge({
   process: teamProcessBridge
 });

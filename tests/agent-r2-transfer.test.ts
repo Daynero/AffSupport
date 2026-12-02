@@ -263,6 +263,25 @@ describe('agent R2 output upload (057 T033)', () => {
     expect(plain.state.finalizes[0]).not.toHaveProperty('restitchPrep');
   });
 
+  it('keeps a finished output for its poster, so it is not downloaded back (079 US6.3)', async () => {
+    const kept: [string, number, string][] = [];
+    const cloud = fakeCloud();
+    await new SpaceR2Transfer({
+      fetchImpl: cloud.fetchImpl,
+      temporaryRoot: root,
+      journalRoot: path.join(root, 'journal-keep'),
+      threadBudget: () => null,
+      retryDelayMs: 0,
+      sourceCache: {
+        placeContent: async () => false,
+        keepContent: async (contentId, bytes, file) => {
+          kept.push([contentId, bytes, file]);
+        }
+      }
+    }).uploadResult(uploadRequest(), new AbortController().signal);
+    expect(kept).toEqual([[await contentIdOf(output), output.length, outputFile]]);
+  });
+
   it('runs one part at a time when the power governor allows one thread', async () => {
     const cloud = fakeCloud();
     const transfer = new SpaceR2Transfer({

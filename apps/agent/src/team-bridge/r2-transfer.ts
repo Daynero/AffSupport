@@ -332,6 +332,12 @@ export class SpaceR2Transfer {
     )
       throw new Error('INVALID_RESPONSE');
     await rm(this.#journalPath(request.operationId), { force: true }).catch(() => undefined);
+    // 079 US6.3: the poster and thumbnails of this content are made next (a derivative job
+    // keyed by the same content id). Kept here, the job reads this file instead of
+    // downloading back from R2 what was uploaded a moment ago. The cache's own cap and
+    // eviction bound the disk; a file it cannot keep is simply downloaded as before.
+    if (finalized.state === 'succeeded')
+      await this.#sourceCache?.keepContent(facts.contentId, request.sizeBytes, request.file);
     return finalized as unknown as TeamFileOperationResult;
   }
 
