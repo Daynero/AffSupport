@@ -377,10 +377,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Top start: the play mark holds the bottom end, and a short thumbnail has no room for both
+   on one side (beta 2026-12-02). */
 .ui-icon-button.launch-creative-tile-remove {
   position: absolute;
   inset-block-start: var(--space-1);
-  inset-inline-end: var(--space-1);
+  inset-inline-start: var(--space-1);
   background: var(--color-neutral-surface);
 }
 .launch-creative-name {
