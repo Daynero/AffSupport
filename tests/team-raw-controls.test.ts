@@ -38,6 +38,13 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   'apps/web/src/team/catalog-updater/UpdaterIntervalPicker.tsx': {
     count: 4,
     reason: "the owner's schedule tiles and weekday keys (070 findings, phase 9д)"
+  },
+  // A launch-name block is a sortable item: dnd-kit's pointer sensor takes the drag from the
+  // element's own pointerdown, and React Aria's press handling on the inventory `Button`
+  // stops that event, so a block drawn as `Button` cannot be dragged (079, name templates).
+  'apps/web/src/team/launches/LaunchNameSettings.tsx': {
+    count: 1,
+    reason: 'a sortable name-template block dragged by dnd-kit (079, name templates)'
   }
 };
 

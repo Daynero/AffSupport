@@ -67,7 +67,14 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'launch-creative-images.test.ts':
     'a zero-delay macrotask yield before asserting how many publishes the bounded pool admitted',
   'native-app-update-late-handshake.test.ts':
-    'a delay before asserting a host that has not answered yet was offered no startup check'
+    'a delay before asserting a host that has not answered yet was offered no startup check',
+  'agent-r2-transfer.test.ts':
+    'a stub R2 part upload that has to take time for the parts in flight to be counted',
+  'space-upload-client.test.ts':
+    'a stub part upload that has to take time for the parts in flight to be counted',
+  'space-r2-create-flow.test.tsx':
+    'a zero-delay yield before asserting the production address never asked for the permit',
+  'storage-meter-panel.test.tsx': 'a delay before asserting a Drive space read no storage summary'
 };
 
 /**

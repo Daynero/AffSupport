@@ -3768,6 +3768,81 @@ launch whose only unfinished generation is `canceled_with_cleanup_pending` can b
 table or column. Undo by re-running both functions from 20261207171000 and 20261201167000; a
 generation already closed stays closed, and the checkpoint mark is read by nothing.
 
+## 20261224400000 — a rebased catalog video set keeps its window and its pictures
+
+Replaces `public.service_rebase_catalog_video_source(uuid, bytea, uuid, integer, text, text)`:
+the rebase also moves `source_version` of the set's `private.catalog_video_foreground_authorities`
+row and of its `private.catalog_video_restitch_contexts` row, which used to stay behind and
+refuse every later call of the set (AUTH_REQUIRED, REQUEST_REUSE_CONFLICT). Replaces
+`private.guard_catalog_foreground_immutable()` and puts the new
+`private.guard_catalog_video_context_immutable()` on the context's update trigger: both rows
+stay frozen except that their source version may follow their own set. Replaces
+`public.service_read_initial_catalog_video(uuid, uuid, text)`: `agentSilent` is also answered for
+a window-bound creation with videos still owed and no sign of life for two minutes. No table or
+column. Undo by re-running the three functions from 20261215110000, 20261207180000 and
+20261224360000 and pointing the trigger back at `private.restitch_candidate_version_immutable()`;
+sets rebased in the meantime keep working only while the new functions are in place.
+
+## 20261224410000 — sets rebased before 20261224400000 get their copies back in step
+
+New `private.heal_rebased_foreground_sets()` (owner-only), run once by the migration: for sets
+in `accepted`, `preparing` or `unknown`, `source_version` of their
+`private.catalog_video_foreground_authorities` row (and its `updated_at`) and of their
+`private.catalog_video_restitch_contexts` row is set to the set's own `source_version` where it
+lagged — the one move the guards of 20261224400000 allow. Nothing else changes; ready,
+cancel_requested and canceled sets are left as they are. No table or column. Undo: drop the
+function; the healed rows keep their set's version, which is what the rebase writes since
+20261224400000, so there is nothing to move back.
+
+## 20261224420000 — a refused publication preparation ends
+
+Replaces `public.service_release_catalog_publication_preparation(uuid, uuid, text)`: the first
+reported refusal of a due, undispatched job stamps `validation_epoch_started_at` (the stamp
+`service_catalog_publication_cells_context` sets and loses when it raises), and a refusal with
+SOURCE_CHANGED, PERMISSION_DENIED or SHARE_NOT_ALLOWED blocks the job as `job_blocked` ten
+minutes later, keeping its code. A job not due yet, or dispatched, is released as before. No
+table or column. Undo by re-running the function from 20261207176000: a job whose videos are
+gone is then refused every thirty seconds until the daily sweep blocks it.
+
+## 20261224470000 — the pool image check finds each assignment by its key
+
+Replaces `public.service_catalog_global_validate_rows(uuid, jsonb)` with the same checks, but the
+assignment is looked up by `a.id = <uuid>` instead of `a.id::text = <text>`, so the primary key
+is used instead of a walk over every open pool catalog of the space. An id that is not canonical
+lowercase uuid text is refused, as the text comparison refused it. No table or column. Undo by
+re-running the function body that production held before (the one with `a.id::text`): large
+spaces then time out again in the updater's pre-write check.
+
+## 20261225100000 — a withdrawn delegation can be renewed by name
+
+Patches `public.service_team_recovery` (through `pg_get_functiondef`, failing if the text it
+replaces is missing): automatic setup naming `renewalDelegationId` is no longer refused when that
+delegation — still this person's, space's and computer's — is already revoked; it proceeds as a
+fresh setup. Every other live delegation of the computer still refuses automatic setup
+(AUTH_REQUIRED). Production 2026-11-27: a desktop whose handle the server had refused renewed it by
+name after a sign-out had withdrawn it, and PERMISSION_DENIED kept background work off for good.
+Undo by restoring `and d.revoked_at is null` to the renewal check; such desktops then need their
+journal removed by hand again.
+
+## 20261225110000 — a walked scan waiting for its feed is not a failed scan
+
+Patches `public.get_team_storage_health(uuid)` and `private.claim_catalog_sync_jobs(text, integer,
+integer)` (through `pg_get_functiondef`, failing if the text they replace is missing). Health: a
+finite scan pending behind the replay barrier reads as indexing while the space's change feed
+confirms progress within 15 minutes, not `sync_failed`. Scheduler: a feed that such a scan waits for
+is claimed before every other ready job. No table or column. Undo by re-running both functions from
+their previous definitions (20260924100000 and the 034 patch of the claim); a scan waiting for a
+slow feed then reads «Останнє сканування не вдалося» again after 15 minutes.
+
+## 20261225120000 — a catalog in the previous Drive folder can be taken out of Soty
+
+Adds `public.forget_team_detached_catalog(uuid, uuid)` (members who may delete): a catalog whose
+Drive connection is detached is marked removed in Soty exactly as the sync marks a sheet deleted on
+Drive (`lifecycle` 'missing', `missing_reason` 'removed', audit `catalog.forgotten`); Drive is not
+touched and the sheet stays in that folder. Any other catalog answers WRONG_STATE. Undo with
+`drop function public.forget_team_detached_catalog(uuid, uuid)`; a catalog already taken out is
+brought back by setting its `lifecycle` to 'active' and `missing_reason`/`missing_at` to null.
+
 ## 20261226100000 — 057 storage codes
 
 Additive: twelve rows in `public.team_error_codes` (`SPACE_STORAGE_ERROR_CODES`). Leave them in

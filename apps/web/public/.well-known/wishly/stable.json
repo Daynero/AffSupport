@@ -1,28 +1,28 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.7.2",
-  "buildNumber": "108",
-  "buildId": "1.7.2+108",
+  "version": "1.8.0",
+  "buildNumber": "109",
+  "buildId": "1.8.0+109",
   "apiVersion": 6,
   "minimumSupportedVersion": "0.4.0",
-  "publishedAt": "2026-11-26T00:00:00.000Z",
+  "publishedAt": "2026-12-02T00:00:00.000Z",
   "summary": {
-    "uk": "Soty знову оновлюється сам. Новий вигляд простору, перезашивка з коробки, каталог без мовчазних зависань, файли без метаданих, кнопка навантаження комп'ютера.",
-    "en": "Soty updates itself again. A new space layout, re-stitching out of the box, catalogs that no longer hang silently, files without metadata, and a computer load meter."
+    "uk": "Швидкі каталоги таблицею, назви запусків за шаблоном, миттєве скасування й видалення запусків, пілот просторів на сховищі Soty.",
+    "en": "Quick catalogs from a table, launch names from a template, instant cancel and delete of launches, and a pilot of spaces on Soty storage."
   },
   "artifacts": {
     "macos-arm64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.7.2/Soty-v1.7.2-macOS-arm64.dmg",
-      "sha256": "255de9d968ca08c714a982c5e0972145f62173d435560d8a3ec1162f8fa7ad7c"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.0/Soty-v1.8.0-macOS-arm64.dmg",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "macos-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.7.2/Soty-v1.7.2-macOS-x64.dmg",
-      "sha256": "7d18fd0fadfdfe237680827c57992b86c66a73b7d0324813799296068860bc77"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.0/Soty-v1.8.0-macOS-x64.dmg",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "windows-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.7.2/Soty-v1.7.2-Windows-x64.exe",
-      "sha256": "0ecc3b8d3728f4ffd885904c7131d64cf8a958975801592915c939bae851ee97"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.0/Soty-v1.8.0-Windows-x64.exe",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   },
   "toolRequirements": {
@@ -48,41 +48,5 @@
     }
   },
   "platformSetVersion": 2,
-  "signature": "JOgON4YARxMlOvaN4ffj1giGA_tuEB3gtVr9ShpSgb_BWrxwHirOPMwiezLrW0NqUzniBXDA2OnEcu-sGFiDBw",
-  "nativeUpdates": {
-    "macos-arm64": {
-      "schemaVersion": 1,
-      "channel": "stable",
-      "target": "macos-arm64",
-      "version": "1.7.2",
-      "buildNumber": "108",
-      "buildId": "1.7.2+108",
-      "sourceRevision": "8689f286ee11b72dd012ae712aad62d17b552c60",
-      "minimumSystemVersion": "15.5",
-      "publisherTeamId": "A3V2L73L2N",
-      "archive": {
-        "url": "https://github.com/Daynero/AffSupport/releases/download/v1.7.2/Soty-v1.7.2-macOS-arm64.zip",
-        "length": 180456953,
-        "sha256": "a8c5ea4756724024a143ae670e4a15484ad286a8a12cf8a7567cb33f5f5a9eae",
-        "edSignature": "3/DN4zLlmulSaCF6lvf19W7gqhhGrZjAz4iD+6shnFW3ht8mQDagFc8/OTrkYPsDM4y/LvOwPSDY6xEd5uHXBg=="
-      }
-    },
-    "macos-x64": {
-      "schemaVersion": 1,
-      "channel": "stable",
-      "target": "macos-x64",
-      "version": "1.7.2",
-      "buildNumber": "108",
-      "buildId": "1.7.2+108",
-      "sourceRevision": "8689f286ee11b72dd012ae712aad62d17b552c60",
-      "minimumSystemVersion": "13.0",
-      "publisherTeamId": "A3V2L73L2N",
-      "archive": {
-        "url": "https://github.com/Daynero/AffSupport/releases/download/v1.7.2/Soty-v1.7.2-macOS-x64.zip",
-        "length": 199653062,
-        "sha256": "d5a7ad41038a66ffad876e70bb4a71216f72d167b00e8723373838346640098d",
-        "edSignature": "Vqdmosmo7FZWWN4xQveEEzS11utVinWWkiqOL2oDrKmVlXtW/ydjUhpU9+7jGMjiFKOq+7BwvH0sUL9o9w3mDA=="
-      }
-    }
-  }
+  "signature": "X7Dx3u8RqfukBhDhEeNYNs2ZBiABBtZRoCFjBX9eNSV6GO8alqJVAmAku678CvV-Opqj_ohVJ9n-5GpyTZWoNg"
 }

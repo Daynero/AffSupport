@@ -28,6 +28,7 @@ import {
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
+import { LaunchNameTemplateText } from './LaunchNameTemplateText';
 
 type Templates = NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>;
 type Draft = Pick<Templates, 'campaign' | 'catalog'> & { version: string | null };
@@ -257,9 +258,22 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   const [history, setHistory] = useState<(typeof stored)[]>([]);
   const selectedIndex = blocks.findIndex(block => blockId(block) === selected);
   const current = blocks[selectedIndex];
-  const change = (next: typeof stored) => {
-    setHistory(previous => [...previous.slice(-39), stored]);
+  const typedAt = useRef(0);
+  /** Typing in the template line is one step of history per pause, not one per letter. */
+  const change = (next: typeof stored, typing = false) => {
+    const now = Date.now();
+    if (!typing || now - typedAt.current > 1000)
+      setHistory(previous => [...previous.slice(-39), stored]);
+    typedAt.current = typing ? now : 0;
     onChange(next);
+  };
+  const undo = () => {
+    if (!history.length) return;
+    onChange(history[history.length - 1] ?? null);
+    setHistory(history.slice(0, -1));
+    typedAt.current = 0;
+    inspect(false);
+    select(null);
   };
   const insert = (block: LaunchNameBlock<Field>) => {
     change([...blocks, block]);
@@ -377,6 +391,19 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
           {!rendered && <span className="text-caption text-ink-muted">{t('launchNameEmpty')}</span>}
         </div>
       </div>
+      <LaunchNameTemplateText
+        blocks={blocks}
+        fields={fields}
+        example={example}
+        editable={editable}
+        labelOf={field =>
+          field === 'catalogMark' ? t('launchNameMarker') : label({ kind: 'field', field })
+        }
+        highlighted={hover === null ? null : blocks.findIndex(block => blockId(block) === hover)}
+        onHover={index => setHover(index === null ? null : blockId(blocks[index]!))}
+        onChange={next => change(next, true)}
+        onUndo={undo}
+      />
       <div className="launch-name-builder">
         <h3>{t('launchNameBuilder')}</h3>
         <div className="launch-name-parts">
@@ -426,16 +453,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
       {editable && (
         <div className="flex flex-wrap items-center gap-2">
           {history.length > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                onChange(history[history.length - 1] ?? null);
-                setHistory(history.slice(0, -1));
-                inspect(false);
-                select(null);
-              }}
-            >
+            <Button size="sm" variant="ghost" onClick={undo}>
               <Undo2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />
               {t('launchNameUndo')}
             </Button>

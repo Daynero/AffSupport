@@ -187,6 +187,8 @@ export const en = {
     'The space lost its Google Drive connection — the videos are not prepared until the owner reconnects Drive.',
   catalogWaitSpaceBlocked:
     'The space is paused — the videos are not prepared until the tariff is renewed.',
+  catalogWaitImagePoolUnconfirmed:
+    'The catalog pictures cannot be confirmed right now, so the catalog was not assembled. The videos are kept — continue the creation in a few minutes.',
   catalogWaitAgentUpdateRequired:
     'Soty on the computer with background work is out of date — update it and the videos start.',
   catalogFixReconnectDrive: 'Reconnect Drive',
@@ -494,6 +496,8 @@ export const en = {
   catalogVideoR2StatusDrive: 'Drive',
   catalogVideoR2StatusPending: 'Copy in progress',
   catalogVideoR2StatusCopied: 'Copy ready, sheet still on Drive',
+  catalogDeleteDetachedNote:
+    'Catalogs in the previous Drive folder are only taken out of Soty: it no longer has access to that folder, so their sheets stay there on Google Drive.',
   catalogVideoR2DeleteWarning:
     'Catalogs with an R2 video are deleted for good: the R2 video is removed at once, the links to it in the sheet stop working, and the catalog does not appear in the Soty trash.',
   catalogVideoR2AvailabilityFailed: 'Could not check whether copying the video to R2 is available.',
@@ -705,6 +709,10 @@ export const en = {
   launchNameRemove: 'Remove block',
   launchNameEmpty: 'No name',
   launchNamePreviewHint: 'Drag parts to reorder',
+  launchNameTemplateText: 'Template',
+  launchNameTemplateTextHint: 'Paste a finished name. Add a variable with the button or the { key',
+  launchNameTemplateTextPlaceholder: 'Paste a finished name or type text',
+  launchNameInsertVariable: 'Variable',
   launchNameBuilder: 'Name builder',
   launchNameBlockHint: 'Click to edit · Drag to reorder',
   launchNameDraftRestored: 'Your unsaved draft was restored.',
@@ -1016,6 +1024,7 @@ export const en = {
   launchesDefaultsReviewed: 'Reviewed; keep my Launch draft',
   launchesCopy: 'Copy launch',
   launchesArchive: 'Delete launch',
+  launchesArchiveLockedNote: 'Cancel the launch generation first.',
   launchesCardActions: 'Launch actions',
   launchesSelectCard: 'Select launch',
   launchesCopyLink: 'Copy link to launch',
