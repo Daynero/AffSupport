@@ -184,6 +184,21 @@
   display: block;
   overflow-wrap: anywhere;
 }
+/* 079 US1.9: a quick catalog batch in the launch list — title and time on the left,
+   what is ready on the right, the whole row opens the batch. */
+.quick-catalog-batch {
+  height: auto;
+  padding-block: var(--space-2);
+}
+.quick-catalog-batch .ui-button-label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  text-align: start;
+}
 
 /* Launches use their own container-driven grid and reserve expansion space.
    Progress/status updates consume this space without moving neighbouring rows. */

@@ -9,7 +9,13 @@ import { TeamApiError } from '../apps/web/src/api/team';
  * a refused submit goes back to the form, and a refused cancel is not retried every 2 s.
  */
 
-const api = vi.hoisted(() => ({ submit: vi.fn(), cancel: vi.fn(), read: vi.fn() }));
+const api = vi.hoisted(() => ({
+  submit: vi.fn(),
+  cancel: vi.fn(),
+  read: vi.fn(),
+  cancelRow: vi.fn(),
+  list: vi.fn()
+}));
 vi.mock('../apps/web/src/api/quick-catalogs', () => ({ quickCatalogApi: api }));
 const names = vi.hoisted(() => ({ nameTemplates: vi.fn() }));
 vi.mock('../apps/web/src/api/team', async importOriginal => {
@@ -31,6 +37,8 @@ vi.mock('../apps/web/src/team/launches/LaunchCreativePicker', () => ({
 
 const { QuickCatalogs, useQuickCatalogCancellation } =
   await import('../apps/web/src/team/launches/QuickCatalogs');
+const { QuickCatalogList } = await import('../apps/web/src/team/launches/QuickCatalogList');
+const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
 
 const TEAM = 'c0790000-0000-4000-8000-000000000001';
 const ACTOR = 'c0790000-0000-4000-8000-000000000002';
@@ -54,6 +62,8 @@ beforeEach(() => {
   api.submit.mockReset();
   api.cancel.mockReset();
   api.read.mockReset();
+  api.cancelRow.mockReset();
+  api.list.mockReset();
   names.nameTemplates.mockReset();
   names.nameTemplates.mockResolvedValue(null);
 });
@@ -155,6 +165,83 @@ it('shows each row in place: ready with its link, the rest still working, and co
   await waitFor(() =>
     expect(writeText).toHaveBeenCalledWith('A_v1_catalog — https://catalog.example.invalid/a.xlsx')
   );
+});
+
+const twoRows = (second: 'running' | 'canceled') => ({
+  id: KEY,
+  attemptKey: KEY,
+  canceled: false,
+  rows: [
+    {
+      ordinal: 1,
+      catalogId: 'c0790000-0000-4000-8000-0000000000c1',
+      state: 'ready',
+      name: 'A_v1_catalog',
+      url: 'https://catalog.example.invalid/a.xlsx',
+      errorCode: null
+    },
+    { ordinal: 2, catalogId: null, state: second, name: null, url: null, errorCode: null }
+  ]
+});
+
+it('removes one row at once, before the server answers (US2.6)', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue(twoRows('running'));
+  let answer!: (value: unknown) => void;
+  api.cancelRow.mockReturnValue(new Promise(resolve => (answer = resolve)));
+  renderCatalogs();
+  expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Cancel all (ready: 1)' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove catalog 2' }));
+  expect(screen.getByText('Canceled')).toBeTruthy();
+  expect(api.cancelRow).toHaveBeenCalledWith(TEAM, ACTOR, KEY, 2);
+  // Every row is now settled: the batch is done and offers a new one.
+  expect(screen.getByRole('button', { name: 'New batch' })).toBeTruthy();
+  await act(async () => answer(twoRows('canceled')));
+  expect(screen.queryByRole('button', { name: 'Remove catalog 2' })).toBeNull();
+  rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('lists past batches and opens one by its key (US1.9)', async () => {
+  const open = vi.fn();
+  api.list.mockResolvedValue({
+    items: [
+      {
+        id: 'c0790000-0000-4000-8000-0000000000d1',
+        attemptKey: KEY,
+        createdAt: '2026-12-02T10:00:00Z',
+        total: 10,
+        ready: 8,
+        failed: 2,
+        active: 0
+      }
+    ],
+    next: null
+  });
+  render(<QuickCatalogList teamId={TEAM} epoch={0} onOpen={open} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Quick catalogs · 10/ }));
+  expect(open).toHaveBeenCalledWith(KEY);
+  expect(screen.getByText('8 of 10 ready · 2 failed')).toBeTruthy();
+});
+
+it('a batch opened from the list does not replace the one this browser remembers', async () => {
+  const remembered = 'c0790000-0000-4000-8000-0000000000e1';
+  localStorage.setItem(storageKey, remembered);
+  api.read.mockResolvedValue({ ...twoRows('canceled'), rows: twoRows('canceled').rows });
+  render(
+    <QuickCatalogs
+      teamId={TEAM}
+      actorId={ACTOR}
+      defaults={undefined}
+      canRename={false}
+      openAttempt={KEY}
+      onClose={vi.fn()}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'New batch' }));
+  expect(api.read).toHaveBeenCalledWith(TEAM, KEY);
+  expect(localStorage.getItem(storageKey)).toBe(remembered);
 });
 
 function Cancellation() {

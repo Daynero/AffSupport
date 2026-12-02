@@ -58,6 +58,7 @@ import { TaskFiltersButton } from '../tasks/TaskFiltersButton';
 import { encodeDateFilter, parseStoredDateFilter, type TaskDateFilter } from '../tasks/useTasks';
 import { boundedText, persistedViewKey, usePersistedState } from '../persistedView';
 import { QuickCatalogs, useQuickCatalogCancellation } from './QuickCatalogs';
+import { QuickCatalogList } from './QuickCatalogList';
 import { LaunchNameSettings } from './LaunchNameSettings';
 import { LaunchCard } from './LaunchCard';
 import { useLaunchMarqueeSelection } from './useLaunchMarqueeSelection';
@@ -168,7 +169,9 @@ function LaunchSpaceContent({
   useQuickCatalogCancellation(teamId, actorId);
   const createAnchor = useRef<HTMLButtonElement>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [showQuickCatalogs, setShowQuickCatalogs] = useState(false);
+  /** `true`: the remembered or a new batch; a key: that batch, opened from the list. */
+  const [showQuickCatalogs, setShowQuickCatalogs] = useState<boolean | string>(false);
+  const [quickListEpoch, setQuickListEpoch] = useState(0);
   const [nameTemplateRevision, setNameTemplateRevision] = useState(0);
   const [showNameSettings, setShowNameSettings] = useState<'campaign' | 'catalog' | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
@@ -1049,6 +1052,13 @@ function LaunchSpaceContent({
             onOpen={id => route(id, 'result')}
           />
         )}
+        {actorId && !filtersActive && (
+          <QuickCatalogList
+            teamId={teamId}
+            epoch={quickListEpoch}
+            onOpen={key => setShowQuickCatalogs(key)}
+          />
+        )}
         <div
           className="team-task-grid launch-grid"
           onPointerDown={event => {
@@ -1197,15 +1207,20 @@ function LaunchSpaceContent({
           </Button>
         )}
       </Reveal>
-      {showQuickCatalogs && actorId && (
+      {showQuickCatalogs !== false && actorId && (
         <QuickCatalogs
+          key={typeof showQuickCatalogs === 'string' ? showQuickCatalogs : 'current'}
+          openAttempt={typeof showQuickCatalogs === 'string' ? showQuickCatalogs : undefined}
           teamId={teamId}
           actorId={actorId}
           defaults={defaults?.config.catalog}
           onNameTemplate={() => setShowNameSettings('catalog')}
           templateRevision={nameTemplateRevision}
           canRename={can('edit')}
-          onClose={() => setShowQuickCatalogs(false)}
+          onClose={() => {
+            setShowQuickCatalogs(false);
+            setQuickListEpoch(value => value + 1);
+          }}
         />
       )}
       {open && ready && (open === 'new' || visibleDetail) && (

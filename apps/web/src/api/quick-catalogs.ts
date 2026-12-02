@@ -37,6 +37,41 @@ function isReceipt(data: unknown): data is QuickCatalogReceipt {
     )
   );
 }
+export interface QuickCatalogCursor {
+  createdAt: string;
+  id: string;
+}
+export interface QuickCatalogAttemptSummary {
+  id: string;
+  attemptKey: string;
+  createdAt: string;
+  total: number;
+  ready: number;
+  failed: number;
+  active: number;
+}
+const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+const isCursor = (value: unknown): value is QuickCatalogCursor & Record<string, unknown> =>
+  isRecord(value) &&
+  isLaunchUuid(value.id) &&
+  typeof value.createdAt === 'string' &&
+  Number.isFinite(Date.parse(value.createdAt));
+function isAttemptPage(
+  data: unknown
+): data is { items: QuickCatalogAttemptSummary[]; next: QuickCatalogCursor | null } {
+  return (
+    isRecord(data) &&
+    Array.isArray(data.items) &&
+    data.items.length <= 100 &&
+    data.items.every(
+      item =>
+        isCursor(item) &&
+        isLaunchUuid(item.attemptKey) &&
+        ['total', 'ready', 'failed', 'active'].every(key => count(item[key]))
+    ) &&
+    (data.next === null || isCursor(data.next))
+  );
+}
 export const quickCatalogApi = {
   async submit(
     teamId: string,
@@ -63,6 +98,35 @@ export const quickCatalogApi = {
     throwRpc(error);
     if (!isReceipt(data) || data.attemptKey !== attemptKey || !data.canceled)
       throw new TeamApiError('INVALID_RESPONSE', false);
+  },
+  /** One row out of an attempt (US2.6): it is canceled, and whatever it made is cleaned up. */
+  async cancelRow(teamId: string, actorId: string, attemptKey: string, ordinal: number) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('cancel_quick_catalog_row', {
+        p_team: teamId,
+        p_attempt_key: attemptKey,
+        p_ordinal: ordinal,
+        p_expected_actor: actorId
+      })
+    );
+    throwRpc(error);
+    if (!isReceipt(data) || data.attemptKey !== attemptKey)
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
+  },
+  /** The current user's quick catalog attempts, newest first (US1.9). */
+  async list(teamId: string, before: QuickCatalogCursor | null = null, limit = 10) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('list_quick_catalog_attempts', {
+        p_team: teamId,
+        p_limit: limit,
+        p_before: before?.createdAt ?? null,
+        p_before_id: before?.id ?? null
+      })
+    );
+    throwRpc(error);
+    if (!isAttemptPage(data)) throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
   },
   async read(teamId: string, attemptKey: string) {
     const { data, error } = await withFreshSession(() =>

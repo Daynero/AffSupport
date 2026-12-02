@@ -9019,6 +9019,24 @@ export type GeneratedDatabase = {
         Args: { p_team: string; p_attempt_key: string };
         Returns: Json;
       };
+      cancel_quick_catalog_row: {
+        Args: {
+          p_team: string;
+          p_attempt_key: string;
+          p_ordinal: number;
+          p_expected_actor: string;
+        };
+        Returns: Json;
+      };
+      list_quick_catalog_attempts: {
+        Args: {
+          p_team: string;
+          p_limit?: number;
+          p_before?: string | null;
+          p_before_id?: string | null;
+        };
+        Returns: Json;
+      };
       get_launch_defaults: { Args: { p_team: string }; Returns: Json };
       get_launch_name_templates: { Args: { p_team: string }; Returns: Json };
       get_launch_offer_defaults: { Args: { p_offer: string; p_team: string }; Returns: Json };

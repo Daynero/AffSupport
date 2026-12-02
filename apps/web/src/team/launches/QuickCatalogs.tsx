@@ -1,4 +1,4 @@
-import { Check, Copy, Pencil, Trash2 } from 'lucide-react';
+import { Check, Copy, Pencil, Trash2, X } from 'lucide-react';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
 import { useEffect, useRef, useState } from 'react';
@@ -151,8 +151,11 @@ export function QuickCatalogs({
   defaults,
   canRename,
   templateRevision = 0,
+  openAttempt,
   onClose
 }: {
+  /** A batch opened from the list (US1.9), instead of the one this browser remembers. */
+  openAttempt?: string;
   onNameTemplate?: () => void;
   /** Bumped when the name template was just changed, so the row names are read again. */
   templateRevision?: number;
@@ -168,9 +171,11 @@ export function QuickCatalogs({
   const [rows, setRows] = useState<Row[]>(() => [blank(productCount)]);
   const [restitch, setRestitch] = useState(defaults?.restitchEnabled ?? false);
   const [variationCount, setVariationCount] = useState(defaults?.videoVariationCount ?? 1);
-  const [attempt, setAttemptState] = useState<string | null>(() =>
-    localStorage.getItem(storageKey)
+  const [attempt, setAttemptState] = useState<string | null>(
+    () => openAttempt ?? localStorage.getItem(storageKey)
   );
+  /** Rows canceled here and not yet canceled in a read: shown canceled at once (US2.6). */
+  const [canceledRows, setCanceledRows] = useState<ReadonlySet<number>>(new Set());
   const currentAttempt = useRef(attempt);
   const setAttempt = (key: string | null) => {
     currentAttempt.current = key;
@@ -217,10 +222,12 @@ export function QuickCatalogs({
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const frozen = useRef<{ key: string; rows: Record<string, unknown>[] } | null>(null);
   const stuck = Boolean(attempt) && !receipt && missing && !frozen.current && !busy;
+  const rowState = (row: { ordinal: number; state: string }) =>
+    canceledRows.has(row.ordinal) ? 'canceled' : row.state;
   const terminal =
     receipt?.canceled ||
-    Boolean(receipt?.rows.every(row => ['ready', 'failed', 'canceled'].includes(row.state)));
-  const readyCount = receipt?.rows.filter(row => row.state === 'ready').length ?? 0;
+    Boolean(receipt?.rows.every(row => ['ready', 'failed', 'canceled'].includes(rowState(row))));
+  const readyCount = receipt?.rows.filter(row => rowState(row) === 'ready').length ?? 0;
 
   useEffect(() => {
     if (!attempt || terminal) return;
@@ -344,9 +351,36 @@ export function QuickCatalogs({
     discardAttempt();
   }
 
-  /** Forget the remembered attempt and return to the (still filled) form. */
+  /** One row out: it shows canceled at once; the server cleans up what it made. */
+  async function cancelRow(ordinal: number) {
+    if (!attempt) return;
+    const key = attempt;
+    setCanceledRows(current => new Set(current).add(ordinal));
+    setRename(current =>
+      current && receipt?.rows[ordinal - 1]?.catalogId === current.id ? null : current
+    );
+    try {
+      const result = await quickCatalogApi.cancelRow(teamId, actorId, key, ordinal);
+      if (currentAttempt.current === key) setReceipt(result);
+    } catch (cause) {
+      if (currentAttempt.current !== key) return;
+      // NOT_FOUND: the row is gone already — nothing left to undo on screen.
+      if (cause instanceof TeamApiError && cause.code === 'NOT_FOUND') return;
+      setCanceledRows(current => {
+        const next = new Set(current);
+        next.delete(ordinal);
+        return next;
+      });
+      setError(cause);
+    }
+  }
+
+  /** Forget the attempt and return to the (still filled) form. */
   function discardAttempt() {
-    localStorage.removeItem(storageKey);
+    // A batch opened from the list is not the one this browser remembers.
+    if (localStorage.getItem(storageKey) === currentAttempt.current)
+      localStorage.removeItem(storageKey);
+    setCanceledRows(new Set());
     frozen.current = null;
     setMissing(false);
     setReceipt(null);
@@ -354,7 +388,8 @@ export function QuickCatalogs({
   }
 
   async function copyAll() {
-    const ready = receipt?.rows.filter(row => row.state === 'ready' && row.name && row.url) ?? [];
+    const ready =
+      receipt?.rows.filter(row => rowState(row) === 'ready' && row.name && row.url) ?? [];
     try {
       await navigator.clipboard.writeText(ready.map(row => `${row.name} — ${row.url}`).join('\n'));
       setCopiedAll('copied');
@@ -467,7 +502,7 @@ export function QuickCatalogs({
                   <li
                     key={row.ordinal}
                     className="flex min-w-0 flex-col gap-2 rounded-sm border p-3"
-                    data-state={row.state}
+                    data-state={rowState(row)}
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <strong className="shrink-0 text-caption">
@@ -511,7 +546,7 @@ export function QuickCatalogs({
                             {t('cancel')}
                           </Button>
                         </form>
-                      ) : row.state === 'ready' && row.name ? (
+                      ) : rowState(row) === 'ready' && row.name ? (
                         <>
                           <span className="min-w-0 truncate" title={row.name}>
                             {row.name}
@@ -537,13 +572,13 @@ export function QuickCatalogs({
                             </IconButton>
                           )}
                         </>
-                      ) : row.state === 'failed' ? (
+                      ) : rowState(row) === 'failed' ? (
                         <Badge color="error">
                           {row.errorCode
                             ? teamErrorMessage(row.errorCode, t)
                             : t('quickCatalogFailed')}
                         </Badge>
-                      ) : row.state === 'canceled' ? (
+                      ) : rowState(row) === 'canceled' ? (
                         <Badge>{t('quickCatalogCanceled')}</Badge>
                       ) : (
                         <span className="flex items-center gap-2 text-caption text-ink-muted">
@@ -551,8 +586,18 @@ export function QuickCatalogs({
                           {t('quickCatalogPending')}
                         </span>
                       )}
+                      {isR2Space(teamId) && !receipt.canceled && rowState(row) !== 'canceled' && (
+                        <IconButton
+                          size="sm"
+                          className="ml-auto"
+                          label={t('quickCatalogRemoveRow', { number: row.ordinal })}
+                          onClick={() => void cancelRow(row.ordinal)}
+                        >
+                          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                        </IconButton>
+                      )}
                     </div>
-                    {row.state === 'ready' && row.url && (
+                    {rowState(row) === 'ready' && row.url && (
                       <CopyResultField
                         compact
                         openExternal
