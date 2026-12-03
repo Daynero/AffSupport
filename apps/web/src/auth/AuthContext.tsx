@@ -25,6 +25,7 @@ import {
 } from './session-handoff';
 import { beginGoogleSignIn, finishGoogleSignIn, isDirectGoogleCallback } from './google-sign-in';
 import { observeSessionLogout } from './session-mutation-analytics';
+import { confirmSessionAlive, SESSION_LIVENESS_ACTIVATION_MS } from './session-liveness';
 import { observeProfileSync } from './profile-sync-analytics';
 import { subscribeProfileInvalidation, type ProfileRefreshSource } from './profile-invalidation';
 import { syncProfileLanguage } from '../i18n';
@@ -313,7 +314,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (error) {
           setSnapshot({ ...initialSnapshot, status: 'error', error: authErrorCode(error) });
         } else if (data.session) {
+          // A stored session proves nothing about the server still having it.
+          // Asked beside the profile read, not before it: the answer is almost
+          // always yes, and the page must not wait for it.
           void establishIdentity(data.session);
+          void confirmSessionAlive(SESSION_LIVENESS_ACTIVATION_MS);
         } else {
           setSnapshot({ ...initialSnapshot, status: 'unauthenticated' });
         }
@@ -434,6 +439,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     const subscription = subscribeProfileInvalidation(publicConfig.value.supabaseUrl, source => {
       void refresh(source);
+      // Coming back to the tab is also when a sign-out made elsewhere — the
+      // Agent's copy of the app, another browser — becomes this page's business.
+      if (source !== 'sibling' && snapshotRef.current.status === 'authenticated')
+        void confirmSessionAlive(SESSION_LIVENESS_ACTIVATION_MS);
     });
     profileInvalidation.current = subscription;
     return () => {

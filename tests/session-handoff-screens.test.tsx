@@ -17,6 +17,13 @@ vi.mock('../apps/web/src/lib/config', () => ({
   servedByAgent: (origin: string = location.origin) => origin === agent.current
 }));
 
+// The website asks the server before it hands a session over. "unknown" is what a
+// page gets when the question cannot be answered, and it changes nothing.
+const liveness = vi.hoisted(() => ({ confirm: vi.fn() }));
+vi.mock('../apps/web/src/auth/session-liveness', () => ({
+  confirmSessionAlive: (...args: unknown[]) => liveness.confirm(...args)
+}));
+
 const { AuthContextOverride } = await import('../apps/web/src/auth/AuthContext');
 const { AuthHandoffPage } = await import('../apps/web/src/auth/AuthScreens');
 
@@ -49,6 +56,8 @@ beforeEach(() => {
   site.current = 'https://soty.pp.ua';
   agent.current = AGENT_ORIGIN;
   navigation = interceptCrossOriginNavigation();
+  liveness.confirm.mockReset();
+  liveness.confirm.mockResolvedValue({ state: 'unknown' });
 });
 
 afterEach(() => {
@@ -135,6 +144,91 @@ describe('/auth/handoff on the website', () => {
     expect(fragment.get('access_token')).toBe('access');
     expect(fragment.get('refresh_token')).toBe('refresh');
     expect(fragment.get('next')).toBe('/account');
+  });
+
+  it('hands over the pair the check left current, not the one it started with', async () => {
+    history.replaceState(null, '', `/auth/handoff?returnTo=${encodeURIComponent(AGENT_ORIGIN)}`);
+    liveness.confirm.mockResolvedValue({
+      state: 'alive',
+      session: { access_token: 'renewed', refresh_token: 'rotated' }
+    });
+
+    render(
+      <AuthContextOverride
+        value={authValue({
+          status: 'authenticated',
+          session: { access_token: 'access', refresh_token: 'refresh' } as AuthValue['session']
+        })}
+      >
+        <AuthHandoffPage />
+      </AuthContextOverride>
+    );
+
+    await waitFor(() => expect(navigation.assign).toHaveBeenCalledTimes(1));
+    const fragment = new URLSearchParams(
+      new URL(navigation.assign.mock.calls[0][0] as string).hash.slice(1)
+    );
+    expect(fragment.get('access_token')).toBe('renewed');
+    expect(fragment.get('refresh_token')).toBe('rotated');
+  });
+
+  it('never hands over a session the server has forgotten, and signs in once it is dropped', async () => {
+    // Incident 2026-12-03: a sign-out in the Agent copy ended the session both
+    // origins shared; the website kept handing the dead pair back, and the app
+    // answered "could not finish signing you in" every time.
+    history.replaceState(null, '', `/auth/handoff?returnTo=${encodeURIComponent(AGENT_ORIGIN)}`);
+    liveness.confirm.mockResolvedValue({ state: 'gone' });
+    const held = { access_token: 'dead', refresh_token: 'dead' } as AuthValue['session'];
+
+    const view = render(
+      <AuthContextOverride value={authValue({ status: 'authenticated', session: held })}>
+        <AuthHandoffPage />
+      </AuthContextOverride>
+    );
+
+    await waitFor(() => expect(liveness.confirm).toHaveBeenCalledTimes(1));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(navigation.assign).not.toHaveBeenCalled();
+    expect(location.pathname).toBe('/auth/handoff');
+
+    // The session library has dropped it; the auth context reports no session.
+    view.rerender(
+      <AuthContextOverride value={authValue()}>
+        <AuthHandoffPage />
+      </AuthContextOverride>
+    );
+
+    await waitFor(() => expect(location.pathname).toBe('/login'));
+    expect(navigation.assign).not.toHaveBeenCalled();
+    expect(new URLSearchParams(location.search).get('returnTo')).toBe(
+      `/auth/handoff?returnTo=${encodeURIComponent(AGENT_ORIGIN)}`
+    );
+  });
+
+  it('signs in all the same when the auth context reported the loss before the answer came', async () => {
+    history.replaceState(null, '', `/auth/handoff?returnTo=${encodeURIComponent(AGENT_ORIGIN)}`);
+    let answer!: (value: unknown) => void;
+    liveness.confirm.mockImplementation(() => new Promise(resolve => (answer = resolve)));
+    const held = { access_token: 'dead', refresh_token: 'dead' } as AuthValue['session'];
+
+    const view = render(
+      <AuthContextOverride value={authValue({ status: 'authenticated', session: held })}>
+        <AuthHandoffPage />
+      </AuthContextOverride>
+    );
+    await waitFor(() => expect(liveness.confirm).toHaveBeenCalledTimes(1));
+    view.rerender(
+      <AuthContextOverride value={authValue()}>
+        <AuthHandoffPage />
+      </AuthContextOverride>
+    );
+    expect(location.pathname).toBe('/auth/handoff');
+
+    answer({ state: 'gone' });
+
+    await waitFor(() => expect(location.pathname).toBe('/login'));
+    expect(navigation.assign).not.toHaveBeenCalled();
+    expect(liveness.confirm).toHaveBeenCalledTimes(1);
   });
 
   it('signs in first when it has nothing to hand over, then comes back here', async () => {

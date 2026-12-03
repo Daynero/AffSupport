@@ -167,7 +167,10 @@ export async function signOutExpectedSession(
       )
         return { error: null, superseded: true, session: current };
       if (!current) return { error: null, superseded: false, session: null };
-      const result = await auth.signOut();
+      // This browser only. The default ends every session the account has, so
+      // signing out on one computer signed the person out on all the others —
+      // and each of those then withdrew its own background work on the way out.
+      const result = await auth.signOut({ scope: 'local' });
       return { ...result, superseded: false, session: null as Session | null };
     },
     false,

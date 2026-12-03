@@ -3,7 +3,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Session, User } from '@supabase/supabase-js';
+import { AuthSessionMissingError, type Session, type User } from '@supabase/supabase-js';
 import type { Profile } from '../apps/web/src/lib/database.types';
 import { createTestAuthLocks } from './support/auth-mutation-locks';
 import { analytics } from '../apps/web/src/analytics/service';
@@ -13,6 +13,7 @@ const testState = vi.hoisted(() => ({
   session: null as Session | null,
   unsubscribe: vi.fn(),
   getSession: vi.fn(),
+  getUser: vi.fn(),
   onAuthStateChange: vi.fn(),
   signOut: vi.fn(),
   pendingSignOut: null as Promise<void> | null,
@@ -65,6 +66,7 @@ vi.mock('../apps/web/src/lib/supabase', () => ({
   getSupabaseClient: () => ({
     auth: {
       getSession: testState.getSession,
+      getUser: testState.getUser,
       onAuthStateChange: testState.onAuthStateChange,
       signOut: testState.signOut,
       refreshSession: testState.refreshSession,
@@ -102,6 +104,7 @@ import {
   resetInitialSessionForTests,
   useAuth
 } from '../apps/web/src/auth/AuthContext';
+import { forgetSessionLiveness } from '../apps/web/src/auth/session-liveness';
 
 const user = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -218,6 +221,11 @@ beforeEach(() => {
   });
   testState.signOut.mockResolvedValue({ error: null });
   testState.refreshSession.mockResolvedValue({ data: { session }, error: null });
+  // The server cannot be asked about the session unless a test says it can:
+  // the answer is then "unknown", which changes nothing.
+  testState.getUser.mockReset();
+  testState.getUser.mockRejectedValue(new TypeError('Failed to fetch'));
+  forgetSessionLiveness();
   resetInitialSessionForTests();
 });
 
@@ -230,6 +238,52 @@ afterEach(() => {
 });
 
 describe('global Supabase auth provider', () => {
+  // Incident 2026-12-03: a session signed out elsewhere left this page looking
+  // signed in for as long as its access token lasted.
+  const serverForgotTheSession = async () => {
+    // What the session library does on `session_not_found`: drop it, announce it.
+    testState.session = null;
+    testState.onAuthStateChange.mock.calls[0]![0]('SIGNED_OUT', null);
+    return { data: { user: null }, error: new AuthSessionMissingError() };
+  };
+
+  it('shows sign-in when the server no longer has the session the page loaded with', async () => {
+    testState.session = session;
+    testState.profile = profile;
+    testState.getUser.mockImplementation(serverForgotTheSession);
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthenticated'));
+    expect(testState.getUser).toHaveBeenCalledOnce();
+    expect(testState.signOut).not.toHaveBeenCalled();
+  });
+
+  it('asks the server again when the tab comes back, and signs out on its word alone', async () => {
+    testState.session = session;
+    testState.profile = profile;
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authenticated'));
+    await waitFor(() => expect(testState.getUser).toHaveBeenCalledOnce());
+
+    // No answer is not an answer.
+    act(() => window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(testState.getUser).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('status').textContent).toBe('authenticated');
+
+    testState.getUser.mockImplementation(serverForgotTheSession);
+    await new Promise(resolve => setTimeout(resolve, 1_100));
+    act(() => window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthenticated'));
+    expect(testState.signOut).not.toHaveBeenCalled();
+  });
+
   it('still finishes owned logout cleanup when the SDK emits SIGNED_OUT before resolving', async () => {
     testState.session = session;
     testState.profile = profile;

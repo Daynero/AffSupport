@@ -11,6 +11,7 @@ import {
   takeDeliveredSession
 } from './session-handoff';
 import { forgetGoogleSignIn } from './google-sign-in';
+import { confirmSessionAlive } from './session-liveness';
 import { internalLink, navigateTo } from '../lib/navigation';
 import { useI18n, type Language } from '../i18n';
 import { Card } from '../components/Card';
@@ -256,6 +257,9 @@ function HandoffArrival() {
 function HandoffDeparture() {
   const { status, session } = useAuth();
   const sent = useRef(false);
+  // The server said the session this page held is gone. The auth context learns
+  // the same thing from the session library, a moment before or after.
+  const [dropped, setDropped] = useState(false);
   const query = new URLSearchParams(location.search);
   const returnTo = allowedHandoffReturn(query.get('returnTo'));
   const next = safeNext(query.get('next'));
@@ -271,14 +275,31 @@ function HandoffDeparture() {
     }
     if (status === 'initializing' || status === 'authenticating' || status === 'signing-out')
       return;
+    // Still the dropped session, in a context that has not caught up yet: wait
+    // for it rather than ask again or sign in over a page that looks signed in.
+    if (session && dropped) return;
     sent.current = true;
     if (session) {
-      location.assign(handoffDeliveryUrl(returnTo, session, next));
+      // Asked first: a session the server has already forgotten cannot be
+      // installed, and handing it over sent the app to "could not finish signing
+      // you in" on every attempt, with this page ready to hand it over again.
+      void confirmSessionAlive().then(liveness => {
+        if (liveness.state === 'gone') {
+          // Run again, whichever of the two — this answer or the auth context's
+          // — arrives second, and take the sign-in path below.
+          sent.current = false;
+          setDropped(true);
+          return;
+        }
+        // The check may have refreshed the pair; hand over the one that is current.
+        const live = liveness.state === 'alive' ? liveness.session : session;
+        location.assign(handoffDeliveryUrl(returnTo, live, next));
+      });
       return;
     }
     // Nothing to hand over yet: sign in here, then this page runs again and does.
     navigateTo(loginUrl(`${HANDOFF_PATH}${location.search}`), true);
-  }, [next, returnTo, session, status]);
+  }, [dropped, next, returnTo, session, status]);
 
   return <AuthLoadingScreen callback />;
 }
