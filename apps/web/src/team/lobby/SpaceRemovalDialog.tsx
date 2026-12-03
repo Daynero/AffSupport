@@ -206,9 +206,11 @@ export function SpaceRemovalDialog({
             </li>
           </ul>
           <p className="space-removal-stays">
-            {preview.driveFolder
-              ? t('spaceRemovalStaysDrive', { folder: preview.driveFolder })
-              : t('spaceRemovalStaysDriveNoFolder')}
+            {space.storageBackend === 'r2'
+              ? t('spaceRemovalGoesR2Files')
+              : preview.driveFolder
+                ? t('spaceRemovalStaysDrive', { folder: preview.driveFolder })
+                : t('spaceRemovalStaysDriveNoFolder')}
           </p>
           {preview.tariff && <p className="space-removal-stays">{t('spaceRemovalTariffMoves')}</p>}
         </div>

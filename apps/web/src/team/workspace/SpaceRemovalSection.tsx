@@ -33,7 +33,9 @@ export function SpaceRemovalSection({
       icon={Trash2}
       titleId={titleId}
       title={t('spaceRemovalSettingsTitle')}
-      description={t('spaceRemovalSettingsBody')}
+      description={t(
+        space.storageBackend === 'r2' ? 'spaceRemovalSettingsBodyR2' : 'spaceRemovalSettingsBody'
+      )}
       className="space-removal-section"
     >
       <Button

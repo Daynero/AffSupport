@@ -2786,6 +2786,8 @@ export const en = {
   spaceRemovalGoesHistory: 'The space’s history, tags and settings',
   spaceRemovalStaysDrive:
     'The “{folder}” folder and every file in your Google Drive stay — Soty does not delete them. Catalog sheets stay in your Drive too.',
+  spaceRemovalGoesR2Files:
+    'The space’s files in Soty storage are deleted with it. Download what you need first.',
   spaceRemovalStaysDriveNoFolder: 'Soty does not delete files in your Google Drive.',
   spaceRemovalTariffMoves: 'Your paid plan is not lost: it moves to the next space you create.',
   spaceRemovalHoldHint: 'Hold for 5 seconds to delete',
@@ -2794,6 +2796,8 @@ export const en = {
   spaceRemovalSettingsTitle: 'Delete this space',
   spaceRemovalSettingsBody:
     'The space goes for good; files in your Google Drive stay. If other people are in it, make one of them the owner first.',
+  spaceRemovalSettingsBodyR2:
+    'The space is gone for good, together with its files in Soty storage. If others are in it, hand ownership to one of them first.',
   teamSpaceSettings: 'Space settings',
   teamSettingsTabsLabel: 'Settings sections',
   teamSettingsTabGeneral: 'General',

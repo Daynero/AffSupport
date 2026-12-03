@@ -246,7 +246,9 @@ export function SpaceSettings({
             {/* How team mode behaves, first: it is what a person opens these
                 settings to change. */}
             <TeamPreferencesSection teamId={teamId} client={client} />
-            {activeTeam?.role === 'owner' && (
+            {/* 057: a space on Soty storage has no Drive folder to connect (2026-12-03: its
+                settings offered «Connect Google Drive»). */}
+            {activeTeam?.role === 'owner' && activeTeam.storageBackend !== 'r2' && (
               <DriveConnectionPanel
                 key={`drive:${teamId}`}
                 teamId={teamId}

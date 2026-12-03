@@ -2770,6 +2770,8 @@ export const uk: Record<keyof typeof en, string> = {
   spaceRemovalGoesHistory: 'Історія, теги й налаштування простору',
   spaceRemovalStaysDrive:
     'Папка «{folder}» і всі файли у вашому Google Drive залишаться — Soty їх не видаляє. Таблиці каталогів теж лишаються у вашому Drive.',
+  spaceRemovalGoesR2Files:
+    'Файли простору у сховищі Soty видаляться разом із ним. Потрібне скачайте заздалегідь.',
   spaceRemovalStaysDriveNoFolder: 'Файли у вашому Google Drive Soty не видаляє.',
   spaceRemovalTariffMoves:
     'Оплачений тариф не згорить: він перейде на наступний простір, який ви створите.',
@@ -2779,6 +2781,8 @@ export const uk: Record<keyof typeof en, string> = {
   spaceRemovalSettingsTitle: 'Видалення простору',
   spaceRemovalSettingsBody:
     'Простір зникне назавжди; файли у вашому Google Drive залишаться. Якщо в ньому є інші люди, спершу передайте права власника комусь із них.',
+  spaceRemovalSettingsBodyR2:
+    'Простір зникне назавжди разом із файлами у сховищі Soty. Якщо в ньому є інші люди, спершу передайте права власника комусь із них.',
   teamSpaceSettings: 'Налаштування простору',
   teamSettingsTabsLabel: 'Розділи налаштувань',
   teamSettingsTabGeneral: 'Основне',
