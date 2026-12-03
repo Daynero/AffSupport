@@ -8,7 +8,9 @@ compatibility_date = "2026-11-01"
 workers_dev = false
 routes = [
   { pattern = "catalog-images.soty.pp.ua/g/*", zone_name = "soty.pp.ua" },
-  { pattern = "files.soty.pp.ua/*", zone_name = "soty.pp.ua" }
+  # A Custom Domain: the Worker is the origin, and the deploy creates the DNS record and
+  # certificate itself — no placeholder record to keep in step by hand.
+  { pattern = "files.soty.pp.ua", custom_domain = true }
 ]
 
 [vars]
