@@ -1,6 +1,7 @@
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import type { AgentEntitlementStatus } from '@video-compressor/shared';
 import { requireSupabaseClient } from '../lib/supabase';
+import { confirmSessionAlive } from '../auth/session-liveness';
 import { entitlementPublicationRevision, submitEntitlementToken } from './client';
 import {
   agentIdentityRevision,
@@ -56,7 +57,14 @@ export async function ensureAgentEntitlement(
       if (error instanceof FunctionsHttpError) {
         const status = error.context?.status;
         if (status === 403) throw new Error('ENTITLEMENT_BLOCKED', { cause: error });
-        if (status === 401) throw new Error('ENTITLEMENT_SIGNIN_REQUIRED', { cause: error });
+        if (status === 401) {
+          // The function could not find the caller's session. If the server agrees
+          // it is gone, the page stops pretending to be signed in and shows the
+          // sign-in screen — where signing in actually works — instead of a chip
+          // nobody can act on (session-liveness).
+          await confirmSessionAlive();
+          throw new Error('ENTITLEMENT_SIGNIN_REQUIRED', { cause: error });
+        }
       }
       throw new Error('ENTITLEMENT_UNAVAILABLE', { cause: error });
     }

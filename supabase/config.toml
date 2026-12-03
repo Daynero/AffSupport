@@ -21,6 +21,9 @@ additional_redirect_urls = [
 [functions.delete-account]
 verify_jwt = true
 
+[functions.session-handoff]
+verify_jwt = true
+
 [functions.team-invitations]
 verify_jwt = true
 

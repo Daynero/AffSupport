@@ -11,12 +11,17 @@ vi.mock('../apps/web/src/lib/config', () => ({
 }));
 
 const {
-  HANDOFF_PATH,
   allowedHandoffReturn,
+  asksForOwnSession,
+  asksToChooseAccount,
   claimHandoffAttempt,
   declineHandoff,
+  HANDOFF_PATH,
+  handoffDeclined,
   handoffDeliveryUrl,
   handoffRequestUrl,
+  handoffSearchAfterChoice,
+  handoffTicketUrl,
   releaseHandoffAttempts,
   safeNext,
   sessionHandoffOrigin,
@@ -105,6 +110,70 @@ describe('carrying one sign-in from the website into the Agent copy', () => {
     expect(delivered).toEqual({ accessToken: 'a', refreshToken: 'r', next: '/account' });
     expect(location.hash).toBe('');
     expect(location.pathname).toBe(HANDOFF_PATH);
+  });
+
+  it('asks for a session of its own, in a word an older website ignores', () => {
+    speakingAsTheAgentCopy();
+
+    const url = new URL(handoffRequestUrl('/compressor')!);
+
+    expect(asksForOwnSession(url.searchParams)).toBe(true);
+    // An installed app older than the ticket sends no such word.
+    expect(asksForOwnSession(new URLSearchParams('returnTo=x&next=%2F'))).toBe(false);
+    expect(asksForOwnSession(new URLSearchParams('session=shared'))).toBe(false);
+  });
+
+  it('asks the website to let the person pick the account only after a sign-out here', () => {
+    speakingAsTheAgentCopy();
+
+    expect(asksToChooseAccount(new URL(handoffRequestUrl('/')!).searchParams)).toBe(false);
+    expect(handoffDeclined()).toBe(false);
+
+    declineHandoff();
+    expect(handoffDeclined()).toBe(true);
+    const url = new URL(handoffRequestUrl('/', { chooseAccount: handoffDeclined() })!);
+    expect(asksToChooseAccount(url.searchParams)).toBe(true);
+    // Everything else about the request is unchanged.
+    expect(asksForOwnSession(url.searchParams)).toBe(true);
+    expect(url.searchParams.get('returnTo')).toBe(location.origin);
+
+    releaseHandoffAttempts();
+    expect(handoffDeclined()).toBe(false);
+  });
+
+  it('drops the question, and nothing else, once the account is being chosen', () => {
+    expect(
+      handoffSearchAfterChoice(
+        '?returnTo=http%3A%2F%2F127.0.0.1%3A43120&next=%2Fa&session=own&account=choose'
+      )
+    ).toBe('?returnTo=http%3A%2F%2F127.0.0.1%3A43120&next=%2Fa&session=own');
+    expect(handoffSearchAfterChoice('?returnTo=x')).toBe('?returnTo=x');
+    expect(handoffSearchAfterChoice('')).toBe('');
+  });
+
+  it('delivers a ticket in the fragment and reads it back once', () => {
+    const ticket = 'c'.repeat(56);
+    const url = new URL(handoffTicketUrl('http://127.0.0.1:43120', ticket, '/account'));
+    expect(url.origin).toBe('http://127.0.0.1:43120');
+    expect(url.pathname).toBe(HANDOFF_PATH);
+    expect(url.search).toBe('');
+
+    history.replaceState(null, '', `${HANDOFF_PATH}${url.hash}`);
+    expect(takeDeliveredSession()).toEqual({ ticket, next: '/account' });
+    expect(location.hash).toBe('');
+    expect(takeDeliveredSession()).toBe(null);
+  });
+
+  it('takes nothing that only claims to be a ticket', () => {
+    history.replaceState(
+      null,
+      '',
+      `${HANDOFF_PATH}#ticket=${encodeURIComponent('not a ticket')}&access_token=a&refresh_token=r`
+    );
+
+    // Not the pair either: a delivery is one thing or the other.
+    expect(takeDeliveredSession()).toBe(null);
+    expect(location.hash).toBe('');
   });
 
   it('reports no session rather than half of one', () => {

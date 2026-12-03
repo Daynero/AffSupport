@@ -1,16 +1,23 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import { useAuth } from './AuthContext';
 import { publicConfig } from '../lib/config';
 import { clearReturnPath, loginUrl, safeReturnPath, takeReturnPath } from '../lib/redirects';
 import {
   HANDOFF_PATH,
   allowedHandoffReturn,
+  asksForOwnSession,
+  asksToChooseAccount,
   handoffDeliveryUrl,
+  handoffSearchAfterChoice,
+  handoffTicketUrl,
   safeNext,
   sessionHandoffOrigin,
   takeDeliveredSession
 } from './session-handoff';
 import { forgetGoogleSignIn } from './google-sign-in';
+import { confirmSessionAlive } from './session-liveness';
+import { requestHandoffTicket } from './session-handoff-ticket';
 import { internalLink, navigateTo } from '../lib/navigation';
 import { useI18n, type Language } from '../i18n';
 import { Card } from '../components/Card';
@@ -231,7 +238,7 @@ export function AuthHandoffPage() {
 
 /** The Agent's copy of the app, installing the session the website sent back. */
 function HandoffArrival() {
-  const { adoptHandedOverSession } = useAuth();
+  const { adoptHandedOverSession, adoptHandoffTicket } = useAuth();
   const started = useRef(false);
 
   useEffect(() => {
@@ -244,21 +251,58 @@ function HandoffArrival() {
       navigateTo(loginUrl('/'), true);
       return;
     }
-    void adoptHandedOverSession(delivered.accessToken, delivered.refreshToken)
+    // A ticket becomes this app's own session; a pair is the website's session,
+    // copied — what a website older than the ticket still sends.
+    void (
+      'ticket' in delivered
+        ? adoptHandoffTicket(delivered.ticket)
+        : adoptHandedOverSession(delivered.accessToken, delivered.refreshToken)
+    )
       .then(() => navigateTo(delivered.next, true))
       .catch(() => navigateTo('/login?error=callback', true));
-  }, [adoptHandedOverSession]);
+  }, [adoptHandedOverSession, adoptHandoffTicket]);
 
   return <AuthLoadingScreen callback />;
 }
 
-/** The website, handing its session to this installation's Agent origin. */
+type DeliverableSession = Pick<Session, 'access_token' | 'refresh_token'>;
+
+/** The website, answering this installation's Agent origin with a sign-in. */
 function HandoffDeparture() {
-  const { status, session } = useAuth();
+  const { status, session, user, signOut } = useAuth();
+  const { t } = useI18n();
   const sent = useRef(false);
+  // The person chose another account; the sign-out that follows is theirs.
+  const leaving = useRef(false);
+  // The server said the session this page held is gone. The auth context learns
+  // the same thing from the session library, a moment before or after.
+  const [dropped, setDropped] = useState(false);
+  // A live session waiting for the person to say it is the account they want.
+  const [offered, setOffered] = useState<DeliverableSession | null>(null);
   const query = new URLSearchParams(location.search);
   const returnTo = allowedHandoffReturn(query.get('returnTo'));
   const next = safeNext(query.get('next'));
+  const ownSession = asksForOwnSession(query);
+  const chooseAccount = asksToChooseAccount(query);
+
+  const deliver = useCallback(
+    (live: DeliverableSession) => {
+      if (!returnTo) return;
+      const lendThisSession = () => location.assign(handoffDeliveryUrl(returnTo, live, next));
+      // An app that can take a ticket gets a session of its own. Lending this
+      // one is what is left when no ticket can be had — an older app, or the
+      // ticket service out of reach — and is never worse than it was.
+      if (!ownSession) {
+        lendThisSession();
+        return;
+      }
+      void requestHandoffTicket().then(ticket => {
+        if (ticket) location.assign(handoffTicketUrl(returnTo, ticket, next));
+        else lendThisSession();
+      });
+    },
+    [next, ownSession, returnTo]
+  );
 
   useEffect(() => {
     if (sent.current) return;
@@ -271,15 +315,76 @@ function HandoffDeparture() {
     }
     if (status === 'initializing' || status === 'authenticating' || status === 'signing-out')
       return;
+    // The sign-out the person asked for did not happen; offer the choice again.
+    if (status === 'error') leaving.current = false;
+    // Still the session being left — dropped by the server, or by the person's
+    // own choice — in a context that has not caught up yet: wait for it rather
+    // than ask again or sign in over a page that looks signed in.
+    if (session && (dropped || leaving.current)) return;
     sent.current = true;
     if (session) {
-      location.assign(handoffDeliveryUrl(returnTo, session, next));
+      // Asked first: a session the server has already forgotten cannot be
+      // installed, and handing it over sent the app to "could not finish signing
+      // you in" on every attempt, with this page ready to hand it over again.
+      void confirmSessionAlive().then(liveness => {
+        if (liveness.state === 'gone') {
+          // Run again, whichever of the two — this answer or the auth context's
+          // — arrives second, and take the sign-in path below.
+          sent.current = false;
+          setDropped(true);
+          return;
+        }
+        // The check may have refreshed the pair; hand over the one that is current.
+        const live = liveness.state === 'alive' ? liveness.session : session;
+        if (chooseAccount) setOffered(live);
+        else deliver(live);
+      });
       return;
     }
-    // Nothing to hand over yet: sign in here, then this page runs again and does.
-    navigateTo(loginUrl(`${HANDOFF_PATH}${location.search}`), true);
-  }, [next, returnTo, session, status]);
+    // Nothing to hand over yet: sign in here, then this page runs again and
+    // does. Signing in is choosing the account, so the question is not repeated.
+    navigateTo(loginUrl(`${HANDOFF_PATH}${handoffSearchAfterChoice(location.search)}`), true);
+  }, [chooseAccount, deliver, dropped, returnTo, session, status]);
 
+  if (offered) {
+    const account = user?.email ?? '';
+    return (
+      <main className="auth-state-screen" role="status" aria-live="polite">
+        <Empty
+          size="lg"
+          icon={<SotyMark size={42} />}
+          title={t('handoffChooseTitle')}
+          description={t('handoffChooseBody', { account })}
+          action={
+            <div className="inline-actions">
+              <Button
+                color="primary"
+                onClick={() => {
+                  setOffered(null);
+                  deliver(offered);
+                }}
+              >
+                {t('handoffContinue')}
+              </Button>
+              <Button
+                color="neutral"
+                variant="outline"
+                onClick={() => {
+                  // The effect signs in once the session is gone.
+                  leaving.current = true;
+                  sent.current = false;
+                  setOffered(null);
+                  void signOut();
+                }}
+              >
+                {t('handoffOtherAccount')}
+              </Button>
+            </div>
+          }
+        />
+      </main>
+    );
+  }
   return <AuthLoadingScreen callback />;
 }
 

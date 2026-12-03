@@ -35,6 +35,7 @@ const auth: AuthContextValue = {
   signInWithBetaFixture: reject,
   completeOAuthCallback: reject,
   adoptHandedOverSession: reject,
+  adoptHandoffTicket: reject,
   signOut: reject,
   updateProfile: reject,
   refreshProfile: reject

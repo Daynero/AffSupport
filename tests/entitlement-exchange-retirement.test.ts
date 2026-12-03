@@ -11,6 +11,10 @@ vi.mock('../apps/web/src/api/client', () => ({
   submitEntitlementToken: (...args: unknown[]) => calls.submit(...args),
   requestBody: (...args: unknown[]) => calls.request(...args)
 }));
+const liveness = vi.hoisted(() => ({ confirm: vi.fn() }));
+vi.mock('../apps/web/src/auth/session-liveness', () => ({
+  confirmSessionAlive: (...args: unknown[]) => liveness.confirm(...args)
+}));
 vi.mock('../apps/web/src/lib/supabase', () => ({
   requireSupabaseClient: () => ({
     functions: { invoke: (...args: unknown[]) => calls.invoke(...args) }
@@ -23,6 +27,8 @@ beforeEach(() => {
   calls.submit.mockReset();
   calls.request.mockReset();
   calls.revision.mockReset();
+  liveness.confirm.mockReset();
+  liveness.confirm.mockResolvedValue({ state: 'gone' });
   calls.revision.mockResolvedValue(A);
   calls.submit.mockResolvedValue({ entitled: true });
 });
@@ -112,3 +118,25 @@ it('bounds the native preflight before cloud issuance within the exchange deadli
     vi.useRealTimers();
   }
 });
+
+it.each([
+  [401, 'ENTITLEMENT_SIGNIN_REQUIRED', 1],
+  [403, 'ENTITLEMENT_BLOCKED', 0],
+  [500, 'ENTITLEMENT_UNAVAILABLE', 0]
+])(
+  'asks whether the session still exists only when the issuer could not find it (%i)',
+  async (status, code, asked) => {
+    // Incident 2026-12-03: the issuer answered 401 for a session that had been
+    // signed out elsewhere, and the page went on showing "account check needed"
+    // for as long as its access token lasted.
+    const { FunctionsHttpError } = await import('@supabase/supabase-js');
+    const { ensureAgentEntitlement } = await import('../apps/web/src/api/entitlement');
+    calls.invoke.mockResolvedValue({
+      data: null,
+      error: new FunctionsHttpError(new Response(null, { status }))
+    });
+    await expect(ensureAgentEntitlement()).rejects.toThrow(code);
+    expect(liveness.confirm).toHaveBeenCalledTimes(asked);
+    expect(calls.submit).not.toHaveBeenCalled();
+  }
+);
