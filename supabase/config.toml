@@ -91,5 +91,10 @@ verify_jwt = false
 [functions.space-storage-sweeper]
 verify_jwt = false
 
+# 080: an operator's space copy. The caller's key must be the service role: the database grant
+# of service_space_copy_drive_credential is the check, so the gateway's JWT check is off.
+[functions.space-copy]
+verify_jwt = false
+
 [functions.catalog-global-images]
 verify_jwt = false
