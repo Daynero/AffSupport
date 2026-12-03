@@ -14,6 +14,8 @@ const testState = vi.hoisted(() => ({
   unsubscribe: vi.fn(),
   getSession: vi.fn(),
   getUser: vi.fn(),
+  verifyOtp: vi.fn(),
+  pendingTicket: null as Promise<void> | null,
   onAuthStateChange: vi.fn(),
   signOut: vi.fn(),
   pendingSignOut: null as Promise<void> | null,
@@ -67,6 +69,7 @@ vi.mock('../apps/web/src/lib/supabase', () => ({
     auth: {
       getSession: testState.getSession,
       getUser: testState.getUser,
+      verifyOtp: testState.verifyOtp,
       onAuthStateChange: testState.onAuthStateChange,
       signOut: testState.signOut,
       refreshSession: testState.refreshSession,
@@ -158,6 +161,14 @@ function Probe() {
       >
         adopt
       </button>
+      <button
+        onClick={() => {
+          testState.pendingTicket = auth.adoptHandoffTicket('synthetic-ticket');
+          void testState.pendingTicket.catch(() => {});
+        }}
+      >
+        ticket
+      </button>
       <span data-testid="status">{auth.status}</span>
       <span data-testid="profile">{auth.profile?.display_name ?? 'none'}</span>
       <span data-testid="onboarded">{String(auth.profile?.onboarding_completed)}</span>
@@ -224,6 +235,9 @@ beforeEach(() => {
   // The server cannot be asked about the session unless a test says it can:
   // the answer is then "unknown", which changes nothing.
   testState.getUser.mockReset();
+  testState.verifyOtp.mockReset();
+  testState.verifyOtp.mockResolvedValue({ data: { session }, error: null });
+  testState.pendingTicket = null;
   testState.getUser.mockRejectedValue(new TypeError('Failed to fetch'));
   forgetSessionLiveness();
   resetInitialSessionForTests();
@@ -786,6 +800,49 @@ describe('global Supabase auth provider', () => {
     expect(screen.getByTestId('status').textContent).toBe('error');
     expect(screen.getByTestId('profile').textContent).toBe('User');
   });
+  it('exchanges a handoff ticket for a session of its own, inside the session lane', async () => {
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthenticated'));
+    await userEvent.click(screen.getByRole('button', { name: 'ticket' }));
+    await act(async () => {
+      await testState.pendingTicket;
+    });
+    expect(testState.verifyOtp).toHaveBeenCalledExactlyOnceWith({
+      token_hash: 'synthetic-ticket',
+      type: 'magiclink'
+    });
+    // The lane records that a sign-in happened, so a logout captured before it cannot undo it.
+    expect(localStorage.getItem('soty.auth.session-intent.v1:https://project.supabase.co')).toMatch(
+      /^[a-f0-9-]{36}$/u
+    );
+  });
+
+  it.each([
+    [
+      'the ticket is spent',
+      () => testState.verifyOtp.mockResolvedValue({ error: new Error('otp_expired') })
+    ],
+    ['the session lane is unavailable', () => Reflect.deleteProperty(navigator, 'locks')]
+  ])('fails the sign-in visibly when %s', async (_name, arrange) => {
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthenticated'));
+    arrange();
+    await userEvent.click(screen.getByRole('button', { name: 'ticket' }));
+    await act(async () => {
+      await expect(testState.pendingTicket).rejects.toThrow('SESSION_HANDOFF_FAILED');
+    });
+    expect(screen.getByTestId('status').textContent).toBe('error');
+    expect(screen.getByTestId('error').textContent).toBe('callback');
+  });
+
   it('maps an unavailable handoff mutation lane to the existing callback failure instead of leaving initialization pending', async () => {
     testState.session = session;
     testState.profile = profile;

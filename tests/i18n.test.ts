@@ -38,6 +38,11 @@ describe('language selection and dictionaries', () => {
   it('defaults Ukrainian browsers to Ukrainian and others to English', () => {
     expect(detectLanguage(null, ['uk-UA', 'en'])).toBe('uk');
     expect(detectLanguage(null, ['de-DE'])).toBe('en');
+    // The product's readers: a Russian-language browser gets Ukrainian, not English.
+    expect(detectLanguage(null, ['ru-RU', 'en-US'])).toBe('uk');
+    expect(detectLanguage(null, ['ru'])).toBe('uk');
+    expect(detectLanguage('en', ['ru-RU'])).toBe('en');
+    expect(detectLanguage(null, ['rue', 'ukx'])).toBe('en');
   });
 
   it('contains English and Ukrainian text for every UI key', () => {

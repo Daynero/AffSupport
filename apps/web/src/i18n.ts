@@ -18,7 +18,11 @@ export function detectLanguage(
   browserLanguages: readonly string[]
 ): Language {
   if (saved === 'en' || saved === 'uk') return saved;
-  return browserLanguages.some(value => value.toLowerCase().startsWith('uk')) ? 'uk' : 'en';
+  // A browser set to Russian belongs, among the people this product is made
+  // for, to someone who reads Ukrainian far more readily than English; the
+  // first screen they see — sign-in, before any choice is saved — should not
+  // be the one they have to translate.
+  return browserLanguages.some(value => /^(uk|ru)\b/u.test(value.toLowerCase())) ? 'uk' : 'en';
 }
 
 export function translate(

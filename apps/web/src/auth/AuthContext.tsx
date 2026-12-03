@@ -19,6 +19,7 @@ import { getSupabaseClient } from '../lib/supabase';
 import { rememberReturnPath } from '../lib/redirects';
 import {
   declineHandoff,
+  handoffDeclined,
   handoffRequestUrl,
   releaseHandoffAttempts,
   sessionHandoffOrigin
@@ -82,6 +83,7 @@ export type AuthContextValue = AuthSnapshot & {
   signInWithBetaFixture: (fixture?: 'owner' | 'member' | 'visitor') => Promise<void>;
   completeOAuthCallback: (code: string, state?: string | null) => Promise<void>;
   adoptHandedOverSession: (accessToken: string, refreshToken: string) => Promise<void>;
+  adoptHandoffTicket: (ticket: string) => Promise<void>;
   signOut: () => Promise<void>;
   updateProfile: (patch: EditableProfilePatch) => Promise<Profile>;
   refreshProfile: () => Promise<void>;
@@ -466,7 +468,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // In the Agent's copy of the app the provider callback is registered against
     // the website, so signing in here means signing in there and being handed the
     // result back. Asking explicitly also lifts a previous sign-out's block.
-    const handoff = handoffRequestUrl(returnPath ?? location.pathname);
+    // Read before it is lifted: a sign-in that follows a sign-out here is the
+    // person's chance to pick another account.
+    const handoff = handoffRequestUrl(returnPath ?? location.pathname, {
+      chooseAccount: handoffDeclined()
+    });
     if (handoff) {
       releaseHandoffAttempts();
       setSnapshot(current => ({ ...current, status: 'authenticating', error: null }));
@@ -564,6 +570,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         access_token: accessToken,
         refresh_token: refreshToken
       })
+    );
+    if (error) {
+      setSnapshot({ ...initialSnapshot, status: 'error', error: 'callback' });
+      throw new Error('SESSION_HANDOFF_FAILED');
+    }
+  }, []);
+
+  /**
+   * Exchanges the website's ticket for a session that belongs to this origin
+   * alone (see auth/session-handoff): its own refresh tokens, its own end.
+   *
+   * The ticket is spent by the attempt, successful or not; a failure sends the
+   * user to the sign-in screen, whose button asks the website for another.
+   */
+  const adoptHandoffTicket = useCallback(async (ticket: string) => {
+    if (LOCAL_DEV_AUTH) return;
+    signInGeneration.current += 1;
+    const supabase = getSupabaseClient();
+    if (!supabase) throw new Error('SUPABASE_CONFIGURATION_MISSING');
+    setSnapshot(current => ({ ...current, status: 'initializing', error: null }));
+    const { error } = await mutateSession(() =>
+      supabase.auth.verifyOtp({ token_hash: ticket, type: 'magiclink' })
     );
     if (error) {
       setSnapshot({ ...initialSnapshot, status: 'error', error: 'callback' });
@@ -801,6 +829,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithBetaFixture,
       completeOAuthCallback,
       adoptHandedOverSession,
+      adoptHandoffTicket,
       signOut,
       updateProfile,
       refreshProfile
@@ -812,6 +841,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithBetaFixture,
       completeOAuthCallback,
       adoptHandedOverSession,
+      adoptHandoffTicket,
       signOut,
       updateProfile,
       refreshProfile
