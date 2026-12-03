@@ -25,6 +25,7 @@ vi.mock('../apps/web/src/team/accounts/analytics', () => ({
   emitAccountSignal: vi.fn()
 }));
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   localStorage.clear();
   vi.clearAllMocks();
@@ -445,6 +446,8 @@ it('keeps linked launch identities after a rename and does not list launches wit
 });
 
 it('recovers the unified overview after an explicit source retry', async () => {
+  // A retryable failure re-reads by itself three times before Retry appears.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const view = start();
   await screen.findByRole('button', { name: 'Collapse one' });
   vi.mocked(accountsWorkspaceApi.overview).mockRejectedValue(
@@ -456,6 +459,7 @@ it('recovers the unified overview after an explicit source retry', async () => {
       <AccountSpace teamId="team" />
     </ToastProvider>
   );
+  await act(async () => vi.advanceTimersByTimeAsync(16_000));
   const retry = await screen.findByRole('button', { name: 'Repeat' }, { timeout: 750 });
   const reads = vi.mocked(accountsWorkspaceApi.overview).mock.calls.length;
   vi.mocked(accountsWorkspaceApi.overview).mockResolvedValue(fixture());
