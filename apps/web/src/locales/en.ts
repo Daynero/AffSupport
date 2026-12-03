@@ -4879,6 +4879,7 @@ export const en = {
   adminPoolShow: 'Restore',
   adminPoolPrevious: 'Previous',
   adminPoolNext: 'Next',
+  adminTabAccess: 'Access',
   adminTabAnalytics: 'Analytics',
   adminTariffSummary7: 'Ending within 7 days: {count}',
   adminTariffSummaryGrace: 'After the term: {count}',

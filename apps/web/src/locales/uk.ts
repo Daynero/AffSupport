@@ -4853,6 +4853,7 @@ export const uk: Record<keyof typeof en, string> = {
   adminPoolShow: 'Повернути',
   adminPoolPrevious: 'Назад',
   adminPoolNext: 'Далі',
+  adminTabAccess: 'Доступи',
   adminTabAnalytics: 'Аналітика',
   adminTariffSummary7: 'Закінчуються за 7 днів: {count}',
   adminTariffSummaryGrace: 'Після строку: {count}',

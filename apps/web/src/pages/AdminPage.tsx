@@ -345,6 +345,7 @@ export default function AdminPage() {
           { id: 'tariffs', label: t('adminTabTariffs') },
           { id: 'imagePool', label: t('adminTabImagePool') },
           { id: 'aiBudget', label: t('aiBudgetTitle') },
+          { id: 'access', label: t('adminTabAccess') },
           { id: 'analytics', label: t('adminTabAnalytics') }
         ]}
       />
@@ -362,6 +363,14 @@ export default function AdminPage() {
       ) : tab === 'aiBudget' ? (
         <div role="tabpanel" id="admin-panel-aiBudget" aria-labelledby="tab-aiBudget">
           <AiBudgetPanel onOpenTariffs={() => setTab('tariffs')} />
+        </div>
+      ) : tab === 'access' ? (
+        // Who may test next and who may make spaces on Soty storage: each card loads its own
+        // list, so neither waits for the analytics overview (2026-12-03: the pilot card sat
+        // below a slow analytics load and the owner could not find it).
+        <div role="tabpanel" id="admin-panel-access" aria-labelledby="tab-access">
+          <ReleaseTestersCard />
+          <StorageR2PilotsCard />
         </div>
       ) : (
         <div role="tabpanel" id="admin-panel-analytics" aria-labelledby="tab-analytics">
@@ -383,8 +392,6 @@ export default function AdminPage() {
             <AdminPageSkeleton t={t} tab="analytics" />
           ) : overview ? (
             <div className={`admin-loaded${sawSkeleton.current ? ' content-appear' : ''}`}>
-              <ReleaseTestersCard />
-              <StorageR2PilotsCard />
               <Card className="admin-card" aria-labelledby="team-waitlist-heading">
                 <div className="admin-card-heading">
                   <div>
@@ -694,7 +701,7 @@ export default function AdminPage() {
   );
 }
 
-type AdminTab = 'tariffs' | 'imagePool' | 'aiBudget' | 'analytics';
+type AdminTab = 'tariffs' | 'imagePool' | 'aiBudget' | 'access' | 'analytics';
 
 /** Loading placeholders that mirror the loaded dashboard geometry — the
  * metric grid, activity chart card, the two breakdown lists and the users
