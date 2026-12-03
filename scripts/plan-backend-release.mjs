@@ -81,6 +81,26 @@ const allFunctions = readdirSync(path.join(root, 'supabase/functions'), { withFi
   .filter(entry => entry.isDirectory() && entry.name !== '_shared')
   .map(entry => entry.name);
 
+/** Which other functions each function bundles files from (`from '../space-storage/…'`). */
+function filesUnder(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
+    entry.isDirectory()
+      ? filesUnder(path.join(dir, entry.name))
+      : /\.(ts|tsx|js|mjs)$/u.test(entry.name)
+        ? [path.join(dir, entry.name)]
+        : []
+  );
+}
+const importsFrom = Object.fromEntries(
+  allFunctions.map(name => {
+    const deps = new Set();
+    for (const file of filesUnder(path.join(root, 'supabase/functions', name)))
+      for (const match of readFileSync(file, 'utf8').matchAll(/['"]\.\.\/([a-z0-9-]+)\//gu))
+        if (match[1] !== name && allFunctions.includes(match[1])) deps.add(match[1]);
+    return [name, [...deps]];
+  })
+);
+
 const migrations = [];
 for (const id of pending) {
   const file = readdirSync(path.join(root, 'supabase/migrations')).find(name =>
@@ -100,7 +120,7 @@ for (const id of pending) {
 }
 
 const functions = [];
-for (const name of functionsNeedingDeploy({ changedPaths, functions: allFunctions }))
+for (const name of functionsNeedingDeploy({ changedPaths, functions: allFunctions, importsFrom }))
   functions.push({ name, digest: await adapter.digestOf({ kind: 'function', id: name }) });
 
 const { plan, blockers } = buildBackendPlan({ targetId: binding.bindingId, migrations, functions });

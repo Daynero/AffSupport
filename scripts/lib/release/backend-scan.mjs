@@ -36,9 +36,19 @@ const SHARED_PACKAGE_PATHS = ['packages/shared/src/', 'packages/shared/package.j
  * makes: the diff looks like one file, and it silently changes ten deployed
  * programs.
  *
- * @param {{changedPaths: readonly string[], functions: readonly string[]}} input
+ * A function can also bundle another function's files: team-recovery imports
+ * `../space-storage/catalog-variant-recovery.ts`. A change there changes it too,
+ * and through it whatever imports it in turn. 1.8.0's quick re-release deployed
+ * space-storage and left team-recovery on the old claim code.
+ *
+ * @param {{
+ *   changedPaths: readonly string[],
+ *   functions: readonly string[],
+ *   importsFrom?: Readonly<Record<string, readonly string[]>>
+ * }} input `importsFrom[name]` names the other functions whose files `name` imports.
  */
-export function functionsNeedingDeploy({ changedPaths, functions }) {
+export function functionsNeedingDeploy(input) {
+  const { changedPaths, functions } = input;
   if (
     changedPaths.some(
       entry =>
@@ -52,6 +62,15 @@ export function functionsNeedingDeploy({ changedPaths, functions }) {
     if (!entry.startsWith(FUNCTIONS_PREFIX)) continue;
     const name = entry.slice(FUNCTIONS_PREFIX.length).split('/')[0];
     if (functions.includes(name)) touched.add(name);
+  }
+  const importsFrom = input.importsFrom ?? {};
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const name of functions) {
+      if (touched.has(name) || !(importsFrom[name] ?? []).some(dep => touched.has(dep))) continue;
+      touched.add(name);
+      grew = true;
+    }
   }
   return [...touched].sort();
 }

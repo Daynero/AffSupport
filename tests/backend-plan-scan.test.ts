@@ -151,6 +151,24 @@ describe('deriving the backend plan', () => {
     ).toEqual([]);
   });
 
+  it('redeploys a function that bundles another function’s changed file', () => {
+    // 1.8.0 re-release: team-recovery imports ../space-storage/ and stayed on the old code.
+    expect(
+      functionsNeedingDeploy({
+        changedPaths: ['supabase/functions/drive-ops/catalog-video-duration.ts'],
+        functions: FUNCTIONS,
+        importsFrom: { 'catalog-sync': ['drive-ops'], 'issue-agent-token': ['catalog-sync'] }
+      })
+    ).toEqual(['catalog-sync', 'drive-ops', 'issue-agent-token']);
+    expect(
+      functionsNeedingDeploy({
+        changedPaths: ['supabase/functions/drive-connect/index.ts'],
+        functions: FUNCTIONS,
+        importsFrom: { 'catalog-sync': ['drive-ops'] }
+      })
+    ).toEqual(['drive-connect']);
+  });
+
   it('redeploys only the functions whose own files changed', () => {
     expect(
       functionsNeedingDeploy({
