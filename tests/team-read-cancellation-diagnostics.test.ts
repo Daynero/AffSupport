@@ -65,3 +65,27 @@ it.each(['member', 'task'])('preserves the closed timeout code in %s diagnostics
     expect.objectContaining({ error_code: 'WORKSPACE_READ_TIMEOUT' })
   );
 });
+
+it('says whether the page was in front and online when a read ran out of time', async () => {
+  const { withReadDeadline } = await import('../apps/web/src/team/readCoordinator');
+  vi.useFakeTimers();
+  try {
+    const never = withReadDeadline(
+      () => new Promise<never>(() => {}),
+      new AbortController().signal,
+      10
+    );
+    const settled = expect(never).rejects.toMatchObject({ code: 'WORKSPACE_READ_TIMEOUT' });
+    await vi.advanceTimersByTimeAsync(20);
+    await settled;
+    expect(seam.track).toHaveBeenCalledWith(
+      'error_occurred',
+      expect.objectContaining({
+        error_code: 'WORKSPACE_READ_TIMEOUT',
+        flow_step: expect.stringMatching(/^read_(visible|hidden)_(online|offline)$/u)
+      })
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
