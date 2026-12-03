@@ -22,8 +22,16 @@ import { teamApi } from '../../api/team';
  * session: a folder of two hundred videos must not become two hundred
  * downloads the moment it is opened.
  */
-/** How many picture jobs one look at an R2 folder hands this computer's Soty, one after another. */
-const SPACE_JOBS_PER_LOOK = 5;
+/**
+ * How many picture jobs one look at an R2 folder may hand this computer's Soty, one after another.
+ *
+ * It was 5, and a space whose files arrived all at once (a copy of a Drive space: 600 files,
+ * 2026-12-03) showed «preview on its way» for days, five pictures per folder opened. The jobs
+ * now keep coming while the folder stays open and the tab is in front, one at a time — the
+ * agent's power governor already keeps each ffmpeg from taking the machine away — and stop
+ * the moment the tab is hidden, the folder is left, or the space has none left.
+ */
+const SPACE_JOBS_PER_LOOK = 500;
 
 export function usePosterFrames(input: {
   teamId: string;
@@ -35,6 +43,13 @@ export function usePosterFrames(input: {
   const { teamId, rows, enabled, onRendered } = input;
   const asked = useRef(new Set<string>());
   const running = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!enabled || running.current) return;
@@ -55,8 +70,9 @@ export function usePosterFrames(input: {
         try {
           // Asked first, so a Soty that cannot take a job never costs the job an attempt.
           if (!(await spaceDerivativesAgentReady())) return;
-          // A few jobs per look, the space's oldest first; the rest wait for the next folder.
+          // The space's oldest first, until none is left or nobody is looking.
           for (let taken = 0; taken < SPACE_JOBS_PER_LOOK; taken += 1) {
+            if (!mounted.current || document.visibilityState !== 'visible') break;
             const job = await spaceStorageApi.claimDerivativeJob(teamId);
             if (!job || !(await requestSpaceDerivatives(job))) break;
           }
