@@ -7,6 +7,9 @@ import type {
 
 const STATUS_BY_CODE: Readonly<Record<TeamErrorCode, number>> = {
   TEAM_TRANSPORT_UNAVAILABLE: 503,
+  // A computer's own reading of a miss of this server; never raised here. Listed because
+  // the map is total over the shared codes, with the status the miss itself would carry.
+  BACKEND_UNREACHABLE: 503,
   CATALOG_STOP_TARGET_UNKNOWN: 409,
   CATALOG_PUBLICATION_PENDING: 409,
   CATALOG_WRITE_UNSUPPORTED: 501,
@@ -235,6 +238,7 @@ const RETRYABLE_CODES = new Set<TeamErrorCode>([
   'IMAGE_DICTIONARY_COMMIT_FAILED',
   'RATE_LIMITED',
   'TEAM_TRANSPORT_UNAVAILABLE',
+  'BACKEND_UNREACHABLE',
   'DRIVE_UNAVAILABLE',
   'DELIVERY_UNAVAILABLE',
   'GROUP_RECONCILING',

@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PowerGovernor } from '../apps/agent/src/power/governor.js';
 import { registerPowerRoutes } from '../apps/agent/src/power/routes.js';
 import { KeepAwake } from '../apps/agent/src/power/keep-awake.js';
@@ -7,6 +7,12 @@ import { POWER_LIMIT_MAX, POWER_LIMIT_MIN, type PowerState } from '../packages/s
 
 const ALLOWED_ORIGIN = 'http://127.0.0.1:5173';
 const apps: FastifyInstance[] = [];
+
+// Fastify loads most of itself on first construction — seconds from a cold or external disk.
+// Paid here, under its own allowance, so the first test measures the route and not the disk.
+beforeAll(async () => {
+  await Fastify({ logger: false }).close();
+}, 60_000);
 
 afterEach(async () => {
   while (apps.length) await apps.pop()?.close();

@@ -2168,6 +2168,9 @@ describe('one tick per space', () => {
     await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs * 2);
     await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledTimes(2));
     expect(requests.most()).toBe(1);
+    // Nothing is left unanswered for the teardown to wait on.
+    requests.answer(nothingToDo());
+    await f.worker.idle();
   });
 
   it('never has two requests of one space unanswered, however often the hold is released', async () => {
