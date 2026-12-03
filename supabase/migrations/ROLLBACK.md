@@ -4264,3 +4264,12 @@ is safe ahead of the function and with any agent. Undo: remove the block marked
 `abandoned_rotation` (or restore the body from the migration that last defined it); a rotate
 request the computer gave up on can then again revoke the delegation when it reaches the database
 late. The edge function may keep sending the stamp — an unpatched database ignores it.
+
+## 20261226850000 — a page that takes over a lapsed lease's run lets the lease go
+
+Patches `public.service_space_catalog_variant_run` at one seam (block marked
+`page_takeover_releases_lease`): when it hands a variation over and a lapsed background lease
+still sits on it, `job_id`, `lease_hash` and `lease_expires_at` are cleared. A live lease still
+answers `background`. Undo: remove that block (or restore the body from
+`20261226260000_space_storage_catalog_variant_background.sql`); the next background claim then
+again fails a run a page took over from a lapsed lease. Functions are unaffected either way.

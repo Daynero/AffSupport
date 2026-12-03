@@ -1,5 +1,5 @@
 begin;
-select plan(33);
+select plan(34);
 
 -- 057 T106 (20261226260000): the variations of a catalog in an R2 space are finished by the
 -- member's delegated agent when no page is open. A variation is leased to one agent at a time;
@@ -126,19 +126,21 @@ select is(public.service_complete_space_catalog_variant_job(pg_temp.owner(), (pg
 select is(public.service_space_catalog_variant_run(pg_temp.team(), pg_temp.owner(), pg_temp.set1(), 0)->>'state',
  'registered','the page sees the variation made');
 
--- 4. A lapsed lease ---------------------------------------------------------------------------
+-- 4. A lapsed lease, and a page that takes its run over -----------------------------------------
 insert into seen select 'op1', to_jsonb(pg_temp.open_job(pg_temp.v('claim1'), pg_temp.lease(2))::text);
 update private.space_catalog_variants set lease_expires_at = now() - interval '1 second' where set_id=pg_temp.set1() and ordinal=1;
 select is(public.service_space_catalog_variant_run(pg_temp.team(), pg_temp.owner(), pg_temp.set1(), 1)->>'state',
  'running','a lapsed lease no longer holds a page back');
+-- 20261226850000: the page's agent goes on with that run; the lapsed lease must not outlive it.
+select ok((select job_id is null and lease_hash is null and lease_expires_at is null
+  from private.space_catalog_variants where set_id=pg_temp.set1() and ordinal=1),
+ 'the page that takes the run over lets the lapsed lease go');
 select is(public.service_list_space_catalog_completions(3), '[]'::jsonb,'a creation with a variation still owed is not listed');
-insert into seen select 'claim1b', public.service_claim_space_catalog_variant(pg_temp.team(), pg_temp.owner(), pg_temp.lease(5), 120);
-select is((select state from public.team_operations where id=(pg_temp.v('op1')#>>'{}')::uuid),'failed',
- 'the next claim fails the run the lapsed lease left open');
-select is(pg_temp.v('claim1b')->>'index'||':'||(pg_temp.v('claim1b')->>'attempt'),'1:2','and leases the variation for its next attempt');
-insert into seen select 'op1b', to_jsonb(pg_temp.open_job(pg_temp.v('claim1b'), pg_temp.lease(5))::text);
-select is(pg_temp.finish_run((pg_temp.v('op1b')#>>'{}')::uuid, repeat('c',64))->>'state','succeeded','the second attempt finalizes');
-select public.service_complete_space_catalog_variant_job(pg_temp.owner(), (pg_temp.v('claim1b')->>'jobId')::uuid, pg_temp.lease(5));
+select is(public.service_claim_space_catalog_variant(pg_temp.team(), pg_temp.owner(), pg_temp.lease(5), 120), null,
+ 'the next background claim leaves the page''s run alone');
+select is((select state from public.team_operations where id=(pg_temp.v('op1')#>>'{}')::uuid),'running',
+ 'and does not fail it');
+select is(pg_temp.finish_run((pg_temp.v('op1')#>>'{}')::uuid, repeat('c',64))->>'state','succeeded','the page''s run finalizes');
 
 -- 5. The cron lane -----------------------------------------------------------------------------
 select is(public.service_list_space_catalog_completions(3),
