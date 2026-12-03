@@ -4264,3 +4264,19 @@ is safe ahead of the function and with any agent. Undo: remove the block marked
 `abandoned_rotation` (or restore the body from the migration that last defined it); a rotate
 request the computer gave up on can then again revoke the delegation when it reaches the database
 late. The edge function may keep sending the stamp — an unpatched database ignores it.
+
+## 20261226830000 — an R2 variation run that never reached the computer is handed out again
+
+Adds `private.space_catalog_variants.unstarted_handouts` (0–3) and
+`private.space_catalog_variant_rehand`, and patches three functions at their seams, each marked
+`unstarted_rehand`: `public.service_claim_space_catalog_variant` (a lapsed lease's never-started
+run is this claim's hand-out, named by `operationId` and `destinationFolderId`, same attempt),
+`private.sweep_space_catalog_variant_runs` (such a run is given up on after the long silence, not
+ten minutes after its lease lapsed) and `public.service_read_space_catalog_variants` (the dialog is
+told AGENT_STALLED at the same ten minutes). Safe ahead of the functions: the older claim step
+opens the run again under its own key, finds the same run and binds it as the binding it already
+is. Undo: restore the three bodies from the migrations that last defined them
+(20261226260000, 20261226290000, 20261226400000) — the column and the predicate may stay, nothing
+else reads them. A never-started run then costs one of the variation's three attempts again. The
+newer claim step keeps working against the restored claim: an answer that names no run is an
+ordinary first hand-out.

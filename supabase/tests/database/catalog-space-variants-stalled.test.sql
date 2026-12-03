@@ -120,6 +120,10 @@ select is((pg_temp.op('op0b')).state, 'running', 'the leased run goes on');
 select is((pg_temp.op('op1')).state, 'failed', 'the silent page run of the other variation is closed');
 
 -- 4. A lapsed lease ----------------------------------------------------------------------------
+-- The agent began this run. One nobody began waits for the next claim instead (20261226830000,
+-- catalog-space-variants-unstarted.test.sql).
+insert into private.team_recovery_execution_fences(operation_id,team_id,actor_id,job_id)
+ values ((pg_temp.v('op0b')#>>'{}')::uuid, pg_temp.team(), pg_temp.owner(), (pg_temp.v('claim0')->>'jobId')::uuid);
 update private.space_catalog_variants set lease_expires_at = now() - interval '1 minute' where set_id=pg_temp.set1() and ordinal=0;
 select is(private.sweep_space_catalog_variant_runs(), 0, 'a lease lapsed a minute ago is still given its ten minutes');
 select is(private.sweep_space_catalog_variant_runs(interval '2 hours', interval '0 seconds'), 1, 'past them, its run is swept');
