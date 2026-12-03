@@ -3020,6 +3020,13 @@ body:has(.public-home) {
   will-change: opacity, transform;
 }
 
+/* In a short window the drifting words land on the headline; the hero alone is enough there. */
+@media (max-height: 640px) {
+  .public-ambient-labels {
+    display: none;
+  }
+}
+
 @keyframes public-ambient-label {
   0% {
     opacity: 0;
@@ -3048,43 +3055,45 @@ body:has(.public-home) {
   text-align: center;
 }
 
+/* The hero is one screen on a 1440x800 laptop and on a short browser window
+   alike: every size below follows the smaller of the window's width and height,
+   so a short window shrinks the hero instead of cropping the wordmark. */
 .public-hero-logo {
   display: inline-flex;
   align-items: center;
-  margin-bottom: calc(var(--space-5) * 1.5);
+  margin-bottom: var(--space-4);
 }
 
 .public-hero-brand {
   display: grid;
   justify-items: center;
-  transform: translateY(-50%);
 }
 
 .public-hero-logo .soty-wordmark-img {
-  height: 132px;
+  height: clamp(48px, 10vh, 96px);
 }
 
 .public-eyebrow {
   color: var(--color-accent);
-  font-size: var(--text-3xl);
+  font-size: var(--text-label);
   font-weight: 750;
   letter-spacing: 0.12em;
 }
 
 .public-hero h1 {
   max-width: 100%;
-  margin-top: calc(var(--space-4) * 1.5);
-  font-size: clamp(39.77px, 4.2vw, 71.16px);
-  line-height: 1.03;
-  letter-spacing: -0.055em;
+  margin-top: var(--space-5);
+  font-size: clamp(30px, min(4vw, 6.5vh), 56px);
+  line-height: 1.05;
+  letter-spacing: -0.045em;
 }
 
 .public-hero-copy {
-  max-width: 100%;
-  margin-top: calc(var(--space-5) * 1.5);
+  max-width: 60ch;
+  margin-top: var(--space-4);
   color: var(--color-text-muted);
-  font-size: clamp(25.42px, 2vw, 29.9px);
-  line-height: 1.65;
+  font-size: clamp(16px, min(1.5vw, 2.6vh), 20px);
+  line-height: 1.55;
 }
 
 .public-home-actions {
@@ -3092,22 +3101,22 @@ body:has(.public-home) {
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-3);
-  margin-top: calc(var(--space-6) * 1.5);
+  margin-top: var(--space-6);
 }
 
 .public-home-actions .soty-button {
-  min-height: 96px;
-  padding: 0 48px;
+  min-height: 56px;
+  padding: 0 32px;
   border-radius: var(--radius-sm);
-  font-size: var(--text-12xl);
+  font-size: var(--text-title);
   text-decoration: none;
 }
 
 .public-drive-note {
   max-width: 62ch;
-  margin-top: var(--space-6);
+  margin-top: var(--space-5);
   color: var(--color-text-muted);
-  font-size: var(--text-3xl);
+  font-size: var(--text-body);
   line-height: 1.6;
 }
 
@@ -4234,10 +4243,10 @@ body:has(.public-home) {
   }
 
   .public-hero h1 {
-    font-size: clamp(33.49px, 7vw, 39.77px);
+    font-size: clamp(28px, 7vw, 34px);
   }
 
-  /* At 132px tall the wordmark is 450px wide and pushed the hero past a phone's edge. */
+  /* A fixed-height wordmark is wider than a phone; it takes the column's width there. */
   .public-hero-logo .soty-wordmark-img {
     width: 100%;
     height: auto;
@@ -4252,9 +4261,9 @@ body:has(.public-home) {
   .public-home-actions .soty-button {
     justify-content: center;
     width: 100%;
-    min-height: 72px;
-    padding-inline: 32px;
-    font-size: var(--text-5xl);
+    min-height: 52px;
+    padding-inline: 24px;
+    font-size: var(--text-section);
   }
 
   .login-card {
