@@ -109,6 +109,13 @@ it('hides archived socials and accounts and never accepts free-form search text'
   expect(changed).not.toHaveBeenCalled();
   expect(within(screen.getByRole('dialog')).queryByRole('button', { name: /ID / })).toBeNull();
 });
+it('says a space without ad accounts has none, not that the search missed', async () => {
+  const { user, trigger } = setup([]);
+  await user.click(trigger);
+  expect(
+    screen.getByText('This space has no ad accounts yet. Add them on the Accounts tab.')
+  ).toBeTruthy();
+});
 it('does not replace an unavailable selection or open a locked control', async () => {
   const changed = vi.fn();
   render(
