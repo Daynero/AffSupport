@@ -794,7 +794,7 @@ create function private.space_copy_launches(r private.space_copy_runs) returns j
 language plpgsql security definer set search_path = '' as $$
 declare
   v_launches integer; v_revisions integer; v_campaigns integer; v_generations integer; v_steps integer;
-  v_snapshots integer; v_assignments integer; v_assignment_events integer; v_task_launches integer; v_marks integer;
+  v_snapshots integer; v_assignments integer; v_assignment_events integer; v_marks integer;
   v_skipped_generations integer;
 begin
   insert into private.space_copy_map (run_id, kind, old_id, new_id)
@@ -897,13 +897,6 @@ begin
   order by e.occurred_at, e.id;
   get diagnostics v_assignment_events = row_count;
 
-  insert into public.team_task_launches (team_id, task_id, launch_id, attached_by, attached_at)
-  select r.target_team_id, private.space_copy_new_id(r.id, 'task', t.task_id), private.space_copy_new_id(r.id, 'launch', t.launch_id),
-    t.attached_by, t.attached_at
-  from public.team_task_launches t
-  where t.team_id = r.source_team_id and private.space_copy_new_id(r.id, 'task', t.task_id) is not null;
-  get diagnostics v_task_launches = row_count;
-
   insert into private.launch_copy_marks (user_id, team_id, launch_id, baseline_revision_id, field, fingerprint, copied_at)
   select c.user_id, r.target_team_id, private.space_copy_new_id(r.id, 'launch', c.launch_id),
     private.space_copy_new_id(r.id, 'revision', c.baseline_revision_id), c.field, c.fingerprint, c.copied_at
@@ -918,7 +911,7 @@ begin
     'generations_in_flight_not_copied', v_skipped_generations,
     'team_launch_generation_steps', v_steps, 'launch_name_template_snapshots', v_snapshots,
     'team_launch_assignments', v_assignments, 'team_launch_assignment_events', v_assignment_events,
-    'team_task_launches', v_task_launches, 'launch_copy_marks', v_marks);
+    'launch_copy_marks', v_marks);
 end;
 $$;
 
@@ -1036,6 +1029,9 @@ begin
   begin
     perform set_config('soty.space_copy', 'on', true);
     perform set_config('soty.finance_historical_correction', 'yes', true);
+    -- Deferred references (a launch's active revision) are checked at the end of this domain,
+    -- whatever an earlier statement of the same transaction set them to.
+    set constraints all deferred;
     v_result := case p_domain
       when 'members' then private.space_copy_members(r)
       when 'labels' then private.space_copy_labels(r)
@@ -1272,7 +1268,6 @@ language sql stable security definer set search_path = '' as $$
     'team_task_label_links', (select count(*) from public.team_task_label_links where team_id = p_team),
     'team_task_agents', (select count(*) from public.team_task_agents where team_id = p_team),
     'team_task_attachments', (select count(*) from public.team_task_attachments where team_id = p_team),
-    'team_task_launches', (select count(*) from public.team_task_launches where team_id = p_team),
     'team_agent_runs', (select count(*) from public.team_agent_runs where team_id = p_team),
     'team_agent_labels', (select count(*) from public.team_agent_labels where team_id = p_team),
     'team_accounts', (select count(*) from public.team_accounts where team_id = p_team),

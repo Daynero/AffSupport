@@ -209,7 +209,6 @@ const EQUAL = [
   'team_launch_campaigns',
   'team_launch_assignments',
   'team_launch_assignment_events',
-  'team_task_launches',
   'team_share_preferences',
   'team_launch_member_preferences',
   'team_restitch_defaults',

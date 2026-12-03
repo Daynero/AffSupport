@@ -92,8 +92,6 @@ update public.team_launches set active_revision_id = '08000000-0000-4000-8000-00
 insert into public.team_launch_generations(id,team_id,launch_id,revision_id,actor_id,request_key,request_digest,input_version,state,stage) values
  ('08000000-0000-4000-8000-000000000621',pg_temp.src(),'08000000-0000-4000-8000-000000000601','08000000-0000-4000-8000-000000000611',pg_temp.owner(),'copy-test-done','d','1','succeeded','done'),
  ('08000000-0000-4000-8000-000000000622',pg_temp.src(),'08000000-0000-4000-8000-000000000601','08000000-0000-4000-8000-000000000611',pg_temp.owner(),'copy-test-live','d','1','running','catalog');
-insert into public.team_task_launches(team_id,task_id,launch_id,attached_by) values
- (pg_temp.src(),'08000000-0000-4000-8000-000000000401','08000000-0000-4000-8000-000000000601',pg_temp.owner());
 insert into public.team_creative_ranks(team_id,material_id,launch_count,rank_credit,last_launched_at) values (pg_temp.src(),pg_temp.m(2),3,3,now());
 insert into public.team_creative_launch_events(team_id,material_id,source_kind,source_id,occurred_at,counted) values
  (pg_temp.src(),pg_temp.m(2),'launch','08000000-0000-4000-8000-000000000601',now(),true);

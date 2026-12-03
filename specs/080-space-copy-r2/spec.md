@@ -56,7 +56,7 @@
 | launch_setup | `team_launch_offers`, `team_launch_buyers`, `team_launch_defaults`, `team_launch_offer_defaults`, `private.launch_name_templates` | |
 | files | `team_materials` (файли) через шлях завантаження | назви, теги, `created_at/updated_at/modified_at`, нотатки, geo/мова/офер, транскрипт |
 | attachments | `team_task_attachments`; `companion_of` транскриптів | |
-| launches | `team_launches`, `team_launch_revisions`, `team_launch_campaigns`, `team_launch_generations` (лише завершені), `team_launch_generation_steps`, `private.launch_name_template_snapshots`, `private.team_launch_assignments`, `private.team_launch_assignment_events`, `team_task_launches`, `private.launch_copy_marks` | id у `draft_config`, `config`, `sources` тощо перекладено |
+| launches | `team_launches`, `team_launch_revisions`, `team_launch_campaigns`, `team_launch_generations` (лише завершені), `team_launch_generation_steps`, `private.launch_name_template_snapshots`, `private.team_launch_assignments`, `private.team_launch_assignment_events`, `private.launch_copy_marks` | id у `draft_config`, `config`, `sources` тощо перекладено |
 | ranks | `team_creative_ranks`, `team_creative_launch_events` | як є, без повторного нарахування |
 | restitch | `team_restitch_defaults`, `team_restitch_sources`, `team_member_restitch_preferences` | картинки — скопійовані файли; те, що не скопійовано, випадає зі списку |
 | finalize | архівування РК і соцакаунтів | у кінці, бо під архівним батьком не можна додати дитину |
