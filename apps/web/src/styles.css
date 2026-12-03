@@ -10167,12 +10167,18 @@ body {
   text-align: center;
 }
 
-/* The keep-awake switch: one quiet line under the readout, the same weight as the notes
-   around it, so the lever stays the panel's one loud control. */
+/* The keep-awake switch: its own quiet row under a hairline, the same weight as the notes
+   around it, so the lever stays the panel's one loud control. The label is set on the
+   switch's own text, which otherwise wears the body size and colour. */
 .power-panel__awake {
-  display: flex;
-  justify-content: center;
+  align-self: stretch;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.power-panel__awake .ui-switch-label {
   font-size: var(--text-sm);
+  line-height: var(--leading-caption);
   color: var(--color-text-muted);
 }
 
