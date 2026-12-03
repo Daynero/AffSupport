@@ -326,6 +326,127 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
     expect(names.filter(name => name === 'issue_team_transfer_grant')).toHaveLength(0);
   });
 
+  describe('a run that never reached a computer is handed out again (20261226830000)', () => {
+    const again = (sourceMode: 'drive' | 'legacy' = 'drive') => ({
+      ...lease(sourceMode),
+      operationId: OPERATION,
+      destinationFolderId: FOLDER
+    });
+
+    it('takes the run the lease names: nothing is opened or bound, fresh tickets, the same job', async () => {
+      const f = world(again());
+      const answer = await claimSpaceCatalogVariantJob(f.deps, body);
+      expect(f.names()).toEqual([
+        'service_claim_space_catalog_variant',
+        'service_draw_restitch_screens',
+        'service_space_storage_context',
+        'service_space_storage_context',
+        'service_read_space_materials',
+        'issue_team_transfer_grant',
+        'issue_team_transfer_grant',
+        'issue_team_transfer_grant'
+      ]);
+      const tickets = f.calls
+        .filter(([name]) => name === 'issue_team_transfer_grant')
+        .map(([, args]) => args);
+      // The run's two tickets are issued against the run and the folder the claim named.
+      expect(tickets.slice(1)).toEqual([
+        expect.objectContaining({
+          p_operation: OPERATION,
+          p_purpose: 'process_input',
+          p_destination: FOLDER
+        }),
+        expect.objectContaining({
+          p_operation: OPERATION,
+          p_purpose: 'finalize',
+          p_destination: FOLDER
+        })
+      ]);
+      const job = (answer as { job: Record<string, unknown> }).job;
+      expect(job).toMatchObject({
+        jobId: JOB,
+        leaseToken: LEASE,
+        operationId: OPERATION,
+        toolId: 'restitch',
+        workspaceStorage: 'r2',
+        videoMaterialId: SOURCE,
+        sourceGrant: { purpose: 'process_input' },
+        finalizeGrant: { purpose: 'finalize' }
+      });
+      // The same variation, so the same duration as the hand-out that was lost.
+      expect((job.options as Record<string, unknown>).defaults).toEqual(
+        await sampleCatalogVideoDuration(settings('drive') as never, {
+          setId: SET,
+          requestId: REQUEST,
+          settingsDigest: DIGEST
+        })
+      );
+    });
+
+    it('with the agent’s own pictures it issues the two tickets and nothing else', async () => {
+      const f = world(again('legacy'));
+      const answer = await claimSpaceCatalogVariantJob(f.deps, body);
+      expect(f.names()).toEqual([
+        'service_claim_space_catalog_variant',
+        'issue_team_transfer_grant',
+        'issue_team_transfer_grant'
+      ]);
+      expect((answer as { job: Record<string, unknown> }).job.operationId).toBe(OPERATION);
+    });
+
+    it('pictures that cannot be drawn leave the lease to lapse: no hour’s hold, no release', async () => {
+      const f = world(again(), { draw: new Error('RESTITCH_SCREEN_POOL_EMPTY') });
+      await expect(claimSpaceCatalogVariantJob(f.deps, body)).resolves.toEqual({ job: null });
+      expect(f.names()).not.toContain('service_defer_space_catalog_variant_job');
+      expect(f.names()).not.toContain('service_complete_space_catalog_variant_job');
+      expect(f.names()).not.toContain('issue_team_transfer_grant');
+    });
+
+    it('an older executor is told, and the lease is not released', async () => {
+      const f = world(again());
+      await expect(
+        claimSpaceCatalogVariantJob(f.deps, { ...body, restitchContractVersion: 1 })
+      ).rejects.toMatchObject({ code: 'RESTITCH_CLIENT_OUTDATED' });
+      expect(f.names()).toEqual(['service_claim_space_catalog_variant']);
+    });
+
+    it('a run named without its folder is refused and the lease is not released', async () => {
+      for (const broken of [
+        { ...again(), destinationFolderId: undefined },
+        { ...again(), destinationFolderId: null },
+        { ...again(), operationId: 'not-a-run' },
+        { ...again(), destinationFolderId: 'not-a-folder' }
+      ]) {
+        const f = world(broken);
+        await expect(claimSpaceCatalogVariantJob(f.deps, body)).rejects.toMatchObject({
+          code: 'INVALID_RESPONSE'
+        });
+        expect(f.names()).toEqual(['service_claim_space_catalog_variant']);
+      }
+    });
+
+    it('a lease that names no run (null) is an ordinary first hand-out', async () => {
+      const f = world({ ...lease('legacy'), operationId: null, destinationFolderId: null });
+      await claimSpaceCatalogVariantJob(f.deps, body);
+      expect(f.names()).toContain('service_start_team_operation');
+      expect(f.names()).toContain('service_bind_space_catalog_variant_job');
+    });
+
+    it('tickets that cannot be issued leave the lease and the run for the next claim', async () => {
+      const f = world(again('legacy'));
+      f.rpc.mockImplementation(async (name: string) => {
+        if (name === 'service_claim_space_catalog_variant') return again('legacy');
+        if (name === 'issue_team_transfer_grant') throw new Error('connection reset');
+        throw new Error(`unexpected rpc ${name}`);
+      });
+      await expect(claimSpaceCatalogVariantJob(f.deps, body)).rejects.toBeDefined();
+      expect(f.rpc.mock.calls.map(([name]) => name)).toEqual([
+        'service_claim_space_catalog_variant',
+        'issue_team_transfer_grant'
+      ]);
+    });
+  });
+
   it('a heartbeat keeps the lease and passes on when to stop; complete releases it', async () => {
     const f = world(null);
     await expect(

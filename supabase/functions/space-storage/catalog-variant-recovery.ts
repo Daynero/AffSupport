@@ -16,6 +16,13 @@
  *
  * Pictures that cannot be drawn now hold the lease for an hour without a run, as the Drive updater
  * defers a job whose pool is empty; a lost bind cancels the run before any agent sees it.
+ *
+ * A run that never reached a computer (20261226830000): the claim's answer was lost — the
+ * computer slept in the middle of the request, or the network went — after the variation was
+ * leased and its run opened. The next claim is handed that same run again: the lease names its
+ * operation, nothing new is opened or bound, fresh tickets are issued for it and the variation's
+ * attempt is not spent. Such a lease is never released here: it lapses, and the claim after it
+ * decides again (three such hand-outs, then the run is failed as before).
  */
 // @deno-types="../../../packages/shared/dist/team/restitch.d.ts"
 import {
@@ -30,7 +37,12 @@ import { TeamFunctionError } from '../_shared/errors.ts';
 import { isRecord } from '../_shared/validation.ts';
 import { sampleCatalogVideoDuration } from '../drive-ops/catalog-video-duration.ts';
 import { call, openCatalogVariantRun } from './catalog-variants.ts';
-import { issueAgentDownloadGrant, issueSpaceProcessGrants, type ProcessDeps } from './process.ts';
+import {
+  issueAgentDownloadGrant,
+  issueSpaceProcessGrants,
+  type OpenedSpaceProcess,
+  type ProcessDeps
+} from './process.ts';
 
 /** The lease the agent heartbeats (the Drive updater's is the same two minutes). */
 export const SPACE_VARIANT_LEASE_SECONDS = 120;
@@ -72,6 +84,8 @@ interface LeasedVariant {
   sourceName: string;
   settings: TeamRestitchDefaults;
   settingsDigest: string;
+  /** The run this variation already has, handed out again; null for a variation with none. */
+  again: { operationId: string; destinationFolderId: string } | null;
 }
 
 function parseLease(value: unknown): LeasedVariant {
@@ -92,6 +106,10 @@ function parseLease(value: unknown): LeasedVariant {
     !/^[0-9a-f]{64}$/u.test(value.settingsDigest)
   )
     return refuse('INVALID_RESPONSE');
+  // Both or neither: a run named without its folder is an answer this code does not know.
+  const named = value.operationId !== undefined && value.operationId !== null;
+  if (named && (!isSpaceUuid(value.operationId) || !isSpaceUuid(value.destinationFolderId)))
+    return refuse('INVALID_RESPONSE');
   const settings = parseTeamRestitchDefaults(value.settings);
   if (!settings.ok || !settings.value.configured) return refuse('RESTITCH_INVALID');
   return {
@@ -103,7 +121,13 @@ function parseLease(value: unknown): LeasedVariant {
     sourceMaterialId: value.sourceMaterialId,
     sourceName: value.sourceName,
     settings: settings.value,
-    settingsDigest: value.settingsDigest
+    settingsDigest: value.settingsDigest,
+    again: named
+      ? {
+          operationId: value.operationId as string,
+          destinationFolderId: value.destinationFolderId as string
+        }
+      : null
   };
 }
 
@@ -215,16 +239,24 @@ export async function claimSpaceCatalogVariantJob(
   try {
     leased = parseLease(claimed);
   } catch (cause) {
-    await release();
+    // A lease with no run is given back; one that names a run is never released (see below).
+    if (!(isRecord(claimed) && claimed.operationId !== undefined && claimed.operationId !== null))
+      await release();
     throw cause;
   }
+  // A lease on a run that already exists is left to lapse, never released or deferred: released,
+  // the variation would be working with nobody holding it, and no claim takes such a one.
+  const again = leased.again;
+  const giveBack = () => (again ? Promise.resolve(undefined) : release());
   const defer = () =>
-    call(deps, 'service_defer_space_catalog_variant_job', {
-      p_actor: deps.actorId,
-      p_job: leased.jobId,
-      p_lease_hash: hash,
-      p_seconds: SPACE_VARIANT_SCREEN_DEFER_SECONDS
-    }).catch(() => undefined);
+    again
+      ? Promise.resolve(undefined)
+      : call(deps, 'service_defer_space_catalog_variant_job', {
+          p_actor: deps.actorId,
+          p_job: leased.jobId,
+          p_lease_hash: hash,
+          p_seconds: SPACE_VARIANT_SCREEN_DEFER_SECONDS
+        }).catch(() => undefined);
 
   // Pictures from the space's pools need the current executor; an older one is told before any run.
   let screens: unknown[] | null = null;
@@ -233,13 +265,13 @@ export async function claimSpaceCatalogVariantJob(
   const automatic = (leased.settings as { automaticEndFrame?: unknown }).automaticEndFrame === true;
   if (leased.settings.sourceMode === 'drive' && automatic) {
     if (body.restitchContractVersion < RESTITCH_CONTRACT_VERSION) {
-      await release();
+      await giveBack();
       throw new TeamFunctionError('RESTITCH_CLIENT_OUTDATED', { retryable: false });
     }
     screens = [];
   } else if (leased.settings.sourceMode === 'drive') {
     if (body.restitchContractVersion < RESTITCH_CONTRACT_VERSION) {
-      await release();
+      await giveBack();
       throw new TeamFunctionError('RESTITCH_CLIENT_OUTDATED', { retryable: false });
     }
     screens = await drawScreens(
@@ -253,33 +285,48 @@ export async function claimSpaceCatalogVariantJob(
     }
   }
 
-  let opened;
-  try {
-    opened = await openCatalogVariantRun(
-      {
-        teamId: body.teamId,
-        sourceMaterialId: leased.sourceMaterialId,
-        sourceName: leased.sourceName,
-        index: leased.index,
-        requestId: leased.requestId,
-        attempt: leased.attempt,
-        toolContractVersion: RESTITCH_CONTRACT_VERSION
-      },
-      deps,
-      operationId =>
-        call(deps, 'service_bind_space_catalog_variant_job', {
-          p_team: body.teamId,
-          p_actor: deps.actorId,
-          p_job: leased.jobId,
-          p_lease_hash: hash,
-          p_attempt: leased.attempt,
-          p_operation: operationId
-        })
-    );
-  } catch {
-    // A page or another claim made it first, or the source moved: nothing reaches the agent.
-    await release();
-    return { job: null };
+  let opened: Pick<
+    OpenedSpaceProcess,
+    'operationId' | 'teamId' | 'actorId' | 'materialId' | 'destinationFolderId' | 'toolId'
+  >;
+  if (again) {
+    // The run is open and bound already; only its tickets were lost with the answer.
+    opened = {
+      operationId: again.operationId,
+      teamId: body.teamId,
+      actorId: deps.actorId,
+      materialId: leased.sourceMaterialId,
+      destinationFolderId: again.destinationFolderId,
+      toolId: 'restitch'
+    };
+  } else {
+    try {
+      opened = await openCatalogVariantRun(
+        {
+          teamId: body.teamId,
+          sourceMaterialId: leased.sourceMaterialId,
+          sourceName: leased.sourceName,
+          index: leased.index,
+          requestId: leased.requestId,
+          attempt: leased.attempt,
+          toolContractVersion: RESTITCH_CONTRACT_VERSION
+        },
+        deps,
+        operationId =>
+          call(deps, 'service_bind_space_catalog_variant_job', {
+            p_team: body.teamId,
+            p_actor: deps.actorId,
+            p_job: leased.jobId,
+            p_lease_hash: hash,
+            p_attempt: leased.attempt,
+            p_operation: operationId
+          })
+      );
+    } catch {
+      // A page or another claim made it first, or the source moved: nothing reaches the agent.
+      await release();
+      return { job: null };
+    }
   }
   const grants = await issueSpaceProcessGrants(opened, deps);
   const defaults = await sampleCatalogVideoDuration(leased.settings, {
