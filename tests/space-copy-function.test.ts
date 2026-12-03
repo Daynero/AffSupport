@@ -21,7 +21,10 @@ const REF = {
 };
 const KEY = 'service-role-key-for-tests';
 
-const request = (body: unknown, init: { method?: string; path?: string; key?: string | null } = {}) =>
+const request = (
+  body: unknown,
+  init: { method?: string; path?: string; key?: string | null } = {}
+) =>
   new Request(`https://project.test/functions/v1/space-copy${init.path ?? '/drive-token'}`, {
     method: init.method ?? 'POST',
     headers: {
@@ -47,7 +50,12 @@ describe('space-copy drive-token', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.json()).toEqual({
       ok: true,
-      value: { accessToken: 'ya29.token', expiresIn: 3599, connectionId: REF.connectionId, sourceTeamId: REF.sourceTeamId }
+      value: {
+        accessToken: 'ya29.token',
+        expiresIn: 3599,
+        connectionId: REF.connectionId,
+        sourceTeamId: REF.sourceTeamId
+      }
     });
     expect(injected.credentialFor).toHaveBeenCalledWith(KEY, RUN);
     expect(injected.accessToken).toHaveBeenCalledWith(KEY, REF.credentialId);
@@ -64,7 +72,12 @@ describe('space-copy drive-token', () => {
   it('refuses a key the database will not let execute the function', async () => {
     const response = await handleSpaceCopyRequest(
       request({ runId: RUN }),
-      deps({ credentialFor: async () => Promise.reject(databaseFailure({ code: '42501', message: 'permission denied for function' })) })
+      deps({
+        credentialFor: async () =>
+          Promise.reject(
+            databaseFailure({ code: '42501', message: 'permission denied for function' })
+          )
+      })
     );
     expect(response.status).toBe(401);
     expect((await response.json()).error.code).toBe('AUTH_REQUIRED');
@@ -73,32 +86,51 @@ describe('space-copy drive-token', () => {
   it('passes on the refusal of an R2 source and of an unknown run', async () => {
     const r2 = await handleSpaceCopyRequest(
       request({ runId: RUN }),
-      deps({ credentialFor: async () => Promise.reject(databaseFailure({ code: '55000', message: 'STORAGE_BACKEND_MISMATCH' })) })
+      deps({
+        credentialFor: async () =>
+          Promise.reject(databaseFailure({ code: '55000', message: 'STORAGE_BACKEND_MISMATCH' }))
+      })
     );
     expect(r2.status).toBe(409);
     expect((await r2.json()).error.code).toBe('STORAGE_BACKEND_MISMATCH');
     const missing = await handleSpaceCopyRequest(
       request({ runId: RUN }),
-      deps({ credentialFor: async () => Promise.reject(databaseFailure({ code: 'P0002', message: 'NOT_FOUND' })) })
+      deps({
+        credentialFor: async () =>
+          Promise.reject(databaseFailure({ code: 'P0002', message: 'NOT_FOUND' }))
+      })
     );
     expect(missing.status).toBe(404);
   });
 
   it('refuses a malformed run id, another method or another path', async () => {
     expect((await handleSpaceCopyRequest(request({ runId: 'x' }), deps())).status).toBe(400);
-    expect((await handleSpaceCopyRequest(request(null, { method: 'GET' }), deps())).status).toBe(404);
-    expect((await handleSpaceCopyRequest(request({ runId: RUN }, { path: '/other' }), deps())).status).toBe(404);
+    expect((await handleSpaceCopyRequest(request(null, { method: 'GET' }), deps())).status).toBe(
+      404
+    );
+    expect(
+      (await handleSpaceCopyRequest(request({ runId: RUN }, { path: '/other' }), deps())).status
+    ).toBe(404);
   });
 
   it('says a lost Drive grant plainly and keeps an outage retryable', async () => {
     const reauth = await handleSpaceCopyRequest(
       request({ runId: RUN }),
-      deps({ accessToken: async () => Promise.reject(Object.assign(new Error('x'), { code: 'NEEDS_REAUTH' })) })
+      deps({
+        accessToken: async () =>
+          Promise.reject(Object.assign(new Error('x'), { code: 'NEEDS_REAUTH' }))
+      })
     );
-    expect(await reauth.json()).toEqual({ ok: false, error: { code: 'NEEDS_REAUTH', retryable: false } });
+    expect(await reauth.json()).toEqual({
+      ok: false,
+      error: { code: 'NEEDS_REAUTH', retryable: false }
+    });
     const outage = await handleSpaceCopyRequest(
       request({ runId: RUN }),
-      deps({ accessToken: async () => Promise.reject(new Error('socket hang up https://oauth2.googleapis.com')) })
+      deps({
+        accessToken: async () =>
+          Promise.reject(new Error('socket hang up https://oauth2.googleapis.com'))
+      })
     );
     const body = await outage.json();
     expect(outage.status).toBe(503);
@@ -116,24 +148,39 @@ describe('space-copy drive-token', () => {
 
 describe('space-copy database surface', () => {
   const sql = readFileSync('supabase/migrations/20261226860000_space_copy_r2.sql', 'utf8');
-  const services = [...sql.matchAll(/create function public\.(service_space_copy_[a-z_]+)\(([^)]*)\)/gu)].map(match => match[1]!);
+  const services = [
+    ...sql.matchAll(/create function public\.(service_space_copy_[a-z_]+)\(([^)]*)\)/gu)
+  ].map(match => match[1]!);
 
   it('is service_role only, every function of it', () => {
     expect(services.length).toBeGreaterThanOrEqual(10);
     for (const name of services) {
-      expect(sql).toMatch(new RegExp(`revoke all on function public\\.${name}\\([^)]*\\) from public, anon, authenticated;`, 'u'));
-      expect(sql).toMatch(new RegExp(`grant execute on function public\\.${name}\\([^)]*\\) to service_role;`, 'u'));
+      expect(sql).toMatch(
+        new RegExp(
+          `revoke all on function public\\.${name}\\([^)]*\\) from public, anon, authenticated;`,
+          'u'
+        )
+      );
+      expect(sql).toMatch(
+        new RegExp(`grant execute on function public\\.${name}\\([^)]*\\) to service_role;`, 'u')
+      );
     }
     expect(sql).not.toMatch(/to authenticated|to anon/u);
   });
 
   it('fences both new tables for the attachment cleanup and never turns triggers off', () => {
-    expect(sql).toMatch(/create trigger task_cleanup_reference_fence before insert or update on private\.space_copy_runs/u);
-    expect(sql).toMatch(/create trigger task_cleanup_reference_fence before insert or update on private\.space_copy_map/u);
+    expect(sql).toMatch(
+      /create trigger task_cleanup_reference_fence before insert or update on private\.space_copy_runs/u
+    );
+    expect(sql).toMatch(
+      /create trigger task_cleanup_reference_fence before insert or update on private\.space_copy_map/u
+    );
     expect(sql).not.toMatch(/set\s+(?:local\s+)?session_replication_role|disable\s+trigger/iu);
   });
 
   it('is configured as a function that checks its caller itself', () => {
-    expect(readFileSync('supabase/config.toml', 'utf8')).toMatch(/\[functions\.space-copy\]\nverify_jwt = false/u);
+    expect(readFileSync('supabase/config.toml', 'utf8')).toMatch(
+      /\[functions\.space-copy\]\nverify_jwt = false/u
+    );
   });
 });

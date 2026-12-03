@@ -6,9 +6,22 @@
 import { partCount, partRange } from './content-id.mjs';
 
 /** Metadata that needs no file: before copy-files. */
-export const DOMAINS_BEFORE_FILES = Object.freeze(['members', 'labels', 'folders', 'accounts', 'tasks', 'launch_setup']);
+export const DOMAINS_BEFORE_FILES = Object.freeze([
+  'members',
+  'labels',
+  'folders',
+  'accounts',
+  'tasks',
+  'launch_setup'
+]);
 /** Metadata that points at copied files: after copy-files. */
-export const DOMAINS_AFTER_FILES = Object.freeze(['attachments', 'launches', 'ranks', 'restitch', 'finalize']);
+export const DOMAINS_AFTER_FILES = Object.freeze([
+  'attachments',
+  'launches',
+  'ranks',
+  'restitch',
+  'finalize'
+]);
 
 /** The same table as private.space_copy_prerequisites (held equal by a test). */
 export const DOMAIN_PREREQUISITES = Object.freeze({
@@ -22,7 +35,19 @@ export const DOMAIN_PREREQUISITES = Object.freeze({
   launches: ['files', 'tasks', 'accounts', 'launch_setup'],
   ranks: ['launches'],
   restitch: ['files', 'members'],
-  finalize: ['members', 'labels', 'folders', 'accounts', 'tasks', 'launch_setup', 'files', 'attachments', 'launches', 'ranks', 'restitch']
+  finalize: [
+    'members',
+    'labels',
+    'folders',
+    'accounts',
+    'tasks',
+    'launch_setup',
+    'files',
+    'attachments',
+    'launches',
+    'ranks',
+    'restitch'
+  ]
 });
 
 /**
@@ -35,7 +60,8 @@ export const DOMAIN_PREREQUISITES = Object.freeze({
 export function domainsToRun(done, options = {}) {
   const finished = new Set(done);
   const order = [...DOMAINS_BEFORE_FILES, ...DOMAINS_AFTER_FILES];
-  if (options.only && !order.includes(options.only)) throw new Error(`Unknown domain ${options.only}`);
+  if (options.only && !order.includes(options.only))
+    throw new Error(`Unknown domain ${options.only}`);
   /** @type {string[]} */
   const runnable = [];
   /** @type {{ domain: string, missing: string[] }[]} */
@@ -43,9 +69,9 @@ export function domainsToRun(done, options = {}) {
   for (const domain of order) {
     if (finished.has(domain)) continue;
     if (options.only && domain !== options.only) continue;
-    const missing = DOMAIN_PREREQUISITES[/** @type {keyof typeof DOMAIN_PREREQUISITES} */ (domain)].filter(
-      need => !finished.has(need)
-    );
+    const missing = DOMAIN_PREREQUISITES[
+      /** @type {keyof typeof DOMAIN_PREREQUISITES} */ (domain)
+    ].filter(need => !finished.has(need));
     if (missing.length) {
       blocked.push({ domain, missing });
       continue;
@@ -57,7 +83,11 @@ export function domainsToRun(done, options = {}) {
 }
 
 /** The upload idempotency key of one file's attempt (service_admit_space_upload's pattern). */
-export function uploadKey(/** @type {string} */ runId, /** @type {string} */ oldId, /** @type {number} */ attempt) {
+export function uploadKey(
+  /** @type {string} */ runId,
+  /** @type {string} */ oldId,
+  /** @type {number} */ attempt
+) {
   const key = `space-copy:${runId}:${oldId}:${attempt}`;
   if (!/^[A-Za-z0-9_:-]{16,200}$/u.test(key)) throw new Error('Invalid upload key');
   return key;
@@ -125,16 +155,22 @@ export function classification(row) {
     category,
     classificationSource: 'mime',
     fileExtension:
-      row.fileExtension && /^[a-z0-9][a-z0-9._+-]{0,31}$/u.test(row.fileExtension) ? row.fileExtension : null
+      row.fileExtension && /^[a-z0-9][a-z0-9._+-]{0,31}$/u.test(row.fileExtension)
+        ? row.fileExtension
+        : null
   };
 }
 
 /** A database or provider failure → one short code for the map (never a message). */
 export function failureCode(/** @type {unknown} */ error) {
-  const text = error instanceof Error ? `${/** @type {any} */ (error).code ?? ''} ${error.message}` : String(error);
-  const known = /\b(STORAGE_QUOTA_EXCEEDED|UPLOAD_EXPIRED|CHECKSUM_MISMATCH|STORAGE_UNAVAILABLE|NOT_FOUND|PERMISSION_DENIED|R2_PILOT_REQUIRED|WRONG_STATE|INVALID_INPUT|DRIVE_NOT_FOUND|DRIVE_FORBIDDEN|DRIVE_UNAVAILABLE|SIZE_MISMATCH|NEEDS_REAUTH|NETWORK)\b/u.exec(
-    text
-  );
+  const text =
+    error instanceof Error
+      ? `${/** @type {any} */ (error).code ?? ''} ${error.message}`
+      : String(error);
+  const known =
+    /\b(STORAGE_QUOTA_EXCEEDED|UPLOAD_EXPIRED|CHECKSUM_MISMATCH|STORAGE_UNAVAILABLE|NOT_FOUND|PERMISSION_DENIED|R2_PILOT_REQUIRED|WRONG_STATE|INVALID_INPUT|DRIVE_NOT_FOUND|DRIVE_FORBIDDEN|DRIVE_UNAVAILABLE|SIZE_MISMATCH|NEEDS_REAUTH|NETWORK)\b/u.exec(
+      text
+    );
   return known?.[1] ?? 'COPY_FAILED';
 }
 
@@ -180,7 +216,12 @@ const EQUAL = [
   'team_member_restitch_preferences'
 ];
 /** Tables where the copy may hold fewer rows (what they point at was not copied). */
-const AT_MOST = ['team_creative_ranks', 'team_creative_launch_events', 'team_restitch_sources', 'team_launch_generation_steps'];
+const AT_MOST = [
+  'team_creative_ranks',
+  'team_creative_launch_events',
+  'team_restitch_sources',
+  'team_launch_generation_steps'
+];
 
 /**
  * Source against target, row by row, with what each should be.
@@ -194,9 +235,21 @@ export function compareCounts(verify) {
   const rows = [];
   const num = (/** @type {unknown} */ value) => Number(value ?? 0);
   for (const table of EQUAL)
-    rows.push({ table, source: num(source[table]), target: num(target[table]), expected: '=', ok: num(source[table]) === num(target[table]) });
+    rows.push({
+      table,
+      source: num(source[table]),
+      target: num(target[table]),
+      expected: '=',
+      ok: num(source[table]) === num(target[table])
+    });
   for (const table of AT_MOST)
-    rows.push({ table, source: num(source[table]), target: num(target[table]), expected: '<=', ok: num(target[table]) <= num(source[table]) });
+    rows.push({
+      table,
+      source: num(source[table]),
+      target: num(target[table]),
+      expected: '<=',
+      ok: num(target[table]) <= num(source[table])
+    });
   const notCopied = num(verify.domains?.attachments?.attachments_not_copied);
   rows.push({
     table: 'team_task_attachments',
@@ -235,13 +288,22 @@ export function compareCounts(verify) {
  */
 export function verifyProblems(verify, rows) {
   /** @type {string[]} */
-  const problems = rows.filter(row => !row.ok).map(row => `${row.table}: source ${row.source}, target ${row.target}, expected ${row.expected}`);
+  const problems = rows
+    .filter(row => !row.ok)
+    .map(
+      row => `${row.table}: source ${row.source}, target ${row.target}, expected ${row.expected}`
+    );
   const files = verify.files ?? {};
   if (Number(files.failed ?? 0) > 0) problems.push(`${files.failed} file(s) failed`);
   if (Number(files.notStarted ?? 0) > 0) problems.push(`${files.notStarted} file(s) not started`);
-  if ((files.md5Mismatches ?? []).length) problems.push(`${files.md5Mismatches.length} MD5 mismatch(es) against Drive`);
-  if ((files.sizeMismatches ?? []).length) problems.push(`${files.sizeMismatches.length} size mismatch(es)`);
-  if (BigInt(files.copiedBytes ?? '0') !== BigInt(verify.storage?.objectBytes ?? '0') && Number(files.copied ?? 0) > 0) {
+  if ((files.md5Mismatches ?? []).length)
+    problems.push(`${files.md5Mismatches.length} MD5 mismatch(es) against Drive`);
+  if ((files.sizeMismatches ?? []).length)
+    problems.push(`${files.sizeMismatches.length} size mismatch(es)`);
+  if (
+    BigInt(files.copiedBytes ?? '0') !== BigInt(verify.storage?.objectBytes ?? '0') &&
+    Number(files.copied ?? 0) > 0
+  ) {
     // Same content twice in the space is stored once, so objects may hold less than files.
     if (BigInt(verify.storage?.objectBytes ?? '0') > BigInt(files.copiedBytes ?? '0'))
       problems.push('the space holds more object bytes than the copied files');
@@ -249,12 +311,18 @@ export function verifyProblems(verify, rows) {
   if (BigInt(verify.storage?.usageBytes ?? '0') > BigInt(verify.storage?.capacityBytes ?? '0'))
     problems.push('usage is over the capacity');
   if (Number(verify.launchesNamingUncopiedMaterials ?? 0) > 0)
-    problems.push(`${verify.launchesNamingUncopiedMaterials} launch(es) still name a file that was not copied`);
-  if (verify.sourceUntouched?.storageBackend !== 'drive') problems.push('the old space is no longer a Drive space');
+    problems.push(
+      `${verify.launchesNamingUncopiedMaterials} launch(es) still name a file that was not copied`
+    );
+  if (verify.sourceUntouched?.storageBackend !== 'drive')
+    problems.push('the old space is no longer a Drive space');
   return problems;
 }
 
-const cell = (/** @type {unknown} */ value) => String(value ?? '').replace(/\|/gu, '\\|').replace(/\n/gu, ' ');
+const cell = (/** @type {unknown} */ value) =>
+  String(value ?? '')
+    .replace(/\|/gu, '\\|')
+    .replace(/\n/gu, ' ');
 
 /**
  * The verify report as Markdown (no secrets: ids, counts, names of the old space's files).
@@ -291,10 +359,14 @@ export function renderVerifyMarkdown(verify, rows, problems, at) {
     '',
     '| table | source | target | expected | ok |',
     '|---|---|---|---|---|',
-    ...rows.map(row => `| ${row.table} | ${row.source} | ${row.target} | ${cell(row.expected)} | ${row.ok ? 'yes' : '**no**'} |`),
+    ...rows.map(
+      row =>
+        `| ${row.table} | ${row.source} | ${row.target} | ${cell(row.expected)} | ${row.ok ? 'yes' : '**no**'} |`
+    ),
     ''
   ];
-  if (problems.length) lines.push('## Problems', '', ...problems.map(problem => `- ${cell(problem)}`), '');
+  if (problems.length)
+    lines.push('## Problems', '', ...problems.map(problem => `- ${cell(problem)}`), '');
   const listed = [
     ['Failed files', files.failures ?? []],
     ['MD5 mismatches', files.md5Mismatches ?? []],
@@ -302,16 +374,30 @@ export function renderVerifyMarkdown(verify, rows, problems, at) {
   ];
   for (const [title, items] of listed) {
     if (!items.length) continue;
-    lines.push(`## ${title}`, '', ...items.map((/** @type {any} */ item) => `- \`${item.materialId}\` ${cell(item.name)} ${cell(item.code ?? item.driveMd5 ?? item.sourceBytes ?? '')}`), '');
+    lines.push(
+      `## ${title}`,
+      '',
+      ...items.map(
+        (/** @type {any} */ item) =>
+          `- \`${item.materialId}\` ${cell(item.name)} ${cell(item.code ?? item.driveMd5 ?? item.sourceBytes ?? '')}`
+      ),
+      ''
+    );
   }
   if ((verify.membersNotPilots ?? []).length)
-    lines.push('## Members who are not R2 pilots (cannot open the new space yet)', '', ...verify.membersNotPilots.map((/** @type {string} */ id) => `- \`${id}\``), '');
+    lines.push(
+      '## Members who are not R2 pilots (cannot open the new space yet)',
+      '',
+      ...verify.membersNotPilots.map((/** @type {string} */ id) => `- \`${id}\``),
+      ''
+    );
   return `${lines.join('\n')}\n`;
 }
 
 /** One-screen text of an estimate. @param {any} estimate */
 export function renderEstimate(estimate) {
-  const gib = (/** @type {unknown} */ bytes) => `${(Number(bytes ?? 0) / 1024 ** 3).toFixed(2)} GiB`;
+  const gib = (/** @type {unknown} */ bytes) =>
+    `${(Number(bytes ?? 0) / 1024 ** 3).toFixed(2)} GiB`;
   const pilot = estimate.ownerPilot ?? {};
   const lines = [
     `Source «${estimate.source?.name}» (${estimate.source?.teamId}), owner ${estimate.source?.ownerId}`,
@@ -325,7 +411,10 @@ export function renderEstimate(estimate) {
     'Plan:',
     ...Object.entries(estimate.plan ?? {})
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, value]) => `  ${key}: ${/** @type {any} */ (value).count} (${gib(/** @type {any} */ (value).bytes)})`),
+      .map(
+        ([key, value]) =>
+          `  ${key}: ${/** @type {any} */ (value).count} (${gib(/** @type {any} */ (value).bytes)})`
+      ),
     `Existing runs: ${(estimate.runs ?? []).length}`
   ];
   return lines.join('\n');

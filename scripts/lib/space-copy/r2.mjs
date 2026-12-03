@@ -10,11 +10,15 @@ const SPACE_BUCKET = /^soty-spaces-(?:production|beta|dev)$/u;
 const OBJECT_KEY =
   /^t\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/o\/[0-9a-f]{64}$/u;
 
-const sha256Hex = (/** @type {string | Buffer} */ data) => createHash('sha256').update(data).digest('hex');
+const sha256Hex = (/** @type {string | Buffer} */ data) =>
+  createHash('sha256').update(data).digest('hex');
 const hmac = (/** @type {string | Buffer} */ key, /** @type {string} */ data) =>
   createHmac('sha256', key).update(data).digest();
 export const rfc3986 = (/** @type {string} */ value) =>
-  encodeURIComponent(value).replace(/[!'()*]/gu, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  encodeURIComponent(value).replace(
+    /[!'()*]/gu,
+    c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
 
 /**
  * @param {Record<string, string | undefined>} env
@@ -23,13 +27,19 @@ export const rfc3986 = (/** @type {string} */ value) =>
 export function readR2Config(env) {
   // The space's own keys, else the catalog-video keys of the same account (docs/PRODUCTION.md
   // «Space bucket and files host (057)»); the two sets are never mixed.
-  const own = Boolean(env.R2_SPACE_ACCOUNT_ID || env.R2_SPACE_ACCESS_KEY_ID || env.R2_SPACE_SECRET_ACCESS_KEY);
+  const own = Boolean(
+    env.R2_SPACE_ACCOUNT_ID || env.R2_SPACE_ACCESS_KEY_ID || env.R2_SPACE_SECRET_ACCESS_KEY
+  );
   const accountId = own ? env.R2_SPACE_ACCOUNT_ID : env.R2_CATALOG_ACCOUNT_ID;
   const accessKeyId = own ? env.R2_SPACE_ACCESS_KEY_ID : env.R2_CATALOG_VIDEO_ACCESS_KEY_ID;
-  const secretAccessKey = own ? env.R2_SPACE_SECRET_ACCESS_KEY : env.R2_CATALOG_VIDEO_SECRET_ACCESS_KEY;
+  const secretAccessKey = own
+    ? env.R2_SPACE_SECRET_ACCESS_KEY
+    : env.R2_CATALOG_VIDEO_SECRET_ACCESS_KEY;
   const bucket = env.R2_SPACE_BUCKET;
   if (!accountId || !/^[a-f0-9]{32}$/u.test(accountId) || !accessKeyId || !secretAccessKey)
-    throw new Error('R2 credentials are not set (R2_SPACE_* or R2_CATALOG_ACCOUNT_ID + R2_CATALOG_VIDEO_*)');
+    throw new Error(
+      'R2 credentials are not set (R2_SPACE_* or R2_CATALOG_ACCOUNT_ID + R2_CATALOG_VIDEO_*)'
+    );
   if (!bucket || !SPACE_BUCKET.test(bucket))
     throw new Error('R2_SPACE_BUCKET must be soty-spaces-production, -beta or -dev');
   return { accountId, accessKeyId, secretAccessKey, bucket };
@@ -70,7 +80,10 @@ export function signRequest(input) {
   ].join('\n');
   const scope = `${date}/auto/s3/aws4_request`;
   const toSign = ['AWS4-HMAC-SHA256', stamp, scope, sha256Hex(canonical)].join('\n');
-  const key = hmac(hmac(hmac(hmac(`AWS4${input.secretAccessKey}`, date), 'auto'), 's3'), 'aws4_request');
+  const key = hmac(
+    hmac(hmac(hmac(`AWS4${input.secretAccessKey}`, date), 'auto'), 's3'),
+    'aws4_request'
+  );
   const signature = createHmac('sha256', key).update(toSign).digest('hex');
   const headers = Object.fromEntries(Object.entries(all).filter(([name]) => name !== 'host'));
   headers.authorization = `AWS4-HMAC-SHA256 Credential=${input.accessKeyId}/${scope}, SignedHeaders=${names.join(';')}, Signature=${signature}`;
@@ -79,7 +92,8 @@ export function signRequest(input) {
 
 const xmlAll = (/** @type {string} */ body, /** @type {string} */ tag) =>
   [...body.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'gu'))].map(m => m[1] ?? '');
-const xmlOne = (/** @type {string} */ body, /** @type {string} */ tag) => xmlAll(body, tag)[0] ?? null;
+const xmlOne = (/** @type {string} */ body, /** @type {string} */ tag) =>
+  xmlAll(body, tag)[0] ?? null;
 
 export class R2Error extends Error {
   /** @param {string} operation @param {number} status @param {string | null} code */
@@ -98,7 +112,8 @@ export class R2Error extends Error {
  */
 export function createR2(config, fetchImpl = fetch) {
   const host = `${config.accountId}.r2.cloudflarestorage.com`;
-  const pathOf = (/** @type {string} */ key) => `/${config.bucket}/${key.split('/').map(rfc3986).join('/')}`;
+  const pathOf = (/** @type {string} */ key) =>
+    `/${config.bucket}/${key.split('/').map(rfc3986).join('/')}`;
 
   /**
    * @param {string} operation
@@ -123,19 +138,26 @@ export function createR2(config, fetchImpl = fetch) {
     });
     let response;
     try {
-      response = await fetchImpl(`https://${host}${pathOf(key)}${signed.query ? `?${signed.query}` : ''}`, {
-        method,
-        headers: signed.headers,
-        body: options.body,
-        signal: AbortSignal.timeout(120_000)
-      });
+      response = await fetchImpl(
+        `https://${host}${pathOf(key)}${signed.query ? `?${signed.query}` : ''}`,
+        {
+          method,
+          headers: signed.headers,
+          body: options.body,
+          signal: AbortSignal.timeout(120_000)
+        }
+      );
     } catch {
       // Never the error itself: it may name the host, which carries the account id.
       throw new R2Error(operation, 0, 'NETWORK');
     }
     const text = await response.text();
     if (!response.ok) {
-      throw new R2Error(operation, response.status, /<Code>([^<]{1,80})<\/Code>/u.exec(text)?.[1] ?? null);
+      throw new R2Error(
+        operation,
+        response.status,
+        /<Code>([^<]{1,80})<\/Code>/u.exec(text)?.[1] ?? null
+      );
     }
     return { text, headers: response.headers };
   }
@@ -167,12 +189,19 @@ export function createR2(config, fetchImpl = fetch) {
       let marker = '';
       for (let page = 0; page < 20; page += 1) {
         const { text } = await send('list', 'GET', key, {
-          query: { uploadId, 'max-parts': '1000', ...(marker ? { 'part-number-marker': marker } : {}) }
+          query: {
+            uploadId,
+            'max-parts': '1000',
+            ...(marker ? { 'part-number-marker': marker } : {})
+          }
         });
         for (const block of xmlAll(text, 'Part'))
           parts.push({
             partNumber: Number(xmlOne(block, 'PartNumber')),
-            etag: (xmlOne(block, 'ETag') ?? '').replace(/&quot;/gu, '').replace(/"/gu, '').toLowerCase(),
+            etag: (xmlOne(block, 'ETag') ?? '')
+              .replace(/&quot;/gu, '')
+              .replace(/"/gu, '')
+              .toLowerCase(),
             bytes: Number(xmlOne(block, 'Size'))
           });
         if (xmlOne(text, 'IsTruncated') !== 'true') break;
@@ -185,7 +214,10 @@ export function createR2(config, fetchImpl = fetch) {
     async completeMultipart(key, uploadId, partMd5s) {
       const body = Buffer.from(
         `<CompleteMultipartUpload>${partMd5s
-          .map((md5, index) => `<Part><PartNumber>${index + 1}</PartNumber><ETag>"${md5}"</ETag></Part>`)
+          .map(
+            (md5, index) =>
+              `<Part><PartNumber>${index + 1}</PartNumber><ETag>"${md5}"</ETag></Part>`
+          )
           .join('')}</CompleteMultipartUpload>`
       );
       const { text } = await send('complete', 'POST', key, { query: { uploadId }, body });

@@ -119,18 +119,38 @@ describe('content identity, the same arithmetic as the shared package', () => {
 describe('domains', () => {
   it('holds the same prerequisites as private.space_copy_prerequisites', () => {
     const sql = readFileSync('supabase/migrations/20261226860000_space_copy_r2.sql', 'utf8');
-    const body = /create function private\.space_copy_prerequisites[\s\S]*?\$\$;/u.exec(sql)?.[0] ?? '';
+    const body =
+      /create function private\.space_copy_prerequisites[\s\S]*?\$\$;/u.exec(sql)?.[0] ?? '';
     const fromSql: Record<string, string[]> = {};
-    for (const match of body.matchAll(/when '([a-z_]+)' then (?:'\{\}'::text\[\]|array\[([^\]]*)\])/gu))
-      fromSql[match[1]!] = match[2] ? [...match[2].matchAll(/'([a-z_]+)'/gu)].map(item => item[1]!) : [];
+    for (const match of body.matchAll(
+      /when '([a-z_]+)' then (?:'\{\}'::text\[\]|array\[([^\]]*)\])/gu
+    ))
+      fromSql[match[1]!] = match[2]
+        ? [...match[2].matchAll(/'([a-z_]+)'/gu)].map(item => item[1]!)
+        : [];
     expect(fromSql).toEqual(DOMAIN_PREREQUISITES);
-    expect([...DOMAINS_BEFORE_FILES, ...DOMAINS_AFTER_FILES].sort()).toEqual(Object.keys(DOMAIN_PREREQUISITES).sort());
+    expect([...DOMAINS_BEFORE_FILES, ...DOMAINS_AFTER_FILES].sort()).toEqual(
+      Object.keys(DOMAIN_PREREQUISITES).sort()
+    );
   });
 
   it('runs what needs no file first and waits for the files', () => {
     const first = domainsToRun([]);
-    expect(first.runnable).toEqual(['members', 'labels', 'folders', 'accounts', 'tasks', 'launch_setup']);
-    expect(first.blocked.map(item => item.domain)).toEqual(['attachments', 'launches', 'ranks', 'restitch', 'finalize']);
+    expect(first.runnable).toEqual([
+      'members',
+      'labels',
+      'folders',
+      'accounts',
+      'tasks',
+      'launch_setup'
+    ]);
+    expect(first.blocked.map(item => item.domain)).toEqual([
+      'attachments',
+      'launches',
+      'ranks',
+      'restitch',
+      'finalize'
+    ]);
     expect(first.blocked[0]?.missing).toEqual(['files']);
   });
 
@@ -138,7 +158,9 @@ describe('domains', () => {
     const after = domainsToRun([...DOMAINS_BEFORE_FILES, 'files']);
     expect(after.runnable).toEqual(['attachments', 'launches', 'ranks', 'restitch', 'finalize']);
     expect(after.blocked).toEqual([]);
-    expect(domainsToRun([...DOMAINS_BEFORE_FILES, 'files', ...DOMAINS_AFTER_FILES]).runnable).toEqual([]);
+    expect(
+      domainsToRun([...DOMAINS_BEFORE_FILES, 'files', ...DOMAINS_AFTER_FILES]).runnable
+    ).toEqual([]);
   });
 
   it('a dry run only tries what is runnable from what is already done', () => {
@@ -149,7 +171,11 @@ describe('domains', () => {
 
   it('runs one domain when asked, and refuses an unknown one', () => {
     expect(domainsToRun([], { only: 'labels' }).runnable).toEqual(['labels']);
-    expect(domainsToRun([], { only: 'tasks' }).blocked[0]?.missing).toEqual(['members', 'labels', 'accounts']);
+    expect(domainsToRun([], { only: 'tasks' }).blocked[0]?.missing).toEqual([
+      'members',
+      'labels',
+      'accounts'
+    ]);
     expect(() => domainsToRun([], { only: 'catalogs' })).toThrow();
   });
 });
@@ -187,28 +213,40 @@ describe('files: resume and checks', () => {
     ];
     expect(listedPartsMatch(listed, parts, bytes)).toBe(true);
     expect(listedPartsMatch(listed.slice(0, 1), parts, bytes)).toBe(false);
-    expect(listedPartsMatch([listed[0]!, { ...listed[1]!, etag: parts[0]! }], parts, bytes)).toBe(false);
+    expect(listedPartsMatch([listed[0]!, { ...listed[1]!, etag: parts[0]! }], parts, bytes)).toBe(
+      false
+    );
     expect(listedPartsMatch([listed[0]!, { ...listed[1]!, bytes: 4 }], parts, bytes)).toBe(false);
     expect(listedPartsMatch([listed[1]!, listed[0]!], parts, bytes)).toBe(false);
   });
 
   it('keeps the old category, else takes one from the MIME type', () => {
-    expect(classification({ category: 'transcript', contentType: 'text/plain', fileExtension: 'srt' })).toEqual({
+    expect(
+      classification({ category: 'transcript', contentType: 'text/plain', fileExtension: 'srt' })
+    ).toEqual({
       category: 'transcript',
       classificationSource: 'mime',
       fileExtension: 'srt'
     });
-    expect(classification({ category: null, contentType: 'video/quicktime', fileExtension: 'MOV' })).toEqual({
+    expect(
+      classification({ category: null, contentType: 'video/quicktime', fileExtension: 'MOV' })
+    ).toEqual({
       category: 'video',
       classificationSource: 'mime',
       fileExtension: null
     });
-    expect(classification({ category: 'nonsense', contentType: 'application/pdf' }).category).toBe('other');
+    expect(classification({ category: 'nonsense', contentType: 'application/pdf' }).category).toBe(
+      'other'
+    );
   });
 
   it('turns a failure into a code, never a message', () => {
-    expect(failureCode(new RpcError('service_admit_space_upload', 409, 'UPLOAD_EXPIRED'))).toBe('UPLOAD_EXPIRED');
-    expect(failureCode(Object.assign(new Error('x'), { code: 'CHECKSUM_MISMATCH' }))).toBe('CHECKSUM_MISMATCH');
+    expect(failureCode(new RpcError('service_admit_space_upload', 409, 'UPLOAD_EXPIRED'))).toBe(
+      'UPLOAD_EXPIRED'
+    );
+    expect(failureCode(Object.assign(new Error('x'), { code: 'CHECKSUM_MISMATCH' }))).toBe(
+      'CHECKSUM_MISMATCH'
+    );
     expect(failureCode(new Error('https://secret.example/?token=abc'))).toBe('COPY_FAILED');
   });
 });
@@ -224,7 +262,12 @@ describe('R2', () => {
         R2_CATALOG_VIDEO_SECRET_ACCESS_KEY: 'secret',
         R2_SPACE_BUCKET: 'soty-spaces-production'
       })
-    ).toEqual({ accountId: account, accessKeyId: 'id', secretAccessKey: 'secret', bucket: 'soty-spaces-production' });
+    ).toEqual({
+      accountId: account,
+      accessKeyId: 'id',
+      secretAccessKey: 'secret',
+      bucket: 'soty-spaces-production'
+    });
     expect(() =>
       readR2Config({
         R2_SPACE_ACCOUNT_ID: account,
@@ -265,11 +308,18 @@ describe('R2', () => {
   it('writes nowhere but an original key of a space', async () => {
     const fetchImpl = vi.fn();
     const r2 = createR2(
-      { accountId: account, accessKeyId: 'id', secretAccessKey: 'secret', bucket: 'soty-spaces-beta' },
+      {
+        accountId: account,
+        accessKeyId: 'id',
+        secretAccessKey: 'secret',
+        bucket: 'soty-spaces-beta'
+      },
       fetchImpl as unknown as typeof fetch
     );
     await expect(r2.createMultipart('feeds/x.csv', 'text/csv')).rejects.toThrow(/Refusing/u);
-    await expect(r2.createMultipart(`t/${RUN}/d/${'c'.repeat(64)}/1/tile`, 'image/webp')).rejects.toThrow(/Refusing/u);
+    await expect(
+      r2.createMultipart(`t/${RUN}/d/${'c'.repeat(64)}/1/tile`, 'image/webp')
+    ).rejects.toThrow(/Refusing/u);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
@@ -277,27 +327,47 @@ describe('R2', () => {
 describe('network clients', () => {
   it('sends the service key as apikey, and as bearer only when it is a JWT', async () => {
     const fetchImpl = vi.fn(async () => new Response('{"ok":1}', { status: 200 }));
-    await createRpc({ url: 'https://db.test/', key: 'aaa.bbb.ccc', fetchImpl }).call('service_space_copy_status', { p_run: RUN });
-    await createRpc({ url: 'https://db.test', key: 'sb_secret_xyz', fetchImpl }).call('service_space_copy_status', { p_run: RUN });
+    await createRpc({ url: 'https://db.test/', key: 'aaa.bbb.ccc', fetchImpl }).call(
+      'service_space_copy_status',
+      { p_run: RUN }
+    );
+    await createRpc({ url: 'https://db.test', key: 'sb_secret_xyz', fetchImpl }).call(
+      'service_space_copy_status',
+      { p_run: RUN }
+    );
     const calls = fetchImpl.mock.calls as unknown as [string, RequestInit][];
     expect(calls[0]?.[0]).toBe('https://db.test/rest/v1/rpc/service_space_copy_status');
-    expect((calls[0]?.[1].headers as Record<string, string>).authorization).toBe('Bearer aaa.bbb.ccc');
+    expect((calls[0]?.[1].headers as Record<string, string>).authorization).toBe(
+      'Bearer aaa.bbb.ccc'
+    );
     expect((calls[1]?.[1].headers as Record<string, string>).authorization).toBeUndefined();
     expect((calls[1]?.[1].headers as Record<string, string>).apikey).toBe('sb_secret_xyz');
   });
 
   it('reads the code a database function raised', async () => {
     const fetchImpl = vi.fn(
-      async () => new Response(JSON.stringify({ code: '55000', message: 'WRONG_STATE' }), { status: 400 })
+      async () =>
+        new Response(JSON.stringify({ code: '55000', message: 'WRONG_STATE' }), { status: 400 })
     );
     const rpc = createRpc({ url: 'https://db.test', key: 'k', fetchImpl });
-    await expect(rpc.call('service_space_copy_domain', {})).rejects.toMatchObject({ code: 'WRONG_STATE', status: 400 });
+    await expect(rpc.call('service_space_copy_domain', {})).rejects.toMatchObject({
+      code: 'WRONG_STATE',
+      status: 400
+    });
     const denied = createRpc({
       url: 'https://db.test',
       key: 'k',
-      fetchImpl: vi.fn(async () => new Response(JSON.stringify({ code: '42501', message: 'permission denied for function x' }), { status: 401 }))
+      fetchImpl: vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ code: '42501', message: 'permission denied for function x' }),
+            { status: 401 }
+          )
+      )
     });
-    await expect(denied.call('service_space_copy_domain', {})).rejects.toMatchObject({ code: '42501' });
+    await expect(denied.call('service_space_copy_domain', {})).rejects.toMatchObject({
+      code: '42501'
+    });
   });
 
   it('keeps a Drive token until a minute before it lapses', async () => {
@@ -305,9 +375,17 @@ describe('network clients', () => {
     let served = 0;
     const fetchImpl = vi.fn(async () => {
       served += 1;
-      return new Response(JSON.stringify({ ok: true, value: { accessToken: `token-${served}`, expiresIn: 3600 } }));
+      return new Response(
+        JSON.stringify({ ok: true, value: { accessToken: `token-${served}`, expiresIn: 3600 } })
+      );
     });
-    const tokens = createDriveTokens({ url: 'https://db.test', key: 'k', runId: RUN, fetchImpl, now: () => now });
+    const tokens = createDriveTokens({
+      url: 'https://db.test',
+      key: 'k',
+      runId: RUN,
+      fetchImpl,
+      now: () => now
+    });
     expect(await tokens.get()).toBe('token-1');
     now = 3_000_000;
     expect(await tokens.get()).toBe('token-1');
@@ -333,30 +411,73 @@ describe('verify', () => {
     ...overrides
   });
   const verify = (source: Record<string, number>, target: Record<string, number>) => ({
-    run: { runId: RUN, sourceTeamId: 's', targetTeamId: 't', targetName: 'Goor | R2', domainsDone: ['members'] },
+    run: {
+      runId: RUN,
+      sourceTeamId: 's',
+      targetTeamId: 't',
+      targetName: 'Goor | R2',
+      domainsDone: ['members']
+    },
     source,
     target,
     domains: { attachments: { attachments_not_copied: 1 } },
-    files: { planned: 9, copied: 9, failed: 0, notStarted: 0, plannedBytes: '90', copiedBytes: '90', md5Mismatches: [], sizeMismatches: [], failures: [] },
-    storage: { objects: 9, objectBytes: '90', usageBytes: '90', capacityBytes: '1000', usage: {}, derivativeJobs: {} },
+    files: {
+      planned: 9,
+      copied: 9,
+      failed: 0,
+      notStarted: 0,
+      plannedBytes: '90',
+      copiedBytes: '90',
+      md5Mismatches: [],
+      sizeMismatches: [],
+      failures: []
+    },
+    storage: {
+      objects: 9,
+      objectBytes: '90',
+      usageBytes: '90',
+      capacityBytes: '1000',
+      usage: {},
+      derivativeJobs: {}
+    },
     launchesNamingUncopiedMaterials: 0,
     membersNotPilots: [],
     sourceUntouched: { storageBackend: 'drive', status: 'active' }
   });
 
   it('passes a copy whose counts are what they should be', () => {
-    const value = verify(counts(), counts({ team_task_attachments: 3, team_launch_generations: 2, team_creative_ranks: 1, files_active: 9 }));
+    const value = verify(
+      counts(),
+      counts({
+        team_task_attachments: 3,
+        team_launch_generations: 2,
+        team_creative_ranks: 1,
+        files_active: 9
+      })
+    );
     const rows = compareCounts(value);
     expect(rows.filter(row => !row.ok)).toEqual([]);
     expect(verifyProblems(value, rows)).toEqual([]);
   });
 
   it('names what is off', () => {
-    const value = verify(counts(), counts({ team_tasks: 4, team_creative_ranks: 3, files_active: 9, team_task_attachments: 3, team_launch_generations: 2 }));
+    const value = verify(
+      counts(),
+      counts({
+        team_tasks: 4,
+        team_creative_ranks: 3,
+        files_active: 9,
+        team_task_attachments: 3,
+        team_launch_generations: 2
+      })
+    );
     value.files.failed = 1;
     value.sourceUntouched.storageBackend = 'r2';
     const rows = compareCounts(value);
-    expect(rows.filter(row => !row.ok).map(row => row.table)).toEqual(['team_tasks', 'team_creative_ranks']);
+    expect(rows.filter(row => !row.ok).map(row => row.table)).toEqual([
+      'team_tasks',
+      'team_creative_ranks'
+    ]);
     const problems = verifyProblems(value, rows);
     expect(problems).toContain('1 file(s) failed');
     expect(problems).toContain('the old space is no longer a Drive space');

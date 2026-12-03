@@ -26,8 +26,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parseEnvFile } from './lib/env-file.mjs';
-import { hashFile, multipartObjectEtag, partCount, partRange } from './lib/space-copy/content-id.mjs';
-import { createDrive, createDriveTokens, createRpc, DriveError, RpcError } from './lib/space-copy/io.mjs';
+import {
+  hashFile,
+  multipartObjectEtag,
+  partCount,
+  partRange
+} from './lib/space-copy/content-id.mjs';
+import {
+  createDrive,
+  createDriveTokens,
+  createRpc,
+  DriveError,
+  RpcError
+} from './lib/space-copy/io.mjs';
 import {
   classification,
   compareCounts,
@@ -74,7 +85,8 @@ const dryRun = args['dry-run'];
 async function environment() {
   /** @type {Record<string, string | undefined>} */
   const env = { ...process.env };
-  if (args['env-file']) Object.assign(env, parseEnvFile(await readFile(args['env-file'], 'utf8')), process.env);
+  if (args['env-file'])
+    Object.assign(env, parseEnvFile(await readFile(args['env-file'], 'utf8')), process.env);
   return env;
 }
 
@@ -101,8 +113,15 @@ async function database() {
   const env = await environment();
   const url = env.SUPABASE_URL;
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !/^https?:\/\//u.test(url) || !key) fail('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required');
-  return { env, url: /** @type {string} */ (url), key: /** @type {string} */ (key), host: new URL(/** @type {string} */ (url)).host, rpc: createRpc({ url: /** @type {string} */ (url), key: /** @type {string} */ (key) }) };
+  if (!url || !/^https?:\/\//u.test(url) || !key)
+    fail('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required');
+  return {
+    env,
+    url: /** @type {string} */ (url),
+    key: /** @type {string} */ (key),
+    host: new URL(/** @type {string} */ (url)).host,
+    rpc: createRpc({ url: /** @type {string} */ (url), key: /** @type {string} */ (key) })
+  };
 }
 
 // estimate -------------------------------------------------------------------------------------
@@ -114,7 +133,8 @@ async function estimate() {
   print(args.json ? value : renderEstimate(value));
   if (!args.json && value.skipped?.length) {
     console.log('\nSkipped:');
-    for (const item of value.skipped) console.log(`  ${item.reason}\t${item.kind}\t${item.bytes ?? ''}\t${item.name}`);
+    for (const item of value.skipped)
+      console.log(`  ${item.reason}\t${item.kind}\t${item.bytes ?? ''}\t${item.name}`);
   }
   return value;
 }
@@ -131,9 +151,12 @@ async function createTarget() {
   const key = args.key ?? `space-copy-${source}`;
   if (!/^[A-Za-z0-9_-]{16,128}$/u.test(key)) fail('--key must be 16..128 of A-Z a-z 0-9 _ -');
   print(renderEstimate(value));
-  if (!value.ownerPilot?.isPilot) fail('The owner is not an R2 pilot: add them to storage_r2_pilots first.');
+  if (!value.ownerPilot?.isPilot)
+    fail('The owner is not an R2 pilot: add them to storage_r2_pilots first.');
   if (!value.ownerPilot?.fits && !args['allow-overflow'])
-    fail('The files do not fit the owner\'s R2 capacity. Raise max_space_bytes or pass --allow-overflow.');
+    fail(
+      "The files do not fit the owner's R2 capacity. Raise max_space_bytes or pass --allow-overflow."
+    );
   if (dryRun) {
     print(`\n[dry-run] would create «${name}» owned by ${owner} on ${host} with key ${key}`);
     return;
@@ -156,15 +179,24 @@ async function copyMetadata() {
   const { rpc, host } = await database();
   requireWriteConsent(host);
   const status = await rpc.call('service_space_copy_status', { p_run: runId });
-  const { runnable, blocked } = domainsToRun(status.domainsDone ?? [], { dryRun, only: args.only ?? null });
+  const { runnable, blocked } = domainsToRun(status.domainsDone ?? [], {
+    dryRun,
+    only: args.only ?? null
+  });
   for (const domain of runnable) {
-    const result = await rpc.call('service_space_copy_domain', { p_run: runId, p_domain: domain, p_dry_run: dryRun });
+    const result = await rpc.call('service_space_copy_domain', {
+      p_run: runId,
+      p_domain: domain,
+      p_dry_run: dryRun
+    });
     print(`${domain}: ${result.state} ${JSON.stringify(result.counts ?? {})}`);
   }
   if (blocked.length)
     print(
       `Waiting: ${blocked.map(item => `${item.domain} (needs ${item.missing.join(', ')})`).join('; ')}` +
-        (blocked.some(item => item.missing.includes('files')) ? '\nNext: copy-files, then copy-metadata again.' : '')
+        (blocked.some(item => item.missing.includes('files'))
+          ? '\nNext: copy-files, then copy-metadata again.'
+          : '')
     );
   if (!runnable.length && !blocked.length) print('All metadata domains are done. Next: verify.');
 }
@@ -176,7 +208,11 @@ async function listFiles(/** @type {any} */ rpc, /** @type {string} */ runId) {
   const rows = [];
   let after = null;
   for (;;) {
-    const page = await rpc.call('service_space_copy_files', { p_run: runId, p_after: after, p_limit: 1000 });
+    const page = await rpc.call('service_space_copy_files', {
+      p_run: runId,
+      p_after: after,
+      p_limit: 1000
+    });
     rows.push(...page);
     if (page.length < 1000) return rows;
     after = page[page.length - 1].materialId;
@@ -189,9 +225,14 @@ async function listFiles(/** @type {any} */ rpc, /** @type {string} */ runId) {
  */
 async function copyOne(/** @type {any} */ context, /** @type {any} */ row) {
   const { rpc, r2, drive, runId, targetTeamId, tmp } = context;
-  const begun = await rpc.call('service_space_copy_file_begin', { p_run: runId, p_old: row.materialId, p_fresh: false });
+  const begun = await rpc.call('service_space_copy_file_begin', {
+    p_run: runId,
+    p_old: row.materialId,
+    p_fresh: false
+  });
   if (begun.state === 'copied') return 'already';
-  if (!row.targetParentId) throw Object.assign(new Error('parent not copied'), { code: 'WRONG_STATE' });
+  if (!row.targetParentId)
+    throw Object.assign(new Error('parent not copied'), { code: 'WRONG_STATE' });
   const local = path.join(tmp, row.materialId);
   try {
     // Bytes from Drive, checked against Drive's own MD5 of the whole file.
@@ -206,7 +247,8 @@ async function copyOne(/** @type {any} */ context, /** @type {any} */ row) {
       throw Object.assign(new Error('size'), { code: 'SIZE_MISMATCH' });
     }
     const expectedMd5 = meta.md5 ?? row.md5 ?? null;
-    if (expectedMd5 && expectedMd5 !== hashed.md5) throw Object.assign(new Error('md5'), { code: 'CHECKSUM_MISMATCH' });
+    if (expectedMd5 && expectedMd5 !== hashed.md5)
+      throw Object.assign(new Error('md5'), { code: 'CHECKSUM_MISMATCH' });
 
     const classified = classification(row);
     const admit = async (/** @type {number} */ attempt) =>
@@ -229,19 +271,36 @@ async function copyOne(/** @type {any} */ context, /** @type {any} */ row) {
     try {
       answer = await admit(begun.attempt);
     } catch (error) {
-      if (!(error instanceof RpcError) || !['UPLOAD_EXPIRED', 'CHECKSUM_MISMATCH'].includes(error.code)) throw error;
+      if (
+        !(error instanceof RpcError) ||
+        !['UPLOAD_EXPIRED', 'CHECKSUM_MISMATCH'].includes(error.code)
+      )
+        throw error;
       // The old session is over (expired, or rejected): a new attempt, a new key.
-      const fresh = await rpc.call('service_space_copy_file_begin', { p_run: runId, p_old: row.materialId, p_fresh: true });
+      const fresh = await rpc.call('service_space_copy_file_begin', {
+        p_run: runId,
+        p_old: row.materialId,
+        p_fresh: true
+      });
       answer = await admit(fresh.attempt);
     }
-    if (answer.kind === 'quota') throw Object.assign(new Error('quota'), { code: 'STORAGE_QUOTA_EXCEEDED', fatal: true });
+    if (answer.kind === 'quota')
+      throw Object.assign(new Error('quota'), { code: 'STORAGE_QUOTA_EXCEEDED', fatal: true });
 
     let materialId = answer.kind === 'exists' ? answer.materialId : null;
     if (answer.kind === 'session') {
       const session = answer;
       const objectKey = session.objectKey;
-      const call = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ extra = {}) =>
-        rpc.call(name, { p_upload: session.uploadId, p_team: targetTeamId, p_actor: context.actorId, ...extra });
+      const call = (
+        /** @type {string} */ name,
+        /** @type {Record<string, unknown>} */ extra = {}
+      ) =>
+        rpc.call(name, {
+          p_upload: session.uploadId,
+          p_team: targetTeamId,
+          p_actor: context.actorId,
+          ...extra
+        });
       let alreadyThere = false;
       if (session.state === 'completing') {
         const head = await r2.head(objectKey);
@@ -257,7 +316,8 @@ async function copyOne(/** @type {any} */ context, /** @type {any} */ row) {
             p_r2_upload_id: opened
           });
           uploadId = attached.r2UploadId ?? opened;
-          if (uploadId !== opened) await r2.abortMultipart(objectKey, opened).catch(() => undefined);
+          if (uploadId !== opened)
+            await r2.abortMultipart(objectKey, opened).catch(() => undefined);
         }
         const handle = await open(local, 'r');
         try {
@@ -314,7 +374,8 @@ async function copyFiles() {
   const { rpc, url, key, host, env } = await database();
   requireWriteConsent(host);
   const status = await rpc.call('service_space_copy_status', { p_run: runId });
-  if (!(status.domainsDone ?? []).includes('folders')) fail('Copy the folders first: copy-metadata --run … --yes');
+  if (!(status.domainsDone ?? []).includes('folders'))
+    fail('Copy the folders first: copy-metadata --run … --yes');
   const rows = await listFiles(rpc, runId);
   const options = { retryFailed: args['retry-failed'] };
   const summary = summarizeFiles(rows, options);
@@ -324,15 +385,26 @@ async function copyFiles() {
   let owed = rows.filter(row => fileDecision(row, options) === 'copy');
   if (args.limit) owed = owed.slice(0, Math.max(0, Number(args.limit)));
   if (dryRun) {
-    for (const row of owed.slice(0, 50)) print(`  [dry-run] ${row.bytes}\t${row.name} → ${row.targetParentId ?? 'PARENT NOT COPIED'}`);
+    for (const row of owed.slice(0, 50))
+      print(`  [dry-run] ${row.bytes}\t${row.name} → ${row.targetParentId ?? 'PARENT NOT COPIED'}`);
     if (owed.length > 50) print(`  … and ${owed.length - 50} more`);
     return;
   }
   const r2 = createR2(readR2Config(env));
   const drive = createDrive({ tokens: createDriveTokens({ url, key, runId }) });
-  const tmp = args.tmp ? path.resolve(args.tmp) : await mkdtemp(path.join(tmpdir(), 'soty-space-copy-'));
+  const tmp = args.tmp
+    ? path.resolve(args.tmp)
+    : await mkdtemp(path.join(tmpdir(), 'soty-space-copy-'));
   await mkdir(tmp, { recursive: true });
-  const context = { rpc, r2, drive, runId, targetTeamId: status.targetTeamId, actorId: status.actorId, tmp };
+  const context = {
+    rpc,
+    r2,
+    drive,
+    runId,
+    targetTeamId: status.targetTeamId,
+    actorId: status.actorId,
+    tmp
+  };
   const concurrency = Math.min(8, Math.max(1, Number(args.concurrency) || 4));
   let next = 0;
   let copied = 0;
@@ -350,7 +422,13 @@ async function copyFiles() {
         failed += 1;
         const code = failureCode(error);
         print(`FAIL ${copied + failed}/${owed.length} ${code}\t${row.name}`);
-        await rpc.call('service_space_copy_file_failed', { p_run: runId, p_old: row.materialId, p_code: code }).catch(() => undefined);
+        await rpc
+          .call('service_space_copy_file_failed', {
+            p_run: runId,
+            p_old: row.materialId,
+            p_code: code
+          })
+          .catch(() => undefined);
         if (/** @type {any} */ (error)?.fatal) stop = true;
       }
     }
@@ -360,16 +438,27 @@ async function copyFiles() {
   } finally {
     if (!args.tmp) await rm(tmp, { recursive: true, force: true });
   }
-  print(`Copied ${copied}, failed ${failed} in ${Math.round((Date.now() - started) / 1000)} s${stop ? ' (stopped: quota)' : ''}`);
+  print(
+    `Copied ${copied}, failed ${failed} in ${Math.round((Date.now() - started) / 1000)} s${stop ? ' (stopped: quota)' : ''}`
+  );
   if (failed === 0 || args['force-finish']) {
     try {
-      const finished = await rpc.call('service_space_copy_finish_files', { p_run: runId, p_force: args['force-finish'] });
-      print(`Files domain done: ${JSON.stringify(finished)}. Next: copy-metadata --run ${runId} --yes`);
+      const finished = await rpc.call('service_space_copy_finish_files', {
+        p_run: runId,
+        p_force: args['force-finish']
+      });
+      print(
+        `Files domain done: ${JSON.stringify(finished)}. Next: copy-metadata --run ${runId} --yes`
+      );
     } catch (error) {
-      print(`Files are not all copied yet (${failureCode(error)}): run copy-files again, or --retry-failed / --force-finish.`);
+      print(
+        `Files are not all copied yet (${failureCode(error)}): run copy-files again, or --retry-failed / --force-finish.`
+      );
     }
   } else {
-    print('Some files failed: run copy-files again with --retry-failed, or accept them with --force-finish.');
+    print(
+      'Some files failed: run copy-files again with --retry-failed, or accept them with --force-finish.'
+    );
     process.exitCode = 1;
   }
 }
@@ -386,7 +475,10 @@ async function verify() {
   await mkdir(EVIDENCE, { recursive: true });
   const stamp = at.replace(/[:.]/gu, '-');
   const base = path.join(EVIDENCE, `verify-${runId.slice(0, 8)}-${stamp}`);
-  await writeFile(`${base}.json`, `${JSON.stringify({ at, problems, comparison: rows, verify: value }, null, 2)}\n`);
+  await writeFile(
+    `${base}.json`,
+    `${JSON.stringify({ at, problems, comparison: rows, verify: value }, null, 2)}\n`
+  );
   await writeFile(`${base}.md`, renderVerifyMarkdown(value, rows, problems, at));
   print(problems.length ? `Problems:\n- ${problems.join('\n- ')}` : 'Verify: OK');
   print(`Report: ${path.relative(ROOT, base)}.{json,md}`);
@@ -409,12 +501,16 @@ const commands = {
 };
 
 if (!command || !Object.hasOwn(commands, command)) {
-  fail(`Usage: node scripts/space-copy.mjs <${Object.keys(commands).join('|')}> [options] (see the header of this file)`);
+  fail(
+    `Usage: node scripts/space-copy.mjs <${Object.keys(commands).join('|')}> [options] (see the header of this file)`
+  );
 }
 try {
   await commands[/** @type {keyof typeof commands} */ (command)]();
 } catch (error) {
   // Codes only: a message could carry a URL or a provider body.
-  console.error(`space-copy ${command} failed: ${failureCode(error)}${error instanceof RpcError ? ` (${error.code})` : ''}`);
+  console.error(
+    `space-copy ${command} failed: ${failureCode(error)}${error instanceof RpcError ? ` (${error.code})` : ''}`
+  );
   process.exitCode = 1;
 }

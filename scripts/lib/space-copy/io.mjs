@@ -88,10 +88,18 @@ export function createDriveTokens({ url, key, runId, fetchImpl = fetch, now = Da
       body: JSON.stringify({ runId }),
       signal: AbortSignal.timeout(30_000)
     });
+    /** @type {any} */
     const body = await response.json().catch(() => null);
     if (!response.ok || !body?.ok || typeof body.value?.accessToken !== 'string')
-      throw new RpcError('space-copy/drive-token', response.status, String(body?.error?.code ?? `HTTP_${response.status}`));
-    cached = { token: body.value.accessToken, until: now() + Math.max(60, Number(body.value.expiresIn) - 60) * 1000 };
+      throw new RpcError(
+        'space-copy/drive-token',
+        response.status,
+        String(body?.error?.code ?? `HTTP_${response.status}`)
+      );
+    cached = {
+      token: body.value.accessToken,
+      until: now() + Math.max(60, Number(body.value.expiresIn) - 60) * 1000
+    };
     return cached.token;
   }
   return {
@@ -146,17 +154,31 @@ export function createDrive({ tokens, fetchImpl = fetch }) {
       await response.body?.cancel();
       if (response.status === 404) throw new DriveError('DRIVE_NOT_FOUND', 404);
       // 401: the token lapsed (next attempt forces a new one); 403 may be a rate limit.
-      if ((response.status === 401 || response.status === 403 || response.status === 429 || response.status >= 500) && attempt < 5) {
+      if (
+        (response.status === 401 ||
+          response.status === 403 ||
+          response.status === 429 ||
+          response.status >= 500) &&
+        attempt < 5
+      ) {
         await sleep(1000 * 2 ** attempt);
         continue;
       }
-      throw new DriveError(response.status === 403 ? 'DRIVE_FORBIDDEN' : 'DRIVE_UNAVAILABLE', response.status);
+      throw new DriveError(
+        response.status === 403 ? 'DRIVE_FORBIDDEN' : 'DRIVE_UNAVAILABLE',
+        response.status
+      );
     }
   }
   return {
     /** @param {string} fileId @param {string | null} resourceKey */
     async metadata(fileId, resourceKey) {
-      const response = await request(fileId, resourceKey, 'fields=id,size,md5Checksum,mimeType,trashed');
+      const response = await request(
+        fileId,
+        resourceKey,
+        'fields=id,size,md5Checksum,mimeType,trashed'
+      );
+      /** @type {any} */
       const body = await response.json();
       return {
         size: body.size === undefined ? null : Number(body.size),

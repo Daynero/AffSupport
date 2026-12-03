@@ -51,7 +51,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 export function databaseFailure(error: { code?: string; message?: string } | null): SpaceCopyError {
   const code = error?.code ?? '';
   const message = error?.message ?? '';
-  if (code === '42501' || code === 'PGRST301' || code === 'PGRST302' || /permission denied/iu.test(message))
+  if (
+    code === '42501' ||
+    code === 'PGRST301' ||
+    code === 'PGRST302' ||
+    /permission denied/iu.test(message)
+  )
     return new SpaceCopyError('AUTH_REQUIRED');
   for (const known of ['NOT_FOUND', 'STORAGE_BACKEND_MISMATCH'] as const)
     if (message.includes(known)) return new SpaceCopyError(known);
@@ -101,7 +106,8 @@ function respond(status: number, body: unknown): Response {
 }
 
 function codeOf(error: unknown): SpaceCopyErrorCode {
-  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : null;
+  const code =
+    typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : null;
   return typeof code === 'string' && Object.hasOwn(STATUS, code)
     ? (code as SpaceCopyErrorCode)
     : 'DRIVE_UNAVAILABLE';

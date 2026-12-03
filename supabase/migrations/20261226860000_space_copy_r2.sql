@@ -238,7 +238,7 @@ refs as (
 ),
 decided as (
   select t.*, l.kind, l.name, l.mime_type, l.size_bytes, l.drive_file_id, l.resource_key, l.checksum,
-    l.category, l.file_extension,
+    l.category, l.file_extension, l.is_cache,
     case
       when t.is_root then 'root'
       when t.reason is not null then 'skip'
@@ -255,7 +255,7 @@ drops as (
            where d.kind = 'folder' and d.action = 'copy' and d.name = 'Task attachments' and not d.in_cache
            order by d.depth, d.id limit 1) as existing
 ),
-final as (
+resolved as (
   select d.*,
     (d.is_cache and d.id = d.cache_id and d.reason is null
       and (select existing from drops) is null
@@ -277,7 +277,7 @@ select d.id, d.kind,
   case when lower(coalesce(d.checksum, '')) ~ '^[0-9a-f]{32}$' then lower(d.checksum) end,
   d.category,
   case when lower(coalesce(d.file_extension, '')) ~ '^[a-z0-9][a-z0-9._+-]{0,31}$' then lower(d.file_extension) end
-from final d
+from resolved d
 union all
 -- Rows the tree never reaches (a parent cycle) are reported, never copied.
 select l.id, l.kind, 'skip', 'unreachable', null, null, private.space_copy_name(l.name), null,

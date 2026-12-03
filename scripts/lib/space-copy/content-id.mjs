@@ -44,7 +44,11 @@ export function partRange(totalBytes, partNumber) {
     throw new RangeError('Part number out of range');
   const size = partBytes(totalBytes);
   const start = (partNumber - 1) * size;
-  return { start, end: Math.min(totalBytes, start + size), bytes: Math.min(size, totalBytes - start) };
+  return {
+    start,
+    end: Math.min(totalBytes, start + size),
+    bytes: Math.min(size, totalBytes - start)
+  };
 }
 
 /**
@@ -56,9 +60,12 @@ export function contentId(totalBytes, partMd5s) {
   if (partMd5s.length !== partCount(totalBytes)) throw new RangeError('Part count mismatch');
   for (const md5 of partMd5s)
     if (!/^[0-9a-f]{32}$/u.test(md5)) throw new TypeError('A part MD5 is 32 lowercase hex');
-  const canonical = [CONTENT_ID_SCHEME, String(partBytes(totalBytes)), String(totalBytes), ...partMd5s].join(
-    '\n'
-  );
+  const canonical = [
+    CONTENT_ID_SCHEME,
+    String(partBytes(totalBytes)),
+    String(totalBytes),
+    ...partMd5s
+  ].join('\n');
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
 
@@ -94,7 +101,12 @@ export async function hashFile(path, totalBytes) {
       const part = createHash('md5');
       let offset = 0;
       while (offset < range.bytes) {
-        const { bytesRead } = await handle.read(buffer, 0, range.bytes - offset, range.start + offset);
+        const { bytesRead } = await handle.read(
+          buffer,
+          0,
+          range.bytes - offset,
+          range.start + offset
+        );
         if (bytesRead === 0) throw new Error('File shorter than declared');
         const chunk = buffer.subarray(0, bytesRead);
         part.update(chunk);
