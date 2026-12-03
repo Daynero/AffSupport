@@ -4311,3 +4311,15 @@ Undo: drop the `service_space_copy_*` and `private.space_copy_*` functions and t
 and restore `private.team_set_updated_at` without the guard. A space a copy already made is an
 ordinary R2 space: rolling the code back neither deletes it nor touches the old Drive space.
 The `space-copy` edge function can simply be removed.
+
+## 20261226870000 — automatic setup replaces a delegation nothing has used for 15 minutes
+
+Patches `public.service_team_recovery` at one seam (line marked `silent_delegation`): the guard
+that refuses automatic setup while another live delegation of the same person, space and computer
+exists (AUTH_REQUIRED) now ignores a delegation on which nothing — creation, rotation, claim or
+probe — has happened for fifteen minutes. The setup then revokes it through the existing delegate
+path, as a named renewal does. Production 2026-12-02..03: 1.7.2 and older desktops whose handle
+the server no longer recognised asked for setup without naming the delegation and were refused on
+every page until it expired. Needs no function deploy and no agent change. Undo: remove the
+marked condition (or restore the body from 20261225100000's result); such desktops then stay
+without background work until their delegation is revoked by hand or expires.
