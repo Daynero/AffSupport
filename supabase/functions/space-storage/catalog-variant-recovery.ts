@@ -21,8 +21,10 @@
  * computer slept in the middle of the request, or the network went — after the variation was
  * leased and its run opened. The next claim is handed that same run again: the lease names its
  * operation, nothing new is opened or bound, fresh tickets are issued for it and the variation's
- * attempt is not spent. Such a lease is never released here: it lapses, and the claim after it
- * decides again (three such hand-outs, then the run is failed as before).
+ * attempt is not spent (three such hand-outs, then the run is failed as before). Such a lease is
+ * never released here — released, the variation would be working with nobody holding it, and no
+ * claim takes such a one. When this claim can hand nothing for it (no pictures to draw, a
+ * computer too old for them) the lease is held instead, which also gives that hand-out back.
  */
 // @deno-types="../../../packages/shared/dist/team/restitch.d.ts"
 import {
@@ -244,19 +246,19 @@ export async function claimSpaceCatalogVariantJob(
       await release();
     throw cause;
   }
-  // A lease on a run that already exists is left to lapse, never released or deferred: released,
-  // the variation would be working with nobody holding it, and no claim takes such a one.
+  // A lease on a run that already exists is never released (see the head of this file): it is
+  // held — an hour while pictures cannot be drawn, as a variation with no run is; for the length
+  // of a lease when it is this computer that cannot take it, so another one soon can.
   const again = leased.again;
-  const giveBack = () => (again ? Promise.resolve(undefined) : release());
-  const defer = () =>
-    again
-      ? Promise.resolve(undefined)
-      : call(deps, 'service_defer_space_catalog_variant_job', {
-          p_actor: deps.actorId,
-          p_job: leased.jobId,
-          p_lease_hash: hash,
-          p_seconds: SPACE_VARIANT_SCREEN_DEFER_SECONDS
-        }).catch(() => undefined);
+  const hold = (seconds: number) =>
+    call(deps, 'service_defer_space_catalog_variant_job', {
+      p_actor: deps.actorId,
+      p_job: leased.jobId,
+      p_lease_hash: hash,
+      p_seconds: seconds
+    }).catch(() => undefined);
+  const giveBack = () => (again ? hold(SPACE_VARIANT_LEASE_SECONDS) : release());
+  const defer = () => hold(SPACE_VARIANT_SCREEN_DEFER_SECONDS);
 
   // Pictures from the space's pools need the current executor; an older one is told before any run.
   let screens: unknown[] | null = null;

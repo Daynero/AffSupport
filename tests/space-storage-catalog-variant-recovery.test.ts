@@ -394,20 +394,46 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
       expect((answer as { job: Record<string, unknown> }).job.operationId).toBe(OPERATION);
     });
 
-    it('pictures that cannot be drawn leave the lease to lapse: no hour’s hold, no release', async () => {
+    it('pictures that cannot be drawn hold the lease for an hour, as for a variation with no run; it is never released', async () => {
       const f = world(again(), { draw: new Error('RESTITCH_SCREEN_POOL_EMPTY') });
       await expect(claimSpaceCatalogVariantJob(f.deps, body)).resolves.toEqual({ job: null });
-      expect(f.names()).not.toContain('service_defer_space_catalog_variant_job');
-      expect(f.names()).not.toContain('service_complete_space_catalog_variant_job');
-      expect(f.names()).not.toContain('issue_team_transfer_grant');
+      expect(f.names()).toEqual([
+        'service_claim_space_catalog_variant',
+        'service_draw_restitch_screens',
+        'service_defer_space_catalog_variant_job'
+      ]);
+      expect(f.calls[2]![1]).toEqual({
+        p_actor: ACTOR,
+        p_job: JOB,
+        p_lease_hash: await leaseHashOf(LEASE),
+        p_seconds: SPACE_VARIANT_SCREEN_DEFER_SECONDS
+      });
     });
 
-    it('an older executor is told, and the lease is not released', async () => {
+    it('an older executor is told; the lease is held for its own length, not released', async () => {
       const f = world(again());
       await expect(
         claimSpaceCatalogVariantJob(f.deps, { ...body, restitchContractVersion: 1 })
       ).rejects.toMatchObject({ code: 'RESTITCH_CLIENT_OUTDATED' });
-      expect(f.names()).toEqual(['service_claim_space_catalog_variant']);
+      expect(f.names()).toEqual([
+        'service_claim_space_catalog_variant',
+        'service_defer_space_catalog_variant_job'
+      ]);
+      expect(f.calls[1]![1].p_seconds).toBe(SPACE_VARIANT_LEASE_SECONDS);
+    });
+
+    it('a hold the database refuses changes nothing else: still no release', async () => {
+      const f = world(again(), { draw: new Error('RESTITCH_SCREEN_POOL_EMPTY') });
+      const answer = f.rpc.getMockImplementation()!;
+      f.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+        if (name === 'service_defer_space_catalog_variant_job') {
+          f.calls.push([name, args]);
+          throw new Error('connection reset');
+        }
+        return answer(name, args);
+      });
+      await expect(claimSpaceCatalogVariantJob(f.deps, body)).resolves.toEqual({ job: null });
+      expect(f.names()).not.toContain('service_complete_space_catalog_variant_job');
     });
 
     it('a run named without its folder is refused and the lease is not released', async () => {

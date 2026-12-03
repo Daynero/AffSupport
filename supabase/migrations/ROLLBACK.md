@@ -4272,11 +4272,12 @@ Adds `private.space_catalog_variants.unstarted_handouts` (0–3) and
 `unstarted_rehand`: `public.service_claim_space_catalog_variant` (a lapsed lease's never-started
 run is this claim's hand-out, named by `operationId` and `destinationFolderId`, same attempt),
 `private.sweep_space_catalog_variant_runs` (such a run is given up on after the long silence, not
-ten minutes after its lease lapsed) and `public.service_read_space_catalog_variants` (the dialog is
-told AGENT_STALLED at the same ten minutes). Safe ahead of the functions: the older claim step
+ten minutes after its lease lapsed), `public.service_read_space_catalog_variants` (the dialog is
+told AGENT_STALLED at the same ten minutes) and `public.service_defer_space_catalog_variant_job`
+(a re-handed run that could be handed nothing is held and its hand-out given back). Safe ahead of the functions: the older claim step
 opens the run again under its own key, finds the same run and binds it as the binding it already
-is. Undo: restore the three bodies from the migrations that last defined them
-(20261226260000, 20261226290000, 20261226400000) — the column and the predicate may stay, nothing
+is. Undo: restore the four bodies from the migrations that last defined them
+(20261226260000 for the claim and the defer, 20261226290000, 20261226400000) — the column and the predicate may stay, nothing
 else reads them. A never-started run then costs one of the variation's three attempts again. The
 newer claim step keeps working against the restored claim: an answer that names no run is an
 ordinary first hand-out.

@@ -1,5 +1,5 @@
 begin;
-select plan(51);
+select plan(60);
 
 -- 20261226830000: a variation run of an R2 space that never reached the computer (the claim's
 -- answer was lost) is handed out again as it is — the same run, the same attempt — instead of
@@ -212,7 +212,33 @@ select is(pg_temp.v('claim2b')->>'index'||':'||(pg_temp.v('claim2b')->>'attempt'
  '2:2:false', 'and the variation goes on to its second attempt');
 select ok(not private.space_catalog_variant_rehand(pg_temp.variant(2)), 'a lease with no run open is nothing to hand out again');
 
--- 6. A creation that no longer wants it ---------------------------------------------------------
+-- 6. A hand-out that hands nothing is held and not counted --------------------------------------
+insert into seen select 'claim3', pg_temp.claim(13);
+insert into seen select 'op3', to_jsonb(pg_temp.open_job(pg_temp.v('claim3'), pg_temp.lease(13))::text);
+select pg_temp.lapse(3, interval '1 second');
+insert into seen select 'claim3b', pg_temp.claim(14);
+select is(pg_temp.v('claim3b')->>'index'||':'||(pg_temp.v('claim3b')->>'operationId'), '3:'||(pg_temp.v('op3')#>>'{}'),
+ 'the fourth variation''s lost run is handed out again');
+select is((pg_temp.variant(3)).unstarted_handouts, 1, 'and counted');
+select is(public.service_defer_space_catalog_variant_job(pg_temp.owner(), (pg_temp.v('claim3b')->>'jobId')::uuid, pg_temp.lease(99), 3600)->>'deferred',
+ 'false', 'another lease holds nothing');
+select is(public.service_defer_space_catalog_variant_job(pg_temp.owner(), (pg_temp.v('claim3b')->>'jobId')::uuid, pg_temp.lease(14), 3600)->>'deferred',
+ 'true', 'with no pictures to draw it is held, as a variation with no run is');
+select ok((pg_temp.variant(3)).lease_expires_at > now() + interval '50 minutes' and (pg_temp.variant(3)).unstarted_handouts = 0,
+ 'for the hour, and the hand-out that handed nothing is given back');
+select is(pg_temp.op_state('op3')||':'||(pg_temp.variant(3)).attempt, 'running:1', 'its run stays open on the first attempt');
+select is(private.sweep_space_catalog_variant_runs(interval '0 seconds', interval '0 seconds'), 0, 'and the sweep leaves a held run alone');
+insert into seen select 'claim4', pg_temp.claim(15);
+insert into seen select 'op4', to_jsonb(pg_temp.open_job(pg_temp.v('claim4'), pg_temp.lease(15))::text);
+select pg_temp.lapse(4, interval '1 second');
+insert into seen select 'claim4b', pg_temp.claim(16);
+select pg_temp.begin_run((pg_temp.v('op4')#>>'{}')::uuid);
+select is(public.service_defer_space_catalog_variant_job(pg_temp.owner(), (pg_temp.v('claim4b')->>'jobId')::uuid, pg_temp.lease(16), 3600)->>'deferred',
+ 'false', 'a run an agent began is not held');
+select ok((pg_temp.variant(4)).unstarted_handouts = 1 and (pg_temp.variant(4)).lease_expires_at < now() + interval '5 minutes',
+ 'and nothing of it changes');
+
+-- 7. A creation that no longer wants it ---------------------------------------------------------
 select public.service_complete_space_catalog_variant_job(pg_temp.owner(), (pg_temp.v('claim2b')->>'jobId')::uuid, pg_temp.lease(10));
 insert into seen select 'claim2c', pg_temp.claim(11);
 insert into seen select 'op2c', to_jsonb(pg_temp.open_job(pg_temp.v('claim2c'), pg_temp.lease(11))::text);

@@ -27,12 +27,15 @@
 --  * The dialog's read says what it said before at the same moment (ten minutes after the
 --    lease lapsed): Soty on the computer stopped answering — now naming the attempt that is
 --    still owed rather than the next one.
+--  * A hand-out that hands nothing — the space's pictures cannot be drawn now, or the computer
+--    is too old for them — is held like a variation with no run (the defer the lane already
+--    has) and is not counted: only an answer that was sent and lost is one of the three.
 --
 -- Deploy order: this migration before the functions, as always. With the old function code the
 -- re-handed run is opened again under its own key (the same run is found) and bound as the
 -- binding it already is; the new code skips that and takes the run the claim names.
 --
--- Additive: one counter column, one predicate; three functions are patched in place at their
+-- Additive: one counter column, one predicate; four functions are patched in place at their
 -- seams and refuse to apply if a seam has moved.
 begin;
 
@@ -179,5 +182,41 @@ begin
   end if;$add$);
  execute d;
 end $read$;
+
+-- 4. A hand-out that hands nothing is held, and not counted ------------------------------------
+do $defer$
+declare d text;
+ needle text := $find$  if v.set_id is null or private.space_catalog_variant_state(v) <> 'pending' then
+    return jsonb_build_object('deferred', false);
+  end if;$find$;
+begin
+ select pg_get_functiondef('public.service_defer_space_catalog_variant_job(uuid,uuid,bytea,integer)'::regprocedure) into d;
+ if strpos(d, 'unstarted_rehand') > 0 then return; end if;
+ if (length(d) - length(replace(d, needle, ''))) / length(needle) <> 1 then
+  raise exception 'SPACE_VARIANT_DEFER_SEAM_CHANGED';
+ end if;
+ d := replace(d, needle, $add$  if v.set_id is null then
+    return jsonb_build_object('deferred', false);
+  end if;
+  -- unstarted_rehand: a run handed out again that this claim could hand nothing for (no
+  -- pictures to draw, a computer too old for them) is held like a variation with no run, and
+  -- that hand-out is given back: judged as the variation was before it was counted.
+  if private.space_catalog_variant_state(v) = 'working' and v.unstarted_handouts > 0 then
+    v.unstarted_handouts := v.unstarted_handouts - 1;
+    if not private.space_catalog_variant_rehand(v) then
+      return jsonb_build_object('deferred', false);
+    end if;
+    update private.space_catalog_variants
+       set lease_expires_at = clock_timestamp() + make_interval(secs => p_seconds),
+           unstarted_handouts = v.unstarted_handouts,
+           updated_at = clock_timestamp()
+     where set_id = v.set_id and ordinal = v.ordinal;
+    return jsonb_build_object('deferred', true);
+  end if;
+  if private.space_catalog_variant_state(v) <> 'pending' then
+    return jsonb_build_object('deferred', false);
+  end if;$add$);
+ execute d;
+end $defer$;
 
 commit;
