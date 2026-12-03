@@ -121,7 +121,15 @@ export function LaunchAccountBrowser({
         )}
         <div className="modal-search-results">
           {!hasResults ? (
-            <EmptyState size="sm" title={t('launchesAccountNoResults')} />
+            <EmptyState
+              size="sm"
+              title={t(
+                // A space with no ad accounts at all has nothing to search (beta 2026-12-03).
+                accounts.every(account => account.agents.length === 0)
+                  ? 'launchesAccountNone'
+                  : 'launchesAccountNoResults'
+              )}
+            />
           ) : (
             <ul className="team-task-picker-results team-task-picker-folder-results">
               {rows.map(account => {

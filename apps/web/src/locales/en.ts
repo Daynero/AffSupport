@@ -865,6 +865,7 @@ export const en = {
   launchesSelectCreativesMany: 'Choose {count} creatives',
   launchesAlias: 'Creative name',
   launchesAccountSearch: 'Social name or account ID',
+  launchesAccountNone: 'This space has no ad accounts yet. Add them on the Accounts tab.',
   launchesAccountNoResults: 'No matching ad accounts. Try a social name or another part of the ID.',
   launchesAccountUnavailable: 'The selected ad account is no longer available. Choose another.',
   launchesAccountBrowse: 'Choose account',

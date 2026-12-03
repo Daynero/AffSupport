@@ -324,7 +324,8 @@ it('restores a saved minimum age and all form values after a new draft chooses t
     adsCount: 8,
     gender: 'W',
     advantagePlus: false,
-    launchDate: '2026-11-10',
+    // A day still ahead: a saved day that has passed is replaced on apply (beta 2026-12-03).
+    launchDate: '2099-11-10',
     timezone: 'Europe/Kiev',
     originalUrl: 'https://example.invalid/?token=SYNTHETIC',
     notes: [{ id: '10000000-0000-4000-8000-000000000001', title: 'Saved', text: 'SYNTHETIC_NOTE' }],

@@ -41,6 +41,27 @@ describe('064 launch defaults without a browser', () => {
     });
   });
 
+  it('does not carry a saved launch day that has passed', () => {
+    // Beta 2026-12-03: an offer saved with 01.12 set yesterday when applied on 03.12.
+    const past = resolveLaunchDefaults(profile({ launchDate: '2026-11-20' }), now, kyiv);
+    expect(past.launchDate).toBe('2026-11-22');
+    // Today and later are a choice someone made: kept as saved.
+    expect(resolveLaunchDefaults(profile({ launchDate: '2026-11-21' }), now, kyiv).launchDate).toBe(
+      '2026-11-21'
+    );
+    expect(resolveLaunchDefaults(profile({ launchDate: '2026-12-05' }), now, kyiv).launchDate).toBe(
+      '2026-12-05'
+    );
+    // The day is read in the profile's own zone: 23:30 in Kyiv is already the 22nd in Tokyo.
+    expect(
+      resolveLaunchDefaults(
+        profile({ launchDate: '2026-11-21', timezone: 'Asia/Tokyo' }),
+        now,
+        kyiv
+      ).launchDate
+    ).toBe('2026-11-23');
+  });
+
   it('prefers the offer profile, then the space profile, then built-in values', () => {
     const offer = profile({
       catalog: { ...builtinLaunchDraft(now, kyiv).catalog!, productCount: 60 }

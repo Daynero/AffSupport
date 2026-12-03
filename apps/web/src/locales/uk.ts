@@ -860,6 +860,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchesSelectCreativesMany: 'Обрати {count} креативів',
   launchesAlias: 'Назва креативу',
   launchesAccountSearch: 'Назва соца або ID РК',
+  launchesAccountNone: 'У просторі ще немає РК. Додайте їх на вкладці «Акаунти».',
   launchesAccountNoResults: 'РК не знайдено. Спробуйте назву соца або іншу частину ID.',
   launchesAccountUnavailable: 'Вибраний РК більше недоступний. Оберіть інший.',
   launchesAccountBrowse: 'Обрати РК',
