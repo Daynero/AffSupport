@@ -52,7 +52,13 @@ import {
   uploadKey,
   verifyProblems
 } from './lib/space-copy/plan.mjs';
-import { createR2, R2Error, readR2Config } from './lib/space-copy/r2.mjs';
+import {
+  createR2,
+  createRemoteSigner,
+  hasLocalR2Keys,
+  R2Error,
+  readR2Config
+} from './lib/space-copy/r2.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EVIDENCE = path.join(ROOT, 'specs/080-space-copy-r2/evidence');
@@ -390,7 +396,9 @@ async function copyFiles() {
     if (owed.length > 50) print(`  … and ${owed.length - 50} more`);
     return;
   }
-  const r2 = createR2(readR2Config(env));
+  const r2 = createR2(
+    hasLocalR2Keys(env) ? readR2Config(env) : { presign: createRemoteSigner({ url, key, runId }) }
+  );
   const drive = createDrive({ tokens: createDriveTokens({ url, key, runId }) });
   const tmp = args.tmp
     ? path.resolve(args.tmp)

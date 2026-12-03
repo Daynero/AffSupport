@@ -107,13 +107,52 @@ export class R2Error extends Error {
 }
 
 /**
- * @param {{ accountId: string, accessKeyId: string, secretAccessKey: string, bucket: string }} config
+ * Without R2 keys on this machine, the space-copy function presigns each call: the keys stay
+ * server secrets (POST /functions/v1/space-copy/r2-sign, service role only, target keys only).
+ * @param {{ url: string, key: string, runId: string, fetchImpl?: typeof fetch }} options
+ * @returns {(method: string, key: string, query: Record<string, string>) => Promise<string>}
+ */
+export function createRemoteSigner({ url, key, runId, fetchImpl = fetch }) {
+  const endpoint = `${url.replace(/\/+$/u, '')}/functions/v1/space-copy/r2-sign`;
+  return async (method, objectKey, query) => {
+    let response;
+    try {
+      response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${key}`,
+          apikey: key,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ runId, method, key: objectKey, query }),
+        signal: AbortSignal.timeout(30_000)
+      });
+    } catch {
+      throw new R2Error('sign', 0, 'NETWORK');
+    }
+    /** @type {any} */
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body?.ok || typeof body.value?.url !== 'string')
+      throw new R2Error('sign', response.status, String(body?.error?.code ?? 'SIGN_FAILED'));
+    return body.value.url;
+  };
+}
+
+/** Whether this machine holds R2 keys of its own (else the server signs). */
+export function hasLocalR2Keys(env) {
+  return Boolean(env.R2_SPACE_SECRET_ACCESS_KEY || env.R2_CATALOG_VIDEO_SECRET_ACCESS_KEY);
+}
+
+/**
+ * @param {{ accountId: string, accessKeyId: string, secretAccessKey: string, bucket: string } | { presign: (method: string, key: string, query: Record<string, string>) => Promise<string> }} config
  * @param {typeof fetch} [fetchImpl]
  */
 export function createR2(config, fetchImpl = fetch) {
-  const host = `${config.accountId}.r2.cloudflarestorage.com`;
+  const remote = 'presign' in config ? config.presign : null;
+  const local = 'presign' in config ? null : config;
+  const host = local ? `${local.accountId}.r2.cloudflarestorage.com` : '';
   const pathOf = (/** @type {string} */ key) =>
-    `/${config.bucket}/${key.split('/').map(rfc3986).join('/')}`;
+    `/${local?.bucket}/${key.split('/').map(rfc3986).join('/')}`;
 
   /**
    * @param {string} operation
@@ -124,6 +163,7 @@ export function createR2(config, fetchImpl = fetch) {
   async function send(operation, method, key, options = {}) {
     if (!OBJECT_KEY.test(key)) throw new Error('Refusing a key outside t/{team}/o/{content_id}');
     const query = options.query ?? {};
+    if (remote) return sendPresigned(operation, method, key, query, options);
     const payloadHash = options.body ? sha256Hex(options.body) : sha256Hex('');
     const signed = signRequest({
       method,
@@ -132,8 +172,8 @@ export function createR2(config, fetchImpl = fetch) {
       query,
       headers: options.headers ?? {},
       payloadHash,
-      accessKeyId: config.accessKeyId,
-      secretAccessKey: config.secretAccessKey,
+      accessKeyId: /** @type {any} */ (local).accessKeyId,
+      secretAccessKey: /** @type {any} */ (local).secretAccessKey,
       now: new Date()
     });
     let response;
@@ -143,7 +183,7 @@ export function createR2(config, fetchImpl = fetch) {
         {
           method,
           headers: signed.headers,
-          body: options.body,
+          body: /** @type {BodyInit | undefined} */ (/** @type {unknown} */ (options.body)),
           signal: AbortSignal.timeout(120_000)
         }
       );
@@ -159,6 +199,34 @@ export function createR2(config, fetchImpl = fetch) {
         /<Code>([^<]{1,80})<\/Code>/u.exec(text)?.[1] ?? null
       );
     }
+    return { text, headers: response.headers };
+  }
+
+  /**
+   * @param {string} operation @param {string} method @param {string} key
+   * @param {Record<string, string>} query
+   * @param {{ headers?: Record<string, string>, body?: Buffer }} options
+   */
+  async function sendPresigned(operation, method, key, query, options) {
+    const signedUrl = await /** @type {NonNullable<typeof remote>} */ (remote)(method, key, query);
+    let response;
+    try {
+      response = await fetchImpl(signedUrl, {
+        method,
+        headers: options.headers ?? {},
+        body: /** @type {BodyInit | undefined} */ (/** @type {unknown} */ (options.body)),
+        signal: AbortSignal.timeout(120_000)
+      });
+    } catch {
+      throw new R2Error(operation, 0, 'NETWORK');
+    }
+    const text = await response.text();
+    if (!response.ok)
+      throw new R2Error(
+        operation,
+        response.status,
+        /<Code>([^<]{1,80})<\/Code>/u.exec(text)?.[1] ?? null
+      );
     return { text, headers: response.headers };
   }
 

@@ -146,6 +146,80 @@ describe('space-copy drive-token', () => {
   });
 });
 
+describe('space-copy r2-sign', () => {
+  const TARGET = '08000000-0000-4000-8000-0000000000aa';
+  const KEY_OF = (team: string) => `t/${team}/o/${'a'.repeat(64)}`;
+  const signDeps = () =>
+    deps({
+      targetTeamOf: vi.fn(async () => TARGET),
+      presign: vi.fn(async () => 'https://r2.test/signed?X-Amz-Signature=x')
+    });
+
+  it("presigns one multipart call on an object of the run's target space", async () => {
+    const injected = signDeps();
+    const response = await handleSpaceCopyRequest(
+      request(
+        {
+          runId: RUN,
+          method: 'PUT',
+          key: KEY_OF(TARGET),
+          query: { partNumber: '1', uploadId: 'u' }
+        },
+        { path: '/r2-sign' }
+      ),
+      injected
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect((await response.json()).value.url).toMatch(/^https:\/\/r2\.test\//u);
+    expect(injected.targetTeamOf).toHaveBeenCalledWith(KEY, RUN);
+  });
+
+  it('refuses another space, other calls and an anonymous caller', async () => {
+    const injected = signDeps();
+    const other = await handleSpaceCopyRequest(
+      request(
+        { runId: RUN, method: 'GET', key: KEY_OF('08000000-0000-4000-8000-0000000000bb') },
+        { path: '/r2-sign' }
+      ),
+      injected
+    );
+    expect(other.status).toBe(400);
+    const wrongQuery = await handleSpaceCopyRequest(
+      request(
+        { runId: RUN, method: 'GET', key: KEY_OF(TARGET), query: { 'list-type': '2' } },
+        { path: '/r2-sign' }
+      ),
+      injected
+    );
+    expect(wrongQuery.status).toBe(400);
+    const wrongKey = await handleSpaceCopyRequest(
+      request({ runId: RUN, method: 'GET', key: `t/${TARGET}/u/x` }, { path: '/r2-sign' }),
+      injected
+    );
+    expect(wrongKey.status).toBe(400);
+    const anonymous = await handleSpaceCopyRequest(
+      request({ runId: RUN, method: 'PUT', key: KEY_OF(TARGET) }, { path: '/r2-sign', key: null }),
+      injected
+    );
+    expect(anonymous.status).toBe(401);
+    expect(injected.presign).not.toHaveBeenCalled();
+  });
+
+  it('passes a database refusal of the run through as AUTH_REQUIRED', async () => {
+    const response = await handleSpaceCopyRequest(
+      request({ runId: RUN, method: 'HEAD', key: KEY_OF(TARGET) }, { path: '/r2-sign' }),
+      deps({
+        targetTeamOf: vi.fn(async () => {
+          throw databaseFailure({ code: '42501', message: 'permission denied' });
+        }),
+        presign: vi.fn(async () => 'x')
+      })
+    );
+    expect(response.status).toBe(401);
+  });
+});
+
 describe('space-copy database surface', () => {
   const sql = readFileSync('supabase/migrations/20261226860000_space_copy_r2.sql', 'utf8');
   const services = [

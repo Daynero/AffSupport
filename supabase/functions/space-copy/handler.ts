@@ -85,6 +85,45 @@ export function parseCredentialRef(value: unknown): DriveCredentialRef | null {
   return { credentialId, connectionId, sourceTeamId };
 }
 
+/** One S3 call of the copy's R2 writes, to be presigned by the server (POST /r2-sign). */
+export interface R2SignCommand {
+  runId: string;
+  method: 'POST' | 'PUT' | 'GET' | 'DELETE' | 'HEAD';
+  key: string;
+  query: Record<string, string>;
+}
+
+const R2_METHODS = new Set(['POST', 'PUT', 'GET', 'DELETE', 'HEAD']);
+const R2_QUERY = new Set(['uploads', 'uploadId', 'partNumber', 'max-parts', 'part-number-marker']);
+const OBJECT_KEY =
+  /^t\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/o\/[0-9a-f]{64}$/u;
+
+/** The body of POST /r2-sign; anything outside the copy's few multipart calls is refused. */
+export function parseR2SignCommand(body: unknown): R2SignCommand {
+  if (typeof body !== 'object' || body === null) throw new SpaceCopyError('INVALID_INPUT');
+  const { runId, method, key, query } = body as Record<string, unknown>;
+  if (typeof runId !== 'string' || !UUID.test(runId)) throw new SpaceCopyError('INVALID_INPUT');
+  if (typeof method !== 'string' || !R2_METHODS.has(method))
+    throw new SpaceCopyError('INVALID_INPUT');
+  if (typeof key !== 'string' || !OBJECT_KEY.test(key)) throw new SpaceCopyError('INVALID_INPUT');
+  const pairs: Record<string, string> = {};
+  if (query !== undefined) {
+    if (typeof query !== 'object' || query === null || Array.isArray(query))
+      throw new SpaceCopyError('INVALID_INPUT');
+    for (const [name, value] of Object.entries(query)) {
+      if (!R2_QUERY.has(name) || typeof value !== 'string' || value.length > 1024)
+        throw new SpaceCopyError('INVALID_INPUT');
+      pairs[name] = value;
+    }
+  }
+  return { runId, method: method as R2SignCommand['method'], key, query: pairs };
+}
+
+/** The team a key belongs to: `t/{team}/o/…`. */
+export function keyTeam(key: string): string | null {
+  return OBJECT_KEY.exec(key)?.[1] ?? null;
+}
+
 export interface SpaceCopyDeps {
   /** service_space_copy_drive_credential, called with the caller's own key. */
   credentialFor(callerKey: string, runId: string): Promise<DriveCredentialRef>;
@@ -93,6 +132,10 @@ export interface SpaceCopyDeps {
     callerKey: string,
     credentialId: string
   ): Promise<{ accessToken: string; expiresIn: number }>;
+  /** service_space_copy_status, called with the caller's own key: the run's target space. */
+  targetTeamOf?(callerKey: string, runId: string): Promise<string>;
+  /** A presigned URL for one S3 call on the space bucket; the R2 keys never leave the server. */
+  presign?(command: R2SignCommand): Promise<string>;
 }
 
 function respond(status: number, body: unknown): Response {
@@ -127,6 +170,16 @@ export async function handleSpaceCopyRequest(
 ): Promise<Response> {
   try {
     const path = new URL(request.url).pathname.replace(/\/+$/u, '');
+    if (request.method === 'POST' && path.endsWith('/r2-sign')) {
+      // The same rule as the token: only service_role may read a run, so only it gets a URL,
+      // and only for an object of that run's target space.
+      const key = callerKey(request);
+      const command = parseR2SignCommand(await request.json().catch(() => null));
+      if (!deps.targetTeamOf || !deps.presign) throw new SpaceCopyError('DRIVE_UNAVAILABLE');
+      const target = await deps.targetTeamOf(key, command.runId);
+      if (keyTeam(command.key) !== target) throw new SpaceCopyError('INVALID_INPUT');
+      return respond(200, { ok: true, value: { url: await deps.presign(command) } });
+    }
     if (request.method !== 'POST' || !path.endsWith('/drive-token'))
       throw new SpaceCopyError('NOT_FOUND');
     const key = callerKey(request);
