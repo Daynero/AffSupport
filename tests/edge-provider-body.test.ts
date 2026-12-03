@@ -127,6 +127,7 @@ describe('thumbnail provider boundary', () => {
         checksum: null,
         thumbnailLink: 'https://example.test/t'
       }),
+      catalogChecksum: async () => null,
       fetchThumbnail: async () => ({
         status: 200,
         mimeType: 'image/png',
