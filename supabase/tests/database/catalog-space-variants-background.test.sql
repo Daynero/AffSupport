@@ -128,10 +128,6 @@ select is(public.service_space_catalog_variant_run(pg_temp.team(), pg_temp.owner
 
 -- 4. A lapsed lease, and a page that takes its run over -----------------------------------------
 insert into seen select 'op1', to_jsonb(pg_temp.open_job(pg_temp.v('claim1'), pg_temp.lease(2))::text);
--- The agent began this run. One nobody began is handed out again instead (20261226830000,
--- catalog-space-variants-unstarted.test.sql).
-insert into private.team_recovery_execution_fences(operation_id,team_id,actor_id,job_id)
- values ((pg_temp.v('op1')#>>'{}')::uuid, pg_temp.team(), pg_temp.owner(), (pg_temp.v('claim1')->>'jobId')::uuid);
 update private.space_catalog_variants set lease_expires_at = now() - interval '1 second' where set_id=pg_temp.set1() and ordinal=1;
 select is(public.service_space_catalog_variant_run(pg_temp.team(), pg_temp.owner(), pg_temp.set1(), 1)->>'state',
  'running','a lapsed lease no longer holds a page back');
