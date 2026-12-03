@@ -4300,3 +4300,14 @@ still sits on it, `job_id`, `lease_hash` and `lease_expires_at` are cleared. A l
 answers `background`. Undo: remove that block (or restore the body from
 `20261226260000_space_storage_catalog_variant_background.sql`); the next background claim then
 again fails a run a page took over from a lapsed lease. Functions are unaffected either way.
+
+## 20261226860000 — 080 space copy (Drive → new R2 space), operator only
+
+Adds `private.space_copy_runs`, `private.space_copy_map` (both fenced for attachment cleanup),
+service_role-only `service_space_copy_*` functions and one guard line in
+`private.team_set_updated_at` (keep a row's own `updated_at` while the transaction-local
+`soty.space_copy` is `on`; nothing but the copy sets it). Nothing a user path calls changes.
+Undo: drop the `service_space_copy_*` and `private.space_copy_*` functions and the two tables,
+and restore `private.team_set_updated_at` without the guard. A space a copy already made is an
+ordinary R2 space: rolling the code back neither deletes it nor touches the old Drive space.
+The `space-copy` edge function can simply be removed.
