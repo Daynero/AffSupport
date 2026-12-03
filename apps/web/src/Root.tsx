@@ -15,6 +15,7 @@ import {
   HANDOFF_PATH,
   claimHandoffAttempt,
   handoffRequestUrl,
+  leaveForWebsite,
   sessionHandoffOrigin
 } from './auth/session-handoff';
 import PublicHomePage from './PublicHomePage';
@@ -161,7 +162,7 @@ function AskWebsiteForSession({ route }: { route: string }) {
     if (started.current) return;
     started.current = true;
     const url = handoffRequestUrl(route);
-    if (url && claimHandoffAttempt()) location.assign(url);
+    if (url && claimHandoffAttempt()) leaveForWebsite(url);
     else setAsking(false);
   }, [route]);
   return asking ? <AuthLoadingScreen /> : <RedirectToLogin route={route} />;

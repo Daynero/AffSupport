@@ -46,6 +46,31 @@ const DECLINED_KEY = 'wishly.auth.handoff-declined.v1';
 const ATTEMPT_LIMIT = 2;
 
 /**
+ * Leaves for the website to ask for a session.
+ *
+ * Back from the website does not load this page again: Safari above all hands
+ * back the page as it was left, frozen mid-ask, and nothing in it runs a second
+ * time. The person was left looking at "checking your session" for good, with
+ * no button and nothing happening (2026-12-03). A page brought back that way
+ * starts over instead, at the sign-in screen: coming back is the person saying
+ * they did not want to go, so the app does not send them there again by itself.
+ */
+export function leaveForWebsite(url: string) {
+  window.addEventListener('pageshow', startOverIfBroughtBack, { once: true });
+  location.assign(url);
+}
+
+function startOverIfBroughtBack(event: PageTransitionEvent) {
+  if (!event.persisted) return;
+  try {
+    sessionStorage.setItem(ATTEMPT_KEY, String(ATTEMPT_LIMIT));
+  } catch {
+    // Without storage the ask budget cannot be spent; starting over still asks.
+  }
+  location.reload();
+}
+
+/**
  * The origin that owns sign-in for this page, or null when this page owns it.
  *
  * Null on the website itself, and null for a build whose site origin *is* the

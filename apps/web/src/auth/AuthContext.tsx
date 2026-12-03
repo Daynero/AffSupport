@@ -21,6 +21,7 @@ import {
   declineHandoff,
   handoffDeclined,
   handoffRequestUrl,
+  leaveForWebsite,
   releaseHandoffAttempts,
   sessionHandoffOrigin
 } from './session-handoff';
@@ -476,7 +477,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (handoff) {
       releaseHandoffAttempts();
       setSnapshot(current => ({ ...current, status: 'authenticating', error: null }));
-      location.assign(handoff);
+      leaveForWebsite(handoff);
       return;
     }
     const supabase = getSupabaseClient();

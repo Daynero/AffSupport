@@ -22,6 +22,7 @@ const {
   handoffRequestUrl,
   handoffSearchAfterChoice,
   handoffTicketUrl,
+  leaveForWebsite,
   releaseHandoffAttempts,
   safeNext,
   sessionHandoffOrigin,
@@ -202,6 +203,22 @@ describe('carrying one sign-in from the website into the Agent copy', () => {
 
     releaseHandoffAttempts();
     expect(claimHandoffAttempt()).toBe(true);
+  });
+
+  it('comes back from the website at the sign-in screen, not frozen mid-ask', () => {
+    // jsdom cannot navigate; the leave is only observed through what it leaves behind.
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    leaveForWebsite('https://soty.pp.ua/auth/handoff');
+    // An ordinary show (the page loading again) is not a return from the cache.
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
+    expect(claimHandoffAttempt()).toBe(true);
+    releaseHandoffAttempts();
+
+    leaveForWebsite('https://soty.pp.ua/auth/handoff');
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    // Back is the person saying no: the restarted page does not leave again on its own.
+    expect(claimHandoffAttempt()).toBe(false);
+    quiet.mockRestore();
   });
 
   it('stops asking once the user has signed out, until they ask to sign in', () => {
