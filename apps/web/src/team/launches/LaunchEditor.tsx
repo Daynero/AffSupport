@@ -559,8 +559,24 @@ export function LaunchEditor({
                       disabled={disabled}
                       onChange={e => {
                         if (creativeCount <= 1) {
+                          const typed = Number(e.target.value);
+                          const only = Array.isArray(config.creatives) ? config.creatives : null;
+                          // One creative takes every product: its share follows the count, or
+                          // the launch is refused as «check the creative» with nothing to see
+                          // (2026-12-03: 50 → 5 products left the creative at 50 copies).
+                          if (only?.length === 1 && Number.isSafeInteger(typed) && typed >= 1) {
+                            changed(
+                              creativesPatch(
+                                config,
+                                [{ ...only[0]!, copies: typed }],
+                                creativeKind,
+                                typed
+                              )
+                            );
+                            return;
+                          }
                           changed({
-                            catalog: { ...config.catalog!, productCount: Number(e.target.value) }
+                            catalog: { ...config.catalog!, productCount: typed }
                           });
                           return;
                         }

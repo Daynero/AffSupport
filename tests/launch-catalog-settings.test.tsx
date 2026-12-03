@@ -352,3 +352,25 @@ it('offers an R2 space only what its Launch catalog can make there (057 T104/T11
   expect(screen.getByRole('switch', { name: 'Restitch video' })).toBeTruthy();
   expect(view.container.querySelector('.launch-editor-catalog-publication')).not.toBeNull();
 });
+
+/**
+ * Found on next 2026-12-03: one video at 50 products, then 5 products typed — the creative kept
+ * 50 copies and «Generate» answered «check the fields: Creative» with nothing marked.
+ */
+it('lets the only creative take every product when the product count changes', () => {
+  const change = vi.fn();
+  const draft = {
+    ...newLaunchDraft(),
+    method: 'catalog' as const,
+    creativeKind: 'video' as const,
+    materialId: 'video-a',
+    creativeAlias: 'A',
+    creatives: [{ materialId: 'video-a', alias: 'A', copies: 50, pinned: null }]
+  };
+  draft.catalog = { ...draft.catalog!, productCount: 50 };
+  render(<LaunchEditor {...editorProps(change)} config={draft} />);
+  fireEvent.change(screen.getByLabelText('Products in catalog'), { target: { value: '5' } });
+  const patch = change.mock.lastCall![0];
+  expect(patch.catalog.productCount).toBe(5);
+  expect(patch.creatives).toEqual([{ materialId: 'video-a', alias: 'A', copies: 5, pinned: null }]);
+});
