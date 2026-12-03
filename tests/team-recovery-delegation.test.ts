@@ -258,6 +258,71 @@ describe('scoped background delegation', () => {
       call('delegate', H(75), { ...input, renewalDelegationId: lost.delegationId })
     ).rejects.toThrow(/AUTH_REQUIRED/u);
   });
+  it('replaces a live delegation nothing has used for fifteen minutes, not a working one', async () => {
+    await db.root('delete from private.team_recovery_delegations');
+    await db.root('delete from private.team_recovery_enrollments');
+    const input = { actorId: OWNER, teamId: team, installationId: INSTALL, automatic: true };
+    const first = await call('delegate', H(81), input);
+    const stranded = await call('redeem', H(81), {
+      challengeId: first.challengeId,
+      refresh: 'x'.repeat(43),
+      refreshHash: H(82)
+    });
+    // Production 2026-12-02: rotated on the server, reply lost; the desktop's handle matches
+    // nothing and a 1.7.2 desktop asks for setup without naming the delegation.
+    const age = async (column: string, minutes: number) =>
+      db.root(
+        `update private.team_recovery_delegations set ${column}=clock_timestamp()-make_interval(mins=>$2) where id=$1`,
+        [stranded.delegationId, minutes]
+      );
+    await age('created_at', 60 * 24);
+    await age('last_rotation_at', 14);
+    await age('last_claim_at', 15);
+    // Rotated fourteen minutes ago: something may still hold it.
+    await expect(call('delegate', H(83), input)).rejects.toThrow(/AUTH_REQUIRED/u);
+    await age('last_rotation_at', 16);
+    await age('last_probe_at', 1);
+    // A probe a minute ago is use too.
+    await expect(call('delegate', H(83), input)).rejects.toThrow(/AUTH_REQUIRED/u);
+    await age('last_probe_at', 30);
+    const renewed = await call('delegate', H(83), input);
+    expect(renewed.challengeId).toBeTruthy();
+    const fresh = await call('redeem', H(83), {
+      challengeId: renewed.challengeId,
+      refresh: 'y'.repeat(43),
+      refreshHash: H(84)
+    });
+    expect(
+      await db.root(
+        'select id, revoked_at is null live from private.team_recovery_delegations order by created_at'
+      )
+    ).toEqual([
+      { id: stranded.delegationId, live: false },
+      { id: fresh.delegationId, live: true }
+    ]);
+    // The fresh delegation was just created: another tab's setup is still refused.
+    await expect(call('delegate', H(85), input)).rejects.toThrow(/AUTH_REQUIRED/u);
+  });
+  it('applies the silent-delegation patch once: a second run changes nothing', async () => {
+    const definition = async () =>
+      (
+        await db.root<{ d: string }>(
+          "select pg_get_functiondef('public.service_team_recovery(text,bytea,jsonb)'::regprocedure) d"
+        )
+      )[0]!.d;
+    const before = await definition();
+    expect(before.split('silent_delegation').length - 1).toBe(1);
+    await db.db.exec(
+      readFileSync(
+        new URL(
+          '../supabase/migrations/20261226870000_recovery_silent_delegation_renewal.sql',
+          import.meta.url
+        ),
+        'utf8'
+      )
+    );
+    expect(await definition()).toBe(before);
+  });
   it('replays one setup ticket and its exact Vault redemption without revoking live work', async () => {
     await db.root('delete from private.team_recovery_delegations');
     const input = { actorId: OWNER, teamId: team, installationId: INSTALL, automatic: true };
