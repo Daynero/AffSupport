@@ -275,13 +275,16 @@ describe('Creative Library task workflows', () => {
     expect(items.map(item => item.textContent)).toEqual(
       expect.arrayContaining([expect.stringContaining('Download')])
     );
-    // Offered, and honest about what it is waiting for: with no Soty running on
-    // this computer there is nothing to re-cut the file with, and the item says
-    // so rather than vanishing or failing when pressed (024).
+    // Offered, and honest about what it is waiting for: with no Soty on this
+    // computer there is nothing to re-cut the file with. 077: the item is locked,
+    // not disabled — it says who does it, and a press explains instead of running.
     const restitched = screen.getByRole('menuitem', { name: 'Download re-stitched' });
-    expect(restitched.getAttribute('aria-disabled')).toBe('true');
+    expect(restitched.getAttribute('aria-disabled')).not.toBe('true');
+    expect(restitched.classList.contains('is-locked')).toBe(true);
     const reason = restitched.getAttribute('aria-describedby');
-    expect(reason && document.getElementById(reason)?.textContent).toContain('Soty is not running');
+    expect(reason && document.getElementById(reason)?.textContent).toContain(
+      'Soty on a computer does this'
+    );
     fireEvent.click(restitched);
     expect(onDownloadRestitched).toHaveBeenCalledTimes(0);
 
