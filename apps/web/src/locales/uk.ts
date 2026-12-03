@@ -2730,7 +2730,9 @@ export const uk: Record<keyof typeof en, string> = {
   teamPreviewLandingFrame: 'Інтерактивний перегляд лендінгу',
   teamSpaceLobbyTitle: 'Ваші простори',
   teamSpaceLobbySubtitle:
-    'Кожен простір — одна папка Google Drive зі своїми завданнями й акаунтами. Наприклад, окремий на вертикаль чи клієнта.',
+    'Кожен простір — окреме місце для файлів, завдань і акаунтів. Наприклад, окремий на вертикаль чи клієнта.',
+  teamSpaceStorageSoty: 'Сховище Soty',
+  teamSpaceStorageDrive: 'Google Drive',
   teamSpaceCreateNew: 'Створити новий простір',
   teamSpaceEmptyTitle: 'У вас ще немає просторів',
   teamSpaceEmptyBody: 'Створіть простір і підключіть папку Google Drive з креативами.',

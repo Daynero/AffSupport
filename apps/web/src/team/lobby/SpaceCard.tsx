@@ -148,7 +148,10 @@ export function SpaceCard({
       >
         <div className="team-space-card-copy">
           <h3>{space.name}</h3>
-          <p className="team-space-card-role">{roleLabel(space.role, t)}</p>
+          <p className="team-space-card-role">
+            {roleLabel(space.role, t)} ·{' '}
+            {t(space.storageBackend === 'r2' ? 'teamSpaceStorageSoty' : 'teamSpaceStorageDrive')}
+          </p>
           {hint && <p className="team-space-card-hint">{hint}</p>}
         </div>
         <span className={`team-space-card-action is-${attention ? 'setup_incomplete' : readiness}`}>

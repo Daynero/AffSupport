@@ -2746,7 +2746,9 @@ export const en = {
   teamPreviewLandingFrame: 'Interactive landing preview',
   teamSpaceLobbyTitle: 'Your spaces',
   teamSpaceLobbySubtitle:
-    'Each space is one Google Drive folder with its own tasks and accounts — one per vertical or client, say.',
+    'Each space keeps its own files, tasks and accounts — one per vertical or client, say.',
+  teamSpaceStorageSoty: 'Soty storage',
+  teamSpaceStorageDrive: 'Google Drive',
   teamSpaceCreateNew: 'Create a new space',
   teamSpaceEmptyTitle: 'You have no spaces yet',
   teamSpaceEmptyBody: 'Create a space and connect the Google Drive folder with your creatives.',
