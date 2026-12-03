@@ -4281,3 +4281,13 @@ is. Undo: restore the four bodies from the migrations that last defined them
 else reads them. A never-started run then costs one of the variation's three attempts again. The
 newer claim step keeps working against the restored claim: an answer that names no run is an
 ordinary first hand-out.
+
+## 20261226840000 — a recovery claim cut half-way holds its space for 5 minutes, not 15
+
+Patches one interval in `private.service_team_recovery_core` (marker
+`pending_claim_credential_life`): a 'pending' claim receipt is dropped once it is five minutes old —
+the life of the claim credential that alone could confirm it — instead of fifteen. Needs no function
+deploy and no agent change. Undo: put `interval '15 minutes'` back in that delete (or restore the
+body from 20261226820000's result); a claim interrupted between its receipt and its registration
+then parks the space's background work for up to seventeen minutes again. Nothing else depends on
+the value.
