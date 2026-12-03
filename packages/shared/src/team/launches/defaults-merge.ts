@@ -90,6 +90,12 @@ export function resolveLaunchDefaults(
   // Older profiles used max/count allocation, not today's explicit minimum.
   if (profile && profile.config.minBudget === undefined && profile.config.maxBudget !== undefined)
     delete next.minBudget;
+  // A profile keeps the day it was saved with; once that day is past it is no launch date at all
+  // (beta 2026-12-03: applying an offer's settings set yesterday). The usual new-launch day instead.
+  const zone =
+    typeof next.timezone === 'string' && isLaunchTimezone(next.timezone) ? next.timezone : timezone;
+  if (typeof next.launchDate === 'string' && next.launchDate < launchDayInZone(now, zone))
+    next.launchDate = launchDayInZone(now, zone, 1);
   return next;
 }
 
