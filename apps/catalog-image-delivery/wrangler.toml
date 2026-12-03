@@ -6,28 +6,29 @@ name = "soty-catalog-image-delivery"
 main = "dist/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = false
-routes = [{ pattern = "catalog-images.soty.pp.ua/g/*", zone_name = "soty.pp.ua" }]
+routes = [
+  { pattern = "catalog-images.soty.pp.ua/g/*", zone_name = "soty.pp.ua" },
+  { pattern = "files.soty.pp.ua/*", zone_name = "soty.pp.ua" }
+]
 
 [vars]
 CATALOG_IMAGES_ENVIRONMENT = "production"
 R2_CATALOG_PUBLIC_ORIGIN = "https://catalog-images.soty.pp.ua"
 CATALOG_GLOBAL_ROUTING_REVISION = "r1"
 CATALOG_GLOBAL_DELIVERY_CONFIRMATION = "production:https://catalog-images.soty.pp.ua:r1:1"
-# 057 space-read (src/space-read.ts): private R2 space files on their own host. The route
-# `files[-beta].soty.pp.ua/*` and the bucket are provisioned by T002/T062; until then the
-# route stays out of `routes` above and nothing here is deployed. SPACE_READ_GRANT_KEYS
+# 057 space-read (src/space-read.ts): private R2 space files on their own host,
+# `files.soty.pp.ua/*` (route above, provisioned for the next pilot 2026-12-03). SPACE_READ_GRANT_KEYS
 # (equal to the Supabase secret of the same name) and SUPABASE_SERVICE_ROLE_KEY are Worker
 # secrets (wrangler secret put); SUPABASE_URL comes with them. Without them the files host
 # answers 503 and the /g/* alias path keeps working.
 SPACE_FILES_HOST = "files.soty.pp.ua"
 SPACE_ALLOWED_ORIGINS = "https://soty.pp.ua,https://next.soty.pp.ua"
 
-# The SPACE_BUCKET binding is switched on in T062, once soty-spaces-production exists.
-# wrangler refuses to deploy a binding to a missing bucket, and this Worker also serves the
-# live catalog image aliases, so an early binding would block their deploys (next-quick).
-# [[r2_buckets]]
-# binding = "SPACE_BUCKET"
-# bucket_name = "soty-spaces-production"
+# soty-spaces-production exists since 2026-11-28; wrangler refuses a binding to a missing
+# bucket, and this Worker also serves the live catalog image aliases.
+[[r2_buckets]]
+binding = "SPACE_BUCKET"
+bucket_name = "soty-spaces-production"
 
 # 057 T002: the beta files host, a separate Worker (`soty-catalog-image-delivery-beta`,
 # `wrangler deploy --env beta`). Nothing above is inherited for vars or bindings, and the
