@@ -4268,19 +4268,19 @@ late. The edge function may keep sending the stamp — an unpatched database ign
 ## 20261226830000 — an R2 variation run that never reached the computer is handed out again
 
 Adds `private.space_catalog_variants.unstarted_handouts` (0–3) and
-`private.space_catalog_variant_rehand`, and patches three functions at their seams, each marked
+`private.space_catalog_variant_rehand`, and patches four functions at their seams, each marked
 `unstarted_rehand`: `public.service_claim_space_catalog_variant` (a lapsed lease's never-started
 run is this claim's hand-out, named by `operationId` and `destinationFolderId`, same attempt),
 `private.sweep_space_catalog_variant_runs` (such a run is given up on after the long silence, not
 ten minutes after its lease lapsed), `public.service_read_space_catalog_variants` (the dialog is
 told AGENT_STALLED at the same ten minutes) and `public.service_defer_space_catalog_variant_job`
-(a re-handed run that could be handed nothing is held and its hand-out given back). Safe ahead of the functions: the older claim step
-opens the run again under its own key, finds the same run and binds it as the binding it already
-is. Undo: restore the four bodies from the migrations that last defined them
-(20261226260000 for the claim and the defer, 20261226290000, 20261226400000) — the column and the predicate may stay, nothing
-else reads them. A never-started run then costs one of the variation's three attempts again. The
-newer claim step keeps working against the restored claim: an answer that names no run is an
-ordinary first hand-out.
+(a re-handed run that could be handed nothing is held and its hand-out given back). Safe ahead of
+the functions: the older claim step opens the run again under its own key, finds the same run and
+binds it as the binding it already is. Undo: restore the four bodies from the migrations that last
+defined them (20261226260000 for the claim and the defer, 20261226290000, 20261226400000) — the
+column and the predicate may stay, nothing else reads them. A never-started run then costs one of
+the variation's three attempts again. The newer claim step keeps working against the restored
+claim: an answer that names no run is an ordinary first hand-out.
 
 ## 20261226840000 — a recovery claim cut half-way holds its space for 5 minutes, not 15
 
@@ -4291,3 +4291,12 @@ deploy and no agent change. Undo: put `interval '15 minutes'` back in that delet
 body from 20261226820000's result); a claim interrupted between its receipt and its registration
 then parks the space's background work for up to seventeen minutes again. Nothing else depends on
 the value.
+
+## 20261226850000 — a page that takes over a lapsed lease's run lets the lease go
+
+Patches `public.service_space_catalog_variant_run` at one seam (block marked
+`page_takeover_releases_lease`): when it hands a variation over and a lapsed background lease
+still sits on it, `job_id`, `lease_hash` and `lease_expires_at` are cleared. A live lease still
+answers `background`. Undo: remove that block (or restore the body from
+`20261226260000_space_storage_catalog_variant_background.sql`); the next background claim then
+again fails a run a page took over from a lapsed lease. Functions are unaffected either way.
