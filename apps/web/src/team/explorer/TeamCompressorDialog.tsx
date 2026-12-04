@@ -5,6 +5,7 @@ import type { RadioOption } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { useOptionalAgent } from '../../AgentContext';
 import { localCompressSupported } from '../../api/client';
+import { isR2Space } from '../../api/space-storage';
 import { compactPath } from '../../format';
 import { FolderPicker, type FolderPickerClient } from '../catalog/FolderPicker';
 import type { AgentQueueItem } from './useAgentQueue';
@@ -117,6 +118,7 @@ export function TeamCompressorDialog({
   const [embed, setEmbed] = useState(false);
   const [suffix, setSuffix] = useState('');
   const [mode, setMode] = useState<'beside' | 'folder' | 'local' | 'overwrite'>('beside');
+  const r2 = isR2Space(teamId);
   const [folder, setFolder] = useState<{ id: string | null; name: string } | null>(null);
   const [picking, setPicking] = useState(false);
   const suffixId = useId();
@@ -161,7 +163,14 @@ export function TeamCompressorDialog({
     {
       value: 'overwrite',
       label: t('teamCompressOverwrite'),
-      description: mode === 'overwrite' ? t('teamCompressOverwriteHint') : undefined
+      // Soty storage keeps no versions of a file yet, so the server refuses a replacement
+      // (owner, 2026-12-04: two red toasts and nothing compressed). Said here, before Start.
+      disabled: r2,
+      description: r2
+        ? t('teamCompressOverwriteR2')
+        : mode === 'overwrite'
+          ? t('teamCompressOverwriteHint')
+          : undefined
     }
   ];
 

@@ -2633,6 +2633,8 @@ export const en = {
   teamCompressLocalChange: 'Choose another folder',
   teamCompressLocalTooOld: 'Needs a newer Soty app on this computer',
   teamCompressOverwrite: 'Overwrite the original',
+  teamCompressOverwriteR2:
+    'Soty storage cannot replace a file yet — the compressed copy is saved beside it.',
   teamCompressOverwriteHint:
     'Replaced only after a successful compression; transcripts stay attached, the modified date updates.',
   teamCompressStart: 'Compress ({count})',

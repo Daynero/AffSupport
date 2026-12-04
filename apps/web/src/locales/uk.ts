@@ -2617,6 +2617,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamCompressLocalChange: 'Вибрати іншу папку',
   teamCompressLocalTooOld: 'Потрібна новіша версія Soty на цьому компʼютері',
   teamCompressOverwrite: 'Перезаписати оригінал',
+  teamCompressOverwriteR2:
+    'У сховищі Soty заміна поки недоступна — стиснена копія збережеться поруч.',
   teamCompressOverwriteHint:
     'Заміна лише після успішного стиснення; транскрипції лишаються привʼязані, дата зміни оновлюється.',
   teamCompressStart: 'Стиснути ({count})',
