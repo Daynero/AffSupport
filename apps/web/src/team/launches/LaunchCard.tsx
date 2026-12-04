@@ -34,8 +34,9 @@ import type { LaunchCardSummary } from '../../api/launch-card-creatives';
 
 /**
  * The launch's creatives on its card (owner, 2026-12-04): the source files as a row of small
- * pictures in the card's free space, one line that scrolls sideways and never makes the card
- * taller; a video's frames under the pointer. Pictures only: a press anywhere opens the launch.
+ * pictures in the card's free space — beside the dates at its foot, two lines high — one line
+ * that scrolls sideways and never makes the card taller (beta 1440×800: under the facts there
+ * were 19 px to spare); a video's frames under the pointer. A press anywhere opens the launch.
  */
 function LaunchCardCreatives({
   teamId,
@@ -319,14 +320,6 @@ export function LaunchCard({
             ) : null}
           </span>
         </span>
-        {teamId && value.creativeMaterialIds?.length ? (
-          <LaunchCardCreatives
-            teamId={teamId}
-            ids={value.creativeMaterialIds}
-            total={Math.max(value.creativeCount ?? 1, value.creativeMaterialIds.length)}
-            kind={value.creativeKind ?? null}
-          />
-        ) : null}
       </div>
       <div className="launch-card-progress">
         {(state === 'running' || state === 'queued' || state === 'partial') && (
@@ -339,6 +332,15 @@ export function LaunchCard({
         )}
       </div>
       <div className="team-task-card-footer">
+        {/* Beside the dates, the part of the card nothing else uses: the card keeps its height. */}
+        {teamId && value.creativeMaterialIds?.length ? (
+          <LaunchCardCreatives
+            teamId={teamId}
+            ids={value.creativeMaterialIds}
+            total={Math.max(value.creativeCount ?? 1, value.creativeMaterialIds.length)}
+            kind={value.creativeKind ?? null}
+          />
+        ) : null}
         {shownOn && (
           <>
             <time

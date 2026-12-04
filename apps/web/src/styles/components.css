@@ -251,22 +251,28 @@
   white-space: normal;
 }
 .launch-card-body {
-  display: flex;
   min-width: 0;
-  flex-direction: column;
-  gap: var(--space-2);
 }
-/* The launch's creatives in the card's free space (owner, 2026-12-04): one line of small
-   pictures at the bottom of the body that scrolls sideways; the card never grows for it. */
+/* The launch's creatives in the card's free space (owner, 2026-12-04): at the right of its foot,
+   as high as the two date lines, one line that scrolls sideways; the card never grows for it. */
+.launch-card .team-task-card-footer > :not(.launch-card-creatives) {
+  grid-column: 1;
+}
 .launch-creative-tiles.launch-card-creatives {
-  margin-block-start: auto;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  justify-self: end;
+  max-width: 100%;
+  padding: 0;
+  margin-inline-start: var(--space-2);
+  scrollbar-width: none;
 }
 .launch-card-creative {
   position: relative;
   display: grid;
   flex: 0 0 auto;
-  width: calc(var(--space-5) * 3);
-  height: calc(var(--space-5) * 2);
+  width: 4em;
+  height: 3em;
   place-items: center;
   overflow: hidden;
   border-radius: var(--radius-sm);
@@ -305,8 +311,9 @@
 .launch-card .team-task-card-footer {
   display: grid;
   grid-template-rows: 1.5em 1.5em;
+  grid-template-columns: auto minmax(0, 1fr);
   align-content: end;
-  justify-content: start;
+  justify-content: stretch;
   gap: 0;
   margin: 0;
   padding: 0;
