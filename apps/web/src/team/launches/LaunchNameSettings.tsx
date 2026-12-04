@@ -2,7 +2,7 @@ import { CollisionPriority, CollisionType, type CollisionDetector } from '@dnd-k
 import { PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom';
 import { DragDropProvider } from '@dnd-kit/react';
 import { isSortable, useSortable } from '@dnd-kit/react/sortable';
-import { ArrowLeft, ArrowRight, Plus, Undo2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Braces, Plus, Undo2, X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -28,7 +28,7 @@ import {
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
-import { LaunchNameTemplateText } from './LaunchNameTemplateText';
+import { LaunchNameTemplateText, literalBlocks } from './LaunchNameTemplateText';
 
 type Templates = NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>;
 type Draft = Pick<Templates, 'campaign' | 'catalog'> & { version: string | null };
@@ -251,6 +251,9 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   const anchor = useRef<HTMLElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
+  const textInput = useRef<HTMLInputElement>(null);
+  const splitButton = useRef<HTMLButtonElement>(null);
+  const [splitting, setSplitting] = useState(false);
   const [selected, select] = useState<string | null>(null);
   const [inspecting, inspect] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
@@ -286,6 +289,32 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
           ?.querySelector<HTMLElement>('.launch-name-builder [aria-pressed="true"]') ?? null;
       inspect(Boolean(anchor.current));
     });
+  };
+  /**
+   * A variable put into a text block where its caret is, or over what is selected there (owner,
+   * 2026-12-04: «змінні мають сепарувати цю суцільну назву»): the block becomes the text before,
+   * the variable and the text after, as the template line does it. With the whole text selected,
+   * as it is when the block opens, the variable takes the block's place.
+   */
+  const split = (field: Field) => {
+    if (!current || current.kind !== 'text') return;
+    const input = textInput.current;
+    const text = current.text;
+    const start = Math.min(input?.selectionStart ?? text.length, text.length);
+    const end = Math.max(start, Math.min(input?.selectionEnd ?? start, text.length));
+    const piece: LaunchNameBlock<Field> = { kind: 'field', field };
+    const next = [
+      ...blocks.slice(0, selectedIndex),
+      ...literalBlocks<Field>(text.slice(0, start)),
+      piece,
+      ...literalBlocks<Field>(text.slice(end)),
+      ...blocks.slice(selectedIndex + 1)
+    ];
+    setSplitting(false);
+    if (next.length > 100) return;
+    change(next);
+    select(blockId(piece));
+    inspect(false);
   };
   const replace = (block: LaunchNameBlock<Field>) => {
     if (!current) return;
@@ -495,12 +524,42 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               </span>
             ) : (
               <Input
+                ref={textInput}
                 aria-label={t('launchNameEditBlock')}
                 value={current.text}
                 maxLength={256}
                 onFocus={event => event.currentTarget.select()}
                 onChange={event => replace({ ...current, text: event.currentTarget.value })}
               />
+            )}
+            {current.kind === 'text' && (
+              <>
+                <Button
+                  ref={splitButton}
+                  size="sm"
+                  variant="outline"
+                  aria-haspopup="menu"
+                  aria-expanded={splitting}
+                  disabled={blocks.length >= 99}
+                  onClick={() => setSplitting(!splitting)}
+                >
+                  <Braces size={ICON_SIZE} strokeWidth={ICON_STROKE} />
+                  {t('launchNameInsertVariable')}
+                </Button>
+                <span className="text-caption text-ink-muted">{t('launchNameSplitHint')}</span>
+                <DropdownMenu
+                  open={splitting}
+                  onClose={() => setSplitting(false)}
+                  anchor={splitButton}
+                  label={t('launchNameInsertVariable')}
+                  items={fields.map(field => ({
+                    id: field,
+                    label: t(`launchNameField_${field}`),
+                    trailing: example[field],
+                    onSelect: () => split(field)
+                  }))}
+                />
+              </>
             )}
             {current.kind !== 'field' && (
               <div className="flex gap-1">

@@ -272,3 +272,38 @@ it('does not warn for the standing catalog template', async () => {
   await screen.findByRole('tab', { name: 'Catalog name' });
   expect(screen.queryByText(/Without the «Creative» block/)).toBeNull();
 });
+
+it('splits a pasted name in the builder where a variable goes over a selected piece', async () => {
+  // Owner, 2026-12-04: a finished name stood as one text block; a variable put over a piece
+  // of it must cut the block in two around itself.
+  api.nameTemplates.mockResolvedValue({
+    version: '4',
+    campaign: [{ kind: 'text', text: '[g8] Prostavia ID $25 m45+' }],
+    catalog: null
+  });
+  api.setNameTemplates.mockResolvedValue({ version: '5' });
+  render(<LaunchNameSettings teamId="team" editable onClose={vi.fn()} />);
+  const campaign = within(await screen.findByRole('region', { name: 'Campaign name' }));
+  fireEvent.click(campaign.getByRole('button', { name: '[g8] Prostavia ID $25 m45+' }));
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Edit block text' });
+  const at = input.value.indexOf('Prostavia');
+  input.setSelectionRange(at, at + 'Prostavia'.length);
+  // The block's own «Variable», beside its text (the template line has one too).
+  const inspector = input.closest<HTMLElement>('.launch-name-inspector')!;
+  fireEvent.click(within(inspector).getByRole('button', { name: 'Variable' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Offer/ }));
+  expect(campaign.getByRole('status').textContent).toBe('[g8] ProCaps ID $25 m45+');
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  await waitFor(() =>
+    expect(api.setNameTemplates).toHaveBeenCalledWith('team', '4', expect.any(String), {
+      campaign: [
+        { kind: 'text', text: '[g8]' },
+        { kind: 'separator', text: ' ' },
+        { kind: 'field', field: 'offer' },
+        { kind: 'separator', text: ' ' },
+        { kind: 'text', text: 'ID $25 m45+' }
+      ],
+      catalog: null
+    })
+  );
+});

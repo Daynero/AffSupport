@@ -710,7 +710,10 @@ export const en = {
   launchNameEmpty: 'No name',
   launchNamePreviewHint: 'Drag parts to reorder',
   launchNameTemplateText: 'Template',
-  launchNameTemplateTextHint: 'Paste a finished name. Add a variable with the button or the { key',
+  launchNameTemplateTextHint:
+    'Paste a finished name, select a piece of it and press «Variable» (or {): it becomes a variable.',
+  launchNameSplitHint:
+    'Select a piece of the text: the variable takes its place and splits the block.',
   launchNameTemplateTextPlaceholder: 'Paste a finished name or type text',
   launchNameInsertVariable: 'Variable',
   launchNameBuilder: 'Name builder',
