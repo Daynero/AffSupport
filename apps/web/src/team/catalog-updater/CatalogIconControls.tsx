@@ -19,6 +19,7 @@ import { useI18n } from '../../i18n';
 import type { CatalogField, InlineChangeState } from './useCatalogInlineChanges';
 import type { CatalogVideoR2Row } from '../product-catalog/useCatalogVideoR2Team';
 import { teamErrorMessageFor } from '../errors';
+import { growLabel } from './CatalogGrowCount';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -172,7 +173,9 @@ export function CatalogIconControls({
         {fields.map(({ field, icon: Icon, label }, index) => {
           const selected = profile[field];
           const waiting = pending && state.field === field;
-          const description = `${t(label)} · ${t(selected ? 'catalogUpdaterBulkOn' : 'catalogUpdaterBulkOff')}${field === 'restitch' && selected ? ` · ${videoLabel}` : ''}${disabledReason ? ` · ${disabledReason}` : ''}`;
+          // The growth icon says the catalog's own number when it has one.
+          const fieldLabel = field === 'growProducts' ? growLabel(t, profile.growCount) : t(label);
+          const description = `${fieldLabel} · ${t(selected ? 'catalogUpdaterBulkOn' : 'catalogUpdaterBulkOff')}${field === 'restitch' && selected ? ` · ${videoLabel}` : ''}${disabledReason ? ` · ${disabledReason}` : ''}`;
           return (
             <div
               key={field}
@@ -284,10 +287,13 @@ export function CatalogIconControls({
 export function CatalogIconLegend({
   teamId,
   onOpenSettings,
-  videoR2 = false
+  videoR2 = false,
+  growCount
 }: {
   teamId: string;
   onOpenSettings: (href: string) => void;
+  /** One catalog's own number of new products: its legend then says the number, not 1–5. */
+  growCount?: number | null;
   /** 050: list the R2 icon only where the option is offered. */
   videoR2?: boolean;
 }) {
@@ -335,8 +341,12 @@ export function CatalogIconLegend({
         <div key={field}>
           <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
           <span>
-            <strong>{t(label)}</strong>
-            <small>{linkedEffect(field, effect)}</small>
+            <strong>{field === 'growProducts' ? growLabel(t, growCount) : t(label)}</strong>
+            <small>
+              {field === 'growProducts' && growCount != null
+                ? t('catalogUpdaterGrowEffectExact', { count: growCount })
+                : linkedEffect(field, effect)}
+            </small>
           </span>
         </div>
       ))}

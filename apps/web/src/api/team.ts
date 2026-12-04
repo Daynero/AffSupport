@@ -538,6 +538,23 @@ export interface CatalogRegistryRow extends CatalogManagerRuntime {
   profile?: CatalogUpdateProfile;
 }
 
+/** The most products a catalog may be told to add at one update (20261226960000). */
+export const CATALOG_GROW_COUNT_MAX = 50;
+
+/**
+ * The exact number of products an update adds: 1–50, null for the 1–5 draw, undefined when the
+ * server does not say (an older one) or says something it should not.
+ */
+function catalogGrowCountFrom(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 1 &&
+    value <= CATALOG_GROW_COUNT_MAX
+    ? value
+    : undefined;
+}
+
 function catalogUpdateProfileFrom(value: unknown, snakeCase = false): CatalogUpdateProfile | null {
   const row = asRecord(value);
   if (!row) return null;
@@ -546,6 +563,7 @@ function catalogUpdateProfileFrom(value: unknown, snakeCase = false): CatalogUpd
   const refreshImages = get('refreshImages', 'refresh_images');
   const refreshTexts = get('refreshTexts', 'refresh_texts');
   const growProducts = get('growProducts', 'grow_products');
+  const growCount = catalogGrowCountFrom(get('growCount', 'grow_count'));
   const randomLinkVariation = get('randomLinkVariation', 'random_link_variation');
   const restitch = row.restitch;
   const videoVariantCount = get('videoVariantCount', 'video_variant_count');
@@ -601,6 +619,7 @@ function catalogUpdateProfileFrom(value: unknown, snakeCase = false): CatalogUpd
     refreshImages,
     refreshTexts,
     growProducts,
+    ...(growCount !== undefined ? { growCount } : {}),
     randomLinkVariation,
     restitch,
     ...(typeof videoVariantCount === 'number' ? { videoVariantCount } : {}),
@@ -3147,6 +3166,10 @@ export const teamApi = {
               refreshImages: snapshot.refreshImages,
               refreshTexts: snapshot.refreshTexts,
               growProducts: snapshot.growProducts,
+              // The number the round was opened with; absent = the round drew or added one.
+              ...(typeof catalogGrowCountFrom(snapshot.growCount) === 'number'
+                ? { growCount: catalogGrowCountFrom(snapshot.growCount) }
+                : {}),
               randomLinkVariation: snapshot.randomLinkVariation,
               restitch: snapshot.restitch
             };
@@ -3810,6 +3833,43 @@ export const teamApi = {
     throwRpc(error);
     if (typeof data !== 'boolean') throw new TeamApiError('INVALID_RESPONSE', false);
     return data;
+  },
+
+  /** The space's number for new catalogs; null is the 1–5 draw (also on a server without it). */
+  async getCatalogUpdaterGrowCount(teamId: string): Promise<number | null> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_team_catalog_updater_grow_count', { p_team: teamId })
+    );
+    if (error?.code === 'PGRST202') return null;
+    throwRpc(error);
+    const count = catalogGrowCountFrom(data);
+    if (count === undefined) throw new TeamApiError('INVALID_RESPONSE', false);
+    return count;
+  },
+
+  async setCatalogUpdaterGrowCount(
+    teamId: string,
+    count: number | null,
+    options?: CatalogMutationOptions
+  ): Promise<number | null> {
+    const actor = catalogMutationActor(options);
+    const { data, error } = await withFreshSession(
+      () =>
+        abortable(
+          requireSupabaseClient().rpc('set_team_catalog_updater_grow_count_as_actor', {
+            p_team: teamId,
+            p_count: count,
+            p_expected_actor: actor
+          }),
+          options ?? {}
+        ),
+      options
+    );
+    if (error?.code === 'PGRST202') throw new TeamApiError('CATALOG_COMMAND_UNSUPPORTED', false);
+    throwRpc(error);
+    const saved = catalogGrowCountFrom(data);
+    if (saved === undefined) throw new TeamApiError('INVALID_RESPONSE', false);
+    return saved;
   },
 
   async readCatalogPublication(

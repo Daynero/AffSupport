@@ -198,3 +198,34 @@ it('does not keep the previous actor exit warning before its effect cleanup', as
     expect(other.defaultPrevented).toBe(false);
   });
 });
+
+it('asks how many products only while new catalogs grow, and saves the number with the tick', async () => {
+  const api = client();
+  let count: number | null = null;
+  api.getCatalogUpdaterGrowCount = vi.fn(async () => count);
+  api.setCatalogUpdaterGrowCount = vi.fn(async (_team: string, value: number | null) => {
+    count = value;
+    return value;
+  });
+  const user = userEvent.setup();
+  render(<CatalogDefaultsEditor teamId="space" client={api} open />);
+  // With the question below it, the tick is named without «1–5».
+  const grow = await screen.findByRole('checkbox', { name: 'Add new products' });
+  // Off: there is nothing to count.
+  expect(screen.queryByRole('radio', { name: 'My number' })).toBeNull();
+  await user.click(grow);
+  await user.click(screen.getByRole('radio', { name: 'My number' }));
+  const field = screen.getByRole('textbox', { name: 'Number of products' });
+  await user.clear(field);
+  // An empty number cannot be saved, even though the tick itself changed.
+  expect(screen.getByRole('button', { name: 'Save settings' })).toHaveProperty('disabled', true);
+  await user.type(field, '8');
+  await user.click(screen.getByRole('button', { name: 'Save settings' }));
+  await waitFor(() => expect(api.setCatalogUpdaterGrowCount).toHaveBeenCalled());
+  expect(vi.mocked(api.setCatalogUpdaterGrowCount!).mock.calls[0]!.slice(0, 2)).toEqual([
+    'space',
+    8
+  ]);
+  expect(vi.mocked(api.setCatalogUpdaterGrow!).mock.calls[0]!.slice(0, 2)).toEqual(['space', true]);
+  await screen.findByText('Defaults saved');
+});

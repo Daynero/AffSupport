@@ -3298,6 +3298,21 @@ export const en = {
   catalogUpdaterTextsEffect:
     'Generates names and descriptions for each image and a price within its category range. When off, existing texts and prices stay unchanged.',
   catalogUpdaterGrowEffect: 'Adds 1–5 products per update, up to 400 total.',
+  catalogUpdaterGrowExact: 'New products: {count}',
+  catalogUpdaterGrowEffectExact:
+    'Adds this many products per update: {count}. A sheet never holds more than 400.',
+  catalogDefaultsGrowExactAction: 'Add products: {count}',
+  catalogDefaultsGrowAnyAction: 'Add new products',
+  catalogDefaultsGrowAnyEffect: 'Each update adds new products. A sheet never holds more than 400.',
+  catalogGrowCountLabel: 'How many products to add',
+  catalogGrowCountRandom: 'Random 1–5',
+  catalogGrowCountExact: 'My number',
+  catalogGrowCountNumber: 'Number of products',
+  catalogGrowCountLimit: 'Enter a number from 1 to {max}.',
+  catalogGrowCountFuture:
+    'Applies from the next update. A sheet never holds more than 400 products.',
+  catalogGrowCountDefaultHint:
+    'New catalogs start with this number. Existing catalogs do not change.',
   catalogUpdaterRestitchEffect:
     'Prepares a new video using the space settings and replaces it in the catalog. A manual update waits for preparation to finish.',
   catalogUpdaterIds: 'Product IDs',

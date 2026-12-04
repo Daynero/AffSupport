@@ -12,6 +12,11 @@ export interface CatalogUpdateProfile {
   refreshImages: boolean;
   refreshTexts: boolean;
   growProducts: boolean;
+  /**
+   * How many products an update adds while `growProducts` is on: 1–50, or null for the 1–5
+   * draw. Absent on servers before 20261226960000.
+   */
+  growCount?: number | null;
   randomLinkVariation: boolean;
   restitch: boolean;
   /** Missing on legacy servers; defaults to one physical variant. */
@@ -64,6 +69,7 @@ export type CatalogUpdateProfilePatch = Partial<
     | 'refreshImages'
     | 'refreshTexts'
     | 'growProducts'
+    | 'growCount'
     | 'randomLinkVariation'
     | 'restitch'
     | 'videoVariantCount'
@@ -91,7 +97,12 @@ export interface CatalogUpdateAttempt {
   sourceAttemptId?: string | null;
   profileSnapshot?: Pick<
     CatalogUpdateProfile,
-    'refreshImages' | 'refreshTexts' | 'growProducts' | 'randomLinkVariation' | 'restitch'
+    | 'refreshImages'
+    | 'refreshTexts'
+    | 'growProducts'
+    | 'growCount'
+    | 'randomLinkVariation'
+    | 'restitch'
   > | null;
   actualChanges?: {
     productIds?: boolean;

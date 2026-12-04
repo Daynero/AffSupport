@@ -3281,6 +3281,20 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterTextsEffect:
     'Генерує назви й описи для кожної картинки та ціну в межах її категорії. Коли вимкнено, наявні тексти й ціни зберігаються.',
   catalogUpdaterGrowEffect: 'Додає 1–5 товарів за оновлення, максимум до 400.',
+  catalogUpdaterGrowExact: 'Нових товарів: {count}',
+  catalogUpdaterGrowEffectExact:
+    'Додає стільки товарів за кожне оновлення: {count}. У таблиці не буде більше 400.',
+  catalogDefaultsGrowExactAction: 'Додавати товарів: {count}',
+  catalogDefaultsGrowAnyAction: 'Додавати нові товари',
+  catalogDefaultsGrowAnyEffect: 'Кожне оновлення додає нові товари. У таблиці не буде більше 400.',
+  catalogGrowCountLabel: 'Скільки товарів додавати',
+  catalogGrowCountRandom: 'Випадково 1–5',
+  catalogGrowCountExact: 'Своє число',
+  catalogGrowCountNumber: 'Кількість товарів',
+  catalogGrowCountLimit: 'Вкажіть число від 1 до {max}.',
+  catalogGrowCountFuture: 'Діє з наступного оновлення. У таблиці не буде більше 400 товарів.',
+  catalogGrowCountDefaultHint:
+    'Нові каталоги почнуть із цього числа. Наявні каталоги не зміняться.',
   catalogUpdaterRestitchEffect:
     'Готує нову копію відео з налаштуваннями простору й замінює її в каталозі. Ручне оновлення чекає завершення підготовки.',
   catalogUpdaterIds: 'ID товарів',

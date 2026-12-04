@@ -35,6 +35,8 @@ function restorePatch(
   const patch: CatalogUpdateProfilePatch = {};
   if (receipt.patch.videoVariantCount !== undefined)
     patch.videoVariantCount = receipt.before.profile.videoVariantCount ?? 1;
+  if (receipt.patch.growCount !== undefined)
+    patch.growCount = receipt.before.profile.growCount ?? null;
   for (const key of [
     'restitch',
     'randomLinkVariation',

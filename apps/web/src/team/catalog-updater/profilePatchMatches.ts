@@ -8,6 +8,9 @@ export function profilePatchMatches(snapshot: CatalogSnapshot, patch: CatalogUpd
     snapshot.profile.videoVariantCount !== patch.videoVariantCount
   )
     return false;
+  // null is a value here (back to the 1–5 draw); a server that does not say the number reads as null.
+  if (patch.growCount !== undefined && (snapshot.profile.growCount ?? null) !== patch.growCount)
+    return false;
   if (patch.updateInterval !== undefined && snapshot.interval !== patch.updateInterval)
     return false;
   if (patch.schedule !== undefined) {

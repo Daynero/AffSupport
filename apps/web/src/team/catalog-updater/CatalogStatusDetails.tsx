@@ -1,3 +1,4 @@
+import { growLabel } from './CatalogGrowCount';
 import { usePrivateCacheEpoch } from '../private-cache-scope';
 import { createReadCoordinator, withReadDeadline } from '../readCoordinator';
 import { useEffect, useRef, useState } from 'react';
@@ -412,7 +413,8 @@ function CatalogStatusDetailsScope({
                                 t('catalogUpdaterRefreshImages'),
                               attempt.profileSnapshot.refreshTexts &&
                                 t('catalogUpdaterRefreshTexts'),
-                              attempt.profileSnapshot.growProducts && t('catalogUpdaterGrow'),
+                              attempt.profileSnapshot.growProducts &&
+                                growLabel(t, attempt.profileSnapshot.growCount),
                               attempt.profileSnapshot.restitch && t('catalogUpdaterRestitch')
                             ]
                               .filter(Boolean)
