@@ -22,8 +22,8 @@
 -- past 400 products.
 --
 -- Additive: two nullable columns, new functions, one trigger; four functions are patched at
--- seams that refuse to apply if they have moved. One check constraint is loosened (a grown
--- recipe may be more than one product larger).
+-- seams that refuse to apply if they have moved, and the profile list gains a column at its
+-- end. One check constraint is loosened (a grown recipe may be more than one product larger).
 -- Rollback: see ROLLBACK.md.
 begin;
 
@@ -165,20 +165,79 @@ select private.patch_function_096s(
   $find$'growProducts',changed.grow_products,$find$,
   $repl$'growProducts',changed.grow_products,'growCount',changed.grow_count,$repl$);
 
--- The numbers of a space's catalogs, for the manager (the profile list keeps its columns).
-create function public.list_team_catalog_grow_counts(p_team uuid)
-returns jsonb language plpgsql stable security definer set search_path = '' as $$
+-- The profile list (and the manager's snapshot, which reads it) says the number: one more column
+-- at the end. The return type grows, so the function is dropped and made again, as
+-- 20261221140000 did: the body below is the live one with `grow_count` added, and the drop
+-- refuses to run if the live body is not the one this was copied from. A reader that does not
+-- know the column ignores it.
+do $guard$
+begin
+  if pg_catalog.md5(pg_catalog.pg_get_functiondef('public.list_team_catalog_update_profiles(uuid)'::regprocedure))
+     <> '7b62ce3eefb3fdd49c98b1b4bd5f3923' then
+    raise exception 'CATALOG_PROFILE_LIST_CHANGED';
+  end if;
+end $guard$;
+drop function public.list_team_catalog_update_profiles(uuid);
+create function public.list_team_catalog_update_profiles(p_team uuid)
+ RETURNS TABLE(catalog_material_id uuid, refresh_images boolean, refresh_texts boolean, grow_products boolean, random_link_variation boolean, restitch boolean, version bigint, updated_at timestamp with time zone, last_error_at timestamp with time zone, restitch_status text, restitch_blocked_code text, reconciliation_required boolean, last_result text, latest_attempt_at timestamp with time zone, last_successful_at timestamp with time zone, schedule jsonb, video_variant_count integer, creative_kind text, creatives jsonb, grow_count integer)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 begin
   if auth.uid() is null or not private.can(p_team, 'view', auth.uid()) then
     raise exception 'PERMISSION_DENIED' using errcode = '42501';
   end if;
-  return coalesce((
-    select jsonb_object_agg(profile.catalog_material_id, profile.grow_count)
-      from public.team_catalog_update_profiles as profile
-     where profile.team_id = p_team and profile.grow_count is not null), '{}'::jsonb);
-end $$;
-revoke all on function public.list_team_catalog_grow_counts(uuid) from public, anon;
-grant execute on function public.list_team_catalog_grow_counts(uuid) to authenticated, service_role;
+  return query
+    select profile.catalog_material_id, profile.refresh_images, profile.refresh_texts,
+           profile.grow_products, profile.random_link_variation, profile.restitch,
+           profile.version, profile.updated_at, catalog.last_update_error_at,
+           case when private.catalog_has_usable_spare(profile.catalog_material_id) then 'ready'
+           when exists (
+             select 1 from private.catalog_restitch_jobs as job
+             where job.catalog_material_id = profile.catalog_material_id and job.state = 'leased' and job.lease_expires_at > clock_timestamp()
+           ) then 'preparing'
+           when exists (
+             select 1 from private.catalog_restitch_jobs as job
+             where job.catalog_material_id = profile.catalog_material_id
+               and private.catalog_restitch_visible_error(profile.catalog_material_id) is not null
+           ) then 'blocked'
+           else 'waiting' end,
+           private.catalog_restitch_visible_error(profile.catalog_material_id), (coalesce(item.reconciliation_required, false) or exists (
+             select 1 from private.catalog_update_reconciliations pending
+             where pending.catalog_material_id=profile.catalog_material_id)),
+           latest.result, latest.started_at,
+           (select max(attempt.delivery_verified_at)
+              from public.team_catalog_update_attempts as attempt
+             where attempt.catalog_material_id = profile.catalog_material_id
+               and attempt.team_id = p_team
+               and attempt.result = 'success'
+               and attempt.delivery_verified_at is not null), profile.schedule,profile.video_variant_count,
+           case when catalog.settings_snapshot->>'_catalogCreativeKind' in ('video','image') then catalog.settings_snapshot->>'_catalogCreativeKind' end,
+           case when jsonb_typeof(catalog.settings_snapshot->'_catalogCreatives') = 'array' then
+             (select coalesce(jsonb_agg(jsonb_build_object('alias', c.value->'alias', 'kind', c.value->'kind') order by c.ordinality), '[]'::jsonb)
+                from jsonb_array_elements(catalog.settings_snapshot->'_catalogCreatives') with ordinality c) end,
+           profile.grow_count::integer
+    from public.team_catalog_update_profiles as profile
+    join public.team_product_catalogs as catalog
+      on catalog.material_id = profile.catalog_material_id
+    join private.live_product_catalogs(p_team) as live
+      on live.catalog_material_id = profile.catalog_material_id
+    left join public.team_catalog_updater_items as item
+      on item.catalog_material_id = profile.catalog_material_id
+    left join lateral (
+      select attempt.result, attempt.started_at
+        from public.team_catalog_update_attempts as attempt
+       where attempt.catalog_material_id = profile.catalog_material_id
+         and attempt.team_id = p_team
+       order by attempt.started_at desc, attempt.attempt_id desc
+       limit 1
+    ) as latest on true
+    where profile.team_id = p_team;
+end;
+$function$;
+revoke all on function public.list_team_catalog_update_profiles(uuid) from public, anon;
+grant execute on function public.list_team_catalog_update_profiles(uuid) to authenticated, service_role;
 
 -- The space's default for new catalogs: null is the 1–5 draw.
 create function public.get_team_catalog_updater_grow_count(p_team uuid)
