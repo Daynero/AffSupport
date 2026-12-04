@@ -53,6 +53,12 @@ export interface ToastInput {
    * place of `progress` and `stageLabel`: one bar cannot say two things.
    */
   tracks?: readonly ToastTrack[];
+  /**
+   * False for work still running (owner, 2026-12-04): closing the only sign of an upload left
+   * no way to tell whether it went on, and no way to stop it. Such a toast offers its own
+   * Cancel as the action and goes away when the work ends.
+   */
+  dismissible?: boolean;
 }
 
 export interface ToastTrack {
@@ -287,14 +293,16 @@ function ToastRegion({
                 {toast.action.label}
               </Button>
             )}
-            <IconButton
-              size="sm"
-              className="ui-toast-dismiss"
-              label={t('toastDismiss')}
-              onClick={() => onDismiss(toast.id)}
-            >
-              <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            </IconButton>
+            {toast.dismissible !== false && (
+              <IconButton
+                size="sm"
+                className="ui-toast-dismiss"
+                label={t('toastDismiss')}
+                onClick={() => onDismiss(toast.id)}
+              >
+                <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
+            )}
           </div>
         </div>
       ))}

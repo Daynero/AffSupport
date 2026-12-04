@@ -107,9 +107,26 @@ describe('upload toast with the stitching cut first', () => {
   });
 
   it('keeps one bar, in confirmed items, for an upload with nothing to cut', () => {
-    const input = workspaceToastInput(group({ progress: 42 }), t);
+    const idle = group({ progress: 42 }).items.map(item => ({
+      ...item,
+      state: 'pending' as const
+    }));
+    const input = workspaceToastInput(group({ progress: 42, items: idle }), t);
     expect(input.tracks).toBeUndefined();
     expect(input.progress).toBe(0);
     expect(input.stageLabel).toBe('teamWorkspaceStageTransfer');
+  });
+
+  it('stays on screen while running and offers Cancel, which stops the upload', () => {
+    const controller = new AbortController();
+    const input = workspaceToastInput(group({}), t, controller);
+    expect(input.dismissible).toBe(false);
+    expect(input.action?.label).toBe('teamCancel');
+    void input.action!.run();
+    expect(controller.signal.aborted).toBe(true);
+  });
+
+  it('moves the single bar while files are on their way and none is confirmed', () => {
+    expect(workspaceToastInput(group({}), t).progress).toBe('indeterminate');
   });
 });

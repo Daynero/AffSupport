@@ -112,6 +112,46 @@ describe('toast progress accessibility', () => {
     expect(screen.getByText('2 folders found')).toBeTruthy();
   });
 
+  it('draws two lines of work and keeps a running toast open with only its Cancel', () => {
+    render(
+      <ToastProvider>
+        <Capture />
+      </ToastProvider>
+    );
+    act(() => {
+      api.push({
+        tone: 'info',
+        text: 'Running',
+        sticky: true,
+        dismissible: false,
+        action: { label: 'Cancel', run: () => {} },
+        tracks: [
+          {
+            id: 'cut',
+            label: 'Cutting',
+            value: 'indeterminate',
+            detail: '0 of 2',
+            color: 'secondary',
+            active: true
+          },
+          {
+            id: 'send',
+            label: 'Sending',
+            value: 0,
+            detail: 'after cutting',
+            color: 'info',
+            active: false
+          }
+        ]
+      });
+    });
+    expect(screen.getAllByRole('progressbar')).toHaveLength(2);
+    expect(screen.getByText('0 of 2')).toBeTruthy();
+    expect(screen.getByText('after cutting')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(document.querySelector('.ui-toast-dismiss')).toBeNull();
+  });
+
   it('changes the announced percentage only at meaningful five-point steps', () => {
     render(
       <ToastProvider>

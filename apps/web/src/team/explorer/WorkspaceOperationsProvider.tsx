@@ -189,7 +189,7 @@ export function WorkspaceOperationsProvider({
       toastIds.current.delete(id);
     }
     for (const group of visible) {
-      const input = workspaceToastInput(group, t);
+      const input = workspaceToastInput(group, t, activeControllers.current.get(group.id));
       const existing = toastIds.current.get(group.id);
       if (existing === undefined) toastIds.current.set(group.id, toastPush(input));
       else toastUpdate(existing, input);

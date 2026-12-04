@@ -94,8 +94,12 @@ export const STAGE_LABEL: Record<LocalOperationStage, TranslationKey> = {
  */
 export function workspaceToastInput(
   group: WorkspaceOperationGroup,
-  t: ReturnType<typeof useI18n>['t']
+  t: ReturnType<typeof useI18n>['t'],
+  controller?: AbortController
 ): ToastInput {
+  const cancel = controller
+    ? () => controller.abort(Object.assign(new Error('CANCELED'), { code: 'CANCELED' }))
+    : null;
   const confirmed = group.items.filter(item => item.state === 'succeeded').length;
   const total = group.items.length;
   // Confirmed items, not bytes: a large file fully sent is not yet a file in the space.
@@ -103,14 +107,24 @@ export function workspaceToastInput(
     group.stage === 'transferring'
       ? Math.min(99, Math.floor((confirmed * 100) / Math.max(1, total)))
       : null;
-  const base = { tone: 'info' as const, sticky: true, text: t('teamOperationRunning') };
+  // A running upload stays on screen and can be stopped (owner, 2026-12-04): thirty files
+  // dropped by mistake used to leave nothing to do but wait and delete them afterwards.
+  const base = {
+    tone: 'info' as const,
+    sticky: true,
+    text: t('teamOperationRunning'),
+    ...(cancel ? { dismissible: false, action: { label: t('teamCancel'), run: cancel } } : {})
+  };
+  const running = group.items.some(item => item.state === 'running');
   const cut = group.preparation;
   if (!cut || sent === null)
     return {
       ...base,
       stageLabel: t(STAGE_LABEL[group.stage]),
       detail: t('teamWorkspaceItemsProgress', { done: confirmed, total }),
-      progress: sent ?? group.progress ?? 'indeterminate'
+      // Nothing confirmed yet while files are on their way: the bar moves instead of a still 0%.
+      progress:
+        sent === 0 && running ? 'indeterminate' : (sent ?? group.progress ?? 'indeterminate')
     };
   const cutDone = cut.done >= cut.total;
   // Bytes on their way say the line is moving even before the first file is confirmed.
