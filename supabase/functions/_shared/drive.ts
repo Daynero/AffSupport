@@ -639,12 +639,7 @@ export class GoogleDriveClient {
     namePrefix?: string;
     /** Restrict app-owned cache discovery without listing unrelated files. */
     appProperty?: { key: string; value: string };
-    /** Files per page, 1–1000 (Drive's own bound); 100 when not given. */
-    pageSize?: number;
   }): Promise<DriveListingPage> {
-    const pageSize = input.pageSize ?? 100;
-    if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 1000)
-      throw new TeamFunctionError('INVALID_INPUT');
     const url = new URL('https://www.googleapis.com/drive/v3/files');
     url.searchParams.set(
       'q',
@@ -662,7 +657,7 @@ export class GoogleDriveClient {
       );
     }
     url.searchParams.set('fields', `nextPageToken,incompleteSearch,files(${FILE_FIELDS})`);
-    url.searchParams.set('pageSize', String(pageSize));
+    url.searchParams.set('pageSize', '100');
     url.searchParams.set('supportsAllDrives', 'true');
     url.searchParams.set('includeItemsFromAllDrives', 'true');
     if (input.pageToken) url.searchParams.set('pageToken', input.pageToken);
@@ -673,6 +668,62 @@ export class GoogleDriveClient {
     const response = await this.#request(url);
     const payload: unknown = await response.json().catch(() => null);
     return parseListing(payload);
+  }
+
+  /**
+   * The names in a folder, for planning a free one. Only id and name are asked for: with the
+   * full metadata Drive returns fewer than the page size asked (production 2026-12-04: a name
+   * plan read 100 a page, ten pages, and a 1001-file «Restitched» folder stopped every restitch).
+   */
+  async listChildNames(input: {
+    parentId: string;
+    pageToken?: string | null;
+    driveId?: string | null;
+    namePrefix?: string;
+  }): Promise<{
+    files: Array<{ id: string; name: string }>;
+    nextPageToken: string | null;
+    incompleteSearch: boolean;
+    invalidEntries: number;
+  }> {
+    const escape = (text: string) => text.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
+    let query = `'${escape(input.parentId)}' in parents and trashed = false`;
+    if (input.namePrefix !== undefined) query += ` and name contains '${escape(input.namePrefix)}'`;
+    const url = new URL('https://www.googleapis.com/drive/v3/files');
+    url.searchParams.set('q', query);
+    url.searchParams.set('fields', 'nextPageToken,incompleteSearch,files(id,name)');
+    url.searchParams.set('pageSize', '1000');
+    url.searchParams.set('supportsAllDrives', 'true');
+    url.searchParams.set('includeItemsFromAllDrives', 'true');
+    if (input.pageToken) url.searchParams.set('pageToken', input.pageToken);
+    if (input.driveId) {
+      url.searchParams.set('corpora', 'drive');
+      url.searchParams.set('driveId', input.driveId);
+    }
+    const response = await this.#request(url);
+    const payload: unknown = await response.json().catch(() => null);
+    if (
+      !isRecord(payload) ||
+      !Array.isArray(payload.files) ||
+      (payload.nextPageToken !== undefined &&
+        (typeof payload.nextPageToken !== 'string' || payload.nextPageToken.length === 0)) ||
+      (payload.incompleteSearch !== undefined && typeof payload.incompleteSearch !== 'boolean')
+    )
+      throw new TeamFunctionError('INVALID_RESPONSE');
+    const files = payload.files.flatMap(file =>
+      isRecord(file) &&
+      typeof file.id === 'string' &&
+      file.id.length > 0 &&
+      typeof file.name === 'string'
+        ? [{ id: file.id, name: file.name }]
+        : []
+    );
+    return {
+      files,
+      nextPageToken: typeof payload.nextPageToken === 'string' ? payload.nextPageToken : null,
+      incompleteSearch: payload.incompleteSearch === true,
+      invalidEntries: payload.files.length - files.length
+    };
   }
 
   async getStartPageToken(driveId: string | null): Promise<string> {

@@ -93,30 +93,54 @@ describe('Drive listing coverage', () => {
       nextPageToken: null
     });
   });
-  it('reads 100 files a page unless asked for more, up to Drive’s 1000', async () => {
+  it('reads a folder’s names alone, a thousand a page (production 2026-12-04)', async () => {
+    const pages = [
+      {
+        files: [
+          { id: 'a', name: "O'Brien.mp4" },
+          { id: 'b', name: 'clip.mp4' }
+        ],
+        nextPageToken: 'p2'
+      },
+      { files: [{ id: 'c', name: 'clip (2).mp4' }, { id: '', name: 'nameless' }, { name: 'x' }] }
+    ];
     const read = vi
       .fn<typeof fetch>()
-      .mockImplementation(async () => new Response(JSON.stringify({ files: [] }), { status: 200 }));
+      .mockImplementation(async () => new Response(JSON.stringify(pages.shift()), { status: 200 }));
     const drive = new GoogleDriveClient('test-token-long-enough', read);
-    await drive.listChildren({ parentId: 'root' });
-    await drive.listChildren({ parentId: 'root', pageSize: 1000 });
-    const sizes = read.mock.calls.map(([url]) => (url as URL).searchParams.get('pageSize'));
-    expect(sizes).toEqual(['100', '1000']);
-    for (const pageSize of [0, 1001, 1.5])
-      await expect(drive.listChildren({ parentId: 'root', pageSize })).rejects.toThrow(
-        'INVALID_INPUT'
-      );
-    expect(read).toHaveBeenCalledTimes(2);
+    const first = await drive.listChildNames({ parentId: "it's", namePrefix: "O'B" });
+    expect(first).toEqual({
+      files: [
+        { id: 'a', name: "O'Brien.mp4" },
+        { id: 'b', name: 'clip.mp4' }
+      ],
+      nextPageToken: 'p2',
+      incompleteSearch: false,
+      invalidEntries: 0
+    });
+    const second = await drive.listChildNames({ parentId: 'root', pageToken: 'p2', driveId: 'd' });
+    expect(second).toMatchObject({ nextPageToken: null, invalidEntries: 2 });
+    const [url] = read.mock.calls[0]! as [URL];
+    // Full metadata makes Drive return fewer than asked; two fields keep the page whole.
+    expect(url.searchParams.get('fields')).toBe('nextPageToken,incompleteSearch,files(id,name)');
+    expect(url.searchParams.get('pageSize')).toBe('1000');
+    expect(url.searchParams.get('q')).toBe(
+      "'it\\'s' in parents and trashed = false and name contains 'O\\'B'"
+    );
+    const [paged] = read.mock.calls[1]! as [URL];
+    expect(paged.searchParams.get('pageToken')).toBe('p2');
+    expect(paged.searchParams.get('driveId')).toBe('d');
+    await expect(
+      client({ files: [], nextPageToken: '' }).listChildNames({ parentId: 'root' })
+    ).rejects.toThrow('INVALID_RESPONSE');
   });
-  it('plans a name in a folder past 1000 files (production 2026-12-04)', () => {
-    // A name plan reads at most ten pages: at 100 a page the 1001st file in «Restitched»
-    // stopped every catalog video of the space with RATE_LIMITED.
+  it('plans a name from the names-only listing', () => {
     const source = readFileSync(
       new URL('../supabase/functions/drive-ops/index.ts', import.meta.url),
       'utf8'
     );
     const plan = source.slice(source.indexOf('async function nameCandidates('));
-    expect(plan.slice(0, plan.indexOf('\n}\n'))).toMatch(/listChildren\(\{[^}]*pageSize: 1000/u);
+    expect(plan.slice(0, plan.indexOf('\n}\n'))).toContain('client.listChildNames(');
   });
   it('distinguishes a valid page from completed pagination', async () => {
     const pages = listingPages(201);
