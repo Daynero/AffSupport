@@ -397,6 +397,59 @@ it('says the restitch round is waiting for the agent instead of a bare 0 of N', 
   const stop = screen.getByRole('button', { name: en.catalogStopVideosHint });
   expect((stop as HTMLButtonElement).disabled).toBe(true);
 });
+// Production 2026-12-04: three catalogs stood on «preparing videos» for fourteen hours — the
+// computer they were handed to was gone and the row's stop was disabled.
+it('stops the first videos from the row by the set the row showed', async () => {
+  const setId = '23000000-0000-4000-8000-000000000781';
+  const item = row('1', 'polo.mp4', {
+    videoGeneration: {
+      setId,
+      requestedCount: 1,
+      registeredCount: 0,
+      state: 'accepted',
+      waitReason: 'AGENT_REQUIRED'
+    }
+  });
+  const api = client([item], running, {
+    cancelCatalogInitialVideo: vi.fn().mockResolvedValue(true)
+  });
+  renderDialog(api);
+  await screen.findByLabelText('polo.mp4 catalog');
+  const stop = screen.getByRole('button', { name: en.catalogStopVideosAction });
+  expect((stop as HTMLButtonElement).disabled).toBe(false);
+  await userEvent.click(stop);
+  await waitFor(() => expect(api.cancelCatalogInitialVideo).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(api.cancelCatalogInitialVideo!).mock.calls[0]!.slice(0, 3)).toEqual([
+    TEAM_ID,
+    item.catalogId,
+    setId
+  ]);
+  expect(api.cancelCatalogUpdate).not.toHaveBeenCalled();
+  expect(await screen.findByText(en.catalogStopVideosDone)).toBeTruthy();
+});
+it('says the server stopped videos nobody was going to make, and runs them again', async () => {
+  const item = row('1', 'polo.mp4', {
+    profile: { ...profileFor('23000000-0000-4000-8000-000000000001'), restitch: true },
+    videoGeneration: {
+      setId: '23000000-0000-4000-8000-000000000782',
+      requestedCount: 1,
+      registeredCount: 0,
+      state: 'canceled',
+      cancelCode: 'AGENT_REQUIRED'
+    }
+  });
+  const api = client([item], running);
+  renderDialog(api);
+  await screen.findByLabelText('polo.mp4 catalog');
+  const problem = document.querySelector('.catalog-row-problem');
+  expect(problem?.textContent).toContain(
+    en.catalogVideosAutoStopped.replace('{reason}', en.catalogWaitAgentRequired)
+  );
+  await userEvent.click(screen.getByRole('button', { name: en.catalogVideosRunAgain }));
+  await waitFor(() =>
+    expect(api.runCatalogUpdateNow).toHaveBeenCalledWith(TEAM_ID, [item.catalogId])
+  );
+});
 it('waits for automatic background recovery without a manual resume/settings action', async () => {
   retryBackgroundRecovery.mockClear();
   const item = row('1', 'polo.mp4', {
