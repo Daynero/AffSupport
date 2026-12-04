@@ -3197,6 +3197,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogStopVideosNothing: 'Зупиняти вже нічого: ці відео готові або їх уже зупинено.',
   catalogVideosAutoStopped: 'Відео не зроблено, створення зупинено. {reason}',
   catalogVideosRunAgain: 'Запустити ще раз',
+  catalogStopVideosNotYours:
+    'Готуємо відео для цього каталогу. Зупинити їх може той, хто їх запустив',
   catalogStopVideosHint:
     'Готуємо відео для цього каталогу — оновити його можна, коли вони будуть готові',
   catalogBulkSkippedRunning:

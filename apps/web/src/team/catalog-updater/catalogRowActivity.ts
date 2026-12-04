@@ -62,11 +62,14 @@ const IDLE: CatalogRowActivity = {
 const VIDEO_WORK = ['accepted', 'preparing', 'cancel_requested'];
 
 /**
- * Whether the row's «Stop» can stop videos made outside a round: there is a set, and it is not
- * already made, stopped or stopping.
+ * Whether the row's «Stop» can stop videos made outside a round: there is a set, it is not
+ * already made, stopped or stopping, and the server says this person may (`canStop` — only the
+ * one who created the catalog; everyone else was answered «no permission» after pressing).
  */
 export function catalogVideosStoppable(row: CatalogRegistryRow): boolean {
-  const state = row.videoGeneration?.state;
+  const generation = row.videoGeneration;
+  if (!generation || generation.canStop !== true) return false;
+  const state = generation.state;
   return state === 'accepted' || state === 'preparing' || state === 'unknown';
 }
 

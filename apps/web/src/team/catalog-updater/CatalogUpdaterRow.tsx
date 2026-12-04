@@ -530,7 +530,9 @@ export function CatalogUpdaterRow({
                       ? t('catalogStopVerifyingHint')
                       : stopsVideos
                         ? t('catalogStopVideosAction')
-                        : t('catalogStopVideosHint')
+                        : row.videoGeneration?.state === 'cancel_requested'
+                          ? t('catalogStopVideosHint')
+                          : t('catalogStopVideosNotYours')
               }
               disabled={
                 busy ||

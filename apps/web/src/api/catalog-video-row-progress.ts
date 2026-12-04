@@ -14,13 +14,22 @@ export interface CatalogVideoRowProgress extends SharedProgress {
    * (AGENT_STALLED). Absent when a person pressed stop. The manager offers to run them again.
    */
   cancelCode?: string;
+  /**
+   * The person reading the row may stop these first videos: they created the catalog, and the
+   * set can still be stopped. The server lets nobody else, so nobody else is offered the stop.
+   */
+  canStop?: true;
 }
 
 const CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
 
 export function parseCatalogVideoRowProgress(value: unknown): CatalogVideoRowProgress | null {
   const progress = parseSharedProgress(value);
-  if (!progress || progress.state !== 'canceled') return progress;
-  const code = (value as { cancelCode?: unknown }).cancelCode;
-  return typeof code === 'string' && CODE.test(code) ? { ...progress, cancelCode: code } : progress;
+  if (!progress) return progress;
+  const row = value as { cancelCode?: unknown; canStop?: unknown };
+  if (progress.state !== 'canceled')
+    return row.canStop === true ? { ...progress, canStop: true } : progress;
+  return typeof row.cancelCode === 'string' && CODE.test(row.cancelCode)
+    ? { ...progress, cancelCode: row.cancelCode }
+    : progress;
 }

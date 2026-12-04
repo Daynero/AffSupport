@@ -392,9 +392,10 @@ it('says the restitch round is waiting for the agent instead of a bare 0 of N', 
   // 072 П5: the reason stands in the row's problem line, in the catalog's own words.
   const problem = document.querySelector('.catalog-row-problem');
   expect(problem?.textContent).toContain(en.catalogWaitAgentRequired);
-  // Work is under way: the row offers Stop (here: why it cannot), never «run».
+  // Work is under way: the row offers Stop, never «run». These videos are not this person's to
+  // stop (the server did not say `canStop`), so the stop says who can instead of failing.
   expect(screen.queryByRole('button', { name: /Update polo\.mp4 catalog now/ })).toBeNull();
-  const stop = screen.getByRole('button', { name: en.catalogStopVideosHint });
+  const stop = screen.getByRole('button', { name: en.catalogStopVideosNotYours });
   expect((stop as HTMLButtonElement).disabled).toBe(true);
 });
 // Production 2026-12-04: three catalogs stood on «preparing videos» for fourteen hours — the
@@ -407,7 +408,8 @@ it('stops the first videos from the row by the set the row showed', async () => 
       requestedCount: 1,
       registeredCount: 0,
       state: 'accepted',
-      waitReason: 'AGENT_REQUIRED'
+      waitReason: 'AGENT_REQUIRED',
+      canStop: true
     }
   });
   const api = client([item], running, {

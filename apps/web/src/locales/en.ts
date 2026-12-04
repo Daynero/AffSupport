@@ -3212,6 +3212,8 @@ export const en = {
   catalogStopVideosNothing: 'Nothing left to stop: these videos are made or already stopped.',
   catalogVideosAutoStopped: 'The videos were not made; their creation was stopped. {reason}',
   catalogVideosRunAgain: 'Run again',
+  catalogStopVideosNotYours:
+    'Videos for this catalog are being made. Whoever started them can stop them',
   catalogStopVideosHint:
     'Videos for this catalog are being made — it can be updated once they are ready',
   catalogBulkSkippedRunning:

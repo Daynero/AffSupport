@@ -4351,3 +4351,13 @@ drop the three functions and the index, and patch the two anchors back
 (`s.update_attempt_id is not null and s.native_instance_id is null` in place of the condition
 that names `catalog_video_foreground_authorities`; remove the `'cancelCode'` pair). Sets already stopped stay stopped; an older page ignores `cancelCode`, and a page that
 calls the dropped function says the command is not supported.
+
+## 20261226900000 — the manager row is told whether this person may stop a catalog's first videos
+
+Adds `private.catalog_initial_video_stoppable_by(uuid, uuid, uuid)` and patches one anchor of
+`private.catalog_registry_video_generation(uuid, uuid)`: the set's progress carries
+`canStop: true` for the creator of first videos that can still be stopped. The cancel function of
+20261226890000 is unchanged and stays the authority. No table, column or index. Undo: remove the
+`'canStop'` pair from the registry and drop the helper. A page that needs `canStop` then offers no
+stop for first videos to anyone (the sweep still closes sets nothing will make), so undo the web
+change with it, or keep this migration.

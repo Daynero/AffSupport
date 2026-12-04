@@ -98,11 +98,20 @@ describe('catalogRowActivity', () => {
   // Production 2026-12-04: first videos handed to a computer that was gone could not be stopped.
   it('the first videos can be stopped while they wait or are made, not while they stop', () => {
     const at = (state: NonNullable<CatalogRegistryRow['videoGeneration']>['state']) =>
-      row({ videoGeneration: { setId: SET, requestedCount: 1, registeredCount: 0, state } });
+      row({
+        videoGeneration: { setId: SET, requestedCount: 1, registeredCount: 0, state, canStop: true }
+      });
     for (const state of ['accepted', 'preparing', 'unknown'] as const)
       expect(catalogVideosStoppable(at(state))).toBe(true);
     for (const state of ['cancel_requested', 'canceled', 'ready'] as const)
       expect(catalogVideosStoppable(at(state))).toBe(false);
+    // Only the catalog's creator is told `canStop`; nobody else is offered a stop that would be
+    // answered «no permission».
+    const others = row({
+      videoGeneration: { setId: SET, requestedCount: 1, registeredCount: 0, state: 'accepted' }
+    });
+    expect(catalogVideosStoppable(others)).toBe(false);
+    expect(catalogRowActivity(others, NOW)).toMatchObject({ active: true, stop: 'videos' });
     expect(catalogVideosStoppable(row())).toBe(false);
   });
 
