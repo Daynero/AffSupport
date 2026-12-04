@@ -1,5 +1,5 @@
 begin;
-select plan(19);
+select plan(23);
 
 -- Production 2026-12-04: a catalog's first videos were handed to the background work of a computer
 -- that was then signed out. Nothing could stop them and nothing ever closed them.
@@ -106,16 +106,20 @@ select is(pg_temp.registry((select id from windowed))->>'waitReason',null,'and t
 
 -- 4. The manager's stop.
 create temporary table mine as select pg_temp.first_videos('mine',interval '5 minutes','c0890000-0000-4000-8000-0000000000a3') id;
+select is(pg_temp.registry((select id from mine))->>'canStop',null,'a reader with no person behind it is offered no stop');
 select pg_temp.as_user('c0890000-0000-4000-8000-000000000002');
+select is(pg_temp.registry((select id from mine))->>'canStop',null,'another member''s row offers no stop');
 select throws_ok($$select public.cancel_team_catalog_initial_video_as_actor('c0890000-0000-4000-8000-000000000011',(select id from mine),pg_temp.vset((select id from mine)),gen_random_uuid(),'c0890000-0000-4000-8000-000000000002')$$,
  '42501','PERMISSION_DENIED','another member cannot stop videos made in the creator''s name');
 select pg_temp.as_user('c0890000-0000-4000-8000-000000000001');
+select is(pg_temp.registry((select id from mine))->>'canStop','true','the creator''s row offers the stop');
 select is(public.cancel_team_catalog_initial_video_as_actor('c0890000-0000-4000-8000-000000000011',(select id from mine),gen_random_uuid(),gen_random_uuid(),'c0890000-0000-4000-8000-000000000001'),
  false,'a set the row did not show stops nothing');
 select is(public.cancel_team_catalog_initial_video_as_actor('c0890000-0000-4000-8000-000000000011',(select id from mine),pg_temp.vset((select id from mine)),gen_random_uuid(),'c0890000-0000-4000-8000-000000000001'),
  true,'the creator stops the first videos from the manager');
 select is(pg_temp.state((select id from mine)),'canceled','they are stopped');
 select is(pg_temp.registry((select id from mine))->>'cancelCode',null,'a stop a person pressed carries no automatic reason');
+select is(pg_temp.registry((select id from mine))->>'canStop',null,'stopped videos offer no stop');
 select pg_temp.as_user(null);
 
 select * from finish();

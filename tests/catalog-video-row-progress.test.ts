@@ -71,6 +71,18 @@ it('carries why the server stopped a set only for a stopped set (2026-12-04)', (
   );
 });
 
+it('carries whether this person may stop the videos, only as a plain yes', () => {
+  expect(parseCatalogVideoRowProgress({ ...progress, canStop: true })).toEqual({
+    ...progress,
+    canStop: true
+  });
+  for (const canStop of [false, 'true', 1, null])
+    expect(parseCatalogVideoRowProgress({ ...progress, canStop })).toEqual(progress);
+  expect(
+    parseCatalogVideoRowProgress({ ...progress, state: 'canceled', canStop: true })
+  ).not.toHaveProperty('canStop');
+});
+
 it('keeps an R2 Launch’s sets for the page that hands them over, dropping malformed ones (057 T119)', () => {
   const sets = [
     { setId: progress.setId, requestedCount: 3, registeredCount: 1 },
