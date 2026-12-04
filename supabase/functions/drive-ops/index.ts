@@ -840,11 +840,15 @@ async function nameCandidates(
   const output: Array<{ materialId: string; name: string }> = [];
   let pageToken: string | null = null;
   for (let page = 0; page < maximumPages; page += 1) {
+    // Production 2026-12-04: a folder past 1000 files (100 a page, ten pages) refused every
+    // name plan as RATE_LIMITED, and a space's catalog videos stopped at its 1001st restitch.
+    // A whole page is one request either way, so the same ten requests now read 10 000.
     const result = await client.listChildren({
       parentId: destination.id,
       pageToken,
       driveId: destination.driveId,
-      namePrefix
+      namePrefix,
+      pageSize: 1000
     });
     if (result.incompleteSearch || result.invalidEntries > 0)
       throw new TeamFunctionError('INVALID_RESPONSE', { retryable: true });

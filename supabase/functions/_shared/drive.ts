@@ -639,7 +639,12 @@ export class GoogleDriveClient {
     namePrefix?: string;
     /** Restrict app-owned cache discovery without listing unrelated files. */
     appProperty?: { key: string; value: string };
+    /** Files per page, 1–1000 (Drive's own bound); 100 when not given. */
+    pageSize?: number;
   }): Promise<DriveListingPage> {
+    const pageSize = input.pageSize ?? 100;
+    if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 1000)
+      throw new TeamFunctionError('INVALID_INPUT');
     const url = new URL('https://www.googleapis.com/drive/v3/files');
     url.searchParams.set(
       'q',
@@ -657,7 +662,7 @@ export class GoogleDriveClient {
       );
     }
     url.searchParams.set('fields', `nextPageToken,incompleteSearch,files(${FILE_FIELDS})`);
-    url.searchParams.set('pageSize', '100');
+    url.searchParams.set('pageSize', String(pageSize));
     url.searchParams.set('supportsAllDrives', 'true');
     url.searchParams.set('includeItemsFromAllDrives', 'true');
     if (input.pageToken) url.searchParams.set('pageToken', input.pageToken);

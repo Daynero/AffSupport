@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { GoogleDriveClient } from '../supabase/functions/_shared/drive';
 import { providerFile, listingPages } from './fixtures/catalog-sync';
 
@@ -91,6 +92,31 @@ describe('Drive listing coverage', () => {
       invalidEntries: 0,
       nextPageToken: null
     });
+  });
+  it('reads 100 files a page unless asked for more, up to Drive’s 1000', async () => {
+    const read = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => new Response(JSON.stringify({ files: [] }), { status: 200 }));
+    const drive = new GoogleDriveClient('test-token-long-enough', read);
+    await drive.listChildren({ parentId: 'root' });
+    await drive.listChildren({ parentId: 'root', pageSize: 1000 });
+    const sizes = read.mock.calls.map(([url]) => (url as URL).searchParams.get('pageSize'));
+    expect(sizes).toEqual(['100', '1000']);
+    for (const pageSize of [0, 1001, 1.5])
+      await expect(drive.listChildren({ parentId: 'root', pageSize })).rejects.toThrow(
+        'INVALID_INPUT'
+      );
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+  it('plans a name in a folder past 1000 files (production 2026-12-04)', () => {
+    // A name plan reads at most ten pages: at 100 a page the 1001st file in «Restitched»
+    // stopped every catalog video of the space with RATE_LIMITED.
+    const source = readFileSync(
+      new URL('../supabase/functions/drive-ops/index.ts', import.meta.url),
+      'utf8'
+    );
+    const plan = source.slice(source.indexOf('async function nameCandidates('));
+    expect(plan.slice(0, plan.indexOf('\n}\n'))).toMatch(/listChildren\(\{[^}]*pageSize: 1000/u);
   });
   it('distinguishes a valid page from completed pagination', async () => {
     const pages = listingPages(201);
