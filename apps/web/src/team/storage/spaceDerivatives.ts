@@ -63,6 +63,11 @@ export interface SpaceCanvasEncoder {
     type: SpaceDerivativeType;
     quality: number;
   }): Promise<Blob | null>;
+  /**
+   * A frame shrunk to a few grey pixels, to tell a still picture from moving video; null when
+   * this browser cannot read pixels back. Optional: a maker without it samples the whole clip.
+   */
+  likeness?(frame: SpaceFrame): Promise<Uint8Array | null>;
 }
 
 export interface SpaceMadeDerivative extends SpaceDerivativeDeclaration {
@@ -98,6 +103,63 @@ export function fitWithin(
     width: Math.max(1, Math.round(width * scale)),
     height: Math.max(1, Math.round(height * scale))
   };
+}
+
+const LIKENESS_EDGE = 16;
+/** Mean grey difference (0–255) under which two shrunk frames are the same still picture. */
+const STILL_DIFFERENCE = 6;
+/** A still ending shorter than this share of the clip is left in the hover frames. */
+const STILL_TAIL_SHARE = 0.15;
+const TAIL_SEARCH_STEPS = 10;
+
+function sameStill(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length || a.length === 0) return false;
+  let total = 0;
+  for (let index = 0; index < a.length; index += 1) total += Math.abs(a[index]! - b[index]!);
+  return total / a.length < STILL_DIFFERENCE;
+}
+
+/**
+ * How much of the clip moves, in milliseconds (owner, 2026-12-04).
+ *
+ * A stitched creative ends on a still picture held for half an hour, and ten hover frames spread
+ * over thirty-five minutes were nine of that picture: the tile showed "two frames" of a minute
+ * of video. Where the clip ends on a still that holds for a good share of it, the start of that
+ * still is found by halving (the still runs to the end, so "looks like the last frame" is true
+ * from its start on) and the hover frames are spread over the video before it.
+ */
+export async function movingSpanMs(
+  reader: SpaceVideoReader,
+  likeness: (frame: SpaceFrame) => Promise<Uint8Array | null>,
+  signal?: AbortSignal
+): Promise<number> {
+  const seconds = reader.durationMs / 1000;
+  const look = async (at: number) => {
+    const frame = await reader.frameAt(at, signal);
+    try {
+      return await likeness(frame);
+    } finally {
+      frame.close?.();
+    }
+  };
+  const lastAt = Math.max(0, seconds - 0.5);
+  const last = await look(lastAt);
+  if (!last) return reader.durationMs;
+  const holds = async (at: number) => {
+    const here = await look(at);
+    return here !== null && sameStill(here, last);
+  };
+  // Not a long still ending: the whole clip is the video.
+  if (!(await holds(seconds * (1 - STILL_TAIL_SHARE)))) return reader.durationMs;
+  let moving = 0;
+  let still = seconds * (1 - STILL_TAIL_SHARE);
+  for (let step = 0; step < TAIL_SEARCH_STEPS; step += 1) {
+    const middle = (moving + still) / 2;
+    if (await holds(middle)) still = middle;
+    else moving = middle;
+  }
+  // A clip that is a still picture from its first second has nothing better to show.
+  return still < 1 ? reader.durationMs : Math.round(still * 1000);
 }
 
 /** Where each hover frame is taken: the middles of equal slices of the video. */
@@ -204,8 +266,12 @@ export async function deriveSpacePictures(
       if (slots.includes('sprite') && reader.durationMs > 0) {
         const frames: SpaceFrame[] = [];
         try {
-          for (const at of spriteTimes(reader.durationMs))
-            frames.push(await reader.frameAt(at, signal));
+          const span = encoder.likeness
+            ? await movingSpanMs(reader, frame => encoder.likeness!(frame), signal).catch(
+                () => reader.durationMs
+              )
+            : reader.durationMs;
+          for (const at of spriteTimes(span)) frames.push(await reader.frameAt(at, signal));
           const cell = fitWithin(reader.width, reader.height, SPACE_DERIVATIVE_SPRITE.frameMaxEdge);
           const columns = SPACE_DERIVATIVE_SPRITE.columns;
           const rows = Math.ceil(frames.length / columns);
@@ -339,6 +405,19 @@ export const browserPictureDecoder: SpacePictureDecoder = {
         const seeked = once(video, 'seeked');
         video.currentTime = Math.min(Math.max(0, seconds), Math.max(0, video.duration - 0.05));
         await timeout(seeked, frameSignal);
+        // A picture of this moment, not the element: the sprite draws its ten frames after the
+        // last seek, and ten references to the element were ten copies of the last frame.
+        const bitmap =
+          typeof createImageBitmap === 'function'
+            ? await createImageBitmap(video).catch(() => null)
+            : null;
+        if (bitmap)
+          return {
+            width: bitmap.width,
+            height: bitmap.height,
+            source: bitmap,
+            close: () => bitmap.close()
+          };
         return { width: video.videoWidth, height: video.videoHeight, source: video };
       },
       close
@@ -365,6 +444,32 @@ export const browserCanvasEncoder: SpaceCanvasEncoder = {
     for (const cell of cells)
       context.drawImage(cell.frame.source, cell.x, cell.y, cell.width, cell.height);
     return new Promise(resolve => canvas.toBlob(blob => resolve(blob), type, quality));
+  },
+  async likeness(frame) {
+    const canvas =
+      typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(LIKENESS_EDGE, LIKENESS_EDGE)
+        : typeof document !== 'undefined'
+          ? Object.assign(document.createElement('canvas'), {
+              width: LIKENESS_EDGE,
+              height: LIKENESS_EDGE
+            })
+          : null;
+    const context = canvas?.getContext('2d', { willReadFrequently: true }) as
+      CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
+    if (!context) return null;
+    try {
+      context.drawImage(frame.source, 0, 0, LIKENESS_EDGE, LIKENESS_EDGE);
+      const { data } = context.getImageData(0, 0, LIKENESS_EDGE, LIKENESS_EDGE);
+      const grey = new Uint8Array(LIKENESS_EDGE * LIKENESS_EDGE);
+      for (let index = 0; index < grey.length; index += 1)
+        grey[index] = Math.round(
+          (data[index * 4]! + data[index * 4 + 1]! + data[index * 4 + 2]!) / 3
+        );
+      return grey;
+    } catch {
+      return null;
+    }
   }
 };
 

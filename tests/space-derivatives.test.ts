@@ -44,6 +44,7 @@ import {
   deriveSpacePictures,
   fitWithin,
   spriteTimes,
+  movingSpanMs,
   type SpaceCanvasEncoder,
   type SpaceFrame,
   type SpacePictureDecoder
@@ -909,5 +910,34 @@ describe('an agent backfills under a lease', () => {
       errorCode: 'DERIVATIVE_REJECTED',
       derivatives: []
     });
+  });
+});
+
+describe('hover frames of a clip that ends on a long still (owner, 2026-12-04)', () => {
+  const reader = (movingSeconds: number, totalSeconds: number) => ({
+    durationMs: totalSeconds * 1000,
+    width: 100,
+    height: 100,
+    frameAt: async (at: number) => ({
+      width: 100,
+      height: 100,
+      // A moving clip changes picture every second; the still is one picture to the end.
+      source: (at < movingSeconds ? Math.floor(at) : -1) as never
+    }),
+    close: () => undefined
+  });
+  const likeness = async (frame: { source: unknown }) => {
+    const value = frame.source as number;
+    return new Uint8Array(4).fill(value < 0 ? 200 : value % 2 === 0 ? 0 : 120);
+  };
+
+  it('spreads the frames over the minute that moves, not the half hour of still', async () => {
+    const span = await movingSpanMs(reader(60, 35 * 60) as never, likeness as never);
+    expect(span).toBeGreaterThan(58_000);
+    expect(span).toBeLessThan(62_000);
+  });
+
+  it('keeps the whole clip when it does not end on a long still', async () => {
+    expect(await movingSpanMs(reader(120, 120) as never, likeness as never)).toBe(120_000);
   });
 });
