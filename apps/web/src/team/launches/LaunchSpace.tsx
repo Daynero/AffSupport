@@ -11,7 +11,8 @@ import { useLaunchListSelection } from './useLaunchListSelection.js';
 import { useOptionalToasts } from '../../components/toast';
 import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchBatchLoading, launchMutation } from './analytics';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { readLaunchSeed, type LaunchSeed } from './launchSeed';
 import {
   ChevronDown,
   Copy,
@@ -171,6 +172,8 @@ function LaunchSpaceContent({
   const [createOpen, setCreateOpen] = useState(false);
   /** `true`: the remembered or a new batch; a key: that batch, opened from the list. */
   const [showQuickCatalogs, setShowQuickCatalogs] = useState<boolean | string>(false);
+  /** Explorer's selection for the quick form, kept while that form is open. */
+  const [quickSeed, setQuickSeed] = useState<{ key: string; seed: LaunchSeed } | null>(null);
   const [quickListEpoch, setQuickListEpoch] = useState(0);
   /** Quick catalog batches above the grid: with any, the list is not «no launches yet». */
   const [quickCount, setQuickCount] = useState(0);
@@ -240,6 +243,23 @@ function LaunchSpaceContent({
   const sessionRequest = useRef(0);
   const listRequest = useRef(0);
   const open = query.launchId ?? null;
+  /*
+   * «Створити запуск» from Explorer's selection: the full form opens on `launch=new` with the
+   * selection as its creatives; the quick form opens over the list with it in its first row.
+   * One file from the preview's «Запустити» arrives the older way, by id and name.
+   */
+  const seed = useMemo(() => readLaunchSeed(teamId, query.launchSeed), [teamId, query.launchSeed]);
+  const initialSeed = useMemo(
+    () =>
+      open !== 'new'
+        ? null
+        : seed?.mode === 'full'
+          ? seed
+          : query.launchMaterialId
+            ? { materials: [{ id: query.launchMaterialId, name: query.launchMaterialName ?? '' }] }
+            : null,
+    [open, seed, query.launchMaterialId, query.launchMaterialName]
+  );
   const [campaignTemplate, setCampaignTemplate] =
     useState<NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['campaign']>(null);
   const nameRead = useRef(0);
@@ -310,6 +330,17 @@ function LaunchSpaceContent({
       replace,
       false
     );
+  // The quick form is not in the address: it opens once, and the key leaves the address so a
+  // later reload or «Назад» does not open it again over whatever is on screen then.
+  useEffect(() => {
+    if (seed?.mode !== 'quick' || open || !query.launchSeed) return;
+    if (actorId && can('upload')) {
+      setQuickSeed({ key: query.launchSeed, seed });
+      setShowQuickCatalogs(true);
+    }
+    route(null, undefined, undefined, true);
+    // Once per key: `route` and the rights are read as they are then.
+  }, [seed, open, query.launchSeed]);
   /*
    * A launch that is about to be opened, read ahead (058).
    *
@@ -1217,8 +1248,15 @@ function LaunchSpaceContent({
       </Reveal>
       {showQuickCatalogs !== false && actorId && (
         <QuickCatalogs
-          key={typeof showQuickCatalogs === 'string' ? showQuickCatalogs : 'current'}
+          key={
+            typeof showQuickCatalogs === 'string'
+              ? showQuickCatalogs
+              : quickSeed
+                ? `seed:${quickSeed.key}`
+                : 'current'
+          }
           openAttempt={typeof showQuickCatalogs === 'string' ? showQuickCatalogs : undefined}
+          seed={typeof showQuickCatalogs === 'string' ? undefined : quickSeed?.seed}
           teamId={teamId}
           actorId={actorId}
           defaults={defaults?.config.catalog}
@@ -1227,6 +1265,7 @@ function LaunchSpaceContent({
           canRename={can('edit')}
           onClose={() => {
             setShowQuickCatalogs(false);
+            setQuickSeed(null);
             setQuickListEpoch(value => value + 1);
           }}
         />
@@ -1252,8 +1291,7 @@ function LaunchSpaceContent({
             key={`${teamId}:${actorId ?? 'preview'}:${sessionIdentity.current.key}`}
             teamId={teamId}
             detail={open === 'new' ? null : visibleDetail}
-            initialMaterialId={open === 'new' ? query.launchMaterialId : null}
-            initialMaterialName={open === 'new' ? query.launchMaterialName : null}
+            initialSeed={initialSeed}
             defaults={defaults}
             accounts={accounts}
             offers={offers}

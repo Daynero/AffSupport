@@ -34,6 +34,7 @@ import { teamErrorMessage, teamErrorMessageFor } from '../errors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { spaceRouteFor } from '../SpaceSettingsLink';
 import { navigateTo } from '../../lib/navigation';
+import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 
 type Row = { id: string; sourceLink: string; config: LaunchDraft };
 const blank = (productCount: number): Row => ({
@@ -161,10 +162,13 @@ export function QuickCatalogs({
   canRename,
   templateRevision = 0,
   openAttempt,
+  seed,
   onClose
 }: {
   /** A batch opened from the list (US1.9), instead of the one this browser remembers. */
   openAttempt?: string;
+  /** Explorer's selection: a new batch, its first row holding these files as creatives. */
+  seed?: LaunchSeed;
   onNameTemplate?: () => void;
   /** Bumped when the name template was just changed, so the row names are read again. */
   templateRevision?: number;
@@ -179,7 +183,11 @@ export function QuickCatalogs({
   const storageKey = `soty.quick-catalogs.${teamId}.${actorId}`;
   /** Whether this row's videos are re-stitched: pictures never are. */
   const restitchApplies = (row: Row) => (row.config.creativeKind ?? 'video') === 'video';
-  const [rows, setRows] = useState<Row[]>(() => [blank(productCount)]);
+  const [rows, setRows] = useState<Row[]>(() => {
+    const first = blank(productCount);
+    if (!seed) return [first];
+    return [{ ...first, config: withSeedCreatives(first.config, seed.materials, seed.kind) }];
+  });
   /**
    * 062 US3.3: at least one variation per video. A row of several videos gets that many
    * anyway, and the field showed 1 over it (beta 2026-12-02); it now shows what will be made.
@@ -193,8 +201,9 @@ export function QuickCatalogs({
   const agentLock = useAgentLock();
   const executor = useRestitchExecutor(teamId, restitch);
   const [variationCount, setVariationCount] = useState(defaults?.videoVariationCount ?? 1);
+  // A selection brought from Explorer is a new batch: the remembered one stays in the list.
   const [attempt, setAttemptState] = useState<string | null>(
-    () => openAttempt ?? localStorage.getItem(storageKey)
+    () => openAttempt ?? (seed ? null : localStorage.getItem(storageKey))
   );
   /** Rows canceled here and not yet canceled in a read: shown canceled at once (US2.6). */
   const [canceledRows, setCanceledRows] = useState<ReadonlySet<number>>(new Set());

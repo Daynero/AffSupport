@@ -255,6 +255,22 @@ describe('one search (070, US3)', () => {
     expect(bar.closest('.team-explorer-list-controls')).toBeTruthy();
     expect(bar.closest('.team-explorer-toolbar')).toBeNull();
     expect(within(bar).getByRole('button', { name: 'Move to trash' })).toBeTruthy();
+    // «Створити запуск» (owner, 2026-12-04): right after «Створити завдання», quick or full,
+    // and the checked videos go to the Launches page as the new launch's creatives.
+    const acts = within(bar)
+      .getAllByRole('button')
+      .map(button => button.getAttribute('aria-label') ?? button.textContent);
+    expect(acts.indexOf('Create launch')).toBe(acts.indexOf('Create task') + 1);
+    await user.click(within(bar).getByRole('button', { name: 'Create launch' }));
+    expect(screen.getByRole('menuitem', { name: 'Quick' })).toBeTruthy();
+    await user.click(screen.getByRole('menuitem', { name: 'Detailed' }));
+    await waitFor(() => expect(window.location.search).toContain('launch=new'));
+    const key = new URLSearchParams(window.location.search).get('launchSeed');
+    expect(JSON.parse(sessionStorage.getItem(`soty.launch-seed.${key}`) ?? 'null')).toMatchObject({
+      mode: 'full',
+      kind: 'video',
+      materials: [{ name: 'banner-1.mp4' }, { name: 'banner-2.mp4' }]
+    });
     // Space on the list checks the focused result too, as in a folder.
     const list = document.querySelector<HTMLElement>('[data-explorer-results]')!;
     fireEvent.keyDown(list, { key: 'Escape' });

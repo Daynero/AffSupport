@@ -1,0 +1,103 @@
+import {
+  CATALOG_PRODUCT_COUNT_MAX,
+  addCreatives,
+  builtinLaunchCatalogConfig,
+  creativesPatch,
+  launchCreativeAlias,
+  type LaunchCreativeKind,
+  type LaunchDraft
+} from '@video-compressor/shared';
+import { withInitialCreative } from './launchDraftDefaults';
+
+/**
+ * «Створити запуск» on Explorer's selection (owner, 2026-12-04): the checked videos open the
+ * Launches page already chosen as the launch's creatives, in the quick or the full form — the
+ * same form the Launches page opens, with nothing to pick again.
+ *
+ * The selection travels in this tab's session storage under a short key, and the address
+ * carries only the key: forty file names do not fit in a link, and a reload of the same tab
+ * still finds them.
+ */
+export type LaunchSeedMode = 'quick' | 'full';
+export interface LaunchSeedMaterial {
+  id: string;
+  name: string;
+}
+export interface LaunchSeed {
+  mode: LaunchSeedMode;
+  kind: LaunchCreativeKind;
+  materials: LaunchSeedMaterial[];
+}
+/** What a new launch starts with: a selection, or the preview's one file of unknown kind. */
+export type LaunchSeedCreatives = Pick<LaunchSeed, 'materials'> & { kind?: LaunchCreativeKind };
+
+const PREFIX = 'soty.launch-seed.';
+const KEY_PATTERN = /^[A-Za-z0-9-]{8,64}$/u;
+
+/** Keeps the selection for the Launches page and returns the key its address carries. */
+export function stashLaunchSeed(teamId: string, seed: LaunchSeed): string | null {
+  const key = crypto.randomUUID();
+  const materials = seed.materials.slice(0, CATALOG_PRODUCT_COUNT_MAX);
+  try {
+    sessionStorage.setItem(
+      PREFIX + key,
+      JSON.stringify({ teamId, mode: seed.mode, kind: seed.kind, materials })
+    );
+  } catch {
+    return null;
+  }
+  return key;
+}
+
+/** The selection kept under `key` for this space, or null when there is none to trust. */
+export function readLaunchSeed(teamId: string, key: string | null | undefined): LaunchSeed | null {
+  if (!key || !KEY_PATTERN.test(key)) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(sessionStorage.getItem(PREFIX + key) ?? 'null');
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== 'object') return null;
+  const stored = value as Record<string, unknown>;
+  if (stored.teamId !== teamId) return null;
+  if (stored.mode !== 'quick' && stored.mode !== 'full') return null;
+  if (stored.kind !== 'video' && stored.kind !== 'image') return null;
+  if (!Array.isArray(stored.materials)) return null;
+  const seen = new Set<string>();
+  const materials: LaunchSeedMaterial[] = [];
+  for (const item of stored.materials as unknown[]) {
+    if (!item || typeof item !== 'object') continue;
+    const { id, name } = item as Record<string, unknown>;
+    if (typeof id !== 'string' || !id || typeof name !== 'string' || seen.has(id)) continue;
+    seen.add(id);
+    materials.push({ id, name });
+    if (materials.length === CATALOG_PRODUCT_COUNT_MAX) break;
+  }
+  return materials.length ? { mode: stored.mode, kind: stored.kind, materials } : null;
+}
+
+/**
+ * The draft with the selection as its creatives, written the way the picker writes them: in a
+ * catalog launch as its list of creatives, otherwise as the one creative the picker allows.
+ * Several exist only in a catalog launch, so a space whose default is another method opens
+ * this one as a catalog.
+ */
+export function withSeedCreatives(
+  draft: LaunchDraft,
+  materials: readonly LaunchSeedMaterial[] | null | undefined,
+  /** Unknown for the preview's one file, which keeps the creative the picker's way. */
+  kind?: LaunchCreativeKind
+): LaunchDraft {
+  if (!materials?.length) return draft;
+  if (materials.length === 1 && (draft.method !== 'catalog' || !kind))
+    return withInitialCreative(draft, materials[0]!.id, materials[0]!.name);
+  const catalog = draft.catalog ?? builtinLaunchCatalogConfig();
+  const base: LaunchDraft = { ...draft, method: 'catalog', catalog };
+  const next = addCreatives(
+    [],
+    materials.map(item => ({ materialId: item.id, alias: launchCreativeAlias(item.name) })),
+    catalog.productCount
+  );
+  return { ...base, ...creativesPatch(base, next.creatives, kind ?? 'video', next.productCount) };
+}

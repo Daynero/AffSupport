@@ -57,7 +57,8 @@ import { LaunchGenerationProgress } from './LaunchGenerationProgress';
 import { useLaunchProgressScroll } from './useLaunchProgressScroll';
 import { isLaunchCatalogReady, readLaunchPreparation, LaunchPreparationError } from './preparation';
 import { useLaunchDraft } from './useLaunchDraft';
-import { newLaunchDraft, withInitialCreative } from './launchDraftDefaults';
+import { newLaunchDraft } from './launchDraftDefaults';
+import { withSeedCreatives, type LaunchSeedCreatives } from './launchSeed';
 import { mergeLaunchOverrides, useLaunchOverrides } from './useLaunchOverrides';
 import { useLaunchGeneration } from './useLaunchGeneration';
 import { useSpaceLaunchVariants } from './useSpaceLaunchVariants';
@@ -102,8 +103,7 @@ export function LaunchSession({
   templateReadError,
   teamId,
   detail,
-  initialMaterialId,
-  initialMaterialName,
+  initialSeed,
   defaults,
   accounts,
   offers,
@@ -127,8 +127,8 @@ export function LaunchSession({
   onNameTemplate?: () => void;
   teamId: string;
   detail: LaunchDetail | null;
-  initialMaterialId?: string | null;
-  initialMaterialName?: string | null;
+  /** A new launch opened with its creatives already chosen in Explorer. */
+  initialSeed?: LaunchSeedCreatives | null;
   defaults: Awaited<ReturnType<typeof launchApi.defaults>>;
   accounts: TeamAccountSummary[];
   offers: LaunchDictionaryItem[];
@@ -154,7 +154,7 @@ export function LaunchSession({
 }) {
   const { t } = useI18n();
   const toasts = useOptionalToasts();
-  const draft = useLaunchDraft(detail, initialMaterialId, initialMaterialName);
+  const draft = useLaunchDraft(detail, initialSeed);
   const progressScroll = useLaunchProgressScroll();
   const latestProgressDetail = useRef(detail);
   latestProgressDetail.current = detail;
@@ -528,9 +528,9 @@ export function LaunchSession({
       // The workspace defaults are the blank form; a creative chosen before the editor
       // opened is the first edit, so autosave keeps it even if nothing else is touched.
       draft.acknowledge(blank);
-      draft.setConfig(withInitialCreative(blank, initialMaterialId, initialMaterialName));
+      draft.setConfig(withSeedCreatives(blank, initialSeed?.materials, initialSeed?.kind));
     }
-  }, [detail, defaults, draft, buyers, t, initialMaterialId, initialMaterialName]);
+  }, [detail, defaults, draft, buyers, t, initialSeed]);
   useEffect(() => {
     if (!overridesDirty) return;
     const warn = (e: BeforeUnloadEvent) => {

@@ -17,6 +17,7 @@ import type { ProcessOrigin, ProcessableFolder, ScopeFile } from '../processing/
 import { useOptionalAgent } from '../../AgentContext';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useSelectionDownload } from './useSelectionDownload';
+import { SelectionLaunch } from './SelectionLaunch';
 
 /**
  * The little a selection needs to know about each thing in it — met in a folder (a row) or in
@@ -168,6 +169,8 @@ export function ExplorerSelection<T extends SelectedMaterial>({
       />
     );
   }
+  // Right after «Створити завдання»: the selection's videos as a new launch's creatives.
+  bar.push(<SelectionLaunch key="create-launch" items={items} permissions={permissions} />);
   if (acts.onProcess && permissions?.process && processable.length > 0) {
     const run = acts.onProcess;
     bar.push(

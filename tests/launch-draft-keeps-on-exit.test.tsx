@@ -22,14 +22,18 @@ afterEach(() => {
 const MATERIAL = '11111111-1111-4111-8111-111111111111';
 
 it('treats a creative chosen before the editor opened as an unsaved edit', () => {
-  const started = renderHook(() => useLaunchDraft(null, MATERIAL));
+  const started = renderHook(() =>
+    useLaunchDraft(null, { materials: [{ id: MATERIAL, name: '' }] })
+  );
   expect(started.result.current.config.materialId).toBe(MATERIAL);
   expect(started.result.current.dirty).toBe(true);
   expect(started.result.current.isDirty()).toBe(true);
 });
 
 it('names a creative chosen in Explorer the way the picker names it', () => {
-  const started = renderHook(() => useLaunchDraft(null, MATERIAL, 'Мій ролик 1.mp4'));
+  const started = renderHook(() =>
+    useLaunchDraft(null, { materials: [{ id: MATERIAL, name: 'Мій ролик 1.mp4' }] })
+  );
   expect(started.result.current.config.materialId).toBe(MATERIAL);
   expect(started.result.current.config.creativeAlias).toBe(launchCreativeAlias('Мій ролик 1.mp4'));
   expect(started.result.current.config.creativeAlias).toMatch(/^[A-Za-z0-9_-]+$/);
@@ -49,7 +53,9 @@ it('leaves an untouched blank launch unsaved, so nothing empty lands in the list
 });
 
 it('is clean once the first save of a launch started from a creative is acknowledged', () => {
-  const started = renderHook(() => useLaunchDraft(null, MATERIAL));
+  const started = renderHook(() =>
+    useLaunchDraft(null, { materials: [{ id: MATERIAL, name: '' }] })
+  );
   act(() => started.result.current.acknowledge(started.result.current.config, null, '1'));
   expect(started.result.current.isDirty()).toBe(false);
 });

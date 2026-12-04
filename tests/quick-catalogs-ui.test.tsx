@@ -381,3 +381,30 @@ it('re-stitch shows at least one variation per video of a row (062 US3.3)', () =
     (screen.getByRole('spinbutton', { name: 'Video variations' }) as HTMLInputElement).value
   ).toBe('2');
 });
+
+it('a selection brought from Explorer opens a new batch with its videos in the first row', async () => {
+  // «Створити запуск» → «Швидкий» (owner, 2026-12-04): the remembered batch stays in the list.
+  const remembered = 'c0790000-0000-4000-8000-0000000000e2';
+  localStorage.setItem(storageKey, remembered);
+  render(
+    <QuickCatalogs
+      teamId={TEAM}
+      actorId={ACTOR}
+      defaults={undefined}
+      canRename={false}
+      seed={{
+        mode: 'quick',
+        kind: 'video',
+        materials: [
+          { id: 'c0790000-0000-4000-8000-0000000000aa', name: 'Alpha.mp4' },
+          { id: 'c0790000-0000-4000-8000-0000000000bb', name: 'Beta.mp4' }
+        ]
+      }}
+      onClose={vi.fn()}
+    />
+  );
+  expect(screen.getByText('Catalog 1')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Generate 1 catalog' })).toBeTruthy();
+  expect(api.read).not.toHaveBeenCalled();
+  expect(localStorage.getItem(storageKey)).toBe(remembered);
+});
