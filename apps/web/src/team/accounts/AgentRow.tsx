@@ -227,7 +227,29 @@ export function AgentRow({
   const [revealed, setRevealed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const availability = getTeamAgentAvailability(agent);
+  /*
+   * Freeing shows at once (owner, 2026-12-04): the release reads the agent's state, checks it
+   * again and writes it — about a second of nothing after the press. The row reads as free from
+   * the press on, the work finishes underneath, and a refusal puts the row back with its reason.
+   */
+  const [releasing, setReleasing] = useState(false);
+  const shown = releasing
+    ? {
+        ...agent,
+        runs: [],
+        ...(agent.availability
+          ? {
+              availability: {
+                ...agent.availability,
+                status: 'free' as const,
+                assignmentCount: 0,
+                legacyCount: 0
+              }
+            }
+          : {})
+      }
+    : agent;
+  const availability = getTeamAgentAvailability(shown);
   const free = availability === 'free';
   const tag = teamAgentLabel(accountName, agent.agentId);
   const waiting = busy || pending;
@@ -414,8 +436,8 @@ export function AgentRow({
       {/* The runs: one line each, with the day it was written. A line being
           corrected is a field; a new run is a field under the last line. */}
       <TableCell className="team-agent-runs" aria-colindex={3}>
-        {linkedLaunches}
-        {agent.runs.map(item =>
+        {releasing ? null : linkedLaunches}
+        {shown.runs.map(item =>
           runEditing?.runId === item.id ? (
             <RunField
               key={item.id}
@@ -498,7 +520,10 @@ export function AgentRow({
                   // rather than after it.
                   label={releaseLabel}
                   disabled={waiting || editingRun}
-                  onClick={() => void run(onRelease)}
+                  onClick={() => {
+                    setReleasing(true);
+                    void run(onRelease).finally(() => setReleasing(false));
+                  }}
                 >
                   <CircleCheck size={ICON} strokeWidth={ICON_STROKE} aria-hidden="true" />
                 </IconButton>

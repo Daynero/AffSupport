@@ -379,7 +379,10 @@ it('retains the manual entries in bulk release and offers their explicit restora
 });
 it('refuses bulk deletion when the snapshot changes before its manual recovery copy is captured', async () => {
   await startBulkRelease(true);
+  // The row reads as free from the press on (owner, 2026-12-04) …
+  expect(screen.queryByText('Manual work')).toBeNull();
   await waitFor(() => expect(agentReleaseApi.read).toHaveBeenCalledTimes(2));
   expect(agentReleaseApi.release).not.toHaveBeenCalled();
-  expect(screen.getByText('Manual work')).toBeTruthy();
+  // … and a refusal puts it back as it was.
+  expect(await screen.findByText('Manual work')).toBeTruthy();
 });
