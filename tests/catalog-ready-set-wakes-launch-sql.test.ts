@@ -173,6 +173,10 @@ it('with several creatives, the last set to finish wakes the launch, not the fir
   // 2f684203: three sets; only the first was known to the trigger.
   await db.root('delete from public.test_http_calls');
   const f = await launchOnSet({ state: 'accepted', nextIn: '4 minutes', extraSets: 2 });
+  // The agent takes the sets one at a time: the ones not begun yet are still `accepted`.
+  await db.root("update private.catalog_video_sets set state='accepted' where id=any($1::uuid[])", [
+    f.extras
+  ]);
   await ready(f.set);
   await ready(f.extras[0]!);
   expect(await due(f.generation)).toBe(false);
@@ -192,7 +196,10 @@ it('a pass that parks for video already in goes on at once (prod 2026-12-03)', a
     );
   await db.root('delete from public.test_http_calls');
   const ready_ = await launchOnSet({ state: 'running', leaseOwner: 'pass-a', nextIn: '0 seconds' });
-  await db.root("update private.catalog_video_sets set state='ready' where id=$1", [ready_.set]);
+  await db.root(
+    "update private.catalog_video_sets set state='ready',updated_at=clock_timestamp() where id=$1",
+    [ready_.set]
+  );
   await db.root('delete from public.test_http_calls');
   expect((await wait(ready_.generation, 'pass-a'))[0]!.result.state).toBe('ready');
   expect(await due(ready_.generation)).toBe(true);
@@ -203,5 +210,18 @@ it('a pass that parks for video already in goes on at once (prod 2026-12-03)', a
   const busy = await launchOnSet({ state: 'running', leaseOwner: 'pass-b', nextIn: '0 seconds' });
   expect((await wait(busy.generation, 'pass-b'))[0]!.result.state).toBe('preparing');
   expect(await due(busy.generation)).toBe(false);
+  expect(await recoverCalls()).toEqual([]);
+
+  // Ready long ago, yet the pass still parks for video (its reading and the wait's disagree):
+  // the old 15 s park, nobody woken, so a disagreement can never turn into a tight loop.
+  await db.root('delete from public.test_http_calls');
+  const stale = await launchOnSet({ state: 'running', leaseOwner: 'pass-c', nextIn: '0 seconds' });
+  await db.root(
+    "update private.catalog_video_sets set state='ready',updated_at=clock_timestamp()-interval '5 minutes' where id=$1",
+    [stale.set]
+  );
+  await db.root('delete from public.test_http_calls');
+  expect((await wait(stale.generation, 'pass-c'))[0]!.result.state).toBe('ready');
+  expect(await due(stale.generation)).toBe(false);
   expect(await recoverCalls()).toEqual([]);
 });
