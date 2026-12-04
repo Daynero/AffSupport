@@ -84,7 +84,15 @@ export function CreativePicture({
   return (
     <>
       {shown ? (
-        <img src={picture ?? undefined} alt="" onError={() => setBroken(picture)} />
+        // Lazy: a page of launches names hundreds of files, and a Drive picture is a call to
+        // Drive; only the ones in view (and in the row's scrolled part) are asked for.
+        <img
+          src={picture ?? undefined}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setBroken(picture)}
+        />
       ) : kind === 'image' ? (
         <ImageIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
       ) : (

@@ -5,7 +5,6 @@ import { parseLaunchAssignmentState } from '../launch-assignment.js';
 import { isRecord } from '../contract.js';
 import { parseCatalogNameUsages } from '../catalog-name-usage.js';
 import {
-  LAUNCH_CARD_CREATIVES_MAX,
   LAUNCH_GENERATION_STATES,
   LAUNCH_STEP_STATES,
   type LaunchGenerationStep,
@@ -383,7 +382,6 @@ export function parseLaunchDetail(value: unknown): LaunchDetail | null {
     generation
   };
 }
-const LAUNCH_CARD_MATERIAL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 export function parseLaunchSummary(value: unknown): LaunchSummary | null {
   if (
     !isRecord(value) ||
@@ -460,18 +458,6 @@ export function parseLaunchSummary(value: unknown): LaunchSummary | null {
     Number.isSafeInteger(value.creativeCount) &&
     value.creativeCount >= 1
       ? { creativeCount: value.creativeCount }
-      : {}),
-    // The card's row of pictures: ids only, at most the server's 24, and nothing it cannot use.
-    ...(Array.isArray(value.creativeMaterialIds)
-      ? {
-          creativeMaterialIds: [
-            ...new Set(
-              (value.creativeMaterialIds as unknown[]).filter(
-                (id): id is string => typeof id === 'string' && LAUNCH_CARD_MATERIAL_ID.test(id)
-              )
-            )
-          ].slice(0, LAUNCH_CARD_CREATIVES_MAX)
-        }
       : {}),
     ...(typeof value.creativeLabel === 'string' && value.creativeLabel
       ? { creativeLabel: value.creativeLabel }

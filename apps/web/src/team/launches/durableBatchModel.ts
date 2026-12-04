@@ -39,10 +39,10 @@ export function durableItemPending(item: DurableLaunchBatchItem): boolean {
 export const durableBatchPending = (batch: DurableLaunchBatch) =>
   batch.items.some(durableItemPending);
 
-export function durableCardValue(
-  value: LaunchSummary,
+export function durableCardValue<Summary extends LaunchSummary>(
+  value: Summary,
   item?: DurableLaunchBatchItem
-): LaunchSummary {
+): Summary {
   if (
     !item?.generation ||
     (value.generation && value.generation.id !== item.generationId) ||

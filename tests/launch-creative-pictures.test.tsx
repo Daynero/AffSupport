@@ -2,8 +2,9 @@
 import React from 'react';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { LaunchSummary, ThumbnailSession } from '@video-compressor/shared';
-import { parseLaunchSummary } from '../packages/shared/src/team/launches/persistence';
+import type { ThumbnailSession } from '@video-compressor/shared';
+import type { LaunchCardSummary } from '../apps/web/src/api/launch-card-creatives';
+import { withCardCreatives } from '../apps/web/src/api/launch-card-creatives';
 
 /*
  * Owner, 2026-12-04: a launch's creatives as pictures on its card (one row, sideways scroll),
@@ -31,7 +32,7 @@ const ids = [
   '62000000-0000-4000-8000-0000000000a2',
   '62000000-0000-4000-8000-0000000000a3'
 ];
-function summary(patch: Partial<LaunchSummary> = {}): LaunchSummary {
+function summary(patch: Partial<LaunchCardSummary> = {}): LaunchCardSummary {
   return {
     id: 'launch-one',
     version: '1',
@@ -118,12 +119,11 @@ it('reads the card files from the list: ids only, unique, at most 24', () => {
     { length: 30 },
     (_, i) => `62000000-0000-4000-8000-${String(i).padStart(12, '0')}`
   );
-  const parsed = parseLaunchSummary({
-    ...summary(),
+  const parsed = withCardCreatives(summary(), {
     creativeMaterialIds: [ids[0], ids[0], 'not-an-id', 7, ...many]
   });
   expect(parsed?.creativeMaterialIds?.[0]).toBe(ids[0]);
   expect(parsed?.creativeMaterialIds).toHaveLength(24);
   expect(new Set(parsed?.creativeMaterialIds).size).toBe(24);
-  expect(parseLaunchSummary(summary())?.creativeMaterialIds).toBeUndefined();
+  expect(withCardCreatives(summary(), {}).creativeMaterialIds).toBeUndefined();
 });

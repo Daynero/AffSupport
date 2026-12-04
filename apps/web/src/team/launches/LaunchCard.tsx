@@ -30,6 +30,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { campaignCountLabel } from './campaignCountLabel';
 import { CreativePicture, useCreativePictures } from './creativePictures';
+import type { LaunchCardSummary } from '../../api/launch-card-creatives';
 
 /**
  * The launch's creatives on its card (owner, 2026-12-04): the source files as a row of small
@@ -80,7 +81,7 @@ export function LaunchCard({
 }: {
   /** The space the launch is in; without it the card shows no pictures. */
   teamId?: string;
-  value: LaunchSummary;
+  value: LaunchCardSummary;
   onOpen: () => void;
   onCopyLink?: () => void;
   onDelete?: () => void;

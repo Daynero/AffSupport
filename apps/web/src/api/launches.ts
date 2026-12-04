@@ -17,7 +17,6 @@ import {
   type LaunchDetail,
   type LaunchDraft,
   type LaunchSourceSnapshot,
-  type LaunchSummary,
   type LaunchOverrides,
   parseTeamAccount,
   parseTeamRestitchDefaults,
@@ -25,6 +24,7 @@ import {
   LAUNCH_GENERATION_STATES,
   TEAM_ERROR_CODES
 } from '@video-compressor/shared';
+import { withCardCreatives, type LaunchCardSummary } from './launch-card-creatives';
 import {
   isCatalogCreatedVideoProgress,
   type CatalogCreatedVideoProgress
@@ -297,7 +297,7 @@ export const launchApi = {
     filter: Record<string, Json> = {},
     limit = 50
   ): Promise<{
-    items: LaunchSummary[];
+    items: LaunchCardSummary[];
     nextCursor: { id: string; date: string | null; createdAt?: string } | null;
   }> {
     const { data, error } = await withFreshSession(() =>
@@ -310,7 +310,10 @@ export const launchApi = {
     throwRpc(error);
     if (!isRecord(data) || !Array.isArray(data.items))
       throw new TeamApiError('INVALID_RESPONSE', false);
-    const items = data.items.map(parseLaunchSummary);
+    const items = data.items.map(raw => {
+      const summary = parseLaunchSummary(raw);
+      return summary && withCardCreatives(summary, raw);
+    });
     if (items.some(x => !x)) throw new TeamApiError('INVALID_RESPONSE', false);
     let nextCursor: { id: string; date: string | null; createdAt?: string } | null = null;
     if (data.nextCursor !== null) {
@@ -332,7 +335,7 @@ export const launchApi = {
         ...(typeof c.createdAt === 'string' ? { createdAt: c.createdAt } : {})
       };
     }
-    return { items: items.filter((x): x is LaunchSummary => x !== null), nextCursor };
+    return { items: items.filter((x): x is LaunchCardSummary => x !== null), nextCursor };
   },
   async detail(
     teamId: string,
