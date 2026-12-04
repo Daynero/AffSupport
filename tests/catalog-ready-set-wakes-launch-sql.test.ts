@@ -48,8 +48,17 @@ afterAll(async () => {
 });
 
 /** A catalog launch generation tied to a preparing video set. */
-async function launchOnSet(input: { state: string; leaseHeld?: boolean; nextIn: string }) {
+async function launchOnSet(input: {
+  state: string;
+  leaseHeld?: boolean;
+  /** The lease a running pass holds, by its owner's name (the wait is called with it). */
+  leaseOwner?: string;
+  nextIn: string;
+  /** More sets beside the first, as a launch of several creatives has (062). */
+  extraSets?: number;
+}) {
   const set = crypto.randomUUID();
+  const extras = Array.from({ length: input.extraSets ?? 0 }, () => crypto.randomUUID());
   const video = (
     await db.root<{ id: string }>(
       "insert into public.team_materials(team_id,connection_id,drive_file_id,name,kind,category,mime_type,drive_version) values($1,$2,$3,$3,'file','video','video/mp4','v1') returning id",
@@ -61,8 +70,8 @@ async function launchOnSet(input: { state: string; leaseHeld?: boolean; nextIn: 
   try {
     await db.root(
       `insert into private.catalog_video_sets(id,team_id,actor_id,source_material_id,source_version,settings_snapshot,settings_digest,requested_count,product_count,recipe_revision,assignment_seed,assignment_version,catalog_intent_id,state)
-       values($1,$2,$3,$4,'v1','{}'::jsonb,$5,1,2,1,$6,1,gen_random_uuid(),'preparing')`,
-      [set, team, owner, video, hex('a'), hex('b')]
+       select id,$2,$3,$4,'v1','{}'::jsonb,$5,1,2,1,$6,1,gen_random_uuid(),'preparing' from unnest($1::uuid[]) id`,
+      [[set, ...extras], team, owner, video, hex('a'), hex('b')]
     );
   } finally {
     await db.root('set session_replication_role = origin');
@@ -92,8 +101,8 @@ async function launchOnSet(input: { state: string; leaseHeld?: boolean; nextIn: 
       'wake-' + generation,
       input.state,
       input.nextIn,
-      input.leaseHeld ? crypto.randomUUID() : null,
-      input.leaseHeld ? new Date(Date.now() + 120_000).toISOString() : null
+      input.leaseOwner ?? (input.leaseHeld ? crypto.randomUUID() : null),
+      input.leaseHeld || input.leaseOwner ? new Date(Date.now() + 120_000).toISOString() : null
     ]
   );
   // The context's creation intent is not built either.
@@ -103,10 +112,16 @@ async function launchOnSet(input: { state: string; leaseHeld?: boolean; nextIn: 
       "insert into private.launch_catalog_video_contexts(generation_id,team_id,actor_id,settings_snapshot,request_payload,initial_video_plan,catalog_intent_id,video_set_id)values($1,$2,$3,'{}','{}','{}',gen_random_uuid(),$4)",
       [generation, team, owner, set]
     );
+    if (extras.length)
+      await db.root(
+        `insert into private.launch_catalog_video_segments(generation_id,ordinal,team_id,material_id,kind,row_start,row_count,variant_count,video_set_id,assignment_seed)
+         select $1,o-1,$2,$3,'video',o-1,1,1,s,$4 from unnest($5::uuid[]) with ordinality as x(s,o)`,
+        [generation, team, video, hex('c'), [set, ...extras]]
+      );
   } finally {
     await db.root('set session_replication_role = origin');
   }
-  return { set, generation };
+  return { set, extras, generation };
 }
 
 const due = async (generation: string) =>
@@ -142,5 +157,51 @@ it('leaves a launch alone while another worker holds it, or once it has finished
   await ready(done.set);
   expect(await due(held.generation)).toBe(false);
   expect(await due(done.generation)).toBe(false);
+  expect(await recoverCalls()).toEqual([]);
+});
+
+it('wakes a launch that is already due at once, not at the next minute (prod 2026-12-03)', async () => {
+  // 14d1c158: the set was ready while the launch was already due; nothing woke it.
+  await db.root('delete from public.test_http_calls');
+  const f = await launchOnSet({ state: 'accepted', nextIn: '-5 seconds' });
+  await ready(f.set);
+  expect(await due(f.generation)).toBe(true);
+  expect(await recoverCalls()).toHaveLength(1);
+});
+
+it('with several creatives, the last set to finish wakes the launch, not the first', async () => {
+  // 2f684203: three sets; only the first was known to the trigger.
+  await db.root('delete from public.test_http_calls');
+  const f = await launchOnSet({ state: 'accepted', nextIn: '4 minutes', extraSets: 2 });
+  await ready(f.set);
+  await ready(f.extras[0]!);
+  expect(await due(f.generation)).toBe(false);
+  expect(await recoverCalls()).toEqual([]);
+  await ready(f.extras[1]!);
+  expect(await due(f.generation)).toBe(true);
+  expect(await recoverCalls()).toHaveLength(1);
+});
+
+it('a pass that parks for video already in goes on at once (prod 2026-12-03)', async () => {
+  // The set became ready while this pass held the launch: parking it for 15 s left it to the
+  // per-minute cron. Now the wait makes it due and wakes the recovery route.
+  const wait = (generation: string, leaseOwner: string) =>
+    db.root<{ result: { state: string } }>(
+      `select public.service_wait_launch_catalog_video($1,$2,$3,$4,(select fence::text from public.team_launch_generations where id=$2)) result`,
+      [team, generation, owner, leaseOwner]
+    );
+  await db.root('delete from public.test_http_calls');
+  const ready_ = await launchOnSet({ state: 'running', leaseOwner: 'pass-a', nextIn: '0 seconds' });
+  await db.root("update private.catalog_video_sets set state='ready' where id=$1", [ready_.set]);
+  await db.root('delete from public.test_http_calls');
+  expect((await wait(ready_.generation, 'pass-a'))[0]!.result.state).toBe('ready');
+  expect(await due(ready_.generation)).toBe(true);
+  expect(await recoverCalls()).toHaveLength(1);
+
+  // Still being made: parked for its 15 s, and nobody is woken.
+  await db.root('delete from public.test_http_calls');
+  const busy = await launchOnSet({ state: 'running', leaseOwner: 'pass-b', nextIn: '0 seconds' });
+  expect((await wait(busy.generation, 'pass-b'))[0]!.result.state).toBe('preparing');
+  expect(await due(busy.generation)).toBe(false);
   expect(await recoverCalls()).toEqual([]);
 });

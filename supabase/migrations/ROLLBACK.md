@@ -4369,3 +4369,16 @@ Patches `public.service_claim_catalog_publication_preparations` at one seam (con
 still `waiting`, and goes on if the catalog comes back. Undo: remove that condition (the body
 before it is the one on production since 20261224420000); the worker then again claims such a
 job every 30 seconds and is refused `SOURCE_CHANGED` until its publication time.
+
+## 20261226920000 — a launch whose videos are in goes on at once
+
+Adds `private.wake_launch_recovery()` (the pg_net dispatch to `drive-ops/launches/recover`,
+best-effort). Patches `public.service_wait_launch_catalog_video` at two seams (marked
+`launch_ready_video_resumes_at_once`): when every set is already `ready`, the generation is due
+now instead of in 15 s and the recovery route is woken. Replaces
+`private.catalog_ready_set_wakes_launch()`: it now finds the launch by any of its sets
+(segments too, not only the context's first set), wakes it once none is still `preparing`, and
+wakes a due one as well. Undo: restore `next_attempt_at=clock_timestamp()+interval '15 seconds'`
+and drop the added `if agg='ready'` line in the wait; recreate the trigger function from
+20261207399910; drop `private.wake_launch_recovery()`. Launches then wait for the per-minute
+recovery pass again, up to a minute after their last video.
