@@ -78,7 +78,7 @@ export function UploadConflictDialog({
       {folder ? (
         <div className="team-dialog-actions">
           <Button color="neutral" variant="ghost" onClick={() => onChoose('skip', forRest)}>
-            {t('teamUploadConflictSkip')}
+            {t('teamUploadFolderConflictSkip')}
           </Button>
           <Button color="neutral" variant="outline" onClick={() => onChoose('replace', forRest)}>
             {t('teamUploadFolderConflictMerge')}

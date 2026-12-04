@@ -4201,6 +4201,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamUploadFolderConflictBody:
     'Зберегти обидві — нова папка з’явиться поруч як «{name} (2)». Об’єднати — файли додадуться в наявну папку, про однакові назви спитаю окремо.',
   teamUploadFolderConflictKeepBoth: 'Зберегти обидві',
+  teamUploadFolderConflictSkip: 'Пропустити цю папку',
   teamUploadFolderConflictMerge: 'Об’єднати',
   teamUploadFolderConflictForRest: 'Так само для інших папок ({count})',
   teamExplorerUploadSkipped: '{name} пропущено',

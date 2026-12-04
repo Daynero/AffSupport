@@ -4229,6 +4229,7 @@ export const en = {
   teamUploadFolderConflictBody:
     'Keep both — the new folder arrives next to it as “{name} (2)”. Merge — the files go into the folder already here, and you are asked about any matching names.',
   teamUploadFolderConflictKeepBoth: 'Keep both',
+  teamUploadFolderConflictSkip: 'Skip this folder',
   teamUploadFolderConflictMerge: 'Merge',
   teamUploadFolderConflictForRest: 'Do the same for the other folders ({count})',
   teamExplorerUploadSkipped: '{name} skipped',
