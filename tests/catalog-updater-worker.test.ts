@@ -721,6 +721,31 @@ describe('growing a catalog (024, US22)', () => {
     expect(grownCount(10, true, () => 0)).toBe(11);
     expect(grownCount(10, false, () => 0.99)).toBe(10);
   });
+
+  it('adds the exact number a catalog says, not a draw (owner, 2026-12-04)', () => {
+    expect(grownCount(10, true, () => 0.99, 7)).toBe(17);
+    expect(grownCount(10, true, () => 0, 50)).toBe(60);
+    expect(grownCount(395, true, () => 0, 50)).toBe(400);
+    expect(grownCount(10, false, () => 0, 7)).toBe(10);
+    // A number the server would never send falls back to the draw, never to nothing.
+    expect(grownCount(10, true, () => 0, 0)).toBe(11);
+    expect(grownCount(10, true, () => 0, 51)).toBe(11);
+    expect(grownCount(10, true, () => 0, 2.5)).toBe(11);
+  });
+
+  it("asks for the round's number only when the tick is on", async () => {
+    const on = setup({ batches: [[claimedRow('a', { grow_products: true })]] });
+    on.deps.readGrowCount = vi.fn(async () => 2);
+    await runCatalogUpdaterTick(on.deps, { budgetMs: 8000 });
+    expect(on.deps.readGrowCount).toHaveBeenCalledWith('a');
+    expect(vi.mocked(on.deps.complete).mock.calls[0]![3]).toMatchObject({ productCount: 5 });
+
+    const off = setup({ batches: [[claimedRow('b', { grow_products: false })]] });
+    off.deps.readGrowCount = vi.fn(async () => 2);
+    await runCatalogUpdaterTick(off.deps, { budgetMs: 8000 });
+    expect(off.deps.readGrowCount).not.toHaveBeenCalled();
+    expect(vi.mocked(off.deps.complete).mock.calls[0]![3]).toMatchObject({ productCount: 3 });
+  });
 });
 
 describe('clearing what a deleted video left (024, US24)', () => {

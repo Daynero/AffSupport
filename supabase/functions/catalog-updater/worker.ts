@@ -231,6 +231,11 @@ export interface CatalogUpdaterDeps {
   prepareNonVideoUpdate?(item: ClaimedCatalog): Promise<CatalogNonVideoUpdate>;
   /** Current single-image fallback, distinct from a catalog's historical row snapshot. */
   readImageLink?(teamId: string): Promise<string | null>;
+  /**
+   * The exact number of products the held round adds, frozen when the round opened; null when
+   * the catalog says none and the worker draws 1–5. Absent on a stack without the setting.
+   */
+  readGrowCount?(catalogId: string): Promise<number | null>;
   /** Pictures from the space's pool, none repeated until the pool is spent (024). */
   drawImages?(
     teamId: string,
@@ -599,14 +604,25 @@ async function refreshedRows(
 const rowsOf = (item: ClaimedCatalog, count: number): ProductCatalogRowValues[] =>
   Array.from({ length: count }, (_, index) => item.rows?.[index] ?? { ...item.settings });
 
-/** One to five more products than the sheet holds, and never past the 400 a sheet may hold. */
+/** The most products a catalog may be told to add at one update (20261226960000). */
+export const GROW_COUNT_MAX = 50;
+
+/**
+ * One to five more products than the sheet holds — or exactly `exact` more when the catalog says
+ * a number (owner, 2026-12-04) — and never past the 400 a sheet may hold.
+ */
 export function grownCount(
   productCount: number,
   grow: boolean,
-  random: () => number = Math.random
+  random: () => number = Math.random,
+  exact: number | null = null
 ): number {
   if (!grow) return productCount;
-  return Math.min(PRODUCT_COUNT_MAX, productCount + 1 + Math.floor(random() * 5));
+  const added =
+    exact !== null && Number.isSafeInteger(exact) && exact >= 1 && exact <= GROW_COUNT_MAX
+      ? exact
+      : 1 + Math.floor(random() * 5);
+  return Math.min(PRODUCT_COUNT_MAX, productCount + added);
 }
 
 /**
@@ -920,7 +936,16 @@ async function updateOne(
     let count =
       content?.recipe?.productCount ??
       nonVideo?.productCount ??
-      grownCount(item.productCount, item.growProducts === true);
+      grownCount(
+        item.productCount,
+        item.growProducts === true,
+        Math.random,
+        // Read only when this worker decides the number itself. A failed read fails the round
+        // (it is retried): drawing 1–5 instead would add a number the person did not ask for.
+        item.growProducts === true && item.productCount < PRODUCT_COUNT_MAX
+          ? ((await deps.readGrowCount?.(item.catalogId)) ?? null)
+          : null
+      );
     if (nonVideo && nonVideo.productCount !== count) throw new TeamFunctionError('SOURCE_CHANGED');
     await deps.progress(item.catalogId, 'refreshing').catch(() => false);
     let rows: ProductCatalogRowValues[] | undefined;

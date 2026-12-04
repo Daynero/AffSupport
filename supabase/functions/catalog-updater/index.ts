@@ -396,6 +396,21 @@ Deno.serve(async request => {
             (await rpcValue(service, 'service_catalog_publication_allows_legacy_write', {
               p_catalog: catalogId
             })) === true,
+          readGrowCount: async catalogId => {
+            const value = await rpcValue(service, 'service_catalog_update_grow_count', {
+              p_item: catalogId,
+              p_worker: workerId
+            });
+            if (value === null) return null;
+            if (
+              typeof value !== 'number' ||
+              !Number.isSafeInteger(value) ||
+              value < 1 ||
+              value > 50
+            )
+              throw new TeamFunctionError('INVALID_RESPONSE');
+            return value;
+          },
           readImageLink: async teamId => {
             const rows = await rpcValue(service, 'service_get_team_product_catalog_settings', {
               p_team: teamId
