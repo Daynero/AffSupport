@@ -4384,6 +4384,16 @@ restore `next_attempt_at=clock_timestamp()+interval '15 seconds'` and drop the a
 `private.launch_video_ready_just_now(uuid,uuid)` and `private.wake_launch_recovery()`. Launches then wait for the per-minute
 recovery pass again, up to a minute after their last video.
 
+## 20261226930000 — the space's batch sees an R2 space's files
+
+Patches `public.scan_library_requirements` (five places), `public.claim_library_job` and
+`public.service_accept_library_result` (one each) where a file's version is read: after the Drive
+version and the checksum comes the content id of the file's `space_objects` row. Replaces
+`public.get_library_processing_context` with an R2 branch (the folder is the material whose id is
+the file's parent). Undo: restore the three functions from 20261207090000 and the context from
+20260906040000. An R2 space's batch then finds no work again; Drive spaces see no change either way
+(a Drive file always has a Drive version, so the added fallback is never reached).
+
 ## 20261226940000 — a launch card names its creatives' files
 
 Adds `private.launch_card_creative_ids(jsonb)` and patches `private.list_launches_pre_assignment`
