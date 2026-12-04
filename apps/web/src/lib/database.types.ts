@@ -9224,6 +9224,7 @@ export type GeneratedDatabase = {
       };
       get_team_catalog_updater: { Args: { p_team: string }; Returns: Json };
       get_team_catalog_updater_grow: { Args: { p_team: string }; Returns: boolean };
+      get_team_catalog_updater_grow_count: { Args: { p_team: string }; Returns: number };
       get_team_catalog_updater_random_link_variation: {
         Args: { p_team: string };
         Returns: boolean;
@@ -13774,6 +13775,10 @@ export type GeneratedDatabase = {
       set_team_catalog_updater_grow_as_actor: {
         Args: { p_expected_actor: string; p_grow: boolean; p_team: string };
         Returns: boolean;
+      };
+      set_team_catalog_updater_grow_count_as_actor: {
+        Args: { p_count: number | null; p_expected_actor: string; p_team: string };
+        Returns: number;
       };
       set_team_catalog_updater_random_link_variation: {
         Args: { p_enabled: boolean; p_team: string };

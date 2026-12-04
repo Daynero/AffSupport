@@ -15,6 +15,11 @@
   gap: var(--space-2);
 }
 
+/* A question that belongs to the tick above it starts under the tick's words. */
+.catalog-defaults-sub {
+  padding-inline-start: calc(var(--space-5) + var(--space-2));
+}
+
 .catalog-defaults-row .ui-checkbox-content {
   display: flex;
   align-items: center;
@@ -24,12 +29,20 @@
 .catalog-defaults-summary {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-2);
   color: var(--color-text-muted);
 }
 
+/* The summary narrows and wraps inside itself; the title and the chevron keep their line. A
+   wrapping trigger sent the chevron to a line of its own once «Незбережені зміни» was added
+   to a long summary (beta, 2026-12-04). */
 .catalog-defaults .ui-accordion-trigger {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+.catalog-defaults .ui-accordion-title,
+.catalog-defaults .ui-accordion-chevron {
+  flex-shrink: 0;
 }
 .catalog-defaults .ui-accordion-aside {
   min-width: 0;

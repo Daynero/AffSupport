@@ -1,5 +1,5 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
-import { catalogHasOneVideo } from '@video-compressor/shared';
+import { catalogHasOneVideo, catalogUpdateFieldAllowed } from '@video-compressor/shared';
 import type { TeamPermissions } from '@video-compressor/shared';
 import { TeamApiError, type CatalogRegistryRow } from '../../api/team';
 import { Modal } from '../../components/Modal';
@@ -16,6 +16,7 @@ import {
   CATALOG_FIELDS,
   catalogVideoR2Sentence
 } from './CatalogIconControls';
+import { CatalogProfileGrowCount } from './CatalogGrowCount';
 import { CatalogProfileVideoCount } from './CatalogProfileVideoCount';
 import { CatalogStatusDetails } from './CatalogStatusDetails';
 import { CatalogUpdateProgress } from './CatalogUpdateProgress';
@@ -277,6 +278,28 @@ export function CatalogUpdaterWindows({
                         {catalogVideoR2Sentence(videoR2.row(row.catalogId), t)}
                       </p>
                     )}
+                    {/* Only while the catalog adds products at all, and only on a server that
+                        says the number (absent = an older one). */}
+                    {row.profile.growProducts &&
+                      row.profile.growCount !== undefined &&
+                      catalogUpdateFieldAllowed(row.profile, 'growProducts') && (
+                        <CatalogProfileGrowCount
+                          value={row.profile.growCount}
+                          disabled={!mayRun || inline.blocked(row.catalogId) || editorPending}
+                          onSave={async value => {
+                            if (!mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
+                            if (busyRef.current.has(row.catalogId) || inline.blocked(row.catalogId))
+                              throw new TeamApiError('WRONG_STATE', false);
+                            const confirmed = await inline.change(
+                              row.catalogId,
+                              'growCount',
+                              value
+                            );
+                            if (!confirmed)
+                              throw new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
+                          }}
+                        />
+                      )}
                     {row.profile.creativeKind !== 'image' && (
                       <CatalogProfileVideoCount
                         value={row.profile.videoVariantCount ?? 1}
@@ -298,6 +321,7 @@ export function CatalogUpdaterWindows({
                     <CatalogIconLegend
                       teamId={teamId}
                       videoR2={videoR2.available}
+                      growCount={row.profile.growProducts ? row.profile.growCount : null}
                       onOpenSettings={href =>
                         guard(() => {
                           setLegendOpen(false);
@@ -510,9 +534,11 @@ export function CatalogUpdaterWindows({
               const label =
                 entry.field === 'videoVariantCount'
                   ? t('catalogVideoVariationCount')
-                  : entry.field === 'updateInterval' || entry.field === 'schedule'
-                    ? t('catalogIconsSchedule')
-                    : t(CATALOG_FIELDS.find(item => item.field === entry.field)!.label);
+                  : entry.field === 'growCount'
+                    ? t('catalogGrowCountLabel')
+                    : entry.field === 'updateInterval' || entry.field === 'schedule'
+                      ? t('catalogIconsSchedule')
+                      : t(CATALOG_FIELDS.find(item => item.field === entry.field)!.label);
               return (
                 <div key={`${entry.catalogId}-${entry.field}`}>
                   <strong>{row?.name ?? t('catalogUpdaterProfileUnknown')}</strong>
@@ -520,14 +546,16 @@ export function CatalogUpdaterWindows({
                     {label}:{' '}
                     {typeof entry.after === 'number'
                       ? entry.after
-                      : typeof entry.after === 'boolean'
-                        ? t(entry.after ? 'catalogUpdaterBulkOn' : 'catalogUpdaterBulkOff')
-                        : intervalLabel(
-                            typeof entry.after === 'object' && entry.after !== null
-                              ? entry.after.interval
-                              : entry.after,
-                            t
-                          )}
+                      : entry.field === 'growCount'
+                        ? t('catalogGrowCountRandom')
+                        : typeof entry.after === 'boolean'
+                          ? t(entry.after ? 'catalogUpdaterBulkOn' : 'catalogUpdaterBulkOff')
+                          : intervalLabel(
+                              typeof entry.after === 'object' && entry.after !== null
+                                ? entry.after.interval
+                                : entry.after,
+                              t
+                            )}
                   </span>
                   {invalid && <small>{t('catalogIconsUndoInvalid')}</small>}
                   <Button

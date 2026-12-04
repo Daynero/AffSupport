@@ -1,3 +1,9 @@
+import {
+  CatalogGrowCountChoice,
+  growCountDraft,
+  growCountOf,
+  type GrowCountDraft
+} from './CatalogGrowCount';
 import { isR2Space } from '../../api/space-storage';
 import { useLegacyCatalogImageSettings } from '../TeamContext';
 import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
@@ -54,6 +60,13 @@ export interface CatalogDefaultsClient {
     value: boolean,
     options?: CatalogMutationOptions
   ) => Promise<boolean>;
+  /** The space's number for new catalogs; null is the 1–5 draw. Absent on an older client. */
+  getCatalogUpdaterGrowCount?: (teamId: string) => Promise<number | null>;
+  setCatalogUpdaterGrowCount?: (
+    teamId: string,
+    value: number | null,
+    options?: CatalogMutationOptions
+  ) => Promise<number | null>;
 }
 
 const FIELDS = [
@@ -141,6 +154,14 @@ function CatalogDefaultsEditorScope({
   const supported = fields.every(([, get]) => Boolean(client[get]));
   const [saved, setSaved] = useState<Defaults | null>(null);
   const [draft, setDraft] = useState<Defaults | null>(null);
+  // The number new catalogs add, next to the growth tick: its own read and its own write, in
+  // the same draft and under the same Save.
+  const countSupported = Boolean(
+    client.getCatalogUpdaterGrowCount && client.setCatalogUpdaterGrowCount
+  );
+  const [savedCount, setSavedCount] = useState<number | null>(null);
+  const [countDraft, setCountDraft] = useState<GrowCountDraft>({ mode: 'random' });
+  const [countResult, setCountResult] = useState<'saved' | 'failed' | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const saveLocked = useRef(false);
@@ -179,19 +200,27 @@ function CatalogDefaultsEditorScope({
     setDraft(null);
     setError(null);
     setFieldResults({});
+    setCountResult(undefined);
     setConfirmed(false);
-    void Promise.all(
-      fields.map(async ([field, get]) => {
-        const value = await withReadDeadline(() => client[get]!(teamId), controller.signal);
-        if (typeof value !== 'boolean') throw new TeamApiError('INVALID_RESPONSE', false);
-        return [field, value] as const;
-      })
-    )
-      .then(values => {
+    void Promise.all([
+      Promise.all(
+        fields.map(async ([field, get]) => {
+          const value = await withReadDeadline(() => client[get]!(teamId), controller.signal);
+          if (typeof value !== 'boolean') throw new TeamApiError('INVALID_RESPONSE', false);
+          return [field, value] as const;
+        })
+      ),
+      client.getCatalogUpdaterGrowCount
+        ? withReadDeadline(() => client.getCatalogUpdaterGrowCount!(teamId), controller.signal)
+        : null
+    ])
+      .then(([values, count]) => {
         if (!active || !owner.current()) return;
         const loaded = Object.fromEntries(values) as Defaults;
         setSaved(loaded);
         setDraft(loaded);
+        setSavedCount(count);
+        setCountDraft(growCountDraft(count));
         setReadVisibleAttempt(readFlow.id);
       })
       .catch(cause => {
@@ -208,7 +237,12 @@ function CatalogDefaultsEditorScope({
   }, [client, teamId, supported, revision, legacyImages, spaceR2, t]);
 
   const changed = fields.filter(([field]) => saved && draft && saved[field] !== draft[field]);
-  const dirty = changed.length > 0;
+  // The number counts only while the growth tick is on in the draft: off, it is not asked for.
+  const growing = countSupported && Boolean(draft?.growProducts);
+  const wantedCount = growCountOf(countDraft);
+  const countChanged = growing && wantedCount !== savedCount;
+  const countInvalid = growing && wantedCount === undefined;
+  const dirty = changed.length > 0 || countChanged;
   useEffect(() => {
     onDraftChange?.({ dirty, saving });
   }, [dirty, saving, onDraftChange]);
@@ -237,7 +271,8 @@ function CatalogDefaultsEditorScope({
       saving ||
       saveLocked.current ||
       !editable ||
-      !changed.length
+      !dirty ||
+      countInvalid
     )
       return;
     saveLocked.current = true;
@@ -267,12 +302,36 @@ function CatalogDefaultsEditorScope({
         return field;
       })
     );
+    // The number is one more write of the same Save, confirmed by reading it back.
+    let countFailure: unknown;
+    let countSaved = false;
+    if (countChanged && wantedCount !== undefined) {
+      try {
+        await withCatalogCommandDeadline(
+          signal => client.setCatalogUpdaterGrowCount!(teamId, wantedCount, owner.options(signal)),
+          controller.signal
+        );
+        if (!owner.current()) throw new DOMException('Catalog scope changed', 'AbortError');
+        if (
+          (await withReadDeadline(
+            () => client.getCatalogUpdaterGrowCount!(teamId),
+            controller.signal
+          )) !== wantedCount
+        )
+          throw new TeamApiError('INVALID_RESPONSE', false);
+        countSaved = true;
+      } catch (cause) {
+        countFailure = cause;
+      }
+    }
     controllers.current.delete(controller);
     saveLocked.current = false;
     if (!owner.current()) {
       saveFlow.cancel();
       return;
     }
+    if (countSaved && wantedCount !== undefined) setSavedCount(wantedCount);
+    if (countChanged) setCountResult(countSaved ? 'saved' : 'failed');
     const next = { ...saved };
     let failure: unknown;
     const statuses: typeof fieldResults = {};
@@ -288,7 +347,8 @@ function CatalogDefaultsEditorScope({
     });
     setFieldResults(current => ({ ...current, ...statuses }));
     setSaved(next);
-    if (results.some(result => result.status === 'rejected')) {
+    failure ??= countFailure;
+    if (results.some(result => result.status === 'rejected') || countFailure !== undefined) {
       setError(teamErrorMessageFor(failure, t));
       saveFlow.fail(teamErrorCodeOf(failure) ?? 'SAVE_FAILED');
     } else {
@@ -316,7 +376,11 @@ function CatalogDefaultsEditorScope({
                 {saved &&
                   (fields
                     .filter(([field]) => saved[field])
-                    .map(([, , , label]) => t(label))
+                    .map(([field, , , label]) =>
+                      field === 'growProducts' && savedCount !== null
+                        ? t('catalogDefaultsGrowExactAction', { count: savedCount })
+                        : t(label)
+                    )
                     .join(' · ') ||
                     t('catalogDefaultsEnabled', { count: 0 }))}
                 {dirty && <span>{t('catalogDefaultsUnsaved')}</span>}
@@ -349,56 +413,94 @@ function CatalogDefaultsEditorScope({
                       void save();
                     }}
                   >
-                    {fields.map(([field, , set, label, hint]) => (
-                      <div key={field} className="catalog-defaults-row">
-                        <Checkbox
-                          checked={draft[field]}
-                          disabled={!editable || !client[set] || saving}
-                          label={t(label)}
-                          onChange={checked => {
-                            setDraft({ ...draft, [field]: checked });
+                    {fields.map(([field, , set, savedLabel, savedHint]) => {
+                      // With «how many» asked right below, the tick itself no longer says 1–5.
+                      const counted = field === 'growProducts' && countSupported;
+                      const label = counted ? 'catalogDefaultsGrowAnyAction' : savedLabel;
+                      const hint = counted ? 'catalogDefaultsGrowAnyEffect' : savedHint;
+                      return (
+                        <div key={field} className="catalog-defaults-row">
+                          <Checkbox
+                            checked={draft[field]}
+                            disabled={!editable || !client[set] || saving}
+                            label={t(label)}
+                            onChange={checked => {
+                              setDraft({ ...draft, [field]: checked });
+                              setConfirmed(false);
+                              setFieldResults(current => ({ ...current, [field]: undefined }));
+                              flow.current?.stage('draft_changed');
+                            }}
+                          />
+                          <DefaultsHelp label={t(label)} hint={t(hint)} />
+                          {!client[set] && (
+                            <span className="field-hint">{t('catalogDefaultsUnavailable')}</span>
+                          )}
+                          {fieldResults[field] && (
+                            <span
+                              className={
+                                fieldResults[field] === 'failed'
+                                  ? 'team-inline-error'
+                                  : 'field-hint'
+                              }
+                              role="status"
+                            >
+                              {t(
+                                fieldResults[field] === 'failed'
+                                  ? 'catalogDefaultsFieldFailed'
+                                  : 'catalogDefaultsFieldSaved'
+                              )}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {growing && (
+                      <div
+                        className="catalog-defaults-sub"
+                        data-testid="catalog-defaults-grow-count"
+                      >
+                        <CatalogGrowCountChoice
+                          draft={countDraft}
+                          disabled={!editable || saving}
+                          help={t('catalogGrowCountDefaultHint')}
+                          error={
+                            countResult === 'failed' ? t('catalogDefaultsFieldFailed') : undefined
+                          }
+                          after={
+                            countResult === 'saved' && (
+                              <span className="field-hint" role="status">
+                                {t('catalogDefaultsFieldSaved')}
+                              </span>
+                            )
+                          }
+                          onChange={next => {
+                            setCountDraft(next);
                             setConfirmed(false);
-                            setFieldResults(current => ({ ...current, [field]: undefined }));
+                            setCountResult(undefined);
                             flow.current?.stage('draft_changed');
                           }}
                         />
-                        <DefaultsHelp label={t(label)} hint={t(hint)} />
-                        {!client[set] && (
-                          <span className="field-hint">{t('catalogDefaultsUnavailable')}</span>
-                        )}
-                        {fieldResults[field] && (
-                          <span
-                            className={
-                              fieldResults[field] === 'failed' ? 'team-inline-error' : 'field-hint'
-                            }
-                            role="status"
-                          >
-                            {t(
-                              fieldResults[field] === 'failed'
-                                ? 'catalogDefaultsFieldFailed'
-                                : 'catalogDefaultsFieldSaved'
-                            )}
-                          </span>
-                        )}
                       </div>
-                    ))}
+                    )}
                     {editable && (
                       <div className="settings-section-actions">
                         <Button
                           type="submit"
                           color="success"
                           loading={saving}
-                          disabled={!changed.length}
+                          disabled={!dirty || countInvalid}
                         >
                           {t('catalogUpdaterSaveProfile')}
                         </Button>
                         <Button
                           type="button"
                           variant="ghost"
-                          disabled={!changed.length || saving}
+                          disabled={!dirty || saving}
                           onClick={() => {
                             flow.current?.cancel();
                             setDraft(saved);
+                            setCountDraft(growCountDraft(savedCount));
+                            setCountResult(undefined);
                             setError(null);
                             setFieldResults({});
                             setConfirmed(false);

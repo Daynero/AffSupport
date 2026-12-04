@@ -96,7 +96,7 @@ export function CatalogProfileVideoCount({
             {t('catalogUpdaterSaveProfile')}
           </Button>
           <Button size="sm" variant="ghost" disabled={pending} onClick={reset}>
-            {t('catalogUpdaterBulkKeep')}
+            {t('cancel')}
           </Button>
         </>
       )}

@@ -46,7 +46,9 @@ const readValue = (snapshot: CatalogSnapshot, field: CatalogField): Value =>
       ? (snapshot.profile.videoVariantCount ?? 1)
       : field === 'updateInterval'
         ? snapshot.interval
-        : snapshot.profile[field];
+        : field === 'growCount'
+          ? (snapshot.profile.growCount ?? null)
+          : snapshot.profile[field];
 const equal = (a: Value, b: Value) =>
   typeof a === 'object' && a !== null && typeof b === 'object' && b !== null
     ? a.interval === b.interval &&
@@ -158,6 +160,7 @@ export function useCatalogInlineChanges({
         refreshImages: settings.profile.refreshImages,
         refreshTexts: settings.profile.refreshTexts,
         growProducts: settings.profile.growProducts,
+        growCount: settings.profile.growCount,
         randomLinkVariation: settings.profile.randomLinkVariation,
         restitch: settings.profile.restitch,
         videoVariantCount: settings.profile.videoVariantCount,
@@ -250,7 +253,9 @@ export function useCatalogInlineChanges({
     setStates(current => ({ ...current, [id]: { phase: 'pending', field, intended: value } }));
     const flow = beginCatalogUiFlow('profile', {
       count: 1,
-      field: field === 'schedule' ? 'updateInterval' : field
+      // The number belongs to the growth setting; analytics keeps its closed list of fields.
+      field:
+        field === 'schedule' ? 'updateInterval' : field === 'growCount' ? 'growProducts' : field
     });
     flow.stage(undoEntry ? 'undo_requested' : 'draft_changed');
     const before = readValue(base, field);

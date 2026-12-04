@@ -1,7 +1,7 @@
 import { isR2Space } from '../../api/space-storage';
 import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { privateCacheEpoch, privateCacheSuperseded } from '../private-cache-scope';
-import { TeamApiError } from '../../api/team';
+import { CATALOG_GROW_COUNT_MAX, TeamApiError } from '../../api/team';
 import { saveCatalogProfile } from './saveCatalogProfile';
 import { profilePatchMatches } from './profilePatchMatches';
 import type { CatalogSnapshot } from './useCatalogInlineChanges';
@@ -40,6 +40,9 @@ function allowedPatchFor(
     if (field in next && !catalogUpdateFieldAllowed(profile, field)) delete next[field];
   if ('videoVariantCount' in next && profile.creativeKind === 'image')
     delete next.videoVariantCount;
+  // The number of new products goes where the growth setting itself may go.
+  if ('growCount' in next && !catalogUpdateFieldAllowed(profile, 'growProducts'))
+    delete next.growCount;
   return next;
 }
 
@@ -269,6 +272,24 @@ export function CatalogBulkEditor({
       !Number.isSafeInteger(draft.videoVariantCount) ||
       draft.videoVariantCount < 1 ||
       draft.videoVariantCount > countLimit);
+  // «How many products»: offered only when every chosen catalog comes from a server that says
+  // the number. In the draft, null is the 1–5 draw and 0 is «my number» not typed yet.
+  const showGrowCount =
+    mode === 'all' && items.length > 0 && items.every(item => item.profile.growCount !== undefined);
+  const growChoice =
+    draft.growCount === undefined ? 'keep' : draft.growCount === null ? 'random' : 'exact';
+  const invalidGrowCount =
+    typeof draft.growCount === 'number' &&
+    (!Number.isSafeInteger(draft.growCount) ||
+      draft.growCount < 1 ||
+      draft.growCount > CATALOG_GROW_COUNT_MAX);
+  const currentGrowCount = items.every(
+    item => (item.profile.growCount ?? null) === (items[0]?.profile.growCount ?? null)
+  )
+    ? (items[0]?.profile.growCount ?? null) === null
+      ? t('catalogGrowCountRandom')
+      : String(items[0]!.profile.growCount)
+    : t('catalogUpdaterMixed');
   const currentInterval = items.every(item => item.interval === items[0]?.interval)
     ? (items[0]?.interval ?? null)
     : 'mixed';
@@ -289,6 +310,7 @@ export function CatalogBulkEditor({
       !keys.length ||
       !affected ||
       invalidVideoCount ||
+      invalidGrowCount ||
       pending ||
       undoActivity.pending ||
       undoActivity.uncertain
@@ -497,6 +519,16 @@ export function CatalogBulkEditor({
       <div className="team-updater-profile-choices">
         {fields
           .filter(([field]) => mode === 'all' || (mode === 'restitch' && field === 'restitch'))
+          .map(
+            ([field, savedLabel]) =>
+              [
+                field,
+                // With «how many» asked right below, the growth setting is named without «1–5».
+                field === 'growProducts' && showGrowCount
+                  ? 'catalogDefaultsGrowAnyAction'
+                  : savedLabel
+              ] as const
+          )
           .map(([field, label]) => (
             <div key={field} className="team-updater-filter-field">
               <span>
@@ -537,6 +569,60 @@ export function CatalogBulkEditor({
               />
             </div>
           ))}
+        {showGrowCount && (
+          <div className="team-updater-filter-field">
+            <span>
+              {t('catalogGrowCountLabel')} · {currentGrowCount}
+            </span>
+            <SelectMenu
+              id="bulk-growCount"
+              disabled={locked}
+              label={`${t('catalogGrowCountLabel')} · ${currentGrowCount}`}
+              placeholder={t('catalogUpdaterBulkKeep')}
+              errorLabel={t('catalogGrowCountLabel')}
+              value={growChoice}
+              options={[
+                { value: 'keep', label: t('catalogUpdaterBulkKeep') },
+                { value: 'random', label: t('catalogGrowCountRandom') },
+                { value: 'exact', label: t('catalogGrowCountExact') }
+              ]}
+              onChange={value => {
+                resetResults();
+                setDraft(current => {
+                  const next = { ...current };
+                  if (value === 'keep') delete next.growCount;
+                  else if (value === 'random') next.growCount = null;
+                  else
+                    next.growCount = typeof current.growCount === 'number' ? current.growCount : 0;
+                  return next;
+                });
+              }}
+            />
+            {growChoice === 'exact' && (
+              <FormField
+                error={
+                  invalidGrowCount && draft.growCount !== 0
+                    ? t('catalogGrowCountLimit', { max: CATALOG_GROW_COUNT_MAX })
+                    : undefined
+                }
+              >
+                <Input
+                  aria-label={t('catalogGrowCountNumber')}
+                  width="narrow"
+                  inputMode="numeric"
+                  disabled={locked}
+                  placeholder={t('catalogGrowCountNumber')}
+                  value={draft.growCount ? String(draft.growCount) : ''}
+                  onChange={event => {
+                    resetResults();
+                    const raw = event.target.value.replace(/[^\d]/gu, '').slice(0, 2);
+                    setDraft(current => ({ ...current, growCount: raw === '' ? 0 : Number(raw) }));
+                  }}
+                />
+              </FormField>
+            )}
+          </div>
+        )}
       </div>
       <p className="field-hint">
         {keys.length
@@ -552,6 +638,17 @@ export function CatalogBulkEditor({
                   draft.videoVariantCount === undefined
                     ? []
                     : [`${t('catalogVideoVariationCount')}: ${draft.videoVariantCount}`]
+                )
+                .concat(
+                  draft.growCount === undefined
+                    ? []
+                    : [
+                        `${t('catalogGrowCountLabel')}: ${
+                          draft.growCount === null
+                            ? t('catalogGrowCountRandom')
+                            : draft.growCount || '…'
+                        }`
+                      ]
                 )
                 .concat(
                   draft.updateInterval === undefined
@@ -572,6 +669,7 @@ export function CatalogBulkEditor({
           !keys.length ||
           !affected ||
           invalidVideoCount ||
+          invalidGrowCount ||
           pending ||
           undoActivity.pending ||
           undoActivity.uncertain

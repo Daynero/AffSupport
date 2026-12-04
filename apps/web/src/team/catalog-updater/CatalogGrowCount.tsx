@@ -1,0 +1,192 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Button, FormField, Input, SegmentedControl } from '../../components/ui/index';
+import { CATALOG_GROW_COUNT_MAX } from '../../api/team';
+import { useI18n } from '../../i18n';
+import { teamErrorMessageFor } from '../errors';
+
+/**
+ * How many products an update adds (owner, 2026-12-04): the 1–5 draw, or the person's own number.
+ * A draft keeps the number as typed, so an empty or unfinished field is not yet a value.
+ */
+export type GrowCountDraft = { mode: 'random' } | { mode: 'exact'; text: string };
+
+export const growCountDraft = (value: number | null | undefined): GrowCountDraft =>
+  value == null ? { mode: 'random' } : { mode: 'exact', text: String(value) };
+
+/** The value a draft stands for: a number, null for the draw, undefined while it is not a number. */
+export function growCountOf(draft: GrowCountDraft): number | null | undefined {
+  if (draft.mode === 'random') return null;
+  const value = Number(draft.text);
+  return draft.text !== '' &&
+    Number.isSafeInteger(value) &&
+    value >= 1 &&
+    value <= CATALOG_GROW_COUNT_MAX
+    ? value
+    : undefined;
+}
+
+/** The name of the growth setting as it is now: «1–5 new products», or the number. */
+export function growLabel(
+  t: ReturnType<typeof useI18n>['t'],
+  count: number | null | undefined
+): string {
+  return count == null ? t('catalogUpdaterGrow') : t('catalogUpdaterGrowExact', { count });
+}
+
+/**
+ * The two answers on one line, with the field beside «my number». Controlled; it saves nothing
+ * itself.
+ */
+export function CatalogGrowCountChoice({
+  draft,
+  disabled,
+  onChange,
+  help,
+  error,
+  after
+}: {
+  draft: GrowCountDraft;
+  disabled?: boolean;
+  onChange: (draft: GrowCountDraft) => void;
+  help?: string;
+  error?: string;
+  /** Stands on the same line, after the field: the outcome of the last save. */
+  after?: ReactNode;
+}) {
+  const { t } = useI18n();
+  // The number last typed comes back when «my number» is chosen again in the same sitting.
+  const typed = useRef(draft.mode === 'exact' ? draft.text : '3');
+  if (draft.mode === 'exact' && draft.text !== '') typed.current = draft.text;
+  const invalid = draft.mode === 'exact' && draft.text !== '' && growCountOf(draft) === undefined;
+  return (
+    <FormField
+      label={t('catalogGrowCountLabel')}
+      help={help}
+      error={invalid ? t('catalogGrowCountLimit', { max: CATALOG_GROW_COUNT_MAX }) : error}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <SegmentedControl
+          label={t('catalogGrowCountLabel')}
+          size="sm"
+          value={draft.mode}
+          disabled={disabled}
+          options={[
+            { value: 'random', label: t('catalogGrowCountRandom') },
+            { value: 'exact', label: t('catalogGrowCountExact') }
+          ]}
+          onChange={mode => onChange(mode === 'random' ? { mode } : { mode, text: typed.current })}
+        />
+        {draft.mode === 'exact' && (
+          <Input
+            aria-label={t('catalogGrowCountNumber')}
+            aria-invalid={invalid || undefined}
+            width="narrow"
+            inputMode="numeric"
+            value={draft.text}
+            disabled={disabled}
+            onChange={event =>
+              onChange({
+                mode: 'exact',
+                text: event.target.value.replace(/[^\d]/gu, '').slice(0, 2)
+              })
+            }
+          />
+        )}
+        {after}
+      </div>
+    </FormField>
+  );
+}
+
+/**
+ * A catalog's own answer, in its settings window: saved on its own like the variation count,
+ * and offered only while the catalog adds products at all.
+ */
+export function CatalogProfileGrowCount({
+  value,
+  disabled,
+  onSave
+}: {
+  value: number | null;
+  disabled: boolean;
+  onSave(value: number | null): Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [draft, setDraft] = useState<GrowCountDraft>(() => growCountDraft(value)),
+    [pending, setPending] = useState(false),
+    [error, setError] = useState<string | null>(null);
+  const base = useRef(value),
+    mounted = useRef(true),
+    locked = useRef(false);
+  const wanted = growCountOf(draft);
+  const dirty =
+    draft.mode === 'exact' ? draft.text !== String(base.current ?? '') : base.current !== null;
+  // Someone else changed it while this draft was open: saving would overwrite their number.
+  const conflict = dirty && value !== base.current;
+  useEffect(() => {
+    if (!dirty) {
+      base.current = value;
+      setDraft(growCountDraft(value));
+    }
+  }, [value, dirty]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const reset = () => {
+    base.current = value;
+    setDraft(growCountDraft(value));
+    setError(null);
+  };
+  const save = async () => {
+    if (locked.current || disabled || !dirty || conflict || wanted === undefined) return;
+    locked.current = true;
+    setPending(true);
+    setError(null);
+    try {
+      await onSave(wanted);
+      if (mounted.current) {
+        base.current = wanted;
+        setDraft(growCountDraft(wanted));
+      }
+    } catch (cause) {
+      if (mounted.current) setError(teamErrorMessageFor(cause, t));
+    } finally {
+      locked.current = false;
+      if (mounted.current) setPending(false);
+    }
+  };
+  return (
+    <div className="grid gap-2" data-testid="catalog-grow-count">
+      <CatalogGrowCountChoice
+        draft={draft}
+        disabled={disabled || pending}
+        help={t('catalogGrowCountFuture')}
+        error={conflict ? t('catalogUpdaterProfileConflict') : (error ?? undefined)}
+        onChange={next => {
+          if (!dirty) base.current = value;
+          setDraft(next);
+          setError(null);
+        }}
+      />
+      {dirty && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            color="neutral"
+            size="sm"
+            disabled={disabled || pending || conflict || wanted === undefined}
+            loading={pending}
+            onClick={() => void save()}
+          >
+            {t('catalogUpdaterSaveProfile')}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={pending} onClick={reset}>
+            {t('cancel')}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
