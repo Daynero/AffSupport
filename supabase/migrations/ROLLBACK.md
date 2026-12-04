@@ -4485,3 +4485,31 @@ web's storage list still deletes a catalog for good by asking «empty the trash�
 the triggers a catalog deleted for good leaves its updater's copies as files in «Restitched» again,
 and a run making its next video ends by itself when its lease lapses. Catalogs already deleted
 cannot be brought back. Drive spaces see no change either way.
+
+## 20261226960000 — a catalog adds an exact number of products
+
+Adds `grow_count smallint` (1–50, null = the old behaviour) to
+`public.team_catalog_update_profiles` and `public.team_catalog_updaters`; the before-insert
+trigger `catalog_round_grow_count` on `public.team_catalog_update_attempts`
+(`private.freeze_catalog_round_grow_count()`), which writes `growCount` into a round's profile
+snapshot; `private.catalog_round_grow_count(jsonb)`; `public.service_catalog_update_grow_count`,
+`public.list_team_catalog_grow_counts`, `public.get_team_catalog_updater_grow_count` and
+`public.set_team_catalog_updater_grow_count_as_actor`. Loosens
+`catalog_growth_video_recipes_check` from «one more product» to «up to fifty more». Patches four
+functions at anchored seams: `private.capture_catalog_round_video_snapshot()` (adds the number
+instead of 1), `private.prepare_catalog_growth_video_recipe(uuid,text)` (`n` new recipe rows in a
+loop instead of one), `public.patch_team_catalog_update_profile` (accepts and returns
+`growCount`) and `private.seed_catalog_update_profile()` (a new catalog takes the space's
+number).
+
+Undo, in this order: set `grow_count = null` in both tables (every round then grows as before
+and nothing below is reached with a number); drop the trigger and its function; drop the four
+public functions. The patched functions may stay — without a number they behave as before —
+or be restored from their previous definitions (20261207175000, 20261207178000, the live
+`patch_team_catalog_update_profile`, 20261221140000). The constraint goes back to
+`product_count = base_product_count + 1` only once no row in
+`private.catalog_growth_video_recipes` is more than one product larger than its base. Dropping
+the two columns needs the patched `patch_team_catalog_update_profile` and
+`seed_catalog_update_profile` restored first: both name `grow_count`. Deploy the previous
+`catalog-updater` function before dropping `service_catalog_update_grow_count`, or its rounds
+with the growth tick fail until then.
