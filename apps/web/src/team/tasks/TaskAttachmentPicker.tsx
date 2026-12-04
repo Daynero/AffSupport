@@ -7,9 +7,15 @@ import {
   FileVideo,
   Folder,
   Image,
+  LayoutGrid,
+  List,
   Plus
 } from 'lucide-react';
-import type { CatalogMaterialItem, MaterialCategory } from '@video-compressor/shared';
+import type {
+  CatalogMaterialItem,
+  MaterialCategory,
+  ThumbnailSession
+} from '@video-compressor/shared';
 import { CATEGORY_LABEL } from '../explorer/rowKinds';
 import {
   teamApi,
@@ -23,8 +29,13 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
-  SearchField
+  FadeImage,
+  SearchField,
+  SegmentedControl
 } from '../../components/ui/index';
+import { useThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
+import { r2ResultPicture, useR2ResultFacts } from '../explorer/r2ResultPictures';
+import { oneOf, persistedViewKey, usePersistedState } from '../persistedView';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
 import { useI18n } from '../../i18n';
 import { useOptionalTeam } from '../TeamContext';
@@ -56,6 +67,13 @@ export interface TaskAttachmentPickerClient {
 
 const defaultClient: TaskAttachmentPickerClient = teamApi;
 
+/** The client draws pictures when it can mint a thumbnail session; a test client may not. */
+const thumbnailClientOf = (client: object): ThumbnailSessionClient | null =>
+  'mintThumbnailSession' in client && 'thumbnailUrl' in client
+    ? (client as ThumbnailSessionClient)
+    : null;
+const VIEWS = ['list', 'grid'] as const;
+
 export async function attachTaskMaterialsInChunks(input: {
   client: Pick<TaskAttachmentPickerClient, 'attachTaskMaterials'>;
   teamId: string;
@@ -81,6 +99,25 @@ export async function attachTaskMaterialsInChunks(input: {
     result.rejected.push(...next.rejected);
   }
   return result;
+}
+
+/**
+ * A file's picture on a tile: the one address the explorer asks for, and for an R2 file whose
+ * tile the folder read did not know, the tile by its content. One that did not come is the
+ * kind's glyph again.
+ */
+function pictureFor(
+  client: ThumbnailSessionClient | null,
+  session: ThumbnailSession | null,
+  material: TeamMaterialSummary,
+  broken: ReadonlySet<string>
+): string | null {
+  if (!client || !session || broken.has(material.id)) return null;
+  if (material.category !== 'image' && material.category !== 'video') return null;
+  return (
+    client.thumbnailUrl(session, material.id) ??
+    r2ResultPicture(session, material as unknown as CatalogMaterialItem)
+  );
 }
 
 /** The same icon set the rest of the space draws with, at the same weight. */
@@ -183,6 +220,30 @@ export function TaskAttachmentPicker({
       ),
     [accept, found, materials]
   );
+  /*
+   * List or tiles, as in the explorer (owner, 2026-12-04): a creative is looked for by its
+   * picture, and the picker showed only names. The choice is the picker's own, kept per space.
+   */
+  const [view, setView] = usePersistedState<'list' | 'grid'>(
+    persistedViewKey(teamId, 'picker.view'),
+    'list',
+    oneOf(VIEWS)
+  );
+  const thumbnailClient = thumbnailClientOf(client);
+  const session = useThumbnailSession({
+    teamId,
+    client: thumbnailClient ?? teamApi,
+    enabled: open && view === 'grid' && thumbnailClient !== null
+  });
+  // An R2 space's search answer does not say which content a file is: read once, as the
+  // explorer's results do.
+  useR2ResultFacts(
+    open && view === 'grid' ? teamId : null,
+    shown as unknown as CatalogMaterialItem[]
+  );
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+  const pictureOf = (material: TeamMaterialSummary): string | null =>
+    pictureFor(thumbnailClient, session, material, broken);
 
   useEffect(() => {
     setPath([]);
@@ -273,6 +334,30 @@ export function TaskAttachmentPicker({
     });
   };
 
+  /** A folder is gone into, a file is ticked or unticked: the same in a row and on a tile. */
+  const press = (material: TeamMaterialSummary) => {
+    const isFolder = material.kind === 'folder';
+    if (isFolder) {
+      const entry = {
+        id: material.providerId ?? material.id,
+        name: material.name
+      };
+      if (found) {
+        /* A folder found by name opens at its own place and leaves the
+             search (owner, 25.11): the search kept answering over it, so
+             each press stacked the same folder onto the trail again —
+             «Туреччина / Туреччина / Туреччина…» — and nothing opened. */
+        setPath([...(trailTo?.(material.parentFolderId) ?? []), entry]);
+        setSearch('');
+        setFound(null);
+      } else {
+        setPath(current => (current.at(-1)?.id === entry.id ? current : [...current, entry]));
+      }
+    } else {
+      toggle(material);
+    }
+  };
+
   const close = () => {
     setOpen(false);
     // The next opening starts where it should (the task's folder, or the root), not inside
@@ -323,6 +408,27 @@ export function TaskAttachmentPicker({
           <div className="team-task-picker-dialog">
             <div className="team-task-picker-dialog-heading">
               <h2 id={pickerTitleId}>{title ?? t('teamTaskAttachmentPickerTitle')}</h2>
+              {/* The explorer's own choice of two, with its words (021, T088). */}
+              <SegmentedControl<'list' | 'grid'>
+                className="team-task-picker-view-toggle"
+                label={t('teamExplorerViewLabel')}
+                value={view}
+                onChange={setView}
+                options={[
+                  {
+                    value: 'list',
+                    label: <List size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />,
+                    title: t('teamExplorerViewList')
+                  },
+                  {
+                    value: 'grid',
+                    label: (
+                      <LayoutGrid size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    ),
+                    title: t('teamExplorerViewGrid')
+                  }
+                ]}
+              />
             </div>
             {searchable && (
               /* The inventory's search box (070, T079): Escape clears a word and, with
@@ -403,7 +509,88 @@ export function TaskAttachmentPicker({
                   description={storageGone ? t(storageGone.body) : undefined}
                 />
               )}
-              {!loading && !searching && !error && shown.length > 0 && (
+              {!loading && !searching && !error && shown.length > 0 && view === 'grid' && (
+                <ul className="team-explorer-grid team-task-picker-grid" role="list">
+                  {shown.map(material => {
+                    const isFolder = material.kind === 'folder';
+                    const isAttached = attachedMaterialIds.has(material.id);
+                    const isChecked = selected.has(material.id);
+                    const unavailable =
+                      !isFolder && !isChecked && unavailableWith
+                        ? unavailableWith(material, [...selected.values()])
+                        : null;
+                    const picture = isFolder ? null : pictureOf(material);
+                    const note = isAttached
+                      ? t('teamTaskAttachmentAlreadyAdded')
+                      : unavailable
+                        ? unavailable
+                        : isFolder
+                          ? t('teamTaskFolderOpen')
+                          : found && pathOf
+                            ? pathOf(material.parentFolderId)
+                            : t(CATEGORY_LABEL[material.category ?? 'other']);
+                    return (
+                      <li
+                        key={material.id}
+                        className={`team-explorer-tile team-task-picker-tile${
+                          isFolder ? ' is-folder' : ''
+                        }${isChecked ? ' is-checked is-selected' : ''}${
+                          isAttached || unavailable ? ' is-unavailable' : ''
+                        }`}
+                        data-material-id={material.id}
+                      >
+                        <Button
+                          variant="ghost"
+                          className="team-explorer-tile-visual"
+                          aria-label={material.name}
+                          aria-pressed={isFolder ? undefined : isChecked}
+                          disabled={isAttached || unavailable !== null}
+                          onClick={() => press(material)}
+                        >
+                          {picture ? (
+                            <FadeImage
+                              src={picture}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              onError={() =>
+                                setBroken(current => new Set(current).add(material.id))
+                              }
+                            />
+                          ) : (
+                            <span className="team-explorer-tile-icon" aria-hidden="true">
+                              {isFolder ? (
+                                <Folder size={32} strokeWidth={ICON_STROKE} />
+                              ) : (
+                                <MediaIcon category={material.category} />
+                              )}
+                            </span>
+                          )}
+                          {material.category === 'video' && picture && (
+                            <span className="team-explorer-tile-play" aria-hidden="true">
+                              <svg viewBox="0 0 24 24" focusable="false">
+                                <path d="M9 7.4v9.2l7.4-4.6z" fill="currentColor" />
+                              </svg>
+                            </span>
+                          )}
+                        </Button>
+                        {isChecked && (
+                          <span className="team-explorer-tile-check" aria-hidden="true">
+                            <Check size={16} strokeWidth={ICON_STROKE} />
+                          </span>
+                        )}
+                        <div className="team-explorer-tile-caption">
+                          <span className="team-explorer-tile-name" title={material.name}>
+                            {material.name}
+                          </span>
+                          <span className="team-explorer-tile-facts">{note}</span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {!loading && !searching && !error && shown.length > 0 && view === 'list' && (
                 <ul className="team-task-picker-results team-task-picker-folder-results">
                   {shown.map(material => {
                     const isFolder = material.kind === 'folder';
@@ -423,29 +610,7 @@ export function TaskAttachmentPicker({
                           } ${isFolder ? 'is-folder' : ''}`.trim()}
                           aria-pressed={isFolder ? undefined : selectedMaterial}
                           disabled={isAttached || unavailable !== null}
-                          onClick={() => {
-                            if (isFolder) {
-                              const entry = {
-                                id: material.providerId ?? material.id,
-                                name: material.name
-                              };
-                              if (found) {
-                                /* A folder found by name opens at its own place and leaves the
-                                   search (owner, 25.11): the search kept answering over it, so
-                                   each press stacked the same folder onto the trail again —
-                                   «Туреччина / Туреччина / Туреччина…» — and nothing opened. */
-                                setPath([...(trailTo?.(material.parentFolderId) ?? []), entry]);
-                                setSearch('');
-                                setFound(null);
-                              } else {
-                                setPath(current =>
-                                  current.at(-1)?.id === entry.id ? current : [...current, entry]
-                                );
-                              }
-                            } else {
-                              toggle(material);
-                            }
-                          }}
+                          onClick={() => press(material)}
                         >
                           <span className="team-task-picker-item-type" aria-hidden="true">
                             {isFolder ? (

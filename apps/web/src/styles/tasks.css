@@ -1829,6 +1829,40 @@ button.team-task-label-chip:hover:not(:disabled),
 
 /* --- The pickers: attachments, accounts, the launch's account browser ---------------------- */
 
+/* The picker's list or tiles (owner, 2026-12-04): the explorer's tile, a size smaller, so a
+   dialog shows three or four across. The choice of two sits at the end of the title row. */
+.team-task-picker-dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.team-task-picker-view-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+.team-task-picker-grid {
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: var(--space-2);
+  padding: var(--space-1);
+}
+.team-task-picker-tile {
+  cursor: pointer;
+}
+.team-task-picker-tile .team-explorer-tile-icon svg {
+  width: 32px;
+  height: 32px;
+}
+/* Ticked: the mark stays on the picture, filled, as the explorer's checked box does. */
+.team-task-picker-tile .team-explorer-tile-check {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  color: var(--color-secondary-on-solid);
+  pointer-events: none;
+}
+
 /* A row is an inventory button the width of the list, laid out as a row: the kind, the name
    over its caption, the check at the end. */
 .team-task-picker-results .team-task-picker-row {
