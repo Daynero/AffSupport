@@ -1,5 +1,5 @@
 begin;
-select plan(30);
+select plan(32);
 
 -- Owner, 2026-12-04: next to «1–5 new products» a catalog may say an exact number. The number is
 -- frozen with the round and every place that decides how many products a round adds follows it.
@@ -139,7 +139,9 @@ select is((select product_count from private.catalog_variant_round_snapshots whe
 select pg_temp.as_user('c0960000-0000-4000-8000-000000000001');
 create temporary table said as select pg_temp.catalog('said',4,1) id;
 select is(public.patch_team_catalog_update_profile('c0960000-0000-4000-8000-000000000011',(select id from said),1,'{"growProducts":true,"growCount":12}')->>'growCount','12','the catalog''s settings take a number');
-select is(public.list_team_catalog_grow_counts('c0960000-0000-4000-8000-000000000011')->>((select id from said)::text),'12','the manager reads it');
+select is((select grow_count from public.list_team_catalog_update_profiles('c0960000-0000-4000-8000-000000000011') where catalog_material_id=(select id from said)),12,'the profile list says it');
+select is((select (p->>'grow_count')::integer from jsonb_array_elements(public.list_team_catalog_manager_snapshot('c0960000-0000-4000-8000-000000000011')->'profiles') p where p->>'catalog_material_id'=(select id from said)::text),12,'and so does the manager''s snapshot');
+select ok(has_function_privilege('authenticated','public.list_team_catalog_update_profiles(uuid)','execute') and not has_function_privilege('anon','public.list_team_catalog_update_profiles(uuid)','execute'),'the list keeps its grants');
 select throws_ok($$select public.patch_team_catalog_update_profile('c0960000-0000-4000-8000-000000000011',(select id from said),2,'{"growCount":0}')$$,'22023','INVALID_INPUT','zero is not a number of products');
 select throws_ok($$select public.patch_team_catalog_update_profile('c0960000-0000-4000-8000-000000000011',(select id from said),2,'{"growCount":51}')$$,'22023','INVALID_INPUT','fifty is the most');
 select throws_ok($$select public.patch_team_catalog_update_profile('c0960000-0000-4000-8000-000000000011',(select id from said),2,'{"growCount":2.5}')$$,'22023','INVALID_INPUT','a fraction is refused');
