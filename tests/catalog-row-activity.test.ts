@@ -4,9 +4,7 @@ import { parseCatalogManagerRuntime } from '../apps/web/src/api/catalog-manager-
 import {
   LIVE_WINDOW_MS,
   catalogDriveStanding,
-  catalogRowActivity,
-  catalogVideosAutoStopped,
-  catalogVideosStoppable
+  catalogRowActivity
 } from '../apps/web/src/team/catalog-updater/catalogRowActivity';
 import { needsAttention } from '../apps/web/src/team/catalog-updater/catalogRowState';
 
@@ -88,42 +86,11 @@ describe('catalogRowActivity', () => {
   });
 
   // Root cause of «still updating, but the button says run»: work outside the round.
-  it('videos made outside a round show Stop (not run)', () => {
+  it('videos made outside a round show Stop (not run), which only says why it cannot stop', () => {
     const creating = row({
       videoGeneration: { setId: SET, requestedCount: 2, registeredCount: 0, state: 'preparing' }
     });
     expect(catalogRowActivity(creating, NOW)).toMatchObject({ active: true, stop: 'videos' });
-  });
-
-  // Production 2026-12-04: first videos handed to a computer that was gone could not be stopped.
-  it('the first videos can be stopped while they wait or are made, not while they stop', () => {
-    const at = (state: NonNullable<CatalogRegistryRow['videoGeneration']>['state']) =>
-      row({ videoGeneration: { setId: SET, requestedCount: 1, registeredCount: 0, state } });
-    for (const state of ['accepted', 'preparing', 'unknown'] as const)
-      expect(catalogVideosStoppable(at(state))).toBe(true);
-    for (const state of ['cancel_requested', 'canceled', 'ready'] as const)
-      expect(catalogVideosStoppable(at(state))).toBe(false);
-    expect(catalogVideosStoppable(row())).toBe(false);
-  });
-
-  it('a set the server stopped itself is told apart from a stop a person pressed', () => {
-    const stopped = (patch: Partial<CatalogRegistryRow> = {}, cancelCode?: string) =>
-      row({
-        videoGeneration: {
-          setId: SET,
-          requestedCount: 1,
-          registeredCount: 0,
-          state: 'canceled',
-          ...(cancelCode ? { cancelCode } : {})
-        },
-        ...patch
-      });
-    expect(catalogVideosAutoStopped(stopped({}, 'AGENT_REQUIRED'))).toBe('AGENT_REQUIRED');
-    expect(catalogVideosAutoStopped(stopped())).toBeNull();
-    // A round already running in its place speaks for itself.
-    expect(catalogVideosAutoStopped(stopped({ updatePending: true }, 'AGENT_REQUIRED'))).toBeNull();
-    // Stopped videos are not work under way: the row offers «run» again.
-    expect(catalogRowActivity(stopped({}, 'AGENT_REQUIRED'), NOW).active).toBe(false);
   });
 
   it('the delivery check after a round is the same update and cannot be stopped', () => {

@@ -3435,41 +3435,6 @@ export const teamApi = {
     return data;
   },
 
-  /**
-   * Stops the first videos of a catalog that already exists (a link scheduled for later), from
-   * the manager row. `false`: there was nothing of that kind to stop any more. Only the person
-   * who created the catalog may (PERMISSION_DENIED otherwise).
-   */
-  async cancelCatalogInitialVideo(
-    teamId: string,
-    catalogId: string,
-    observedSetId: string,
-    requestId: string,
-    options?: CatalogMutationOptions
-  ): Promise<boolean> {
-    if (!isCatalogCommandUuid(observedSetId) || !isCatalogCommandUuid(requestId))
-      throw new TeamApiError('INVALID_INPUT', false);
-    const actor = catalogMutationActor(options);
-    const { data, error } = await withFreshSession(
-      () =>
-        abortable(
-          requireSupabaseClient().rpc('cancel_team_catalog_initial_video_as_actor', {
-            p_team: teamId,
-            p_catalog: catalogId,
-            p_expected_set: observedSetId,
-            p_request: requestId,
-            p_expected_actor: actor
-          }),
-          options ?? {}
-        ),
-      options
-    );
-    if (error?.code === 'PGRST202') throw new TeamApiError('CATALOG_COMMAND_UNSUPPORTED', false);
-    throwRpc(error);
-    if (typeof data !== 'boolean') throw new TeamApiError('INVALID_RESPONSE', false);
-    return data;
-  },
-
   async retryCatalogUpdate(
     teamId: string,
     catalogId: string,

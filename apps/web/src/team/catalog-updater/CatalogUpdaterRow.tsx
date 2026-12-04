@@ -15,9 +15,7 @@ import { CatalogBackgroundStalledNote } from './CatalogBackgroundStalledNote';
 import {
   catalogDriveStanding,
   catalogRowActivity,
-  catalogSettingsLock,
-  catalogVideosAutoStopped,
-  catalogVideosStoppable
+  catalogSettingsLock
 } from './catalogRowActivity';
 import { CatalogIconControls } from './CatalogIconControls';
 import { CatalogIdentity } from './CatalogIdentity';
@@ -169,13 +167,6 @@ export function CatalogUpdaterRow({
     ? t('catalogIconsReadOnly')
     : (runningLock ?? (busy || ctx.editorPending ? t('catalogIconsPendingRun') : undefined));
   const showStop = activity.active;
-  // The first videos can be stopped from the row (2026-12-04): handed to a computer that was gone,
-  // they stood with a disabled stop and every control locked until the owner was asked.
-  const stopsVideos =
-    activity.stop === 'videos' &&
-    catalogVideosStoppable(row) &&
-    Boolean(ctx.client.cancelCatalogInitialVideo);
-  const autoStopped = activity.active ? null : catalogVideosAutoStopped(row);
   return (
     <CatalogProgressRow
       row={row}
@@ -398,28 +389,6 @@ export function CatalogUpdaterRow({
             </OutcomeButton>
           </div>
         )}
-        {!restitchOff && autoStopped && (
-          // The server stopped videos no computer was going to make: the row says so, with the
-          // way on — run them again — instead of leaving a catalog that silently has no video.
-          <div className="catalog-row-problem" role="status">
-            <span className="catalog-row-problem-text">
-              {t('catalogVideosAutoStopped', { reason: catalogCodeMessage(autoStopped, t) })}
-            </span>
-            {ctx.mayRun && (
-              // An update makes videos only when the catalog's profile re-stitches (a fifth of
-              // the catalogs created with re-stitch had it off): otherwise the way on is the
-              // settings, not a run that would change nothing here.
-              <Button
-                size="sm"
-                color="neutral"
-                disabled={busy || ctx.editorPending || Boolean(otherFolder)}
-                onClick={() => void (row.profile?.restitch ? actions.run() : actions.configure())}
-              >
-                {row.profile?.restitch ? t('catalogVideosRunAgain') : t('catalogUpdaterConfigure')}
-              </Button>
-            )}
-          </div>
-        )}
         {restitchOff && (
           <Alert
             color="warning"
@@ -528,17 +497,13 @@ export function CatalogUpdaterRow({
                     ? t('catalogUpdaterCancelUpdate', { name: row.name })
                     : activity.stop === 'verifying'
                       ? t('catalogStopVerifyingHint')
-                      : stopsVideos
-                        ? t('catalogStopVideosAction')
-                        : t('catalogStopVideosHint')
+                      : t('catalogStopVideosHint')
               }
               disabled={
                 busy ||
                 ctx.editorPending ||
                 (showStop
-                  ? activity.stop === 'round'
-                    ? !ctx.client.cancelCatalogUpdate
-                    : !stopsVideos
+                  ? activity.stop !== 'round' || !ctx.client.cancelCatalogUpdate
                   : Boolean(row.profile?.reconciliationRequired) || Boolean(otherFolder))
               }
               onClick={() => (showStop ? void actions.stop() : void actions.run())}

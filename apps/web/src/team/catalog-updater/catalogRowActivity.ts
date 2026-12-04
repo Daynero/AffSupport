@@ -10,17 +10,13 @@ import type { CatalogRegistryRow } from '../../api/team';
  * — the button, the lock on its settings, the bar and whether the bar moves — reads this.
  */
 
-/** What «Stop» would stop. */
+/** What «Stop» would stop. Only a round can be stopped from the row. */
 export type CatalogStopKind =
   /** The update round: the server cancels it. */
   | 'round'
   /** The check that the table took the changes: seconds long, nothing to stop. */
   | 'verifying'
-  /**
-   * Videos made outside a round — the catalog's first videos, whose link is scheduled. The server
-   * stops their set ({@link catalogVideosStoppable}); until 2026-12-04 the row could not, and
-   * videos handed to a computer that was gone stood there with every control locked.
-   */
+  /** Videos made outside a round (the catalog's first videos, a scheduled link): not from here. */
   | 'videos';
 
 /**
@@ -60,26 +56,6 @@ const IDLE: CatalogRowActivity = {
 };
 
 const VIDEO_WORK = ['accepted', 'preparing', 'cancel_requested'];
-
-/**
- * Whether the row's «Stop» can stop videos made outside a round: there is a set, and it is not
- * already made, stopped or stopping.
- */
-export function catalogVideosStoppable(row: CatalogRegistryRow): boolean {
-  const state = row.videoGeneration?.state;
-  return state === 'accepted' || state === 'preparing' || state === 'unknown';
-}
-
-/**
- * The server stopped this catalog's first videos itself — no computer was going to make them —
- * and nothing has replaced them since: the row says so and offers to run them again.
- */
-export function catalogVideosAutoStopped(row: CatalogRegistryRow): string | null {
-  const generation = row.videoGeneration;
-  if (!generation || generation.state !== 'canceled' || !generation.cancelCode) return null;
-  if (row.updatePending) return null;
-  return generation.cancelCode;
-}
 
 /** The delivery check that follows a round: the row reads it as the same update. */
 export function catalogVerifying(row: CatalogRegistryRow): boolean {

@@ -68,14 +68,6 @@ export interface CatalogUpdaterDialogClient extends CatalogUpdaterClient, Catalo
     observed?: { roundAt: string; attemptId: string | null },
     options?: CatalogMutationOptions
   ) => Promise<boolean>;
-  /** Stops a catalog's first videos from its row; missing on an older client stub. */
-  cancelCatalogInitialVideo?: (
-    teamId: string,
-    catalogId: string,
-    observedSetId: string,
-    requestId: string,
-    options?: CatalogMutationOptions
-  ) => Promise<boolean>;
   listCatalogUpdateAttempts?: (
     teamId: string,
     catalogId: string,

@@ -3192,11 +3192,6 @@ export const uk: Record<keyof typeof en, string> = {
   catalogStopUpdate: 'Зупинити оновлення',
   catalogStopVerifyingHint:
     'Перевіряємо, чи таблиця прийняла зміни — це кілька секунд, зупиняти нічого',
-  catalogStopVideosAction: 'Зупинити створення відео',
-  catalogStopVideosDone: 'Створення відео зупинено. Запустіть оновлення, коли будете готові.',
-  catalogStopVideosNothing: 'Зупиняти вже нічого: ці відео готові або їх уже зупинено.',
-  catalogVideosAutoStopped: 'Відео не зроблено, створення зупинено. {reason}',
-  catalogVideosRunAgain: 'Запустити ще раз',
   catalogStopVideosHint:
     'Готуємо відео для цього каталогу — оновити його можна, коли вони будуть готові',
   catalogBulkSkippedRunning:

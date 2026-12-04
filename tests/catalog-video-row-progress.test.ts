@@ -58,19 +58,6 @@ it('keeps a wait reason, known or newer, and drops only a malformed one (072)', 
   expect(parseCatalogVideoRowProgress(progress)).not.toHaveProperty('waitReason');
 });
 
-it('carries why the server stopped a set only for a stopped set (2026-12-04)', () => {
-  const stopped = { ...progress, state: 'canceled' };
-  expect(parseCatalogVideoRowProgress({ ...stopped, cancelCode: 'AGENT_REQUIRED' })).toEqual({
-    ...stopped,
-    cancelCode: 'AGENT_REQUIRED'
-  });
-  expect(parseCatalogVideoRowProgress({ ...stopped, cancelCode: 'not a code' })).toEqual(stopped);
-  expect(parseCatalogVideoRowProgress({ ...stopped, cancelCode: null })).toEqual(stopped);
-  expect(parseCatalogVideoRowProgress({ ...progress, cancelCode: 'AGENT_REQUIRED' })).toEqual(
-    progress
-  );
-});
-
 it('keeps an R2 Launch’s sets for the page that hands them over, dropping malformed ones (057 T119)', () => {
   const sets = [
     { setId: progress.setId, requestedCount: 3, registeredCount: 1 },

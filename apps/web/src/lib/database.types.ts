@@ -8621,16 +8621,6 @@ export type GeneratedDatabase = {
         };
         Returns: Json;
       };
-      cancel_team_catalog_initial_video_as_actor: {
-        Args: {
-          p_catalog: string;
-          p_expected_actor: string;
-          p_expected_set: string;
-          p_request: string;
-          p_team: string;
-        };
-        Returns: boolean;
-      };
       cancel_team_catalog_update: { Args: { p_catalog: string; p_team: string }; Returns: boolean };
       cancel_team_catalog_update_attempt: {
         Args: {
