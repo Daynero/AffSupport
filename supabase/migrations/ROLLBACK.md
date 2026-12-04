@@ -4323,3 +4323,31 @@ the server no longer recognised asked for setup without naming the delegation an
 every page until it expired. Needs no function deploy and no agent change. Undo: remove the
 marked condition (or restore the body from 20261225100000's result); such desktops then stay
 without background work until their delegation is revoked by hand or expires.
+
+## 20261226880000 — a hold left by a cancel no longer holds a later round's videos
+
+Adds `private.catalog_round_publication_mode(uuid, text)` and patches one anchor in each of
+`public.service_accept_catalog_updater_variants(...)` and `public.service_adopt_catalog_variant_round(...)`:
+a new round takes `immediate` instead of `held` when the hold was left by a cancelled updater round
+of the same catalog or by a cancel of its first videos (`private.catalog_initial_video_cancellations`).
+A hold chosen in the publication dialog is kept. Written 2026-11-30 as 20261224420000 and never
+applied; that number went to another migration. No table or column. Undo by patching both anchors
+back to `coalesce(<mode>,'immediate')` and dropping the helper; rounds already published stay
+published. With it undone, do not keep 20261226890000's sweep running: every set it stops would
+leave its catalog held for all later rounds.
+
+## 20261226890000 — a catalog's first videos can be stopped, and stop when no computer takes them
+
+Adds `public.cancel_team_catalog_initial_video_as_actor(uuid, uuid, uuid, uuid, uuid)` (the
+manager row's stop, creator only), `private.settle_catalog_unclaimed_initial_sets(integer)` with
+the cron job `soty-catalog-unclaimed-first-videos` (every five minutes),
+`private.catalog_initial_video_auto_cancel_code(uuid, uuid)`, the index
+`private.catalog_initial_video_cancellations_key`, and patches two anchors of
+`private.catalog_registry_video_generation(uuid, uuid)`: the wait reason is said for first-video
+sets too, and a stopped set reports `cancelCode`. Both cancels go through
+`public.service_cancel_initial_catalog_video`; the sweep adds `autoCancel` to that cancellation's
+receipt. No table or column. Undo: `select cron.unschedule('soty-catalog-unclaimed-first-videos')`,
+drop the three functions and the index, and patch the two anchors back
+(`s.update_attempt_id is not null and s.native_instance_id is null` in place of the condition
+that names `catalog_video_foreground_authorities`; remove the `'cancelCode'` pair). Sets already stopped stay stopped; an older page ignores `cancelCode`, and a page that
+calls the dropped function says the command is not supported.
