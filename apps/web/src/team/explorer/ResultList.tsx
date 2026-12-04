@@ -74,7 +74,8 @@ export function ResultList({
   pathFor,
   thumbnailFor,
   tagging,
-  actionsFor
+  actionsFor,
+  view = 'list'
 }: {
   result: CatalogSearchResponse | null;
   loading: boolean;
@@ -96,6 +97,11 @@ export function ResultList({
   };
   /** The row's "…", from the one registry. */
   actionsFor: (material: CatalogMaterialItem) => ReactNode;
+  /**
+   * The explorer's own list/grid choice (owner, 2026-12-04): a search showed only rows, so
+   * looking for a creative by its picture meant leaving the search for its folder.
+   */
+  view?: 'list' | 'grid';
 }) {
   const { t, language } = useI18n();
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -193,69 +199,44 @@ export function ResultList({
           }
         }}
       >
-        <Table
-          stickyHeader
-          size="sm"
-          className="team-explorer-rows team-explorer-results"
-          aria-labelledby="team-explorer-results-title"
-        >
-          <TableHeader>
-            <TableHeaderCell className="team-explorer-row-check" />
-            <TableHeaderCell className="team-explorer-row-name">
-              {t('teamExplorerSortName')}
-            </TableHeaderCell>
-            <TableHeaderCell className="team-explorer-row-kind">
-              {t('teamExplorerPaneKind')}
-            </TableHeaderCell>
-            <TableHeaderCell className="team-explorer-row-date">
-              {t('teamExplorerSortModified')}
-            </TableHeaderCell>
-            <TableHeaderCell className="team-explorer-row-meta">
-              {t('teamExplorerPaneSize')}
-            </TableHeaderCell>
-            <TableHeaderCell className="team-explorer-row-actions">
-              <span className="visually-hidden">{t('teamAccountColumnActions')}</span>
-            </TableHeaderCell>
-          </TableHeader>
-          {items.map(material => {
-            const kind = resultKind(material);
-            const matchedIn = material.matchedIn ? MATCHED_IN_COPY[material.matchedIn] : undefined;
-            const snippet =
-              material.snippet &&
-              (material.matchedIn === 'transcript' || material.matchedIn === 'note')
-                ? material.snippet
-                : null;
-            const picture = broken.has(material.id) ? null : thumbnailFor(material);
-            const isChecked = checked.has(material.id);
-            const size =
-              material.kind === 'folder' || material.sizeBytes === null
-                ? null
-                : displayedSize(material.sizeBytes, material.mimeType);
-            return (
-              <TableRow
-                key={material.id}
-                className={`team-explorer-row is-${kind}${isChecked ? ' is-checked' : ''}`}
-                data-material-id={material.id}
-                selected={focusedId === material.id}
-                interactive
-                onMouseDown={suppressShiftTextSelection}
-                onClick={event => selection.press(material, event)}
-                onDoubleClick={() => onOpen(material)}
-              >
-                <TableCell
-                  className="team-explorer-row-check"
-                  onClick={event => event.stopPropagation()}
+        {view === 'grid' ? (
+          <ul className="team-explorer-grid team-explorer-results-grid" role="list">
+            {items.map(material => {
+              const kind = resultKind(material);
+              const picture = broken.has(material.id) ? null : thumbnailFor(material);
+              const isChecked = checked.has(material.id);
+              const selected = focusedId === material.id;
+              const facts = [
+                picture || material.kind === 'folder' ? null : t(KIND_LABEL[kind]),
+                material.kind === 'folder' || material.sizeBytes === null
+                  ? null
+                  : displayedSize(material.sizeBytes, material.mimeType),
+                material.modifiedAt ? formatDate(material.modifiedAt, language) : null
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              return (
+                <li
+                  key={material.id}
+                  className={`team-explorer-tile is-${kind}${selected ? ' is-selected' : ''}${
+                    isChecked ? ' is-checked' : ''
+                  }`}
+                  data-material-id={material.id}
+                  aria-selected={selected}
+                  onMouseDown={suppressShiftTextSelection}
+                  onClick={event => selection.press(material, event)}
+                  onDoubleClick={() => onOpen(material)}
                 >
-                  <Checkbox
-                    size="sm"
-                    className="team-explorer-result-check"
-                    aria-label={t('teamExplorerSelectNamed', { name: material.name })}
-                    checked={isChecked}
-                    onChange={() => selection.toggle(material)}
-                  />
-                </TableCell>
-                <TableCell className="team-explorer-row-name team-explorer-result-name">
-                  <span className="team-explorer-result-glyph" aria-hidden="true">
+                  {/* The folder grid's tile, read from a result: one press chooses, two open. */}
+                  <Button
+                    variant="ghost"
+                    className="team-explorer-tile-visual"
+                    aria-label={t('teamExplorerOpenNamed', { name: material.name })}
+                    onClick={event => {
+                      event.stopPropagation();
+                      selection.press(material, event);
+                    }}
+                  >
                     {picture ? (
                       <FadeImage
                         src={picture}
@@ -265,55 +246,189 @@ export function ResultList({
                         onError={() => setBroken(current => new Set(current).add(material.id))}
                       />
                     ) : (
-                      <KindIcon kind={kind} />
-                    )}
-                  </span>
-                  <span className="team-explorer-result-text">
-                    <span className="team-explorer-result-title">
-                      <span className="team-explorer-result-label" title={material.name}>
-                        <Highlighted text={material.name} query={query} />
+                      <span className="team-explorer-tile-icon" aria-hidden="true">
+                        <KindIcon kind={kind} />
                       </span>
-                      <TagDot
-                        color={
-                          material.id in justTagged
-                            ? justTagged[material.id]!
-                            : (material.tagColor ?? null)
-                        }
-                        name={material.name}
-                        canTag={Boolean(tagging)}
-                        onChange={color => {
-                          setJustTagged(current => ({ ...current, [material.id]: color }));
-                          tagging?.onSetTag(material, color);
-                        }}
-                      />
+                    )}
+                    {kind === 'video' && picture && (
+                      <span className="team-explorer-tile-play" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" focusable="false">
+                          <path d="M9 7.4v9.2l7.4-4.6z" fill="currentColor" />
+                        </svg>
+                      </span>
+                    )}
+                  </Button>
+                  <div
+                    className="team-explorer-tile-check"
+                    onClick={event => event.stopPropagation()}
+                  >
+                    <Checkbox
+                      size="sm"
+                      aria-label={t('teamExplorerSelectNamed', { name: material.name })}
+                      checked={isChecked}
+                      onChange={() => selection.toggle(material)}
+                    />
+                  </div>
+                  <div
+                    className="team-explorer-tile-actions"
+                    onClick={event => event.stopPropagation()}
+                  >
+                    {actionsFor(material)}
+                  </div>
+                  <div className="team-explorer-tile-caption">
+                    <span className="team-explorer-tile-name" title={material.name}>
+                      <Highlighted text={material.name} query={query} />
                     </span>
-                    <span className="team-explorer-result-where">
-                      {matchedIn ? (
-                        <>
-                          <span className="team-explorer-result-matched">{t(matchedIn)}</span>
-                          {snippet && <Highlighted text={snippet} query={query} />}
-                        </>
+                    <span className="team-explorer-tile-meta">
+                      {material.kind !== 'folder' && (material.tagColor || tagging) && (
+                        <TagDot
+                          color={
+                            material.id in justTagged
+                              ? justTagged[material.id]!
+                              : (material.tagColor ?? null)
+                          }
+                          name={material.name}
+                          canTag={Boolean(tagging)}
+                          onChange={color => {
+                            setJustTagged(current => ({ ...current, [material.id]: color }));
+                            tagging?.onSetTag(material, color);
+                          }}
+                        />
+                      )}
+                      <span className="team-explorer-tile-facts" title={pathFor(material) ?? ''}>
+                        {facts}
+                      </span>
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <Table
+            stickyHeader
+            size="sm"
+            className="team-explorer-rows team-explorer-results"
+            aria-labelledby="team-explorer-results-title"
+          >
+            <TableHeader>
+              <TableHeaderCell className="team-explorer-row-check" />
+              <TableHeaderCell className="team-explorer-row-name">
+                {t('teamExplorerSortName')}
+              </TableHeaderCell>
+              <TableHeaderCell className="team-explorer-row-kind">
+                {t('teamExplorerPaneKind')}
+              </TableHeaderCell>
+              <TableHeaderCell className="team-explorer-row-date">
+                {t('teamExplorerSortModified')}
+              </TableHeaderCell>
+              <TableHeaderCell className="team-explorer-row-meta">
+                {t('teamExplorerPaneSize')}
+              </TableHeaderCell>
+              <TableHeaderCell className="team-explorer-row-actions">
+                <span className="visually-hidden">{t('teamAccountColumnActions')}</span>
+              </TableHeaderCell>
+            </TableHeader>
+            {items.map(material => {
+              const kind = resultKind(material);
+              const matchedIn = material.matchedIn
+                ? MATCHED_IN_COPY[material.matchedIn]
+                : undefined;
+              const snippet =
+                material.snippet &&
+                (material.matchedIn === 'transcript' || material.matchedIn === 'note')
+                  ? material.snippet
+                  : null;
+              const picture = broken.has(material.id) ? null : thumbnailFor(material);
+              const isChecked = checked.has(material.id);
+              const size =
+                material.kind === 'folder' || material.sizeBytes === null
+                  ? null
+                  : displayedSize(material.sizeBytes, material.mimeType);
+              return (
+                <TableRow
+                  key={material.id}
+                  className={`team-explorer-row is-${kind}${isChecked ? ' is-checked' : ''}`}
+                  data-material-id={material.id}
+                  selected={focusedId === material.id}
+                  interactive
+                  onMouseDown={suppressShiftTextSelection}
+                  onClick={event => selection.press(material, event)}
+                  onDoubleClick={() => onOpen(material)}
+                >
+                  <TableCell
+                    className="team-explorer-row-check"
+                    onClick={event => event.stopPropagation()}
+                  >
+                    <Checkbox
+                      size="sm"
+                      className="team-explorer-result-check"
+                      aria-label={t('teamExplorerSelectNamed', { name: material.name })}
+                      checked={isChecked}
+                      onChange={() => selection.toggle(material)}
+                    />
+                  </TableCell>
+                  <TableCell className="team-explorer-row-name team-explorer-result-name">
+                    <span className="team-explorer-result-glyph" aria-hidden="true">
+                      {picture ? (
+                        <FadeImage
+                          src={picture}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          onError={() => setBroken(current => new Set(current).add(material.id))}
+                        />
                       ) : (
-                        pathFor(material)
+                        <KindIcon kind={kind} />
                       )}
                     </span>
-                  </span>
-                </TableCell>
-                <TableCell className="team-explorer-row-kind">{t(KIND_LABEL[kind])}</TableCell>
-                <TableCell className="team-explorer-row-date">
-                  {formatDate(material.modifiedAt, language)}
-                </TableCell>
-                <TableCell className="team-explorer-row-meta">{size ?? ''}</TableCell>
-                <TableCell
-                  className="team-explorer-row-actions"
-                  onClick={event => event.stopPropagation()}
-                >
-                  {actionsFor(material)}
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </Table>
+                    <span className="team-explorer-result-text">
+                      <span className="team-explorer-result-title">
+                        <span className="team-explorer-result-label" title={material.name}>
+                          <Highlighted text={material.name} query={query} />
+                        </span>
+                        <TagDot
+                          color={
+                            material.id in justTagged
+                              ? justTagged[material.id]!
+                              : (material.tagColor ?? null)
+                          }
+                          name={material.name}
+                          canTag={Boolean(tagging)}
+                          onChange={color => {
+                            setJustTagged(current => ({ ...current, [material.id]: color }));
+                            tagging?.onSetTag(material, color);
+                          }}
+                        />
+                      </span>
+                      <span className="team-explorer-result-where">
+                        {matchedIn ? (
+                          <>
+                            <span className="team-explorer-result-matched">{t(matchedIn)}</span>
+                            {snippet && <Highlighted text={snippet} query={query} />}
+                          </>
+                        ) : (
+                          pathFor(material)
+                        )}
+                      </span>
+                    </span>
+                  </TableCell>
+                  <TableCell className="team-explorer-row-kind">{t(KIND_LABEL[kind])}</TableCell>
+                  <TableCell className="team-explorer-row-date">
+                    {formatDate(material.modifiedAt, language)}
+                  </TableCell>
+                  <TableCell className="team-explorer-row-meta">{size ?? ''}</TableCell>
+                  <TableCell
+                    className="team-explorer-row-actions"
+                    onClick={event => event.stopPropagation()}
+                  >
+                    {actionsFor(material)}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </Table>
+        )}
       </div>
       {/* Past the first fifty, the next page — results were once capped there with nothing to
           press (finding F5). */}

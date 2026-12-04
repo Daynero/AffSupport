@@ -129,12 +129,14 @@ function makeClient(found: CatalogMaterialItem[]): ExplorerShellClient {
 /** The shell with its address held the way the workspace holds it. */
 function Routed({
   client,
-  onPatch
+  onPatch,
+  view = 'list'
 }: {
   client: ExplorerShellClient;
   onPatch: (patch: Partial<TeamRouteQuery>) => void;
+  view?: 'list' | 'grid';
 }) {
-  const [query, setQuery] = useState<TeamRouteQuery>({ ...emptyTeamRouteQuery(), view: 'list' });
+  const [query, setQuery] = useState<TeamRouteQuery>({ ...emptyTeamRouteQuery(), view });
   const change = (patch: Partial<TeamRouteQuery>) => {
     onPatch(patch);
     setQuery(current => ({
@@ -161,13 +163,13 @@ function type(box: HTMLElement, text: string) {
   fireEvent.change(box, { target: { value: text } });
 }
 
-function renderSearch(found = [item(1), item(2), item(3)]) {
+function renderSearch(found = [item(1), item(2), item(3)], view: 'list' | 'grid' = 'list') {
   const client = makeClient(found);
   const onPatch = vi.fn();
   render(
     <ToastProvider>
       <TeamProvider realtime={false} initialTeams={[TEAM]}>
-        <Routed client={client} onPatch={onPatch} />
+        <Routed client={client} onPatch={onPatch} view={view} />
       </TeamProvider>
     </ToastProvider>
   );
@@ -202,6 +204,18 @@ describe('one search (070, US3)', () => {
     expect(document.querySelector('.team-explorer-result-where')?.textContent).toContain(
       'Creatives'
     );
+  });
+
+  it('draws the results as tiles when the explorer is in grid view (owner, 2026-12-04)', async () => {
+    renderSearch([item(1), item(2), item(3)], 'grid');
+    const box = await screen.findByRole('searchbox', { name: 'Search files' });
+    type(box, 'banner');
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('.team-explorer-results-grid .team-explorer-tile')
+      ).toHaveLength(3)
+    );
+    expect(document.querySelector('.team-explorer-results')).toBeNull();
   });
 
   it('walks the results with the arrows and shows the focused one in the details pane', async () => {

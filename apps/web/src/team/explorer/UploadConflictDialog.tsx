@@ -25,6 +25,12 @@ export interface UploadConflictRequest {
   existingMaterialId: string;
   /** How many files of this drop are still waiting behind this one. */
   remaining: number;
+  /**
+   * A dropped folder rather than a file (owner, 2026-12-04). Its answers read
+   * differently: "replace" there means merge into the folder already here —
+   * nothing is replaced, the files inside are asked about one by one.
+   */
+  subject?: 'folder';
 }
 
 export function UploadConflictDialog({
@@ -37,6 +43,7 @@ export function UploadConflictDialog({
   const { t } = useI18n();
   const [forRest, setForRest] = useState(false);
   const titleId = 'team-upload-conflict-title';
+  const folder = request.subject === 'folder';
 
   return (
     <Modal
@@ -45,29 +52,54 @@ export function UploadConflictDialog({
       onClose={() => onChoose('skip', false)}
       closeLabel={t('teamClose')}
     >
-      <h2 id={titleId}>{t('teamUploadConflictTitle', { name: request.fileName })}</h2>
-      <p>{t('teamUploadConflictBody')}</p>
+      <h2 id={titleId}>
+        {t(folder ? 'teamUploadFolderConflictTitle' : 'teamUploadConflictTitle', {
+          name: request.fileName
+        })}
+      </h2>
+      <p>
+        {folder
+          ? t('teamUploadFolderConflictBody', { name: request.fileName })
+          : t('teamUploadConflictBody')}
+      </p>
       {/* Only when there is a rest to apply it to. */}
       {request.remaining > 0 && (
         <Checkbox
           className="team-upload-conflict-rest"
-          label={t('teamUploadConflictForRest', { count: request.remaining })}
+          label={t(folder ? 'teamUploadFolderConflictForRest' : 'teamUploadConflictForRest', {
+            count: request.remaining
+          })}
           checked={forRest}
           onChange={setForRest}
         />
       )}
-      {/* The one primary last, where reading ends (docs/DESIGN.md) — it stood first. */}
-      <div className="team-dialog-actions">
-        <Button color="neutral" variant="ghost" onClick={() => onChoose('skip', forRest)}>
-          {t('teamUploadConflictSkip')}
-        </Button>
-        <Button color="neutral" variant="outline" onClick={() => onChoose('keep_both', forRest)}>
-          {t('teamUploadConflictKeepBoth')}
-        </Button>
-        <Button color="primary" variant="solid" onClick={() => onChoose('replace', forRest)}>
-          {t('teamUploadConflictReplace')}
-        </Button>
-      </div>
+      {/* The one primary last, where reading ends (docs/DESIGN.md) — it stood first.
+          A folder's primary is "keep both": dropping it again is a new folder, like Drive. */}
+      {folder ? (
+        <div className="team-dialog-actions">
+          <Button color="neutral" variant="ghost" onClick={() => onChoose('skip', forRest)}>
+            {t('teamUploadConflictSkip')}
+          </Button>
+          <Button color="neutral" variant="outline" onClick={() => onChoose('replace', forRest)}>
+            {t('teamUploadFolderConflictMerge')}
+          </Button>
+          <Button color="primary" variant="solid" onClick={() => onChoose('keep_both', forRest)}>
+            {t('teamUploadFolderConflictKeepBoth')}
+          </Button>
+        </div>
+      ) : (
+        <div className="team-dialog-actions">
+          <Button color="neutral" variant="ghost" onClick={() => onChoose('skip', forRest)}>
+            {t('teamUploadConflictSkip')}
+          </Button>
+          <Button color="neutral" variant="outline" onClick={() => onChoose('keep_both', forRest)}>
+            {t('teamUploadConflictKeepBoth')}
+          </Button>
+          <Button color="primary" variant="solid" onClick={() => onChoose('replace', forRest)}>
+            {t('teamUploadConflictReplace')}
+          </Button>
+        </div>
+      )}
     </Modal>
   );
 }

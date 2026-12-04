@@ -479,6 +479,72 @@ describe('folder intake in Explorer', () => {
     expect(vi.mocked(uploadTeamFile).mock.calls[0]?.[0].file).toBe(good);
   });
 
+  it.each([
+    ['Keep both', 'Clips (2)'],
+    ['Merge', 'Clips']
+  ])(
+    'asks once about a dropped folder whose name is taken: %s (owner, 2026-12-04)',
+    async (answer, made) => {
+      const existing = {
+        id: 'existing-folder',
+        teamId: team.id,
+        name: 'Clips',
+        category: 'other',
+        mimeType: 'application/vnd.google-apps.folder',
+        fileExtension: null,
+        sizeBytes: null,
+        kind: 'folder',
+        driveFileId: 'drive-clips',
+        parentFolderId: null,
+        modifiedAt: null,
+        driveVersion: '1',
+        previewState: 'none',
+        thumbnailReady: false
+      } as unknown as TeamMaterialRow;
+      testClient = client([existing]);
+      render(shell(null, true));
+      await screen.findAllByText('Clips');
+      const clip = new File(['video'], 'a.txt', { type: 'text/plain' });
+      const folder = {
+        name: 'Clips',
+        isFile: false,
+        isDirectory: true,
+        createReader: () => {
+          let read = false;
+          return {
+            readEntries: (success: (entries: unknown[]) => void) => {
+              success(
+                read
+                  ? []
+                  : [
+                      {
+                        name: clip.name,
+                        isFile: true,
+                        isDirectory: false,
+                        file: (done: (value: File) => void) => done(clip)
+                      }
+                    ]
+              );
+              read = true;
+            }
+          };
+        }
+      };
+      fireEvent.drop(document.querySelector('.team-explorer-dropzone')!, {
+        dataTransfer: { types: ['Files'], items: [{ webkitGetAsEntry: () => folder }], files: [] }
+      });
+      expect(await screen.findByText('A folder named “Clips” is already here')).toBeTruthy();
+      expect(teamApi.ensureUploadFolder).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: answer }));
+      await waitFor(() =>
+        expect(teamApi.ensureUploadFolder).toHaveBeenCalledWith(
+          team.id,
+          expect.objectContaining({ name: made, parentMaterialId: null })
+        )
+      );
+    }
+  );
+
   it('requires an explicit conflict choice before uploading a same-name file', async () => {
     const existing: TeamMaterialRow = {
       id: 'existing',

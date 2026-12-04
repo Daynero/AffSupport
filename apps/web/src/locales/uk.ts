@@ -3877,6 +3877,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamTrashLoadMore: 'Показати давніші',
   teamTrashRetentionNoteR2:
     'Кошик простору: файли лежать тут 30 днів, потім видаляються назавжди. «Очистити кошик» звільняє місце одразу.',
+  teamTrashDeleteForeverBody: 'Місце звільниться одразу. Повернути не вийде.',
+  teamTrashDeleteKept: '«{name}» ще використовує завдання чи каталог — лишається в кошику.',
   teamTrashEmptyBodyR2:
     'Усе з кошика буде видалено назавжди, місце звільниться одразу. Повернути не вийде; те, що ще використовує завдання чи каталог, лишиться в кошику.',
   teamTrashRetentionNote:
@@ -4190,6 +4192,12 @@ export const uk: Record<keyof typeof en, string> = {
   teamUploadConflictKeepBoth: 'Зберегти обидва',
   teamUploadConflictSkip: 'Пропустити цей',
   teamUploadConflictForRest: 'Так само для решти ({count})',
+  teamUploadFolderConflictTitle: 'Папка «{name}» тут уже є',
+  teamUploadFolderConflictBody:
+    'Зберегти обидві — нова папка з’явиться поруч як «{name} (2)». Об’єднати — файли додадуться в наявну папку, про однакові назви спитаю окремо.',
+  teamUploadFolderConflictKeepBoth: 'Зберегти обидві',
+  teamUploadFolderConflictMerge: 'Об’єднати',
+  teamUploadFolderConflictForRest: 'Так само для інших папок ({count})',
   teamExplorerUploadSkipped: '{name} пропущено',
   teamExplorerUploadedOne: '{name} завантажено',
   teamExplorerUploadAlreadyPresent: 'Вміст файла «{name}» уже є в просторі.',

@@ -29,6 +29,9 @@
 }
 .team-explorer-rows.team-trash-list .team-explorer-row-actions {
   grid-column: 4;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-1);
 }
 @container (max-width: 620px) {
   .team-trash-list .team-explorer-row-date {

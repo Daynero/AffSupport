@@ -48,7 +48,8 @@ export function ExplorerResults({
   onQueryChange,
   pathFor,
   canTag,
-  onPatchRow
+  onPatchRow,
+  layout = 'list'
 }: {
   teamId: string;
   client: ExplorerShellClient;
@@ -70,6 +71,8 @@ export function ExplorerResults({
   canTag: boolean;
   /** A tag painted on a result is painted on the folder's row too, if it is loaded. */
   onPatchRow: ReturnType<typeof useFolderPage>['patchRow'];
+  /** The explorer's list/grid choice; the results are drawn the same way. */
+  layout?: 'list' | 'grid';
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -142,6 +145,7 @@ export function ExplorerResults({
             onCreateTask={onCreateTask}
             pathFor={pathFor}
             tagging={tagging}
+            layout={layout}
           />
         )
       }}
@@ -164,7 +168,8 @@ function InlineResults({
   onOpenFolder,
   onCreateTask,
   pathFor,
-  tagging
+  tagging,
+  layout
 }: {
   view: EmbeddedCatalogView;
   client: ExplorerShellClient;
@@ -184,6 +189,7 @@ function InlineResults({
     canTag: true;
     onSetTag: (material: CatalogMaterialItem, color: TeamMaterialTagColor | null) => void;
   };
+  layout: 'list' | 'grid';
 }) {
   const { t } = useI18n();
   const { permissions } = useTeam();
@@ -285,6 +291,7 @@ function InlineResults({
         pathFor={pathFor}
         thumbnailFor={thumbnailFor}
         tagging={tagging}
+        view={layout}
         actionsFor={material => (
           <SearchResultActions
             className="team-explorer-result-actions"

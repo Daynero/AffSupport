@@ -20,7 +20,12 @@ import type {
   useOptionalWorkspaceOperations,
   WorkspaceUploadRequest
 } from './WorkspaceOperationsProvider';
-import { confirmWorkspaceCatalog, findFolderConflicts } from './catalogPostcondition';
+import {
+  catalogNameKey,
+  confirmWorkspaceCatalog,
+  findFolderConflicts
+} from './catalogPostcondition';
+import { keepBothCandidates, keepBothName, withRootRenamed, withoutRoot } from './folderClash';
 import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
 import type { UploadFile } from './ExplorerDropZone';
@@ -359,6 +364,57 @@ export function useExplorerUploads({
       };
       let forAll: UploadConflictChoice | null = null;
       let conflictQueue = Promise.resolve();
+      /*
+       * A top-level folder the destination already has a name for is asked
+       * about once, as a folder (owner, 2026-12-04): keep both, merge, or skip.
+       * Returns null when nothing is left to send.
+       */
+      const settleFolderClashes = async (
+        dropped: LocalManifest,
+        folderId: string | null
+      ): Promise<LocalManifest | null> => {
+        const roots = dropped.roots.filter(root => root.kind === 'directory');
+        if (!roots.length) return dropped;
+        const existing = await findFolderConflicts(
+          client,
+          teamId,
+          folderId,
+          roots.flatMap(root => [root.name, ...keepBothCandidates(root.name)])
+        );
+        const taken = new Set(existing.keys());
+        const clashing = roots.filter(root => existing.has(catalogNameKey(root.name)));
+        let result = dropped;
+        let forFolders: UploadConflictChoice | null = null;
+        for (const [index, root] of clashing.entries()) {
+          const choice =
+            forFolders ??
+            (await new Promise<UploadConflictChoice>(resolve => {
+              setConflict({
+                request: {
+                  subject: 'folder',
+                  fileName: root.name,
+                  existingMaterialId: existing.get(catalogNameKey(root.name))!,
+                  remaining: clashing.length - index - 1
+                },
+                settle: (answer, forRest) => {
+                  if (forRest) forFolders = answer;
+                  setConflict(null);
+                  resolve(answer);
+                }
+              });
+            }));
+          if (choice === 'skip') {
+            result = withoutRoot(result, root.name);
+            push({ tone: 'info', text: t('teamExplorerUploadSkipped', { name: root.name }) });
+          } else if (choice === 'keep_both') {
+            const name = keepBothName(root.name, taken);
+            taken.add(catalogNameKey(name));
+            result = withRootRenamed(result, root.name, name);
+          }
+          // 'replace' on a folder is a merge: the drop goes in as it is.
+        }
+        return result.entries.length ? result : null;
+      };
       const enumeration = new AbortController();
       setUploading(count => count + 1);
       const preparingToast = push({
@@ -371,7 +427,7 @@ export function useExplorerUploads({
       });
       let lastPreparationUpdate = 0;
       try {
-        const manifest =
+        const listed =
           preparedManifest ??
           (await buildLocalManifest(sources, {
             onProgress: counts => {
@@ -388,15 +444,20 @@ export function useExplorerUploads({
             },
             signal: enumeration.signal
           }));
-        if (enumeration.signal.aborted || manifest.issues.some(issue => issue.code === 'CANCELED'))
+        if (enumeration.signal.aborted || listed.issues.some(issue => issue.code === 'CANCELED'))
           return;
         update(preparingToast, {
           detail: t('teamWorkspaceDiscovered', {
-            files: manifest.totalFiles,
-            folders: manifest.totalDirectories
+            files: listed.totalFiles,
+            folders: listed.totalDirectories
           })
         });
         dismiss(preparingToast);
+        // A retry re-sends the same folders it already made; only a fresh drop is asked.
+        const manifest = retryGroup
+          ? listed
+          : await settleFolderClashes(listed, destination.driveFolderId);
+        if (!manifest) return;
         const videoChoice = await askAboutVideos(
           manifest.entries.filter(
             entry => entry.kind === 'file' && isVideoUpload(entry.relativePath, entry.mimeType)

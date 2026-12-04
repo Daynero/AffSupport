@@ -689,6 +689,7 @@ function ExplorerBody({
             pathFor={pathFor}
             canTag={canTag}
             onPatchRow={page.patchRow}
+            layout={view}
           />
         ) : (
           <div

@@ -194,8 +194,7 @@ describe('the way back and what is true about the folder (T015)', () => {
     fireEvent.click(within(note as HTMLElement).getByRole('button', { name: 'Choose again' }));
     expect((await screen.findAllByRole('menuitem')).map(item => item.textContent?.trim())).toEqual([
       'Files…',
-      'Folder…',
-      'New folder'
+      'Folder…'
     ]);
   });
 });
@@ -416,8 +415,7 @@ describe('the explorer says loading, failed and empty with the inventory, and of
     fireEvent.click(within(empty as HTMLElement).getByRole('button', { name: 'Upload' }));
     expect((await screen.findAllByRole('menuitem')).map(item => item.textContent?.trim())).toEqual([
       'Files…',
-      'Folder…',
-      'New folder'
+      'Folder…'
     ]);
   });
 });

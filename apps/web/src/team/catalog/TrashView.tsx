@@ -45,14 +45,17 @@ export interface TrashViewClient {
     idempotencyKey: string;
     expectedActorId?: string;
   }) => Promise<unknown>;
-  /** 057: an R2 space's own trash is emptied for good at once (FR-048). */
-  emptyTrash?: (teamId: string) => Promise<unknown>;
+  /**
+   * 057: an R2 space's own trash is emptied for good at once (FR-048) — all of it, or the
+   * items named (owner, 2026-12-04: one file, not only the whole bin).
+   */
+  emptyTrash?: (teamId: string, materialIds?: readonly string[]) => Promise<unknown>;
 }
 
 const defaultClient: TrashViewClient = {
   listTrashedMaterials: input => teamApi.listTrashedMaterials(input),
   restoreMaterial: input => teamApi.restoreMaterial(input),
-  emptyTrash: teamId => spaceStorageApi.emptyTrash(teamId)
+  emptyTrash: (teamId, materialIds) => spaceStorageApi.emptyTrash(teamId, materialIds)
 };
 const PAGE_SIZE = 50;
 
@@ -104,6 +107,8 @@ function TrashViewScope({
   const canDelete = useOptionalTeam()?.can('delete') !== false;
   const [confirmingEmpty, setConfirmingEmpty] = useState(false);
   const [emptying, setEmptying] = useState(false);
+  /** The one item asked about before it goes for good. */
+  const [purging, setPurging] = useState<TeamTrashedMaterial | null>(null);
   const restoreFlows = useRef(new Map<string, WorkspaceOperationFlow>());
   const restoreFeedback = useRef(
     new Map<
@@ -273,6 +278,27 @@ function TrashViewScope({
     }
   };
 
+  const purge = async (item: TeamTrashedMaterial) => {
+    if (!client.emptyTrash) return;
+    setEmptying(true);
+    try {
+      const result = (await client.emptyTrash(teamId, [item.id])) as { deleted?: number } | null;
+      if (!owner.current()) return;
+      setPurging(null);
+      // A task or a catalog still holding it keeps it in the trash; saying "done" would lie.
+      if (result?.deleted === 0) {
+        push({ tone: 'info', text: t('teamTrashDeleteKept', { name: item.name }) });
+        return;
+      }
+      setItems(current => current?.filter(candidate => candidate.id !== item.id) ?? current);
+      push({ tone: 'success', text: t('spaceStorageDeleted', { name: item.name }) });
+    } catch (cause) {
+      if (owner.current()) push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    } finally {
+      if (owner.current()) setEmptying(false);
+    }
+  };
+
   return (
     <section className="team-trash-view" aria-labelledby="team-trash-title">
       <div className="team-panel-heading">
@@ -303,6 +329,18 @@ function TrashViewScope({
           title={t('spaceStorageEmptyTrashTitle')}
           body={t('teamTrashEmptyBodyR2')}
           confirmLabel={t('spaceStorageEmptyTrash')}
+          cancelLabel={t('cancel')}
+        />
+      )}
+
+      {purging && (
+        <ConfirmDialog
+          busy={emptying}
+          onCancel={() => setPurging(null)}
+          onConfirm={() => void purge(purging)}
+          title={t('spaceStorageDeleteForeverTitle', { name: purging.name })}
+          body={t('teamTrashDeleteForeverBody')}
+          confirmLabel={t('spaceStorageDeleteForever')}
           cancelLabel={t('cancel')}
         />
       )}
@@ -373,6 +411,19 @@ function TrashViewScope({
                 >
                   {t('teamFileRestore')}
                 </Button>
+                {/* The same quiet word, only where the space's own trash can let go of
+                    one thing (an R2 space); Drive keeps its own bin. */}
+                {r2 && canDelete && client.emptyTrash && (
+                  <Button
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    disabled={emptying || restoringId === item.id}
+                    onClick={() => setPurging(item)}
+                  >
+                    {t('spaceStorageDeleteForever')}
+                  </Button>
+                )}
               </TableCell>
             </TableRow>
           ))}

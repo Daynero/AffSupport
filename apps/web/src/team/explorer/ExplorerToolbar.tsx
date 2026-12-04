@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  FolderPlus,
   FolderTree,
   LayoutGrid,
   List,
@@ -77,7 +78,7 @@ export const EXPLORER_SEARCH_ATTRIBUTE = 'data-explorer-search';
  *
  * Left, where you are — the folder tree's toggle on a narrow window, Back and Forward, the way
  * back to the task that sent you, the path. Then the search box. Right, what you do here: the
- * one primary, «Завантажити ▾» (files, a folder, a new folder), and how the list is shown.
+ * one primary, «Завантажити ▾» (files, a folder), «Нова папка» beside it, and how the list is shown.
  *
  * It used to hold eleven controls and wrap onto three lines: a kind filter and a sort menu
  * that arrange the list (they live above the list now, and the list's own headers sort it),
@@ -360,6 +361,29 @@ export function ExplorerToolbar({
           <>
             {/* The picker for files; the menu item opens it through the ref. */}
             <FileTrigger ref={filePicker} onSelect={onPickFiles} />
+            {/* «Нова папка» stands on its own beside the upload (owner, 2026-12-04): it was the
+                third item of the upload menu, two clicks for the thing made most often after
+                files. Green, not a second honey: the honey stays the one primary (DESIGN.md),
+                the green says "make something new here". */}
+            {fit === 'tight' ? (
+              <IconButton
+                color="success"
+                variant="solid"
+                label={t('teamExplorerCreateFolder')}
+                onClick={onCreateFolder}
+              >
+                <FolderPlus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
+            ) : (
+              <Button
+                color="success"
+                variant="solid"
+                leading={<FolderPlus size={16} strokeWidth={ICON_STROKE} />}
+                onClick={onCreateFolder}
+              >
+                {t('teamExplorerCreateFolder')}
+              </Button>
+            )}
             {fit === 'tight' ? (
               /* A phone's row has room for the folder you are in or for the word, not both:
                  the primary keeps its colour and its name, as Drive's "+" does. */
@@ -399,12 +423,6 @@ export function ExplorerToolbar({
                   id: 'folder',
                   label: t('teamExplorerUploadFolder'),
                   onSelect: onPickFolder
-                },
-                'separator',
-                {
-                  id: 'create-folder',
-                  label: t('teamExplorerCreateFolder'),
-                  onSelect: onCreateFolder
                 }
               ]}
             />

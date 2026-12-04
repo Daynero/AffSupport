@@ -3898,6 +3898,8 @@ export const en = {
   teamTrashLoadMore: 'Show older',
   teamTrashRetentionNoteR2:
     'This space keeps trashed files for 30 days, then deletes them for good. Emptying the trash frees the space at once.',
+  teamTrashDeleteForeverBody: 'Its space is freed at once. It cannot be undone.',
+  teamTrashDeleteKept: '“{name}” is still used by a task or a catalog — it stays in the trash.',
   teamTrashEmptyBodyR2:
     'Everything in the trash is deleted for good and its space is freed at once. It cannot be undone; anything a task or a catalog still uses stays in the trash.',
   teamTrashRetentionNote:
@@ -4218,6 +4220,12 @@ export const en = {
   teamUploadConflictKeepBoth: 'Keep both',
   teamUploadConflictSkip: 'Skip this one',
   teamUploadConflictForRest: 'Do the same for the other {count}',
+  teamUploadFolderConflictTitle: 'A folder named “{name}” is already here',
+  teamUploadFolderConflictBody:
+    'Keep both — the new folder arrives next to it as “{name} (2)”. Merge — the files go into the folder already here, and you are asked about any matching names.',
+  teamUploadFolderConflictKeepBoth: 'Keep both',
+  teamUploadFolderConflictMerge: 'Merge',
+  teamUploadFolderConflictForRest: 'Do the same for the other folders ({count})',
   teamExplorerUploadSkipped: '{name} skipped',
   teamExplorerUploadedOne: '{name} uploaded',
   teamExplorerUploadAlreadyPresent: 'The content of “{name}” is already in this space.',

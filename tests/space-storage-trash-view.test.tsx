@@ -68,6 +68,54 @@ describe('the trash of a space on Soty storage', () => {
   });
 });
 
+describe('one item out of the trash for good (owner, 2026-12-04)', () => {
+  const ITEM = '57000000-0000-4000-8000-0000000000b1';
+
+  it('deletes only that item, after a confirmation, and takes its row away', async () => {
+    rememberSpaceBackend(R2, 'r2');
+    const api = client();
+    render(
+      <ToastProvider>
+        <TrashView teamId={R2} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('old.mp4')).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole('button', { name: translate('en', 'spaceStorageDeleteForever') })
+    );
+    expect(api.emptyTrash).not.toHaveBeenCalled();
+    const buttons = await screen.findAllByRole('button', {
+      name: translate('en', 'spaceStorageDeleteForever')
+    });
+    await userEvent.click(buttons.at(-1)!);
+    await waitFor(() => expect(api.emptyTrash).toHaveBeenCalledWith(R2, [ITEM]));
+    await waitFor(() => expect(screen.queryByText('old.mp4')).toBeNull());
+  });
+
+  it('says so and keeps the row when a task or a catalog still holds the file', async () => {
+    rememberSpaceBackend(R2, 'r2');
+    const api = client();
+    api.emptyTrash.mockResolvedValue({ deleted: 0 });
+    render(
+      <ToastProvider>
+        <TrashView teamId={R2} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('old.mp4')).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole('button', { name: translate('en', 'spaceStorageDeleteForever') })
+    );
+    const buttons = await screen.findAllByRole('button', {
+      name: translate('en', 'spaceStorageDeleteForever')
+    });
+    await userEvent.click(buttons.at(-1)!);
+    expect(
+      await screen.findByText(translate('en', 'teamTrashDeleteKept', { name: 'old.mp4' }))
+    ).toBeTruthy();
+    expect(screen.getByText('old.mp4')).toBeTruthy();
+  });
+});
+
 describe('the trash of a Drive space', () => {
   it('keeps the Drive note and offers no emptying', async () => {
     rememberSpaceBackend(DRIVE, 'drive');
@@ -81,6 +129,9 @@ describe('the trash of a Drive space', () => {
     expect(screen.getByText(/Google Drive trash/)).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: translate('en', 'spaceStorageEmptyTrash') })
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: translate('en', 'spaceStorageDeleteForever') })
     ).toBeNull();
   });
 });

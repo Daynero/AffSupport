@@ -92,10 +92,9 @@ async function chooseFolder() {
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Folder…' }));
 }
 
-/** "New folder" lives in the Upload menu (070, FR-003). */
+/** "New folder" stands beside Upload (owner, 2026-12-04); it was the menu's third item. */
 async function openCreateFolder() {
-  fireEvent.click((await screen.findAllByRole('button', { name: 'Upload' }))[0]!);
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'New folder' }));
+  fireEvent.click((await screen.findAllByRole('button', { name: 'New folder' }))[0]!);
 }
 
 describe('Add files chooser', () => {
@@ -143,10 +142,12 @@ describe('Add files chooser', () => {
     );
   });
 
-  it('offers files, a folder and a new folder from one primary, and nothing else as primary', async () => {
+  it('offers files and a folder from one primary, with New folder beside it in green', async () => {
     render(shell());
     expect(screen.queryByRole('button', { name: 'Folder…' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'New folder' })).toBeNull();
+    const create = (await screen.findAllByRole('button', { name: 'New folder' }))[0]!;
+    expect(create.closest('.team-explorer-toolbar')).toBeTruthy();
+    expect(create.className).toContain('ui-color-success');
     const upload = (await screen.findAllByRole('button', { name: 'Upload' }))[0]!;
     expect(upload.closest('.team-explorer-toolbar')).toBeTruthy();
     expect(
@@ -158,8 +159,7 @@ describe('Add files chooser', () => {
     fireEvent.click(upload);
     expect((await screen.findAllByRole('menuitem')).map(item => item.textContent?.trim())).toEqual([
       'Files…',
-      'Folder…',
-      'New folder'
+      'Folder…'
     ]);
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Files…' }));
     expect(click).toHaveBeenCalledOnce();
