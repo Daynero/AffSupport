@@ -1,5 +1,5 @@
 begin;
-select plan(18);
+select plan(19);
 
 -- Production 2026-12-04: a catalog's first videos were handed to the background work of a computer
 -- that was then signed out. Nothing could stop them and nothing ever closed them.
@@ -77,18 +77,21 @@ select is(pg_temp.registry((select id from gone))->>'state','canceled','the row 
 select is(pg_temp.registry((select id from gone))->>'cancelCode','AGENT_REQUIRED','and why it was stopped');
 select is(private.catalog_round_publication_mode((select id from gone),'held'),'immediate','an update run afterwards publishes its own videos');
 
--- 2. Background work that is live waits longer, and only while it is idle.
+-- 2. Background work that is live waits a day, and only while it is silent.
 insert into private.team_recovery_delegations(team_id,actor_id,installation_id,refresh_hash,last_claim_at) values
- ('c0890000-0000-4000-8000-000000000011','c0890000-0000-4000-8000-000000000001','c0890000-0000-4000-8000-0000000000b1',decode(repeat('ab',32),'hex'),clock_timestamp()-interval '3 hours'),
- ('c0890000-0000-4000-8000-000000000011','c0890000-0000-4000-8000-000000000001','c0890000-0000-4000-8000-0000000000b2',decode(repeat('cd',32),'hex'),clock_timestamp()-interval '2 minutes');
-create temporary table idle2h as select pg_temp.first_videos('idle2h',interval '2 hours','c0890000-0000-4000-8000-0000000000b1') id;
-create temporary table idle7h as select pg_temp.first_videos('idle7h',interval '7 hours','c0890000-0000-4000-8000-0000000000b1') id;
-create temporary table busy7h as select pg_temp.first_videos('busy7h',interval '7 hours','c0890000-0000-4000-8000-0000000000b2') id;
+ ('c0890000-0000-4000-8000-000000000011','c0890000-0000-4000-8000-000000000001','c0890000-0000-4000-8000-0000000000b1',decode(repeat('ab',32),'hex'),clock_timestamp()-interval '30 hours'),
+ ('c0890000-0000-4000-8000-000000000011','c0890000-0000-4000-8000-000000000001','c0890000-0000-4000-8000-0000000000b2',decode(repeat('cd',32),'hex'),clock_timestamp()-interval '2 minutes'),
+ ('c0890000-0000-4000-8000-000000000011','c0890000-0000-4000-8000-000000000001','c0890000-0000-4000-8000-0000000000b3',decode(repeat('ef',32),'hex'),clock_timestamp()-interval '8 hours');
+create temporary table idle20h as select pg_temp.first_videos('idle20h',interval '20 hours','c0890000-0000-4000-8000-0000000000b1') id;
+create temporary table idle30h as select pg_temp.first_videos('idle30h',interval '30 hours','c0890000-0000-4000-8000-0000000000b1') id;
+create temporary table busy30h as select pg_temp.first_videos('busy30h',interval '30 hours','c0890000-0000-4000-8000-0000000000b2') id;
+create temporary table night as select pg_temp.first_videos('night',interval '10 hours','c0890000-0000-4000-8000-0000000000b3') id;
 select private.settle_catalog_unclaimed_initial_sets();
-select is(pg_temp.state((select id from idle2h)),'accepted','live background work is given six hours');
-select is(pg_temp.state((select id from idle7h)),'canceled','after six idle hours the videos are stopped');
-select is(pg_temp.registry((select id from idle7h))->>'cancelCode','AGENT_STALLED','as background work that never took them');
-select is(pg_temp.state((select id from busy7h)),'accepted','background work that is claiming is not interrupted');
+select is(pg_temp.state((select id from idle20h)),'accepted','live background work is given a day');
+select is(pg_temp.state((select id from idle30h)),'canceled','after a silent day the videos are stopped');
+select is(pg_temp.registry((select id from idle30h))->>'cancelCode','AGENT_STALLED','as background work that never took them');
+select is(pg_temp.state((select id from busy30h)),'accepted','background work that is claiming is not interrupted');
+select is(pg_temp.state((select id from night)),'accepted','a computer shut for the night keeps its videos');
 
 -- 3. Videos an open window makes are not the sweep's.
 create temporary table windowed as select pg_temp.first_videos('windowed',interval '2 hours','c0890000-0000-4000-8000-0000000000a2') id;

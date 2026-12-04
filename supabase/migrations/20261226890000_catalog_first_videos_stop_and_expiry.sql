@@ -26,8 +26,10 @@
 --    background work that nothing has started is cancelled the same way:
 --      * after one hour when the computer it was handed to has no live background work at all
 --        (signed out, replaced, expired) — AGENT_REQUIRED;
---      * after six hours when that background work is live but idle and never took it
---        — AGENT_STALLED.
+--      * after a day when that background work is live but has not asked for work for a day
+--        either — AGENT_STALLED. A computer that is only asleep or shut for the night keeps its
+--        videos: it makes them when it wakes (a delegation lives thirty days, so this is what
+--        ends a computer that never comes back sooner than that).
 --    The reason is kept on the cancellation's receipt (`autoCancel`) and the registry reports it
 --    as `cancelCode`, so the row can say what happened and offer to run the videos again.
 --    Sets with a window's own executor (a foreground authority), sets of a Launch and of a quick
@@ -136,8 +138,10 @@ begin
       and (
         (live.id is null and s.created_at < clock_timestamp() - interval '1 hour')
         or (live.id is not null
-            and s.created_at < clock_timestamp() - interval '6 hours'
-            and coalesce(live.last_claim_at, '-infinity'::timestamptz) < clock_timestamp() - interval '30 minutes'
+            and s.created_at < clock_timestamp() - interval '24 hours'
+            -- A laptop shut for the night is silent for hours and still comes back (review
+            -- 2026-12-04): only a day without a single claim reads as gone.
+            and coalesce(live.last_claim_at, '-infinity'::timestamptz) < clock_timestamp() - interval '24 hours'
             and not exists (
               select 1 from private.catalog_video_sets busy
               where busy.team_id = s.team_id and busy.executor_id = s.executor_id
