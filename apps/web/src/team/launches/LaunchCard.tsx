@@ -29,7 +29,45 @@ import {
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
 import { campaignCountLabel } from './campaignCountLabel';
+import { CreativePicture, useCreativePictures } from './creativePictures';
+
+/**
+ * The launch's creatives on its card (owner, 2026-12-04): the source files as a row of small
+ * pictures in the card's free space, one line that scrolls sideways and never makes the card
+ * taller; a video's frames under the pointer. Pictures only: a press anywhere opens the launch.
+ */
+function LaunchCardCreatives({
+  teamId,
+  ids,
+  total,
+  kind
+}: {
+  teamId: string;
+  ids: readonly string[];
+  total: number;
+  kind: LaunchSummary['creativeKind'] | null;
+}) {
+  const { t } = useI18n();
+  const pictures = useCreativePictures(teamId, ids, kind ?? null, { readFacts: false });
+  const more = total - ids.length;
+  return (
+    <ul className="launch-creative-tiles launch-card-creatives" aria-label={t('launchesCreatives')}>
+      {ids.map(id => (
+        <li key={id} className="launch-card-creative">
+          <CreativePicture
+            picture={pictures.picture(id)}
+            sprite={pictures.sprite(id)}
+            kind={kind ?? null}
+          />
+        </li>
+      ))}
+      {more > 0 && <li className="launch-card-creatives-more text-caption">+{more}</li>}
+    </ul>
+  );
+}
+
 export function LaunchCard({
+  teamId,
   value,
   onOpen,
   onCopyLink,
@@ -40,6 +78,8 @@ export function LaunchCard({
   actionsDisabled = false,
   deleteNote
 }: {
+  /** The space the launch is in; without it the card shows no pictures. */
+  teamId?: string;
   value: LaunchSummary;
   onOpen: () => void;
   onCopyLink?: () => void;
@@ -278,6 +318,14 @@ export function LaunchCard({
             ) : null}
           </span>
         </span>
+        {teamId && value.creativeMaterialIds?.length ? (
+          <LaunchCardCreatives
+            teamId={teamId}
+            ids={value.creativeMaterialIds}
+            total={Math.max(value.creativeCount ?? 1, value.creativeMaterialIds.length)}
+            kind={value.creativeKind ?? null}
+          />
+        ) : null}
       </div>
       <div className="launch-card-progress">
         {(state === 'running' || state === 'queued' || state === 'partial') && (

@@ -4383,3 +4383,11 @@ restore `next_attempt_at=clock_timestamp()+interval '15 seconds'` and drop the a
 `if agg='ready'` line in the wait; recreate the trigger function from 20261207399910; drop
 `private.launch_video_ready_just_now(uuid,uuid)` and `private.wake_launch_recovery()`. Launches then wait for the per-minute
 recovery pass again, up to a minute after their last video.
+
+## 20261226940000 — a launch card names its creatives' files
+
+Adds `private.launch_card_creative_ids(jsonb)` and patches `private.list_launches_pre_assignment`
+at one seam (after `'sourceMaterialId'`): each card carries `creativeMaterialIds`, at most 24, from
+the same config `creativeCount` counts. Undo: remove the `'creativeMaterialIds', …` line from the
+function and drop `private.launch_card_creative_ids(jsonb)`. The web then draws no pictures on the
+cards (the key is optional); nothing else reads it.

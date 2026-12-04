@@ -1,5 +1,5 @@
 begin;
-select plan(122);
+select plan(123);
 
 -- Fixture: one space, an editor, four videos, one image, a "sheet" material.
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
@@ -105,6 +105,11 @@ insert into public.team_launch_generations(id,team_id,launch_id,revision_id,acto
  values('c0620000-0000-4000-8000-000000000301','c0620000-0000-4000-8000-000000000011','c0620000-0000-4000-8000-000000000101','c0620000-0000-4000-8000-000000000201','c0620000-0000-4000-8000-000000000001','multi-generation-1','digest','v1','running');
 select is(public.get_launch('c0620000-0000-4000-8000-000000000011','c0620000-0000-4000-8000-000000000101')->>'pendingCatalogName','Alpha+3_v1_catalog','pending catalog name counts the other creatives');
 select is((select (e->>'creativeCount')::int from jsonb_array_elements(public.list_launches('c0620000-0000-4000-8000-000000000011','{}'::jsonb,50)->'items') e where e->>'id'='c0620000-0000-4000-8000-000000000101'),4,'the list reports the creative count');
+select is((select e->'creativeMaterialIds' from jsonb_array_elements(public.list_launches('c0620000-0000-4000-8000-000000000011','{}'::jsonb,50)->'items') e where e->>'id'='c0620000-0000-4000-8000-000000000101'),
+  (select jsonb_agg(c->>'materialId' order by o) from public.team_launches l
+     cross join lateral jsonb_array_elements(coalesce((select r.config from public.team_launch_revisions r where r.launch_id=l.id order by r.revision_no desc limit 1),l.draft_config)->'creatives') with ordinality as x(c,o)
+    where l.id='c0620000-0000-4000-8000-000000000101'),
+  'the card names each creative''s file, in order');
 select is((select e->>'creativeKind' from jsonb_array_elements(public.list_launches('c0620000-0000-4000-8000-000000000011','{}'::jsonb,50)->'items') e where e->>'id'='c0620000-0000-4000-8000-000000000101'),'video','the list reports the creative kind');
 
 -- 062 video segments: one restitch set per video of one catalog intent.

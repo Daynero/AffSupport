@@ -1,25 +1,24 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import type { LaunchCreative, LaunchCreativeKind } from '@video-compressor/shared';
-import { Badge, Button, Tooltip } from '../../components/ui/index.js';
+import { Badge, Tooltip } from '../../components/ui/index.js';
 import {
   launchCreativeCountKey,
   launchEachProductKey,
   launchProductCountKey,
   useI18n
 } from '../../i18n.js';
-import { teamApi } from '../../api/team.js';
-import { useThumbnailSession } from '../explorer/useThumbnailSession.js';
 import { MaterialPreview } from '../preview/MaterialPreview.js';
 import { LaunchCreativeThumbnail } from './LaunchCreativeList.js';
-
-/** Thumbnails shown before «+K»; the rest open on a press. */
-const SHOWN = 8;
+import { useCreativePictures } from './creativePictures.js';
 
 /**
  * The creatives of a generated Launch, said once in words and shown as pictures (owner,
  * 2026-11-25: «Зображення: 10 × 10 · 11 × 10 · …» read as a riddle). The line says how many
  * creatives and how the products went to them; each thumbnail carries its name under it and
  * opens the preview, and a product count sits on a thumbnail only when the shares differ.
+ *
+ * Owner, 2026-12-04: square and larger, in one row that scrolls sideways however many there
+ * are (the section never grows taller), and a video's frames under the pointer.
  */
 export function LaunchResultCreatives({
   teamId,
@@ -31,14 +30,12 @@ export function LaunchResultCreatives({
   kind: LaunchCreativeKind | null;
 }) {
   const { t, language } = useI18n();
-  const listId = useId();
-  const [expanded, setExpanded] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
-  const thumbnailSession = useThumbnailSession({
-    teamId: teamId ?? '',
-    client: teamApi,
-    enabled: Boolean(teamId) && creatives.length > 0
-  });
+  const pictures = useCreativePictures(
+    teamId,
+    creatives.map(creative => creative.materialId),
+    kind
+  );
   const total = creatives.reduce((sum, creative) => sum + creative.copies, 0);
   const even = creatives.every(creative => creative.copies === creatives[0]?.copies);
   const summary = [
@@ -47,21 +44,17 @@ export function LaunchResultCreatives({
       ? t(launchEachProductKey(language, creatives[0].copies), { count: creatives[0].copies })
       : t(launchProductCountKey(language, total), { count: total })
   ].join(' · ');
-  const hidden = creatives.length - SHOWN;
-  const shown = expanded || hidden <= 1 ? creatives : creatives.slice(0, SHOWN);
   const previewed = creatives.find(creative => creative.materialId === previewId);
   return (
     <section className="launch-result-creatives" aria-label={t('launchesCreatives')}>
       <p className="m-0 text-caption text-ink-muted">{summary}</p>
-      <ul id={listId} className="launch-result-creatives-list">
-        {shown.map(creative => (
+      <ul className="launch-result-creatives-list">
+        {creatives.map(creative => (
           <li key={creative.materialId} className="launch-result-creative">
             <LaunchCreativeThumbnail
-              thumbnailUrl={
-                thumbnailSession
-                  ? teamApi.thumbnailUrl(thumbnailSession, creative.materialId)
-                  : null
-              }
+              thumbnailUrl={pictures.picture(creative.materialId)}
+              spriteUrl={pictures.sprite(creative.materialId)}
+              square
               kind={kind}
               disabled={!teamId}
               label={t('launchResultPreviewCreative', { name: creative.alias })}
@@ -85,20 +78,6 @@ export function LaunchResultCreatives({
             </Tooltip>
           </li>
         ))}
-        {hidden > 1 && (
-          <li className="launch-result-creatives-more">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="launch-result-creatives-toggle"
-              aria-expanded={expanded}
-              aria-controls={listId}
-              onClick={() => setExpanded(value => !value)}
-            >
-              {expanded ? t('launchResultCreativesLess') : `+${hidden}`}
-            </Button>
-          </li>
-        )}
       </ul>
       {previewed && teamId && (
         <MaterialPreview

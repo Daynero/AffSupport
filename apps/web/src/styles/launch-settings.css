@@ -336,6 +336,13 @@
   padding: 0;
   border-radius: var(--radius-sm);
   background: var(--color-neutral-surface);
+  /* The hover frames size themselves against the thumbnail (cqw/cqh), as on an explorer tile. */
+  container-type: size;
+}
+/* A finished launch's creatives: larger and square (owner, 2026-12-04). */
+.ui-button.launch-creative-thumbnail.is-square {
+  width: calc(var(--space-5) * 5);
+  height: calc(var(--space-5) * 5);
 }
 .launch-creative-thumbnail > .ui-button-label {
   width: 100%;

@@ -62,6 +62,7 @@ import { QuickCatalogs, useQuickCatalogCancellation } from './QuickCatalogs';
 import { QuickCatalogList } from './QuickCatalogList';
 import { LaunchNameSettings } from './LaunchNameSettings';
 import { LaunchCard } from './LaunchCard';
+import { useLaunchCardFacts } from './creativePictures';
 import { useLaunchMarqueeSelection } from './useLaunchMarqueeSelection';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import { LaunchListFilter } from './LaunchListFilter';
@@ -167,6 +168,8 @@ function LaunchSpaceContent({
   const [items, setItems] = useState<Awaited<ReturnType<typeof launchApi.list>>['items']>([]);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const launchMarquee = useLaunchMarqueeSelection(items, selectedIds, setSelectedIds);
+  // The cards' pictures of an R2 space: the files' content read once for the page, not per card.
+  useLaunchCardFacts(teamId, items);
   useQuickCatalogCancellation(teamId, actorId);
   const createAnchor = useRef<HTMLButtonElement>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -1112,6 +1115,7 @@ function LaunchSpaceContent({
           {items.map(value => (
             <LaunchCard
               key={value.id}
+              teamId={teamId}
               value={durableCardValue(value, batchItemFor(value.id))}
               onOpen={() => route(value.id)}
               selected={selectedIds.has(value.id)}

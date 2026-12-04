@@ -251,7 +251,46 @@
   white-space: normal;
 }
 .launch-card-body {
+  display: flex;
   min-width: 0;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* The launch's creatives in the card's free space (owner, 2026-12-04): one line of small
+   pictures at the bottom of the body that scrolls sideways; the card never grows for it. */
+.launch-creative-tiles.launch-card-creatives {
+  margin-block-start: auto;
+}
+.launch-card-creative {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  width: calc(var(--space-5) * 3);
+  height: calc(var(--space-5) * 2);
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  background: var(--color-neutral-surface);
+  container-type: size;
+}
+.launch-card-creative img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Too small for a play mark beside the frames' bar: the bar says «video» on hover. */
+.launch-card-creative .launch-creative-play {
+  display: none;
+}
+.launch-card-creatives-more {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding-inline: var(--space-1);
+  color: var(--color-text-muted);
 }
 /* Historical source identity and missing authority never imply current availability. */
 .launch-card .team-task-agent-chip.is-neutral {
@@ -444,17 +483,19 @@
 }
 .launch-result-creatives-list {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   align-items: flex-start;
   gap: var(--space-3);
   margin: 0;
-  padding: 0;
+  padding: 0 0 var(--space-1);
   list-style: none;
 }
 .launch-result-creative {
   position: relative;
   display: flex;
-  width: calc(var(--space-5) * 4);
+  flex: 0 0 auto;
+  width: calc(var(--space-5) * 5);
   flex-direction: column;
   gap: var(--space-1);
 }
@@ -469,13 +510,6 @@
   inset-inline-start: var(--space-1);
   inset-block-start: var(--space-1);
   pointer-events: none;
-}
-.launch-result-creatives-more {
-  display: flex;
-}
-.launch-result-creatives-toggle {
-  height: calc(var(--space-5) * 2.5);
-  white-space: nowrap;
 }
 .launch-result-campaigns,
 .launch-result-copy-section {

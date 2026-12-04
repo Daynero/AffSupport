@@ -1,5 +1,5 @@
 import { useId, useState, type KeyboardEvent } from 'react';
-import { ImageIcon, Play, RotateCcw, Video, X } from 'lucide-react';
+import { RotateCcw, X } from 'lucide-react';
 import {
   LAUNCH_CREATIVE_LABEL_MAX,
   launchCreativeLabelInput,
@@ -15,6 +15,7 @@ import {
   Tooltip
 } from '../../components/ui/index.js';
 import { useI18n } from '../../i18n.js';
+import { CreativePicture } from './creativePictures.js';
 
 const PAGE_STEP = 10;
 /** Characters of a long creative name always shown at its end. */
@@ -22,42 +23,34 @@ const NAME_TAIL = 4;
 
 export function LaunchCreativeThumbnail({
   thumbnailUrl,
+  spriteUrl,
   kind,
   disabled,
   label,
+  square = false,
   onPreview
 }: {
   thumbnailUrl: string | null;
+  /** A video's frames under the pointer, as on the explorer's tiles (owner, 2026-12-04). */
+  spriteUrl?: string | null;
   kind: LaunchCreativeKind | null;
   disabled: boolean;
   /** The button's name where several thumbnails stand together. */
   label?: string;
+  /** A finished launch shows its creatives larger and square. */
+  square?: boolean;
   onPreview: () => void;
 }) {
   const { t } = useI18n();
-  const [broken, setBroken] = useState<string | null>(null);
-  const shown = thumbnailUrl !== null && broken !== thumbnailUrl;
   return (
     <Button
-      className="launch-creative-thumbnail"
+      className={`launch-creative-thumbnail${square ? ' is-square' : ''}`}
       variant="ghost"
       disabled={disabled}
       aria-label={label ?? t('launchesPreviewCreative')}
       onClick={onPreview}
     >
-      {shown ? (
-        <img src={thumbnailUrl ?? undefined} alt="" onError={() => setBroken(thumbnailUrl)} />
-      ) : kind === 'image' ? (
-        <ImageIcon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-      ) : (
-        // No poster yet: one mark that says «video», not a picture icon with a play badge on it.
-        <Video size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-      )}
-      {shown && kind !== 'image' && (
-        <span className="launch-creative-play">
-          <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-        </span>
-      )}
+      <CreativePicture picture={thumbnailUrl} sprite={spriteUrl ?? null} kind={kind} />
     </Button>
   );
 }
@@ -72,6 +65,7 @@ export function LaunchCreativeShareRow({
   alias,
   kind,
   thumbnailUrl,
+  spriteUrl,
   copies,
   max,
   shared,
@@ -84,6 +78,7 @@ export function LaunchCreativeShareRow({
   alias: string;
   kind: LaunchCreativeKind | null;
   thumbnailUrl: string | null;
+  spriteUrl?: string | null;
   copies: number;
   /** The largest share while every other creative keeps one product. */
   max: number;
@@ -106,6 +101,7 @@ export function LaunchCreativeShareRow({
     <li className="launch-creative-share-row flex min-w-0 items-center gap-3">
       <LaunchCreativeThumbnail
         thumbnailUrl={thumbnailUrl}
+        spriteUrl={spriteUrl}
         kind={kind}
         disabled={disabled}
         onPreview={onPreview}
@@ -178,6 +174,7 @@ export function LaunchCreativeRow({
   alias,
   kind,
   thumbnailUrl,
+  spriteUrl,
   disabled,
   invalid,
   onPreview,
@@ -187,6 +184,7 @@ export function LaunchCreativeRow({
   alias: string;
   kind: LaunchCreativeKind | null;
   thumbnailUrl: string | null;
+  spriteUrl?: string | null;
   disabled: boolean;
   invalid: boolean;
   onPreview: () => void;
@@ -198,6 +196,7 @@ export function LaunchCreativeRow({
     <div className="flex min-w-0 items-center gap-3">
       <LaunchCreativeThumbnail
         thumbnailUrl={thumbnailUrl}
+        spriteUrl={spriteUrl}
         kind={kind}
         disabled={disabled}
         onPreview={onPreview}

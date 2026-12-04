@@ -1065,7 +1065,6 @@ export const en = {
   launchResultEachProductFew: '{count} products each',
   launchResultEachProductMany: '{count} products each',
   launchResultPreviewCreative: 'Preview {name}',
-  launchResultCreativesLess: 'Show less',
   launchDistributionBalance: 'Even',
   launchCreativesRemoveAll: 'Remove all',
   launchCreativesRemovedAll: 'Creatives removed: {count}',

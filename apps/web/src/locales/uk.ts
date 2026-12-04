@@ -1061,7 +1061,6 @@ export const uk: Record<keyof typeof en, string> = {
   launchResultEachProductFew: 'по {count} товари кожен',
   launchResultEachProductMany: 'по {count} товарів кожен',
   launchResultPreviewCreative: 'Переглянути {name}',
-  launchResultCreativesLess: 'Згорнути',
   launchDistributionBalance: 'Порівну',
   launchCreativesRemoveAll: 'Прибрати всі',
   launchCreativesRemovedAll: 'Прибрано креативів: {count}',

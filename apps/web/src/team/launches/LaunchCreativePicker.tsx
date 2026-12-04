@@ -34,7 +34,7 @@ import {
   type FileTriggerHandle
 } from '../../components/ui/index.js';
 import { creativeSelectKey, useI18n } from '../../i18n.js';
-import { useThumbnailSession } from '../explorer/useThumbnailSession.js';
+import { useCreativePictures } from './creativePictures.js';
 import { privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope.js';
 import { teamErrorMessageFor } from '../errors.js';
 import { useOptionalToasts } from '../../components/toast.js';
@@ -138,13 +138,12 @@ export function LaunchCreativePicker({
     if (active.current && active.current.revision !== authority.current.revision)
       active.current.finish();
   }, [scope]);
-  const thumbnailSession = useThumbnailSession({
+  const pictures = useCreativePictures(
     teamId,
-    client: teamApi,
-    enabled: creatives.length > 0
-  });
-  const thumbnailFor = (materialId: string) =>
-    thumbnailSession ? teamApi.thumbnailUrl(thumbnailSession, materialId) : null;
+    creatives.map(creative => creative.materialId),
+    kind
+  );
+  const thumbnailFor = pictures.picture;
   const currentRevision = authority.current.revision;
   const allowed = (revision: number, actorEpoch = epoch) =>
     mounted.current &&
@@ -419,6 +418,7 @@ export function LaunchCreativePicker({
               <li key={creative.materialId} className="launch-creative-tile">
                 <LaunchCreativeThumbnail
                   thumbnailUrl={thumbnailFor(creative.materialId)}
+                  spriteUrl={pictures.sprite(creative.materialId)}
                   kind={kind}
                   disabled={false}
                   label={t('launchResultPreviewCreative', { name: creative.alias })}
@@ -452,6 +452,7 @@ export function LaunchCreativePicker({
                 alias={creative.alias}
                 kind={kind}
                 thumbnailUrl={thumbnailFor(creative.materialId)}
+                spriteUrl={pictures.sprite(creative.materialId)}
                 copies={creative.copies}
                 max={shareMax}
                 shared={creatives.length > 1}
@@ -495,6 +496,7 @@ export function LaunchCreativePicker({
               alias={creatives[0].alias}
               kind={kind}
               thumbnailUrl={thumbnailFor(creatives[0].materialId)}
+              spriteUrl={pictures.sprite(creatives[0].materialId)}
               disabled={unavailable}
               invalid={singleInvalid}
               onPreview={() => setPreviewId(creatives[0]!.materialId)}

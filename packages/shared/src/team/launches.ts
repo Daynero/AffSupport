@@ -194,6 +194,8 @@ export interface LaunchGeneration {
   errorCode: string | null;
   childOperationIds: string[];
 }
+/** A launch card shows this many creatives at most (owner, 2026-12-04); the launch shows all. */
+export const LAUNCH_CARD_CREATIVES_MAX = 24;
 export interface LaunchSummary {
   sourceMaterialId?: string;
   /** Bounded protected live projection; absent on older servers. */
@@ -208,6 +210,8 @@ export interface LaunchSummary {
   creativeAlias: string;
   /** 062: number of creatives; absent on older servers (one). */
   creativeCount?: number;
+  /** The creatives' source files, in order, at most LAUNCH_CARD_CREATIVES_MAX; absent on older servers. */
+  creativeMaterialIds?: string[];
   /** The typed name of several creatives; absent or null = automatic «<first>+N». */
   creativeLabel?: string | null;
   creativeKind?: LaunchCreativeKind;
