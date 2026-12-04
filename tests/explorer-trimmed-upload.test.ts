@@ -7,7 +7,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
  */
 
 const trimVideoForUpload = vi.hoisted(() => vi.fn());
-vi.mock('../apps/web/src/api/client', () => ({ trimVideoForUpload }));
+const PairingRequiredError = vi.hoisted(
+  () =>
+    class PairingRequiredError extends Error {
+      constructor() {
+        super('PAIRING_REQUIRED');
+      }
+    }
+);
+vi.mock('../apps/web/src/api/client', () => ({ trimVideoForUpload, PairingRequiredError }));
 
 const { prepareTrimmedUpload, resetTrimSlots, TRIM_CONCURRENCY } =
   await import('../apps/web/src/team/explorer/trimmedUpload');
@@ -74,5 +82,16 @@ it('fails the video on any other cut error', async () => {
   trimVideoForUpload.mockRejectedValueOnce(new Error('AGENT_UPDATE_REQUIRED'));
   await expect(prepareTrimmedUpload(video('old.mp4'))).rejects.toMatchObject({
     code: 'AGENT_UPDATE_REQUIRED'
+  });
+});
+
+it('says the app was not reached, not that the video failed (owner, 2026-12-04)', async () => {
+  trimVideoForUpload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await expect(prepareTrimmedUpload(video('a.mp4'))).rejects.toMatchObject({
+    code: 'AGENT_REQUIRED'
+  });
+  trimVideoForUpload.mockRejectedValueOnce(new PairingRequiredError());
+  await expect(prepareTrimmedUpload(video('b.mp4'))).rejects.toMatchObject({
+    code: 'AGENT_REQUIRED'
   });
 });

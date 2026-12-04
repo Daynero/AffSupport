@@ -2,7 +2,7 @@ import {
   NATIVE_DIRECTORY_READ_MAX_BYTES,
   type NativeDirectoryFileSource
 } from '@video-compressor/shared';
-import { trimVideoForUpload } from '../../api/client';
+import { PairingRequiredError, trimVideoForUpload } from '../../api/client';
 import { unstitchDefaults } from './uploadVideoChoice';
 
 /**
@@ -150,10 +150,15 @@ export async function prepareTrimmedUpload<Source extends File | NativeDirectory
       await directory.removeEntry(temporaryName).catch(() => undefined);
     }
   } catch (cause) {
+    // The page never reaching the app is not the video failing (owner, 2026-12-04: three
+    // videos read "this file could not be processed" while the app, asked the same way, cut
+    // all three). A lost pairing or a refused connection says so — the person can act on it.
     const code =
       cause instanceof Error && cause.message === 'AGENT_UPDATE_REQUIRED'
         ? 'AGENT_UPDATE_REQUIRED'
-        : 'PROCESS_FAILED';
+        : cause instanceof PairingRequiredError || cause instanceof TypeError
+          ? 'AGENT_REQUIRED'
+          : 'PROCESS_FAILED';
     throw Object.assign(new Error(code, { cause }), { code });
   }
 }
