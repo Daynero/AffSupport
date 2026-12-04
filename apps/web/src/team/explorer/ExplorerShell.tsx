@@ -339,7 +339,6 @@ function ExplorerBody({
     enabled: agentCtx?.teamWorkspaceAvailable === true && !readOnly,
     onRendered: () => void page.reload()
   });
-
   const storageKind = useStorageKind(client, teamId);
 
   const changed = useCallback(() => {

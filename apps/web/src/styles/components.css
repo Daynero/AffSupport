@@ -4141,6 +4141,42 @@
 .ui-toast .ui-toast-text {
   color: inherit;
 }
+/* Two lines of work in one toast (owner, 2026-12-04): cutting the stitching and sending the
+   files. Each keeps its role's colour while it moves — the product's honey flow would turn
+   both lines the same colour and erase the one thing that tells them apart. */
+.ui-toast-tracks {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+.ui-toast-track {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.ui-toast-track-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.ui-toast-track-heading > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-toast-track .ui-progress.is-flowing .ui-progress-fill {
+  background: linear-gradient(
+    90deg,
+    var(--ui-solid) 0%,
+    color-mix(in oklab, var(--ui-solid) 55%, var(--ui-soft)) 50%,
+    var(--ui-solid) 100%
+  );
+  background-size: 200% 100%;
+}
 
 /* ============================================================
    Measure (021, T157 — FR-023)

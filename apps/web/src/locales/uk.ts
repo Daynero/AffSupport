@@ -4192,6 +4192,9 @@ export const uk: Record<keyof typeof en, string> = {
   teamTrimQueueDoneSome: 'Зашивка: {count} обрізано, {failed} лишились оригіналом',
   teamTrimFailedFile: 'У «{name}» не вдалося обрізати зашивку — лишився оригінал',
   teamExplorerUploading: 'Завантажую {name}…',
+  teamExplorerTrimming: 'Обрізаю зашивку: {name}…',
+  teamUploadPreparedCount: '{done} з {total}',
+  teamUploadTransferAfterTrim: 'після обрізання',
   teamUploadConflictTitle: '{name} тут уже є',
   teamUploadConflictBody:
     'Заміна лишає файл на місці — з його тегами й історією, а версія, що була, лишається доступною.',

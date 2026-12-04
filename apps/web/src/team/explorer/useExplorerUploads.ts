@@ -274,16 +274,21 @@ export function useExplorerUploads({
           push({ tone: 'info', text: t('teamExplorerUploadSkipped', { name: file.name }) });
           continue;
         }
+        const trimming = videoChoice === 'trim' && isVideoUpload(file.name, file.type);
+        // The cut runs first and says so (owner, 2026-12-04): "Uploading" over a cut looked hung.
         const notice = push({
           tone: 'info',
           sticky: true,
-          text: t('teamExplorerUploading', { name: file.name })
+          text: t(trimming ? 'teamExplorerTrimming' : 'teamExplorerUploading', { name: file.name }),
+          ...(trimming ? { progress: 'indeterminate' as const } : {})
         });
         try {
-          const source =
-            videoChoice === 'trim' && isVideoUpload(file.name, file.type)
-              ? await prepareTrimmedUpload(file)
-              : file;
+          const source = trimming ? await prepareTrimmedUpload(file) : file;
+          if (trimming)
+            update(notice, {
+              text: t('teamExplorerUploading', { name: file.name }),
+              progress: undefined
+            });
           const uploaded = await uploadTeamFile({
             teamId,
             destinationFolderId: fileDestination,
@@ -474,6 +479,10 @@ export function useExplorerUploads({
                 prepareFile: async (source, signal) => {
                   if (!isVideoUpload(source.name, source.type)) return source;
                   return prepareTrimmedUpload(source, signal);
+                },
+                preparation: {
+                  label: 'teamTrimQueueTitle' as const,
+                  applies: source => isVideoUpload(source.name, source.type)
                 }
               }
             : {}),

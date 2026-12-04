@@ -33,6 +33,10 @@ export function CreateFolderDialog({
       size="sm"
       onClose={onClose}
       closeLabel={t('teamClose')}
+      // The name is the one thing this dialog asks for (owner, 2026-12-04): the dialog's own
+      // first focus went to its ✕ and took the field's autoFocus away, so one more click was
+      // needed before typing.
+      initialFocus="input"
     >
       <form className="team-dialog-form" onSubmit={event => void submit(event)}>
         <h3 id="team-create-folder-title">{t('teamExplorerCreateFolder')}</h3>

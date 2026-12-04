@@ -4220,6 +4220,9 @@ export const en = {
   teamTrimQueueDoneSome: 'Stitching: {count} trimmed, {failed} left as uploaded',
   teamTrimFailedFile: 'Could not trim the stitching in “{name}” — the original stays',
   teamExplorerUploading: 'Uploading {name}…',
+  teamExplorerTrimming: 'Trimming the stitching: {name}…',
+  teamUploadPreparedCount: '{done} of {total}',
+  teamUploadTransferAfterTrim: 'after trimming',
   teamUploadConflictTitle: '{name} is already here',
   teamUploadConflictBody:
     'Replacing keeps the file where it is, with its tags and its history — the version already here stays reachable.',

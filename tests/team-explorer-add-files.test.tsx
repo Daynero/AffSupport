@@ -98,6 +98,13 @@ async function openCreateFolder() {
 }
 
 describe('Add files chooser', () => {
+  it('puts the cursor in the folder name as soon as New folder opens', async () => {
+    render(shell());
+    await openCreateFolder();
+    const field = await screen.findByRole('textbox', { name: 'Folder name' });
+    expect(document.activeElement).toBe(field);
+  });
+
   it('creates a folder in the open directory', async () => {
     render(shell());
     await openCreateFolder();

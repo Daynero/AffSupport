@@ -364,11 +364,13 @@ export function ExplorerToolbar({
             {/* «Нова папка» stands on its own beside the upload (owner, 2026-12-04): it was the
                 third item of the upload menu, two clicks for the thing made most often after
                 files. Green, not a second honey: the honey stays the one primary (DESIGN.md),
-                the green says "make something new here". */}
+                the green says "make something new here". Soft, not solid (owner, same day):
+                a solid green shouted as loud as the upload beside it; the tinted one is a
+                quiet dark green that still reads as its own action. */}
             {fit === 'tight' ? (
               <IconButton
                 color="success"
-                variant="solid"
+                variant="soft"
                 label={t('teamExplorerCreateFolder')}
                 onClick={onCreateFolder}
               >
@@ -377,7 +379,7 @@ export function ExplorerToolbar({
             ) : (
               <Button
                 color="success"
-                variant="solid"
+                variant="soft"
                 leading={<FolderPlus size={16} strokeWidth={ICON_STROKE} />}
                 onClick={onCreateFolder}
               >

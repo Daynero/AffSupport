@@ -17,7 +17,7 @@ import { useOptionalTeam } from '../TeamContext';
 import { useBulkTrash } from './useBulkTrash';
 import { teamApi } from '../../api/team';
 import { isR2Space } from '../../api/space-storage';
-import { useI18n } from '../../i18n';
+import { useI18n, type TranslationKey } from '../../i18n';
 import { useOptionalToasts } from '../../components/toast';
 import { uploadTeamFile, type TeamFileUploadInput } from '../catalog/material-actions-client';
 import type { LocalManifest } from './localManifest';
@@ -27,8 +27,9 @@ import {
   errorCode,
   fromJournal,
   Semaphore,
-  STAGE_LABEL,
-  terminalState
+  filePreparer,
+  terminalState,
+  workspaceToastInput
 } from './workspaceOperationHelpers';
 import { catalogNameKey, type WorkspaceCatalogResult } from './catalogPostcondition';
 
@@ -58,6 +59,8 @@ export interface WorkspaceOperationGroup {
   confirmedBytes?: number;
   totalBytes?: number;
   progress?: number | 'indeterminate';
+  /** Files made ready on this computer before they go up — the stitching cut off. */
+  preparation?: { label: TranslationKey; total: number; done: number; running: number };
   items: WorkspaceOperationItem[];
 }
 export interface WorkspaceOperationsClient {
@@ -77,6 +80,13 @@ export interface WorkspaceUploadRequest {
     source: Extract<LocalManifest['entries'][number], { kind: 'file' }>['source'],
     signal: AbortSignal
   ) => Promise<Extract<LocalManifest['entries'][number], { kind: 'file' }>['source']>;
+  /** Which files `prepareFile` works on, and the name of that work in the toast. */
+  preparation?: {
+    label: TranslationKey;
+    applies: (
+      source: Extract<LocalManifest['entries'][number], { kind: 'file' }>['source']
+    ) => boolean;
+  };
 
   onConflict?: (input: {
     name: string;
@@ -179,18 +189,7 @@ export function WorkspaceOperationsProvider({
       toastIds.current.delete(id);
     }
     for (const group of visible) {
-      const confirmed = group.items.filter(item => item.state === 'succeeded').length;
-      const input = {
-        tone: 'info' as const,
-        sticky: true,
-        text: t('teamOperationRunning'),
-        stageLabel: t(STAGE_LABEL[group.stage]),
-        detail: t('teamWorkspaceItemsProgress', { done: confirmed, total: group.items.length }),
-        progress:
-          group.stage === 'transferring'
-            ? Math.min(99, Math.floor((confirmed * 100) / Math.max(1, group.items.length)))
-            : (group.progress ?? 'indeterminate')
-      };
+      const input = workspaceToastInput(group, t);
       const existing = toastIds.current.get(group.id);
       if (existing === undefined) toastIds.current.set(group.id, toastPush(input));
       else toastUpdate(existing, input);
@@ -522,6 +521,14 @@ export function WorkspaceOperationsProvider({
         update();
         await saveGroup();
         const files = request.manifest.entries.filter(entry => entry.kind === 'file');
+        const prepare = filePreparer({
+          request,
+          files,
+          group,
+          fileSizes,
+          update,
+          signal: controller.signal
+        });
         const conflictsByParent = new Map<string | null, Promise<ReadonlyMap<string, string>>>();
         const conflictsFor = (
           parentKey: string | null,
@@ -601,9 +608,7 @@ export function WorkspaceOperationsProvider({
             const item = group.items.find(
               candidate => candidate.clientItemKey === entry.clientItemKey
             )!;
-            const source = request.prepareFile
-              ? await request.prepareFile(entry.source, controller.signal)
-              : entry.source;
+            const source = await prepare(entry);
             const upload = () =>
               globalSlots.current.use(() =>
                 client.uploadFile({
