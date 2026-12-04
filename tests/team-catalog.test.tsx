@@ -333,6 +333,28 @@ describe('a page of search results', () => {
     return { ...view, handlers };
   }
 
+  it('draws the results as tiles with their pictures in grid view (owner, 2026-12-04)', async () => {
+    const thumbnails = {
+      mintThumbnailSession: vi.fn().mockResolvedValue(SESSION),
+      thumbnailUrl: (session: ThumbnailSession, id: string) => `${session.endpoint}?material=${id}`
+    };
+    const { handlers } = renderResults({
+      layout: 'grid',
+      thumbnails,
+      result: page([
+        item({ id: 'clip', name: 'hook-clip.mp4', category: 'video' }),
+        item({ id: 'doc', name: 'brief.pdf', category: 'other', fileExtension: 'pdf' })
+      ])
+    });
+    const tiles = document.querySelectorAll('.team-catalog-results-grid .team-explorer-tile');
+    expect(tiles).toHaveLength(2);
+    expect(document.querySelector('.team-catalog-results')).toBeNull();
+    await waitFor(() => expect(tiles[0]!.querySelector('img')).not.toBeNull());
+    expect(tiles[1]!.querySelector('img')).toBeNull();
+    fireEvent.doubleClick(tiles[0]!);
+    expect(handlers.onPreview).toHaveBeenCalledWith(expect.objectContaining({ id: 'clip' }));
+  });
+
   it('says what each found file is, where the query hit it and what it carries', async () => {
     const scrolled = vi.fn();
     const scrollIntoView = HTMLElement.prototype.scrollIntoView;

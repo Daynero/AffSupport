@@ -15,6 +15,7 @@ import { ResultList } from './ResultList';
 import { ResultPane } from './ResultPane';
 import { useResultSelection } from './useResultSelection';
 import { useThumbnailSession } from './useThumbnailSession';
+import { r2ResultPicture, useR2ResultFacts } from './r2ResultPictures';
 import type { ExplorerSearch } from './useExplorerSearch';
 import type { useFolderPage } from './useFolderPage';
 
@@ -114,6 +115,7 @@ export function ExplorerResults({
         {...shared}
         onSearched={onSearched}
         autoFocusSearch
+        layout={layout}
         onClose={() => onQueryChange({ q: '', scope: 'folder', filters: undefined })}
       />
     );
@@ -203,9 +205,10 @@ function InlineResults({
   });
   /* No "thumbnail ready" on a result: the address is asked for, and a picture that does not
      come is the kind's glyph (the card and the row both fall back). */
+  useR2ResultFacts(teamId, items);
   const thumbnailFor = (material: CatalogMaterialItem) =>
     session && (material.category === 'image' || material.category === 'video')
-      ? client.thumbnailUrl(session, material.id)
+      ? (client.thumbnailUrl(session, material.id) ?? r2ResultPicture(session, material))
       : null;
   const focused = selection.focused;
   const paneShown = focused !== null;

@@ -134,10 +134,13 @@ export function TeamCatalog({
   pathFor,
   tagging,
   onScopeChange,
-  onClose
+  onClose,
+  layout = 'list'
 }: {
   teamId: string;
   client: TeamCatalogClient;
+  /** The explorer's list/grid choice; the results are drawn the same way (owner, 2026-12-04). */
+  layout?: 'list' | 'grid';
   /**
    * Inside the explorer (070, US3): the field is the toolbar's and the results are drawn as
    * the folder's own list, so this keeps the search, the facets and the overlays and draws
@@ -655,6 +658,7 @@ export function TeamCatalog({
       {facets}
       {layoutSwap}
       <MaterialResults
+        layout={layout}
         query={typedQuery === '' ? '' : catalog.answeredQuery}
         activeIndex={activeIndex}
         empty={empty}
