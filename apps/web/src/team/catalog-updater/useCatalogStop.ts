@@ -7,6 +7,7 @@ import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
 import { withReadDeadline } from '../readCoordinator';
 import { beginCatalogUiFlow, type CatalogUiFailure, type CatalogUiFlow } from './analytics';
 import { withCatalogCommandDeadline } from './catalogCommandCoordinator';
+import { catalogRowActivity, catalogVideosStoppable } from './catalogRowActivity';
 import type { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
 
@@ -182,8 +183,56 @@ export function useCatalogStop({
       { onFailure: cause => stopFailure(flow, cause) }
     );
   };
+  /**
+   * The catalog's first videos (2026-12-04): no round to cancel, the server stops the video set
+   * the row showed. Its answer is the outcome — `false` means there was nothing left to stop —
+   * and the list is read again either way, so the row shows what is true.
+   */
+  const cancelVideosNow = (row: CatalogRegistryRow) => {
+    const generation = row.videoGeneration;
+    if (!generation || !catalogVideosStoppable(row)) return;
+    const flow = beginCatalogUiFlow('stop', { count: 1, relatedFlowId: generation.setId });
+    stopFlows.current.add(flow);
+    flow.stage('stop_requested');
+    return withBusy(
+      [row.catalogId],
+      async () => {
+        if (blocked(row.catalogId)) throw new TeamApiError('WRONG_STATE', false);
+        const controller = new AbortController();
+        stopControllers.current.add(controller);
+        try {
+          const stopped = await withCatalogCommandDeadline(signal => {
+            if (!client.cancelCatalogInitialVideo)
+              throw new TeamApiError('CATALOG_COMMAND_UNSUPPORTED', false);
+            return client.cancelCatalogInitialVideo(
+              teamId,
+              row.catalogId,
+              generation.setId,
+              crypto.randomUUID(),
+              owner.options(signal)
+            );
+          }, controller.signal);
+          if (!owner.current()) {
+            flow.cancel();
+            return;
+          }
+          flow.stage(stopped ? 'stop_accepted' : 'stop_not_active');
+          showStopFeedback(
+            flow,
+            stopped
+              ? { tone: 'success', text: t('catalogStopVideosDone') }
+              : { tone: 'info', text: t('catalogStopVideosNothing') }
+          );
+        } finally {
+          stopControllers.current.delete(controller);
+        }
+      },
+      { refreshOnFailure: true, onFailure: cause => stopFailure(flow, cause) }
+    );
+  };
   const cancelNow = (row: CatalogRegistryRow) => {
     if (!owner.current() || busyRef.current.has(row.catalogId) || blocked(row.catalogId)) return;
+    if (catalogRowActivity(row, Date.now()).stop === 'videos') return cancelVideosNow(row);
     const flow = beginCatalogUiFlow('stop', {
       count: 1,
       relatedFlowId: row.activeAttemptId ?? undefined

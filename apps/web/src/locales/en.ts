@@ -3207,6 +3207,11 @@ export const en = {
   catalogStopUpdate: 'Stop the update',
   catalogStopVerifyingHint:
     'Checking that the sheet took the changes — a few seconds, nothing to stop',
+  catalogStopVideosAction: 'Stop making the videos',
+  catalogStopVideosDone: 'Video creation stopped. Run an update when you are ready.',
+  catalogStopVideosNothing: 'Nothing left to stop: these videos are made or already stopped.',
+  catalogVideosAutoStopped: 'The videos were not made; their creation was stopped. {reason}',
+  catalogVideosRunAgain: 'Run again',
   catalogStopVideosHint:
     'Videos for this catalog are being made — it can be updated once they are ready',
   catalogBulkSkippedRunning:
