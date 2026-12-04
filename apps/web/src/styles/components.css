@@ -264,7 +264,6 @@
   justify-self: end;
   max-width: 100%;
   padding: 0;
-  margin-inline-start: var(--space-2);
   scrollbar-width: none;
 }
 .launch-card-creative {
@@ -314,7 +313,9 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-content: end;
   justify-content: stretch;
-  gap: 0;
+  /* The pictures' column keeps a gap from the dates: a margin on the row was eaten by its
+     max-width, and the first picture stood against the creation time (next, 2026-12-04). */
+  gap: 0 var(--space-2);
   margin: 0;
   padding: 0;
   line-height: 1.5;
