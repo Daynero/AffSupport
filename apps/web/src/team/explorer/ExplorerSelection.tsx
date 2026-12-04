@@ -40,8 +40,6 @@ export interface SelectionActs<T extends SelectedMaterial> {
   addToTask: ReturnType<typeof useOptionalAddToTask>;
   /** Opens the one processing dialog on the selection (070, T062). */
   onProcess?: (origin: ProcessOrigin) => void;
-  /** Opens the one compression dialog on the selection's videos (070, T062). */
-  onCompress: (origin: ProcessOrigin) => void;
   onDownloadRestitched: (items: T[]) => void;
   onTrash: (items: T[]) => void;
   /** The folder open now, where a selected file's own folder is not known. */
@@ -254,26 +252,7 @@ export function ExplorerSelection<T extends SelectedMaterial>({
       onSelect: () => add(assets())
     });
   }
-  if (permissions?.process && offers('compress', videos)) {
-    more.push({
-      id: 'compress',
-      label:
-        videos.length < items.length
-          ? t('teamCompressSelectedVideos', { count: videos.length })
-          : t('teamCompressSelected'),
-      icon: icon('compress'),
-      ...(lockedFor('compress', videos) ? { locked: true, note: t('agentLockNote') } : {}),
-      onSelect: () =>
-        lockedFor('compress', videos)
-          ? agentLock.explain({ subject: t('materialActionCompress') })
-          : acts.onCompress({
-              intent: 'compress',
-              initial: 'selection',
-              selection: videos.map(item => scopeFileOf(item, acts.currentFolderId)),
-              folder: acts.currentFolder ?? null
-            })
-    });
-  }
+  // Compressing is asked for under Process now (owner, 2026-12-04), not as its own item.
   if (permissions?.download && items.length > 0) {
     const here = downloadableHere('downloadWithMetadata');
     const none = here.length === 0;

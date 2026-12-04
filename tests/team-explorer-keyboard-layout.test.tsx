@@ -463,11 +463,8 @@ describe('the batch entry points', () => {
     button.focus();
     await user.keyboard('{Enter}');
     const items = await screen.findAllByRole('menuitem');
-    expect(items.map(item => item.textContent?.trim())).toEqual([
-      'Process this folder…',
-      'Compress this folder…',
-      'Trash'
-    ]);
+    // Compressing is one of Process's answers now (owner, 2026-12-04), not its own item.
+    expect(items.map(item => item.textContent?.trim())).toEqual(['Process this folder…', 'Trash']);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(button));

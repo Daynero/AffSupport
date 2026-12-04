@@ -76,11 +76,13 @@ const agent: ProcessLibraryAgent = { process: vi.fn(), cancel: vi.fn().mockResol
 function Shell({
   origin,
   library,
-  walk
+  walk,
+  onCompress
 }: {
   origin: ProcessOrigin;
   library: ProcessLibraryClient;
   walk: ReturnType<typeof vi.fn>;
+  onCompress?: (plan: unknown) => void;
 }) {
   const [sources, setSources] = useState<string[]>([]);
   const [scope, setScope] = useState<LibraryBatchScope>({ kind: 'space' });
@@ -104,6 +106,7 @@ function Shell({
           setSources(ids);
           setScope(next);
         }}
+        {...(onCompress ? { onCompress } : {})}
         onClose={vi.fn()}
       />
     </LibraryProcessingProvider>
@@ -343,5 +346,58 @@ describe('the one compression dialog (070, T062)', () => {
         ]
       })
     );
+  });
+});
+
+describe('compressing is asked for under Process (owner, 2026-12-04)', () => {
+  it('offers what to do above where, and compresses the videos in hand', async () => {
+    const onCompress = vi.fn();
+    render(
+      <ToastProvider>
+        <Shell
+          origin={{
+            intent: 'process',
+            initial: 'selection',
+            selection: [file(1), file(2), file(3, 'landing')],
+            folder: FOLDER,
+            space: true
+          }}
+          library={stubClient()}
+          walk={vi.fn().mockResolvedValue(subtree({}))}
+          onCompress={onCompress}
+        />
+      </ToastProvider>
+    );
+    const action = screen.getByRole('radiogroup', { name: 'What to do' });
+    expect(
+      within(action)
+        .getByRole('radio', { name: 'Transcripts and landings' })
+        .getAttribute('aria-checked')
+    ).toBe('true');
+    fireEvent.click(within(action).getByRole('radio', { name: 'Compress videos' }));
+    // The compressor takes the videos only; the landing stays out of it.
+    fireEvent.click(await screen.findByRole('button', { name: /Compress \(2\)/u }));
+    expect(onCompress).toHaveBeenCalledWith(
+      expect.objectContaining({
+        items: [
+          expect.objectContaining({ id: 'file-1' }),
+          expect.objectContaining({ id: 'file-2' })
+        ]
+      })
+    );
+  });
+
+  it('does not offer compressing over the whole space', () => {
+    render(
+      <ToastProvider>
+        <Shell
+          origin={{ intent: 'process', initial: 'space', space: true }}
+          library={stubClient()}
+          walk={vi.fn()}
+          onCompress={vi.fn()}
+        />
+      </ToastProvider>
+    );
+    expect(screen.queryByRole('radiogroup', { name: 'What to do' })).toBeNull();
   });
 });

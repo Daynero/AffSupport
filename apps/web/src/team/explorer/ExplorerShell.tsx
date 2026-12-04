@@ -435,7 +435,6 @@ function ExplorerBody({
     deliverRestitched,
     setCatalogFor,
     setProcessing,
-    onCompressScope: setCompressOrigin,
     onProcessScope: onProcess
   });
 
@@ -460,7 +459,6 @@ function ExplorerBody({
     onCreateTask: onCreateTaskFromSelection,
     addToTask,
     onProcess,
-    onCompress: setCompressOrigin,
     onDownloadRestitched: rows => void deliverRestitched(rows),
     onTrash: rows => void trashRows(rows),
     currentFolderId,
@@ -573,12 +571,6 @@ function ExplorerBody({
                   folder: currentFolderId ? explorer.nodeOf(currentFolderId) : null,
                   onFolder: folder =>
                     onProcess?.(folderOrigin('process', folder, selectedRows, currentFolderId)),
-                  onCompressFolder: permissions?.upload
-                    ? folder =>
-                        setCompressOrigin(
-                          folderOrigin('compress', folder, selectedRows, currentFolderId)
-                        )
-                    : undefined,
                   onSpace: onProcessLibrary
                 }
               : null

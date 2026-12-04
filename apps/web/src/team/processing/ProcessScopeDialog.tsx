@@ -1,8 +1,15 @@
-import { useEffect, useId } from 'react';
-import { Alert, ErrorState, RadioGroup, Spinner } from '../../components/ui/index';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import {
+  Alert,
+  ErrorState,
+  RadioGroup,
+  SegmentedControl,
+  Spinner
+} from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
 import type { CompressPlan } from '../explorer/TeamCompressorDialog';
-import { TeamCompressorDialog } from '../explorer/TeamCompressorDialog';
+import { compressJobs, TeamCompressorDialog } from '../explorer/TeamCompressorDialog';
+import { useOptionalSpaceAgentQueue } from './AgentQueueProvider';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import { ProcessLibraryDialog } from '../library/ProcessLibraryDialog';
 import { useLibraryProcessing } from '../library/LibraryProcessingProvider';
@@ -12,6 +19,7 @@ import {
   sameLibraryScope,
   useProcessScope,
   type FolderSubtreeClient,
+  type ProcessIntent,
   type ProcessOrigin,
   type ProcessScopeKind,
   type ProcessScopeState,
@@ -58,11 +66,35 @@ export function ProcessScopeDialog({
   scope?: LibraryBatchScope;
   /** Processing: point the space's batch at these files, under these words. */
   onScope?: (ids: string[], scope: LibraryBatchScope) => void;
-  /** Compression: run this plan. */
+  /** Compression: run this plan. Without it, the space's agent queue runs it. */
   onCompress?: (plan: CompressPlan) => void;
 }) {
-  const state = useProcessScope(teamId, origin, client);
-  if (origin.intent === 'compress') {
+  /*
+   * Compressing is one more thing "Process" does (owner, 2026-12-04): it had its own item in
+   * every menu beside Process, and a person looking for "make this video smaller" looked under
+   * Process and did not find it. The door now asks what to do, above where to do it.
+   */
+  const [intent, setIntent] = useState<ProcessIntent>(origin.intent);
+  const door = useMemo(() => ({ ...origin, intent }), [origin, intent]);
+  const state = useProcessScope(teamId, door, client);
+  const spaceQueue = useOptionalSpaceAgentQueue();
+  const compress =
+    onCompress ??
+    (spaceQueue ? (plan: CompressPlan) => spaceQueue.queue.enqueue(compressJobs(plan)) : null);
+  // Both are on offer where both can run: the batch needs its scope handed on, the compressor
+  // a queue and files in hand — never the whole space.
+  const choosable =
+    Boolean(onScope) &&
+    compress !== null &&
+    ((origin.selection?.length ?? 0) > 0 || Boolean(origin.folder));
+  const { kinds, kind, setKind } = state;
+  useEffect(() => {
+    if (!kinds.includes(kind) && kinds[0]) setKind(kinds[0]);
+  }, [kinds, kind, setKind]);
+  const action = choosable ? (
+    <ProcessActionChooser intent={intent} onChange={setIntent} locked={false} />
+  ) : null;
+  if (intent === 'compress') {
     const ready = state.resolution.state === 'ready' ? state.resolution : null;
     return (
       <TeamCompressorDialog
@@ -73,8 +105,13 @@ export function ProcessScopeDialog({
           name: video.name,
           folderId: video.parentFolderId ?? null
         }))}
-        scope={<ProcessScopeChooser state={state} origin={origin} />}
-        onRun={plan => onCompress?.(plan)}
+        scope={
+          <>
+            {action}
+            <ProcessScopeChooser state={state} origin={door} />
+          </>
+        }
+        onRun={plan => compress?.(plan)}
         onClose={onClose}
       />
     );
@@ -82,7 +119,8 @@ export function ProcessScopeDialog({
   return (
     <ProcessBatchScope
       state={state}
-      origin={origin}
+      origin={door}
+      action={action}
       scope={scope ?? { kind: 'space' }}
       onScope={onScope}
       onClose={onClose}
@@ -94,12 +132,14 @@ export function ProcessScopeDialog({
 function ProcessBatchScope({
   state,
   origin,
+  action,
   scope,
   onScope,
   onClose
 }: {
   state: ProcessScopeState;
   origin: ProcessOrigin;
+  action: ReactNode;
   scope: LibraryBatchScope;
   onScope?: (ids: string[], scope: LibraryBatchScope) => void;
   onClose: () => void;
@@ -126,7 +166,12 @@ function ProcessBatchScope({
   return (
     <ProcessLibraryDialog
       scope={ready?.library ?? chosenScope(state, origin, scope)}
-      scopeChooser={<ProcessScopeChooser state={state} origin={origin} locked={running} />}
+      scopeChooser={
+        <>
+          {running ? null : action}
+          <ProcessScopeChooser state={state} origin={origin} locked={running} />
+        </>
+      }
       blocked={!running && !applied}
       blockedReason={
         BLOCKED_REASON[resolution.state] ? t(BLOCKED_REASON[resolution.state]!) : undefined
@@ -316,4 +361,34 @@ function scopeDescription(
   const names = (origin.selection ?? []).map(file => file.name);
   if (names.length === 0) return t('processScopeSelectionHint');
   return names.length > 3 ? `${names.slice(0, 3).join(', ')}, …` : names.join(', ');
+}
+
+/** What to do with the files: the space's batch (transcripts, landings) or the compressor. */
+function ProcessActionChooser({
+  intent,
+  onChange,
+  locked
+}: {
+  intent: ProcessIntent;
+  onChange: (intent: ProcessIntent) => void;
+  locked: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="team-process-action">
+      <span className="ui-field-label" aria-hidden="true">
+        {t('processActionLabel')}
+      </span>
+      <SegmentedControl<ProcessIntent>
+        label={t('processActionLabel')}
+        value={intent}
+        disabled={locked}
+        onChange={onChange}
+        options={[
+          { value: 'process', label: t('processActionLibrary') },
+          { value: 'compress', label: t('processActionCompress') }
+        ]}
+      />
+    </div>
+  );
 }

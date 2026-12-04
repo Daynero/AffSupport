@@ -34,7 +34,6 @@ export function explorerRowActions({
   deliverRestitched,
   setCatalogFor,
   setProcessing,
-  onCompressScope,
   onProcessScope
 }: {
   teamId: string;
@@ -54,7 +53,6 @@ export function explorerRowActions({
   setCatalogFor: (row: TeamMaterialRow | null) => void;
   setProcessing: (processing: { row: TeamMaterialRow } | null) => void;
   /** The one compression dialog, opened on a file (070, T062). */
-  onCompressScope: (origin: ProcessOrigin) => void;
   /** The one processing dialog, opened on a folder (070, T062). */
   onProcessScope?: (origin: ProcessOrigin) => void;
 }): RowActionsProps | undefined {
@@ -106,20 +104,6 @@ export function explorerRowActions({
         ...(permissions.process
           ? {
               onProcess: (row: TeamMaterialRow) => setProcessing({ row }),
-              onCompress: (row: TeamMaterialRow) =>
-                onCompressScope({
-                  intent: 'compress',
-                  initial: 'selection',
-                  selection: [
-                    {
-                      id: row.id,
-                      name: row.name,
-                      category: row.category,
-                      parentFolderId: row.parentFolderId ?? currentFolderId ?? null
-                    }
-                  ],
-                  folder: currentFolderId ? explorer.nodeOf(currentFolderId) : null
-                }),
               onProcessFolder: (row: TeamMaterialRow) =>
                 onProcessScope?.({ intent: 'process', initial: 'folder', folder: row, space: true })
             }
