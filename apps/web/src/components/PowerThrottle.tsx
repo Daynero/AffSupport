@@ -3,7 +3,7 @@ import { POWER_LIMIT_MAX, POWER_LIMIT_MIN } from '@video-compressor/shared';
 import { analytics } from '../analytics/service';
 import { useI18n } from '../i18n';
 import { usePower } from '../lib/power';
-import { useMachineLoad } from '../lib/machine-load';
+import { useSotyLoad } from '../lib/soty-load';
 import { PowerLever } from './PowerLever';
 import { PowerLoadMeter, useLoadMeter } from './PowerLoadMeter';
 import { PowerReadout, PowerThrottleNotice } from './PowerReadout';
@@ -34,7 +34,9 @@ export function PowerThrottle() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const panelId = useId();
-  const load = useMachineLoad();
+  // Soty's own load, never the whole computer's: the panel below says Soty's figure, and
+  // the button above it must not contradict it with somebody else's.
+  const load = useSotyLoad();
   const meter = useLoadMeter(load);
 
   const limited = limitPercent < POWER_LIMIT_MAX;
@@ -86,14 +88,9 @@ export function PowerThrottle() {
         data-meter={meter.showing ? 'on' : undefined}
         label={t('powerControl')}
         title={
-          load?.availability === 'ok'
+          load
             ? t('powerLoadTitle', {
-                usage: [
-                  t('powerLoadCpu', { percent: load.cpuPercent }),
-                  ...(load.gpuPercent === null
-                    ? []
-                    : [t('powerLoadGpu', { percent: load.gpuPercent })])
-                ].join(' · '),
+                percent: load.sharePercent.toFixed(1),
                 limit: limitPercent
               })
             : t('powerLimitAt', { percent: limitPercent })
