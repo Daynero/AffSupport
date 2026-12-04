@@ -35,10 +35,17 @@ export interface UploadConflictRequest {
 
 export function UploadConflictDialog({
   request,
-  onChoose
+  onChoose,
+  canReplace = true
 }: {
   request: UploadConflictRequest;
   onChoose: (choice: UploadConflictChoice, forRest: boolean) => void;
+  /**
+   * Soty storage keeps no versions of a file yet (owner, 2026-12-04, found clicking through
+   * next): "Replace" there was offered and then refused with "invalid input". Without it the
+   * file's choice is keep both — the primary — or skip.
+   */
+  canReplace?: boolean;
 }) {
   const { t } = useI18n();
   const [forRest, setForRest] = useState(false);
@@ -60,7 +67,7 @@ export function UploadConflictDialog({
       <p>
         {folder
           ? t('teamUploadFolderConflictBody', { name: request.fileName })
-          : t('teamUploadConflictBody')}
+          : t(canReplace ? 'teamUploadConflictBody' : 'teamUploadConflictBodyNoReplace')}
       </p>
       {/* Only when there is a rest to apply it to. */}
       {request.remaining > 0 && (
@@ -92,12 +99,18 @@ export function UploadConflictDialog({
           <Button color="neutral" variant="ghost" onClick={() => onChoose('skip', forRest)}>
             {t('teamUploadConflictSkip')}
           </Button>
-          <Button color="neutral" variant="outline" onClick={() => onChoose('keep_both', forRest)}>
+          <Button
+            color={canReplace ? 'neutral' : 'primary'}
+            variant={canReplace ? 'outline' : 'solid'}
+            onClick={() => onChoose('keep_both', forRest)}
+          >
             {t('teamUploadConflictKeepBoth')}
           </Button>
-          <Button color="primary" variant="solid" onClick={() => onChoose('replace', forRest)}>
-            {t('teamUploadConflictReplace')}
-          </Button>
+          {canReplace && (
+            <Button color="primary" variant="solid" onClick={() => onChoose('replace', forRest)}>
+              {t('teamUploadConflictReplace')}
+            </Button>
+          )}
         </div>
       )}
     </Modal>

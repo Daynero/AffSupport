@@ -4241,6 +4241,8 @@ export const en = {
   teamUploadConflictTitle: '{name} is already here',
   teamUploadConflictBody:
     'Replacing keeps the file where it is, with its tags and its history — the version already here stays reachable.',
+  teamUploadConflictBodyNoReplace:
+    'Keep both — the new one lands beside it under another name — or skip this one.',
   teamUploadConflictReplace: 'Replace',
   teamUploadConflictKeepBoth: 'Keep both',
   teamUploadConflictSkip: 'Skip this one',

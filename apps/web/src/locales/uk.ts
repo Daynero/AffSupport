@@ -4211,6 +4211,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamUploadConflictTitle: '{name} тут уже є',
   teamUploadConflictBody:
     'Заміна лишає файл на місці — з його тегами й історією, а версія, що була, лишається доступною.',
+  teamUploadConflictBodyNoReplace:
+    'Можна зберегти обидва — новий ляже поруч під іншою назвою — або пропустити цей.',
   teamUploadConflictReplace: 'Замінити',
   teamUploadConflictKeepBoth: 'Зберегти обидва',
   teamUploadConflictSkip: 'Пропустити цей',

@@ -6,6 +6,7 @@ import { ProductCatalogMenuDialog } from '../product-catalog/ProductCatalogMenuD
 import { RestitchDeliveryNotices } from '../restitch/RestitchDeliveryNotices';
 import type { RestitchDeliveryState } from '../restitch/useRestitchDelivery';
 import { CreateFolderDialog } from './CreateFolderDialog';
+import { isR2Space } from '../../api/space-storage';
 import { ProcessScopeDialog } from '../processing/ProcessScopeDialog';
 import type { ProcessOrigin } from '../processing/processScope';
 import type { CompressPlan } from './TeamCompressorDialog';
@@ -75,7 +76,13 @@ export function ExplorerDialogs({
         />
       )}
       {/* 015 — the running deliveries speak for themselves; nothing is rendered inline. */}
-      {conflict && <UploadConflictDialog request={conflict.request} onChoose={conflict.settle} />}
+      {conflict && (
+        <UploadConflictDialog
+          request={conflict.request}
+          onChoose={conflict.settle}
+          canReplace={!isR2Space(teamId)}
+        />
+      )}
       {creatingFolder && (
         <CreateFolderDialog onCreate={onCreateFolder} onClose={onCloseCreateFolder} />
       )}
