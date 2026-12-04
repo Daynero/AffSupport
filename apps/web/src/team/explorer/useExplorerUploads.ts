@@ -25,7 +25,14 @@ import {
   confirmWorkspaceCatalog,
   findFolderConflicts
 } from './catalogPostcondition';
-import { keepBothCandidates, keepBothName, withRootRenamed, withoutRoot } from './folderClash';
+import {
+  keepBothCandidates,
+  keepBothFileName,
+  keepBothName,
+  renamedFile,
+  withRootRenamed,
+  withoutRoot
+} from './folderClash';
 import type { useExplorer } from './ExplorerProvider';
 import type { useFolderPage } from './useFolderPage';
 import type { UploadFile } from './ExplorerDropZone';
@@ -283,7 +290,12 @@ export function useExplorerUploads({
           ...(trimming ? { progress: 'indeterminate' as const } : {})
         });
         try {
-          const source = trimming ? await prepareTrimmedUpload(file) : file;
+          const prepared = trimming ? await prepareTrimmedUpload(file) : file;
+          // Soty storage keeps a second file under the same name: "keep both" names it (2).
+          const source =
+            clash && choice === 'keep_both' && isR2Space(teamId) && prepared instanceof File
+              ? renamedFile(prepared, keepBothFileName(file.name, new Set(byName.keys())))
+              : prepared;
           if (trimming)
             update(notice, {
               text: t('teamExplorerUploading', { name: file.name }),

@@ -28,6 +28,7 @@ import {
   fromJournal,
   Semaphore,
   filePreparer,
+  keptBesideInR2,
   terminalState,
   workspaceToastInput
 } from './workspaceOperationHelpers';
@@ -608,7 +609,11 @@ export function WorkspaceOperationsProvider({
             const item = group.items.find(
               candidate => candidate.clientItemKey === entry.clientItemKey
             )!;
-            const source = await prepare(entry);
+            const source = await keptBesideInR2(
+              await prepare(entry),
+              parent.driveFolderId,
+              choice === 'keep_both' && isR2Space(teamId) ? request.findConflicts : undefined
+            );
             const upload = () =>
               globalSlots.current.use(() =>
                 client.uploadFile({
@@ -759,7 +764,6 @@ export function WorkspaceOperationsProvider({
     controller.abort(Object.assign(new Error('CANCELED'), { code: 'CANCELED' }));
     return true;
   }, []);
-
   const value = useMemo<WorkspaceOperationsValue>(
     () => ({ groups, bulkTrash, sessionOnly, startUploadGroup, retryUploadGroup, cancelGroup }),
     [groups, bulkTrash, sessionOnly, startUploadGroup, retryUploadGroup, cancelGroup]

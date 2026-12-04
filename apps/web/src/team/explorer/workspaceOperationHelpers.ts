@@ -3,6 +3,7 @@ import type { TranslationKey, useI18n } from '../../i18n';
 import type { ToastInput } from '../../components/toast';
 import type { JournalGroup } from './workspaceOperationJournal';
 import type { LocalManifest } from './localManifest';
+import { keepBothFileCandidates, keepBothFileName, renamedFile } from './folderClash';
 import type {
   WorkspaceOperationGroup,
   WorkspaceUploadRequest
@@ -224,4 +225,19 @@ export function filePreparer({
       }
     }
   };
+}
+
+/**
+ * The file a "keep both" sends into Soty storage: renamed to the first free "name (n).ext"
+ * there (owner, 2026-12-04). Drive names the second copy itself; Soty storage does not.
+ */
+export async function keptBesideInR2<Source extends FileEntry['source']>(
+  source: Source,
+  folderId: string | null,
+  find?: (folderId: string | null, names: readonly string[]) => Promise<ReadonlyMap<string, string>>
+): Promise<Source | File> {
+  if (!find || !(source instanceof File)) return source;
+  const candidates = keepBothFileCandidates(source.name);
+  const taken = new Set((await find(folderId, [source.name, ...candidates])).keys());
+  return renamedFile(source, keepBothFileName(source.name, taken));
 }

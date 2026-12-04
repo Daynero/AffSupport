@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   keepBothName,
   withRootRenamed,
-  withoutRoot
+  withoutRoot,
+  keepBothFileName
 } from '../apps/web/src/team/explorer/folderClash';
+import { keptBesideInR2 } from '../apps/web/src/team/explorer/workspaceOperationHelpers';
 import type { LocalManifest } from '../apps/web/src/team/explorer/localManifest';
 
 /**
@@ -92,5 +94,39 @@ describe('a dropped folder whose name is already taken', () => {
     expect(left.totalFiles).toBe(2);
     expect(left.totalDirectories).toBe(1);
     expect(left.totalBytes).toBe(12);
+  });
+});
+
+describe('a file kept beside one of the same name in Soty storage (owner, 2026-12-04)', () => {
+  it('takes the first free "name (n).ext"', () => {
+    expect(keepBothFileName('clip.mp4', new Set(['clip.mp4']))).toBe('clip (2).mp4');
+    expect(keepBothFileName('Clip.MP4', new Set(['clip.mp4', 'clip (2).mp4']))).toBe(
+      'Clip (3).MP4'
+    );
+    expect(keepBothFileName('notes', new Set(['notes']))).toBe('notes (2)');
+  });
+
+  it('asks the folder for the names, and keeps the bytes', async () => {
+    const file = new File(['bytes'], 'clip.mp4', { type: 'video/mp4' });
+    const find = vi.fn(
+      async () =>
+        new Map([
+          ['clip.mp4', 'a'],
+          ['clip (2).mp4', 'b']
+        ])
+    );
+    const kept = await keptBesideInR2(file, 'folder', find);
+    expect(find).toHaveBeenCalledWith(
+      'folder',
+      expect.arrayContaining(['clip.mp4', 'clip (2).mp4'])
+    );
+    expect((kept as File).name).toBe('clip (3).mp4');
+    expect((kept as File).type).toBe('video/mp4');
+    expect(await (kept as File).text()).toBe('bytes');
+  });
+
+  it('leaves the file alone where the storage names the copy itself', async () => {
+    const file = new File(['bytes'], 'clip.mp4');
+    expect(await keptBesideInR2(file, 'folder', undefined)).toBe(file);
   });
 });

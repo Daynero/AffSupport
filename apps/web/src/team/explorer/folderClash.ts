@@ -66,3 +66,27 @@ export function withRootRenamed(
     )
   };
 }
+
+/**
+ * A file kept beside one of the same name in Soty storage (owner, 2026-12-04, found clicking
+ * through next): the storage keeps both under one name, so "keep both" left two files the
+ * person could not tell apart. The new one takes "name (2).ext", the first one free.
+ */
+export function keepBothFileCandidates(name: string): string[] {
+  const dot = name.lastIndexOf('.');
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const extension = dot > 0 ? name.slice(dot) : '';
+  return keepBothCandidates(base).map(candidate => candidate + extension);
+}
+
+export function keepBothFileName(name: string, taken: ReadonlySet<string>): string {
+  for (const candidate of keepBothFileCandidates(name)) {
+    if (!taken.has(catalogNameKey(candidate))) return candidate;
+  }
+  return keepBothName(name, taken);
+}
+
+/** The same bytes under the name they are kept beside the other file with. */
+export function renamedFile(file: File, name: string): File {
+  return new File([file], name, { type: file.type, lastModified: file.lastModified });
+}
