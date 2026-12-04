@@ -68,3 +68,25 @@ export function r2ResultPicture(
     variant: SPACE_TILE_VARIANT
   });
 }
+
+/**
+ * The hover frames of an R2 video result whose content is known (owner, 2026-12-04: «hover як у
+ * провіднику» on launches). A read result does not say whether the frames are made yet, so they
+ * are asked for by address, as the tile is: frames not made yet fail once, on the first hover,
+ * and the poster stands.
+ */
+export function r2ResultSprite(
+  session: ThumbnailSession | null,
+  material: CatalogMaterialItem
+): string | null {
+  if (!session || material.category !== 'video' || !isR2Space(session.teamId)) return null;
+  const contentId = spaceMaterialOf(session.teamId, material.id)?.contentId;
+  if (!contentId) return null;
+  return stableSpaceMediaUrl({
+    filesOrigin: session.endpoint,
+    teamId: session.teamId,
+    contentId,
+    grant: session.token,
+    variant: 'sprite'
+  });
+}

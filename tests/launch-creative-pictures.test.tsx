@@ -127,3 +127,29 @@ it('reads the card files from the list: ids only, unique, at most 24', () => {
   expect(new Set(parsed?.creativeMaterialIds).size).toBe(24);
   expect(withCardCreatives(summary(), {}).creativeMaterialIds).toBeUndefined();
 });
+
+it('gives an R2 video read by id its frames, though the read does not say they are made', async () => {
+  // Next, 2026-12-04: the card's files come from `materials/read`, whose snapshot carries the
+  // content but not `thumbnailReady`; the picture showed, the frames under the pointer did not.
+  const space = await import('../apps/web/src/api/space-storage');
+  vi.mocked(teamApi.thumbnailUrl).mockRestore();
+  vi.mocked(teamApi.spriteUrl).mockRestore();
+  space.rememberSpaceBackend(session.teamId, 'r2');
+  space.rememberSpaceMaterials(
+    session.teamId,
+    ids.map((id, index) => ({ id, contentId: `${'c'.repeat(63)}${index}`, mimeType: 'video/mp4' }))
+  );
+  try {
+    const { container } = render(
+      <LaunchCard
+        teamId={session.teamId}
+        value={summary({ creativeMaterialIds: ids, creativeKind: 'video' })}
+        onOpen={vi.fn()}
+      />
+    );
+    expect(container.querySelectorAll('li.launch-card-creative img')).toHaveLength(3);
+    expect(container.querySelectorAll('.team-explorer-tile-frames')).toHaveLength(3);
+  } finally {
+    space.clearSpaceStorageCaches();
+  }
+});

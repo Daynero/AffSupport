@@ -4,7 +4,7 @@ import type { CatalogMaterialItem, LaunchCreativeKind } from '@video-compressor/
 import { teamApi } from '../../api/team.js';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons.js';
 import { useThumbnailSession } from '../explorer/useThumbnailSession.js';
-import { r2ResultPicture, useR2ResultFacts } from '../explorer/r2ResultPictures.js';
+import { r2ResultPicture, r2ResultSprite, useR2ResultFacts } from '../explorer/r2ResultPictures.js';
 import { TileHoverFrames } from '../explorer/TileHoverFrames.js';
 
 /**
@@ -46,7 +46,11 @@ export function useCreativePictures(
       session
         ? (teamApi.thumbnailUrl(session, id) ?? r2ResultPicture(session, asItem(id, kind)))
         : null,
-    sprite: id => (session && kind !== 'image' ? teamApi.spriteUrl(session, id) : null)
+    // A file read by id (not listed in a folder) is not known to have frames: asked by address.
+    sprite: id =>
+      session && kind !== 'image'
+        ? (teamApi.spriteUrl(session, id) ?? r2ResultSprite(session, asItem(id, kind)))
+        : null
   };
 }
 
