@@ -1,3 +1,4 @@
+import { isR2Space } from '../../api/space-storage';
 import { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
 import { useCatalogCommands, type CatalogCommandClient } from './useCatalogCommands';
 import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
@@ -175,7 +176,7 @@ function CatalogUpdaterDialogScope({
   // 050: the R2 option is one more icon beside the auto-update choices.
   const videoR2 = useCatalogVideoR2Team(teamId);
   const videoR2For = (catalogId: string, locked?: string, kind?: 'video' | 'image') =>
-    videoR2.available || kind === 'image'
+    !isR2Space(teamId) && (videoR2.available || kind === 'image')
       ? {
           row: videoR2.row(catalogId),
           disabledReason: !videoR2.canManage ? t('catalogVideoR2NoPermission') : locked,

@@ -244,7 +244,7 @@ it('hands a catalog with an open creation check to the automatic re-verification
   m.verify.mockRejectedValueOnce(Error('CATALOG_UPDATE_RECONCILIATION_REQUIRED'));
   const h = view();
   await userEvent.click(await screen.findByRole('button', { name: 'Verify existing links' }));
-  expect(await screen.findByText(/checking Google Drive confirmation automatically/)).toBeTruthy();
+  expect(await screen.findByText(/checking automatically that the sheet was written/)).toBeTruthy();
   expect(screen.queryByText(/save result is not confirmed/)).toBeNull();
   h.unmount();
   view();

@@ -3,6 +3,7 @@ import type { CatalogVideoR2Signal } from '@video-compressor/shared';
 import { teamApi } from '../../api/team';
 import type { CatalogVideoR2Client } from '../../api/team-catalog-video-r2';
 import { useOptionalTeam } from '../TeamContext';
+import { isR2Space } from '../../api/space-storage';
 import { useCatalogVideoR2Availability } from './useCatalogVideoR2Availability';
 
 export interface CatalogVideoR2Row {
@@ -130,7 +131,9 @@ export function useCatalogVideoR2Team(
   );
 
   return {
-    available: availability?.available === true,
+    // An R2 space keeps every catalog video in R2 already: no «copy to R2» to offer (owner,
+    // 2026-12-05: «ми і так в р2»).
+    available: availability?.available === true && !isR2Space(teamId),
     canManage: availability?.canManage === true,
     row,
     toggle

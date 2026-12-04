@@ -169,6 +169,15 @@ export function CatalogUpdaterRow({
     ? t('catalogIconsReadOnly')
     : (runningLock ?? (busy || ctx.editorPending ? t('catalogIconsPendingRun') : undefined));
   const showStop = activity.active;
+  /**
+   * A write the server is still confirming reads as the update going on (owner, 2026-12-05): a
+   * yellow «Результат ще не підтверджено» flashed on every run for half a second and frightened
+   * for nothing. It is said as a doubt only once the check has stood for two minutes.
+   */
+  const confirming =
+    row.profile?.reconciliationRequired === true &&
+    (row.profile.lastResult === 'running' ||
+      Date.now() + ctx.clockOffsetMs - Date.parse(row.profile.updatedAt) < 120_000);
   // The first videos can be stopped from the row (2026-12-04): handed to a computer that was gone,
   // they stood with a disabled stop and every control locked until the owner was asked.
   const stopsVideos =
@@ -337,19 +346,11 @@ export function CatalogUpdaterRow({
             />
           ) : row.profile?.reconciliationRequired ? (
             <OutcomeButton
-              quiet={row.profile.lastResult === 'running'}
-              title={t(
-                row.profile.lastResult === 'running'
-                  ? 'catalogDeliveryCheckingHint'
-                  : 'catalogDeliveryUncertainHint'
-              )}
+              quiet={confirming}
+              title={t(confirming ? 'catalogDeliveryCheckingHint' : 'catalogDeliveryUncertainHint')}
               onClick={actions.history}
             >
-              {t(
-                row.profile.lastResult === 'running'
-                  ? 'catalogRunVerifying'
-                  : 'catalogDeliveryUncertain'
-              )}
+              {t(confirming ? 'catalogRunVerifying' : 'catalogDeliveryUncertain')}
             </OutcomeButton>
           ) : otherFolder ? (
             // Not an error to fix by reconnecting: the history says what it is and what helps.

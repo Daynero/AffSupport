@@ -237,9 +237,10 @@ function LaunchSpaceContent({
       apply();
     }, answered);
   };
-  const filtersActive =
-    Boolean(search.trim() || accountFilter || offerFilter || assigneeFilter) ||
-    dates.kind !== 'all';
+  const otherFiltersActive = Boolean(
+    search.trim() || accountFilter || offerFilter || assigneeFilter
+  );
+  const filtersActive = otherFiltersActive || dates.kind !== 'all';
   const [detail, setDetail] = useState<LaunchDetail | null>(null);
   const detailRead = useRef<{ id: string; revisionId: string | null } | null>(null);
   const [pending, setPending] = useState(false);
@@ -1088,9 +1089,10 @@ function LaunchSpaceContent({
             onOpen={id => route(id, 'result')}
           />
         )}
-        {actorId && !filtersActive && (
+        {actorId && !otherFiltersActive && (
           <QuickCatalogList
             teamId={teamId}
+            dates={dates}
             epoch={quickListEpoch}
             onOpen={key => setShowQuickCatalogs(key)}
             onCount={setQuickCount}
@@ -1216,7 +1218,7 @@ function LaunchSpaceContent({
         )}
         {/* Not under an error: "no launches yet" below "the server answered unexpectedly"
             said the list was read and empty when it had not been read at all. */}
-        {ready && !items.length && !listFailed && (filtersActive || !quickCount) && (
+        {ready && !items.length && !listFailed && !quickCount && (
           /* The empty pattern (070, T080): one sentence, and the way out of it as the action. */
           <EmptyState
             size="sm"

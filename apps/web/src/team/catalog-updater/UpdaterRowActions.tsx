@@ -150,6 +150,16 @@ export function UpdaterRowActions({
     { maxInline: 0 }
   );
 
+  /**
+   * A catalog whose video link is already in it has nothing left to schedule (owner,
+   * 2026-12-05): the window offered a delay, a «verify existing links» and an error nobody could
+   * read. The item stays in the menu, greyed, so the option is known; it opens for a new catalog.
+   */
+  const linksLive =
+    !row.videoPublication ||
+    row.videoPublication.jobState === 'published' ||
+    row.videoPublication.blockedReason === 'legacy_adoption_required';
+
   return (
     <div className="team-updater-row-actions">
       <IconButton
@@ -183,8 +193,8 @@ export function UpdaterRowActions({
                 {
                   id: 'publication',
                   label: t('catalogPublicationTitle'),
-                  disabled: Boolean(lockedReason),
-                  note: lockedReason,
+                  disabled: Boolean(lockedReason) || linksLive,
+                  note: lockedReason ?? (linksLive ? t('catalogPublicationLinksLive') : undefined),
                   onSelect: onPublication
                 }
               ]

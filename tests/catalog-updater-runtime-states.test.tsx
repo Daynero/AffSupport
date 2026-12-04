@@ -45,7 +45,7 @@ it.each([
 it('says which of the six steps a sheet update is on, and marks the ones behind it', () => {
   const view = render(<CatalogUpdateProgress stage="uploading" />);
   const status = screen.getByRole('status');
-  expect(status.textContent).toContain('Uploading the sheet to Google Drive');
+  expect(status.textContent).toContain('Writing the sheet');
   expect(status.textContent).toContain('Step 4 of 6');
   // Only the video's own work has a measurable bar; a sheet's steps are not a percentage.
   expect(screen.queryByRole('progressbar')).toBeNull();

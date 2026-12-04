@@ -6,19 +6,39 @@ import {
 } from '../../api/quick-catalogs';
 import { Button, Progress } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
+import { localDateValue, type TaskDateFilter } from '../tasks/useTasks';
 
 /**
  * 079 US1.9: quick catalog batches stand in the launch list as one entry each,
  * «Швидкі каталоги · 10», and open their table and results again. Like the bulk batches
  * above the grid, they are this user's own; a batch still working refreshes itself.
  */
+/**
+ * Whether a batch belongs under the launch list's dates. The list opens on «today», and the
+ * batches were hidden under any date at all: a batch just started from Explorer could not be
+ * found (owner, 2026-12-05). One still working is always shown.
+ */
+export function quickBatchInDates(
+  item: Pick<QuickCatalogAttemptSummary, 'createdAt' | 'active'>,
+  dates: TaskDateFilter
+): boolean {
+  if (dates.kind === 'all' || item.active > 0) return true;
+  const created = new Date(item.createdAt);
+  if (!Number.isFinite(created.getTime())) return true;
+  const day = localDateValue(created);
+  return day >= dates.from && day <= dates.to;
+}
+
 export function QuickCatalogList({
   teamId,
   epoch,
+  dates = { kind: 'all' },
   onOpen,
   onCount
 }: {
   teamId: string;
+  /** The launch list's dates: batches made on other days are left out. */
+  dates?: TaskDateFilter;
   /** Bumped when a batch was made, canceled or closed. */
   epoch: number;
   onOpen: (attemptKey: string) => void;
@@ -26,7 +46,8 @@ export function QuickCatalogList({
   onCount?: (count: number) => void;
 }) {
   const { t, language } = useI18n();
-  const [items, setItems] = useState<QuickCatalogAttemptSummary[]>([]);
+  const [readItems, setItems] = useState<QuickCatalogAttemptSummary[]>([]);
+  const items = readItems.filter(item => quickBatchInDates(item, dates));
   const [next, setNext] = useState<QuickCatalogCursor | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const read = useRef(0);

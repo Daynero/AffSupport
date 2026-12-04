@@ -347,8 +347,10 @@ export function CatalogPublicationDialog({
               setChoice(next.occurrence);
             }}
           />
+          {/* Seen at a glance (owner, 2026-12-05): a dark «Зберегти» and a bare «Запросити
+              публікацію зараз» on the dark dialog read as text, not as buttons. */}
           <Button
-            color="neutral"
+            color="primary"
             disabled={pending || verification.pending || !snapshot || saved}
             onClick={() => void save()}
           >
@@ -375,7 +377,7 @@ export function CatalogPublicationDialog({
             </div>
           ) : (
             <Button
-              variant="ghost"
+              variant="outline"
               disabled={
                 pending ||
                 verification.pending ||

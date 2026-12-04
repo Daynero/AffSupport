@@ -73,10 +73,10 @@ it('keeps a readable list when one group is malformed, and normalizes the rest',
 it('declines the delete confirmation by count', () => {
   const text = (language: 'uk' | 'en', count: number) =>
     translate(language, catalogDeleteConfirmKey(language, count), { count });
-  expect(text('uk', 1)).toBe('Перемістити 1 вибраний каталог у кошик Google Drive?');
-  expect(text('uk', 4)).toBe('Перемістити 4 вибрані каталоги у кошик Google Drive?');
-  expect(text('uk', 5)).toBe('Перемістити 5 вибраних каталогів у кошик Google Drive?');
-  expect(text('uk', 21)).toBe('Перемістити 21 вибраний каталог у кошик Google Drive?');
-  expect(text('en', 1)).toBe('Move 1 selected catalog to the Google Drive trash?');
-  expect(text('en', 4)).toBe('Move 4 selected catalogs to the Google Drive trash?');
+  expect(text('uk', 1)).toBe('Перемістити 1 вибраний каталог у кошик?');
+  expect(text('uk', 4)).toBe('Перемістити 4 вибрані каталоги у кошик?');
+  expect(text('uk', 5)).toBe('Перемістити 5 вибраних каталогів у кошик?');
+  expect(text('uk', 21)).toBe('Перемістити 21 вибраний каталог у кошик?');
+  expect(text('en', 1)).toBe('Move 1 selected catalog to the trash?');
+  expect(text('en', 4)).toBe('Move 4 selected catalogs to the trash?');
 });

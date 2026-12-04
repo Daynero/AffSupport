@@ -225,11 +225,13 @@ export const en = {
     'Video-link updates are waiting for scheduled publication or verification of existing links. Check the catalog publication settings.',
 
   catalogPublicationLegacyHold:
-    'Publication is on hold until this catalog’s existing links are verified. Existing links are preserved.',
+    'The video is not added yet: first check the links already in the catalog. They stay as they are.',
 
+  catalogPublicationLinksLive:
+    'The video link is already in the catalog. Only a new catalog can schedule it.',
   catalogPublicationTitle: 'Scheduled video link',
   catalogPublicationExplanation:
-    'The link is added at the selected time. Switching off holds pending publication; existing links remain.',
+    'The video link appears in the catalog at the chosen time. Until then the catalog works as it does now.',
   catalogPublicationStorageError:
     'Could not retain this request in browser storage. Check local storage access.',
   catalogPublicationAmbiguous:
@@ -761,6 +763,8 @@ export const en = {
   quickCatalogDuplicate: 'Duplicate',
   quickCatalogRemove: 'Remove',
   quickCatalogAdd: 'Add row',
+  quickCatalogSplit: 'One per creative',
+  quickCatalogSplitHint: 'Each creative becomes its own catalog with the same link',
   quickCatalogRestitch: 'Restitch',
   quickCatalogVariations: 'Video variations',
   quickCatalogGenerate: 'Generate',
@@ -3061,8 +3065,8 @@ export const en = {
   catalogUpdaterVideoProgress: 'Video re-stitching progress',
   catalogUpdaterStageRefreshing: 'Refreshing pictures, names and prices…',
   catalogUpdaterStageBuilding: 'Building the updated product sheet…',
-  catalogUpdaterStageUploading: 'Uploading the sheet to Google Drive…',
-  catalogUpdaterStageVerifying: 'Checking the sheet on Google Drive…',
+  catalogUpdaterStageUploading: 'Writing the sheet…',
+  catalogUpdaterStageVerifying: 'Checking the written sheet…',
   catalogUpdaterStageFinalizing: 'Saving the completed update…',
   catalogUpdaterIntervalFor: 'How often {name} updates',
   catalogUpdaterNowFor: 'Update {name} now',
@@ -3097,9 +3101,9 @@ export const en = {
   catalogUpdaterNow: 'Update now',
   catalogUpdaterClearSelection: 'Clear selection',
   catalogUpdaterDeleteSelected: 'Delete selected',
-  catalogUpdaterDeleteConfirmOne: 'Move {count} selected catalog to the Google Drive trash?',
-  catalogUpdaterDeleteConfirmFew: 'Move {count} selected catalogs to the Google Drive trash?',
-  catalogUpdaterDeleteConfirmMany: 'Move {count} selected catalogs to the Google Drive trash?',
+  catalogUpdaterDeleteConfirmOne: 'Move {count} selected catalog to the trash?',
+  catalogUpdaterDeleteConfirmFew: 'Move {count} selected catalogs to the trash?',
+  catalogUpdaterDeleteConfirmMany: 'Move {count} selected catalogs to the trash?',
   catalogUpdaterTitle: 'Catalog Manager',
   catalogUpdaterFilters: 'Filters',
   catalogUpdaterListFacts: 'Catalogs: {count} · Scheduled: {scheduled}',
@@ -3150,13 +3154,13 @@ export const en = {
   catalogCreatedAfter: 'From {date}',
   catalogCreatedOn: 'Created {date}',
   catalogCreatedOldest: 'Oldest first',
-  catalogRunVerifying: 'Checking Drive confirmation… · details',
+  catalogRunVerifying: 'Checking that the sheet was written… · details',
   catalogDeliveryCheckingHint:
-    'Waiting for Google Drive confirmation. We check automatically; you do not need to restart the update.',
-  catalogDeliveryChecking: 'Checking Drive confirmation…',
+    'Waiting for confirmation that the sheet was written. We check automatically; you do not need to restart the update.',
+  catalogDeliveryChecking: 'Checking that the sheet was written…',
   catalogDeliveryUncertain: 'Result not yet confirmed · details',
   catalogDeliveryUncertainHint:
-    'Google Drive did not confirm the result. We are checking what was saved automatically; another update is blocked to avoid applying changes twice.',
+    'The sheet write is not confirmed yet. We are checking what was saved automatically; another update is blocked to avoid applying changes twice.',
   catalogRunPreparingVideo: 'Preparing replacement video…',
   catalogSpareVideoReady: 'Video ready for the next update',
   catalogRunVideoNotPrepared: 'No video prepared yet',
@@ -3275,9 +3279,9 @@ export const en = {
   catalogUpdaterActualChanges: 'Confirmed in delivered result: {changes}',
   catalogUpdaterNoActualEvidence: 'change details unavailable',
   catalogUpdaterUnknownDelivery:
-    'Drive may have accepted the sheet. Automatic replay is stopped to avoid applying changes twice. Check the sheet before starting another update.',
+    'The sheet may already be written. Automatic replay is stopped to avoid applying changes twice. Check the sheet before starting another update.',
   catalogUpdaterReconciliationHold:
-    'We are checking Google Drive confirmation automatically. Wait for the result; another update is temporarily unavailable.',
+    'We are checking automatically that the sheet was written. Wait for the result; another update is temporarily unavailable.',
   catalogUpdaterVideoUnknownStop:
     'The video result is not confirmed yet. Soty keeps checking; stop this update if you do not want to wait.',
   catalogUpdaterPartialVideo:
