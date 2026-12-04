@@ -4361,3 +4361,11 @@ Adds `private.catalog_initial_video_stoppable_by(uuid, uuid, uuid)` and patches 
 `'canStop'` pair from the registry and drop the helper. A page that needs `canStop` then offers no
 stop for first videos to anyone (the sweep still closes sets nothing will make), so undo the web
 change with it, or keep this migration.
+
+## 20261226910000 — a catalog in the bin or gone from Drive is not claimed for publication
+
+Patches `public.service_claim_catalog_publication_preparations` at one seam (condition marked
+`publication_skips_gone_catalog`): a job whose catalog sheet is not `active` is left unclaimed,
+still `waiting`, and goes on if the catalog comes back. Undo: remove that condition (the body
+before it is the one on production since 20261224420000); the worker then again claims such a
+job every 30 seconds and is refused `SOURCE_CHANGED` until its publication time.
