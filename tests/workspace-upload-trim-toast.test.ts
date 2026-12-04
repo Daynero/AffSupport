@@ -48,6 +48,9 @@ describe('upload toast with the stitching cut first', () => {
       t
     );
     expect(input.progress).toBeUndefined();
+    // Named as gone: the toast is updated by merging, and the preparing stage set these.
+    expect(input).toHaveProperty('stageLabel', undefined);
+    expect(input).toHaveProperty('detail', undefined);
     const [cut, send] = input.tracks!;
     expect(cut).toMatchObject({
       id: 'prepare',

@@ -117,9 +117,11 @@ export function workspaceToastInput(
   };
   const running = group.items.some(item => item.state === 'running');
   const cut = group.preparation;
+  // A toast is updated by merging, so each shape names what the other one set, as gone.
   if (!cut || sent === null)
     return {
       ...base,
+      tracks: undefined,
       stageLabel: t(STAGE_LABEL[group.stage]),
       detail: t('teamWorkspaceItemsProgress', { done: confirmed, total }),
       // Nothing confirmed yet while files are on their way: the bar moves instead of a still 0%.
@@ -131,6 +133,9 @@ export function workspaceToastInput(
   const moving = (group.confirmedBytes ?? 0) > 0 && confirmed < total;
   return {
     ...base,
+    stageLabel: undefined,
+    detail: undefined,
+    progress: undefined,
     tracks: [
       {
         id: 'prepare',
