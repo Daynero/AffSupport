@@ -20,6 +20,7 @@ import { CopyResultField } from './CopyResultField';
 import { LaunchResultCreatives } from './LaunchResultCreatives';
 import { launchAction } from './analytics';
 import { campaignCountLabel } from './campaignCountLabel';
+import { launchPixel } from './launchPixel';
 import { LazyCatalogRenameDialog } from '../product-catalog/LazyCatalogRenameDialog.js';
 import { catalogNameWhereKey, oldCatalogNames } from '../product-catalog/catalogNameUsage.js';
 
@@ -66,6 +67,7 @@ export function LaunchResult({
     name: string;
   } | null>(null);
   const canonicalName = revision.catalog?.currentName ?? revision.catalog?.name ?? '';
+  const pixel = launchPixel(revision.config.originalUrl);
   const catalogName =
     renamed && renamed.materialId === revision.catalog?.materialId && renamed.revision === revision
       ? renamed.name
@@ -177,7 +179,14 @@ export function LaunchResult({
               {dateLabel}
             </span>
           }
-          description={`${revision.config.gender}${revision.config.age}+ · ${revision.config.method === 'catalog' ? t('launchesCatalog') : t('launchesOther')} · ${revision.config.campaignCount} ${campaignCountLabel(language, revision.config.campaignCount)}`}
+          // The pixel the link names, when it names one (owner, 2026-12-04): the buyer checks
+          // which pixel a launch fires without reading the link.
+          description={[
+            `${revision.config.gender}${revision.config.age}+`,
+            revision.config.method === 'catalog' ? t('launchesCatalog') : t('launchesOther'),
+            `${revision.config.campaignCount} ${campaignCountLabel(language, revision.config.campaignCount)}`,
+            ...(pixel ? [t('launchesPixel', { pixel })] : [])
+          ].join(' · ')}
         >
           <div className="launch-result-content">
             <span className="launch-result-hint">

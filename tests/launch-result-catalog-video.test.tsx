@@ -2,7 +2,7 @@
 // 047 T071: the variation/deferred-publication parts of a Launch result, which shipped to
 // every build in 1.4.0 (00c82e4) while their UI was still covered only behind the beta flag.
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CatalogPublicationSnapshot } from '@video-compressor/shared';
 import { teamApi } from '../apps/web/src/api/team';
@@ -151,17 +151,12 @@ it('says the creatives of a multi-creative launch in words and shows each one', 
   const region = screen.getByRole('region', { name: 'Creatives' });
   expect(region.textContent).toContain('12 creatives · 10 products each');
   expect(screen.queryByLabelText('10 products')).toBeNull();
-  // The first eight, then «+4» opens the rest.
-  expect(
-    region.querySelectorAll('li.launch-result-creative .launch-creative-thumbnail')
-  ).toHaveLength(8);
-  fireEvent.click(screen.getByRole('button', { name: '+4' }));
-  expect(
-    region.querySelectorAll('li.launch-result-creative .launch-creative-thumbnail')
-  ).toHaveLength(12);
-  expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe(
-    'true'
+  // Owner, 2026-12-04: all of them, square, in one row that scrolls sideways — no «+K».
+  const tiles = region.querySelectorAll(
+    'ul.launch-result-creatives-list > li.launch-result-creative .launch-creative-thumbnail.is-square'
   );
+  expect(tiles).toHaveLength(12);
+  expect(screen.queryByRole('button', { name: '+4' })).toBeNull();
   cleanup();
   show(revision({ creatives: creatives.slice(0, 1) }), false);
   expect(screen.queryByRole('region', { name: 'Creatives' })).toBeNull();
@@ -177,4 +172,17 @@ it('titles the result with the name typed for several creatives', () => {
   cleanup();
   show(revision({ creatives, creativeKind: 'video' }), false);
   expect(document.querySelector('.launch-result-card')?.textContent).toMatch(/\/ \S+\+1/u);
+});
+
+it('names the pixel the link fires after the campaigns, and nothing when it names none', () => {
+  // Owner, 2026-12-04: «після 3 кампанії, щоб писався піксель… якщо він розпізнався».
+  show(
+    revision({ originalUrl: 'https://tracker.example/click?fb_pixel=123456789012&sub1=a' }),
+    false
+  );
+  const card = document.querySelector('.launch-result-card')!;
+  expect(card.textContent).toMatch(/campaigns? · Pixel 123456789012/u);
+  cleanup();
+  show(revision({ originalUrl: 'https://tracker.example/click?fb_pixel={{pixel}}' }), false);
+  expect(document.querySelector('.launch-result-card')!.textContent).not.toContain('Pixel');
 });
