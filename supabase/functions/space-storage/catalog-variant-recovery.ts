@@ -28,6 +28,7 @@
  */
 // @deno-types="../../../packages/shared/dist/team/restitch.d.ts"
 import {
+  parseMaterialRestitchPrep,
   parseTeamRestitchDefaults,
   RESTITCH_CONTRACT_VERSION,
   RESTITCH_SCREEN_REFUSAL_LIMIT,
@@ -218,6 +219,36 @@ async function drawScreens(
   return null;
 }
 
+const CONTENT_ID = /^[0-9a-f]{64}$/u;
+
+/**
+ * What a reading of the source already found (20261226950000): the preparation record for the
+ * bytes the source holds now, with their content id as the version the agent checks it against —
+ * the way the Drive updater hands over a record with the video's Drive version. Best effort: with
+ * none, the agent reads the video itself, as it did before.
+ */
+async function sourcePreparation(
+  deps: SpaceVariantRecoveryDeps,
+  teamId: string,
+  materialId: string
+): Promise<{ version: string; prepared: Record<string, unknown> } | null> {
+  let value: unknown;
+  try {
+    value = await call(deps, 'service_space_restitch_prep', {
+      p_team: teamId,
+      p_material: materialId
+    });
+  } catch {
+    return null;
+  }
+  if (!isRecord(value) || typeof value.contentId !== 'string' || !CONTENT_ID.test(value.contentId))
+    return null;
+  if (!isRecord(value.prepared)) return null;
+  const parsed = parseMaterialRestitchPrep(value.prepared);
+  if (!parsed.ok || parsed.value.driveVersion !== value.contentId) return null;
+  return { version: value.contentId, prepared: value.prepared };
+}
+
 export async function claimSpaceCatalogVariantJob(
   deps: SpaceVariantRecoveryDeps,
   body: { teamId: string; restitchContractVersion: number; screenRefusals?: unknown }
@@ -331,6 +362,7 @@ export async function claimSpaceCatalogVariantJob(
     }
   }
   const grants = await issueSpaceProcessGrants(opened, deps);
+  const source = await sourcePreparation(deps, body.teamId, leased.sourceMaterialId);
   const defaults = await sampleCatalogVideoDuration(leased.settings, {
     setId: leased.setId,
     requestId: leased.requestId,
@@ -345,9 +377,11 @@ export async function claimSpaceCatalogVariantJob(
       // The agent reads and writes this run through space-storage, never Drive.
       workspaceStorage: 'r2',
       videoMaterialId: leased.sourceMaterialId,
+      // The version the agent holds `prepared` against: the source's content id in R2.
+      ...(source ? { videoDriveVersion: source.version } : {}),
       options: {
         defaults,
-        prepared: null,
+        prepared: source?.prepared ?? null,
         ...(screens ? { screens, teamId: body.teamId } : {})
       },
       sourceGrant: grants.sourceGrant,

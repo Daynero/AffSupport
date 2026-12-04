@@ -6,6 +6,9 @@
  * once so that no later download has to. What is found is written back to the space, so the
  * member who prepares is not the only one who benefits.
  *
+ * A space on Soty storage (R2) has no such folder to make: its records live only in the
+ * database, keyed to each file's content id (`restitchSourceVersion`, owner 2026-12-04).
+ *
  * Each grant is issued immediately before its material. A HEVC conversion can take
  * much longer than header inspection; pre-issuing grants for later videos would age
  * them in the queue. One material per request keeps later grants fresh.
@@ -24,6 +27,8 @@ import {
   type TeamRestitchPreparationPhase
 } from '../../api/client';
 import { teamApi } from '../../api/team';
+import { isR2Space } from '../../api/space-storage';
+import { restitchSourceVersion } from './restitch-version';
 import { completeTeamWorkflow, startTeamWorkflow } from '../../analytics/service';
 
 /** Issue each grant just before its work: a long HEVC conversion must not age the next grant. */
@@ -128,7 +133,8 @@ export function useRestitchPreparation(teamId: string) {
     const controller = new AbortController();
     running.current = controller;
     const signal = controller.signal;
-    setState({ ...IDLE, phase: 'folder' });
+    const r2 = isR2Space(teamId);
+    setState({ ...IDLE, phase: r2 ? 'listing' : 'folder' });
     // How long preparing a space actually takes, and how it ends. Cold by definition: it is
     // the run that makes everything after it warm.
     const flow = startTeamWorkflow({ category: 'video', cacheState: 'cold', stage: 'processing' });
@@ -146,8 +152,8 @@ export function useRestitchPreparation(teamId: string) {
         return;
       }
       // The folder is made by this button and by nothing else: no member is ever asked to
-      // create it, name it or find it (FR-016).
-      await teamApi.ensureWorkspaceFolder(teamId);
+      // create it, name it or find it (FR-016). An R2 space has none to make.
+      if (!r2) await teamApi.ensureWorkspaceFolder(teamId);
       if (signal.aborted) return;
 
       setState(current => ({ ...current, phase: 'listing' }));
@@ -160,7 +166,7 @@ export function useRestitchPreparation(teamId: string) {
         videos.map(video => video.id)
       );
       const pending = videos.filter(
-        video => !usablePrep(known.get(video.id) ?? null, video.driveVersion)
+        video => !usablePrep(known.get(video.id) ?? null, restitchSourceVersion(teamId, video))
       );
       const already = videos.length - pending.length;
       setState({
@@ -195,7 +201,9 @@ export function useRestitchPreparation(teamId: string) {
           transferUrl = grant.transferUrl;
           materials.push({
             materialId: video.id,
-            driveVersion: video.driveVersion ?? '',
+            // The version the agent stamps on what it finds: the Drive version, or in an R2
+            // space the content id the server keeps the record against.
+            driveVersion: restitchSourceVersion(teamId, video) ?? '',
             fileName: video.name,
             transferGrant: grant.grant
           });

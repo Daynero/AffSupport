@@ -3400,6 +3400,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Ви можете обробляти в цьому просторі, але не завантажувати його файли, а картинки для перезашивки лежать саме там. Попросіть у власника право на завантаження.',
   teamRestitchSourcesInvalid:
     'Картинка заставки недоступна: файл видалено, це не зображення або його Google Drive відключено. Оберіть картинки заново в налаштуваннях перезашивки.',
+  teamRestitchSourcesInvalidR2:
+    'Картинка заставки недоступна: файл видалено або це не зображення. Оберіть картинки заново в налаштуваннях перезашивки.',
   teamRestitchSourcesTooMany: 'Пул може містити щонайбільше 500 джерел.',
   teamRestitchClientOutdated:
     'Ця сторінка застара для налаштувань перезашивки простору. Перезавантажте її, щоб продовжити.',
@@ -3411,6 +3413,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Обрана картинка анімована або її не вдалося розкодувати, тому її пропущено.',
   teamRestitchSourceDisconnected: 'Простір не підключено до Google Drive.',
   teamRestitchSourceTrashed: 'У кошику',
+  teamRestitchSourceUnavailable: 'Недоступно',
   teamRestitchSourceMissing: 'Видалено',
   teamRestitchSourceOutOfRoot: 'Поза підключеною папкою',
   teamRestitchSourceUnsupported: 'Не картинка, яку застосунок може зашити',

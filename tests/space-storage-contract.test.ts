@@ -363,6 +363,18 @@ describe('codes', () => {
     expect(SPACE_STORAGE_ERROR_STATUS.STORAGE_OBJECT_TOO_LARGE).toBe(413);
     expect(SPACE_STORAGE_ERROR_STATUS.STORAGE_QUOTA_EXCEEDED).toBe(409);
   });
+
+  it('an R2 space is never told about Google Drive (owner, 2026-12-04)', () => {
+    const t = (key: keyof typeof en) => en[key];
+    expect(teamErrorMessage('RESTITCH_SOURCES_INVALID', t)).toBe(en.teamRestitchSourcesInvalid);
+    expect(teamErrorMessage('RESTITCH_SOURCES_INVALID', t, 'drive')).toBe(
+      en.teamRestitchSourcesInvalid
+    );
+    const r2 = teamErrorMessage('RESTITCH_SOURCES_INVALID', t, 'r2');
+    expect(r2).toBe(en.teamRestitchSourcesInvalidR2);
+    expect(r2).not.toMatch(/Drive/);
+    expect(uk.teamRestitchSourcesInvalidR2).not.toMatch(/Drive|драйв/i);
+  });
 });
 
 describe('materials and mutations (T023, T025)', () => {

@@ -646,7 +646,11 @@ export function QuickCatalogs({
                       ) : rowState(row) === 'failed' ? (
                         <Badge color="error">
                           {row.errorCode
-                            ? teamErrorMessage(row.errorCode, t)
+                            ? teamErrorMessage(
+                                row.errorCode,
+                                t,
+                                isR2Space(teamId) ? 'r2' : undefined
+                              )
                             : t('quickCatalogFailed')}
                         </Badge>
                       ) : rowState(row) === 'canceled' ? (

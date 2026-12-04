@@ -4391,3 +4391,25 @@ at one seam (after `'sourceMaterialId'`): each card carries `creativeMaterialIds
 the same config `creativeCount` counts. Undo: remove the `'creativeMaterialIds', …` line from the
 function and drop `private.launch_card_creative_ids(jsonb)`. The web then draws no pictures on the
 cards (the key is optional); nothing else reads it.
+
+## 20261226950000 — re-stitch pictures and preparation in an R2 space
+
+Adds the column `public.space_objects.md5` (with `space_objects_md5_check`), fills it once from
+`private.space_copy_map`, and patches two anchors marked `r2_restitch_md5`: in
+`public.service_space_copy_bind_file` (the copier's md5 lands on the bound object) and in
+`public.service_complete_space_upload` (a one-part upload's `md5` from the edge function). Renames
+`private.restitch_pool_images(uuid, uuid, text)` and `private.restitch_pool_json(uuid, uuid, text)`
+to `*_drive` (bodies untouched) and puts dispatchers under the old names that send an R2 space to
+the new `private.restitch_pool_images_r2` / `private.restitch_pool_json_r2`. Patches
+`private.replace_restitch_sources` (anchor `r2_restitch_sources`: a Drive-id source is refused in
+an R2 space), `public.get_material_restitch_prep` (compares with the new
+`private.material_restitch_prep_version(uuid)`) and `public.set_material_restitch_prep` (anchor
+`r2_restitch_prep`: an R2 record only for the current content id). Adds
+`public.service_space_restitch_prep(uuid, uuid)` for space-storage. Undo: drop the two dispatchers
+and the two `*_r2` functions, rename the `*_drive` functions back, revert the four anchors
+(`prep.drive_version is not distinct from material.drive_version` in the read), drop
+`service_space_restitch_prep` and `material_restitch_prep_version`; the column can stay (nothing
+else reads it) or be dropped. An R2 space's pools then read empty and «not connected to Google
+Drive» again, and its preparation records are no longer read; Drive spaces see no change either
+way. Undo the space-storage change with it (the claim calls the dropped function, and an upload
+passes `md5`, which the unpatched commit ignores).

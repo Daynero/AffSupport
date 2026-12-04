@@ -41,7 +41,7 @@ function renderCard(props: Partial<Parameters<typeof RestitchPrepareCard>[0]> = 
       state={idle}
       readiness={{ total: 256, ready: 0, lastPreparedAt: null }}
       connected
-      driveConnected
+      storageReady
       off={false}
       onStart={onStart}
       onPause={onPause}
@@ -112,7 +112,7 @@ describe('the preparation card', () => {
   });
 
   it('says what stands in the way instead of offering a run that cannot start', () => {
-    renderCard({ driveConnected: false });
+    renderCard({ storageReady: false });
     expect(screen.queryByRole('button')).toBeNull();
     cleanup();
     renderCard({ connected: false });

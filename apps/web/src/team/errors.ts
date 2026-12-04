@@ -1,4 +1,4 @@
-import type { TeamErrorCode } from '@video-compressor/shared';
+import type { StorageBackend, TeamErrorCode } from '@video-compressor/shared';
 import { TEAM_ERROR_CODES } from '@video-compressor/shared';
 import type { TranslationKey } from '../i18n';
 import type { UnavailableReason } from './materials/actions';
@@ -262,6 +262,14 @@ function isTeamErrorCode(value: string): value is TeamErrorCode {
 }
 
 /**
+ * The codes whose sentence names Google Drive, and what a space on Soty storage (R2) is told
+ * instead: such a space never mentions Drive, it has none (owner, 2026-12-04).
+ */
+const R2_COPY: Partial<Record<TeamErrorCode, TranslationKey>> = {
+  RESTITCH_SOURCES_INVALID: 'teamRestitchSourcesInvalidR2'
+};
+
+/**
  * Turn whatever came back from the boundary into a sentence.
  *
  * The parameter is a plain `string` on purpose: `throwRpc` extracts the code
@@ -271,12 +279,14 @@ function isTeamErrorCode(value: string): value is TeamErrorCode {
  */
 export function teamErrorMessage(
   code: string | null | undefined,
-  t: (key: TranslationKey) => string
+  t: (key: TranslationKey) => string,
+  /** Where the space keeps its files, when the caller knows it (see R2_COPY). */
+  storage?: StorageBackend
 ): string {
   const syncCopy = code ? syncErrorCopy(code) : undefined;
   if (syncCopy) return t(syncCopy);
   if (!code || !isTeamErrorCode(code)) return t('teamErrorUnknown');
-  return t(COPY[code]);
+  return t((storage === 'r2' ? R2_COPY[code] : undefined) ?? COPY[code]);
 }
 
 /**
@@ -289,16 +299,20 @@ export function teamErrorMessage(
  * error. Only a registered code is read out of a message: anything else is
  * still the generic sentence, so no raw text can reach the DOM (FR-014).
  */
-export function teamErrorMessageFor(error: unknown, t: (key: TranslationKey) => string): string {
+export function teamErrorMessageFor(
+  error: unknown,
+  t: (key: TranslationKey) => string,
+  storage?: StorageBackend
+): string {
   if (error && typeof error === 'object' && 'code' in error) {
     const { code } = error;
     if (typeof code === 'string' && (isTeamErrorCode(code) || syncErrorCopy(code)))
-      return teamErrorMessage(code, t);
+      return teamErrorMessage(code, t, storage);
     if (typeof code === 'string' && code in LOCAL_RUN) return t(LOCAL_RUN[code]!);
   }
   if (error instanceof Error) {
     if (isTeamErrorCode(error.message) || syncErrorCopy(error.message))
-      return teamErrorMessage(error.message, t);
+      return teamErrorMessage(error.message, t, storage);
     if (error.message in LOCAL_RUN) return t(LOCAL_RUN[error.message]!);
   }
   return t('teamErrorUnknown');

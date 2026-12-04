@@ -191,7 +191,7 @@ export function LaunchGenerationProgress({
       ? t('launchesProgressSourceChanged')
       : code === 'TOO_LARGE' && method === 'catalog' && space
         ? t('launchesProgressCatalogVideoTooLarge')
-        : teamErrorMessage(code, t);
+        : teamErrorMessage(code, t, space ? 'r2' : workspace?.activeTeam?.storageBackend);
   const needsAttention =
     !recovering &&
     Boolean(

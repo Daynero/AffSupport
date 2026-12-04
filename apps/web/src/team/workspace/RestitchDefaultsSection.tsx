@@ -8,8 +8,9 @@
  * them and adds screens where there are none (`planStitch`), so it is the one answer a space
  * needs; the manual stitcher keeps its three operations.
  *
- * Since 030 the pictures are sources of the connected Drive — files and folders picked from
- * the space — and the server draws one per slot for every job. A slot that is on and has none
+ * Since 030 the pictures are sources of the space — files and folders picked from it, on its
+ * drive or, for a space on Soty storage (R2), on Soty's own — and the server draws one per slot
+ * for every job. A slot that is on and has none
  * of its own uses Soty's standard picture (20261224170000), so re-stitching works before anyone
  * has set anything; it is off only when both slots are. Spaces saved the old way still point at
  * ids of a library; they are told so and asked to pick from the space.
@@ -140,15 +141,17 @@ export function RestitchDefaultsSection({
   const [useOwner, setUseOwner] = useState(true);
   const [switching, setSwitching] = useState(false);
   const preparation = useRestitchPreparation(teamId);
-  // Preparation touches the space's drive; without one there is nothing to prepare, and the
-  // way forward is the connection panel one section down rather than a button that would fail.
-  const supportsPreparation = activeTeam?.storageBackend !== 'r2';
-  const driveConnected = supportsPreparation && activeTeam?.connectionState === 'connected';
+  const r2 = activeTeam?.storageBackend === 'r2';
+  // Preparation on Drive touches the space's drive; without one there is nothing to prepare, and
+  // the way forward is the connection panel one section down rather than a button that would
+  // fail. A space on Soty storage (R2) keeps its records in the database and needs no connection
+  // (owner, 2026-12-04).
+  const storageReady = r2 || activeTeam?.connectionState === 'connected';
   // How much of the space is ready now; read again whenever a run settles, and while the card is
   // open whenever the space reports a change — a re-stitch anywhere counts (071).
   const readiness = useRestitchReadiness(
     teamId,
-    driveConnected && editable && can('process'),
+    storageReady && editable && can('process'),
     preparation.state.phase === 'running'
       ? 'running'
       : `${preparation.state.phase}:${preparation.state.done}`,
@@ -242,7 +245,7 @@ export function RestitchDefaultsSection({
       saveState.setState('saved');
     } catch (error) {
       saveState.setState('failed');
-      push({ tone: 'error', text: teamErrorMessageFor(error, t) });
+      push({ tone: 'error', text: teamErrorMessageFor(error, t, activeTeam?.storageBackend) });
     } finally {
       setSaving(false);
     }
@@ -282,7 +285,7 @@ export function RestitchDefaultsSection({
       saveState.setState('saved');
     } catch (error) {
       saveState.setState('failed');
-      push({ tone: 'error', text: teamErrorMessageFor(error, t) });
+      push({ tone: 'error', text: teamErrorMessageFor(error, t, activeTeam?.storageBackend) });
     } finally {
       setSaving(false);
     }
@@ -301,7 +304,7 @@ export function RestitchDefaultsSection({
         setListing(await client.listRestitchSources(teamId, checked ? 'owner' : 'self'));
       }
     } catch (error) {
-      push({ tone: 'error', text: teamErrorMessageFor(error, t) });
+      push({ tone: 'error', text: teamErrorMessageFor(error, t, activeTeam?.storageBackend) });
     } finally {
       setSwitching(false);
     }
@@ -422,7 +425,7 @@ export function RestitchDefaultsSection({
         text: t('teamRestitchLegacyTransferred', { moved: report.moved, missing: report.missing })
       });
     } catch (error) {
-      push({ tone: 'error', text: teamErrorMessageFor(error, t) });
+      push({ tone: 'error', text: teamErrorMessageFor(error, t, activeTeam?.storageBackend) });
     } finally {
       setTransferring(null);
     }
@@ -585,6 +588,7 @@ export function RestitchDefaultsSection({
             poolClient={poolClient}
             onPoolChange={(changed, items) => void changePool(changed, items)}
             thumbnailFor={thumbnails ? thumbnailFor : undefined}
+            storage={activeTeam?.storageBackend}
           />
         ))}
       </div>
@@ -610,12 +614,12 @@ export function RestitchDefaultsSection({
         </div>
       )}
 
-      {supportsPreparation && editable && can('process') && (
+      {editable && can('process') && (
         <RestitchPrepareCard
           state={preparation.state}
           readiness={readiness}
           connected={connected}
-          driveConnected={driveConnected}
+          storageReady={storageReady}
           off={off}
           onStart={() => void preparation.prepare()}
           onPause={() => void preparation.cancel()}

@@ -600,7 +600,12 @@ export async function completeUpload(
   const record = journalOf(deps, 'complete');
   return recorded(record, command.teamId, null, async () => {
     const facts = await loadSession(uploadId, command.teamId, deps);
-    const commit = async () => {
+    /**
+     * `md5`: the md5 of the whole file when the edge function knows it — an upload of one part,
+     * whose ETag is the md5 R2 computed over the bytes it stored (and from which the content id
+     * was just recomputed). The agent keys a re-stitch picture on it (20261226950000).
+     */
+    const commit = async (md5?: string) => {
       // The derivatives are checked once the original is in place, just before the commit that
       // records them; a commit that already happened has nothing left to check.
       let derivatives: CheckedDerivative[] = [];
@@ -620,7 +625,8 @@ export async function completeUpload(
         p_actor: deps.actorId,
         p_input: {
           ...classificationOf(facts.name, facts.contentType),
-          ...(derivatives.length > 0 ? { derivatives } : {})
+          ...(derivatives.length > 0 ? { derivatives } : {}),
+          ...(md5 ? { md5 } : {})
         }
       });
       const parsed = parseSpaceMaterialSnapshot(value);
@@ -682,7 +688,9 @@ export async function completeUpload(
       const head = await deps.bucket.head(facts.objectKey, signal);
       if (!head || BigInt(head.bytes) !== facts.declaredBytes) return refuse('UPLOAD_EXPIRED');
     }
-    return commit();
+    // Several parts: the object's ETag is an md5 of md5s, not of the file, so none is passed.
+    const single = verified.parts.length === 1 ? verified.parts[0]!.etag : undefined;
+    return commit(single && MD5.test(single) ? single : undefined);
   });
 }
 

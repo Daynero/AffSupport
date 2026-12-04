@@ -111,6 +111,37 @@ describe('a slot’s pool', () => {
     expect(screen.getByRole('status').textContent).toContain('4 sources are unavailable.');
   });
 
+  it('never speaks of Drive in a space on Soty storage (owner, 2026-12-04)', () => {
+    renderPool({
+      storage: 'r2',
+      pool: pool({
+        state: 'partial',
+        eligibleCount: 0,
+        sources: [
+          source({ materialId: 'a', name: 'Gone', availability: 'disconnected', imageCount: 0 }),
+          source({ materialId: 'b', name: 'Moved', availability: 'out_of_root', imageCount: 0 }),
+          source({
+            materialId: null,
+            driveFileId: 'c',
+            name: '',
+            availability: 'pending',
+            imageCount: 0
+          }),
+          source({
+            materialId: 'd',
+            kind: 'file',
+            name: 'd.png',
+            availability: 'missing',
+            imageCount: 0
+          })
+        ]
+      })
+    });
+    expect(screen.getAllByText('Unavailable')).toHaveLength(3);
+    expect(screen.getByText('Deleted')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Drive|connected folder|catalog/);
+  });
+
   it('says Soty’s picture stands in when nothing is chosen, and warns past the limit', () => {
     renderPool({
       pool: pool({ state: 'empty', eligibleCount: 0, sources: [] }),

@@ -65,7 +65,13 @@ const lease = (sourceMode: 'drive' | 'legacy' = 'drive') => ({
 
 function world(
   claimed: unknown,
-  options: { bind?: Error; draw?: Error; screens?: unknown[]; heartbeat?: unknown } = {}
+  options: {
+    bind?: Error;
+    draw?: Error;
+    screens?: unknown[];
+    heartbeat?: unknown;
+    prep?: unknown;
+  } = {}
 ) {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<unknown> => {
@@ -137,6 +143,8 @@ function world(
         return { recorded: true };
       case 'service_defer_space_catalog_variant_job':
         return { deferred: true };
+      case 'service_space_restitch_prep':
+        return options.prep ?? { contentId: 'a'.repeat(64), prepared: null };
       case 'service_set_team_operation_intent':
       case 'service_transition_team_operation':
       case 'issue_team_transfer_grant':
@@ -203,7 +211,8 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
       'service_transition_team_operation',
       'service_bind_space_catalog_variant_job',
       'issue_team_transfer_grant',
-      'issue_team_transfer_grant'
+      'issue_team_transfer_grant',
+      'service_space_restitch_prep'
     ]);
     const started = f.calls.find(([name]) => name === 'service_start_team_operation')![1];
     expect(started.p_idempotency_key).toBe(`space-variant:${REQUEST}:1`);
@@ -230,6 +239,7 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
     });
     const options = job.options as Record<string, unknown>;
     expect(options.prepared).toBeNull();
+    expect(job.videoDriveVersion).toBeUndefined();
     expect(options.teamId).toBe(TEAM);
     expect(options.screens).toEqual([
       expect.objectContaining({
@@ -248,6 +258,53 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
         settingsDigest: DIGEST
       })
     );
+  });
+
+  it('hands over the source’s preparation, keyed to its content id (20261226950000)', async () => {
+    const prepared = {
+      materialId: SOURCE,
+      driveVersion: 'a'.repeat(64),
+      detectorVersion: 3,
+      detectedStartSeconds: 0.5,
+      detectedEndSeconds: 8,
+      profile: null,
+      unsupportedReason: 'hevc',
+      preparedAt: '2026-12-04T00:00:00.000Z'
+    };
+    const f = world(lease(), { prep: { contentId: 'a'.repeat(64), prepared } });
+    const job = (
+      (await claimSpaceCatalogVariantJob(f.deps, body)) as { job: Record<string, unknown> }
+    ).job;
+    expect(f.calls.find(([name]) => name === 'service_space_restitch_prep')![1]).toEqual({
+      p_team: TEAM,
+      p_material: SOURCE
+    });
+    expect(job.videoDriveVersion).toBe('a'.repeat(64));
+    expect((job.options as Record<string, unknown>).prepared).toEqual(prepared);
+  });
+
+  it('a record about other bytes, or no answer at all, hands over none', async () => {
+    for (const prep of [
+      {
+        contentId: 'a'.repeat(64),
+        prepared: {
+          materialId: SOURCE,
+          driveVersion: 'b'.repeat(64),
+          detectedStartSeconds: 0,
+          detectedEndSeconds: 0,
+          unsupportedReason: 'hevc'
+        }
+      },
+      { contentId: 'not-a-content-id', prepared: null },
+      'nonsense'
+    ]) {
+      const f = world(lease(), { prep });
+      const job = (
+        (await claimSpaceCatalogVariantJob(f.deps, body)) as { job: Record<string, unknown> }
+      ).job;
+      expect(job.videoDriveVersion).toBeUndefined();
+      expect((job.options as Record<string, unknown>).prepared).toBeNull();
+    }
   });
 
   it('a space whose pictures come from the agent’s library draws none', async () => {
@@ -344,7 +401,8 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
         'service_read_space_materials',
         'issue_team_transfer_grant',
         'issue_team_transfer_grant',
-        'issue_team_transfer_grant'
+        'issue_team_transfer_grant',
+        'service_space_restitch_prep'
       ]);
       const tickets = f.calls
         .filter(([name]) => name === 'issue_team_transfer_grant')
@@ -389,7 +447,8 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
       expect(f.names()).toEqual([
         'service_claim_space_catalog_variant',
         'issue_team_transfer_grant',
-        'issue_team_transfer_grant'
+        'issue_team_transfer_grant',
+        'service_space_restitch_prep'
       ]);
       expect((answer as { job: Record<string, unknown> }).job.operationId).toBe(OPERATION);
     });

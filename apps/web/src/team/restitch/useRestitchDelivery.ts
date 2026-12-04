@@ -36,6 +36,7 @@ import { ensureRestitchImages } from './images';
 import { prepareRestitchScreens } from './screens';
 import { nativeManualRestitchSupported, runNativeManualRestitch } from './native-delivery';
 import { announceRestitchPrep } from '../workspace/restitch/useRestitchReadiness';
+import { restitchSourceVersion } from './restitch-version';
 
 export type RestitchDeliveryPhase =
   /** Waiting for the person to say where it goes — asked once per space, then remembered. */
@@ -289,8 +290,13 @@ export function useRestitchDelivery(teamId: string) {
           reportError(capability === 'too-old' ? 'AGENT_UPDATE_REQUIRED' : 'AGENT_REQUIRED');
           return;
         }
+        // The Drive version, or in an R2 space the content id (owner, 2026-12-04).
+        const version = restitchSourceVersion(teamId, {
+          id: target.materialId,
+          driveVersion: target.driveVersion
+        });
         const found = await teamApi.getMaterialRestitchPrep(teamId, [target.materialId]);
-        const prepared = usablePrep(found.get(target.materialId) ?? null, target.driveVersion);
+        const prepared = usablePrep(found.get(target.materialId) ?? null, version);
         if (controller.signal.aborted) throw new Error('PROCESS_CANCELED');
         flow.cacheState = prepared ? 'warm' : 'cold';
         failureStage = 'download';
@@ -349,7 +355,7 @@ export function useRestitchDelivery(teamId: string) {
         // What the run had to work out is worth more than this delivery: stored, the next
         // member's download of the same material skips it entirely.
         const discovered = (saved as { discovered?: unknown }).discovered;
-        if (discovered && target.driveVersion) {
+        if (discovered && version) {
           const record = discovered as Omit<
             MaterialRestitchPrep,
             'materialId' | 'driveVersion' | 'preparedAt'
@@ -358,7 +364,7 @@ export function useRestitchDelivery(teamId: string) {
             .setMaterialRestitchPrep({
               ...record,
               materialId: target.materialId,
-              driveVersion: target.driveVersion,
+              driveVersion: version,
               /* The agent's own stamp, never one invented here: the agent ships separately
                  and can be older than this page. An agent that sends none leaves a record at
                  version zero, which no build claims, so it is simply never reused. */

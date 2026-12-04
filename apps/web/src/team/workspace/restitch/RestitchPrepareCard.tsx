@@ -49,7 +49,7 @@ export function RestitchPrepareCard({
   state,
   readiness,
   connected,
-  driveConnected,
+  storageReady,
   off,
   onStart,
   onPause
@@ -58,7 +58,11 @@ export function RestitchPrepareCard({
   readiness: RestitchReadiness | null;
   /** The Soty app is running on this computer; it does the reading. */
   connected: boolean;
-  driveConnected: boolean;
+  /**
+   * The space's files can be read: a Drive space has its drive connected; a space on Soty
+   * storage (R2) always can (owner, 2026-12-04).
+   */
+  storageReady: boolean;
   /** Both screens off: there is nothing to prepare for. */
   off: boolean;
   onStart: () => void;
@@ -122,9 +126,9 @@ export function RestitchPrepareCard({
       }).format(new Date(readiness.lastPreparedAt))
     : null;
 
-  const blocked = !driveConnected || off;
+  const blocked = !storageReady || off;
   const status = (() => {
-    if (!driveConnected) return t('teamRestitchPrepareNoDrive');
+    if (!storageReady) return t('teamRestitchPrepareNoDrive');
     if (off) return t('teamRestitchPrepareNeedsDefaults');
     if (state.phase === 'folder' || state.phase === 'listing')
       return t('teamRestitchBoostCounting');

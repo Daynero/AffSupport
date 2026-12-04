@@ -2,9 +2,13 @@
  * One slot's pool of pictures, as the space's settings show it (030).
  *
  * The pictures of a space are not on anybody's computer: they are files and folders of the
- * connected Drive, chosen with the same pickers the tasks and the catalog use, and the server
- * says what each source is worth right now — how many pictures it gives, which were skipped
- * and why, whether it is still there at all. Nothing here uploads anything anywhere.
+ * space, chosen with the same pickers the tasks and the catalog use, and the server says what
+ * each source is worth right now — how many pictures it gives, which were skipped and why,
+ * whether it is still there at all. Nothing here uploads anything anywhere.
+ *
+ * A space on Soty storage (R2) has no Drive, so its pool never speaks of one (owner,
+ * 2026-12-04): the server does not answer the Drive states there (20261226950000), and should
+ * one arrive all the same it reads as plainly unavailable.
  */
 
 import { useState } from 'react';
@@ -13,7 +17,8 @@ import type {
   RestitchPoolSummary,
   RestitchSlot,
   RestitchSource,
-  RestitchSourceInput
+  RestitchSourceInput,
+  StorageBackend
 } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
 import { Badge, Button, FadeImage, IconButton } from '../../components/ui/index';
@@ -39,6 +44,21 @@ const AVAILABILITY_KEYS: Record<RestitchSource['availability'], TranslationKey |
   disconnected: 'teamRestitchSourceDisconnected'
 };
 
+/** The states that only a Drive space has; an R2 space says none of them. */
+const DRIVE_ONLY: ReadonlySet<RestitchSource['availability']> = new Set([
+  'out_of_root',
+  'pending',
+  'disconnected'
+]);
+
+function availabilityKey(
+  availability: RestitchSource['availability'],
+  storage?: StorageBackend
+): TranslationKey | null {
+  if (storage === 'r2' && DRIVE_ONLY.has(availability)) return 'teamRestitchSourceUnavailable';
+  return AVAILABILITY_KEYS[availability];
+}
+
 /** What the server stores back when a source is kept: its reference, never its bytes. */
 function inputOf(source: RestitchSource): RestitchSourceInput {
   if (source.materialId) return { materialId: source.materialId };
@@ -53,7 +73,8 @@ export function RestitchSourcePool({
   client,
   onChange,
   thumbnailFor,
-  builtin
+  builtin,
+  storage
 }: {
   teamId: string;
   slot: RestitchSlot;
@@ -70,6 +91,8 @@ export function RestitchSourcePool({
    * tile, so "nothing chosen" reads as "this is what will be used" rather than as a gap.
    */
   builtin?: { picture: string; label: string } | null;
+  /** Where the space keeps its files (see the head of this file). */
+  storage?: StorageBackend;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -110,7 +133,7 @@ export function RestitchSourcePool({
           )}
           {pool.sources.map(source => {
             const key = source.materialId ?? source.driveFileId ?? source.name;
-            const reason = AVAILABILITY_KEYS[source.availability];
+            const reason = availabilityKey(source.availability, storage);
             const skippedHere =
               source.skipped.format + source.skipped.size + source.skipped.animated;
             const thumbnail =

@@ -3417,6 +3417,9 @@ export const en = {
     'You can process in this space but not download its files, and the re-stitch pictures live there. Ask the owner for download access.',
   teamRestitchSourcesInvalid:
     'A screen picture is unavailable: the file was deleted, is not an image, or its Google Drive is disconnected. Choose the pictures again in the re-stitching settings.',
+  // A space on Soty storage (R2) has no Drive to blame (owner, 2026-12-04).
+  teamRestitchSourcesInvalidR2:
+    'A screen picture is unavailable: the file was deleted or is not an image. Choose the pictures again in the re-stitching settings.',
   teamRestitchSourcesTooMany: 'A pool can hold at most 500 sources.',
   teamRestitchClientOutdated:
     'This page is too old for the space’s re-stitch settings. Reload it to continue.',
@@ -3428,6 +3431,7 @@ export const en = {
     'The chosen picture is animated or cannot be decoded, so it was skipped.',
   teamRestitchSourceDisconnected: 'The space is not connected to Google Drive.',
   teamRestitchSourceTrashed: 'In the bin',
+  teamRestitchSourceUnavailable: 'Unavailable',
   teamRestitchSourceMissing: 'Deleted',
   teamRestitchSourceOutOfRoot: 'Outside the connected folder',
   teamRestitchSourceUnsupported: 'Not a picture the app can stitch',

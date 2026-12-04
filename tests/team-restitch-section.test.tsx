@@ -148,10 +148,23 @@ const emptyListing: RestitchSourcesListing = {
 };
 
 describe('a space’s re-stitching settings', () => {
-  it('keeps re-stitching settings available without offering Drive preparation in an R2 space', async () => {
-    renderSection(client(), { ...owned, storageBackend: 'r2' });
+  it('offers preparation in an R2 space without asking for a drive (owner, 2026-12-04)', async () => {
+    renderSection(client(), {
+      ...owned,
+      storageBackend: 'r2',
+      connectionState: 'none'
+    });
     expect(await screen.findByRole('switch', { name: 'Start' })).toBeTruthy();
-    expect(screen.queryByText('Re-stitched videos in seconds')).toBeNull();
+    expect(screen.getByText('Re-stitched videos in seconds')).toBeTruthy();
+    expect(screen.queryByText('Connect a drive first — the prepared files live there.')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Google Drive/);
+  });
+
+  it('a Drive space without its drive is still told to connect one', async () => {
+    renderSection(client(), { ...owned, connectionState: 'none' });
+    expect(
+      await screen.findByText('Connect a drive first — the prepared files live there.')
+    ).toBeTruthy();
   });
 
   it('works out of the box when nobody has set it up, with Soty’s standard pictures', async () => {

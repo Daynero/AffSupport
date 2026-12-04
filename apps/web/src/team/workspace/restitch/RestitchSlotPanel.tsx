@@ -11,7 +11,8 @@ import { Image as ImageIcon, Timer } from 'lucide-react';
 import type {
   RestitchPoolSummary,
   RestitchSlot,
-  RestitchSourceInput
+  RestitchSourceInput,
+  StorageBackend
 } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../../components/icons';
 import { Collapse, Input, RadioGroup, Switch } from '../../../components/ui/index';
@@ -30,7 +31,8 @@ export function RestitchSlotPanel({
   poolsEditable,
   poolClient,
   onPoolChange,
-  thumbnailFor
+  thumbnailFor,
+  storage
 }: {
   teamId: string;
   slot: RestitchSlot;
@@ -42,6 +44,8 @@ export function RestitchSlotPanel({
   poolClient?: RestitchSourcePoolClient;
   onPoolChange: (slot: RestitchSlot, items: RestitchSourceInput[]) => void;
   thumbnailFor?: (materialId: string) => string | null;
+  /** Where the space keeps its files; an R2 space's pool never speaks of Drive. */
+  storage?: StorageBackend;
 }) {
   const { t } = useI18n();
   const enabled = slot === 'start' ? form.startEnabled : form.endEnabled;
@@ -85,6 +89,7 @@ export function RestitchSlotPanel({
               client={poolClient}
               onChange={onPoolChange}
               thumbnailFor={thumbnailFor}
+              storage={storage}
               builtin={
                 builtin
                   ? { picture: BUILTIN_PICTURES[slot], label: t('teamRestitchBuiltinName') }

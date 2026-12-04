@@ -25,6 +25,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usablePrep } from '@video-compressor/shared';
 import { teamApi } from '../../../api/team';
 import { listVideos } from '../../restitch/useRestitchPreparation';
+import { restitchSourceVersion } from '../../restitch/restitch-version';
 
 export interface RestitchReadiness {
   total: number;
@@ -119,7 +120,7 @@ export function useRestitchReadiness(
       let lastPreparedAt: string | null = null;
       for (const video of videos) {
         const prep = known.get(video.id) ?? null;
-        if (!usablePrep(prep, video.driveVersion)) continue;
+        if (!usablePrep(prep, restitchSourceVersion(teamId, video))) continue;
         ready += 1;
         if (prep && (!lastPreparedAt || prep.preparedAt > lastPreparedAt))
           lastPreparedAt = prep.preparedAt;

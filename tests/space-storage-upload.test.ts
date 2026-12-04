@@ -374,6 +374,12 @@ describe('complete', () => {
     )![1];
     expect(marked.p_object_etag).toBe(multipartObjectEtag([PART_MD5]));
     expect(String(marked.p_object_etag)).toMatch(/^[0-9a-f]{32}-1$/u);
+    // One part: its ETag is the md5 of the whole file, kept on the object for re-stitch
+    // pictures (20261226950000).
+    const committed = db.rpc.mock.calls.find(
+      ([name]) => name === 'service_complete_space_upload'
+    )![1];
+    expect((committed.p_input as Record<string, unknown>).md5).toBe(PART_MD5);
     const second = await completeUpload(UPLOAD, { teamId: TEAM }, d);
     expect(second.id).toBe(first.id);
     expect(db.state.commits).toBe(1);
@@ -397,6 +403,11 @@ describe('complete', () => {
     expect(result.id).toBe(MATERIAL);
     expect(calls).toContain('head');
     expect(calls).not.toContain('complete');
+    // No parts left to read an md5 from: the commit names none rather than guessing.
+    const committed = db.rpc.mock.calls.find(
+      ([name]) => name === 'service_complete_space_upload'
+    )![1];
+    expect((committed.p_input as Record<string, unknown>).md5).toBeUndefined();
   });
 
   it('parts that do not make the declared content are refused, aborted and never committed', async () => {
