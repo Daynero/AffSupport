@@ -23,12 +23,6 @@ export interface CatalogVideoRowProgress {
    * an endless "waiting for video preparation".
    */
   backgroundStalled?: true;
-  /**
-   * Why the server itself stopped a `canceled` set of first videos (2026-12-04): no computer was
-   * ever going to make them (AGENT_REQUIRED) or its background work never took them
-   * (AGENT_STALLED). Absent when a person pressed stop. The manager offers to run them again.
-   */
-  cancelCode?: string;
   /** 062: with several videos, the first creative whose restitch did not settle. */
   failedOrdinal?: number;
   /**
@@ -128,9 +122,6 @@ export function parseCatalogVideoRowProgress(value: unknown): CatalogVideoRowPro
     // Advisory: an unknown code is kept, a malformed one dropped — never the whole progress (072).
     ...(isWaitCode(row.waitReason) ? { waitReason: row.waitReason } : {}),
     ...(isWaitCode(row.waitCode) ? { waitCode: row.waitCode } : {}),
-    ...(row.state === 'canceled' && isWaitCode(row.cancelCode)
-      ? { cancelCode: row.cancelCode }
-      : {}),
     // Anything but `true` is ignored rather than refused: it is advisory only.
     ...(row.backgroundStalled === true ? { backgroundStalled: true as const } : {}),
     // Advisory as well: an out-of-range ordinal is dropped, not refused.
