@@ -28,6 +28,7 @@ export function profilePatchMatches(snapshot: CatalogSnapshot, patch: CatalogUpd
     'refreshImages',
     'refreshTexts',
     'growProducts',
+    'changeIds',
     'randomLinkVariation',
     'restitch'
   ] as const) {

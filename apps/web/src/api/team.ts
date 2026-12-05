@@ -564,6 +564,8 @@ function catalogUpdateProfileFrom(value: unknown, snakeCase = false): CatalogUpd
   const refreshTexts = get('refreshTexts', 'refresh_texts');
   const growProducts = get('growProducts', 'grow_products');
   const growCount = catalogGrowCountFrom(get('growCount', 'grow_count'));
+  // Absent on a server that always changes IDs; anything but a boolean is not followed.
+  const changeIds = get('changeIds', 'change_ids');
   const randomLinkVariation = get('randomLinkVariation', 'random_link_variation');
   const restitch = row.restitch;
   const videoVariantCount = get('videoVariantCount', 'video_variant_count');
@@ -620,6 +622,7 @@ function catalogUpdateProfileFrom(value: unknown, snakeCase = false): CatalogUpd
     refreshTexts,
     growProducts,
     ...(growCount !== undefined ? { growCount } : {}),
+    ...(typeof changeIds === 'boolean' ? { changeIds } : {}),
     randomLinkVariation,
     restitch,
     ...(typeof videoVariantCount === 'number' ? { videoVariantCount } : {}),
@@ -3170,6 +3173,8 @@ export const teamApi = {
               ...(typeof catalogGrowCountFrom(snapshot.growCount) === 'number'
                 ? { growCount: catalogGrowCountFrom(snapshot.growCount) }
                 : {}),
+              // Frozen only when the round kept its IDs; absent = the round changed them.
+              ...(snapshot.changeIds === false ? { changeIds: false } : {}),
               randomLinkVariation: snapshot.randomLinkVariation,
               restitch: snapshot.restitch
             };
@@ -3870,6 +3875,41 @@ export const teamApi = {
     const saved = catalogGrowCountFrom(data);
     if (saved === undefined) throw new TeamApiError('INVALID_RESPONSE', false);
     return saved;
+  },
+
+  /** Whether new catalogs change their IDs at an update; true on a server without the choice. */
+  async getCatalogUpdaterChangeIds(teamId: string): Promise<boolean> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_team_catalog_updater_change_ids', { p_team: teamId })
+    );
+    if (error?.code === 'PGRST202') return true;
+    throwRpc(error);
+    if (typeof data !== 'boolean') throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
+  },
+
+  async setCatalogUpdaterChangeIds(
+    teamId: string,
+    change: boolean,
+    options?: CatalogMutationOptions
+  ): Promise<boolean> {
+    const actor = catalogMutationActor(options);
+    const { data, error } = await withFreshSession(
+      () =>
+        abortable(
+          requireSupabaseClient().rpc('set_team_catalog_updater_change_ids_as_actor', {
+            p_team: teamId,
+            p_change: change,
+            p_expected_actor: actor
+          }),
+          options ?? {}
+        ),
+      options
+    );
+    if (error?.code === 'PGRST202') throw new TeamApiError('CATALOG_COMMAND_UNSUPPORTED', false);
+    throwRpc(error);
+    if (typeof data !== 'boolean') throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
   },
 
   async readCatalogPublication(

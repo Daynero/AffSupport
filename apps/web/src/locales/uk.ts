@@ -3295,8 +3295,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterRestitchReady: 'Резервне відео готове.',
   catalogUpdaterRestitchPreparing: 'Комп’ютерний агент готує резервне відео.',
   catalogUpdaterRestitchWaiting: 'Резервне відео ще не готове. Доступність агента не підтверджено.',
-  catalogUpdaterLinkVariationEffect:
-    'Додає випадкову варіацію до посилань товарів. Кожне оновлення також замінює ID товарів.',
+  catalogUpdaterLinkVariationEffect: 'Додає випадкову варіацію до посилань товарів.',
   catalogUpdaterImagesEffect:
     'Обирає доступні зображення. Якщо оновлення текстів вимкнене, картинки мають відповідати збереженим назвам і описам.',
   catalogUpdaterTextsEffect:
@@ -3319,6 +3318,10 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterRestitchEffect:
     'Готує нову копію відео з налаштуваннями простору й замінює її в каталозі. Ручне оновлення чекає завершення підготовки.',
   catalogUpdaterIds: 'ID товарів',
+  catalogUpdaterIdsEffect:
+    'Кожне оновлення дає товарам нові ID. Коли вимкнено, товари зберігають свої ID, а нові ID отримують лише додані товари.',
+  catalogDefaultsIdsAction: 'Змінювати ID товарів',
+  catalogDefaultsIdsKept: 'Не змінювати ID',
   catalogUpdaterFilterStatus: 'Стан',
   catalogUpdaterFilterInterval: 'Частота',
   catalogUpdaterFilterAll: 'Усі каталоги',

@@ -148,6 +148,7 @@ export function CatalogUpdaterWindows({
           <CatalogIconLegend
             teamId={teamId}
             videoR2={videoR2.available}
+            ids={rows.some(row => row.profile?.changeIds !== undefined)}
             onOpenSettings={href =>
               guard(() => {
                 setLegendOpen(false);
@@ -322,6 +323,7 @@ export function CatalogUpdaterWindows({
                       teamId={teamId}
                       videoR2={videoR2.available}
                       growCount={row.profile.growProducts ? row.profile.growCount : null}
+                      ids={row.profile.changeIds !== undefined}
                       onOpenSettings={href =>
                         guard(() => {
                           setLegendOpen(false);

@@ -42,7 +42,8 @@ function restorePatch(
     'randomLinkVariation',
     'refreshImages',
     'refreshTexts',
-    'growProducts'
+    'growProducts',
+    'changeIds'
   ] as const)
     if ((legacyImages || key !== 'refreshImages') && receipt.patch[key] !== undefined)
       patch[key] = receipt.before.profile[key];

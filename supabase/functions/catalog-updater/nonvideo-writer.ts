@@ -21,6 +21,34 @@ import {
 import type { ClaimedCatalog, CatalogNonVideoUpdate } from './worker.ts';
 export const CATALOG_NONVIDEO_MARKER = 'soty_catalog_updater';
 const uncertain = () => new TeamFunctionError('PROCESS_RESULT_UNCERTAIN', { retryable: false });
+
+/**
+ * The ID cells of a Drive catalog's tab, product rows only; null when the sheet has no catalog
+ * tab or column to read. For a catalog that keeps its IDs and has none on record (one last
+ * written before the updater recorded them): the caller checks that what comes back names
+ * every product once, so a column someone edited is not followed.
+ */
+export async function readCatalogSheetIds(
+  drive: Pick<GoogleDriveClient, 'getNativeSpreadsheetSheets' | 'readNativeCatalogColumns'>,
+  item: Pick<ClaimedCatalog, 'driveFileId' | 'productCount'>
+): Promise<string[] | null> {
+  const id = PRODUCT_CATALOG_TEMPLATE.findIndex(column => column.source.kind === 'contentId');
+  // The reader takes two columns; the video column is the one every catalog tab has.
+  const other = catalogVideoColumnIndices()[0]!;
+  const sheet = (await drive.getNativeSpreadsheetSheets(item.driveFileId)).find(
+    s => s.title === PRODUCT_CATALOG_SHEET_NAME
+  );
+  if (!sheet || sheet.columnCount <= Math.max(id, other)) return null;
+  const [ids] = await drive.readNativeCatalogColumns({
+    fileId: item.driveFileId,
+    sheetName: PRODUCT_CATALOG_SHEET_NAME,
+    columns: [id, other],
+    rowCount: sheet.rowCount,
+    expectedRows: item.productCount + 2,
+    tolerant: true
+  });
+  return (ids ?? []).slice(2);
+}
 /** Scoped hosted lease + actual bounded stored cells. A missing active pointer
  * is never used as evidence that an old spreadsheet contains blank cells. */
 export function createCatalogNonVideoUpdater(
@@ -165,6 +193,9 @@ export function createCatalogNonVideoUpdater(
       videoCells: cells.slice(2),
       ...(imageCells ? { imageCells: imageCells.slice(2) } : {}),
       ...(Array.isArray(c.recipeRowIds) ? { recipeRowIds: c.recipeRowIds as string[] } : {}),
+      // The ID column came with the first preserved column's read. Kept only as the last
+      // word for a catalog that keeps its IDs and has none on record; the worker checks it.
+      productIds: (reads[0]?.[0] ?? []).slice(2),
       async write(rows, marker) {
         if (rows.length !== productCount + 2) throw uncertain();
         await drive.writeNativeSpreadsheetCells({

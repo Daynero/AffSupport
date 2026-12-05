@@ -70,6 +70,7 @@ export function beginCatalogUiFlow(
       | 'refreshImages'
       | 'refreshTexts'
       | 'growProducts'
+      | 'changeIds'
       | 'updateInterval';
   } = {},
   tracker: Tracker = analytics
