@@ -70,7 +70,11 @@ const refuse = (code: ConstructorParameters<typeof TeamFunctionError>[0]): never
   throw new TeamFunctionError(code, { retryable: false });
 };
 
-async function call(rpc: Rpc, name: string, args: Record<string, unknown>): Promise<unknown> {
+export async function call(
+  rpc: Rpc,
+  name: string,
+  args: Record<string, unknown>
+): Promise<unknown> {
   try {
     return await rpc(name, args);
   } catch (cause) {
@@ -81,7 +85,7 @@ async function call(rpc: Rpc, name: string, args: Record<string, unknown>): Prom
 
 const signalOf = (deps: { signal?: AbortSignal }) => deps.signal ?? new AbortController().signal;
 
-function randomToken(): string {
+export function randomToken(): string {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
@@ -114,7 +118,7 @@ function journalOf(deps: DerivativeDeps) {
       .catch(() => undefined);
 }
 
-async function recorded<T>(deps: DerivativeDeps, teamId: string, work: () => Promise<T>) {
+export async function recorded<T>(deps: DerivativeDeps, teamId: string, work: () => Promise<T>) {
   const record = journalOf(deps);
   try {
     const value = await work();
@@ -153,7 +157,7 @@ function parseDeclarations(value: unknown, slots: readonly SpaceDerivativeVarian
   return out;
 }
 
-async function signStaged(
+export async function signStaged(
   bucket: SpaceDerivativeBucket,
   staged: ReadonlyArray<{
     variant: SpaceDerivativeVariant;
@@ -199,7 +203,13 @@ export type CheckedDerivative = Omit<StagedDerivative, 'stagingKey'> & {
  * removed best-effort; the lifecycle rule on `u/` takes what is left.
  */
 export async function settleStagedDerivatives(
-  input: { teamId: string; contentId: string; staged: readonly StagedDerivative[] },
+  input: {
+    teamId: string;
+    contentId: string;
+    staged: readonly StagedDerivative[];
+    /** Recipe 2 is a sprite made again by a page (20261228500000); everything else is 1. */
+    recipeVersion?: number;
+  },
   bucket: SpaceDerivativeBucket,
   signal: AbortSignal
 ): Promise<CheckedDerivative[]> {
@@ -208,7 +218,7 @@ export async function settleStagedDerivatives(
     const target = spaceDerivativeKey(
       input.teamId,
       input.contentId,
-      SPACE_DERIVATIVE_RECIPE_VERSION,
+      input.recipeVersion ?? SPACE_DERIVATIVE_RECIPE_VERSION,
       item.variant
     );
     const { stagingKey, ...declared } = item;

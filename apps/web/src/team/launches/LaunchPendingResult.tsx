@@ -7,6 +7,7 @@ import {
 import { Badge, Button, Card } from '../../components/ui/index.js';
 import { useI18n } from '../../i18n.js';
 import { CopyResultField } from './CopyResultField.js';
+import { LaunchNotesResult } from './LaunchNotes.js';
 
 /** The states in which the server is still working towards a result. */
 const RESULT_IN_FLIGHT: readonly LaunchGenerationState[] = [
@@ -75,13 +76,16 @@ export function LaunchPendingResult({
   sources,
   catalogName,
   onCopied,
-  onCopyOutcome
+  onCopyOutcome,
+  showNotes = true
 }: {
   config: LaunchDraft;
   sources: LaunchSourceSnapshot | null;
   catalogName?: string | null;
   onCopied?: (field: string, value: string) => void;
   onCopyOutcome?: (field: 'catalog_name' | 'campaign_name', outcome: 'success' | 'failure') => void;
+  /** Off where the previous result stands below with the same notes. */
+  showNotes?: boolean;
 }) {
   const { t } = useI18n();
   const campaigns = launchNamingPreview(config, sources ?? {});
@@ -143,6 +147,8 @@ export function LaunchPendingResult({
           <strong>{t('launchesAdvertisingUrl')}</strong>
           <p className="m-0 text-ink-muted">{t('launchesPendingLink')}</p>
         </div>
+        {/* Owner, 2026-12-05: the notes are read while the videos are still being made. */}
+        {showNotes && <LaunchNotesResult notes={config.notes ?? []} disabled={false} />}
       </div>
     </Card>
   );

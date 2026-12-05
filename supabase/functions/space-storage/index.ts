@@ -14,6 +14,12 @@ import { writeSpaceStorageJournal } from '../_shared/space-storage-journal.ts';
 import { parseJsonBody } from '../_shared/validation.ts';
 import { parseCatalogVariantRunCommand, runCatalogVariant } from './catalog-variants.ts';
 import {
+  claimSpriteRebuild,
+  finishSpriteRebuild,
+  rebuiltSprites,
+  stageSpriteRebuild
+} from './sprite-rebuild.ts';
+import {
   claimPageUpdaterSpare,
   completePageUpdaterSpare,
   heartbeatPageUpdaterSpare
@@ -324,6 +330,14 @@ Deno.serve(async request => {
       );
     if (route === '/derivatives/claim')
       return successResponse(await claimDerivativeJob(body.value, upload), cors);
+    if (route === '/sprites/claim')
+      return successResponse(await claimSpriteRebuild(body.value, upload), cors);
+    if (route === '/sprites/stage')
+      return successResponse(await stageSpriteRebuild(body.value, upload), cors);
+    if (route === '/sprites/finish')
+      return successResponse(await finishSpriteRebuild(body.value, upload), cors);
+    if (route === '/sprites/rebuilt')
+      return successResponse(await rebuiltSprites(body.value, upload), cors);
     if (uploadId && route === '/uploads/{id}/abort')
       return successResponse(
         await abortUpload(uploadId, parseTeamCommand(body.value), upload),

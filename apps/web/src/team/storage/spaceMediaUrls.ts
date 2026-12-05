@@ -3,6 +3,7 @@ import {
   spaceFilesUrl,
   type SpaceDerivativeVariant
 } from '@video-compressor/shared';
+import { spriteAddressesChanged, spriteRecipeOf } from './spriteRecipes';
 import { privateCacheActor, privateCacheEpoch, registerPrivateCache } from '../private-cache-scope';
 
 /**
@@ -71,8 +72,12 @@ function save(actor: string): void {
   }, 500);
 }
 
+/** A sprite made again has a recipe (and a key) of its own (20261228500000). */
+const recipeOf = (teamId: string, contentId: string, variant: SpaceDerivativeVariant) =>
+  variant === 'sprite' ? spriteRecipeOf(teamId, contentId) : SPACE_DERIVATIVE_RECIPE_VERSION;
+
 const keyOf = (teamId: string, contentId: string, variant: SpaceDerivativeVariant | null) =>
-  `${teamId}/${contentId}/${variant === null ? 'o' : `${SPACE_DERIVATIVE_RECIPE_VERSION}/${variant}`}`;
+  `${teamId}/${contentId}/${variant === null ? 'o' : `${recipeOf(teamId, contentId, variant)}/${variant}`}`;
 
 /** The kept URL of one picture (or the original), or a new one from this grant, then kept. */
 export function stableSpaceMediaUrl(input: {
@@ -90,7 +95,10 @@ export function stableSpaceMediaUrl(input: {
       grant: input.grant,
       ...(input.variant
         ? {
-            derivative: { recipeVersion: SPACE_DERIVATIVE_RECIPE_VERSION, variant: input.variant }
+            derivative: {
+              recipeVersion: recipeOf(input.teamId, input.contentId, input.variant),
+              variant: input.variant
+            }
           }
         : {})
     });
@@ -128,6 +136,25 @@ export function forgetSpaceMediaUrl(
   const removed = urls.delete(keyOf(teamId, contentId, variant));
   if (removed) save(actor);
   return removed;
+}
+
+/**
+ * A kept address that was refused, by the address itself: for a surface that holds only the URL
+ * (a launch card, a task's attachment). True when it was kept and is now forgotten; the
+ * surfaces that build sprite addresses then draw again with one from the current grant.
+ */
+export function forgetSpaceMediaAddress(url: string): boolean {
+  const actor = privateCacheActor();
+  if (!actor) return false;
+  load(actor);
+  for (const [key, kept] of urls) {
+    if (kept !== url) continue;
+    urls.delete(key);
+    save(actor);
+    spriteAddressesChanged();
+    return true;
+  }
+  return false;
 }
 
 /** Tests, and a sign-out: nothing of this person is kept. */

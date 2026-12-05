@@ -36,6 +36,7 @@ import type { TaskAccountScope } from '../tasks/useTasks';
 import type { StorageChipClient } from '../storage/StorageChip';
 import { useStorageHealth, type StorageHealthClient } from '../storage/useStorageHealth';
 import { spaceOnR2 } from '../storage/spaceSignals';
+import { useSpriteRebuilder } from '../storage/useSpriteRebuilder';
 import type { SpaceSettingsClient } from './SpaceSettings';
 import { SettingsDialog } from './SettingsDialog';
 import { CatalogUpdaterDialog } from '../catalog-updater/CatalogUpdaterDialog';
@@ -243,7 +244,7 @@ export function WorkspaceShell({
   const auth = useOptionalAuth();
   const user = auth?.user;
   usePrivateCacheEpoch();
-  const { activeTeam, teams, revision, can, notifyStateChanged } = useTeam();
+  const { activeTeam, teams, revision, updaterRevision, can, notifyStateChanged } = useTeam();
   const { push } = useToasts();
   const agent = useOptionalAgent();
   const connectedToDrive = activeTeam?.connectionState === 'connected';
@@ -553,6 +554,7 @@ export function WorkspaceShell({
         ? { actorId: user.id, sessionKey: String(privateCacheActorEpoch()) }
         : undefined,
     onSetupStage: observeBackgroundSetup,
+    wake: updaterRevision,
     enabled:
       catalogUpdater.state?.state === 'running' &&
       catalogUpdater.state.restitch &&
@@ -562,6 +564,10 @@ export function WorkspaceShell({
     onOutdated: () => push({ tone: 'error', text: t('teamRestitchClientOutdated') }),
     onAgentOutdated: () => push({ tone: 'error', text: t('teamRestitchAgentTooOld') })
   });
+
+  // Owner, 2026-12-05: an R2 video whose hover frames came out as two pictures has them made
+  // again by this page while the space is open.
+  useSpriteRebuilder(teamId, spaceOnR2(teamId, activeTeam) && can('download'));
 
   /** An explorer address that keeps the current folder and view. */
   /*

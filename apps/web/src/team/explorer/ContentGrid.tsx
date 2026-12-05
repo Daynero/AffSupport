@@ -36,6 +36,7 @@ import { displayedSize, formatDate } from '../../format';
 import { isR2Space, spaceMaterialOf, spaceMaterialUrl } from '../../api/space-storage';
 import { forgetSpaceMediaUrl } from '../storage/spaceMediaUrls';
 import { TileHoverFrames } from './TileHoverFrames';
+import { useSpriteRecipesVersion } from '../storage/spriteRecipes';
 import { KIND_LABEL, KIND_REASON, previewSummary } from './rowKinds';
 import { knownBroken, markBroken } from './brokenPictures';
 import { KindIcon } from './KindIcon';
@@ -320,6 +321,8 @@ function Tile({
   /** The file open in the pane is one of them: the tile says whose it is. */
   companionSelected?: boolean;
 }) {
+  // A sprite made again (recipe 2) has an address of its own: build it again when told.
+  useSpriteRecipesVersion();
   const { t, language } = useI18n();
   const pictureKey = `${row.id}:${row.driveVersion}${onR2 ? `:${session?.expiresAt ?? ''}` : ''}`;
   const tileRetried = useRef<string | null>(null);
