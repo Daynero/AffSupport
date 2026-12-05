@@ -4560,3 +4560,10 @@ two tables. The cells people pinned stay in the sheets as last written; the next
 automatic values over them. The catalog-updater function treats a missing
 `service_catalog_sheet_pins` as no pins (PGRST202/42883), so it may stay deployed; the web's «Редагувати таблицю» then fails to
 read and must be rolled back with the migration.
+
+## 20261227900000 — the unfinished catalog creations say their name template
+
+Replaces `public.list_my_unfinished_product_catalog_creations(uuid,uuid)` with the same read plus
+one key, `nameTemplate`, copied from the creation's frozen request. Undo: re-run the function from
+20261207370000 as `create or replace`. The web treats a missing `nameTemplate` as none and shows
+the creation's row as `<video>_vN_catalog`; nothing else reads the key.

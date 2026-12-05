@@ -64,7 +64,8 @@ import { SpaceSettingsLink } from '../SpaceSettingsLink';
 import { useTeam } from '../TeamContext';
 import { CatalogVideoR2Toggle } from './CatalogVideoR2Toggle';
 import { parseTeamRoute } from '../routes';
-import { productCatalogNameFor } from '../materials/tail';
+import { plannedCatalogName, usableNameSnapshot, type CatalogNameTemplate } from './catalogName';
+import type { CatalogNameSnapshot } from '../../api/team';
 import {
   PRODUCT_COUNT_DEFAULT,
   SOURCE_LINK_MAX,
@@ -117,7 +118,10 @@ export interface CreateProductCatalogClient {
     restitchOperationId?: string | null;
     idempotencyKey: string;
     copyVideoToR2?: boolean;
+    nameTemplate?: CatalogNameSnapshot;
   }) => Promise<ProductCatalogCreateResult>;
+  /** The space's catalog template, so the catalog is named as the settings say. */
+  readNameTemplates?: (teamId: string) => Promise<{ catalog: CatalogNameTemplate | null } | null>;
   /** The number the next variation will take, so its name shows before it is made (024). */
   nextProductCatalogVariant?: (teamId: string, videoMaterialId: string) => Promise<number>;
 }
@@ -459,7 +463,37 @@ export function CreateProductCatalogDialog({
       active = false;
     };
   }, [client, replaces, teamId, video.id]);
-  const plannedName = plannedVariant ? productCatalogNameFor(video.name, plannedVariant) : null;
+  /*
+   * The space's catalog template: `undefined` while it is read, so the name is not shown wrong
+   * first. Create waits for the same read, so a quick click cannot name it the old way.
+   */
+  const [catalogTemplate, setCatalogTemplate] = useState<CatalogNameTemplate | null | undefined>(
+    client.readNameTemplates ? undefined : null
+  );
+  const templateRead = useRef<Promise<CatalogNameTemplate | null>>(Promise.resolve(null));
+  useEffect(() => {
+    if (!client.readNameTemplates) return;
+    let active = true;
+    const read = client
+      .readNameTemplates(teamId)
+      .then(value => value?.catalog ?? null)
+      .catch(() => null);
+    templateRead.current = read;
+    void read.then(value => {
+      if (active) setCatalogTemplate(value);
+    });
+    return () => {
+      active = false;
+    };
+  }, [client, teamId]);
+  const plannedName =
+    plannedVariant && catalogTemplate !== undefined
+      ? plannedCatalogName(
+          video.name,
+          plannedVariant,
+          usableNameSnapshot(catalogTemplate, video.name, plannedVariant)
+        )
+      : null;
   useEffect(() => {
     if (!client.catalogCreationPreflight) return;
     let active = true;
@@ -652,6 +686,11 @@ export function CreateProductCatalogDialog({
     setFailure(null);
     let submittedVideoKey: string | null = null;
     try {
+      const nameSnapshot = usableNameSnapshot(
+        await templateRead.current,
+        video.name,
+        plannedVariant ?? 1
+      );
       if (!submitOwns()) return;
       if (videoProtocol && client.createProductCatalogVideo) {
         const owner = submitOwner;
@@ -686,6 +725,7 @@ export function CreateProductCatalogDialog({
           catalogVideoProtocolVersion: 1,
           restitchEnabled: restitch,
           ...(copyVideoToR2 ? { copyVideoToR2: true } : {}),
+          ...(nameSnapshot ? { nameTemplate: nameSnapshot } : {}),
           ...(restitch ? { expectedExecutorId: recoveryInstallation() ?? undefined } : {}),
           videoVariationCount: restitch ? Number(videoDraft.variationCount) : 1,
           videoPublication: publication,
@@ -793,6 +833,7 @@ export function CreateProductCatalogDialog({
         replacesMaterialId: replaces?.id ?? null,
         ...(restitchOperationId ? { restitchOperationId } : {}),
         ...(copyVideoToR2 ? { copyVideoToR2: true } : {}),
+        ...(nameSnapshot ? { nameTemplate: nameSnapshot } : {}),
         // A retry after the video finished must reuse the same catalog operation.
         idempotencyKey: catalogKey
       });

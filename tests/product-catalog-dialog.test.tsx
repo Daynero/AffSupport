@@ -713,6 +713,54 @@ describe('creating a catalog', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('clip_v2_catalog'));
   });
 
+  it('names the catalog by the space catalog template, shown and sent (owner, 2026-12-05)', async () => {
+    // «назви каталогів всюди так як в налаштованому шаблоні»: this window alone sent no template,
+    // so its catalogs took `<video>_vN_catalog` whatever the settings said.
+    const today = new Date().toISOString().slice(0, 10);
+    const client = dialogClient({
+      nextProductCatalogVariant: vi.fn().mockResolvedValue(2),
+      readNameTemplates: vi.fn().mockResolvedValue({
+        catalog: [
+          { kind: 'field', field: 'creative' },
+          { kind: 'separator', text: ' ' },
+          { kind: 'text', text: 'v' },
+          { kind: 'field', field: 'variant' }
+        ]
+      })
+    });
+    renderDialog(client);
+    expect(await screen.findByText('clip v2')).toBeTruthy();
+    expect(screen.queryByText('clip_v2_catalog')).toBeNull();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await user.click(confirm());
+    await waitFor(() =>
+      expect(client.createProductCatalog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          nameTemplate: expect.objectContaining({ date: today, ordinal: 1 })
+        })
+      )
+    );
+  });
+
+  it('keeps the standing name for a space without a catalog template', async () => {
+    const client = dialogClient({
+      nextProductCatalogVariant: vi.fn().mockResolvedValue(2),
+      readNameTemplates: vi.fn().mockResolvedValue({ catalog: null })
+    });
+    renderDialog(client);
+    expect(await screen.findByText('clip_v2_catalog')).toBeTruthy();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await user.click(confirm());
+    await waitFor(() => expect(client.createProductCatalog).toHaveBeenCalled());
+    expect(vi.mocked(client.createProductCatalog).mock.calls[0]![0]).not.toHaveProperty(
+      'nameTemplate'
+    );
+  });
+
   it('opens with the count at 100 and confirm waiting for a link', async () => {
     renderDialog(dialogClient());
     expect(

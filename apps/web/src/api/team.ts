@@ -21,6 +21,8 @@ import {
   type CatalogVideoPreparingResult
 } from './catalog-video-creation';
 import {
+  CATALOG_NAME_FIELDS,
+  isLaunchNameTemplate,
   parseCatalogPublicationSnapshot,
   type CatalogPublicationCommand
 } from '@video-compressor/shared';
@@ -197,11 +199,24 @@ import {
   type TeamTariff
 } from '@video-compressor/shared';
 import type {
+  CatalogNameField,
+  LaunchNameBlock,
   RestitchDrawResult,
   RestitchSlot,
   RestitchSourceInput,
   RestitchSourcesListing
 } from '@video-compressor/shared';
+
+/**
+ * The space's catalog template as it stood when Create was pressed, and the day: the server
+ * names the catalog by it, and a resumed creation keeps the same name (drive-ops
+ * parseCatalogNameTemplateSnapshot).
+ */
+export interface CatalogNameSnapshot {
+  catalog: LaunchNameBlock<CatalogNameField>[];
+  date: string;
+  ordinal: number;
+}
 import { parseFolderSyncStatus, type FolderSyncStatus } from '../team/syncStatus';
 import { parseUpdaterInterval, type UpdaterInterval } from '../team/catalog-updater/limits';
 import type { Database, Json } from '../lib/database.types';
@@ -349,6 +364,8 @@ export interface UnfinishedCatalogCreation {
   unknownCount: number;
   /** A video is being made but the computer making it went quiet. */
   agentSilent: boolean;
+  /** The catalog template the creation was frozen with; null when it takes the standing name. */
+  nameTemplate: CatalogNameSnapshot | null;
 }
 
 function unfinishedCatalogCreationFrom(value: unknown): UnfinishedCatalogCreation | null {
@@ -389,8 +406,21 @@ function unfinishedCatalogCreationFrom(value: unknown): UnfinishedCatalogCreatio
     workingCount: count(row.workingCount) ?? 0,
     queuedCount: count(row.queuedCount) ?? 0,
     unknownCount: count(row.unknownCount) ?? 0,
-    agentSilent: row.agentSilent === true
+    agentSilent: row.agentSilent === true,
+    nameTemplate: catalogNameSnapshotFrom(row.nameTemplate)
   };
+}
+
+function catalogNameSnapshotFrom(value: unknown): CatalogNameSnapshot | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { catalog, date, ordinal } = value as Record<string, unknown>;
+  return isLaunchNameTemplate(catalog, CATALOG_NAME_FIELDS) &&
+    typeof date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/u.test(date) &&
+    typeof ordinal === 'number' &&
+    Number.isSafeInteger(ordinal)
+    ? { catalog, date, ordinal }
+    : null;
 }
 
 /** 022 — the four values every catalog in a space is filled from. */
@@ -4218,6 +4248,7 @@ export const teamApi = {
       replacesMaterialId: string | null;
       idempotencyKey: string;
       copyVideoToR2?: boolean;
+      nameTemplate?: CatalogNameSnapshot;
     },
     options?: { signal?: AbortSignal }
   ): Promise<ProductCatalogCreateResult | CatalogVideoPreparingResult> {
@@ -4266,6 +4297,7 @@ export const teamApi = {
     idempotencyKey: string;
     /** 050: copy the catalog video to R2 and issue the R2 link from the next update on. */
     copyVideoToR2?: boolean;
+    nameTemplate?: CatalogNameSnapshot;
   }): Promise<ProductCatalogCreateResult> {
     return invokeTeamFunction(
       'drive-ops/product-catalog/create',

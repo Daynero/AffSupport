@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Copy, ExternalLink, MoreHorizontal, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { TeamFileOperationResult } from '@video-compressor/shared';
 import type { ProductCatalogSummary, UnfinishedCatalogCreation } from '../../api/team';
-import { teamApi } from '../../api/team';
+import { launchApi, teamApi } from '../../api/team';
 import { Modal } from '../../components/Modal';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import {
@@ -19,7 +19,7 @@ import { isR2Space } from '../../api/space-storage';
 import { useCatalogFeedSpace } from './CatalogFeedAddress';
 import { teamErrorMessageFor } from '../errors';
 import { privateCacheActor } from '../private-cache-scope';
-import { productCatalogNameFor } from '../materials/tail';
+import { plannedCatalogName } from './catalogName';
 import type { RestitchDurationValue } from '../../components/ui/index';
 import { useTeam } from '../TeamContext';
 import { useCatalogVideoR2Team } from './useCatalogVideoR2Team';
@@ -46,7 +46,10 @@ export interface VideoProductCatalogClient extends CreateProductCatalogClient {
   ) => Promise<UnfinishedCatalogCreation[]>;
 }
 
-const defaultClient: VideoProductCatalogClient = teamApi;
+const defaultClient: VideoProductCatalogClient = {
+  ...teamApi,
+  readNameTemplates: teamId => launchApi.nameTemplates(teamId)
+};
 
 type View =
   | { kind: 'loading' }
@@ -252,7 +255,7 @@ export function ProductCatalogMenuDialog({
   }, [watching, load]);
 
   const creationName = (creation: UnfinishedCatalogCreation) =>
-    productCatalogNameFor(video.name, creation.variant);
+    plannedCatalogName(video.name, creation.variant, creation.nameTemplate);
 
   /** Reopen the creation dialog on a creation the server listed, with the person's inputs. */
   const showProgress = (creation: UnfinishedCatalogCreation) => {
