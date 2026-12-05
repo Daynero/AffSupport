@@ -785,6 +785,7 @@ export const en = {
   quickCatalogBatchTitle: 'Quick catalogs · {count}',
   quickCatalogBatchReady: '{ready} of {total} ready',
   quickCatalogBatchReadyFailed: '{ready} of {total} ready · {failed} failed',
+  quickCatalogTimerDone: 'in {time}',
   quickCatalogBatchDelete: 'Delete',
   quickCatalogBatchDeleteTitle: 'Delete quick catalogs ({count})?',
   quickCatalogBatchDeleteBody:

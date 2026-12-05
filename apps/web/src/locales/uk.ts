@@ -779,6 +779,7 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogBatchTitle: 'Швидкі каталоги · {count}',
   quickCatalogBatchReady: 'Готово {ready} з {total}',
   quickCatalogBatchReadyFailed: 'Готово {ready} з {total} · помилок {failed}',
+  quickCatalogTimerDone: 'за {time}',
   quickCatalogBatchDelete: 'Видалити',
   quickCatalogBatchDeleteTitle: 'Видалити швидкі каталоги ({count})?',
   quickCatalogBatchDeleteBody:

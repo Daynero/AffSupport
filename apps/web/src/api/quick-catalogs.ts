@@ -37,6 +37,10 @@ export interface QuickCatalogReceipt {
   id: string;
   attemptKey: string;
   canceled: boolean;
+  /** When the batch was admitted; absent from a server without the timer (20261229300000). */
+  createdAt?: string;
+  /** When its last catalog settled; null while any is still working. */
+  finishedAt?: string | null;
   rows: QuickCatalogRowReceipt[];
 }
 function isVideoProgress(value: unknown): value is { done: number; total: number } {
@@ -49,12 +53,16 @@ function isVideoProgress(value: unknown): value is { done: number; total: number
     Number(value.done) <= Number(value.total)
   );
 }
+const isMoment = (value: unknown) =>
+  typeof value === 'string' && Number.isFinite(Date.parse(value));
 function isReceipt(data: unknown): data is QuickCatalogReceipt {
   return (
     isRecord(data) &&
     isLaunchUuid(data.id) &&
     isLaunchUuid(data.attemptKey) &&
     typeof data.canceled === 'boolean' &&
+    (data.createdAt === undefined || isMoment(data.createdAt)) &&
+    (data.finishedAt == null || isMoment(data.finishedAt)) &&
     Array.isArray(data.rows) &&
     data.rows.length <= 100 &&
     data.rows.every(
@@ -88,6 +96,8 @@ export interface QuickCatalogAttemptSummary {
   active: number;
   /** Its first ready catalogs' names, three at most; empty from a server without them. */
   names: string[];
+  /** When its last catalog settled; null while working, absent from an older server. */
+  finishedAt?: string | null;
 }
 const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
 const isCursor = (value: unknown): value is QuickCatalogCursor & Record<string, unknown> =>
@@ -108,6 +118,7 @@ function isAttemptPage(data: unknown): data is {
         isCursor(item) &&
         isLaunchUuid(item.attemptKey) &&
         ['total', 'ready', 'failed', 'active'].every(key => count(item[key])) &&
+        (item.finishedAt == null || isMoment(item.finishedAt)) &&
         (item.names === undefined ||
           (Array.isArray(item.names) &&
             item.names.length <= 3 &&

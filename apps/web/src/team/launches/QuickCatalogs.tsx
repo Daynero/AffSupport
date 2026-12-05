@@ -53,6 +53,7 @@ import { spaceRouteFor } from '../SpaceSettingsLink';
 import { navigateTo } from '../../lib/navigation';
 import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
+import { QuickCatalogTimer } from './QuickCatalogTimer';
 
 type Row = { id: string; sourceLink: string; config: LaunchDraft };
 /** The longest product count the field takes: the digits of the limit. */
@@ -743,11 +744,18 @@ export function QuickCatalogs({
     <Modal
       title={t('quickCatalogs')}
       headerAction={
-        marks.size > 0 ? (
-          <Button variant="ghost" size="sm" onClick={() => keepMarks(new Set())}>
-            <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            {t('launchesCopyMarksReset')}
-          </Button>
+        marks.size > 0 || (attempt && receipt?.createdAt) ? (
+          <span className="flex items-center gap-2">
+            {attempt && receipt?.attemptKey === attempt && (
+              <QuickCatalogTimer createdAt={receipt.createdAt} finishedAt={receipt.finishedAt} />
+            )}
+            {marks.size > 0 && (
+              <Button variant="ghost" size="sm" onClick={() => keepMarks(new Set())}>
+                <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                {t('launchesCopyMarksReset')}
+              </Button>
+            )}
+          </span>
         ) : undefined
       }
       className="launch-name-modal quick-catalogs-modal"

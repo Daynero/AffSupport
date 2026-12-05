@@ -4756,3 +4756,11 @@ signature, same grants; the budgeted answer gains `nextDueInMs`), and adds
 An older drive-ops ignores `nextDueInMs` and never calls the wake, so the migration can go first.
 Roll back: deploy the previous drive-ops, drop `public.service_wake_quick_catalogs()` and
 `private.quick_catalog_wakes`, and re-run the function body of 20261229100000. No data changes.
+
+## 20261229300000 — a quick catalog batch says how long it took
+
+Adds `private.quick_catalog_finished_at(uuid)` and puts `createdAt` / `finishedAt` into
+`private.quick_catalog_receipt` and `finishedAt` into each entry of
+`public.list_quick_catalog_attempts`. Undo: run both replacements backwards on the two
+functions' definitions, then drop `private.quick_catalog_finished_at`. Pages without the fields
+show no timer; nothing else reads them.

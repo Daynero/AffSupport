@@ -306,3 +306,13 @@
 .quick-catalog-copyable.is-copied {
   color: var(--color-success-text);
 }
+
+/* The batch's own clock in the window's header: counts up, then says how long it took. */
+.quick-catalog-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}

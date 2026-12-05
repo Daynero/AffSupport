@@ -17,6 +17,7 @@ import { useOptionalToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { teamErrorMessageFor } from '../errors';
+import { batchDurationMs, formatBatchDuration } from './QuickCatalogTimer';
 import { localDateValue, type TaskDateFilter } from '../tasks/useTasks';
 
 /**
@@ -170,6 +171,12 @@ export function QuickCatalogList({
                           failed: item.failed
                         })
                       : t('quickCatalogBatchReady', { ready: item.ready, total: item.total })}
+                    {(() => {
+                      const took = batchDurationMs(item.createdAt, item.finishedAt);
+                      return took === null
+                        ? null
+                        : ` · ${t('quickCatalogTimerDone', { time: formatBatchDuration(took) })}`;
+                    })()}
                   </span>
                   {item.active > 0 && (
                     <Progress
