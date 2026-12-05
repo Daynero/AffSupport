@@ -992,9 +992,9 @@
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
-/* The menu trigger is an icon button on the picture, not a word in the caption
-   competing with the file's own name. */
-.team-explorer-share {
+/* «Швидкий запуск» beside the «…», in the place share once had: icon buttons on the picture,
+   not words in the caption competing with the file's own name. */
+.ui-icon-button.team-explorer-quick-launch {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1013,14 +1013,14 @@
   cursor: pointer;
   transition: color var(--dur-micro) var(--ease-standard);
 }
-.team-explorer-share:hover:not(:disabled) {
+.ui-icon-button.team-explorer-quick-launch:hover:not(:disabled) {
   color: var(--color-accent);
 }
-.team-explorer-share:disabled {
+.ui-icon-button.team-explorer-quick-launch:disabled {
   opacity: 0.5;
   cursor: default;
 }
-/* Share sits left of the menu, both the same size, a small gap between. */
+/* «Швидкий запуск» sits left of the menu, both the same size, a small gap between. */
 .team-explorer-row-actions {
   display: inline-flex;
   align-items: center;
@@ -1039,7 +1039,7 @@
  * shadow — legible over a bright image and over a dark one, and rounded enough
  * not to fight the 14px card.
  */
-.team-explorer-tile-actions .team-explorer-share,
+.team-explorer-tile-actions .ui-icon-button.team-explorer-quick-launch,
 .team-explorer-tile-actions .team-row-menu > button {
   border-color: var(--color-border-strong);
   border-radius: var(--radius-md);

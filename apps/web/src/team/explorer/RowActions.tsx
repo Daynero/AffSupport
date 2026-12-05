@@ -11,6 +11,8 @@ import { teamApi } from '../../api/team';
 import { useOptionalAgent } from '../../AgentContext';
 import { useToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
+import { IconButton } from '../../components/ui/index';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { teamErrorMessageFor } from '../errors';
 import { useTeam } from '../TeamContext';
 import { MaterialActionMenu } from '../materials/MaterialActionMenu';
@@ -179,8 +181,24 @@ export function RowActions({
         : undefined
   });
 
+  // The one shortcut a file carries in the explorer (owner, 2026-12-05: «зроби швидкий запуск чи
+  // детальний»): «Швидкий запуск» beside the «…», where «Каталог товарів» once stood; the
+  // detailed launch, and everything else, stays in the menu.
+  const quickLaunch = list.inline.find(entry => entry.action.id === 'launchQuick');
+
   return (
     <>
+      {quickLaunch && (
+        <IconButton
+          label={t(quickLaunch.action.labelKey)}
+          size="md"
+          variant="ghost"
+          className="team-explorer-quick-launch"
+          onClick={quickLaunch.run}
+        >
+          <quickLaunch.action.icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </IconButton>
+      )}
       {/* The same list on the "…" and on a right-click anywhere in the row or
           the tile — where a file manager has taught everyone to look for it
           (024, FR-021). */}
