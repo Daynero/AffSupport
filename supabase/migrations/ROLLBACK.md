@@ -4622,3 +4622,15 @@ functions from the definitions the earlier migrations left, and drop
 `private.catalog_spread_images`. If it is not zero, leave the database as it is and roll back
 only the functions and the web: catalogs above 400 then stop updating
 (`PROCESS_RESULT_UNCERTAIN`) until the new code is back, and nothing is lost.
+
+## 20261228200000 — an R2 catalog's scheduled round skips the Drive video sets
+
+Replaces `private.freeze_catalog_round_variant_profile()` with the same trigger function, except
+that a round of an R2 space never takes `catalogVideoProtocolVersion` (its first read wanted a
+Drive connection: SOURCE_CHANGED). Adds the trigger `space_publication_policy_verified` on
+`private.catalog_video_publication_policies` (an R2 space's policy starts with
+`legacy_delivery_unverified = false`) and releases the R2 jobs blocked as
+`legacy_adoption_required` to `waiting` (one on production, 2026-12-05). Undo: re-run the
+function from 20261207175000 as `create or replace`; drop the trigger and
+`private.space_publication_policy_verified()`. The released jobs are not blocked again: a
+released job publishes its link when due, which is what its policy asked for.
