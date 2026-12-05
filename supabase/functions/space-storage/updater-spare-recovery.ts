@@ -201,7 +201,7 @@ export async function claimSpaceUpdaterSpareJob(
   };
 }
 
-async function isUpdaterSpareJob(
+export async function isUpdaterSpareJob(
   deps: Pick<SpaceVariantRecoveryDeps, 'rpc' | 'actorId'>,
   jobId: unknown
 ): Promise<boolean> {
@@ -239,14 +239,44 @@ export async function heartbeatSpaceRecoveryJob(
 ): Promise<{ cancel: boolean }> {
   if (!(await isUpdaterSpareJob(deps, body.jobId)))
     return heartbeatSpaceCatalogVariantJob(deps, body);
+  return heartbeatSpaceUpdaterSpareJob(deps, body);
+}
+
+/** Keeps the lease of the updater's spare; `cancel` when the run should stop. */
+export async function heartbeatSpaceUpdaterSpareJob(
+  deps: Pick<SpaceVariantRecoveryDeps, 'rpc' | 'actorId'>,
+  body: Record<string, unknown>
+): Promise<{ cancel: boolean }> {
+  // A page that runs the spare says how far its Soty is (owner, 2026-12-05): the catalog's
+  // video button fills with it, as on Drive. The agent's own heartbeat says nothing of it.
+  const { progress, stage } = body;
+  const reporting = progress !== undefined || stage !== undefined;
+  if (
+    reporting &&
+    (typeof progress !== 'number' ||
+      !Number.isInteger(progress) ||
+      progress < 0 ||
+      progress > 100 ||
+      !['downloading', 'processing', 'uploading', 'finalizing'].includes(stage as string))
+  )
+    return refuse('INVALID_INPUT');
+  const hash = await leaseHash(leaseToken(body.leaseToken));
   // True when the lease was not renewed: the updater stopped, the catalog no longer wants a new
-  // video, or the lease is somebody else's by now — the agent stops the run.
-  const stop = await call(deps as SpaceVariantRecoveryDeps, 'service_heartbeat_restitch_job', {
-    p_actor: deps.actorId,
-    p_job: body.jobId,
-    p_lease_token_hash: await leaseHash(leaseToken(body.leaseToken)),
-    p_lease_seconds: SPACE_VARIANT_LEASE_SECONDS
-  });
+  // video, or the lease is somebody else's by now — the run stops.
+  const stop = reporting
+    ? await call(deps as SpaceVariantRecoveryDeps, 'service_report_restitch_job_progress', {
+        p_actor: deps.actorId,
+        p_job: body.jobId,
+        p_lease_token_hash: hash,
+        p_progress: progress,
+        p_stage: stage
+      })
+    : await call(deps as SpaceVariantRecoveryDeps, 'service_heartbeat_restitch_job', {
+        p_actor: deps.actorId,
+        p_job: body.jobId,
+        p_lease_token_hash: hash,
+        p_lease_seconds: SPACE_VARIANT_LEASE_SECONDS
+      });
   return { cancel: stop !== false };
 }
 
@@ -256,6 +286,14 @@ export async function completeSpaceRecoveryJob(
 ): Promise<{ recorded: boolean }> {
   if (!(await isUpdaterSpareJob(deps, body.jobId)))
     return completeSpaceCatalogVariantJob(deps, body);
+  return completeSpaceUpdaterSpareJob(deps, body);
+}
+
+/** Settles the updater's spare with the run's outcome. */
+export async function completeSpaceUpdaterSpareJob(
+  deps: Pick<SpaceVariantRecoveryDeps, 'rpc' | 'actorId'>,
+  body: Record<string, unknown>
+): Promise<{ recorded: boolean }> {
   if (body.outcome !== 'finalized' && body.outcome !== 'failed') return refuse('INVALID_INPUT');
   const code =
     typeof body.errorCode === 'string' && /^[A-Z_]{2,64}$/u.test(body.errorCode)

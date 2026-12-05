@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   native: true,
   actorBound: false,
   automatic: undefined as { actorId: string; sessionKey: string } | undefined,
+  onR2: false,
   ensure: vi.fn(),
   status: vi.fn(),
   connection: 'connected',
@@ -37,6 +38,7 @@ afterEach(() => {
   state.native = true;
   state.actorBound = false;
   state.automatic = undefined;
+  state.onR2 = false;
   state.ensure.mockReset();
   state.connection = 'connected';
   state.instanceId = 'agent-one';
@@ -55,7 +57,8 @@ function controller() {
       teamId: 'synthetic',
       enabled: state.connection === 'connected',
       client,
-      automatic: state.automatic
+      automatic: state.automatic,
+      onR2: state.onR2
     })
   );
   return { claim, client, result: hook.result, rerender: hook.rerender, unmount: hook.unmount };
@@ -367,5 +370,22 @@ describe('one restitch executor owner', () => {
     });
     expect(claim!).toHaveBeenCalledOnce();
     expect(state.status).not.toHaveBeenCalled();
+  });
+
+  it('an R2 space’s page makes the spares while the background agent owns the rest (owner 2026-12-05)', async () => {
+    // The background agent takes no spare until it keeps a held job outside its Keychain line.
+    vi.useFakeTimers();
+    state.actorBound = true;
+    state.automatic = { actorId: 'actor', sessionKey: 'session' };
+    state.onR2 = true;
+    state.status.mockResolvedValue({ enabled: true, automaticSetup: 'ready' });
+    let view!: ReturnType<typeof controller>;
+    await act(async () => {
+      view = controller();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(view.claim).toHaveBeenCalledOnce();
   });
 });

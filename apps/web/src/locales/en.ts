@@ -3198,6 +3198,7 @@ export const en = {
   catalogRunVideoRetryWaiting: 'Video preparation failed · details',
   catalogRunFailed: 'Update failed · open details',
   catalogRunPartial: 'Partially updated · details',
+  catalogRunVideoKept: 'Previous video · details',
   catalogRunUnknown: 'Result unconfirmed · details',
   catalogRunNextVideoFailed: 'Next video preparation failed · details',
   catalogRestitchOffTitle: 'Re-stitching is off',
@@ -3311,10 +3312,9 @@ export const en = {
   catalogUpdaterVideoUnknownStop:
     'The video result is not confirmed yet. Soty keeps checking; stop this update if you do not want to wait.',
   catalogUpdaterPartialVideo:
-    'Sheet delivery was verified at {date}. The video link was not replaced. Last confirmed stage: {stage}. Prepare a spare video, then retry.',
+    'The video stayed the previous one — the new one is still being prepared.',
   catalogUpdaterPartialUnknown:
     'A partial result was recorded, but the delivered part cannot be verified. Check the sheet before retrying.',
-  catalogUpdaterUnknownStage: 'unknown',
   catalogUpdaterRestitchReadiness:
     'Soty prepares a replacement using the space settings. Keep the desktop app connected. A manual update waits until the video is ready.',
   catalogUpdaterRestitchReady: 'Spare video is ready.',
@@ -3410,6 +3410,7 @@ export const en = {
   catalogUpdaterResult_running: 'Updating',
   catalogUpdaterResult_success: 'Updated',
   catalogUpdaterResult_partial: 'Partially updated',
+  catalogUpdaterResult_videoKept: 'Sheet updated',
   catalogUpdaterResult_failed: 'Failed',
   catalogUpdaterResult_cancelled: 'Cancelled',
   catalogUpdaterResult_unknown: 'Result unknown',

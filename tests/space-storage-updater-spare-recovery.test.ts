@@ -11,6 +11,11 @@ import {
   completeSpaceRecoveryJob,
   heartbeatSpaceRecoveryJob
 } from '../supabase/functions/space-storage/updater-spare-recovery';
+import {
+  claimPageUpdaterSpare,
+  completePageUpdaterSpare,
+  heartbeatPageUpdaterSpare
+} from '../supabase/functions/space-storage/updater-spare-page';
 
 /**
  * 20261227200000: the catalog updater's spare video in an R2 space. Owner's report 2026-12-05 —
@@ -154,6 +159,8 @@ function world(
       case 'service_space_job_is_updater_spare':
         return options.updaterJob ?? true;
       case 'service_heartbeat_restitch_job':
+        return 'heartbeat' in options ? options.heartbeat : false;
+      case 'service_report_restitch_job_progress':
         return 'heartbeat' in options ? options.heartbeat : false;
       case 'service_complete_restitch_job':
         return 'complete' in options ? options.complete : true;
@@ -441,5 +448,87 @@ describe('team-recovery’s three steps in an R2 space', () => {
     await expect(
       completeSpaceRecoveryJob(f.deps, { jobId: CATALOG, leaseToken: LEASE, outcome: 'maybe' })
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+});
+
+describe('the member’s open page makes the spare until the agent can keep it (owner 2026-12-05)', () => {
+  it('leases the spare to the member and hands it over as an R2 run', async () => {
+    const f = world();
+    const answer = await claimPageUpdaterSpare(f.deps, body);
+    expect(f.of('service_claim_space_restitch_job')[0]).toMatchObject({
+      p_team: TEAM,
+      p_actor: ACTOR
+    });
+    expect((answer as { job: Record<string, unknown> }).job).toMatchObject({
+      jobId: CATALOG,
+      leaseToken: LEASE,
+      operationId: OPERATION,
+      workspaceStorage: 'r2',
+      // A source without a preparation reads as null, as a Drive claim says it: never absent,
+      // or the page would refuse the job.
+      videoDriveVersion: null
+    });
+  });
+
+  it('answers no job when no catalog asks for one', async () => {
+    const f = world({ job: null });
+    await expect(claimPageUpdaterSpare(f.deps, body)).resolves.toEqual({ job: null });
+  });
+
+  it('refuses a claim without a space or with a contract newer than the server', async () => {
+    const f = world();
+    await expect(
+      claimPageUpdaterSpare(f.deps, { restitchContractVersion: 1 })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      claimPageUpdaterSpare(f.deps, {
+        ...body,
+        restitchContractVersion: RESTITCH_CONTRACT_VERSION + 1
+      })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(f.names()).not.toContain('service_claim_space_restitch_job');
+  });
+
+  it('reports how far the run is, so the video button fills', async () => {
+    const f = world();
+    await expect(
+      heartbeatPageUpdaterSpare(f.deps, {
+        jobId: CATALOG,
+        leaseToken: LEASE,
+        progress: 40,
+        stage: 'processing'
+      })
+    ).resolves.toEqual({ cancel: false });
+    expect(f.of('service_report_restitch_job_progress')[0]).toEqual({
+      p_actor: ACTOR,
+      p_job: CATALOG,
+      p_lease_token_hash: await hashOf(LEASE),
+      p_progress: 40,
+      p_stage: 'processing'
+    });
+    await heartbeatPageUpdaterSpare(f.deps, { jobId: CATALOG, leaseToken: LEASE });
+    expect(f.of('service_heartbeat_restitch_job')).toHaveLength(1);
+    await expect(
+      heartbeatPageUpdaterSpare(f.deps, { jobId: CATALOG, leaseToken: LEASE, progress: 140 })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('settles the spare with the run’s outcome', async () => {
+    const f = world();
+    await expect(
+      completePageUpdaterSpare(f.deps, { jobId: CATALOG, leaseToken: LEASE, outcome: 'finalized' })
+    ).resolves.toEqual({ recorded: true });
+  });
+
+  it('never steps a variation’s job: those belong to their own run', async () => {
+    const f = world({ updaterJob: false });
+    await expect(
+      heartbeatPageUpdaterSpare(f.deps, { jobId: VARIANT_JOB, leaseToken: LEASE })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      completePageUpdaterSpare(f.deps, { jobId: VARIANT_JOB, leaseToken: LEASE, outcome: 'failed' })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(f.names()).not.toContain('service_heartbeat_space_catalog_variant_job');
+    expect(f.names()).not.toContain('service_complete_space_catalog_variant_job');
   });
 });

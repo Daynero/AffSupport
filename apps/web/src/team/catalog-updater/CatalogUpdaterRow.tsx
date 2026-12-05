@@ -358,6 +358,15 @@ export function CatalogUpdaterRow({
             <OutcomeButton quiet title={otherFolder} onClick={actions.history}>
               {t('catalogOtherFolderRow')}
             </OutcomeButton>
+          ) : !row.lastUpdateError &&
+            row.profile?.lastResult === 'partial' &&
+            row.profile.restitch &&
+            row.profile.restitchStatus !== 'blocked' ? (
+            // The sheet is updated and the video stayed while the next one is made: calm, not a
+            // problem to fix (owner, 2026-12-05).
+            <OutcomeButton quiet onClick={actions.history}>
+              {t('catalogRunVideoKept')}
+            </OutcomeButton>
           ) : row.lastUpdateError ||
             ['failed', 'partial', 'unknown'].includes(row.profile?.lastResult ?? '') ? (
             <OutcomeButton onClick={actions.history}>

@@ -755,6 +755,26 @@ function restitchClaimGuard(value: unknown): value is { job: RestitchClaim | nul
   );
 }
 
+/** A claimed job's picture tickets, at the address this browser reaches functions on. */
+function withBrowserTransferUrls(job: RestitchClaim | null): RestitchClaim | null {
+  if (!job || !Array.isArray(job.options.screens)) return job;
+  return {
+    ...job,
+    options: {
+      ...job.options,
+      screens: job.options.screens.map((screen: unknown) => {
+        const row = asRecord(screen);
+        const transfer = asRecord(row?.transfer);
+        if (!row || !transfer || typeof transfer.transferUrl !== 'string') return screen;
+        return {
+          ...row,
+          transfer: { ...transfer, transferUrl: browserFunctionUrl(transfer.transferUrl) }
+        };
+      })
+    }
+  };
+}
+
 function cancelGuard(value: unknown): value is { cancel: boolean } {
   return typeof asRecord(value)?.cancel === 'boolean';
 }
@@ -3294,23 +3314,73 @@ export const teamApi = {
       },
       restitchClaimGuard
     );
-    const job = value.job;
-    if (!job || !Array.isArray(job.options.screens)) return job;
-    return {
-      ...job,
-      options: {
-        ...job.options,
-        screens: job.options.screens.map((screen: unknown) => {
-          const row = asRecord(screen);
-          const transfer = asRecord(row?.transfer);
-          if (!row || !transfer || typeof transfer.transferUrl !== 'string') return screen;
-          return {
-            ...row,
-            transfer: { ...transfer, transferUrl: browserFunctionUrl(transfer.transferUrl) }
-          };
-        })
-      }
-    };
+    return withBrowserTransferUrls(value.job);
+  },
+
+  /**
+   * An R2 space's next spare, claimed by this page for the member's open Soty (owner,
+   * 2026-12-05): the background agent is not handed one until the next app release.
+   */
+  async claimSpaceRestitchJob(
+    teamId: string,
+    screenRefusals: Array<{
+      slot: 'start' | 'end';
+      materialId: string;
+      checksum: string;
+      settingsRevision?: string;
+    }>,
+    installedContractVersion: number
+  ): Promise<RestitchClaim | null> {
+    if (
+      !Number.isSafeInteger(installedContractVersion) ||
+      installedContractVersion < 1 ||
+      installedContractVersion > RESTITCH_CONTRACT_VERSION
+    )
+      throw new TeamApiError('INVALID_INPUT', false);
+    const value = await invokeTeamFunction(
+      'space-storage/updater/claim',
+      {
+        teamId,
+        restitchContractVersion: installedContractVersion,
+        ...(screenRefusals.length ? { screenRefusals } : {})
+      },
+      restitchClaimGuard,
+      { headers: spaceStorageRequestHeaders() }
+    );
+    return withBrowserTransferUrls(value.job);
+  },
+
+  /** Keeps the lease of an R2 spare; true means the updater no longer wants it. */
+  async heartbeatSpaceRestitchJob(
+    jobId: string,
+    leaseToken: string,
+    progress?: {
+      progress: number;
+      stage: 'downloading' | 'processing' | 'uploading' | 'finalizing';
+    }
+  ): Promise<boolean> {
+    const value = await invokeTeamFunction(
+      'space-storage/updater/heartbeat',
+      { jobId, leaseToken, ...progress },
+      cancelGuard,
+      { headers: spaceStorageRequestHeaders() }
+    );
+    return value.cancel;
+  },
+
+  async completeSpaceRestitchJob(input: {
+    jobId: string;
+    leaseToken: string;
+    outcome: 'finalized' | 'failed';
+    errorCode: string | null;
+  }): Promise<boolean> {
+    const value = await invokeTeamFunction(
+      'space-storage/updater/complete',
+      { ...input },
+      recordedGuard,
+      { headers: spaceStorageRequestHeaders() }
+    );
+    return value.recorded;
   },
 
   /** Keeps the lease; true means the updater no longer wants this copy. */

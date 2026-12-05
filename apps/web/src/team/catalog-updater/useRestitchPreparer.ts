@@ -1,4 +1,8 @@
-import { claimRestitchForInstalledAgent } from '../restitch/claim';
+import {
+  claimRestitchForInstalledAgent,
+  claimSpaceRestitchForInstalledAgent
+} from '../restitch/claim';
+import { rememberSpaceRun } from '../../api/space-operations';
 import { useEffect, useRef, useState } from 'react';
 import {
   parseMaterialRestitchPrep,
@@ -62,6 +66,25 @@ const defaultClient: RestitchPreparerClient = {
     teamApi.heartbeatRestitchJob(jobId, leaseToken, progress),
   completeRestitchJob: input => teamApi.completeRestitchJob(input),
   startProcess: startTeamAgentProcess,
+  cancelProcess: cancelTeamAgentProcess,
+  ensureImages: ensureRestitchImages
+};
+
+/**
+ * An R2 space's spares (owner, 2026-12-05): claimed through space-storage, run as an R2 run.
+ * The background agent is not handed a spare until it keeps a held job outside its Keychain
+ * credential (next app release), so an open page makes them on the member's Soty meanwhile.
+ */
+export const spaceRestitchPreparerClient: RestitchPreparerClient = {
+  claimRestitchJob: claimSpaceRestitchForInstalledAgent,
+  heartbeatRestitchJob: (jobId, leaseToken, progress) =>
+    teamApi.heartbeatSpaceRestitchJob(jobId, leaseToken, progress),
+  completeRestitchJob: input => teamApi.completeSpaceRestitchJob(input),
+  startProcess: request => {
+    // The agent reads and writes this run through space-storage, never Drive.
+    rememberSpaceRun(request.operationId);
+    return startTeamAgentProcess(request);
+  },
   cancelProcess: cancelTeamAgentProcess,
   ensureImages: ensureRestitchImages
 };
@@ -163,6 +186,12 @@ export function useRestitchPreparer(input: {
   teamId: string;
   /** Updater running with re-stitching on, the member may process, and the app is connected. */
   enabled: boolean;
+  /**
+   * The space keeps its files on R2. Its spares are claimed through space-storage and made by
+   * this page even while the member's background agent owns the space's other work: that agent
+   * takes no spare yet, and the database keeps one lease per member.
+   */
+  onR2?: boolean;
   client?: RestitchPreparerClient;
   /** Told once when the server says this page is too old to claim (030); claiming then stops. */
   onOutdated?: () => void;
@@ -180,8 +209,10 @@ export function useRestitchPreparer(input: {
   agentOutdatedRef.current = input.onAgentOutdated;
   const outdatedRef = useRef(input.onOutdated);
   outdatedRef.current = input.onOutdated;
-  const clientRef = useRef(input.client ?? defaultClient);
-  clientRef.current = input.client ?? defaultClient;
+  const onR2 = input.onR2 === true;
+  const chosenClient = input.client ?? (onR2 ? spaceRestitchPreparerClient : defaultClient);
+  const clientRef = useRef(chosenClient);
+  clientRef.current = chosenClient;
   const [preparing, setPreparing] = useState(false);
   const [watching, setWatching] = useState<string | null>(null);
   const progressRef = useRef<RestitchProgress | null>(null);
@@ -327,7 +358,8 @@ export function useRestitchPreparer(input: {
   ]);
 
   useEffect(() => {
-    if (!enabled || (nativeSupported && (!agentConnected || nativeOwner !== false))) return;
+    if (!enabled || (!onR2 && nativeSupported && (!agentConnected || nativeOwner !== false)))
+      return;
     let stopped = false;
     let timer: number | null = null;
     let failures = 0;
@@ -407,7 +439,7 @@ export function useRestitchPreparer(input: {
       if (timer !== null) window.clearTimeout(timer);
       setPreparing(false);
     };
-  }, [enabled, teamId, nativeSupported, nativeOwner, agentConnected, nativeInstanceId]);
+  }, [enabled, onR2, teamId, nativeSupported, nativeOwner, agentConnected, nativeInstanceId]);
 
   return { preparing, backgroundStatus, setupErrorCode };
 }

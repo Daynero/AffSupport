@@ -299,17 +299,17 @@ function CatalogStatusDetailsScope({
               checkingDelivery && attempt === activeAttempt && attempt.result === 'running';
             const open = expanded.has(attempt.attemptId);
             const detailsId = `catalog-history-${attempt.attemptId}`;
+            // The sheet was delivered and only the video stayed: not a problem to fix, the next
+            // video is still being made and the next round takes it (owner, 2026-12-05).
+            const videoKept =
+              attempt.result === 'partial' &&
+              Boolean(attempt.deliveryVerifiedAt) &&
+              attempt.profileSnapshot?.restitch === true &&
+              attempt.actualChanges?.videoReplaced === false;
             const note =
               attempt.result === 'partial'
-                ? attempt.deliveryVerifiedAt &&
-                  attempt.profileSnapshot?.restitch &&
-                  attempt.actualChanges?.videoReplaced === false
-                  ? t('catalogUpdaterPartialVideo', {
-                      date: when(attempt.deliveryVerifiedAt),
-                      stage: attempt.stages?.at(-1)
-                        ? t(STAGE_LABELS[attempt.stages.at(-1)!.stage])
-                        : t('catalogUpdaterUnknownStage')
-                    })
+                ? videoKept
+                  ? t('catalogUpdaterPartialVideo')
                   : t('catalogUpdaterPartialUnknown')
                 : attempt.result === 'unknown'
                   ? t(
@@ -321,18 +321,23 @@ function CatalogStatusDetailsScope({
             return (
               <li key={attempt.attemptId} className="catalog-history-item">
                 <div className="catalog-history-line">
-                  <Badge size="sm" color={checking ? 'info' : RESULT_COLOR[attempt.result]}>
+                  <Badge
+                    size="sm"
+                    color={checking ? 'info' : videoKept ? 'neutral' : RESULT_COLOR[attempt.result]}
+                  >
                     {checking
                       ? t('catalogDeliveryChecking')
-                      : t(
-                          `catalogUpdaterResult_${attempt.result}` as
-                            | 'catalogUpdaterResult_running'
-                            | 'catalogUpdaterResult_success'
-                            | 'catalogUpdaterResult_partial'
-                            | 'catalogUpdaterResult_failed'
-                            | 'catalogUpdaterResult_cancelled'
-                            | 'catalogUpdaterResult_unknown'
-                        )}
+                      : videoKept
+                        ? t('catalogUpdaterResult_videoKept')
+                        : t(
+                            `catalogUpdaterResult_${attempt.result}` as
+                              | 'catalogUpdaterResult_running'
+                              | 'catalogUpdaterResult_success'
+                              | 'catalogUpdaterResult_partial'
+                              | 'catalogUpdaterResult_failed'
+                              | 'catalogUpdaterResult_cancelled'
+                              | 'catalogUpdaterResult_unknown'
+                          )}
                   </Badge>
                   <div className="catalog-history-when">
                     <time dateTime={attempt.startedAt}>{when(attempt.startedAt)}</time>

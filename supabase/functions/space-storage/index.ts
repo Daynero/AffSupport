@@ -14,6 +14,12 @@ import { writeSpaceStorageJournal } from '../_shared/space-storage-journal.ts';
 import { parseJsonBody } from '../_shared/validation.ts';
 import { parseCatalogVariantRunCommand, runCatalogVariant } from './catalog-variants.ts';
 import {
+  claimPageUpdaterSpare,
+  completePageUpdaterSpare,
+  heartbeatPageUpdaterSpare
+} from './updater-spare-page.ts';
+import { publicFunctionEndpoint } from '../_shared/function-endpoints.ts';
+import {
   claimDerivativeJob,
   finishAgentDerivative,
   parseDeclareCommand,
@@ -257,6 +263,33 @@ Deno.serve(async request => {
         }),
         cors
       );
+    if (
+      route === '/updater/claim' ||
+      route === '/updater/heartbeat' ||
+      route === '/updater/complete'
+    ) {
+      const spare = {
+        ...base,
+        actorId: userId,
+        bucket: null,
+        readGrant: null,
+        signal: request.signal,
+        sourceUrl: publicFunctionEndpoint(request, 'space-storage/agent/source'),
+        randomToken: () =>
+          btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+            .replaceAll('+', '-')
+            .replaceAll('/', '_')
+            .replace(/=+$/u, '')
+      };
+      return successResponse(
+        route === '/updater/claim'
+          ? await claimPageUpdaterSpare(spare, body.value)
+          : route === '/updater/heartbeat'
+            ? await heartbeatPageUpdaterSpare(spare, body.value)
+            : await completePageUpdaterSpare(spare, body.value),
+        cors
+      );
+    }
     if (route === '/materials/agent-grant')
       return successResponse(
         await issueAgentDownloadGrant(body.value, { ...base, bucket: null, readGrant: null }),

@@ -35,6 +35,7 @@ import type { CatalogMaterialItem } from '@video-compressor/shared';
 import type { TaskAccountScope } from '../tasks/useTasks';
 import type { StorageChipClient } from '../storage/StorageChip';
 import { useStorageHealth, type StorageHealthClient } from '../storage/useStorageHealth';
+import { spaceOnR2 } from '../storage/spaceSignals';
 import type { SpaceSettingsClient } from './SpaceSettings';
 import { SettingsDialog } from './SettingsDialog';
 import { CatalogUpdaterDialog } from '../catalog-updater/CatalogUpdaterDialog';
@@ -546,6 +547,7 @@ export function WorkspaceShell({
   // One workspace owner enables durable background execution on authenticated connection.
   const restitchPreparer = useRestitchPreparer({
     teamId,
+    onR2: spaceOnR2(teamId, activeTeam),
     automatic:
       auth?.status === 'authenticated' && user && can('process')
         ? { actorId: user.id, sessionKey: String(privateCacheActorEpoch()) }
