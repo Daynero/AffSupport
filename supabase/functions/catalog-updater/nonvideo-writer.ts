@@ -16,6 +16,7 @@ import {
 import {
   PRODUCT_CATALOG_TEMPLATE,
   PRODUCT_CATALOG_SHEET_NAME,
+  PRODUCT_COUNT_MAX,
   SPREADSHEET_MIME_TYPE
 } from '../_shared/product-catalog.ts';
 import type { ClaimedCatalog, CatalogNonVideoUpdate } from './worker.ts';
@@ -311,7 +312,7 @@ export function catalogNonVideoContextMismatch(
     typeof c.productCount !== 'number' ||
     !Number.isSafeInteger(c.productCount) ||
     c.productCount < item.productCount ||
-    c.productCount > 400
+    c.productCount > PRODUCT_COUNT_MAX
   )
     return 'productCount';
   if (c.fileId !== item.driveFileId) return 'fileId';

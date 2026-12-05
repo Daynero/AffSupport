@@ -615,7 +615,7 @@ export const ANALYTICS_PROPERTY_RULES: Readonly<
   // 062: the same bounds as the server guard (20261221150000).
   creative_kind: { kind: 'enum', values: ['video', 'image'] },
   creative_count: { kind: 'number', range: [1, 400] },
-  product_count: { kind: 'number', range: [1, 400] },
+  product_count: { kind: 'number', range: [1, 10_000] },
   variation_count: { kind: 'number', range: [0, 400] },
   custom_distribution: { kind: 'boolean' },
   creative_ordinal: { kind: 'number', range: [0, 399] },

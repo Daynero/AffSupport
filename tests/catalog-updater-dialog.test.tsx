@@ -1185,6 +1185,27 @@ it('keeps a genuinely unresolved write distinct from normal confirmation progres
   expect(screen.getByRole('button', { name: /Needs attention/ })).toBeTruthy();
 });
 
+it('does not count a catalog that kept its video while the next one is made as needing attention', async () => {
+  // Owner, 2026-12-05: «Відео попереднє · деталі» is calm; only the failed catalog needs a look.
+  const kept = row('1', 'kept.mp4', {
+    inUpdater: true,
+    profile: {
+      ...profileFor(row('1', '').catalogId),
+      restitch: true,
+      restitchStatus: 'preparing',
+      lastResult: 'partial'
+    }
+  });
+  const failed = row('2', 'failed.mp4', {
+    inUpdater: true,
+    profile: { ...profileFor(row('2', '').catalogId), lastResult: 'failed' }
+  });
+  renderDialog(client([kept, failed], running));
+  const keptRow = (await screen.findByLabelText('kept.mp4 catalog')).closest('tr')!;
+  expect(within(keptRow).getByRole('button', { name: 'Previous video · details' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Needs attention/ }).textContent).toContain('(1)');
+});
+
 it('shows catalog creation dates and filters inclusively by creation instead of last update', async () => {
   const now = new Date();
   const year = now.getFullYear();

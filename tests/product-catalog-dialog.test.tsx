@@ -786,7 +786,7 @@ describe('creating a catalog', () => {
     await waitFor(() => expect(confirm().disabled).toBe(true));
   });
 
-  it.each(['0', '401', ''])('keeps confirm unavailable for the count %j', async value => {
+  it.each(['0', '2501', ''])('keeps confirm unavailable for the count %j', async value => {
     renderDialog(dialogClient());
     const user = userEvent.setup();
     await user.type(
@@ -798,18 +798,18 @@ describe('creating a catalog', () => {
     if (value) await user.type(count, value);
     await user.tab();
     expect(confirm().disabled).toBe(true);
-    expect(screen.getByText('A whole number from 1 to 400.')).toBeTruthy();
+    expect(screen.getByText('A whole number from 1 to 2,500.')).toBeTruthy();
   });
 
-  it('does not let a fourth digit or a letter into the count', () => {
+  it('does not let a fifth digit or a letter into the count', () => {
     renderDialog(dialogClient());
     const count = screen.getByRole('textbox', {
       name: /^Products(?: · Required)?$/
     }) as HTMLInputElement;
     // A change event rather than typed keys: what is asserted is the field's own filter, and
     // simulated typing into a controlled field races under load.
-    fireEvent.change(count, { target: { value: '12345' } });
-    expect(count.value).toBe('123');
+    fireEvent.change(count, { target: { value: '123456' } });
+    expect(count.value).toBe('1234');
     fireEvent.change(count, { target: { value: 'a7' } });
     expect(count.value).toBe('7');
   });

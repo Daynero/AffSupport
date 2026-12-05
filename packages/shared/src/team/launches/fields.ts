@@ -9,7 +9,7 @@
  * edits them) but the assistant answers «зміни це у формі» until each one has its parity test and
  * its `assistant` flag is turned on.
  */
-import { CATALOG_PRODUCT_COUNT_MAX } from '../catalog-video-set.js';
+import { CATALOG_PRODUCT_COUNT_MAX, CATALOG_VARIANT_COUNT_MAX } from '../catalog-video-set.js';
 import {
   LAUNCH_ADS_MAX,
   LAUNCH_BUDGET_MAX,
@@ -373,7 +373,7 @@ export const LAUNCH_FIELDS: readonly LaunchFieldSpec[] = [
     kind: 'integer',
     ops: OPTIONAL,
     min: 1,
-    max: CATALOG_PRODUCT_COUNT_MAX,
+    max: CATALOG_VARIANT_COUNT_MAX,
     profile: true,
     catalogOnly: true,
     words: ['варіації', 'варіацій відео'],

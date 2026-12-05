@@ -173,10 +173,13 @@ describe('the material action registry', () => {
     expect(trash?.applies(video, context('task-attachment'))).toBe(false);
   });
 
-  it('offers no link to a file in a space on Soty storage — absent, not a dead end', () => {
-    // Click test of the beta, 2026-12-05: «Скопіювати посилання» and «Поділитися» sat in the
-    // menu of every file of an R2 space and both ended in «ця дія поки недоступна».
-    for (const id of ['copyLink', 'share'] as const) {
+  it('offers no public share in a space on Soty storage, but copies the file’s Soty link', () => {
+    // Click test of the beta, 2026-12-05: «Поділитися» ended in «ця дія поки недоступна». The
+    // owner needs a link all the same: «Скопіювати посилання» copies Soty's own address.
+    const copy = MATERIAL_ACTIONS.find(candidate => candidate.id === 'copyLink');
+    for (const host of HOSTS)
+      expect(copy?.applies(video, context(host, { storageBackend: 'r2' })), host).toBe(true);
+    for (const id of ['share'] as const) {
       const action = MATERIAL_ACTIONS.find(candidate => candidate.id === id);
       for (const host of HOSTS) {
         expect(action?.applies(video, context(host, { storageBackend: 'r2' })), host).toBe(false);

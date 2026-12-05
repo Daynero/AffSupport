@@ -1,17 +1,9 @@
 import { isR2Space } from '../../api/space-storage';
 import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { useRef, useState } from 'react';
-import {
-  Clapperboard,
-  CloudUpload,
-  Link,
-  Image,
-  Type,
-  Hash,
-  ListPlus,
-  LoaderCircle
-} from 'lucide-react';
+import { Clapperboard, CloudUpload, Link, Image, Type, ListPlus, LoaderCircle } from 'lucide-react';
 import type { CatalogUpdateProfile } from '@video-compressor/shared';
+import { IdLettersIcon } from './IdLettersIcon';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { spaceRouteFor } from '../SpaceSettingsLink';
 import { PictoToggle, Tooltip } from '../../components/ui/index';
@@ -68,7 +60,7 @@ export const CATALOG_FIELDS = [
   // default; off keeps the IDs the products carry.
   {
     field: 'changeIds',
-    icon: Hash,
+    icon: IdLettersIcon,
     label: 'catalogUpdaterIds',
     effect: 'catalogUpdaterIdsEffect'
   },

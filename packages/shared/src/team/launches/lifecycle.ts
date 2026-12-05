@@ -1,6 +1,7 @@
 import { GLOBAL_CATALOG_IMAGE_ERROR_CODES } from '../catalog-global-images.js';
 import { STITCH_ERROR_CODES } from '../../stitch-errors.js';
 import { CATALOG_IMAGE_ERROR_CODES } from '../catalog-images.js';
+import { CATALOG_PRODUCT_COUNT_MAX } from '../catalog-video-set.js';
 /** Closed diagnostic vocabulary: user configuration and output never enter telemetry. */
 export const LAUNCH_ANALYTICS_EVENTS = [
   'team_launch_intent',
@@ -153,7 +154,7 @@ export function launchCreativeAnalytics(
   return {
     creative_kind: kind,
     creative_count: Math.min(400, Math.max(1, k)),
-    product_count: Math.min(400, Math.max(1, n)),
+    product_count: Math.min(CATALOG_PRODUCT_COUNT_MAX, Math.max(1, n)),
     variation_count:
       kind === 'video' && config.catalog.restitchEnabled
         ? Math.min(400, Math.max(0, config.catalog.videoVariationCount ?? 1))
@@ -194,7 +195,7 @@ export function parseCatalogCreativeDiagnostics(value: unknown): CatalogCreative
   if (
     (v.creativeKind !== 'video' && v.creativeKind !== 'image') ||
     !bounded(v.creativeCount, 1, 400) ||
-    !bounded(v.productCount, 1, 400) ||
+    !bounded(v.productCount, 1, CATALOG_PRODUCT_COUNT_MAX) ||
     !bounded(v.variationCount, 0, 400) ||
     typeof v.customDistribution !== 'boolean' ||
     !Array.isArray(v.images) ||

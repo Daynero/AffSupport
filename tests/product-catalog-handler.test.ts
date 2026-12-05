@@ -341,7 +341,7 @@ describe('reading the request', () => {
   it.each([
     [{ sourceLink: '   ' }, 'link'],
     [{ productCount: 0 }, 'count'],
-    [{ productCount: 401 }, 'count'],
+    [{ productCount: 2_501 }, 'count'],
     [{ productCount: 2.5 }, 'count'],
     [{ productCount: '3' }, 'count']
   ])('refuses %j naming the field', async (patch, field) => {
@@ -593,6 +593,13 @@ describe('making a catalog', () => {
     expect(deps.bindIntent).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'clip_v1_catalog', sizeBytes: 4096 })
     );
+  });
+
+  it('makes a catalog of 2 500 products, the most one may hold (owner, 2026-12-05)', async () => {
+    const { deps, drive } = setup();
+    const result = await createProductCatalog(deps, body({ productCount: 2_500 }), ACTOR);
+    expect(result).toMatchObject({ outcome: 'created', catalog: { productCount: 2_500 } });
+    expect(drive.createConvertedFile).toHaveBeenCalledTimes(1);
   });
 
   it('makes a new variation beside the catalog that exists, named with its number (024)', async () => {

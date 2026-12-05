@@ -4,6 +4,7 @@ import {
 } from '../../api/catalog-video-foreground';
 import { recoveryInstallation } from '../../api/recovery-installation';
 import { useEffect, useId, useRef, useState } from 'react';
+import { CATALOG_VARIANT_COUNT_MAX } from '@video-compressor/shared';
 import { Modal } from '../../components/Modal';
 import { Button, FormField, Input } from '../../components/ui/index';
 import { teamApi, type CatalogRegistryRow } from '../../api/team';
@@ -225,7 +226,7 @@ export function CatalogVideoVariationsDialog({
       !row.profile ||
       !/^\d+$/u.test(count) ||
       Number(count) < 1 ||
-      Number(count) > row.productCount
+      Number(count) > Math.min(row.productCount, CATALOG_VARIANT_COUNT_MAX)
     )
       return;
     const id = crypto.randomUUID();
@@ -374,14 +375,22 @@ export function CatalogVideoVariationsDialog({
   const active = Boolean(request.current) || pending;
   const invalid =
     count !== '' &&
-    (!/^\d+$/u.test(count) || Number(count) < 1 || Number(count) > row.productCount);
+    (!/^\d+$/u.test(count) ||
+      Number(count) < 1 ||
+      Number(count) > Math.min(row.productCount, CATALOG_VARIANT_COUNT_MAX));
   return (
     <Modal labelledBy={title} onClose={onClose}>
       <h2 id={title}>{t('catalogVideoVariationCount')}</h2>
       <FormField
         htmlFor={countId}
         label={t('catalogVideoVariationCount')}
-        error={invalid ? t('catalogVideoVariationLimit', { count: row.productCount }) : undefined}
+        error={
+          invalid
+            ? t('catalogVideoVariationLimit', {
+                count: Math.min(row.productCount, CATALOG_VARIANT_COUNT_MAX)
+              })
+            : undefined
+        }
       >
         <Input
           id={countId}

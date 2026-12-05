@@ -4390,8 +4390,7 @@ Patches `public.scan_library_requirements` (five places), `public.claim_library_
 `public.service_accept_library_result` (one each) where a file's version is read: after the Drive
 version and the checksum comes the content id of the file's `space_objects` row. Replaces
 `public.get_library_processing_context` with an R2 branch (the folder is the material whose id is
-the file's parent). Undo: restore the three functions from 20261207090000 and the context from
-20260906040000. An R2 space's batch then finds no work again; Drive spaces see no change either way
+the file's parent). Undo: restore the three functions from 20261207090000 and the context from 20260906040000. An R2 space's batch then finds no work again; Drive spaces see no change either way
 (a Drive file always has a Drive version, so the added fallback is never reached).
 
 ## 20261226940000 — a launch card names its creatives' files
@@ -4448,6 +4447,7 @@ next round without the readiness check — retire them first
 (`update public.team_catalog_restitch_copies set role = 'retired', next_delete_at = now() where
 drive_file_id like 'space:%' and role = 'spare'`) and delete their files from «Restitched» by hand.
 Drive spaces see no change either way: every added condition passes a file with a Drive connection.
+
 ## 20261227500000 — quick catalogs wait 3 s for an R2 copy
 
 Replaces `public.service_settle_quick_catalog_row(uuid, integer, uuid, text, boolean, boolean,
@@ -4463,7 +4463,6 @@ pending or running row: the row's `private.space_catalog_variant_sets` still `pr
 their requested and registered counts. Undo: re-run 20261226680000's `create or replace function
 private.quick_catalog_receipt`. The web then hands no quick catalog set to the open Soty (the
 field is optional) and the background worker makes them as before.
-
 
 ## 20261227210000 — what re-stitching made, for the space's preparation
 
@@ -4544,7 +4543,6 @@ patched functions may stay — with the default they behave as before — or be 
 definitions 20261226960000 left. Dropping the two columns needs both restored first: they name
 `change_ids`, and so does the recreated profile list.
 
-
 ## 20261227400000 — the catalog sheet editor
 
 Adds `public.team_catalog_sheet_pins` and `private.catalog_sheet_edits` (both under the cleanup
@@ -4586,6 +4584,65 @@ Replaces `public.accept_invitation(uuid,text)` with the same function, except th
 a Soty-storage pilot space whose invitee is not in the pilot says `R2_PILOT_REQUIRED` instead of
 `SPACE_BLOCKED`. Undo: re-run the function from 20261207110000 as `create or replace`. Both codes
 refuse the same request; only the message the invitee reads differs.
+
+## 20261227600000 — a catalog may hold 2 500 products
+
+Widens, from 400 to 2 500, every guard of a catalog's row count: fifteen check constraints on
+twelve tables (`public.team_product_catalogs`, `public.team_catalog_update_attempts`, and in
+`private`: `catalog_growth_video_recipes`, `catalog_publication_baseline_checks`,
+`catalog_publication_target_segments`, `catalog_update_content_recipes`,
+`catalog_updater_variant_requests`, `catalog_updater_variant_segments`,
+`catalog_variant_round_snapshots`, `catalog_video_set_recipes`, `catalog_video_sets`,
+`launch_catalog_video_segments`) and the same number inside the functions that carry it, each
+patched at an anchored seam; three of them read the count as three digits of text and now read
+four. The migration refuses a body it was not written against.
+
+Also in it:
+
+- `public.analytics_properties_are_safe_v2` is written out whole: the body of 20261221150000
+  with `product_count` up to 10000 — a sanity range of the event, wider than the limit.
+- `private.catalog_spread_images(jsonb,integer,jsonb)` is new, and
+  `public.service_draw_product_catalog_images_v3` asks the shared pool for 400 pictures at most
+  and repeats them down a longer catalog. The count of different videos and pictures
+  (variations, creatives, variant sets) and the size of one pool draw stay at 400.
+- `public.service_catalog_image_validate_rows_v2` is replaced whole: it checks each different
+  picture once, 400 at a time, where it refused more than 400 rows.
+- `public.service_admit_quick_catalogs` refuses a quick batch of more than 50 000 products
+  together (no batch could reach that before, 100 catalogs of 400 being 40 000).
+
+No table is rewritten and no row changes. With no catalog above 400 products everything behaves
+as before.
+
+Undo is only possible while no catalog holds more than 400 products — the old constraints do
+not validate otherwise, and a catalog cannot be shortened by a migration. Check first:
+`select count(*) from public.team_product_catalogs where product_count > 400`. If it is zero:
+deploy the previous `drive-ops` and `catalog-updater` functions and the previous web (they
+refuse a count above 400 before the database is asked); then restore the constraints and the
+functions from the definitions the earlier migrations left, and drop
+`private.catalog_spread_images`. If it is not zero, leave the database as it is and roll back
+only the functions and the web: catalogs above 400 then stop updating
+(`PROCESS_RESULT_UNCERTAIN`) until the new code is back, and nothing is lost.
+
+## 20261228200000 — an R2 catalog's scheduled round skips the Drive video sets
+
+Replaces `private.freeze_catalog_round_variant_profile()` with the same trigger function, except
+that a round of an R2 space never takes `catalogVideoProtocolVersion` (its first read wanted a
+Drive connection: SOURCE_CHANGED). Adds the trigger `space_publication_policy_verified` on
+`private.catalog_video_publication_policies` (an R2 space's policy starts with
+`legacy_delivery_unverified = false`) and releases the R2 jobs blocked as
+`legacy_adoption_required` to `waiting` (one on production, 2026-12-05). Undo: re-run the
+function from 20261207175000 as `create or replace`; drop the trigger and
+`private.space_publication_policy_verified()`. The released jobs are not blocked again: a
+released job publishes its link when due, which is what its policy asked for.
+
+## 20261228400000 — a name colour belongs to the ad account, not to its row
+
+Inserts one statement into `public.update_team_account_agent(uuid,uuid,text)`: when a row gets a
+different ad account ID, every person's `team_account_preferences.name_color` of that row is set
+to 0 and its `version` moves forward. Undo: remove that statement (from the comment «The colour
+belongs to the ad account» to its semicolon) and re-create the function from the definition the
+database then holds. Colours cleared in the meantime stay cleared; a person sets them again with
+one click. No other table or function changes.
 
 ## 20261228500000 — R2 hover frames made again by a member's page
 

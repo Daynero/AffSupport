@@ -39,7 +39,24 @@ import {
 } from './product-details.ts';
 
 export const PRODUCT_COUNT_MIN = 1;
-export const PRODUCT_COUNT_MAX = 400;
+/**
+ * How many products one catalog may hold (owner, 2026-12-05: «прибери обмеження в 400»).
+ *
+ * Not a product rule but what the system carries, as measured on production (2026-12-05).
+ * While a catalog is made, its rows are kept in the creation's checkpoint (`sheetRows`,
+ * `rowRecipe`, `images`): up to 5.1 KB a product. One checkpoint step may carry 16 MiB, and the
+ * whole checkpoint is handed to this function (256 MB) at every step and written about sixteen
+ * times a catalog. 2 500 products are 12.7 MB; 10 000 would be 51 MB and is refused at the
+ * first step. Afterwards each product's row lives in the catalog's record (up to 1.5 KB) and is
+ * rewritten whole by every update. More than this needs the rows moved out of the checkpoint
+ * and the record — a change of design, not of this number.
+ */
+export const PRODUCT_COUNT_MAX = 2_500;
+/**
+ * How many different videos or pictures one catalog shows (re-stitch variations, creatives).
+ * Unchanged by the product limit: each is a file somebody has to make.
+ */
+export const CATALOG_VARIANT_COUNT_MAX = 400;
 export const PRODUCT_COUNT_DEFAULT = 100;
 export const PRICE_MIN = 1;
 export const PRICE_MAX = 999_999;
@@ -52,6 +69,8 @@ export const PRODUCT_CATALOG_SHEET_NAME = 'catalog_products';
 export const SPREADSHEET_MIME_TYPE = 'application/vnd.google-apps.spreadsheet';
 /** The description row and the key row come before the first product. */
 export const PRODUCT_CATALOG_HEADER_ROWS = 2;
+/** The tallest table a catalog writes: both header rows and every product. */
+export const PRODUCT_CATALOG_ROWS_MAX = PRODUCT_COUNT_MAX + PRODUCT_CATALOG_HEADER_ROWS;
 
 export type Cell = { t: 'string'; v: string } | { t: 'number'; v: number };
 
@@ -334,7 +353,7 @@ export type ParseResult<T, E extends string> = { ok: true; value: T } | { ok: fa
 
 /**
  * A product count as a person types it: digits only, surrounding spaces and leading zeros
- * forgiven (`007` is seven), and never more than three digits — the dialog's field is that wide.
+ * forgiven (`007` is seven), and never more than six digits — nothing longer is a count here.
  */
 export function parseProductCount(value: unknown): ParseResult<number, 'count'> {
   let digits: string;
@@ -346,7 +365,7 @@ export function parseProductCount(value: unknown): ParseResult<number, 'count'> 
   } else {
     return { ok: false, error: 'count' };
   }
-  if (!/^\d{1,3}$/u.test(digits)) return { ok: false, error: 'count' };
+  if (!/^\d{1,6}$/u.test(digits)) return { ok: false, error: 'count' };
   const count = Number(digits);
   return count >= PRODUCT_COUNT_MIN && count <= PRODUCT_COUNT_MAX
     ? { ok: true, value: count }
@@ -437,7 +456,7 @@ export function parseCatalogCreativeLayout(
     (kind !== 'video' && kind !== 'image') ||
     !Array.isArray(list) ||
     list.length < 1 ||
-    list.length > PRODUCT_COUNT_MAX ||
+    list.length > CATALOG_VARIANT_COUNT_MAX ||
     !Array.isArray(rows) ||
     rows.length < 1 ||
     rows.length > PRODUCT_COUNT_MAX ||
@@ -919,7 +938,7 @@ export function buildProductCatalogRows(input: {
 
 /** Narrow a persisted row recipe before reusing its random choices after a retry. */
 export function parseCatalogRowRecipe(value: unknown): ProductCatalogRowValues[] | null {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 400) return null;
+  if (!Array.isArray(value) || value.length < 1 || value.length > PRODUCT_COUNT_MAX) return null;
   const result: ProductCatalogRowValues[] = [];
   for (const r of value) {
     if (

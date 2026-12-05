@@ -17,6 +17,7 @@ import {
 import { useMaterialLink } from './useMaterialLink';
 import { useI18n } from '../../i18n';
 import { isR2Space } from '../../api/space-storage';
+import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
 import { teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -193,8 +194,30 @@ export function useMaterialActionHost({
     await trashNow();
   };
 
+  /** The file's own address in Soty, on its preview: what a member opens from a chat. */
+  const copySotyLink = async () => {
+    const address =
+      window.location.origin +
+      buildTeamRoute({
+        spaceId: teamId,
+        section: 'explorer',
+        query: {
+          ...emptyTeamRouteQuery(),
+          folderId: material.parentFolderId ?? null,
+          itemId: material.id,
+          open: true
+        }
+      });
+    try {
+      await navigator.clipboard.writeText(address);
+      push({ tone: 'success', text: t('materialSotyLinkCopied') });
+    } catch {
+      push({ tone: 'error', text: t('quickCatalogCopyAllFailed') });
+    }
+  };
+
   const handlers: ActionHandlers = {
-    copyLink: () => void link.open('get_link'),
+    copyLink: () => void (isR2Space(teamId) ? copySotyLink() : link.open('get_link')),
     copyText: () => void copyText(),
     share: () => void link.open('share'),
     download: () => void actions.download(),

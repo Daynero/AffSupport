@@ -1,5 +1,5 @@
 import { parseLaunchCatalogVideoConfig } from './catalog-video.js';
-import { CATALOG_PRODUCT_COUNT_MAX } from '../catalog-video-set.js';
+import { CATALOG_PRODUCT_COUNT_MAX, CATALOG_VARIANT_COUNT_MAX } from '../catalog-video-set.js';
 import { parseLaunchNotes } from './notes.js';
 import { clampStitchEndDuration } from '../../stitcher.js';
 import { isRecord } from '../contract.js';
@@ -221,7 +221,7 @@ function parseLaunchCreatives(value: Record<string, unknown>): ParsedCreatives {
     return kind === undefined ? { ok: true } : { ok: false, code: 'INVALID_INPUT' };
   if (kind !== 'video' && kind !== 'image') return { ok: false, code: 'INVALID_INPUT' };
   if (!Array.isArray(raw) || raw.length === 0) return { ok: false, code: 'INVALID_INPUT' };
-  if (raw.length > CATALOG_PRODUCT_COUNT_MAX) return { ok: false, code: 'CREATIVES_LIMIT' };
+  if (raw.length > CATALOG_VARIANT_COUNT_MAX) return { ok: false, code: 'CREATIVES_LIMIT' };
   if (value.method === 'other' && raw.length !== 1) return { ok: false, code: 'CREATIVES_LIMIT' };
   const creatives: LaunchCreative[] = [];
   const seen = new Set<string>();

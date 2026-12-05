@@ -1,6 +1,7 @@
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
 import type { GoogleDriveClient } from '../_shared/drive.ts';
 import {
+  PRODUCT_CATALOG_ROWS_MAX,
   PRODUCT_CATALOG_TEMPLATE,
   PRODUCT_CATALOG_SHEET_NAME
 } from '../_shared/product-catalog.ts';
@@ -47,7 +48,7 @@ export async function verifyInitialCatalogPublication(
     typeof context.fence !== 'string' ||
     !Array.isArray(context.rows) ||
     context.rows.length < 3 ||
-    context.rows.length > 402
+    context.rows.length > PRODUCT_CATALOG_ROWS_MAX
   )
     throw new TeamFunctionError('INVALID_RESPONSE');
   const rows = context.rows;

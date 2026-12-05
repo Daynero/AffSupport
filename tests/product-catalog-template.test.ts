@@ -175,7 +175,7 @@ describe('what a person can type', () => {
     expect(parseProductCount(input)).toEqual({ ok: true, value: expected });
   });
 
-  it.each([0, '0', '401', 401, '-1', -1, '2.5', 2.5, 'abc', '', '1000', null, undefined])(
+  it.each([0, '0', '2501', 2_501, '-1', -1, '2.5', 2.5, 'abc', '', '1000000', null, undefined])(
     'refuses the count %j',
     input => {
       expect(parseProductCount(input)).toEqual({ ok: false, error: 'count' });

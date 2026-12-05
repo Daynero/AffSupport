@@ -35,7 +35,11 @@ import {
 } from '../_shared/catalog-feed.ts';
 import { CATALOG_IMAGE_COLUMN, catalogVideoColumnIndices } from '../_shared/catalog-updater.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
-import { PRODUCT_CATALOG_TEMPLATE } from '../_shared/product-catalog.ts';
+import {
+  CATALOG_VARIANT_COUNT_MAX,
+  PRODUCT_CATALOG_TEMPLATE,
+  PRODUCT_COUNT_MAX
+} from '../_shared/product-catalog.ts';
 import { isRecord } from '../_shared/validation.ts';
 import {
   applyFeedPublicationCells,
@@ -181,7 +185,8 @@ function parseSource(source: unknown): SpacePublicationSource & { ready: boolean
 }
 
 function parseSegments(value: unknown): SpacePublicationSegment[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 400) throw uncertain();
+  if (!Array.isArray(value) || value.length < 1 || value.length > CATALOG_VARIANT_COUNT_MAX)
+    throw uncertain();
   return value.map(segment => {
     if (
       !isRecord(segment) ||
@@ -191,7 +196,7 @@ function parseSegments(value: unknown): SpacePublicationSegment[] {
       !Number.isSafeInteger(segment.rowCount) ||
       !Array.isArray(segment.sources) ||
       segment.sources.length < 1 ||
-      segment.sources.length > 400 ||
+      segment.sources.length > CATALOG_VARIANT_COUNT_MAX ||
       (segment.assignmentSeed !== undefined &&
         (typeof segment.assignmentSeed !== 'string' ||
           !Array.isArray(segment.recipeRowIds) ||
@@ -224,10 +229,10 @@ function parseContext(value: unknown): SpaceContext {
     !/^[0-9a-f]{32}$/u.test(value.feedId) ||
     !Number.isSafeInteger(value.productCount) ||
     (value.productCount as number) < 1 ||
-    (value.productCount as number) > 400 ||
+    (value.productCount as number) > PRODUCT_COUNT_MAX ||
     !Array.isArray(value.sources) ||
     value.sources.length < 1 ||
-    value.sources.length > 400
+    value.sources.length > CATALOG_VARIANT_COUNT_MAX
   )
     throw uncertain();
   const sources = value.sources.map(parseSource);

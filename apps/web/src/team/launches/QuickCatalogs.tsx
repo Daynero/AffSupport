@@ -16,6 +16,8 @@ import { requireCompletedFileOperation } from '../materials/file-operation-outco
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   CATALOG_PRODUCT_COUNT_MAX,
+  CATALOG_VARIANT_COUNT_MAX,
+  QUICK_CATALOG_BATCH_PRODUCTS_MAX,
   balanceCopies,
   catalogFileName,
   catalogNameValues,
@@ -62,6 +64,9 @@ import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
 
 type Row = { id: string; sourceLink: string; config: LaunchDraft };
+/** The longest product count the field takes: the digits of the limit. */
+const COUNT_DIGITS = String(CATALOG_PRODUCT_COUNT_MAX).length;
+
 const blank = (productCount: number): Row => ({
   id: crypto.randomUUID(),
   sourceLink: '',
@@ -269,10 +274,12 @@ export function QuickCatalogs({
   /** «Скільки товарів», one for every row of the batch (owner, 2026-12-05). */
   const [countText, setCountText] = useState(String(defaultCount));
   const countValid =
-    /^\d{1,3}$/u.test(countText) &&
+    /^\d{1,6}$/u.test(countText) &&
     Number(countText) >= 1 &&
     Number(countText) <= CATALOG_PRODUCT_COUNT_MAX;
   const productCount = countValid ? Number(countText) : defaultCount;
+  /** As many different videos as products, and never more than a catalog shows. */
+  const variationLimit = Math.min(productCount, CATALOG_VARIANT_COUNT_MAX);
   const countInput = useRef<HTMLInputElement | null>(null);
   /**
    * The deferred link, one for the batch. Always starts immediate: a remembered schedule is a
@@ -367,6 +374,13 @@ export function QuickCatalogs({
       : quickCatalogName(row, rows.slice(0, index + 1).filter(filled).length, template, today)
   );
   const filledCount = rows.filter(filled).length;
+  /** What the batch writes together: each catalog holds its count, or one product a creative. */
+  const batchTooLarge =
+    countValid &&
+    rows
+      .filter(filled)
+      .reduce((sum, row) => sum + Math.max(productCount, draftCreatives(row.config).length), 0) >
+      QUICK_CATALOG_BATCH_PRODUCTS_MAX;
   const publicationInvalid =
     publication.mode === 'scheduled' &&
     (!publication.dueAt || launchPublicationTimePassed({ videoPublication: publication }));
@@ -474,7 +488,7 @@ export function QuickCatalogs({
         inputs.current.get(invalid[0] ?? rows[0]!.id)?.focus();
         return;
       }
-      if (!countValid) {
+      if (!countValid || batchTooLarge) {
         countInput.current?.focus();
         return;
       }
@@ -1172,7 +1186,13 @@ export function QuickCatalogs({
               <div className="quick-catalog-settings-line">
                 <FormField
                   label={t('launchesCatalogProductCount')}
-                  error={!countValid ? t('launchesProductCountInvalid') : undefined}
+                  error={
+                    !countValid
+                      ? t('launchesProductCountInvalid')
+                      : batchTooLarge
+                        ? t('quickCatalogBatchTooLarge')
+                        : undefined
+                  }
                 >
                   <Input
                     ref={countInput}
@@ -1180,10 +1200,12 @@ export function QuickCatalogs({
                     width="narrow"
                     aria-label={t('launchesCatalogProductCount')}
                     value={countText}
-                    invalid={!countValid}
+                    invalid={!countValid || batchTooLarge}
                     disabled={busy}
                     onChange={event =>
-                      setCountText(event.currentTarget.value.replace(/[^\d]/gu, '').slice(0, 3))
+                      setCountText(
+                        event.currentTarget.value.replace(/[^\d]/gu, '').slice(0, COUNT_DIGITS)
+                      )
                     }
                   />
                 </FormField>
@@ -1201,20 +1223,20 @@ export function QuickCatalogs({
                         width="narrow"
                         aria-label={t('quickCatalogVariations')}
                         min={minVariations}
-                        max={productCount}
+                        max={variationLimit}
                         value={Math.max(variationCount, minVariations)}
                         onChange={event => {
                           const value = event.currentTarget.valueAsNumber;
                           if (
                             Number.isSafeInteger(value) &&
                             value >= minVariations &&
-                            value <= productCount
+                            value <= variationLimit
                           )
                             setVariationCount(value);
                         }}
                       />
                       <span className="text-ink-muted">
-                        {t('quickCatalogVariationsMax', { max: productCount })}
+                        {t('quickCatalogVariationsMax', { max: variationLimit })}
                       </span>
                     </label>
                   )}

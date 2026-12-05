@@ -5,6 +5,7 @@ import {
 import type { ProductCatalogDeps } from './product-catalog.ts';
 import { TEAM_ERROR_CODES } from '../../../packages/shared/dist/team/transport.js';
 import { isLaunchUuid } from '../../../packages/shared/dist/team/launches.js';
+import { QUICK_CATALOG_BATCH_PRODUCTS_MAX } from '../../../packages/shared/dist/team/catalog-video-set.js';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
@@ -59,6 +60,12 @@ export async function admitQuickCatalogs(
     void ignoredOperation;
     return request;
   });
+  // The form says this before it sends (`quickCatalogBatchTooLarge`); the database refuses too.
+  if (
+    requests.reduce((sum, request) => sum + request.productCount, 0) >
+    QUICK_CATALOG_BATCH_PRODUCTS_MAX
+  )
+    throw new TeamFunctionError('INVALID_INPUT');
 
   return rpc(service, 'service_admit_quick_catalogs', {
     p_team: teamId,

@@ -13,6 +13,7 @@ import {
   isLaunchUrl,
   missingLaunchSubSlots,
   rescaleCopies,
+  CATALOG_PRODUCT_COUNT_MAX,
   type LaunchCreative,
   type LaunchDraft,
   type LaunchSourceSnapshot,
@@ -213,7 +214,7 @@ export function LaunchEditor({
     .join(' · ');
   if (config.method === 'catalog' && config.catalog) {
     const count = config.catalog.productCount;
-    if (!Number.isSafeInteger(count) || count < 1 || count > 400)
+    if (!Number.isSafeInteger(count) || count < 1 || count > CATALOG_PRODUCT_COUNT_MAX)
       errors.productCount = 'INVALID_INPUT';
     const seconds = config.catalog.customFinalDurationSeconds;
     if (
@@ -555,7 +556,7 @@ export function LaunchEditor({
                       width="narrow"
                       value={productText ?? config.catalog.productCount}
                       min={Math.max(1, creativeCount)}
-                      max={400}
+                      max={CATALOG_PRODUCT_COUNT_MAX}
                       disabled={disabled}
                       onChange={e => {
                         if (creativeCount <= 1) {
@@ -589,7 +590,7 @@ export function LaunchEditor({
                         const typed = Number(e.target.value);
                         const whole = e.target.value !== '' && Number.isSafeInteger(typed);
                         setProductsBelowCreatives(whole && typed < creativeCount);
-                        if (whole && typed >= creativeCount && typed <= 400)
+                        if (whole && typed >= creativeCount && typed <= CATALOG_PRODUCT_COUNT_MAX)
                           changed(
                             creativesPatch(
                               config,

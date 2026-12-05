@@ -59,9 +59,6 @@ import type { CatalogFeedUpdater } from './feed-writer.ts';
 
 const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const PARALLEL = 3;
-// Claim only what this invocation can work on immediately. A batch of ten left seven catalogs
-// waiting behind the first three while their leases were already counting down.
-const CLAIM_LIMIT = PARALLEL;
 // Refreshing and verifying a large picture pool can legitimately take longer than a minute.
 // Five minutes is the database's cap and keeps another worker from rewriting the same sheet.
 const LEASE_SECONDS = 300;
@@ -659,7 +656,7 @@ export const GROW_COUNT_MAX = 50;
 
 /**
  * One to five more products than the sheet holds — or exactly `exact` more when the catalog says
- * a number (owner, 2026-12-04) — and never past the 400 a sheet may hold.
+ * a number (owner, 2026-12-04) — and never past `PRODUCT_COUNT_MAX`, what a catalog may hold.
  */
 export function grownCount(
   productCount: number,

@@ -98,7 +98,12 @@ describe('064 launch field registry', () => {
       ok: false,
       code: 'INVALID_VALUE'
     });
+    // Owner, 2026-12-05: a catalog holds 2 500 products, not 400.
     expect(checkLaunchFieldValue('catalog.productCount', 'set', 401)).toEqual({
+      ok: true,
+      value: 401
+    });
+    expect(checkLaunchFieldValue('catalog.productCount', 'set', 2_501)).toEqual({
       ok: false,
       code: 'INVALID_VALUE'
     });

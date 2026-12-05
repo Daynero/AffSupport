@@ -30,7 +30,7 @@ import { prepareCatalogClaims } from './claim-preparation.ts';
 import { catalogUpdaterRpcError } from './rpc-error.ts';
 import { parseSheetCells } from '../_shared/catalog-sheet.ts';
 import { recoverCatalogSheetEdits } from '../drive-ops/catalog-sheet.ts';
-import { drawCatalogImagePool } from '../_shared/catalog-image-draw.ts';
+import { distinctImageBatches, drawCatalogImagePool } from '../_shared/catalog-image-draw.ts';
 import { runProcessOutputCleanupTick } from '../drive-ops/process-output-recovery.ts';
 import { reconcileUncertainProcessUploads } from '../drive-ops/uncertain-upload-reconcile.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -498,16 +498,12 @@ Deno.serve(async request => {
             });
           },
           validateImageRows: async (teamId, images) => {
-            await rpcValue(
-              service,
-              images.some(image => image.kind === 'global')
-                ? 'service_catalog_global_validate_rows'
-                : 'service_catalog_image_validate_rows_v2',
-              {
-                p_team: teamId,
-                p_images: images
-              }
-            );
+            const validate = images.some(image => image.kind === 'global')
+              ? 'service_catalog_global_validate_rows'
+              : 'service_catalog_image_validate_rows_v2';
+            // Each picture once, 400 a call: what the two functions take (20261227600000).
+            for (const batch of distinctImageBatches(images))
+              await rpcValue(service, validate, { p_team: teamId, p_images: batch });
           },
           drawTexts: async (teamId, count) => {
             const rows = await rpcValue(service, 'service_draw_product_catalog_texts', {

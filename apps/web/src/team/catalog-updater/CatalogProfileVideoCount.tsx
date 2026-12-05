@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CATALOG_VARIANT_COUNT_MAX } from '@video-compressor/shared';
 import { Button, FormField, Input } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
@@ -34,8 +35,10 @@ export function CatalogProfileVideoCount({
       mounted.current = false;
     };
   }, []);
+  // As many different videos as the catalog has products, and never more than a catalog shows.
+  const limit = Math.min(productCount, CATALOG_VARIANT_COUNT_MAX);
   const n = Number(draft),
-    invalid = draft !== '' && (!Number.isSafeInteger(n) || n < 1 || n > productCount);
+    invalid = draft !== '' && (!Number.isSafeInteger(n) || n < 1 || n > limit);
   const reset = () => {
     base.current = value;
     setDraft(String(value));
@@ -68,7 +71,7 @@ export function CatalogProfileVideoCount({
           conflict
             ? t('catalogUpdaterProfileConflict')
             : invalid
-              ? t('catalogVideoVariationLimit', { count: productCount })
+              ? t('catalogVideoVariationLimit', { count: limit })
               : (error ?? undefined)
         }
       >
