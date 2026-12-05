@@ -7331,6 +7331,20 @@ export const teamApi = {
     return found;
   },
 
+  /**
+   * The videos of the space that re-stitching itself made — a catalog's copies and variations, a
+   * launch's re-stitched creatives (20261227210000). Preparing a space leaves them out.
+   */
+  async listRestitchOutputs(teamId: string): Promise<Set<string>> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('list_team_restitch_outputs', { p_team: teamId })
+    );
+    throwRpc(error);
+    return new Set(
+      (Array.isArray(data) ? data : []).filter((id): id is string => typeof id === 'string')
+    );
+  },
+
   /** Records what a run found, so the next one does not pay for it again. */
   async setMaterialRestitchPrep(prep: MaterialRestitchPrep): Promise<void> {
     const { error } = await withFreshSession(() =>

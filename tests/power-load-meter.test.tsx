@@ -2,32 +2,32 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import {
-  POWER_LIMIT_MAX,
-  machineLoadFrom,
-  type MachineLoad,
-  type PowerState
-} from '../packages/shared/src/types';
+import { POWER_LIMIT_MAX, type PowerSample, type PowerState } from '../packages/shared/src/types';
 import { PowerContextOverride, type PowerContextValue } from '../apps/web/src/lib/power';
 import { PowerThrottle } from '../apps/web/src/components/PowerThrottle';
 import { loadBands, loadHeat } from '../apps/web/src/components/PowerLoadMeter';
+import { SOTY_LOAD_FRESH_MS, sotyLoadFrom } from '../apps/web/src/lib/soty-load';
 
 /**
- * The header power button shows how busy the computer is: bands, a figure and a shrunk
- * bolt while it is working; the plain bolt while it is idle or no agent says.
+ * The header power button shows how much of the computer Soty itself is using — the agent
+ * and everything it started — and never the whole machine's load: bands, a figure and a
+ * shrunk bolt while Soty is working; the plain bolt while it is idle or no agent says.
  */
 
-const machine = vi.hoisted(() => ({ load: null as MachineLoad | null }));
+const NOW = Date.parse('2026-12-05T01:00:00.000Z');
 
-vi.mock('../apps/web/src/lib/machine-load', () => ({
-  useMachineLoad: () => machine.load
+const agent = vi.hoisted(() => ({
+  value: null as null | { connection: string; capabilities: string[] }
 }));
+
+vi.mock('../apps/web/src/AgentContext', () => ({ useOptionalAgent: () => agent.value }));
 vi.mock('../apps/web/src/analytics/service', () => ({
   analytics: { track: vi.fn(), setLocale: vi.fn() }
 }));
 
 beforeEach(() => {
-  machine.load = null;
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  agent.value = { connection: 'connected', capabilities: ['event-stream'] };
 });
 
 afterEach(() => {
@@ -35,24 +35,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const POWER: PowerState = {
-  limitPercent: POWER_LIMIT_MAX,
-  mode: 'unrestricted',
-  sample: {
-    availability: 'warming-up',
-    activity: 'idle',
-    cpuCount: 8,
-    sampledAt: '2026-11-25T10:00:00.000Z'
-  },
-  throttlingSupported: true,
-  holdingToLimit: false,
-  activeChildren: 0,
-  updatedAt: '2026-11-25T10:00:00.000Z'
+const WARMING: PowerSample = {
+  availability: 'warming-up',
+  activity: 'idle',
+  cpuCount: 8,
+  sampledAt: new Date(NOW).toISOString()
 };
 
-function contextValue(limitPercent = POWER_LIMIT_MAX): PowerContextValue {
+function sotyUsing(share: number, at = NOW, graphics: number | null = null): PowerSample {
   return {
-    state: { ...POWER, limitPercent },
+    availability: 'ok',
+    systemSharePercent: share,
+    graphicsSharePercent: graphics,
+    activity: share > 0 ? 'active' : 'idle',
+    cpuCount: 8,
+    sampledAt: new Date(at).toISOString()
+  };
+}
+
+function contextValue(sample: PowerSample, limitPercent = POWER_LIMIT_MAX): PowerContextValue {
+  const state: PowerState = {
+    limitPercent,
+    mode: 'unrestricted',
+    sample,
+    throttlingSupported: true,
+    holdingToLimit: false,
+    activeChildren: 0,
+    updatedAt: '2026-12-05T00:00:00.000Z'
+  };
+  return {
+    state,
     status: 'ready',
     limitPercent,
     setLimit: vi.fn(),
@@ -65,88 +77,112 @@ function contextValue(limitPercent = POWER_LIMIT_MAX): PowerContextValue {
   };
 }
 
-function reading(cpu: number, gpu: number | null, at = '1'): MachineLoad {
-  return machineLoadFrom({ cpuPercent: cpu, gpuPercent: gpu, sampledAt: at });
-}
-
-function renderButton(limitPercent = POWER_LIMIT_MAX) {
+function renderButton(first: PowerSample, limitPercent = POWER_LIMIT_MAX) {
+  let value = contextValue(first, limitPercent);
   const view = render(
-    <PowerContextOverride value={contextValue(limitPercent)}>
+    <PowerContextOverride value={value}>
       <PowerThrottle />
     </PowerContextOverride>
   );
   const button = () => screen.getByRole('button', { name: /power limit/i });
-  const rerender = () =>
+  const show = (sample: PowerSample) => {
+    value = { ...value, state: { ...(value.state as PowerState), sample } };
     view.rerender(
-      <PowerContextOverride value={contextValue(limitPercent)}>
+      <PowerContextOverride value={value}>
         <PowerThrottle />
       </PowerContextOverride>
     );
-  return { button, rerender };
+  };
+  return { button, show, watch: () => value.watch };
 }
 
 describe('load meter on the power button', () => {
-  it('is the plain bolt when no agent publishes the load', () => {
-    const { button } = renderButton();
+  it('is the plain bolt while Soty is still measuring', () => {
+    const { button } = renderButton(WARMING);
     expect(button().getAttribute('data-meter')).toBeNull();
     expect(button().getAttribute('title')).toMatch(/up to 100%/i);
   });
 
-  it('is the plain bolt while the computer is idle, but the tooltip still has the figures', () => {
-    machine.load = reading(2, 1);
-    const { button } = renderButton();
+  it('is the plain bolt while Soty is idle, and the tooltip says it is Soty’s figure', () => {
+    // The reported case: the computer at 59%, Soty at 1.5%. Only Soty's figure is shown.
+    const { button } = renderButton(sotyUsing(1.5));
     expect(button().getAttribute('data-meter')).toBeNull();
-    expect(button().getAttribute('title')).toBe('Load: CPU 2% · GPU 1% · Power limit: 100%');
+    expect(button().getAttribute('title')).toBe(
+      'Soty is using 1.5% of the processor · Power limit: 100%'
+    );
   });
 
-  it('shows the larger figure once the computer is working', () => {
-    machine.load = reading(47, 12);
-    const { button } = renderButton();
+  it('shows Soty’s share once Soty is working', () => {
+    const { button } = renderButton(sotyUsing(47.4));
     expect(button().getAttribute('data-meter')).toBe('on');
     expect(button().querySelector('.power-toggle__load')?.textContent).toBe('47%');
-    expect(button().getAttribute('title')).toBe('Load: CPU 47% · GPU 12% · Power limit: 100%');
   });
 
-  it('follows the graphics when they are the busier of the two', () => {
-    machine.load = reading(9, 81);
-    const { button } = renderButton();
-    expect(button().querySelector('.power-toggle__load')?.textContent).toBe('81%');
+  it('does not borrow the computer’s graphics figure, which is not Soty’s', () => {
+    const { button } = renderButton(sotyUsing(0.4, NOW, 81));
+    expect(button().getAttribute('data-meter')).toBeNull();
+    expect(button().getAttribute('title')).not.toMatch(/81/);
   });
 
-  it('leaves the graphics out of the tooltip where they cannot be read', () => {
-    machine.load = reading(30, null);
-    const { button } = renderButton(60);
-    expect(button().getAttribute('title')).toBe('Load: CPU 30% · Power limit: 60%');
+  it('asks the local app for live samples while the header is on screen', () => {
+    const { watch } = renderButton(WARMING);
+    expect(watch()).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask an older local app without the parking stream, and stays the bolt', () => {
+    agent.value = { connection: 'connected', capabilities: [] };
+    const { button, watch } = renderButton(sotyUsing(60));
+    expect(watch()).not.toHaveBeenCalled();
+    expect(button().getAttribute('data-meter')).toBeNull();
+  });
+
+  it('ignores a figure left over from an earlier measurement', () => {
+    const { button } = renderButton(sotyUsing(60, NOW - SOTY_LOAD_FRESH_MS - 1));
+    expect(button().getAttribute('data-meter')).toBeNull();
   });
 
   it('does not blink on and off at the edge of idle', () => {
-    machine.load = reading(6, null, 'a');
-    const { button, rerender } = renderButton();
+    const { button, show } = renderButton(sotyUsing(6, NOW - 3));
     expect(button().getAttribute('data-meter')).toBe('on');
-    machine.load = reading(4, null, 'b');
-    rerender();
+    show(sotyUsing(4, NOW - 2));
     expect(button().getAttribute('data-meter')).toBe('on');
-    machine.load = reading(2, null, 'c');
-    rerender();
+    show(sotyUsing(2, NOW - 1));
     expect(button().getAttribute('data-meter')).toBeNull();
-    machine.load = reading(4, null, 'd');
-    rerender();
+    show(sotyUsing(4, NOW));
     expect(button().getAttribute('data-meter')).toBeNull();
   });
 
-  it('goes back to the bolt when the agent stops answering', () => {
-    machine.load = reading(55, null);
-    const { button, rerender } = renderButton();
-    machine.load = { availability: 'warming-up', sampledAt: 'x' };
-    rerender();
+  it('goes back to the bolt when the figure stops being available', () => {
+    const { button, show } = renderButton(sotyUsing(55));
+    show({ ...WARMING, availability: 'error' });
     expect(button().getAttribute('data-meter')).toBeNull();
   });
 
   it('never hides the figure from assistive technology behind the meter', () => {
-    machine.load = reading(47, null);
-    const { button } = renderButton();
+    const { button } = renderButton(sotyUsing(47));
     expect(button().querySelector('.power-meter')?.getAttribute('aria-hidden')).toBe('true');
     expect(button().getAttribute('aria-label')).toMatch(/power limit/i);
+  });
+});
+
+describe('Soty’s figure', () => {
+  it('rounds for the button and keeps one decimal for the words', () => {
+    expect(sotyLoadFrom(sotyUsing(12.46), NOW)).toEqual({
+      percent: 12,
+      sharePercent: 12.5,
+      sampledAt: new Date(NOW).toISOString()
+    });
+  });
+
+  it('is absent rather than zero when there is no current sample', () => {
+    expect(sotyLoadFrom(WARMING, NOW)).toBeNull();
+    expect(sotyLoadFrom(sotyUsing(0, NOW - SOTY_LOAD_FRESH_MS - 1), NOW)).toBeNull();
+    expect(sotyLoadFrom({ ...sotyUsing(5), sampledAt: 'not a time' }, NOW)).toBeNull();
+  });
+
+  it('stays inside 0–100', () => {
+    expect(sotyLoadFrom(sotyUsing(140), NOW)?.percent).toBe(100);
+    expect(sotyLoadFrom(sotyUsing(-3), NOW)?.percent).toBe(0);
   });
 });
 

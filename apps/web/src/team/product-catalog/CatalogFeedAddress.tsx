@@ -115,9 +115,10 @@ export function CatalogDocumentLinks({
           href={url}
           target="_blank"
           rel="noopener noreferrer"
+          download=""
           aria-label={t('catalogFeedOpenOf', { name })}
         >
-          {t('productCatalogOpenShort')}
+          {t('catalogFeedDownload')}
         </a>
         {children}
       </div>

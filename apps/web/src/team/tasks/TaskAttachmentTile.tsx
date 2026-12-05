@@ -13,7 +13,7 @@ import { CATEGORY_LABEL } from '../explorer/rowKinds';
 import { useOptionalAgent } from '../../AgentContext';
 import { useTeam } from '../TeamContext';
 import { isR2Space } from '../../api/space-storage';
-import { catalogActionWords, MaterialInlineActions } from '../materials/MaterialInlineActions';
+import { MaterialInlineActions } from '../materials/MaterialInlineActions';
 import { useMaterialActionList, withoutAction } from '../materials/useMaterialActionList';
 import { spaceOf, type ActionContext, type MaterialRef } from '../materials/actions';
 import { useMaterialCompanions } from '../materials/useMaterialCompanions';
@@ -104,9 +104,7 @@ export function TaskAttachmentTile({
   onDetach,
   onReveal,
   onDownloadRestitched,
-  onProductCatalog,
   onTranscribe,
-  onCompress,
   onProcess,
   browseClient,
   companionsRevision = 0,
@@ -289,9 +287,7 @@ export function TaskAttachmentTile({
       copyLink: onR2 ? undefined : () => void copyLink(),
       download: () => void download(),
       downloadRestitched: onDownloadRestitched,
-      productCatalog: onProductCatalog,
       transcribe: onTranscribe,
-      compress: onCompress,
       process: onProcess,
       // The viewer is where a transcript is read, and it carries the editor.
       editText: attachment.category === 'transcript' ? () => setPreviewOpen(true) : undefined,
@@ -619,7 +615,6 @@ export function TaskAttachmentTile({
           }
           done={copied ? 'copyLink' : null}
           size="sm"
-          worded={{ productCatalog: catalogActionWords(companions?.productCatalog?.count, t) }}
           className="team-task-attachment-actions"
         />
         {actionFailed && (
@@ -646,11 +641,7 @@ export function TaskAttachmentTile({
           picture={thumbnailUrl}
           onClose={() => setDetailOpen(false)}
           actions={() => (
-            <MaterialInlineActions
-              list={withoutAction(actions, 'detail')}
-              name={attachment.name}
-              worded={{ productCatalog: catalogActionWords(companions?.productCatalog?.count, t) }}
-            />
+            <MaterialInlineActions list={withoutAction(actions, 'detail')} name={attachment.name} />
           )}
         />
       )}

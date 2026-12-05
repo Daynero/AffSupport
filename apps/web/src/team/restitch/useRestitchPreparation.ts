@@ -15,9 +15,17 @@
  *
  * **Already-prepared materials are skipped**, so pressing the button again after adding two
  * videos costs two inspections rather than fifty.
+ *
+ * **The run belongs to the space, not to the settings page** (owner, 2026-12-05: «якщо я
+ * запустив і потім вийшов назад до простору то це не має стопатись»). The loop that hands the
+ * agent one video after another used to live in the page's hook and was aborted when the page
+ * was left, so a space of a hundred videos stopped at the one in hand. It is kept here, per
+ * space, for as long as the app is open: leaving the settings changes nothing, and coming back
+ * shows the same run where it is now. It ends on Pause, when it is done, when another account
+ * signs in, or when the tab is closed (everything read so far is already stored).
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { usablePrep, type TeamMaterialRow } from '@video-compressor/shared';
 import {
   agentCanRestitch,
@@ -30,6 +38,7 @@ import { teamApi } from '../../api/team';
 import { isR2Space } from '../../api/space-storage';
 import { restitchSourceVersion } from './restitch-version';
 import { completeTeamWorkflow, startTeamWorkflow } from '../../analytics/service';
+import { privateCacheActorEpoch, registerPrivateCache } from '../private-cache-scope';
 
 /** Issue each grant just before its work: a long HEVC conversion must not age the next grant. */
 const BATCH = 1;
@@ -90,10 +99,58 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Every video in the space, with the version each preparation will be keyed to. */
+/** Where every re-stitched copy of a space lands, on Drive and on Soty storage alike. */
+const RESTITCHED_FOLDER_NAME = 'Restitched';
+
+/** The «Restitched» folder and everything under it, by the id a listing is asked with. */
+export function restitchedFolderIds(
+  folders: readonly { driveFileId: string; parentFolderId: string | null; name: string }[]
+): Set<string> {
+  const inside = new Set(
+    folders
+      .filter(folder => folder.name === RESTITCHED_FOLDER_NAME)
+      .map(folder => folder.driveFileId)
+  );
+  for (let grew = inside.size > 0; grew;) {
+    grew = false;
+    for (const folder of folders) {
+      if (folder.parentFolderId === null || inside.has(folder.driveFileId)) continue;
+      if (!inside.has(folder.parentFolderId)) continue;
+      inside.add(folder.driveFileId);
+      grew = true;
+    }
+  }
+  return inside;
+}
+
+async function restitchOutputs(teamId: string): Promise<Set<string>> {
+  try {
+    return await teamApi.listRestitchOutputs(teamId);
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Every video of the space a re-stitch can start from, with the version each preparation will
+ * be keyed to.
+ *
+ * What re-stitching has made is left out (owner, 2026-12-05: the run was reading
+ * «TR_33 restitched 1.mp4» and counting the copies in «Готово 24 з 114»): nobody re-stitches a
+ * copy, only its original. That is everything in «Restitched», and every video the server knows
+ * as a re-stitch output wherever it lies (20261227210000). A server that cannot say yet leaves
+ * the folder rule alone to do it.
+ */
 export async function listVideos(teamId: string, signal: AbortSignal): Promise<TeamMaterialRow[]> {
-  const folders = await teamApi.listFolderTree(teamId);
-  const parents: (string | null)[] = [null, ...folders.map(folder => folder.driveFileId)];
+  const [folders, outputs] = await Promise.all([
+    teamApi.listFolderTree(teamId),
+    restitchOutputs(teamId)
+  ]);
+  const copies = restitchedFolderIds(folders);
+  const parents: (string | null)[] = [
+    null,
+    ...folders.filter(folder => !copies.has(folder.driveFileId)).map(folder => folder.driveFileId)
+  ];
   const rows: TeamMaterialRow[] = [];
   for (const parentFolderId of parents) {
     let after = null as Parameters<typeof teamApi.listFolderPage>[1]['after'];
@@ -105,33 +162,98 @@ export async function listVideos(teamId: string, signal: AbortSignal): Promise<T
         after,
         limit: 100
       });
-      rows.push(...page.rows.filter(row => row.kind === 'video'));
+      rows.push(...page.rows.filter(row => row.kind === 'video' && !outputs.has(row.id)));
       after = page.next;
     } while (after);
   }
   return rows;
 }
 
-export function useRestitchPreparation(teamId: string) {
-  const [state, setState] = useState<RestitchPreparationState>(IDLE);
-  const running = useRef<AbortController | null>(null);
-  const operation = useRef<string | null>(null);
+/** One space's run: what the card shows, and the handles that stop it. */
+interface SpaceRun {
+  state: RestitchPreparationState;
+  controller: AbortController | null;
+  /** The agent's operation for the video in hand. */
+  operation: string | null;
+  /** The account that started it; a run never goes on under another one. */
+  actorEpoch: number;
+  watchers: Set<() => void>;
+}
 
-  // Leaving the settings does not abandon the agent's run — it keeps going and keeps writing
-  // what it finds — but this page stops following it.
-  useEffect(() => () => running.current?.abort(), []);
+const runs = new Map<string, SpaceRun>();
+
+function runOf(teamId: string): SpaceRun {
+  let run = runs.get(teamId);
+  if (!run) {
+    run = { state: IDLE, controller: null, operation: null, actorEpoch: 0, watchers: new Set() };
+    runs.set(teamId, run);
+  }
+  return run;
+}
+
+function busy(phase: RestitchPreparationPhase): boolean {
+  return phase === 'folder' || phase === 'listing' || phase === 'running';
+}
+
+function setRunState(
+  run: SpaceRun,
+  next: RestitchPreparationState | ((current: RestitchPreparationState) => RestitchPreparationState)
+): void {
+  run.state = typeof next === 'function' ? next(run.state) : next;
+  for (const notify of run.watchers) notify();
+}
+
+// Another account (or nobody) signed in: its predecessor's runs stop with the video in hand.
+// An access refresh for the same person changes nothing.
+registerPrivateCache(() => {
+  const epoch = privateCacheActorEpoch();
+  for (const run of runs.values()) {
+    if (run.actorEpoch === epoch) continue;
+    const id = run.operation;
+    run.controller?.abort();
+    run.controller = null;
+    run.operation = null;
+    if (id) void cancelTeamRestitchPreparation(id).catch(() => false);
+    setRunState(run, IDLE);
+  }
+});
+
+export function useRestitchPreparation(teamId: string) {
+  const run = runOf(teamId);
+  const subscribe = useMemo(
+    () => (notify: () => void) => {
+      run.watchers.add(notify);
+      return () => {
+        run.watchers.delete(notify);
+        // A run that has ended was shown; the next visit starts from the space's own count.
+        // One that is still working stays, with nobody watching.
+        if (run.watchers.size === 0 && !busy(run.state.phase)) run.state = IDLE;
+      };
+    },
+    [run]
+  );
+  const read = useCallback(() => run.state, [run]);
+  const state = useSyncExternalStore(subscribe, read, read);
+  const setState = useCallback(
+    (
+      next:
+        RestitchPreparationState | ((current: RestitchPreparationState) => RestitchPreparationState)
+    ) => setRunState(run, next),
+    [run]
+  );
 
   const cancel = useCallback(async () => {
-    const id = operation.current;
-    running.current?.abort();
+    const id = run.operation;
+    run.controller?.abort();
     if (id) await cancelTeamRestitchPreparation(id).catch(() => false);
     setState(current => ({ ...current, phase: 'canceled' }));
-  }, []);
+  }, [run, setState]);
 
   const prepare = useCallback(async () => {
-    running.current?.abort();
+    run.controller?.abort();
     const controller = new AbortController();
-    running.current = controller;
+    run.controller = controller;
+    run.actorEpoch = privateCacheActorEpoch();
     const signal = controller.signal;
     const r2 = isR2Space(teamId);
     setState({ ...IDLE, phase: r2 ? 'listing' : 'folder' });
@@ -211,7 +333,7 @@ export function useRestitchPreparation(teamId: string) {
         if (signal.aborted) return;
 
         const operationId = crypto.randomUUID();
-        operation.current = operationId;
+        run.operation = operationId;
         await prepareTeamRestitchMaterials({
           operationId,
           teamId,
@@ -237,9 +359,13 @@ export function useRestitchPreparation(teamId: string) {
         errorCode: error instanceof Error ? error.message : 'PREPARE_FAILED'
       }));
     } finally {
-      operation.current = null;
+      // A later run of this space may have replaced this one; its handles are not ours to drop.
+      if (run.controller === controller) {
+        run.controller = null;
+        run.operation = null;
+      }
     }
-  }, [teamId]);
+  }, [teamId, run, setState]);
 
   return { state, prepare, cancel, reset: () => setState(IDLE) };
 }
@@ -262,6 +388,8 @@ async function follow(
     // An agent that has forgotten the run — restarted, or the run aged out — is not a failure
     // of the materials: what was stored stays stored, and the next press picks up the rest.
     if (!report) return;
+    // Paused, replaced or another account by now: this run writes nothing more.
+    if (signal.aborted) return;
     setState(current => ({
       ...current,
       mediaPhase: report.phase,

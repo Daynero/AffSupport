@@ -4424,6 +4424,68 @@ Drive» again, and its preparation records are no longer read; Drive spaces see 
 way. Undo the space-storage change with it (the claim calls the dropped function, and an upload
 passes `md5`, which the unpatched commit ignores).
 
+## 20261227200000 — the catalog updater's spare video in an R2 space
+
+Adds `private.catalog_spare_public_state(uuid)`, `public.service_claim_space_restitch_job(uuid,
+uuid, bytea, integer)`, `public.service_space_job_is_updater_spare(uuid)`,
+`private.space_catalog_spare_finalized(uuid, uuid, uuid)`,
+`public.service_retire_space_restitch_copies(integer)` and the trigger
+`space_catalog_spare_copy_ready` on `private.catalog_video_r2_copies` (function
+`private.space_catalog_spare_copy_ready()`). Patches three functions at one anchor each:
+`private.catalog_has_usable_spare(uuid)` (an R2 spare counts while its public copy is ready or
+being made), `public.service_claim_catalog_updater_items(text, integer, integer)` (a round takes an
+R2 spare only with a ready public copy) and
+`public.service_finalize_space_process_output(uuid, uuid, uuid)` (after
+`private.space_catalog_variant_finalized` it calls `private.space_catalog_spare_finalized`). Undo:
+remove the added `and (… .connection_id is not null or private.catalog_spare_public_state(…) …)`
+line from the first two and the `perform private.space_catalog_spare_finalized(…);` line from the
+third, drop the trigger and the six functions. Undo the edge change with it (team-recovery's claim
+for an R2 space calls the dropped functions; `catalog-updater` only loses a call it already
+tolerates failing). An R2 space's catalog then never gets its next video ahead of the round again
+(«Відео ще не підготовлене»), as before; spares already recorded stay as rows of
+`team_catalog_restitch_copies` with `drive_file_id` `space:<material>` and are swapped in by the
+next round without the readiness check — retire them first
+(`update public.team_catalog_restitch_copies set role = 'retired', next_delete_at = now() where
+drive_file_id like 'space:%' and role = 'spare'`) and delete their files from «Restitched» by hand.
+Drive spaces see no change either way: every added condition passes a file with a Drive connection.
+## 20261227500000 — quick catalogs wait 3 s for an R2 copy
+
+Replaces `public.service_settle_quick_catalog_row(uuid, integer, uuid, text, boolean, boolean,
+boolean)` with 20261226710000's body plus one case: a yield with `p_release_intent` (a row that
+stopped for an R2 copy of its video) is due again in 3 s instead of 15 s. Undo: re-run the
+`create function` of 20261226710000 as `create or replace` (same signature and grants). Rows that
+wait for a copy then come back after 15 s again; nothing else changes.
+
+## 20261227510000 — a quick catalog receipt names its rows' re-stitch sets
+
+Replaces `private.quick_catalog_receipt(uuid)` with 20261226680000's body plus `videoSets` on each
+pending or running row: the row's `private.space_catalog_variant_sets` still `preparing`, with
+their requested and registered counts. Undo: re-run 20261226680000's `create or replace function
+private.quick_catalog_receipt`. The web then hands no quick catalog set to the open Soty (the
+field is optional) and the background worker makes them as before.
+
+
+## 20261227210000 — what re-stitching made, for the space's preparation
+
+Adds `public.list_team_restitch_outputs(uuid)`: for a member who may view the space, the ids of the
+videos re-stitching made (`team_material_links` of the `restitch` tool, a catalog's copies, the
+variations of a catalog in an R2 space). Nothing is changed or stored. Undo: drop the function. The
+web then leaves out of «Перезашиті відео — за секунди» only what lies in «Restitched» (it treats a
+failed call as an empty answer); nothing else reads it.
+
+## 20261227220000 — a catalog of an R2 space is deleted at once and for good
+
+Adds `public.service_purge_trashed_space_catalogs(uuid, uuid, uuid[])` (space-storage calls it
+after every trash), the trigger `space_catalog_copy_removed` on `public.team_catalog_restitch_copies`
+(function `private.space_catalog_copy_removed()`) and the trigger `space_catalog_spare_job_removed`
+on `private.catalog_restitch_jobs` (function `private.space_catalog_spare_job_removed()`). Undo:
+drop the two triggers and the three functions. space-storage tolerates the missing function (the
+catalog then stays in the trash, as before), so the edge change need not be undone with it; the
+web's storage list still deletes a catalog for good by asking «empty the trash» for it. Without
+the triggers a catalog deleted for good leaves its updater's copies as files in «Restitched» again,
+and a run making its next video ends by itself when its lease lapses. Catalogs already deleted
+cannot be brought back. Drive spaces see no change either way.
+
 ## 20261226960000 — a catalog adds an exact number of products
 
 Adds `grow_count smallint` (1–50, null = the old behaviour) to

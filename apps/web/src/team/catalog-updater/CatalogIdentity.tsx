@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ExternalLink, Settings2, Pencil } from 'lucide-react';
+import { Download, ExternalLink, Settings2, Pencil } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Button, Popover } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
@@ -26,6 +26,7 @@ export function CatalogIdentity({
   previousNames?: string[];
 }) {
   const { t } = useI18n();
+  const feed = !/^https:\/\/docs\.google\.com\//u.test(sheetUrl);
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   return (
@@ -63,14 +64,21 @@ export function CatalogIdentity({
           )}
         </div>
         <div className="catalog-identity-actions">
+          {/* A feed (an R2 space's catalog) is a CSV file: a browser has no way to open it, only
+              to save it, so it says so (owner, 2026-12-05). A Google sheet still opens. */}
           <a
             className="catalog-identity-action"
             href={sheetUrl}
             target="_blank"
             rel="noopener noreferrer"
+            {...(feed ? { download: '' } : {})}
           >
-            <ExternalLink size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-            <span>{t('catalogIconsOpenSheet')}</span>
+            {feed ? (
+              <Download size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            ) : (
+              <ExternalLink size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            )}
+            <span>{t(feed ? 'catalogIconsDownloadSheet' : 'catalogIconsOpenSheet')}</span>
           </a>
           {onRename && (
             <Button

@@ -9620,6 +9620,22 @@ body {
   padding: 0;
   border: 0;
 }
+/* «Видалити зашивку» and, once ticked, where the clean videos go — under the box, indented. */
+.team-batch-unstitch {
+  display: grid;
+  gap: var(--space-2);
+}
+.team-batch-unstitch-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-6);
+}
+.team-batch-unstitch-options .ui-input,
+.team-batch-unstitch-options input {
+  max-width: 14rem;
+}
 .team-batch-choice {
   display: flex;
   align-items: center;

@@ -385,10 +385,16 @@ export function LaunchCreativePicker({
     <FormField
       label={t(creatives.length > 1 ? 'launchesCreatives' : 'launchesCreative')}
       error={selectionError}
+      className={compact ? 'launch-creative-picker-compact' : undefined}
     >
       <div
-        // In a compact row (quick catalogs) the strip is as wide as the link above it.
-        className={`flex min-w-0 flex-col gap-2${compact ? '' : ' max-w-xl'}`}
+        // A compact row (quick catalogs) holds the creatives and the strip that takes more on one
+        // line, as wide as the link above it (owner, 2026-12-05: «зону додавання в один ряд з крео»).
+        className={
+          compact
+            ? 'launch-creative-picker-line flex min-w-0 items-center gap-2'
+            : 'flex min-w-0 max-w-xl flex-col gap-2'
+        }
         onDragOver={event => {
           if (event.dataTransfer.types?.includes('Files')) {
             event.preventDefault();

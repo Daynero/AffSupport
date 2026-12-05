@@ -15,6 +15,7 @@ import {
 } from '../../components/ui/index';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { isR2Space } from '../../api/space-storage';
 import { useCatalogFeedSpace } from './CatalogFeedAddress';
 import { teamErrorMessageFor } from '../errors';
 import { privateCacheActor } from '../private-cache-scope';
@@ -180,6 +181,9 @@ export function ProductCatalogMenuDialog({
   // 050: a catalog with its video in R2 is deleted for good, so it asks first.
   const videoR2 = useCatalogVideoR2Team(teamId, videoR2Client);
   const [confirmRemove, setConfirmRemove] = useState<ProductCatalogSummary | null>(null);
+  // A space on Soty storage deletes a catalog at once and for good (owner, 2026-12-05), so it
+  // is asked first, as a catalog with its video in R2 always was.
+  const spaceR2 = isR2Space(teamId);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -324,7 +328,12 @@ export function ProductCatalogMenuDialog({
         materialId: catalog.id,
         idempotencyKey: `catalog-remove:${crypto.randomUUID()}`
       });
-      push({ tone: 'success', text: t('productCatalogRemoved', { name: catalog.name }) });
+      push({
+        tone: 'success',
+        text: t(spaceR2 ? 'productCatalogRemovedForever' : 'productCatalogRemoved', {
+          name: catalog.name
+        })
+      });
       onChanged?.();
     } catch (cause) {
       push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
@@ -454,7 +463,9 @@ export function ProductCatalogMenuDialog({
               }
               onRecreate={() => setView({ kind: 'create', replaces: catalog, fromList: true })}
               onRemove={() =>
-                videoR2.row(catalog.id).enabled ? setConfirmRemove(catalog) : void remove(catalog)
+                spaceR2 || videoR2.row(catalog.id).enabled
+                  ? setConfirmRemove(catalog)
+                  : void remove(catalog)
               }
             />
           ))}
@@ -495,7 +506,9 @@ export function ProductCatalogMenuDialog({
         <ConfirmDialog
           nested
           title={t('catalogVideoR2DeleteTitle')}
-          body={t('catalogVideoR2DeleteBody', { name: confirmRemove.name })}
+          body={t(spaceR2 ? 'catalogSpaceDeleteBody' : 'catalogVideoR2DeleteBody', {
+            name: confirmRemove.name
+          })}
           confirmLabel={t('catalogVideoR2DeleteConfirm')}
           cancelLabel={t('teamCancel')}
           onCancel={() => setConfirmRemove(null)}

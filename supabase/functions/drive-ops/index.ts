@@ -78,7 +78,7 @@ import {
   recoverLaunchBatchOther,
   type LaunchBatchDeps
 } from './launch-batch.ts';
-import { admitQuickCatalogs, runQuickCatalogRows } from './quick-catalogs.ts';
+import { admitQuickCatalogs, drainQuickCatalogs, runQuickCatalogRows } from './quick-catalogs.ts';
 import { CatalogStepYield } from './creative-image-pool.ts';
 import { launchNameTemplateReader } from './launch-name-templates.ts';
 import {
@@ -3036,10 +3036,14 @@ async function createSpaceProductCatalog(
     : await created;
 }
 
+/** The cron's share: it runs every minute after the other recovery lanes. */
+const QUICK_CATALOG_RECOVERY_MS = 30_000;
+
 function runQuickCatalogRecovery(
   request: Request,
   configured: ReturnType<typeof clients>,
-  attemptId?: string
+  attemptId?: string,
+  limit?: number
 ) {
   return runQuickCatalogRows(
     configured.service,
@@ -3082,7 +3086,8 @@ function runQuickCatalogRecovery(
         actorId
       );
     },
-    attemptId
+    attemptId,
+    limit
   );
 }
 
@@ -4076,7 +4081,12 @@ Deno.serve(async request => {
             }
           )
       }).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
-      const quickCatalogs = await runQuickCatalogRecovery(request, configured).catch(error => ({
+      // Everything due, several rows at a time, not four a minute: a batch past the first
+      // request's budget, or opened when no request was running, is finished here.
+      const quickCatalogs = await drainQuickCatalogs(
+        () => runQuickCatalogRecovery(request, configured, undefined, 1),
+        { budgetMs: QUICK_CATALOG_RECOVERY_MS }
+      ).catch(error => ({
         pending: true,
         errorCode: mapUnknownError(error).code
       }));
@@ -4230,14 +4240,12 @@ Deno.serve(async request => {
         runtime?.waitUntil(
           (async () => {
             const backgroundRequest = new Request(request.url, { headers: request.headers });
-            for (let pass = 0; pass < 3; pass++) {
-              const { claimed } = await runQuickCatalogRecovery(
-                backgroundRequest,
-                configured,
-                attemptId
-              );
-              if (claimed < 4) break;
-            }
+            // Every row of the batch, several at a time, and the ones that stop to wait are
+            // picked up again here rather than by the minute cron (quick-catalogs.ts).
+            await drainQuickCatalogs(
+              () => runQuickCatalogRecovery(backgroundRequest, configured, attemptId, 1),
+              { follow: true }
+            );
           })().catch(error => {
             console.error('[quick catalogs] dispatch', mapUnknownError(error).code);
           })
@@ -4772,11 +4780,14 @@ Deno.serve(async request => {
     } else if (path === '/updater/claim-as-actor' || path === '/updater/claim') {
       if (path === '/updater/claim-as-actor')
         assertExpectedMutationActor(body.expectedActorId, userId);
-      value = await claimRestitchJob(
-        updaterRestitchDeps(request, configured.service),
-        userId,
-        body
-      );
+      // 20261227200000: an R2 space's spare is made through space-storage by the member's
+      // background Soty (team-recovery). This Drive claim would take the job from the queue only
+      // to hand it back failed — its run cannot start without a Drive connection.
+      value =
+        typeof body.teamId === 'string' &&
+        (await spaceStorageBackendOf(configured.service, body.teamId, userId)) === 'r2'
+          ? { job: null }
+          : await claimRestitchJob(updaterRestitchDeps(request, configured.service), userId, body);
     } else if (path === '/updater/heartbeat') {
       value = await heartbeatRestitchJob(
         updaterRestitchDeps(request, configured.service),

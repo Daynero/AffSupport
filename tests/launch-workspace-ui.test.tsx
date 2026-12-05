@@ -108,7 +108,8 @@ vi.mock('../apps/web/src/api/team', () => ({
   },
   teamApi: {
     listMembers: vi.fn(async () => seams.members),
-    listAssignees: vi.fn(async () => seams.members)
+    listAssignees: vi.fn(async () => seams.members),
+    createTask: vi.fn()
   },
   TeamApiError: class extends Error {
     constructor(
@@ -2603,4 +2604,36 @@ it('does not keep saying it is preparing a Launch that was closed before its rea
       node => node.textContent === 'Preparing launch…'
     );
   await waitFor(() => expect(busyLine()).toHaveLength(0));
+});
+
+it('makes a task of the selected launches, names them in its brief and opens it', async () => {
+  // Owner, 2026-12-05: «з виділених запусків… натиснути створити завдання і це засовує
+  // запуски в опис і показує нам це завдання нове».
+  seams.edit = true;
+  const second = '79999999-0000-4000-8000-000000000003';
+  seams.list.mockResolvedValue({ items: [listLaunch(), listLaunch(second)], nextCursor: null });
+  const createTask = vi
+    .spyOn(teamApi, 'createTask')
+    .mockResolvedValue({ id: 'task-made', title: 'Offer' } as never);
+  try {
+    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
+    await screen.findAllByRole('checkbox', { name: 'Select launch' });
+    for (const checkbox of screen.getAllByRole('checkbox', { name: 'Select launch' }))
+      fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: 'Do to all' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create task' }));
+    await waitFor(() => expect(createTask).toHaveBeenCalledOnce());
+    const input = createTask.mock.calls[0]![0];
+    expect(input.teamId).toBe(TEAM);
+    expect(input.title).toBe(`Offer ${LAUNCH} · g1 and 1 more`);
+    expect(input.note!.split('\n')).toEqual([
+      `${window.location.origin}/team/${TEAM}/launches?launch=${LAUNCH}`,
+      `${window.location.origin}/team/${TEAM}/launches?launch=${second}`
+    ]);
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get('task')).toBe('task-made')
+    );
+  } finally {
+    createTask.mockRestore();
+  }
 });

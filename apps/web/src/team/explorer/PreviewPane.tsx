@@ -1,8 +1,7 @@
-import { AudioLines, Rocket, X } from 'lucide-react';
+import { SelectionLaunch } from './SelectionLaunch';
+import { AudioLines, X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Button, IconButton } from '../../components/ui/index';
-import { buildTeamRoute } from '../routes';
-import { navigateTo } from '../../lib/navigation';
+import { IconButton } from '../../components/ui/index';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { crossfadePart, leaveCopy } from '../../lib/auto-crossfade';
 import { BeforeChange } from '../../lib/before-change';
@@ -245,32 +244,15 @@ export function PreviewPane({
                 material={{ id: row.id, name: row.name }}
                 revision={revision}
               />
-              {(row.kind === 'video' || row.kind === 'image') &&
-                teams.find(team => team.id === teamId)?.permissions.edit && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="material-tasks-add"
-                    onClick={() =>
-                      navigateTo(
-                        buildTeamRoute({
-                          spaceId: teamId,
-                          section: 'launches',
-                          query: {
-                            launchId: 'new',
-                            launchTab: 'settings',
-                            launchMaterialId: row.id,
-                            launchMaterialName: row.name
-                          }
-                        })
-                      )
-                    }
-                  >
-                    <Rocket size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                    {t('materialActionLaunch')}
-                  </Button>
-                )}
+              {(row.kind === 'video' || row.kind === 'image') && (
+                <SelectionLaunch
+                  items={[
+                    { id: row.id, teamId, name: row.name, kind: row.kind, category: row.category }
+                  ]}
+                  permissions={teams.find(team => team.id === teamId)?.permissions ?? null}
+                  label={t('materialActionLaunch')}
+                />
+              )}
             </>
           )
         }

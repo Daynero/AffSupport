@@ -370,9 +370,7 @@ describe('compressing is asked for under Process (owner, 2026-12-04)', () => {
     );
     const action = screen.getByRole('radiogroup', { name: 'What to do' });
     expect(
-      within(action)
-        .getByRole('radio', { name: 'Transcripts and landings' })
-        .getAttribute('aria-checked')
+      within(action).getByRole('radio', { name: 'Process files' }).getAttribute('aria-checked')
     ).toBe('true');
     fireEvent.click(within(action).getByRole('radio', { name: 'Compress videos' }));
     // The compressor takes the videos only; the landing stays out of it.

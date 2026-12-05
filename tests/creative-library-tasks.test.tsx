@@ -653,9 +653,10 @@ describe('Creative Library task workflows', () => {
     );
 
     await vi.waitFor(() => expect(screen.getByText('launch.mp4')).toBeTruthy());
-    fireEvent.change(document.querySelector('.team-task-description-input')!, {
-      target: { value: 'Half a thought' }
-    });
+    // The brief is a text field drawn by hand (launch chips, 2026-12-05): typed into as such.
+    const brief = document.querySelector<HTMLElement>('.team-task-description-input')!;
+    brief.textContent = 'Half a thought';
+    fireEvent.input(brief);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await vi.waitFor(() =>
       expect(api.updateTask).toHaveBeenCalledWith(

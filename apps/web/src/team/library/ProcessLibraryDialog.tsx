@@ -38,9 +38,15 @@ export function ProcessLibraryDialog({
   scopeChooser,
   blocked = false,
   blockedReason,
+  extra,
   onClose
 }: {
   scope?: LibraryBatchScope;
+  /**
+   * Work the space's batch does not do, chosen in the same list and started by the same
+   * button: «Видалити зашивку» runs on this computer's queue (owner, 2026-12-05).
+   */
+  extra?: { row: ReactNode; count: number; run: () => void };
   /** The scope question (070, T061), asked above the work it decides. */
   scopeChooser?: ReactNode;
   /**
@@ -187,6 +193,7 @@ export function ProcessLibraryDialog({
                 />
               );
             })}
+            {extra?.row}
             {batch.scope.kind !== 'selection' && (
               <Checkbox
                 className={`team-batch-choice${batch.previewCount === 0 ? ' is-empty' : ''}`}
@@ -352,14 +359,22 @@ export function ProcessLibraryDialog({
             batch.phase !== 'running' &&
             agentReady &&
             batch.scan &&
-            (totalOf(batch.scan, batch.supportedKinds) > 0 || batch.previewCount > 0) && (
+            (totalOf(batch.scan, batch.supportedKinds) > 0 ||
+              batch.previewCount > 0 ||
+              Boolean(extra?.row)) && (
               <Button
                 color="primary"
                 variant="solid"
-                disabled={batch.total === 0}
-                onClick={() => void batch.start()}
+                disabled={batch.total === 0 && !extra?.count}
+                onClick={() => {
+                  const queued = extra?.count ?? 0;
+                  extra?.run();
+                  if (batch.total > 0) void batch.start();
+                  // Only the trim was chosen: it runs in the queue's own toast, not here.
+                  else if (queued > 0) onClose();
+                }}
               >
-                {t('teamBatchStartCount', { count: batch.total })}
+                {t('teamBatchStartCount', { count: batch.total + (extra?.count ?? 0) })}
               </Button>
             )}
         </div>

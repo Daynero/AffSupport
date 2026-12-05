@@ -134,3 +134,84 @@ it('a row that yields after a copy turned ready during its run resumes at once',
   expect(await settleYield(quiet)).toBe(true);
   expect(await gate(quiet)).toBe(true);
 });
+
+it('a row that stopped for an R2 copy is due again in seconds; one waiting on variations in 15', async () => {
+  await db.root("update private.quick_catalog_rows set state='ready'");
+  const owner = '70000000-0000-4000-8000-000000000979';
+  const claim = async (attempt: string) =>
+    db.root(
+      "update private.quick_catalog_rows set state='running',claims=1,lease_owner=$2,lease_until=clock_timestamp()+interval '180 seconds',updated_at=clock_timestamp() where attempt_id=$1",
+      [attempt, owner]
+    );
+  const dueIn = async (attempt: string) =>
+    Number(
+      (
+        await db.root<{ seconds: string }>(
+          'select extract(epoch from next_attempt_at-clock_timestamp()) seconds from private.quick_catalog_rows where attempt_id=$1',
+          [attempt]
+        )
+      )[0]!.seconds
+    );
+  const settle = async (attempt: string, releaseIntent: boolean) =>
+    db.root('select public.service_settle_quick_catalog_row($1,1,$2,null,true,true,$3)', [
+      attempt,
+      owner,
+      releaseIntent
+    ]);
+
+  // 2026-12-05: the request that admitted the batch keeps asking every two seconds.
+  const copy = await waitingRow(team);
+  await claim(copy);
+  await settle(copy, true);
+  expect(await dueIn(copy)).toBeLessThanOrEqual(3);
+  expect(await dueIn(copy)).toBeGreaterThan(0);
+
+  const variations = await waitingRow(team);
+  await claim(variations);
+  await settle(variations, false);
+  expect(await dueIn(variations)).toBeGreaterThan(10);
+});
+
+it('a quick catalog receipt names a working row’s re-stitch sets, and a settled row’s none', async () => {
+  await db.root("update private.quick_catalog_rows set state='ready'");
+  const attempt = await waitingRow(team);
+  const childKey = (
+    await db.root<{ child_key: string }>(
+      'select child_key from private.quick_catalog_rows where attempt_id=$1',
+      [attempt]
+    )
+  )[0]!.child_key;
+  const receipt = async () =>
+    (
+      await db.root<{ receipt: { rows: { videoSets?: unknown }[] } }>(
+        'select private.quick_catalog_receipt($1) receipt',
+        [attempt]
+      )
+    )[0]!.receipt.rows[0]!.videoSets;
+  // No set yet (a Drive row, or one before its videos were asked for).
+  expect(await receipt()).toBeNull();
+
+  const material = (
+    await db.root<{ id: string }>('select id from public.team_materials where team_id=$1 limit 1', [
+      team
+    ])
+  )[0]!.id;
+  const intent = (
+    await db.root<{ id: string }>(
+      "insert into private.catalog_generation_intents(team_id,actor_id,video_material_id,request_key,request_digest,request_payload,variant) values($1,$2,$3,'product-catalog:'||$4,repeat('a',64),'{}',1) returning id",
+      [team, OWNER, material, childKey]
+    )
+  )[0]!.id;
+  const set = '80000000-0000-4000-8000-000000000979';
+  await db.root(
+    "insert into private.space_catalog_variant_sets(id,team_id,actor_id,catalog_intent_id,source_content_id,settings,settings_digest,variant_count) values($1,$2,$3,$4,repeat('b',64),'{}',repeat('c',64),3)",
+    [set, team, OWNER, intent]
+  );
+  expect(await receipt()).toEqual([{ setId: set, requestedCount: 3, registeredCount: 0 }]);
+
+  // Settled: nothing left to hand over.
+  await db.root("update private.quick_catalog_rows set state='ready' where attempt_id=$1", [
+    attempt
+  ]);
+  expect(await receipt()).toBeNull();
+});

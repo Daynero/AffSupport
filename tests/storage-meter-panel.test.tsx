@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   SpaceStorageItem,
@@ -239,7 +239,7 @@ describe('StorageItemsList', () => {
     fireEvent.click(catalog);
     const numbers = screen.getByTestId('catalog-storage-breakdown');
     expect(numbers.textContent).toContain('Takes1.66 KB');
-    expect(numbers.textContent).toContain('Shared — stays1.46 KB');
+    expect(numbers.textContent).toContain('Shared with other catalogs — stays1.46 KB');
     expect(numbers.textContent).toContain('Deleting frees200 B');
     expect(screen.queryByRole('button', { name: 'Move to trash' })).toBeNull();
     cleanup();
@@ -260,7 +260,7 @@ describe('StorageItemsList', () => {
 
   // 057 T124: the owner frees space from the list itself (US9.2, US10).
   it(
-    'deletes a catalog the way its manager does, with what it frees and what stays, and a trashed one for good',
+    'deletes a catalog at once and for good, saying what it frees in words a person reads (owner 2026-12-05)',
     { timeout: 30_000 },
     async () => {
       const onChanged = vi.fn();
@@ -309,12 +309,20 @@ describe('StorageItemsList', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete catalog' }));
       const dialog = await screen.findByRole('dialog');
-      expect(dialog.textContent).toContain('Delete catalog “Catalog one”?');
-      expect(dialog.textContent).toContain('What only it holds (200 B)');
-      expect(dialog.textContent).toContain('1.46 KB is shared');
+      expect(dialog.textContent).toContain('Delete catalog “Catalog one” forever?');
+      expect(dialog.textContent).toContain('deleted for good');
+      expect(dialog.textContent).toContain('The original video stays in the space.');
+      expect(dialog.textContent).toContain('Frees 200 B.');
+      // What stays is said in words: megabytes of «shared» told a person nothing.
+      expect(dialog.textContent).toContain(
+        'Library pictures and whatever other catalogs use stay.'
+      );
+      expect(dialog.textContent).not.toContain('1.46 KB');
+      expect(dialog.textContent).not.toMatch(/trash|30 days/iu);
       expect(dialog.textContent).not.toMatch(/Google|Drive/u);
-      const confirm = await screen.findAllByRole('button', { name: 'Delete catalog' });
-      fireEvent.click(confirm[confirm.length - 1]!);
+      const dialogButtons = within(dialog).getAllByRole('button', { name: 'Delete forever' });
+      fireEvent.click(dialogButtons[dialogButtons.length - 1]!);
+      // No waiting in the trash: trashed and purged in one go.
       await waitFor(() =>
         expect(client.mutate).toHaveBeenCalledWith({
           teamId: TEAM,
@@ -322,16 +330,21 @@ describe('StorageItemsList', () => {
           materialIds: [catalog.id]
         })
       );
+      await waitFor(() => expect(client.emptyTrash).toHaveBeenCalledWith(TEAM, [catalog.id]));
       await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete forever' }));
-      expect((await screen.findByRole('dialog')).textContent).toContain(
-        'its feed, videos and variations'
-      );
-      const forever = await screen.findAllByRole('button', { name: 'Delete forever' });
+      // A catalog that was already in the trash asks the same question, without a «shared» line
+      // when nothing of it is shared.
+      const rowForever = await screen.findAllByRole('button', { name: 'Delete forever' });
+      fireEvent.click(rowForever[0]!);
+      const second = await screen.findByRole('dialog');
+      expect(second.textContent).toContain('Delete catalog “Old catalog” forever?');
+      expect(second.textContent).not.toContain('Library pictures');
+      const forever = within(second).getAllByRole('button', { name: 'Delete forever' });
       fireEvent.click(forever[forever.length - 1]!);
       await waitFor(() => expect(client.emptyTrash).toHaveBeenCalledWith(TEAM, [trashed.id]));
       await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+      expect(client.mutate).toHaveBeenCalledTimes(1);
     }
   );
 

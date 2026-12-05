@@ -371,9 +371,7 @@ describe('the task editor saves itself', () => {
       expect((document.querySelector('#team-task-title') as HTMLInputElement).value).toBe(
         'Peer title'
       );
-      expect((document.querySelector('#team-task-description') as HTMLTextAreaElement).value).toBe(
-        'Peer brief'
-      );
+      expect(document.querySelector('#team-task-description')!.textContent).toBe('Peer brief');
       expect(screen.getByRole('button', { name: 'In progress' }).getAttribute('aria-pressed')).toBe(
         'true'
       );

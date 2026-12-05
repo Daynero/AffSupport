@@ -226,6 +226,68 @@ describe('mutations', () => {
   });
 });
 
+describe('a trashed catalog does not wait in the trash (20261227220000)', () => {
+  // Owner, 2026-12-05: a catalog's videos stop the moment it is trashed, so the row left in the
+  // trash was a catalog nobody could bring back. It is deleted for good right after the trash.
+  const trashed = { ...material, lifecycle: 'trashed' };
+  const world = (purge: () => unknown) => {
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+      calls.push([name, args]);
+      if (name === 'service_space_storage_context')
+        return {
+          member: true,
+          storageBackend: 'r2',
+          storagePilot: true,
+          actorPilot: true,
+          workspaceAllowed: true,
+          archived: false,
+          allowed: true,
+          accessEpoch: '0',
+          contentRevision: '4',
+          rootMaterialId: ROOT
+        };
+      if (name === 'service_mutate_space_materials')
+        return { kind: 'ok', materials: [trashed], contentRevision: '5' };
+      if (name === 'service_purge_trashed_space_catalogs') return purge();
+      throw new Error(`unexpected rpc ${name}`);
+    });
+    return { rpc, calls };
+  };
+  const trash = (rpc: MutateDeps['rpc']) =>
+    mutateMaterials(
+      parseMutateCommand({ teamId: TEAM, action: 'trash', materialIds: [FILE, FOLDER] }),
+      deps(rpc)
+    );
+
+  it('asks the database to purge the catalogs among what was trashed, after the trash', async () => {
+    const db = world(() => ({ deleted: 1, kept: 0 }));
+    await expect(trash(db.rpc)).resolves.toEqual({ materials: [trashed], contentRevision: '5' });
+    expect(db.calls.map(([name]) => name)).toEqual([
+      'service_space_storage_context',
+      'service_mutate_space_materials',
+      'service_purge_trashed_space_catalogs'
+    ]);
+    expect(db.calls.at(-1)![1]).toEqual({ p_actor: ACTOR, p_team: TEAM, p_ids: [FILE, FOLDER] });
+  });
+
+  it('a purge that fails leaves the trash as the answer: the catalog waits in the trash', async () => {
+    const db = world(() => {
+      throw new Error('deadlock detected');
+    });
+    await expect(trash(db.rpc)).resolves.toEqual({ materials: [trashed], contentRevision: '5' });
+  });
+
+  it('no other action asks for it', async () => {
+    const db = world(() => ({ deleted: 0, kept: 0 }));
+    await mutateMaterials(
+      parseMutateCommand({ teamId: TEAM, action: 'restore', materialIds: [FILE] }),
+      deps(db.rpc)
+    );
+    expect(db.calls.map(([name]) => name)).not.toContain('service_purge_trashed_space_catalogs');
+  });
+});
+
 describe('emptying the trash', () => {
   it('reports what went and what is queued for deletion', async () => {
     let allowDelete = true;

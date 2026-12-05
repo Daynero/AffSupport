@@ -1,0 +1,445 @@
+import { describe, expect, it, vi } from 'vitest';
+import { RESTITCH_CONTRACT_VERSION } from '../packages/shared/src/team/restitch';
+import {
+  SPACE_VARIANT_LEASE_SECONDS,
+  type SpaceVariantRecoveryDeps
+} from '../supabase/functions/space-storage/catalog-variant-recovery';
+import { SPACE_RESTITCHED_FOLDER_NAME } from '../supabase/functions/space-storage/catalog-variants';
+import {
+  claimSpaceRecoveryJob,
+  claimSpaceUpdaterSpareJob,
+  completeSpaceRecoveryJob,
+  heartbeatSpaceRecoveryJob
+} from '../supabase/functions/space-storage/updater-spare-recovery';
+
+/**
+ * 20261227200000: the catalog updater's spare video in an R2 space. Owner's report 2026-12-05 —
+ * auto-update and «Перезашити» on, Soty connected, the button says «Відео ще не підготовлене» for
+ * ever: team-recovery sent an R2 space's claim to space-storage, which leased only the variations
+ * of a catalog being created, so nobody ever took the updater's job. The claim now falls through
+ * to that job: leased by the database rule Drive uses, run as a tool run of the space, handed to
+ * the agent as an R2 job. Heartbeat and complete go to whichever of the two the job is.
+ */
+
+const ACTOR = '05272070-0000-4000-8000-000000000002';
+const TEAM = '05272070-0000-4000-8000-000000000011';
+const ROOT = '05272070-0000-4000-8000-000000000101';
+const FOLDER = '05272070-0000-4000-8000-000000000102';
+const SOURCE = '05272070-0000-4000-8000-0000000000a1';
+const PICTURE = '05272070-0000-4000-8000-0000000000a2';
+const CATALOG = '05272070-0000-4000-8000-0000000000b1';
+const VARIANT_JOB = '05272070-0000-4000-8000-0000000000b3';
+const OPERATION = '05272070-0000-4000-8000-0000000000c1';
+const LEASE = 'L'.repeat(43);
+const SOURCE_URL = 'https://api.test/functions/v1/space-storage/agent/source';
+
+const defaults = (extra: Record<string, unknown> = {}) => ({
+  operation: 'restitch',
+  startImageIds: [],
+  endImageIds: [],
+  sourceMode: 'drive',
+  builtin: { version: 1, start: true, end: true },
+  fitMode: 'cover',
+  finalDurationMode: 'random-40-50',
+  customFinalDurationSeconds: 2700,
+  startEnabled: false,
+  endEnabled: true,
+  startDurationMode: 'one-frame',
+  customStartDurationMs: 100,
+  configured: true,
+  automaticEndFrame: true,
+  updatedAt: 'rev-1',
+  updatedBy: null,
+  ...extra
+});
+const claimed = () => ({
+  jobId: CATALOG,
+  teamId: TEAM,
+  actorId: ACTOR,
+  attempt: 1,
+  openOperationIds: [],
+  videoMaterialId: SOURCE,
+  videoName: 'Clip.final.mp4',
+  videoDriveVersion: null,
+  destinationFolderId: null,
+  updateCount: 3,
+  defaults: null,
+  prepared: null
+});
+
+function world(
+  options: {
+    job?: unknown;
+    variant?: unknown;
+    defaults?: unknown;
+    bind?: unknown;
+    start?: Error;
+    draw?: Error;
+    prep?: unknown;
+    updaterJob?: boolean;
+    heartbeat?: unknown;
+    complete?: unknown;
+  } = {}
+) {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const rpc = vi.fn(async (name: string, args: Record<string, unknown>): Promise<unknown> => {
+    calls.push([name, args]);
+    switch (name) {
+      case 'service_get_space_restitch_defaults':
+        return 'defaults' in options ? options.defaults : defaults();
+      case 'service_claim_space_catalog_variant':
+        return options.variant ?? null;
+      case 'service_claim_space_restitch_job':
+        return 'job' in options ? options.job : claimed();
+      case 'service_draw_restitch_screens':
+        if (options.draw) throw options.draw;
+        return {
+          sourceMode: 'drive',
+          screens: [
+            { slot: 'end', materialId: PICTURE, checksum: 'c'.repeat(32), mimeType: 'image/png' }
+          ]
+        };
+      case 'service_space_storage_context':
+        return {
+          member: true,
+          storageBackend: 'r2',
+          storagePilot: true,
+          actorPilot: true,
+          workspaceAllowed: true,
+          archived: false,
+          allowed: true,
+          accessEpoch: '7',
+          contentRevision: '0',
+          rootMaterialId: ROOT
+        };
+      case 'service_read_space_materials':
+        return [
+          {
+            id: PICTURE,
+            teamId: TEAM,
+            parentMaterialId: ROOT,
+            name: 'End.png',
+            kind: 'file',
+            lifecycle: 'active',
+            materialRevision: '0',
+            contentId: 'e'.repeat(64),
+            sizeBytes: '10',
+            mimeType: 'image/png'
+          }
+        ];
+      case 'service_mutate_space_materials':
+        return {
+          kind: 'ok',
+          materials: [{ id: FOLDER, name: SPACE_RESTITCHED_FOLDER_NAME, kind: 'folder' }],
+          created: false
+        };
+      case 'service_space_process_source':
+        return {
+          materialId: SOURCE,
+          name: 'Clip.final.mp4',
+          category: 'video',
+          mimeType: 'video/mp4',
+          sizeBytes: '400',
+          contentId: 'a'.repeat(64),
+          destinationFolderId: FOLDER,
+          childNames: []
+        };
+      case 'service_start_team_operation':
+        if (options.start) throw options.start;
+        return [{ operation_id: OPERATION, state: 'pending', reused: false }];
+      case 'service_bind_restitch_job_operation':
+        return 'bind' in options ? options.bind : true;
+      case 'service_space_restitch_prep':
+        return options.prep ?? { contentId: 'a'.repeat(64), prepared: null };
+      case 'service_space_job_is_updater_spare':
+        return options.updaterJob ?? true;
+      case 'service_heartbeat_restitch_job':
+        return 'heartbeat' in options ? options.heartbeat : false;
+      case 'service_complete_restitch_job':
+        return 'complete' in options ? options.complete : true;
+      case 'service_heartbeat_space_catalog_variant_job':
+        return { cancel: false };
+      case 'service_complete_space_catalog_variant_job':
+        return { recorded: true };
+      case 'service_defer_restitch_job':
+      case 'service_set_team_operation_intent':
+      case 'service_transition_team_operation':
+      case 'issue_team_transfer_grant':
+        return null;
+      default:
+        throw new Error(`unexpected rpc ${name}`);
+    }
+  });
+  let ticket = 0;
+  const deps: SpaceVariantRecoveryDeps = {
+    actorId: ACTOR,
+    rpc,
+    bucket: null,
+    readGrant: null,
+    journal: vi.fn(async () => true),
+    operationId: 'journal',
+    client: { kind: 'server', version: 'test' },
+    ticket: () => `ticket-${++ticket}-${'x'.repeat(40)}`,
+    sourceUrl: SOURCE_URL,
+    randomToken: () => LEASE
+  };
+  const of = (name: string) => calls.filter(([called]) => called === name).map(([, args]) => args);
+  return { deps, rpc, calls, of, names: () => calls.map(([name]) => name) };
+}
+
+const body = { teamId: TEAM, restitchContractVersion: RESTITCH_CONTRACT_VERSION };
+const hashOf = async (token: string) =>
+  '\\x' +
+  Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))).toString(
+    'hex'
+  );
+
+describe('the background agent makes an R2 catalog’s next video ahead of its round', () => {
+  it('answers no job when no catalog asks for one', async () => {
+    const f = world({ job: null });
+    await expect(claimSpaceUpdaterSpareJob(f.deps, body)).resolves.toEqual({ job: null });
+    expect(f.names()).toEqual([
+      'service_get_space_restitch_defaults',
+      'service_claim_space_restitch_job'
+    ]);
+    expect(f.of('service_claim_space_restitch_job')[0]).toEqual({
+      p_team: TEAM,
+      p_actor: ACTOR,
+      p_lease_token_hash: await hashOf(LEASE),
+      p_lease_seconds: SPACE_VARIANT_LEASE_SECONDS
+    });
+  });
+
+  it('leases the job, opens its run in «Restitched», binds it and hands over an R2 job', async () => {
+    const f = world();
+    const answer = await claimSpaceUpdaterSpareJob(f.deps, body);
+    const started = f.of('service_start_team_operation')[0]!;
+    expect(started.p_idempotency_key).toBe(`updater-${CATALOG}-${LEASE.slice(0, 16)}`);
+    expect(started.p_destination_folder).toBe(FOLDER);
+    expect(started.p_source_material).toBe(SOURCE);
+    expect(f.of('service_bind_restitch_job_operation')[0]).toEqual({
+      p_job: CATALOG,
+      p_lease_token_hash: await hashOf(LEASE),
+      p_operation: OPERATION
+    });
+    const job = (answer as { job: Record<string, unknown> }).job;
+    expect(job).toMatchObject({
+      jobId: CATALOG,
+      leaseToken: LEASE,
+      operationId: OPERATION,
+      toolId: 'restitch',
+      workspaceStorage: 'r2',
+      videoMaterialId: SOURCE,
+      sourceGrant: { purpose: 'process_input' },
+      finalizeGrant: { purpose: 'finalize' }
+    });
+    const options = job.options as Record<string, unknown>;
+    // The space's own settings, whoever's computer makes the copy.
+    expect(options.defaults).toEqual(defaults());
+    expect(options.prepared).toBeNull();
+    // Soty's standard ending: no picture is drawn, the agent renders the video's own last frame.
+    expect(f.names()).not.toContain('service_draw_restitch_screens');
+    expect(options.screens).toEqual([]);
+    expect(options.teamId).toBe(TEAM);
+    // Nothing fails or defers a job that was handed over.
+    expect(f.names()).not.toContain('service_complete_restitch_job');
+    expect(f.names()).not.toContain('service_defer_restitch_job');
+  });
+
+  it('names the copy as Drive does: the update after the catalog’s count', async () => {
+    const f = world();
+    await claimSpaceUpdaterSpareJob(f.deps, body);
+    const intent = f.of('service_set_team_operation_intent')[0]!;
+    expect(Object.values(intent)).toContain('Clip.final restitched 4.mp4');
+  });
+
+  it('draws the space’s own pictures, each with a ticket for this member’s agent', async () => {
+    const f = world({ defaults: defaults({ automaticEndFrame: false }) });
+    const job = (
+      (await claimSpaceUpdaterSpareJob(f.deps, body)) as { job: Record<string, unknown> }
+    ).job;
+    expect((job.options as Record<string, unknown>).screens).toEqual([
+      expect.objectContaining({
+        materialId: PICTURE,
+        transfer: {
+          transferUrl: SOURCE_URL,
+          grant: expect.objectContaining({ purpose: 'download_range' })
+        }
+      })
+    ]);
+  });
+
+  it('hands over the source’s preparation, keyed to its content id', async () => {
+    const prepared = {
+      materialId: SOURCE,
+      driveVersion: 'a'.repeat(64),
+      detectorVersion: 3,
+      detectedStartSeconds: 0.5,
+      detectedEndSeconds: 8,
+      profile: null,
+      unsupportedReason: 'hevc',
+      preparedAt: '2026-12-04T00:00:00.000Z'
+    };
+    const f = world({ prep: { contentId: 'a'.repeat(64), prepared } });
+    const job = (
+      (await claimSpaceUpdaterSpareJob(f.deps, body)) as { job: Record<string, unknown> }
+    ).job;
+    expect(job.videoDriveVersion).toBe('a'.repeat(64));
+    expect((job.options as Record<string, unknown>).prepared).toEqual(prepared);
+  });
+
+  it('an executor older than the space’s pictures is told before any job is taken', async () => {
+    const f = world();
+    await expect(
+      claimSpaceUpdaterSpareJob(f.deps, { ...body, restitchContractVersion: 1 })
+    ).rejects.toMatchObject({ code: 'RESTITCH_CLIENT_OUTDATED' });
+    expect(f.names()).toEqual(['service_get_space_restitch_defaults']);
+  });
+
+  it('a space without re-stitch settings hands the job back with the reason', async () => {
+    const f = world({ defaults: defaults({ configured: false }) });
+    await expect(claimSpaceUpdaterSpareJob(f.deps, body)).resolves.toEqual({ job: null });
+    expect(f.of('service_complete_restitch_job')[0]).toEqual({
+      p_actor: ACTOR,
+      p_job: CATALOG,
+      p_lease_token_hash: await hashOf(LEASE),
+      p_outcome: 'failed',
+      p_error: 'RESTITCH_INVALID'
+    });
+    expect(f.names()).not.toContain('service_start_team_operation');
+  });
+
+  it('pictures that cannot be drawn hold the job for an hour without spending an attempt', async () => {
+    const f = world({
+      defaults: defaults({ automaticEndFrame: false }),
+      draw: new Error('RESTITCH_POOL_EMPTY')
+    });
+    await expect(claimSpaceUpdaterSpareJob(f.deps, body)).resolves.toEqual({ job: null });
+    expect(f.of('service_defer_restitch_job')[0]).toEqual({
+      p_job: CATALOG,
+      p_lease_token_hash: await hashOf(LEASE),
+      p_code: 'RESTITCH_POOL_EMPTY',
+      p_interval: '1 hour'
+    });
+    expect(f.names()).not.toContain('service_complete_restitch_job');
+    expect(f.names()).not.toContain('service_start_team_operation');
+  });
+
+  it('a run that cannot open hands the job back, and no agent is told of it', async () => {
+    const f = world({ start: new Error('boom') });
+    await expect(claimSpaceUpdaterSpareJob(f.deps, body)).resolves.toEqual({ job: null });
+    expect(f.of('service_complete_restitch_job')[0]).toMatchObject({
+      p_job: CATALOG,
+      p_outcome: 'failed'
+    });
+    expect(f.names()).not.toContain('service_bind_restitch_job_operation');
+  });
+
+  it('a lost bind closes the run before any agent sees it', async () => {
+    const f = world({ bind: false });
+    await expect(claimSpaceUpdaterSpareJob(f.deps, body)).resolves.toEqual({ job: null });
+    expect(f.of('service_transition_team_operation').at(-1)).toMatchObject({
+      p_operation: OPERATION,
+      p_state: 'canceled'
+    });
+    expect(f.of('service_complete_restitch_job')[0]).toMatchObject({
+      p_job: CATALOG,
+      p_outcome: 'failed',
+      p_error: 'SOURCE_CHANGED'
+    });
+    // No ticket of the run was issued.
+    expect(f.names().filter(name => name === 'issue_team_transfer_grant')).toEqual([]);
+  });
+});
+
+describe('team-recovery’s three steps in an R2 space', () => {
+  it('a variation of a catalog being created comes before a spare', async () => {
+    const f = world({ variant: null });
+    const answer = await claimSpaceRecoveryJob(f.deps, body);
+    expect((answer as { job: Record<string, unknown> }).job.jobId).toBe(CATALOG);
+    expect(f.names().indexOf('service_claim_space_catalog_variant')).toBe(0);
+    expect(f.names()).toContain('service_claim_space_restitch_job');
+  });
+
+  it('with nothing of either kind the agent is told to rest', async () => {
+    const f = world({ variant: null, job: null });
+    await expect(claimSpaceRecoveryJob(f.deps, body)).resolves.toEqual({ job: null });
+  });
+
+  it('a heartbeat of the updater’s job renews its lease by the updater’s rule', async () => {
+    const f = world();
+    await expect(
+      heartbeatSpaceRecoveryJob(f.deps, { jobId: CATALOG, leaseToken: LEASE })
+    ).resolves.toEqual({ cancel: false });
+    expect(f.of('service_heartbeat_restitch_job')[0]).toEqual({
+      p_actor: ACTOR,
+      p_job: CATALOG,
+      p_lease_token_hash: await hashOf(LEASE),
+      p_lease_seconds: SPACE_VARIANT_LEASE_SECONDS
+    });
+    expect(f.names()).not.toContain('service_heartbeat_space_catalog_variant_job');
+  });
+
+  it('a lease that was not renewed stops the agent', async () => {
+    const f = world({ heartbeat: true });
+    await expect(
+      heartbeatSpaceRecoveryJob(f.deps, { jobId: CATALOG, leaseToken: LEASE })
+    ).resolves.toEqual({ cancel: true });
+  });
+
+  it('a variation’s heartbeat and complete still go to the variation', async () => {
+    const f = world({ updaterJob: false });
+    await expect(
+      heartbeatSpaceRecoveryJob(f.deps, { jobId: VARIANT_JOB, leaseToken: LEASE })
+    ).resolves.toEqual({ cancel: false });
+    await expect(
+      completeSpaceRecoveryJob(f.deps, {
+        jobId: VARIANT_JOB,
+        leaseToken: LEASE,
+        outcome: 'finalized'
+      })
+    ).resolves.toEqual({ recorded: true });
+    expect(f.names()).not.toContain('service_heartbeat_restitch_job');
+    expect(f.names()).not.toContain('service_complete_restitch_job');
+  });
+
+  it('complete settles the updater’s job with the agent’s outcome', async () => {
+    const f = world();
+    await expect(
+      completeSpaceRecoveryJob(f.deps, {
+        jobId: CATALOG,
+        leaseToken: LEASE,
+        outcome: 'failed',
+        errorCode: 'PROCESS_FAILED_HARD'
+      })
+    ).resolves.toEqual({ recorded: true });
+    expect(f.of('service_complete_restitch_job')[0]).toEqual({
+      p_actor: ACTOR,
+      p_job: CATALOG,
+      p_lease_token_hash: await hashOf(LEASE),
+      p_outcome: 'failed',
+      p_error: 'PROCESS_FAILED_HARD'
+    });
+  });
+
+  it('a spare already recorded by finalize leaves nothing to settle', async () => {
+    const f = world({ complete: false });
+    await expect(
+      completeSpaceRecoveryJob(f.deps, { jobId: CATALOG, leaseToken: LEASE, outcome: 'finalized' })
+    ).resolves.toEqual({ recorded: false });
+    expect(f.of('service_complete_restitch_job')[0]).toMatchObject({ p_error: null });
+  });
+
+  it('refuses a step without a job id, a lease or a known outcome', async () => {
+    const f = world();
+    await expect(
+      heartbeatSpaceRecoveryJob(f.deps, { jobId: 'nope', leaseToken: LEASE })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      heartbeatSpaceRecoveryJob(f.deps, { jobId: CATALOG, leaseToken: 'short' })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      completeSpaceRecoveryJob(f.deps, { jobId: CATALOG, leaseToken: LEASE, outcome: 'maybe' })
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+});
