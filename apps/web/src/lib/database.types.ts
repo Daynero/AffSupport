@@ -13856,6 +13856,7 @@ export type GeneratedDatabase = {
       };
       set_transcript_delete_pref: { Args: { p_pref: string }; Returns: string };
       settle_launch_restitch: { Args: { p_generation: string; p_team: string }; Returns: boolean };
+      space_moved_to: { Args: { p_team: string }; Returns: Json };
       start_team_bulk_trash: {
         Args: { p_group: string; p_materials: string[]; p_team: string };
         Returns: Json;

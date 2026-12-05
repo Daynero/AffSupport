@@ -65,7 +65,8 @@
 }
 
 .tariff-banner,
-.tariff-updater-notice {
+.tariff-updater-notice,
+.team-drive-moved-banner {
   margin-block: var(--space-2);
 }
 

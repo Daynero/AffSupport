@@ -4764,3 +4764,9 @@ Adds `private.quick_catalog_finished_at(uuid)` and puts `createdAt` / `finishedA
 `public.list_quick_catalog_attempts`. Undo: run both replacements backwards on the two
 functions' definitions, then drop `private.quick_catalog_finished_at`. Pages without the fields
 show no timer; nothing else reads them.
+
+## 20261229500000 — an old Drive space says where it was moved
+
+Adds the read-only `public.space_moved_to(uuid)`: for a member of a Drive space, the newest copy
+run's target (id, name, and whether the asker is a member there), or null. Undo: drop the
+function. The web shows no banner while it cannot read the answer.

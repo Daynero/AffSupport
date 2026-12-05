@@ -42,6 +42,7 @@ import { SettingsDialog } from './SettingsDialog';
 import { CatalogUpdaterDialog } from '../catalog-updater/CatalogUpdaterDialog';
 import { useCatalogUpdater } from '../catalog-updater/useCatalogUpdater';
 import { TariffBanner } from '../tariffs/TariffBanner';
+import { DriveSpaceMovedBanner } from './DriveSpaceMovedBanner';
 import { UpdaterResumeNotice } from '../tariffs/UpdaterResumeNotice';
 import { useRestitchPreparer } from '../catalog-updater/useRestitchPreparer';
 import { MembersSection } from './MembersSection';
@@ -985,6 +986,13 @@ export function WorkspaceShell({
                     }}
                   />
 
+                  {/* Owner, 2026-12-05: an old Drive space says where the work went. */}
+                  <DriveSpaceMovedBanner
+                    teamId={teamId}
+                    onDrive={
+                      activeTeam?.storageBackend === 'drive' && !spaceOnR2(teamId, activeTeam)
+                    }
+                  />
                   {/* 034 — the term running out, and the updater the pause left off. */}
                   <TariffBanner teamId={teamId} />
                   <UpdaterResumeNotice teamId={teamId} onResumed={catalogUpdater.reload} />

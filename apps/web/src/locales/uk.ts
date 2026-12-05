@@ -5711,5 +5711,12 @@ export const uk: Record<keyof typeof en, string> = {
   restitchExecutorBackground: 'Перезашивку виконає комп’ютер із фоновою роботою.',
   restitchExecutorNone:
     'Перезашивку робить Soty на комп’ютері. Без нього створюйте без перезашивки.',
-  teamExplorerPreviewBySoty: 'Прев’ю зробить Soty на комп’ютері'
+  teamExplorerPreviewBySoty: 'Прев’ю зробить Soty на комп’ютері',
+  driveSpaceMoved:
+    'Цей простір перенесено в «{target}» у сховищі Soty. Працюйте там: нові можливості й виправлення ми робимо лише для просторів у сховищі Soty. Тут усе лишається як є.',
+  driveSpaceMovedOpen: 'Перейти в «{target}»',
+  driveSpaceMovedAskOwner: 'Попросіть власника додати вас.',
+  driveSpaceNotMoved:
+    'Простори на Google Диску ми більше не розвиваємо: нові можливості й виправлення — лише у сховищі Soty. Щоб перенести цей простір, напишіть нам.',
+  driveSpaceNotMovedWrite: 'Написати нам'
 };

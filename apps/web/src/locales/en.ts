@@ -5740,5 +5740,12 @@ export const en = {
   restitchExecutorBackground: 'A computer with background work will do the restitching.',
   restitchExecutorNone:
     'Restitching is done by Soty on a computer. Without it, create without restitching.',
-  teamExplorerPreviewBySoty: 'Soty on a computer will make the preview'
+  teamExplorerPreviewBySoty: 'Soty on a computer will make the preview',
+  driveSpaceMoved:
+    'This space has moved to “{target}” in Soty storage. Work there: new features and fixes are made only for spaces in Soty storage. Everything here stays as it is.',
+  driveSpaceMovedOpen: 'Go to “{target}”',
+  driveSpaceMovedAskOwner: 'Ask the owner to add you.',
+  driveSpaceNotMoved:
+    'Spaces on Google Drive are no longer developed: new features and fixes are only for Soty storage. To move this space, write to us.',
+  driveSpaceNotMovedWrite: 'Write to us'
 } as const;
