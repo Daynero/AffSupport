@@ -4668,3 +4668,10 @@ its time is not taken) and `public.service_finish_space_sprite_rebuild` (a failu
 and puts every `failed` job back in the queue. Undo: re-run both functions from 20261228500000 as
 `create or replace`, recreate the index on `(team_id, created_at)`, drop the column. Jobs put
 back stay pending; the old claim takes them in their first three attempts.
+
+## 20261228700000 — a pool picture that failed its check is checked again in a minute
+
+Patches `public.service_catalog_global_work` (action `probe`, failure branch): `next_probe_at`
+is now one minute after a failed serving probe, not fifteen. Makes every active `unknown`
+picture due at once. Undo: run the same replacement backwards (`'1 minute'` → `'15 minutes'`)
+on the function's definition. Nothing else changes.

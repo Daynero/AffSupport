@@ -5,6 +5,7 @@ import {
   runQuickCatalogRows
 } from '../supabase/functions/drive-ops/quick-catalogs';
 import { catalogNameFromSnapshot } from '../supabase/functions/drive-ops/product-catalog';
+import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 
 const teamId = 'c0790000-0000-4000-8000-000000000001';
 const actorId = 'c0790000-0000-4000-8000-000000000002';
@@ -71,6 +72,37 @@ it('settles each durable row independently after execution', async () => {
     'service_settle_quick_catalog_row',
     expect.objectContaining({ p_attempt: attemptKey, p_ordinal: 2 })
   );
+});
+
+it('puts a row back in line when the picture pool says «not now», and ends one that says «never»', async () => {
+  const key = `product-catalog:${attemptKey}`;
+  const row = { actorId, attemptId: attemptKey, request: { ...request, idempotencyKey: key } };
+  const rpc = vi.fn(async (name: string) => ({
+    data:
+      name === 'service_claim_quick_catalog_rows'
+        ? [1, 2, 3].map(ordinal => ({ ...row, ordinal }))
+        : true,
+    error: null
+  }));
+  const codes = [
+    'GLOBAL_IMAGE_READINESS_UNKNOWN',
+    'INVALID_RESPONSE',
+    'PERMISSION_DENIED'
+  ] as const;
+  const execute = vi.fn(async (parsed: { idempotencyKey?: string }) => {
+    void parsed;
+    throw new TeamFunctionError(codes[execute.mock.calls.length - 1]!);
+  });
+  const result = await runQuickCatalogRows({ rpc }, execute);
+  expect(result.rows.map(r => r.open)).toEqual([true, true, false]);
+  const settles = rpc.mock.calls
+    .filter(([name]) => name === 'service_settle_quick_catalog_row')
+    .map(call => (call as unknown as [string, { p_code: string; p_retry: boolean }])[1]);
+  expect(settles.map(s => [s.p_code, s.p_retry])).toEqual([
+    ['GLOBAL_IMAGE_READINESS_UNKNOWN', true],
+    ['INVALID_RESPONSE', true],
+    ['PERMISSION_DENIED', false]
+  ]);
 });
 
 it('names each catalog from the accepted row, without an offer in quick mode', async () => {

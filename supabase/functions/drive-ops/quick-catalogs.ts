@@ -13,6 +13,27 @@ import { isRecord } from '../_shared/validation.ts';
 import { CatalogStepYield } from './creative-image-pool.ts';
 import { parseCreateProductCatalogRequest } from './product-catalog.ts';
 
+/**
+ * Answers that say «not now», not «never» (owner, 2026-12-05: four of eight quick catalogs
+ * failed at once on the picture pool and one on «Сервер відповів несподівано»). The picture
+ * pool refuses while its serving check is older than two minutes or a drawn picture waits for
+ * its next probe; the image store and a busy database answer the same way under eight catalogs
+ * at once. A row that meets one of these goes back to the line with its usual back-off (up to
+ * 24 passes, about an hour) instead of ending red. The creation is resumable, so a pass repeats
+ * nothing already done.
+ */
+export const QUICK_CATALOG_TRANSIENT: ReadonlySet<string> = new Set([
+  'GLOBAL_IMAGE_READINESS_UNKNOWN',
+  'GLOBAL_IMAGE_POOL_UNAVAILABLE',
+  'GLOBAL_IMAGE_ALLOCATION_UNKNOWN',
+  'IMAGE_PROVIDER_UNAVAILABLE',
+  'IMAGE_PROVIDER_RATE_LIMITED',
+  'IMAGE_PUBLIC_VERIFICATION_FAILED',
+  'INVALID_RESPONSE',
+  'TEAM_TRANSPORT_UNAVAILABLE',
+  'RATE_LIMITED'
+]);
+
 async function rpc(service: ServiceRpcClient, name: string, args: Record<string, unknown>) {
   const { data, error } = await service.rpc(name, args);
   if (error)
@@ -167,7 +188,7 @@ export async function runQuickCatalogRows(
         } else {
           const failure = launchFailure(cause);
           code = failure.code;
-          retry = failure.retryable;
+          retry = failure.retryable || QUICK_CATALOG_TRANSIENT.has(failure.code);
         }
       }
       // Still to finish: it stopped to wait (copies, variations) or failed in a way worth a retry.

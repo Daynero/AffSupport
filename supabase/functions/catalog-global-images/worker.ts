@@ -129,9 +129,19 @@ export async function runGlobalImageWorker(deps: GlobalWorkerDeps): Promise<unkn
     if (!Array.isArray(candidates)) throw new TeamFunctionError('INVALID_RESPONSE');
     for (const rawItem of candidates) {
       const item = catalogImageObject(rawItem);
+      // A picture is marked unknown only by a probe that failed twice, and never by this run
+      // running out of its own time: an unknown picture refuses every catalog that drew it.
+      if (abort.signal.aborted) break;
       try {
         await probe(item);
       } catch {
+        if (abort.signal.aborted) break;
+        try {
+          await probe(item);
+          continue;
+        } catch {
+          if (abort.signal.aborted) break;
+        }
         await rpc('probe', {
           imageId: item.id,
           sha256: item.sha256,

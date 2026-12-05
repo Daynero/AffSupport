@@ -216,3 +216,69 @@ it('refreshes serving health before a failed import and still schedules the next
   expect(calls.indexOf('probe')).toBeLessThan(calls.indexOf('claim'));
   expect(calls).toContain('service_catalog_global_kick');
 });
+
+it('checks a pool picture again before calling it unknown, so one bad answer does not block catalogs', async () => {
+  const source = new Uint8Array(readFileSync('tests/fixtures/catalog-images/garment.png'));
+  const canonical = await optimizeCatalogImage(source, 'image/png');
+  const id = globalFixtureId(73001);
+  const probes: unknown[] = [];
+  const service = {
+    rpc: vi.fn(async (name: string, params: Record<string, unknown>) => {
+      const action = String(params.p_action ?? name);
+      if (action === 'probe_candidates')
+        return {
+          data: [
+            {
+              id,
+              key: `g1/${id}`,
+              sha256: canonical.image.sha256,
+              mime: canonical.image.mime,
+              size: canonical.bytes.length,
+              environment: 'beta',
+              origin: 'https://media.test',
+              revision: 'fixture',
+              keyVersion: 1
+            }
+          ],
+          error: null
+        };
+      if (name === 'service_catalog_global_alias_plan')
+        return { data: [{ generation: 1, keyVersion: 1, url: null }], error: null };
+      if (action === 'probe') probes.push((params.p_data as { success: unknown }).success);
+      if (action === 'claim') return { data: null, error: null };
+      return { data: { accepted: true }, error: null };
+    })
+  };
+  const r2 = new CatalogImageR2(
+    {
+      accountId: 'a'.repeat(32),
+      stagingBucket: 'staging',
+      publicBucket: 'public',
+      publicOrigin: 'https://media.test',
+      zoneId: 'b'.repeat(32),
+      purgeToken: 'synthetic'
+    },
+    { sign: async request => request },
+    async () =>
+      new Response(new Uint8Array(canonical.bytes), {
+        headers: { 'content-type': canonical.image.mime }
+      })
+  );
+  const keys = await readGlobalWorkerKeys(
+    JSON.stringify({ '1': Buffer.alloc(32, 7).toString('base64') })
+  );
+  let served = 0;
+  await runGlobalImageWorker({
+    service,
+    r2,
+    keys,
+    fetcher: async () =>
+      ++served === 1
+        ? new Response(null, { status: 503 })
+        : new Response(new Uint8Array(canonical.bytes), {
+            headers: { 'content-type': canonical.image.mime, 'x-content-type-options': 'nosniff' }
+          })
+  });
+  expect(served).toBe(2);
+  expect(probes).toEqual([true]);
+});
