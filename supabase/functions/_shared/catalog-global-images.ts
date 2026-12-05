@@ -76,7 +76,8 @@ export async function allocateGlobalImageRecipe(
         timer = setTimeout(
           () =>
             reject(new TeamFunctionError('GLOBAL_IMAGE_ALLOCATION_UNKNOWN', { retryable: true })),
-          GLOBAL_CATALOG_IMAGE_LIMITS.allocationDeadlineMs
+          GLOBAL_CATALOG_IMAGE_LIMITS.allocationDeadlineMs +
+            GLOBAL_CATALOG_IMAGE_LIMITS.allocationQueueMs
         );
       })
     ]);

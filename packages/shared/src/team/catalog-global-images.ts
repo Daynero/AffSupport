@@ -19,6 +19,8 @@ export const GLOBAL_CATALOG_IMAGE_LIMITS = {
   servingHealthMs: 120_000,
   probeIntervalMs: 60_000,
   allocationDeadlineMs: 1000,
+  /** 20261229000000: how long a draw may wait for the draws before it over the shared pool. */
+  allocationQueueMs: 6000,
   allocationLockMs: 50,
   allocationStatementMs: 750,
   retirementMs: 30 * 86_400_000,

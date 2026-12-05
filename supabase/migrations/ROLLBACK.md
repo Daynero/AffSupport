@@ -4687,3 +4687,13 @@ Deletes every row of `public.team_catalog_sheet_pins` (the table stays) and repl
 20261227400000 as `create or replace`. The deleted pins do not come back: the cells stay in the
 sheets as last written, and the next round writes the automatic values over them — what the owner
 asked for. The web and edge functions of the previous build work against either version.
+
+## 20261229000000 — the picture pool's draws wait their turn
+
+Patches `public.service_catalog_global_allocate(uuid,uuid,uuid,uuid,integer,bigint,text,jsonb)` in
+place: after the reuse branch a draw takes `pg_advisory_xact_lock` on
+`catalog-global-draw:<environment>` with `lock_timeout` 6 s (then back to the function's 50 ms) and
+restarts its 750 ms bound. No table or stored picture changes. Undo: re-run the definition the
+function had before (pg_get_functiondef from a backup, or 20261208100000 with the pilot patches of
+20261216100000 and 20261217100000) as `create or replace`. The functions' longer deadline
+(`allocationQueueMs`) is harmless without it: a draw then simply never waits.
