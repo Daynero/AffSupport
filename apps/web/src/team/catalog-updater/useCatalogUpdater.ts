@@ -115,12 +115,25 @@ export function useCatalogUpdater(teamId: string, client: CatalogUpdaterClient =
  * so even the first open finds it.
  */
 type RegistrySnapshot = { rows: CatalogRegistryRow[]; invalidRowCount: number };
-const lastRegistry = new Map<string, RegistrySnapshot>();
-const warming = new Set<string>();
+// Per client: one in the app; each test brings its own, so no list leaks from one to the next.
+const registries = new WeakMap<CatalogUpdaterClient, Map<string, RegistrySnapshot>>();
+const warmings = new WeakMap<CatalogUpdaterClient, Set<string>>();
+const registryOf = (client: CatalogUpdaterClient) => {
+  let map = registries.get(client);
+  if (!map) registries.set(client, (map = new Map()));
+  return map;
+};
+const warmingOf = (client: CatalogUpdaterClient) => {
+  let set = warmings.get(client);
+  if (!set) warmings.set(client, (set = new Set()));
+  return set;
+};
 const registryKey = (teamId: string) => `${privateCacheActor() ?? ''}:${teamId}`;
 
 export function warmCatalogRegistry(teamId: string, client: CatalogUpdaterClient = defaultClient) {
   const key = registryKey(teamId);
+  const lastRegistry = registryOf(client);
+  const warming = warmingOf(client);
   if (lastRegistry.has(key) || warming.has(key) || !client.listCatalogManagerSnapshot) return;
   warming.add(key);
   void client
@@ -210,8 +223,8 @@ export function useCatalogRegistry(
     // Every read re-arms it: after the "near" read the same time still needs its after-read.
   }, [enabled, nextDue, poll, value]);
   const key = registryKey(teamId);
-  if (value) lastRegistry.set(key, value);
-  const shown = value ?? (enabled ? (lastRegistry.get(key) ?? null) : null);
+  if (value) registryOf(client).set(key, value);
+  const shown = value ?? (enabled ? (registryOf(client).get(key) ?? null) : null);
   return {
     rows: shown?.rows ?? null,
     invalidRowCount: shown?.invalidRowCount ?? 0,
