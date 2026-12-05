@@ -240,25 +240,14 @@ describe('a tick', () => {
       )?.randomLinkVariation
     ).toBe(true);
   });
-  it('081: writes a pinned cell over the rebuilt row and keeps what the round built there', async () => {
+  it('081: a round rebuilds every cell; what the sheet editor wrote is one-off', async () => {
     const { deps, written } = setup({ batches: [[claimedRow('a')]] });
-    deps.readSheetPins = vi.fn(async () => [
-      { row: 1, column: 'title' as const, value: 'Pinned by hand' },
-      { row: 2, column: 'availability' as const, value: 'out of stock' }
-    ]);
-    deps.recordSheetAutos = vi.fn(async () => undefined);
     await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
-    expect(deps.readSheetPins).toHaveBeenCalledWith('a');
+    // The round asks for nothing the editor left and writes the sheet as it builds it.
+    expect(Object.keys(deps)).not.toContain('readSheetPins');
+    expect(Object.keys(deps)).not.toContain('recordSheetAutos');
     const strings = await zipEntry(written[0]!.bytes, 'xl/sharedStrings.xml');
-    expect(strings).toContain('Pinned by hand');
-    expect(strings).toContain('out of stock');
-    expect(deps.recordSheetAutos).toHaveBeenCalledWith(
-      'a',
-      expect.arrayContaining([
-        expect.objectContaining({ row: 1, column: 'title' }),
-        { row: 2, column: 'availability', value: 'in stock' }
-      ])
-    );
+    expect(strings).toContain('in stock');
     expect(deps.complete).toHaveBeenCalledWith('a', 1, null, expect.anything());
   });
 

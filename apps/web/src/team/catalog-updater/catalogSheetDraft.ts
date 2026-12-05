@@ -1,9 +1,9 @@
 import {
   CATALOG_SHEET_REMOVED,
+  CATALOG_SHEET_SHOWN,
   catalogSheetValueProblem,
   type CatalogSheet,
   type CatalogSheetChange,
-  type CatalogSheetColumn,
   type CatalogSheetRow,
   type CatalogSheetTypedColumn,
   type CatalogSheetValueProblem
@@ -12,21 +12,23 @@ import {
 /**
  * 081: what a person has changed in the catalog sheet editor and not saved yet.
  *
- * - `cells`: a typed value, or `revert` (give the pinned cell back to Soty).
+ * - `cells`: a typed value per cell.
  * - `shown`: a row taken off sale (`false`) or put back (`true`).
  *
- * Everything the window shows is derived from the sheet as read and this draft; nothing else is
- * kept, so cancelling is dropping the draft.
+ * A save writes these into the sheet once; the next update rebuilds every cell as usual
+ * (owner, 2026-12-05). Everything the window shows is derived from the sheet as read and this
+ * draft; nothing else is kept, so cancelling is dropping the draft.
  */
 export interface CatalogSheetDraft {
-  cells: Readonly<Record<string, { value: string } | { revert: true }>>;
+  cells: Readonly<Record<string, string>>;
   shown: Readonly<Record<number, boolean>>;
 }
 export const EMPTY_SHEET_DRAFT: CatalogSheetDraft = { cells: {}, shown: {} };
 
-export const cellKey = (row: number, column: CatalogSheetColumn) => `${row}:${column}`;
+export const cellKey = (row: number, column: CatalogSheetTypedColumn) => `${row}:${column}`;
 
 const FIELD: Record<CatalogSheetTypedColumn, keyof CatalogSheetRow> = {
+  id: 'id',
   title: 'title',
   description: 'description',
   price: 'price',
@@ -34,44 +36,19 @@ const FIELD: Record<CatalogSheetTypedColumn, keyof CatalogSheetRow> = {
   image_link: 'imageLink'
 };
 
-export function pinOf(sheet: CatalogSheet, row: number, column: CatalogSheetColumn) {
-  return sheet.pins.find(pin => pin.row === row && pin.column === column);
-}
-
 /** The cell as the sheet holds it now. */
 export function savedValue(sheet: CatalogSheet, row: number, column: CatalogSheetTypedColumn) {
   return sheet.rows[row]?.[FIELD[column]] ?? '';
 }
 
-/** The cell as the window shows it: a typed value, the automatic one on revert, or the saved. */
+/** The cell as the window shows it: the typed value, else the saved one. */
 export function shownValue(
   sheet: CatalogSheet,
   draft: CatalogSheetDraft,
   row: number,
   column: CatalogSheetTypedColumn
 ) {
-  const edit = draft.cells[cellKey(row, column)];
-  if (edit && 'value' in edit) return edit.value;
-  if (edit && 'revert' in edit)
-    return pinOf(sheet, row, column)?.auto ?? savedValue(sheet, row, column);
-  return savedValue(sheet, row, column);
-}
-
-/** Whether the cell will be pinned once saved (the mark beside it). */
-export function isPinned(
-  sheet: CatalogSheet,
-  draft: CatalogSheetDraft,
-  row: number,
-  column: CatalogSheetTypedColumn
-) {
-  const edit = draft.cells[cellKey(row, column)];
-  const pin = pinOf(sheet, row, column);
-  if (edit && 'revert' in edit) return false;
-  if (edit && 'value' in edit) {
-    const auto = pin ? pin.auto : savedValue(sheet, row, column);
-    return auto === null || edit.value !== auto;
-  }
-  return Boolean(pin);
+  return draft.cells[cellKey(row, column)] ?? savedValue(sheet, row, column);
 }
 
 export function isEdited(draft: CatalogSheetDraft, row: number, column: CatalogSheetTypedColumn) {
@@ -80,10 +57,7 @@ export function isEdited(draft: CatalogSheetDraft, row: number, column: CatalogS
 
 /** Off sale now (saved), whatever the draft says. */
 export function savedRemoved(sheet: CatalogSheet, row: number) {
-  return (
-    Boolean(pinOf(sheet, row, 'availability')) &&
-    sheet.rows[row]?.availability === CATALOG_SHEET_REMOVED
-  );
+  return sheet.rows[row]?.availability === CATALOG_SHEET_REMOVED;
 }
 
 export function isRemoved(sheet: CatalogSheet, draft: CatalogSheetDraft, row: number) {
@@ -111,20 +85,7 @@ export function setCell(
   const cells = { ...draft.cells };
   // Typing back what the sheet holds is no change.
   if (value === savedValue(sheet, row, column)) delete cells[key];
-  else cells[key] = { value };
-  return { ...draft, cells };
-}
-
-export function revertCell(
-  sheet: CatalogSheet,
-  draft: CatalogSheetDraft,
-  row: number,
-  column: CatalogSheetTypedColumn
-): CatalogSheetDraft {
-  const key = cellKey(row, column);
-  const cells = { ...draft.cells };
-  if (pinOf(sheet, row, column)) cells[key] = { revert: true };
-  else delete cells[key];
+  else cells[key] = value;
   return { ...draft, cells };
 }
 
@@ -140,20 +101,32 @@ export function setShown(
   return { ...draft, shown: next };
 }
 
+/** True when another product would carry the same ID (Meta keeps one product per ID). */
+function idTaken(sheet: CatalogSheet, draft: CatalogSheetDraft, row: number, id: string) {
+  const key = id.trim();
+  return sheet.rows.some(
+    (_, other) => other !== row && shownValue(sheet, draft, other, 'id').trim() === key
+  );
+}
+
 export function problemOf(
+  sheet: CatalogSheet,
   draft: CatalogSheetDraft,
   row: number,
   column: CatalogSheetTypedColumn
 ): CatalogSheetValueProblem | null {
-  const edit = draft.cells[cellKey(row, column)];
-  return edit && 'value' in edit ? catalogSheetValueProblem(column, edit.value) : null;
+  const value = draft.cells[cellKey(row, column)];
+  if (value === undefined) return null;
+  const problem = catalogSheetValueProblem(column, value);
+  if (problem) return problem;
+  return column === 'id' && idTaken(sheet, draft, row, value) ? 'id_taken' : null;
 }
 
-export function hasProblems(draft: CatalogSheetDraft) {
-  return Object.entries(draft.cells).some(([key, edit]) => {
-    if (!('value' in edit)) return false;
+export function hasProblems(sheet: CatalogSheet, draft: CatalogSheetDraft) {
+  return Object.keys(draft.cells).some(key => {
+    const row = Number(key.slice(0, key.indexOf(':')));
     const column = key.slice(key.indexOf(':') + 1) as CatalogSheetTypedColumn;
-    return catalogSheetValueProblem(column, edit.value) !== null;
+    return problemOf(sheet, draft, row, column) !== null;
   });
 }
 
@@ -161,26 +134,19 @@ export function changeCount(draft: CatalogSheetDraft) {
   return Object.keys(draft.cells).length + Object.keys(draft.shown).length;
 }
 
-/** The save's changes and the values the changed cells hold now. */
-export function draftChanges(sheet: CatalogSheet, draft: CatalogSheetDraft) {
+/** The save's changes: every typed cell and every row taken off sale or put back. */
+export function draftChanges(draft: CatalogSheetDraft): CatalogSheetChange[] {
   const changes: CatalogSheetChange[] = [];
-  const current: Array<{ row: number; column: CatalogSheetColumn; value: string }> = [];
-  for (const [key, edit] of Object.entries(draft.cells)) {
+  for (const [key, value] of Object.entries(draft.cells)) {
     const row = Number(key.slice(0, key.indexOf(':')));
     const column = key.slice(key.indexOf(':') + 1) as CatalogSheetTypedColumn;
-    changes.push(
-      'revert' in edit ? { row, column, revert: true } : { row, column, value: edit.value }
-    );
-    current.push({ row, column, value: savedValue(sheet, row, column) });
+    changes.push({ row, column, value });
   }
-  for (const [key, shown] of Object.entries(draft.shown)) {
-    const row = Number(key);
-    changes.push(
-      shown
-        ? { row, column: 'availability', revert: true }
-        : { row, column: 'availability', value: CATALOG_SHEET_REMOVED }
-    );
-    current.push({ row, column: 'availability', value: sheet.rows[row]?.availability ?? '' });
-  }
-  return { changes, current };
+  for (const [key, shown] of Object.entries(draft.shown))
+    changes.push({
+      row: Number(key),
+      column: 'availability',
+      value: shown ? CATALOG_SHEET_SHOWN : CATALOG_SHEET_REMOVED
+    });
+  return changes;
 }

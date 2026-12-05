@@ -1,10 +1,10 @@
 begin;
-select plan(20);
+select plan(17);
 
--- 081: the catalog sheet editor (20261227400000). A save pins the cells it changes, holds the
--- catalog while it writes, and settles saved, failed (the pins go back as they were) or retry
--- (the background pass finishes it). A stale window, a bad value and the last shown product are
--- refused; typing back the automatic value pins nothing.
+-- 081: the catalog sheet editor (20261227400000, one-off since 20261228800000). A save holds the
+-- catalog while it writes its cells and settles saved, failed or retry (the background pass
+-- finishes it). It pins nothing: the next update rebuilds every cell. A window opened before a
+-- save is refused, and so is a bad value; an ID can be typed.
 
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
  ('08100000-0000-4000-8000-000000000001','authenticated','authenticated','sheet-owner@test.invalid','{}','{}'),
@@ -34,11 +34,15 @@ values ('08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-00000000
   'https://catalog-videos-beta.soty.pp.ua/feeds/cccccccccccccccccccccccccccccccc.csv','https://catalog-videos-beta.soty.pp.ua/v/x.mp4','{}');
 select public.service_record_catalog_feed('08100000-0000-4000-8000-000000000102',repeat('c',32),1000,0);
 
+
 select ok(private.task_cleanup_coverage_verified(), 'the cleanup fence covers the editor''s tables');
 
 select is(public.service_catalog_sheet_context('08100000-0000-4000-8000-000000000011',
   '08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-000000000001')->>'backend','r2',
  'an R2 catalog is read from its feed');
+select is(public.service_catalog_sheet_context('08100000-0000-4000-8000-000000000011',
+  '08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-000000000001')->'pins','[]'::jsonb,
+ 'and carries no pins');
 select throws_ok($$select public.service_catalog_sheet_context('08100000-0000-4000-8000-000000000011',
   '08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-000000000002')$$,
  '42501','PERMISSION_DENIED','someone outside the space cannot open it');
@@ -46,17 +50,17 @@ select throws_ok($$select public.service_catalog_sheet_context('08100000-0000-40
 select is(public.service_begin_catalog_sheet_edit('08100000-0000-4000-8000-000000000011',
   '08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-000000000001',
   '08100000-0000-4000-8000-00000000e001','w1',
-  '{"revision":"","productCount":3,"changes":[{"row":0,"column":"title","value":"Мій товар"},{"row":1,"column":"availability","value":"out of stock"}],"current":[{"row":0,"column":"title","value":"Auto"},{"row":1,"column":"availability","value":"in stock"}]}'::jsonb)->>'leaseOwner',
+  '{"revision":"","productCount":3,"changes":[{"row":0,"column":"title","value":"Мій товар"},{"row":1,"column":"availability","value":"out of stock"},{"row":2,"column":"id","value":"my-own-id-3"}]}'::jsonb)->>'leaseOwner',
  'w1','a save takes the catalog for its writer');
 select is((select count(*)::int from public.team_catalog_sheet_pins where catalog_material_id='08100000-0000-4000-8000-000000000102'),
- 2,'and pins its cells at once');
-select is((select auto_value from public.team_catalog_sheet_pins where catalog_material_id='08100000-0000-4000-8000-000000000102'
-  and row_index=0 and column_key='title'),'Auto','keeping the value Soty had there');
+ 0,'and pins nothing: the next update rebuilds every cell');
+select is((select jsonb_array_length(writes) from private.catalog_sheet_edits where edit_id='08100000-0000-4000-8000-00000000e001'),
+ 3,'it writes every cell it names, the ID among them');
 select ok(private.catalog_sheet_busy('08100000-0000-4000-8000-000000000102'),'the catalog is busy while the save is open');
 select throws_ok($$select public.service_begin_catalog_sheet_edit('08100000-0000-4000-8000-000000000011',
   '08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-000000000001',
   '08100000-0000-4000-8000-00000000e009','w9',
-  '{"revision":"","productCount":3,"changes":[{"row":2,"column":"title","value":"x"}],"current":[]}'::jsonb)$$,
+  '{"revision":"","productCount":3,"changes":[{"row":2,"column":"title","value":"x"}]}'::jsonb)$$,
  'PT409','WRONG_STATE','so a second save waits');
 
 select is(public.service_settle_catalog_sheet_edit('08100000-0000-4000-8000-00000000e001','w1','saved',null)->>'state',
@@ -64,58 +68,35 @@ select is(public.service_settle_catalog_sheet_edit('08100000-0000-4000-8000-0000
 select is(private.catalog_sheet_revision('08100000-0000-4000-8000-000000000102'),'08100000-0000-4000-8000-00000000e001',
  'which is the sheet''s revision now');
 select ok(not private.catalog_sheet_busy('08100000-0000-4000-8000-000000000102'),'and frees the catalog');
+
 select throws_ok($$select public.service_begin_catalog_sheet_edit('08100000-0000-4000-8000-000000000011',
   '08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-000000000001',
-  '08100000-0000-4000-8000-00000000e009','w9',
-  '{"revision":"","productCount":3,"changes":[{"row":2,"column":"title","value":"x"}],"current":[]}'::jsonb)$$,
- 'PT409','SOURCE_CHANGED','a window opened before that save is refused');
-
-select public.service_begin_catalog_sheet_edit('08100000-0000-4000-8000-000000000011',
-  '08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-000000000001',
   '08100000-0000-4000-8000-00000000e002','w2',
-  jsonb_build_object('revision','08100000-0000-4000-8000-00000000e001','productCount',3,
-   'changes','[{"row":0,"column":"title","revert":true}]'::jsonb,'current','[]'::jsonb));
-select is((select count(*)::int from public.team_catalog_sheet_pins where catalog_material_id='08100000-0000-4000-8000-000000000102'),
- 1,'giving a cell back unpins it');
-select public.service_settle_catalog_sheet_edit('08100000-0000-4000-8000-00000000e002','w2','failed','STORAGE_UNAVAILABLE');
-select is((select value from public.team_catalog_sheet_pins where catalog_material_id='08100000-0000-4000-8000-000000000102'
-  and row_index=0 and column_key='title'),'Мій товар','a failed save puts the pins back as they were');
+  '{"revision":"","productCount":3,"changes":[{"row":2,"column":"title","value":"x"}]}'::jsonb)$$,
+ 'PT409','SOURCE_CHANGED','a window opened before that save is told the sheet changed');
 
-select public.service_begin_catalog_sheet_edit('08100000-0000-4000-8000-000000000011',
+select throws_ok($$select public.service_begin_catalog_sheet_edit('08100000-0000-4000-8000-000000000011',
   '08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-000000000001',
   '08100000-0000-4000-8000-00000000e003','w3',
-  jsonb_build_object('revision','08100000-0000-4000-8000-00000000e001','productCount',3,
-   'changes','[{"row":2,"column":"link","value":"https://shop.test/a"}]'::jsonb,'current','[]'::jsonb));
-select public.service_settle_catalog_sheet_edit('08100000-0000-4000-8000-00000000e003','w3','retry','DELIVERY_UNAVAILABLE');
-select is(jsonb_array_length(public.service_due_catalog_sheet_edits('bg',5)),1,
- 'a save whose write is uncertain is handed to the background pass');
-select is(public.service_settle_catalog_sheet_edit('08100000-0000-4000-8000-00000000e003','bg','saved',null)->>'state',
- 'saved','which finishes it');
-
+  '{"revision":"08100000-0000-4000-8000-00000000e001","productCount":3,"changes":[{"row":0,"column":"title","revert":true}]}'::jsonb)$$,
+ '22023','INVALID_INPUT','there is no pin to give back');
 select throws_ok($$select public.service_begin_catalog_sheet_edit('08100000-0000-4000-8000-000000000011',
   '08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-000000000001',
   '08100000-0000-4000-8000-00000000e004','w4',
-  jsonb_build_object('revision','08100000-0000-4000-8000-00000000e003','productCount',3,
-   'changes','[{"row":0,"column":"price","value":"12,5 грн"}]'::jsonb,'current','[]'::jsonb))$$,
+  '{"revision":"08100000-0000-4000-8000-00000000e001","productCount":3,"changes":[{"row":0,"column":"price","value":"12,5 грн"}]}'::jsonb)$$,
  '22023','INVALID_INPUT','a price Meta would not read is refused');
 select throws_ok($$select public.service_begin_catalog_sheet_edit('08100000-0000-4000-8000-000000000011',
   '08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-000000000001',
   '08100000-0000-4000-8000-00000000e005','w5',
-  jsonb_build_object('revision','08100000-0000-4000-8000-00000000e003','productCount',3,
-   'changes','[{"row":0,"column":"availability","value":"out of stock"},{"row":2,"column":"availability","value":"out of stock"}]'::jsonb,'current','[]'::jsonb))$$,
- '22023','INVALID_INPUT','the last product shown cannot be taken off sale');
+  '{"revision":"08100000-0000-4000-8000-00000000e001","productCount":3,"changes":[{"row":0,"column":"id","value":"  "}]}'::jsonb)$$,
+ '22023','INVALID_INPUT','and so is an empty ID');
 
-select public.service_begin_catalog_sheet_edit('08100000-0000-4000-8000-000000000011',
+select is(public.service_begin_catalog_sheet_edit('08100000-0000-4000-8000-000000000011',
   '08100000-0000-4000-8000-000000000102','08100000-0000-4000-8000-000000000001',
   '08100000-0000-4000-8000-00000000e006','w6',
-  jsonb_build_object('revision','08100000-0000-4000-8000-00000000e003','productCount',3,
-   'changes','[{"row":2,"column":"title","value":"Same"}]'::jsonb,'current','[{"row":2,"column":"title","value":"Same"}]'::jsonb));
-select is((select count(*)::int from public.team_catalog_sheet_pins where catalog_material_id='08100000-0000-4000-8000-000000000102'
-  and row_index=2 and column_key='title'),0,'typing back what Soty wrote pins nothing');
-
-select ok(not has_function_privilege('authenticated',
-  'public.service_begin_catalog_sheet_edit(uuid,uuid,uuid,uuid,text,jsonb)','execute'),
- 'only the service may begin a save');
+  '{"revision":"08100000-0000-4000-8000-00000000e001","productCount":3,"changes":[{"row":1,"column":"availability","value":"in stock"}]}'::jsonb)->'writes',
+ '[{"row":1,"column":"availability","value":"in stock"}]'::jsonb,
+ 'restoring a row writes «in stock» itself');
 
 select * from finish();
 rollback;

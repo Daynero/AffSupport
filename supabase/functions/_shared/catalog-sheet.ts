@@ -1,17 +1,16 @@
-import { catalogCellText } from './catalog-feed.ts';
 import { TeamFunctionError } from './errors.ts';
-import { PRODUCT_CATALOG_TEMPLATE, type Cell } from './product-catalog.ts';
+import { PRODUCT_CATALOG_TEMPLATE } from './product-catalog.ts';
 import { isRecord } from './validation.ts';
 
 /**
- * 081: the catalog sheet editor's cells, shared by the save (drive-ops), its recovery and the
- * round (catalog-updater).
+ * 081: the catalog sheet editor's cells, shared by the save (drive-ops) and its recovery.
  *
- * A pin names a product by its position (row 0 is the first product, the sheet's third row) and
- * a column by its template key. The round writes every pin over the rows it rebuilt; the editor
- * writes only the cells a save names, and never a marker.
+ * A cell names a product by its position (row 0 is the first product, the sheet's third row) and
+ * a column by its template key. A save writes only the cells it names, and never a marker. What
+ * it writes is one-off (owner, 2026-12-05): the next update rebuilds every cell as usual.
  */
 export const SHEET_COLUMNS = [
+  'id',
   'title',
   'description',
   'availability',
@@ -27,7 +26,7 @@ function columnIndex(key: string): number {
   return index;
 }
 
-export const SHEET_COLUMN_INDEX: Readonly<Record<SheetColumn | 'id', number>> = {
+export const SHEET_COLUMN_INDEX: Readonly<Record<SheetColumn, number>> = {
   id: columnIndex('id'),
   title: columnIndex('title'),
   description: columnIndex('description'),
@@ -38,7 +37,7 @@ export const SHEET_COLUMN_INDEX: Readonly<Record<SheetColumn | 'id', number>> = 
 };
 
 /** The editor's columns in the order the sheet holds them (one Sheets range each). */
-export const SHEET_READ_COLUMNS: readonly (SheetColumn | 'id')[] = [
+export const SHEET_READ_COLUMNS: readonly SheetColumn[] = [
   'id',
   'title',
   'description',
@@ -79,26 +78,39 @@ export function parseSheetCells(value: unknown): SheetCell[] | null {
 }
 
 /**
- * The round's step: every pin written over the rows it rebuilt. Returns what the round built for
- * those cells — the automatic values a pin given back restores. A pin past the last product
- * (a catalog that never grew that far) and a picture pin of an image catalog (its H belongs to the
- * publication) are left alone. Header rows are never touched.
+ * What the save's cells would leave in the catalog, checked against its current rows before
+ * anything is written: every ID present and told apart from the others (Meta keeps one product
+ * per ID), and at least one product still shown. Null when the save may go ahead.
  */
-export function applySheetPins(
-  rows: Cell[][],
-  pins: readonly SheetCell[],
-  kind: 'video' | 'image' = 'video'
-): SheetCell[] {
-  const autos: SheetCell[] = [];
-  for (const pin of pins) {
-    if (kind === 'image' && pin.column === 'image_link') continue;
-    const row = rows[pin.row + 2];
-    const column = SHEET_COLUMN_INDEX[pin.column];
-    if (!row || column >= row.length) continue;
-    autos.push({ row: pin.row, column: pin.column, value: catalogCellText(row[column]!) });
-    row[column] = { t: 'string', v: pin.value };
+export function sheetWritesRefusal(
+  rows: readonly (readonly string[])[],
+  writes: readonly SheetCell[],
+  productCount: number
+): 'INVALID_INPUT' | 'SOURCE_CHANGED' | null {
+  const ids: string[] = [];
+  const shown: boolean[] = [];
+  for (let index = 0; index < productCount; index++) {
+    const row = rows[index + 2] ?? [];
+    ids.push(row[SHEET_COLUMN_INDEX.id] ?? '');
+    shown.push((row[SHEET_COLUMN_INDEX.availability] ?? '') !== 'out of stock');
   }
-  return autos;
+  for (const write of writes) {
+    // A cell past the products: the catalog is not the one the save was planned for.
+    if (write.row >= productCount) return 'SOURCE_CHANGED';
+    if (write.column === 'id') ids[write.row] = write.value;
+    if (write.column === 'availability') shown[write.row] = write.value !== 'out of stock';
+  }
+  if (writes.some(write => write.column === 'id')) {
+    const seen = new Set<string>();
+    for (const id of ids) {
+      const key = id.trim();
+      if (!key || seen.has(key)) return 'INVALID_INPUT';
+      seen.add(key);
+    }
+  }
+  if (writes.some(write => write.column === 'availability') && !shown.some(Boolean))
+    return 'INVALID_INPUT';
+  return null;
 }
 
 /**
@@ -167,8 +179,7 @@ export interface SheetRowView {
 
 /** The editor's view of the products: rows from the third on, its columns only. */
 export function sheetRowsOf(rows: readonly (readonly string[])[], productCount: number) {
-  const cell = (row: readonly string[], key: SheetColumn | 'id') =>
-    row[SHEET_COLUMN_INDEX[key]] ?? '';
+  const cell = (row: readonly string[], key: SheetColumn) => row[SHEET_COLUMN_INDEX[key]] ?? '';
   return Array.from({ length: productCount }, (_, index): SheetRowView => {
     const row = rows[index + 2] ?? [];
     return {

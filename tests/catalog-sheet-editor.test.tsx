@@ -68,7 +68,6 @@ const sheet = (patch: Partial<CatalogSheet> = {}): CatalogSheet => ({
   revision: '',
   busy: false,
   rows: [product(1, { title: 'Mine' }), product(2), product(3)],
-  pins: [{ row: 0, column: 'title', auto: 'Polo 1' }],
   ...patch
 });
 const client = (read: CatalogSheet = sheet()) =>
@@ -110,15 +109,15 @@ afterEach(() => {
 });
 
 describe('the catalog sheet editor', () => {
-  it('shows the products, and a pinned cell with its mark', async () => {
+  it('shows the products with nothing that promises updates keep a hand edit', async () => {
     const api = client();
     open(api);
     const dialog = await screen.findByRole('dialog', { name: 'TR 81 catalog' });
     expect(await within(dialog).findByText('Mine')).toBeTruthy();
     expect(within(dialog).getByText('id-3')).toBeTruthy();
-    expect(
-      within(dialog).getAllByRole('button', { name: /^Return the automatic value/ })
-    ).toHaveLength(1);
+    // Owner, 2026-12-05: edits are one-off — no pin mark, no «return automatic», no footer note.
+    expect(within(dialog).queryAllByRole('button', { name: /automatic/iu })).toHaveLength(0);
+    expect(dialog.textContent).not.toMatch(/by hand|keep what you change/iu);
     // Nothing in an R2 space names Google.
     expect(dialog.textContent).not.toMatch(/google|drive/iu);
     expect(api.read).toHaveBeenCalledWith({
@@ -128,7 +127,7 @@ describe('the catalog sheet editor', () => {
     });
   });
 
-  it('saves typed cells, a revert and a removed row in one press', async () => {
+  it('saves typed cells, an ID and a removed row in one press', async () => {
     const user = userEvent.setup();
     const api = client();
     const { onClose, onChanged } = open(api);
@@ -137,10 +136,11 @@ describe('the catalog sheet editor', () => {
     const price = screen.getByRole('textbox', { name: 'Price, product 2' });
     await user.clear(price);
     await user.type(price, '15,50 USD{Enter}');
-    // The typed price is pinned too: two marks now.
-    expect(screen.getAllByRole('button', { name: /^Return the automatic value/ })).toHaveLength(2);
-    await user.click(screen.getByRole('button', { name: 'Return the automatic value: Title' }));
-    expect(screen.getByText('Polo 1')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'ID, product 1' }));
+    const id = screen.getByRole('textbox', { name: 'ID, product 1' });
+    await user.clear(id);
+    await user.type(id, 'my-own-1{Enter}');
+    expect(screen.getByText('my-own-1')).toBeTruthy();
     const third = screen.getByRole('row', { name: 'Product 3' });
     await user.click(within(third).getByRole('button', { name: 'Remove row' }));
     expect(third.className).toContain('is-removed');
@@ -157,17 +157,42 @@ describe('the catalog sheet editor', () => {
     expect(request.changes).toEqual(
       expect.arrayContaining([
         { row: 1, column: 'price', value: '15,50 USD' },
-        { row: 0, column: 'title', revert: true },
+        { row: 0, column: 'id', value: 'my-own-1' },
         { row: 2, column: 'availability', value: 'out of stock' }
       ])
     );
-    expect(request.current).toEqual(
-      expect.arrayContaining([
-        { row: 1, column: 'price', value: '12,00 USD' },
-        { row: 0, column: 'title', value: 'Mine' },
-        { row: 2, column: 'availability', value: 'in stock' }
-      ])
+    expect(request).not.toHaveProperty('current');
+  });
+
+  it('holds back an ID another product has', async () => {
+    const user = userEvent.setup();
+    open(client());
+    await screen.findByText('Mine');
+    await user.click(screen.getByRole('button', { name: 'ID, product 1' }));
+    const id = screen.getByRole('textbox', { name: 'ID, product 1' });
+    await user.clear(id);
+    await user.type(id, 'id-2{Enter}');
+    expect(screen.getByText('Another product already has this ID.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save (1)' }) as HTMLButtonElement).disabled).toBe(
+      true
     );
+  });
+
+  it('brings a product taken off sale back with «in stock»', async () => {
+    const user = userEvent.setup();
+    const api = client(
+      sheet({ rows: [product(1), product(2, { availability: 'out of stock' }), product(3)] })
+    );
+    open(api);
+    await screen.findByText('Polo 1');
+    const second = screen.getByRole('row', { name: 'Product 2' });
+    expect(second.className).toContain('is-removed');
+    await user.click(within(second).getByRole('button', { name: 'Bring the row back' }));
+    await user.click(screen.getByRole('button', { name: 'Save (1)' }));
+    await waitFor(() => expect(api.save).toHaveBeenCalled());
+    expect(api.save.mock.calls[0]![0].changes).toEqual([
+      { row: 1, column: 'availability', value: 'in stock' }
+    ]);
   });
 
   it('holds a bad value back with its reason, and Escape drops the typing', async () => {
@@ -191,7 +216,7 @@ describe('the catalog sheet editor', () => {
 
   it('keeps the last product shown', async () => {
     const user = userEvent.setup();
-    open(client(sheet({ rows: [product(1), product(2)], pins: [] })));
+    open(client(sheet({ rows: [product(1), product(2)] })));
     await screen.findByText('Polo 1');
     await user.click(
       within(screen.getByRole('row', { name: 'Product 1' })).getByRole('button', {

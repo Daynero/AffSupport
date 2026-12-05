@@ -6,11 +6,11 @@ import {
   type CatalogFeedStore
 } from '../supabase/functions/_shared/catalog-feed';
 import {
-  applySheetPins,
   patchSheetRows,
   sheetCellUpdates,
   sheetCellsHold,
   sheetRowsOf,
+  sheetWritesRefusal,
   SHEET_COLUMN_INDEX
 } from '../supabase/functions/_shared/catalog-sheet';
 import { buildProductCatalogRows } from '../supabase/functions/_shared/product-catalog';
@@ -22,9 +22,9 @@ import {
 } from '../supabase/functions/drive-ops/catalog-sheet';
 
 /**
- * 081: the catalog sheet editor's cells. A pin is written over the rows a round rebuilt; a save
- * writes only its own cells, keeps the feed's marker (the video publication checks the chain),
- * and reads them back.
+ * 081: the catalog sheet editor's cells. A save writes only its own cells — the ID among them —
+ * keeps the feed's marker (the video publication checks the chain), and reads them back. Nothing
+ * is pinned: the next round rebuilds every cell (owner, 2026-12-05).
  */
 
 const FEED = 'a'.repeat(32);
@@ -73,41 +73,46 @@ function bucket(marker: string | null = 'round-1', rows = built()) {
   return { store, puts, text, objects };
 }
 
-describe('pins over a rebuilt catalog', () => {
-  it('writes each pin into its cell and returns what the round built there', () => {
-    const rows = built();
-    const autos = applySheetPins(rows, [
-      { row: 1, column: 'title', value: 'Mine' },
-      { row: 2, column: 'price', value: '15,50 USD' },
-      { row: 3, column: 'availability', value: 'out of stock' }
-    ]);
-    expect(rows[3]![SHEET_COLUMN_INDEX.title]).toEqual({ t: 'string', v: 'Mine' });
-    expect(rows[4]![SHEET_COLUMN_INDEX.price]).toEqual({ t: 'string', v: '15,50 USD' });
-    expect(rows[5]![SHEET_COLUMN_INDEX.availability]).toEqual({ t: 'string', v: 'out of stock' });
-    expect(autos).toEqual([
-      { row: 1, column: 'title', value: 'Polo' },
-      { row: 2, column: 'price', value: '12,00 USD' },
-      { row: 3, column: 'availability', value: 'in stock' }
-    ]);
-    // IDs and headers are the round's.
-    expect(rows[3]![SHEET_COLUMN_INDEX.id]).toEqual({ t: 'string', v: 'id-2' });
-    expect(rows[0]![SHEET_COLUMN_INDEX.title]!.v).not.toBe('Mine');
+describe('what a save would leave in the catalog', () => {
+  const rows = () => parseCatalogFeedCsv(new TextDecoder().decode(catalogFeedCsv(built())));
+
+  it('lets a new ID through and refuses one another product has, or an empty one', () => {
+    expect(sheetWritesRefusal(rows(), [{ row: 1, column: 'id', value: 'my-own' }], 4)).toBeNull();
+    expect(sheetWritesRefusal(rows(), [{ row: 1, column: 'id', value: 'id-3' }], 4)).toBe(
+      'INVALID_INPUT'
+    );
+    expect(sheetWritesRefusal(rows(), [{ row: 1, column: 'id', value: '  ' }], 4)).toBe(
+      'INVALID_INPUT'
+    );
   });
 
-  it('leaves a pin past the last product, and an image catalog keeps its pictures', () => {
-    const rows = built(2);
-    const before = JSON.stringify(rows);
+  it('lets two IDs trade places in one save', () => {
     expect(
-      applySheetPins(
-        rows,
+      sheetWritesRefusal(
+        rows(),
         [
-          { row: 5, column: 'title', value: 'Later' },
-          { row: 0, column: 'image_link', value: 'https://x.test/p.jpg' }
+          { row: 0, column: 'id', value: 'id-2' },
+          { row: 1, column: 'id', value: 'id-1' }
         ],
-        'image'
+        4
       )
-    ).toEqual([]);
-    expect(JSON.stringify(rows)).toBe(before);
+    ).toBeNull();
+  });
+
+  it('keeps at least one product shown', () => {
+    const all = [0, 1, 2, 3].map(row => ({
+      row,
+      column: 'availability' as const,
+      value: 'out of stock'
+    }));
+    expect(sheetWritesRefusal(rows(), all.slice(0, 3), 4)).toBeNull();
+    expect(sheetWritesRefusal(rows(), all, 4)).toBe('INVALID_INPUT');
+  });
+
+  it('tells a cell past the last product that the catalog changed', () => {
+    expect(sheetWritesRefusal(rows(), [{ row: 4, column: 'title', value: 'x' }], 4)).toBe(
+      'SOURCE_CHANGED'
+    );
   });
 });
 
@@ -188,6 +193,25 @@ describe('writing a feed', () => {
     expect(after.replace('"Новa, ""назва"""', 'Polo')).toBe(before);
   });
 
+  it('writes a typed ID and refuses one another product has before writing anything', async () => {
+    const { store, puts, text } = bucket();
+    const deps = { service: { rpc: vi.fn() } as never, feeds: store, driveFor: vi.fn() };
+    await writeCatalogSheetCells(
+      deps,
+      r2,
+      [{ row: 0, column: 'id', value: 'mine-1' }],
+      signal,
+      vi.fn()
+    );
+    expect(text()).toContain('mine-1');
+    const issued = vi.fn();
+    await expect(
+      writeCatalogSheetCells(deps, r2, [{ row: 1, column: 'id', value: 'mine-1' }], signal, issued)
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(issued).not.toHaveBeenCalled();
+    expect(puts).toHaveLength(1);
+  });
+
   it('refuses a feed without a marker before writing anything', async () => {
     const { store, puts } = bucket(null);
     const issued = vi.fn();
@@ -257,7 +281,7 @@ describe('one save', () => {
     ]);
   });
 
-  it('a refusal before the write gives the pins back; a failure after it is left to the background', async () => {
+  it('a refusal before the write settles failed; a failure after it is left to the background', async () => {
     const { store } = bucket();
     const rpc = service({ service_settle_catalog_sheet_edit: receipt('failed', 'SOURCE_CHANGED') });
     await runCatalogSheetEdit(
@@ -352,6 +376,33 @@ describe('a Google sheet', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('checks a typed ID against the whole sheet before writing it', async () => {
+    const { client, sheet } = drive();
+    const deps = {
+      service: service({ service_take_google_sheets_reads: 0 }) as never,
+      feeds: null,
+      driveFor: async () => client as never
+    };
+    await expect(
+      writeCatalogSheetCells(
+        deps,
+        location,
+        [{ row: 0, column: 'id', value: 'r3c0' }],
+        signal,
+        () => undefined
+      )
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(client.writeNativeSpreadsheetCells).not.toHaveBeenCalled();
+    await writeCatalogSheetCells(
+      deps,
+      location,
+      [{ row: 0, column: 'id', value: 'mine-1' }],
+      signal,
+      () => undefined
+    );
+    expect(sheet.rows[2]![SHEET_COLUMN_INDEX.id]).toBe('mine-1');
+  });
+
   it('a sheet Soty may not change is a refusal before any write', async () => {
     const { client } = drive(false);
     await expect(
@@ -372,15 +423,14 @@ describe('a Google sheet', () => {
 });
 
 describe('the editor’s read', () => {
-  it('answers the products and the pins of an R2 catalog', async () => {
+  it('answers the products of an R2 catalog, and no pins', async () => {
     const { store } = bucket();
     const rpc = service({
       service_catalog_sheet_context: {
         ...r2,
         catalogId: CATALOG,
         busy: false,
-        revision: '',
-        pins: [{ row: 1, column: 'title', auto: 'Polo' }]
+        revision: ''
       }
     });
     const sheet = await handleCatalogSheet(
@@ -391,6 +441,8 @@ describe('the editor’s read', () => {
     );
     expect(sheet).toMatchObject({ catalogId: CATALOG, backend: 'r2', kind: 'video', busy: false });
     expect((sheet as { rows: unknown[] }).rows).toHaveLength(4);
+    // A page still open on the previous web build reads `pins`; it is always empty now.
+    expect((sheet as { pins: unknown[] }).pins).toEqual([]);
   });
 
   it('answers another actor’s request with a refusal', async () => {
