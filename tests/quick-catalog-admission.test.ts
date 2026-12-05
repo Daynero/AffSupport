@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import {
   admitQuickCatalogs,
   drainQuickCatalogs,
+  QUICK_CATALOG_PRODUCTS_IN_FLIGHT,
   runQuickCatalogRows
 } from '../supabase/functions/drive-ops/quick-catalogs';
 import { catalogNameFromSnapshot } from '../supabase/functions/drive-ops/product-catalog';
@@ -61,6 +62,7 @@ it('settles each durable row independently after execution', async () => {
   const execute = vi.fn(async () => undefined);
   await expect(runQuickCatalogRows({ rpc }, execute)).resolves.toEqual({
     claimed: 2,
+    deferred: 0,
     settled: 2,
     rows: [
       { key: `${attemptKey}:1`, open: false },
@@ -192,7 +194,28 @@ it('claims as many rows at a time as it is asked for', async () => {
   expect(rpc).toHaveBeenCalledWith('service_claim_quick_catalog_rows', {
     p_owner: expect.any(String),
     p_limit: 1,
-    p_attempt: attemptKey
+    p_attempt: attemptKey,
+    p_product_budget: QUICK_CATALOG_PRODUCTS_IN_FLIGHT
+  });
+});
+
+it('reads the budgeted answer and the old one alike, and says how many rows were held back', async () => {
+  const budgeted = vi.fn(async (name: string) => ({
+    data: name === 'service_claim_quick_catalog_rows' ? { rows: [], deferred: 2 } : true,
+    error: null
+  }));
+  expect(await runQuickCatalogRows({ rpc: budgeted }, vi.fn(), attemptKey, 1)).toMatchObject({
+    claimed: 0,
+    deferred: 2
+  });
+  // An answer from before migration 20261229100000: a bare array, nothing held back.
+  const old = vi.fn(async (name: string) => ({
+    data: name === 'service_claim_quick_catalog_rows' ? [] : true,
+    error: null
+  }));
+  expect(await runQuickCatalogRows({ rpc: old }, vi.fn(), attemptKey, 1)).toMatchObject({
+    claimed: 0,
+    deferred: 0
   });
 });
 
@@ -313,6 +336,101 @@ it('stops within its budget, and when nothing comes back for a while', async () 
     { lanes: 1, budgetMs: 2_000, now: () => clock }
   );
   expect(clock).toBe(2_000);
+});
+
+/**
+ * The products budget (owner, 2026-12-05: «abc роби, базу не збільшуємо»), as the claim function
+ * keeps it: a row is taken while the products in flight plus its own fit, a row larger than the
+ * budget only alone, and rows held back are counted so their lane waits instead of leaving.
+ */
+function budgetQueue(products: number[], budget: number) {
+  const due = products.map((count, index) => ({ ordinal: index + 1, count }));
+  const made: number[] = [];
+  let clock = 0;
+  let inFlight = 0;
+  let rowsInFlight = 0;
+  let peakProducts = 0;
+  let peakRows = 0;
+  let bigTogether = false;
+  const sleep = async (ms: number) => {
+    clock += ms;
+    await Promise.resolve();
+  };
+  const pass = async () => {
+    let deferred = 0;
+    const index = due.findIndex(row => {
+      const fits = inFlight === 0 || inFlight + row.count <= budget;
+      if (!fits) deferred += 1;
+      return fits;
+    });
+    if (index < 0) return { claimed: 0, deferred, rows: [] };
+    const [row] = due.splice(index, 1);
+    deferred = due.filter(rest => inFlight + row!.count + rest.count > budget).length;
+    if (row!.count >= 2_000 && inFlight >= 2_000) bigTogether = true;
+    inFlight += row!.count;
+    rowsInFlight += 1;
+    peakProducts = Math.max(peakProducts, inFlight);
+    peakRows = Math.max(peakRows, rowsInFlight);
+    // Work takes time by its size: a 2 500-product row many turns, a 100 one a single turn.
+    for (let turn = 0; turn < Math.ceil(row!.count / 100); turn += 1) await sleep(10);
+    inFlight -= row!.count;
+    rowsInFlight -= 1;
+    made.push(row!.ordinal);
+    return { claimed: 1, deferred, rows: [{ key: String(row!.ordinal), open: false }] };
+  };
+  return {
+    pass,
+    made,
+    now: () => clock,
+    sleep,
+    peaks: () => ({ products: peakProducts, rows: peakRows, bigTogether })
+  };
+}
+
+it('runs a 2 500-product row beside small ones but never beside another, and makes every row', async () => {
+  const queue = budgetQueue([2_500, 2_500, 100, 100, 100, 100, 100, 100, 2_500], 4_000);
+  await drainQuickCatalogs(queue.pass, {
+    lanes: 8,
+    idleMs: 5,
+    budgetMs: 1_000_000,
+    now: queue.now,
+    sleep: queue.sleep
+  });
+  expect([...queue.made].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  const peaks = queue.peaks();
+  expect(peaks.bigTogether).toBe(false);
+  expect(peaks.products).toBeLessThanOrEqual(4_000);
+  // The small rows did not wait for the big ones: several ran beside one.
+  expect(peaks.rows).toBeGreaterThan(2);
+});
+
+it('small rows still get every lane', async () => {
+  const queue = budgetQueue(
+    Array.from({ length: 16 }, () => 100),
+    4_000
+  );
+  await drainQuickCatalogs(queue.pass, {
+    lanes: 8,
+    idleMs: 5,
+    budgetMs: 1_000_000,
+    now: queue.now,
+    sleep: queue.sleep
+  });
+  expect(queue.made).toHaveLength(16);
+  expect(queue.peaks().rows).toBe(8);
+});
+
+it('a row larger than the budget still runs, alone', async () => {
+  const queue = budgetQueue([5_000, 100], 4_000);
+  await drainQuickCatalogs(queue.pass, {
+    lanes: 2,
+    idleMs: 5,
+    budgetMs: 1_000_000,
+    now: queue.now,
+    sleep: queue.sleep
+  });
+  expect(queue.made).toEqual([1, 2]);
+  expect(queue.peaks().rows).toBe(1);
 });
 
 it('names a catalog whose template dates it DD/MM without a slash, which no file may have', () => {
