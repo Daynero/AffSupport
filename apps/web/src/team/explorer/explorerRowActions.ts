@@ -103,7 +103,25 @@ export function explorerRowActions({
           : {}),
         ...(permissions.process
           ? {
-              onProcess: (row: TeamMaterialRow) => setProcessing({ row }),
+              // One door to processing (owner, 2026-12-05): a single file opened a window of its
+              // own with neither «Видалити зашивку» nor the batch's choices. It opens the same
+              // window as a selection now, on this file; that one compresses and embeds too.
+              onProcess: (row: TeamMaterialRow) =>
+                onProcessScope
+                  ? onProcessScope({
+                      intent: 'process',
+                      initial: 'selection',
+                      selection: [
+                        {
+                          id: row.id,
+                          name: row.name,
+                          category: row.category,
+                          parentFolderId: row.parentFolderId ?? currentFolderId
+                        }
+                      ],
+                      space: true
+                    })
+                  : setProcessing({ row }),
               onProcessFolder: (row: TeamMaterialRow) =>
                 onProcessScope?.({ intent: 'process', initial: 'folder', folder: row, space: true })
             }

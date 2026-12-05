@@ -214,12 +214,22 @@ async function isUpdaterSpareJob(
 }
 
 /** An R2 space's next background job: a variation of a catalog being created, else a spare. */
+/**
+ * Off until the agent keeps a claimed job outside its credential (next app release).
+ * Production 2026-12-05 03:27: the first spare claimed carried the space's whole re-stitch
+ * settings; the macOS agent stores a claim inside its Keychain credential through
+ * `security -i`, whose input line is bounded, so the credential was written cut short and read
+ * back as lost (RECOVERY_SECRET_LOST). The delegation was retired and set up again every two
+ * minutes, and the space's background work stood. A variation's claim is smaller and fits.
+ */
+const UPDATER_SPARE_CLAIMS = false;
+
 export async function claimSpaceRecoveryJob(
   deps: SpaceVariantRecoveryDeps,
   body: ClaimBody
 ): Promise<Claimed> {
   const variant = await claimSpaceCatalogVariantJob(deps, body);
-  if (variant.job !== null) return variant;
+  if (variant.job !== null || !UPDATER_SPARE_CLAIMS) return variant;
   return claimSpaceUpdaterSpareJob(deps, body);
 }
 

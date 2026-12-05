@@ -353,12 +353,12 @@ describe('the background agent makes an R2 catalog’s next video ahead of its r
 });
 
 describe('team-recovery’s three steps in an R2 space', () => {
-  it('a variation of a catalog being created comes before a spare', async () => {
+  it('hands out no spare until the agent can keep its claim (production 2026-12-05)', async () => {
+    // The spare's claim did not fit the macOS agent's credential and lost it every time.
     const f = world({ variant: null });
-    const answer = await claimSpaceRecoveryJob(f.deps, body);
-    expect((answer as { job: Record<string, unknown> }).job.jobId).toBe(CATALOG);
+    await expect(claimSpaceRecoveryJob(f.deps, body)).resolves.toEqual({ job: null });
     expect(f.names().indexOf('service_claim_space_catalog_variant')).toBe(0);
-    expect(f.names()).toContain('service_claim_space_restitch_job');
+    expect(f.names()).not.toContain('service_claim_space_restitch_job');
   });
 
   it('with nothing of either kind the agent is told to rest', async () => {

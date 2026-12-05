@@ -38,6 +38,10 @@ export function CatalogRowPublicationNote({
         )}
       </small>
     );
+  // A catalog whose links are already in it holds its scheduled link for a check nobody is
+  // asked to make (owner, 2026-12-05): «Посилання о 02:14» stood under it long after 02:14.
+  // Its links are live; the row says nothing is due.
+  if (publication.blockedReason === 'legacy_adoption_required') return null;
   if (!publication.dueAt || !publication.timeZone) return null;
   const due = Date.parse(publication.dueAt);
   if (!Number.isFinite(due)) return null;
