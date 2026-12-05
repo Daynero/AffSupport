@@ -2993,6 +2993,9 @@ export const uk: Record<keyof typeof en, string> = {
   productCatalogActionsFor: 'Дії для {name}',
   productCatalogRemove: 'Видалити варіацію',
   productCatalogRemoved: '{name} переміщено в кошик',
+  productCatalogRemovedForever: '{name} видалено назавжди',
+  catalogSpaceDeleteBody:
+    'Каталог «{name}» і його відео для реклами буде видалено назавжди. Оригінал відео лишиться у просторі.',
   catalogReplaceVideoTitle: 'Змінити відео',
   catalogReplaceVideoDescription:
     'Замінюємо лише відеопосилання та прив’язку. Товари, ID, тексти, зображення, назва й посилання каталогу зберігаються.',
@@ -3089,6 +3092,12 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterDeleteConfirmOne: 'Перемістити {count} вибраний каталог у кошик?',
   catalogUpdaterDeleteConfirmFew: 'Перемістити {count} вибрані каталоги у кошик?',
   catalogUpdaterDeleteConfirmMany: 'Перемістити {count} вибраних каталогів у кошик?',
+  catalogUpdaterDeleteForeverOne:
+    'Видалити {count} вибраний каталог назавжди? Його відео для реклами зникне одразу. Оригінал відео лишиться у просторі.',
+  catalogUpdaterDeleteForeverFew:
+    'Видалити {count} вибрані каталоги назавжди? Їхні відео для реклами зникнуть одразу. Оригінали відео лишаться у просторі.',
+  catalogUpdaterDeleteForeverMany:
+    'Видалити {count} вибраних каталогів назавжди? Їхні відео для реклами зникнуть одразу. Оригінали відео лишаться у просторі.',
   catalogUpdaterTitle: 'Менеджер каталогів',
   catalogUpdaterFilters: 'Фільтри',
   catalogUpdaterListFacts: 'Каталогів: {count} · За розкладом: {scheduled}',
@@ -5554,7 +5563,7 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageLibrary: 'Бібліотека картинок',
   spaceStorageLibraryNote: 'спільна для всіх каталогів',
   spaceStorageCatalogTotal: 'Займає',
-  spaceStorageCatalogShared: 'Спільне — лишиться',
+  spaceStorageCatalogShared: 'Спільне з іншими каталогами — лишиться',
   spaceStorageCatalogFreed: 'Звільнить видалення',
   spaceStorageLoadFailed: 'Не вдалося прочитати пам’ять простору',
   spaceStorageWarnTakes: 'Займе ≈ {size}, вільно {free}.',
@@ -5563,11 +5572,11 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageWarnFull: 'Нове не поміститься, доки не звільните місце.',
   spaceStorageFreeUp: 'Звільнити місце',
   spaceStorageDeleteCatalog: 'Видалити каталог',
-  spaceStorageDeleteCatalogTitle: 'Видалити каталог «{name}»?',
+  spaceStorageDeleteCatalogTitle: 'Видалити каталог «{name}» назавжди?',
   spaceStorageDeleteCatalogBody:
-    'Каталог піде в кошик на 30 днів, а його відео одразу перестануть відтворюватись. Те, що тримає лише він ({size}), звільниться, щойно кошик очистять; {shared} — спільне з іншими каталогами чи бібліотекою картинок, воно лишиться.',
-  spaceStorageDeleteCatalogForeverBody:
-    'Звільнить {size} одразу: стрічку, відео й варіації. {shared} — спільне, воно лишиться. Повернути каталог не вийде.',
+    'Каталог і його відео для реклами буде видалено назавжди. Оригінал відео лишиться у просторі. Звільниться {size}.',
+  spaceStorageDeleteCatalogSharedNote:
+    'Картинки з бібліотеки й те, чим користуються інші каталоги, лишаться.',
   spaceStorageEmptyTrash: 'Очистити кошик',
   spaceStorageEmptyTrashTitle: 'Очистити кошик?',
   spaceStorageEmptyTrashBody:

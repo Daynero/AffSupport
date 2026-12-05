@@ -9779,6 +9779,10 @@ export type GeneratedDatabase = {
           video_name: string;
         }[];
       };
+      list_team_restitch_outputs: {
+        Args: { p_team: string };
+        Returns: string[];
+      };
       list_team_tasks: {
         Args: {
           p_account?: string;

@@ -80,8 +80,19 @@ export function catalogSelectedCountKey(language: Language, count: number): Tran
 }
 
 /** 1.4.3 — "Move 4 selected catalogs to the trash?", declined like every other count. */
-export function catalogDeleteConfirmKey(language: Language, count: number): TranslationKey {
+export function catalogDeleteConfirmKey(
+  language: Language,
+  count: number,
+  /** A space on Soty storage deletes a catalog at once and for good (20261227220000). */
+  forever = false
+): TranslationKey {
   const category = pluralCategory(language, count);
+  if (forever) {
+    if (category === 'one') return 'catalogUpdaterDeleteForeverOne';
+    return category === 'few'
+      ? 'catalogUpdaterDeleteForeverFew'
+      : 'catalogUpdaterDeleteForeverMany';
+  }
   if (category === 'one') return 'catalogUpdaterDeleteConfirmOne';
   return category === 'few' ? 'catalogUpdaterDeleteConfirmFew' : 'catalogUpdaterDeleteConfirmMany';
 }

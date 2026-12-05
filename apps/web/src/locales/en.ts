@@ -3009,6 +3009,9 @@ export const en = {
   productCatalogActionsFor: 'Actions for {name}',
   productCatalogRemove: 'Remove variation',
   productCatalogRemoved: '{name} moved to the trash',
+  productCatalogRemovedForever: '{name} deleted forever',
+  catalogSpaceDeleteBody:
+    'The catalog “{name}” and its ad videos are deleted for good. The original video stays in the space.',
   catalogReplaceVideoTitle: 'Change video',
   catalogReplaceVideoDescription:
     'Only video links and the video association change. Products, IDs, text, images, catalog name and catalog URL stay the same.',
@@ -3106,6 +3109,12 @@ export const en = {
   catalogUpdaterDeleteConfirmOne: 'Move {count} selected catalog to the trash?',
   catalogUpdaterDeleteConfirmFew: 'Move {count} selected catalogs to the trash?',
   catalogUpdaterDeleteConfirmMany: 'Move {count} selected catalogs to the trash?',
+  catalogUpdaterDeleteForeverOne:
+    'Delete {count} selected catalog forever? Its ad videos go at once. The original video stays in the space.',
+  catalogUpdaterDeleteForeverFew:
+    'Delete {count} selected catalogs forever? Their ad videos go at once. The original videos stay in the space.',
+  catalogUpdaterDeleteForeverMany:
+    'Delete {count} selected catalogs forever? Their ad videos go at once. The original videos stay in the space.',
   catalogUpdaterTitle: 'Catalog Manager',
   catalogUpdaterFilters: 'Filters',
   catalogUpdaterListFacts: 'Catalogs: {count} · Scheduled: {scheduled}',
@@ -5582,7 +5591,7 @@ export const en = {
   spaceStorageLibrary: 'Picture library',
   spaceStorageLibraryNote: 'shared by every catalog',
   spaceStorageCatalogTotal: 'Takes',
-  spaceStorageCatalogShared: 'Shared — stays',
+  spaceStorageCatalogShared: 'Shared with other catalogs — stays',
   spaceStorageCatalogFreed: 'Deleting frees',
   spaceStorageLoadFailed: 'Couldn’t read the space’s storage',
   spaceStorageWarnTakes: 'Will take ≈ {size}, {free} free.',
@@ -5591,11 +5600,10 @@ export const en = {
   spaceStorageWarnFull: 'Nothing new fits until you free up space.',
   spaceStorageFreeUp: 'Free up space',
   spaceStorageDeleteCatalog: 'Delete catalog',
-  spaceStorageDeleteCatalogTitle: 'Delete catalog “{name}”?',
+  spaceStorageDeleteCatalogTitle: 'Delete catalog “{name}” forever?',
   spaceStorageDeleteCatalogBody:
-    'It goes to the trash for 30 days, and its videos stop playing at once. What only it holds ({size}) is freed when the trash is emptied; {shared} is shared with other catalogs or the picture library and stays.',
-  spaceStorageDeleteCatalogForeverBody:
-    'Frees {size} at once: its feed, videos and variations. {shared} is shared and stays. The catalog cannot be brought back.',
+    'The catalog and its ad videos are deleted for good. The original video stays in the space. Frees {size}.',
+  spaceStorageDeleteCatalogSharedNote: 'Library pictures and whatever other catalogs use stay.',
   spaceStorageEmptyTrash: 'Empty trash',
   spaceStorageEmptyTrashTitle: 'Empty the trash?',
   spaceStorageEmptyTrashBody:
