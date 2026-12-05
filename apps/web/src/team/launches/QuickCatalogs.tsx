@@ -3,14 +3,17 @@ import { useRestitchExecutor } from './useRestitchExecutor';
 import { Check, Copy, ExternalLink, Pencil, Split, Trash2, X } from 'lucide-react';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
+  CATALOG_PRODUCT_COUNT_MAX,
   balanceCopies,
   catalogNameValues,
   draftCreatives,
   productCatalogName,
   renderLaunchName,
   type CatalogNameField,
+  type CatalogVideoPublicationRequest,
+  type LaunchCatalogConfig,
   type LaunchDraft,
   type LaunchNameBlock
 } from '@video-compressor/shared';
@@ -22,12 +25,22 @@ import {
   Badge,
   Button,
   Checkbox,
+  FormField,
   IconButton,
   Input,
   Modal,
   Spinner,
   type RestitchDurationValue
 } from '../../components/ui/index';
+import { LaunchCatalogVideoFields } from './LaunchCatalogVideoFields';
+import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
+import {
+  SPACE_VARIANTS_UNREACHABLE,
+  useSpaceCatalogVariantRunner,
+  type SpaceVariantSetWork
+} from '../product-catalog/spaceCatalogVariants';
+import { launchPublicationTimePassed } from './launchPublicationTiming';
+import './quick-catalogs.css';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField';
 import { quickCatalogCountKey, useI18n } from '../../i18n';
 import { teamErrorMessage, teamErrorMessageFor } from '../errors';
@@ -125,6 +138,43 @@ export function quickCatalogName(
   return name ? unknownVariant(name) : null;
 }
 
+type ReceiptRow = QuickCatalogReceipt['rows'][number];
+
+/**
+ * How far a row of a sent batch has come, for the green fill behind it — the catalog manager's
+ * re-stitch fill (CatalogProgressRow), so the two read the same (owner, 2026-12-05). Stage-based:
+ * queued is a sliver, the re-stitch fills by variations made, building the table is most of the
+ * way. Never a timer that pretends the server moved. Null once the row is settled.
+ */
+export function quickRowProgress(
+  row: Pick<ReceiptRow, 'state' | 'videoProgress'>,
+  state: string = row.state
+): { value: number; motion: 'live' | 'waiting' } | null {
+  if (state !== 'pending' && state !== 'running') return null;
+  const video = row.videoProgress;
+  if (video && video.done < video.total)
+    return { value: 0.08 + 0.72 * (video.done / video.total), motion: 'live' };
+  if (state === 'pending') return { value: 0.04, motion: 'waiting' };
+  return { value: video ? 0.88 : 0.6, motion: 'live' };
+}
+
+/** The sets a sent batch still has to make, for this computer's Soty. */
+export function quickCatalogVariantSets(
+  rows: readonly Pick<ReceiptRow, 'ordinal' | 'state' | 'videoSets'>[],
+  stateOf: (row: Pick<ReceiptRow, 'ordinal' | 'state'>) => string = row => row.state
+): SpaceVariantSetWork[] {
+  return rows.flatMap(row =>
+    ['pending', 'running'].includes(stateOf(row))
+      ? (row.videoSets ?? [])
+          .filter(set => set.registeredCount < set.requestedCount)
+          .map(set => ({ setId: set.setId, count: set.requestedCount }))
+      : []
+  );
+}
+
+/** Stops with nothing to say: Soty not reachable here, or sets this person may not hand over. */
+const QUIET_VARIANT_STOPS = new Set([SPACE_VARIANTS_UNREACHABLE, 'NOT_FOUND', 'PERMISSION_DENIED']);
+
 const cancelPrefix = (teamId: string, actorId: string) =>
   `soty.quick-catalog-cancel.${teamId}.${actorId}.`;
 
@@ -204,7 +254,22 @@ export function QuickCatalogs({
   onClose: () => void;
 }) {
   const { t, language } = useI18n();
-  const productCount = defaults?.productCount ?? 100;
+  const defaultCount = defaults?.productCount ?? 100;
+  /** «Скільки товарів», one for every row of the batch (owner, 2026-12-05). */
+  const [countText, setCountText] = useState(String(defaultCount));
+  const countValid =
+    /^\d{1,3}$/u.test(countText) &&
+    Number(countText) >= 1 &&
+    Number(countText) <= CATALOG_PRODUCT_COUNT_MAX;
+  const productCount = countValid ? Number(countText) : defaultCount;
+  const countInput = useRef<HTMLInputElement | null>(null);
+  /**
+   * The deferred link, one for the batch. Always starts immediate: a remembered schedule is a
+   * moment that has usually passed.
+   */
+  const [publication, setPublication] = useState<CatalogVideoPublicationRequest>({
+    mode: 'immediate'
+  });
   const storageKey = `soty.quick-catalogs.${teamId}.${actorId}`;
   /** Whether this row's videos are re-stitched: pictures never are. */
   const restitchApplies = (row: Row) => (row.config.creativeKind ?? 'video') === 'video';
@@ -283,6 +348,20 @@ export function QuickCatalogs({
       : quickCatalogName(row, rows.slice(0, index + 1).filter(filled).length, template, today)
   );
   const filledCount = rows.filter(filled).length;
+  const publicationInvalid =
+    publication.mode === 'scheduled' &&
+    (!publication.dueAt || launchPublicationTimePassed({ videoPublication: publication }));
+  /** The batch's settings in the shape the launch editor's schedule field reads and writes. */
+  const shared: LaunchCatalogConfig = {
+    productCount,
+    restitchEnabled: restitch,
+    videoVariationCount: variationCount,
+    catalogVideoProtocolVersion: 1,
+    videoPublication: publication,
+    finalDurationMode: duration.finalDurationMode,
+    customFinalDurationSeconds: duration.customFinalDurationSeconds ?? null
+  };
+  const allImages = rows.some(filled) && rows.filter(filled).every(row => !restitchApplies(row));
   const active = useRef<string | null>(null);
   const inputs = useRef(new Map<string, HTMLInputElement>());
   const frozen = useRef<{ key: string; rows: Record<string, unknown>[] } | null>(null);
@@ -293,6 +372,31 @@ export function QuickCatalogs({
     receipt?.canceled ||
     Boolean(receipt?.rows.every(row => ['ready', 'failed', 'canceled'].includes(rowState(row))));
   const readyCount = receipt?.rows.filter(row => rowState(row) === 'ready').length ?? 0;
+  /**
+   * An R2 batch's variations are handed to this computer's Soty while the batch is open, as a
+   * Launch's are (T119): before, they waited for the background worker, one claim at a time with
+   * half a minute between claims, while this page stood idle (owner, 2026-12-05). Background
+   * work, when there is any, continues them with the page closed; the server keeps each
+   * variation to one machine.
+   */
+  const r2Space = useCatalogFeedSpace(teamId);
+  const [variantsRefused, setVariantsRefused] = useState<string | null>(null);
+  const [readNudge, setReadNudge] = useState(0);
+  const variantSets =
+    r2Space && receipt && !terminal && variantsRefused !== attempt
+      ? quickCatalogVariantSets(receipt.rows, rowState)
+      : [];
+  useSpaceCatalogVariantRunner({
+    active: variantSets.length > 0,
+    teamId,
+    sets: variantSets,
+    // A variation made: read the batch now rather than at the next poll.
+    onMade: () => setReadNudge(value => value + 1),
+    onStopped: code => {
+      if (code === 'NOT_FOUND' || code === 'PERMISSION_DENIED') setVariantsRefused(attempt);
+      if (!QUIET_VARIANT_STOPS.has(code)) setError({ code });
+    }
+  });
 
   useEffect(() => {
     if (!attempt || terminal) return;
@@ -324,7 +428,7 @@ export function QuickCatalogs({
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [attempt, teamId, terminal]);
+  }, [attempt, teamId, terminal, readNudge]);
 
   // A finished batch stays in the launch list; remembered, it came back over the form every
   // time «Швидкі каталоги» was opened for a new one (beta 2026-12-02). Still shown here.
@@ -351,6 +455,12 @@ export function QuickCatalogs({
         inputs.current.get(invalid[0] ?? rows[0]!.id)?.focus();
         return;
       }
+      if (!countValid) {
+        countInput.current?.focus();
+        return;
+      }
+      // The schedule's own field says what is wrong with it; nothing is sent meanwhile.
+      if (publicationInvalid) return;
       const requestRows = nonempty.map(row => {
         const creativeKind = row.config.creativeKind ?? 'video';
         const picked = draftCreatives(row.config);
@@ -371,7 +481,7 @@ export function QuickCatalogs({
           catalogVideoProtocolVersion: 1,
           restitchEnabled: makeVariants,
           videoVariationCount: makeVariants ? Math.max(variationCount, creatives.length) : 1,
-          videoPublication: { mode: 'immediate' },
+          videoPublication: publication,
           ...(makeVariants
             ? {
                 restitchDuration: {
@@ -596,61 +706,159 @@ export function QuickCatalogs({
         {attempt ? (
           <>
             {receipt ? (
-              <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-live="polite">
-                {receipt.rows.map(row => (
-                  <li
-                    key={row.ordinal}
-                    className="flex min-w-0 flex-col gap-2 rounded-sm border p-3"
-                    data-state={rowState(row)}
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <strong className="shrink-0 text-caption">
-                        {t('quickCatalogRowTitle', { number: row.ordinal })}
-                      </strong>
-                      {rename && rename.id === row.catalogId ? (
-                        <form
-                          className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
-                          onSubmit={event => {
-                            event.preventDefault();
-                            void saveName();
-                          }}
-                        >
-                          <Input
-                            aria-label={t('launchNameCatalog')}
-                            value={rename.name}
-                            disabled={renaming}
-                            onChange={event =>
-                              setRename({
-                                ...rename,
-                                name: event.currentTarget.value,
-                                key: crypto.randomUUID()
-                              })
-                            }
-                          />
-                          <Button
-                            type="submit"
-                            size="sm"
-                            variant="primary"
-                            disabled={renaming || !rename.name.trim()}
+              <ol className="quick-catalog-list" aria-live="polite">
+                {receipt.rows.map(row => {
+                  const state = rowState(row);
+                  const progress = quickRowProgress(row, state);
+                  const editingName = rename !== null && rename.id === row.catalogId;
+                  return (
+                    <li
+                      key={row.ordinal}
+                      className="quick-catalog-result"
+                      data-state={state}
+                      data-work-motion={progress?.motion}
+                      aria-busy={progress ? true : undefined}
+                      style={
+                        progress
+                          ? ({ '--catalog-row-progress': progress.value } as CSSProperties)
+                          : undefined
+                      }
+                    >
+                      <span className="quick-catalog-row-title">
+                        <strong>{t('quickCatalogRowTitle', { number: row.ordinal })}</strong>
+                        {state === 'ready' && row.name && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="quick-catalog-row-name" title={row.name}>
+                              {row.name}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                      <div className="quick-catalog-result-main">
+                        {editingName ? (
+                          <form
+                            className="flex min-w-0 flex-1 items-center gap-2"
+                            onSubmit={event => {
+                              event.preventDefault();
+                              void saveName();
+                            }}
                           >
-                            {t('launchNameSave')}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            disabled={renaming}
-                            onClick={() => setRename(null)}
+                            <Input
+                              size="sm"
+                              aria-label={t('launchNameCatalog')}
+                              value={rename.name}
+                              disabled={renaming}
+                              onChange={event =>
+                                setRename({
+                                  ...rename,
+                                  name: event.currentTarget.value,
+                                  key: crypto.randomUUID()
+                                })
+                              }
+                            />
+                            <Button
+                              type="submit"
+                              size="sm"
+                              variant="primary"
+                              disabled={renaming || !rename.name.trim()}
+                            >
+                              {t('launchNameSave')}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={renaming}
+                              onClick={() => setRename(null)}
+                            >
+                              {t('cancel')}
+                            </Button>
+                          </form>
+                        ) : state === 'ready' && row.url ? (
+                          <a
+                            href={row.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            title={row.url}
+                            className="quick-catalog-result-link"
                           >
-                            {t('cancel')}
-                          </Button>
-                        </form>
-                      ) : rowState(row) === 'ready' && row.name ? (
-                        <>
-                          <span className="min-w-0 truncate" title={row.name}>
-                            {row.name}
+                            {row.url}
+                          </a>
+                        ) : state === 'failed' ? (
+                          <Badge color="error">
+                            {row.errorCode
+                              ? teamErrorMessage(
+                                  row.errorCode,
+                                  t,
+                                  isR2Space(teamId) ? 'r2' : undefined
+                                )
+                              : t('quickCatalogFailed')}
+                          </Badge>
+                        ) : state === 'canceled' ? (
+                          <Badge>{t('quickCatalogCanceled')}</Badge>
+                        ) : state === 'ready' ? null : (
+                          <span className="quick-catalog-result-status">
+                            {/* All variations ready: what is left is the catalog itself. */}
+                            {row.videoProgress && row.videoProgress.done < row.videoProgress.total
+                              ? t('quickCatalogRestitching', {
+                                  done: row.videoProgress.done,
+                                  total: row.videoProgress.total
+                                })
+                              : t(
+                                  state === 'pending' ? 'quickCatalogQueued' : 'quickCatalogPending'
+                                )}
                           </span>
-                          {canRename && isR2Space(teamId) && row.catalogId && (
+                        )}
+                      </div>
+                      <div className="quick-catalog-row-actions">
+                        {state === 'ready' && row.url && !editingName && (
+                          <>
+                            <IconButton
+                              size="sm"
+                              label={t(
+                                copiedRow?.ordinal !== row.ordinal
+                                  ? 'quickCatalogCopyLink'
+                                  : copiedRow.outcome === 'copied'
+                                    ? 'launchesCopied'
+                                    : 'quickCatalogCopyAllFailed'
+                              )}
+                              onClick={() => void copyLink(row.ordinal, row.url!)}
+                            >
+                              {copiedRow?.ordinal === row.ordinal &&
+                              copiedRow.outcome === 'copied' ? (
+                                <Check
+                                  size={ICON_SIZE}
+                                  strokeWidth={ICON_STROKE}
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Copy
+                                  size={ICON_SIZE}
+                                  strokeWidth={ICON_STROKE}
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </IconButton>
+                            <IconButton
+                              size="sm"
+                              label={t('quickCatalogOpenLink')}
+                              onClick={() => window.open(row.url!, '_blank', 'noopener,noreferrer')}
+                            >
+                              <ExternalLink
+                                size={ICON_SIZE}
+                                strokeWidth={ICON_STROKE}
+                                aria-hidden="true"
+                              />
+                            </IconButton>
+                          </>
+                        )}
+                        {state === 'ready' &&
+                          row.name &&
+                          !editingName &&
+                          canRename &&
+                          isR2Space(teamId) &&
+                          row.catalogId && (
                             <IconButton
                               size="sm"
                               label={t('quickCatalogRename', { name: row.name })}
@@ -670,85 +878,19 @@ export function QuickCatalogs({
                               />
                             </IconButton>
                           )}
-                        </>
-                      ) : rowState(row) === 'failed' ? (
-                        <Badge color="error">
-                          {row.errorCode
-                            ? teamErrorMessage(
-                                row.errorCode,
-                                t,
-                                isR2Space(teamId) ? 'r2' : undefined
-                              )
-                            : t('quickCatalogFailed')}
-                        </Badge>
-                      ) : rowState(row) === 'canceled' ? (
-                        <Badge>{t('quickCatalogCanceled')}</Badge>
-                      ) : (
-                        <span className="flex items-center gap-2 text-caption text-ink-muted">
-                          <Spinner />
-                          {/* All variations ready: what is left is the catalog itself. */}
-                          {row.videoProgress && row.videoProgress.done < row.videoProgress.total
-                            ? t('quickCatalogRestitching', {
-                                done: row.videoProgress.done,
-                                total: row.videoProgress.total
-                              })
-                            : t('quickCatalogPending')}
-                        </span>
-                      )}
-                      {isR2Space(teamId) && !receipt.canceled && rowState(row) !== 'canceled' && (
-                        <IconButton
-                          size="sm"
-                          className="ml-auto"
-                          label={t('quickCatalogRemoveRow', { number: row.ordinal })}
-                          onClick={() => void cancelRow(row.ordinal)}
-                        >
-                          <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                        </IconButton>
-                      )}
-                    </div>
-                    {rowState(row) === 'ready' && row.url && (
-                      <div className="flex min-w-0 items-center gap-1">
-                        <a
-                          href={row.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          title={row.url}
-                          className="min-w-0 flex-1 truncate text-caption text-ink-muted"
-                        >
-                          {row.url}
-                        </a>
-                        <IconButton
-                          size="sm"
-                          label={t(
-                            copiedRow?.ordinal !== row.ordinal
-                              ? 'quickCatalogCopyLink'
-                              : copiedRow.outcome === 'copied'
-                                ? 'launchesCopied'
-                                : 'quickCatalogCopyAllFailed'
-                          )}
-                          onClick={() => void copyLink(row.ordinal, row.url!)}
-                        >
-                          {copiedRow?.ordinal === row.ordinal && copiedRow.outcome === 'copied' ? (
-                            <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                          ) : (
-                            <Copy size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                          )}
-                        </IconButton>
-                        <IconButton
-                          size="sm"
-                          label={t('quickCatalogOpenLink')}
-                          onClick={() => window.open(row.url!, '_blank', 'noopener,noreferrer')}
-                        >
-                          <ExternalLink
-                            size={ICON_SIZE}
-                            strokeWidth={ICON_STROKE}
-                            aria-hidden="true"
-                          />
-                        </IconButton>
+                        {isR2Space(teamId) && !receipt.canceled && state !== 'canceled' && (
+                          <IconButton
+                            size="sm"
+                            label={t('quickCatalogRemoveRow', { number: row.ordinal })}
+                            onClick={() => void cancelRow(row.ordinal)}
+                          >
+                            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                          </IconButton>
+                        )}
                       </div>
-                    )}
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ol>
             ) : stuck ? (
               // After a reload the rows of a submit that never arrived are gone and the server
@@ -773,24 +915,44 @@ export function QuickCatalogs({
           </>
         ) : (
           <>
-            {rows.map((row, index) => {
-              const name = previewNames[index] ?? null;
-              return (
-                <div key={row.id} className="flex min-w-0 flex-col gap-3 rounded-sm border p-3">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <strong className="shrink-0 text-caption">
-                      {t('quickCatalogRowTitle', { number: index + 1 })}
-                    </strong>
-                    {name && (
-                      <span
-                        className="min-w-0 truncate text-caption text-ink-muted"
-                        title={name}
-                        data-testid="quick-catalog-name"
-                      >
-                        {name}
-                      </span>
-                    )}
-                    <div className="ml-auto flex shrink-0 gap-1">
+            <ol className="quick-catalog-list" aria-label={t('quickCatalogs')}>
+              {rows.map((row, index) => {
+                const name = previewNames[index] ?? null;
+                const problems = checked ? problemsOf(row) : { link: false, creative: false };
+                return (
+                  <li key={row.id} className="quick-catalog-row">
+                    <span className="quick-catalog-row-title">
+                      <strong>{t('quickCatalogRowTitle', { number: index + 1 })}</strong>
+                      {name && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className="quick-catalog-row-name"
+                            title={name}
+                            data-testid="quick-catalog-name"
+                          >
+                            {name}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                    <Input
+                      ref={input => {
+                        if (input) inputs.current.set(row.id, input);
+                        else inputs.current.delete(row.id);
+                      }}
+                      className="quick-catalog-row-link"
+                      type="url"
+                      placeholder={t('quickCatalogLinkPlaceholder')}
+                      aria-label={`${t('quickCatalogLink')} ${index + 1}`}
+                      value={row.sourceLink}
+                      invalid={problems.link}
+                      onChange={event => {
+                        const sourceLink = event.currentTarget.value;
+                        update(row.id, current => ({ ...current, sourceLink }));
+                      }}
+                    />
+                    <div className="quick-catalog-row-actions">
                       <IconButton
                         size="sm"
                         label={t('quickCatalogDuplicate')}
@@ -826,55 +988,37 @@ export function QuickCatalogs({
                         <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                       </IconButton>
                     </div>
-                  </div>
-                  <label className="flex min-w-0 flex-col gap-1">
-                    <span className="text-caption font-medium">{t('quickCatalogLink')}</span>
-                    <Input
-                      ref={input => {
-                        if (input) inputs.current.set(row.id, input);
-                        else inputs.current.delete(row.id);
-                      }}
-                      type="url"
-                      placeholder="https://"
-                      aria-label={`${t('quickCatalogLink')} ${index + 1}`}
-                      value={row.sourceLink}
-                      invalid={checked && problemsOf(row).link}
-                      onChange={event => {
-                        const sourceLink = event.currentTarget.value;
-                        update(row.id, current => ({ ...current, sourceLink }));
-                      }}
-                    />
-                  </label>
-                  <LaunchCreativePicker
-                    compact
-                    teamId={teamId}
-                    config={row.config}
-                    disabled={busy}
-                    onChange={patch =>
-                      update(row.id, current => ({
-                        ...current,
-                        config: { ...current.config, ...patch }
-                      }))
-                    }
-                  />
-                  {checked && (problemsOf(row).link || problemsOf(row).creative) && (
-                    <p className="m-0 text-caption text-error-text" role="alert">
-                      {[
-                        problemsOf(row).link && t('quickCatalogNeedLink'),
-                        problemsOf(row).creative && t('quickCatalogNeedCreative')
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                  )}
-                  {restitch && row.config.creativeKind === 'image' && (
-                    <p className="m-0 text-caption text-ink-muted">
-                      {t('quickCatalogImagesNoRestitch')}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
+                    <div className="quick-catalog-row-creatives">
+                      <LaunchCreativePicker
+                        compact
+                        teamId={teamId}
+                        config={row.config}
+                        disabled={busy}
+                        onChange={patch =>
+                          update(row.id, current => ({
+                            ...current,
+                            config: { ...current.config, ...patch }
+                          }))
+                        }
+                      />
+                    </div>
+                    {(problems.link || problems.creative) && (
+                      <p className="quick-catalog-row-note is-error" role="alert">
+                        {[
+                          problems.link && t('quickCatalogNeedLink'),
+                          problems.creative && t('quickCatalogNeedCreative')
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )}
+                    {restitch && row.config.creativeKind === 'image' && (
+                      <p className="quick-catalog-row-note">{t('quickCatalogImagesNoRestitch')}</p>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
@@ -901,63 +1045,95 @@ export function QuickCatalogs({
                 </Button>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <Checkbox
-                label={t('quickCatalogRestitch')}
-                checked={restitch}
-                onChange={setRestitch}
-              />
-              {restitch && (
-                <label className="flex items-center gap-2 text-caption">
-                  <span>{t('quickCatalogVariations')}</span>
-                  <Input
-                    type="number"
-                    width="narrow"
-                    aria-label={t('quickCatalogVariations')}
-                    min={minVariations}
-                    max={productCount}
-                    value={Math.max(variationCount, minVariations)}
-                    onChange={event => {
-                      const value = event.currentTarget.valueAsNumber;
-                      if (
-                        Number.isSafeInteger(value) &&
-                        value >= minVariations &&
-                        value <= productCount
-                      )
-                        setVariationCount(value);
-                    }}
-                  />
-                  <span className="text-ink-muted">
-                    {t('quickCatalogVariationsMax', { max: productCount })}
-                  </span>
-                </label>
-              )}
-              {restitch && (
-                // 079 US1.5: the rest of the re-stitch comes from the space's settings (071);
-                // they open over this dialog, which keeps the table as it is.
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    navigateTo(spaceRouteFor(teamId, { kind: 'settings', tab: 'restitch' }))
-                  }
+            {/* What every row of the batch shares, said once at the foot (owner, 2026-12-05). */}
+            <section className="quick-catalog-settings" aria-label={t('quickCatalogSettings')}>
+              <h3 className="quick-catalog-settings-title">{t('quickCatalogSettings')}</h3>
+              <div className="quick-catalog-settings-line">
+                <FormField
+                  label={t('launchesCatalogProductCount')}
+                  error={!countValid ? t('launchesProductCountInvalid') : undefined}
                 >
-                  {t('quickCatalogRestitchSettings')}
-                </Button>
+                  <Input
+                    ref={countInput}
+                    inputMode="numeric"
+                    width="narrow"
+                    aria-label={t('launchesCatalogProductCount')}
+                    value={countText}
+                    invalid={!countValid}
+                    disabled={busy}
+                    onChange={event =>
+                      setCountText(event.currentTarget.value.replace(/[^\d]/gu, '').slice(0, 3))
+                    }
+                  />
+                </FormField>
+                <div className="quick-catalog-settings-restitch">
+                  <Checkbox
+                    label={t('quickCatalogRestitch')}
+                    checked={restitch}
+                    onChange={setRestitch}
+                  />
+                  {restitch && (
+                    <label className="flex items-center gap-2 text-caption">
+                      <span>{t('quickCatalogVariations')}</span>
+                      <Input
+                        type="number"
+                        width="narrow"
+                        aria-label={t('quickCatalogVariations')}
+                        min={minVariations}
+                        max={productCount}
+                        value={Math.max(variationCount, minVariations)}
+                        onChange={event => {
+                          const value = event.currentTarget.valueAsNumber;
+                          if (
+                            Number.isSafeInteger(value) &&
+                            value >= minVariations &&
+                            value <= productCount
+                          )
+                            setVariationCount(value);
+                        }}
+                      />
+                      <span className="text-ink-muted">
+                        {t('quickCatalogVariationsMax', { max: productCount })}
+                      </span>
+                    </label>
+                  )}
+                  {restitch && (
+                    // 079 US1.5: the rest of the re-stitch comes from the space's settings (071);
+                    // they open over this dialog, which keeps the table as it is.
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        navigateTo(spaceRouteFor(teamId, { kind: 'settings', tab: 'restitch' }))
+                      }
+                    >
+                      {t('quickCatalogRestitchSettings')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {restitch && (executor === 'none' || executor === 'background') && (
+                <p className="m-0 text-caption text-ink-muted" role="status">
+                  {t(executor === 'none' ? 'restitchExecutorNone' : 'restitchExecutorBackground')}
+                </p>
               )}
-            </div>
-            {restitch && (executor === 'none' || executor === 'background') && (
-              <p className="text-caption text-ink-muted" role="status">
-                {t(executor === 'none' ? 'restitchExecutorNone' : 'restitchExecutorBackground')}
-              </p>
-            )}
-            {restitch && (
-              <LaunchRestitchDurationField
-                value={duration}
-                onChange={setDuration}
-                disabled={busy}
-              />
-            )}
+              {restitch && (
+                <LaunchRestitchDurationField
+                  value={duration}
+                  onChange={setDuration}
+                  disabled={busy}
+                />
+              )}
+              <div className="quick-catalog-settings-publication">
+                <LaunchCatalogVideoFields
+                  part="publication"
+                  media={allImages ? 'image' : 'video'}
+                  value={shared}
+                  disabled={busy}
+                  onChange={next => setPublication(next.videoPublication ?? { mode: 'immediate' })}
+                />
+              </div>
+            </section>
           </>
         )}
       </div>

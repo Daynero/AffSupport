@@ -75,15 +75,16 @@ export async function runQuickCatalogRows(
     actorId: string,
     naming?: ProductCatalogDeps['nameForCatalog']
   ) => Promise<unknown>,
-  attemptId?: string
+  attemptId?: string,
+  limit = 4
 ) {
   const owner = crypto.randomUUID();
   const claimed = await rpc(service, 'service_claim_quick_catalog_rows', {
     p_owner: owner,
-    p_limit: 4,
+    p_limit: limit,
     ...(attemptId ? { p_attempt: attemptId } : {})
   });
-  if (!Array.isArray(claimed) || claimed.length > 4)
+  if (!Array.isArray(claimed) || claimed.length > limit)
     throw new TeamFunctionError('INVALID_RESPONSE');
   const settled = await Promise.allSettled(
     claimed.map(async row => {
@@ -103,7 +104,7 @@ export async function runQuickCatalogRows(
       let yielded = false;
       // Only a pass that held the creation and stopped for copies gives its lease back.
       let releaseIntent = false;
-      let outcome: unknown = null;
+      let outcome: unknown;
       let videoProgress: { done: number; total: number } | null = null;
       try {
         const { nameSnapshot, ...request } = row.request;
@@ -162,6 +163,8 @@ export async function runQuickCatalogRows(
           retry = failure.retryable;
         }
       }
+      // Still to finish: it stopped to wait (copies, variations) or failed in a way worth a retry.
+      const open = !canceledCode(code) && (yielded || (code !== null && retry));
       if (videoProgress)
         await rpc(service, 'service_note_quick_catalog_row_progress', {
           p_attempt: row.attemptId,
@@ -170,7 +173,7 @@ export async function runQuickCatalogRows(
           p_done: videoProgress.done,
           p_total: videoProgress.total
         }).catch(() => undefined);
-      return rpc(service, 'service_settle_quick_catalog_row', {
+      const accepted = await rpc(service, 'service_settle_quick_catalog_row', {
         p_attempt: row.attemptId,
         p_ordinal: row.ordinal,
         p_owner: owner,
@@ -179,10 +182,95 @@ export async function runQuickCatalogRows(
         ...(yielded ? { p_yield: true } : {}),
         ...(releaseIntent ? { p_release_intent: true } : {})
       });
+      return { accepted: accepted === true, open };
     })
   );
   return {
     claimed: claimed.length,
-    settled: settled.filter(result => result.status === 'fulfilled' && result.value === true).length
+    settled: settled.filter(result => result.status === 'fulfilled' && result.value.accepted)
+      .length,
+    /**
+     * Each claimed row and whether it is still to finish. A row whose pass threw before it
+     * settled keeps its lease and comes back on its own: still open.
+     */
+    rows: settled.map((result, index) => {
+      const row = claimed[index];
+      return {
+        key: isRecord(row) ? `${String(row.attemptId)}:${String(row.ordinal)}` : String(index),
+        open: result.status === 'rejected' || result.value.open
+      };
+    })
   };
+}
+
+const canceledCode = (code: string | null) => code === 'PROCESS_CANCELED';
+
+/** How many rows of a batch are made at once, each lane one row at a time. */
+export const QUICK_CATALOG_LANES = 8;
+/**
+ * How long one request keeps making rows. Inside the Edge runtime's wall clock with room to
+ * spare; what is left over is the minute cron's, as before.
+ */
+export const QUICK_CATALOG_DRAIN_MS = 100_000;
+/** How often an idle lane asks again while a row of the batch waits (copies, variations). */
+export const QUICK_CATALOG_IDLE_MS = 2_000;
+/**
+ * A waiting row is due again within seconds (settle puts it back 3–15 s out). Nothing to claim
+ * for this long means the rows went elsewhere — the cron took them, or they were canceled.
+ */
+export const QUICK_CATALOG_QUIET_MS = 30_000;
+
+/**
+ * Makes rows until there are none left to make, several at a time (owner, 2026-12-05: «дуже
+ * довго створення … там явно десь завтики є»).
+ *
+ * Before, a batch got three passes of four rows right after «Згенерувати», each pass waiting for
+ * its slowest row; every other row — the thirteenth on, and any that stopped to wait for an R2
+ * copy of its video — waited for the minute cron, which took four more. A batch of twenty rows
+ * whose links all existed took minutes. Now every lane claims one row, makes it, and claims the
+ * next, so a slow row holds back nothing but itself; and while a row of this batch waits (it
+ * comes back due in seconds), idle lanes ask again instead of leaving it to the cron.
+ *
+ * `follow` keeps lanes waiting for rows that stopped to wait; a cron pass over every batch does
+ * not — it ends when nothing is due, and the next minute picks up the rest.
+ */
+export async function drainQuickCatalogs(
+  pass: () => Promise<{ claimed: number; rows: readonly { key: string; open: boolean }[] }>,
+  options: {
+    lanes?: number;
+    budgetMs?: number;
+    idleMs?: number;
+    follow?: boolean;
+    quietMs?: number;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<void>;
+  } = {}
+): Promise<{ claimed: number }> {
+  const lanes = Math.max(1, options.lanes ?? QUICK_CATALOG_LANES);
+  const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
+  const deadline = now() + (options.budgetMs ?? QUICK_CATALOG_DRAIN_MS);
+  let claimed = 0;
+  /** Rows that went back to wait, as their last pass left them; empty once none are left. */
+  const waiting = new Set<string>();
+  let lastClaimAt = now();
+  const lane = async () => {
+    while (now() < deadline) {
+      const result = await pass();
+      claimed += result.claimed;
+      for (const row of result.rows) {
+        if (row.open) waiting.add(row.key);
+        else waiting.delete(row.key);
+      }
+      if (result.claimed > 0) {
+        lastClaimAt = now();
+        continue;
+      }
+      if (!options.follow || waiting.size === 0) return;
+      if (now() - lastClaimAt >= (options.quietMs ?? QUICK_CATALOG_QUIET_MS)) return;
+      await sleep(options.idleMs ?? QUICK_CATALOG_IDLE_MS);
+    }
+  };
+  await Promise.all(Array.from({ length: lanes }, lane));
+  return { claimed };
 }

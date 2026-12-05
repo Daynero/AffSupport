@@ -12,6 +12,26 @@ interface QuickCatalogRowReceipt {
   errorCode: string | null;
   /** Re-stitched variations ready of all, while the row still works; absent from old servers. */
   videoProgress?: { done: number; total: number } | null;
+  /**
+   * An R2 row's re-stitch sets still being made, for the page to hand to this computer's Soty
+   * (as a Launch's `spaceSets`); absent from older servers and on settled rows.
+   */
+  videoSets?: QuickCatalogVideoSet[] | null;
+}
+export interface QuickCatalogVideoSet {
+  setId: string;
+  requestedCount: number;
+  registeredCount: number;
+}
+function isVideoSet(value: unknown): value is QuickCatalogVideoSet {
+  return (
+    isRecord(value) &&
+    isLaunchUuid(value.setId) &&
+    Number.isSafeInteger(value.requestedCount) &&
+    Number.isSafeInteger(value.registeredCount) &&
+    Number(value.requestedCount) > 0 &&
+    Number(value.registeredCount) >= 0
+  );
 }
 export interface QuickCatalogReceipt {
   id: string;
@@ -46,7 +66,11 @@ function isReceipt(data: unknown): data is QuickCatalogReceipt {
         (row.name === null || typeof row.name === 'string') &&
         (row.url === null || (typeof row.url === 'string' && /^https:\/\//iu.test(row.url))) &&
         (row.errorCode === null || typeof row.errorCode === 'string') &&
-        (row.videoProgress == null || isVideoProgress(row.videoProgress))
+        (row.videoProgress == null || isVideoProgress(row.videoProgress)) &&
+        (row.videoSets == null ||
+          (Array.isArray(row.videoSets) &&
+            row.videoSets.length <= 400 &&
+            row.videoSets.every(isVideoSet)))
     )
   );
 }

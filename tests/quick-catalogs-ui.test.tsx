@@ -55,7 +55,21 @@ vi.mock('../apps/web/src/team/launches/LaunchCreativePicker', () => ({
   )
 }));
 
-const { QuickCatalogs, useQuickCatalogCancellation } =
+const runner = vi.hoisted(() => ({ calls: [] as { active: boolean; sets: unknown[] }[] }));
+vi.mock('../apps/web/src/team/product-catalog/spaceCatalogVariants', async importOriginal => {
+  const actual =
+    await importOriginal<
+      typeof import('../apps/web/src/team/product-catalog/spaceCatalogVariants')
+    >();
+  return {
+    ...actual,
+    useSpaceCatalogVariantRunner: (input: { active: boolean; sets: unknown[] }) => {
+      runner.calls.push({ active: input.active, sets: input.sets });
+    }
+  };
+});
+
+const { QuickCatalogs, useQuickCatalogCancellation, quickRowProgress } =
   await import('../apps/web/src/team/launches/QuickCatalogs');
 const { QuickCatalogList } = await import('../apps/web/src/team/launches/QuickCatalogList');
 const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
@@ -445,4 +459,120 @@ it('splits every row of several creatives into one row per creative, its link ke
     expect(submitted.split(`c0790000-0000-4000-8000-0000000000${id}`).length - 1).toBeGreaterThan(
       1
     );
+});
+
+/* Owner, 2026-12-05: low rows, the shared settings once at the foot, a green fill per row. */
+
+it('sends the product count and the deferred link set once for every row', async () => {
+  api.submit.mockReturnValue(new Promise(() => undefined));
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
+    target: { value: '40' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
+  const [, , , rows] = api.submit.mock.calls[0] as [
+    string,
+    string,
+    string,
+    Record<string, unknown>[]
+  ];
+  expect(rows[0]).toMatchObject({ productCount: 40, videoPublication: { mode: 'immediate' } });
+});
+
+it('refuses a product count out of range and says so', async () => {
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
+    target: { value: '0' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  expect(api.submit).not.toHaveBeenCalled();
+  expect(screen.getByText('Enter a whole number from 1 to 400 products.')).toBeTruthy();
+});
+
+it('fills each working row green by how far it has come, and stops when it is settled', () => {
+  expect(quickRowProgress({ state: 'pending', videoProgress: null })).toEqual({
+    value: 0.04,
+    motion: 'waiting'
+  });
+  expect(quickRowProgress({ state: 'running', videoProgress: { done: 1, total: 2 } })).toEqual({
+    value: 0.44,
+    motion: 'live'
+  });
+  expect(quickRowProgress({ state: 'running', videoProgress: null })?.value).toBe(0.6);
+  expect(quickRowProgress({ state: 'ready', videoProgress: null })).toBeNull();
+  expect(quickRowProgress({ state: 'running', videoProgress: null }, 'canceled')).toBeNull();
+});
+
+it('a working row of a sent batch carries its fill on the row itself', async () => {
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      { ordinal: 1, catalogId: null, state: 'running', name: null, url: null, errorCode: null },
+      { ordinal: 2, catalogId: null, state: 'pending', name: null, url: null, errorCode: null }
+    ]
+  });
+  renderCatalogs();
+  expect(await screen.findByText('Creating the catalog')).toBeTruthy();
+  const working = screen.getByText('Creating the catalog').closest('li')!;
+  expect(working.getAttribute('aria-busy')).toBe('true');
+  expect(working.getAttribute('data-work-motion')).toBe('live');
+  expect(working.style.getPropertyValue('--catalog-row-progress')).toBe('0.6');
+  expect(screen.getByText('Queued').closest('li')!.getAttribute('data-work-motion')).toBe(
+    'waiting'
+  );
+});
+
+it('in an R2 space hands the rows still re-stitching to this computer’s Soty', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  runner.calls.length = 0;
+  localStorage.setItem(storageKey, KEY);
+  const set = (id: string, registeredCount: number) => ({
+    setId: `c0790000-0000-4000-8000-0000000001${id}`,
+    requestedCount: 2,
+    registeredCount
+  });
+  api.read.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      {
+        ordinal: 1,
+        catalogId: null,
+        state: 'pending',
+        name: null,
+        url: null,
+        errorCode: null,
+        videoProgress: { done: 1, total: 2 },
+        videoSets: [set('01', 1)]
+      },
+      {
+        ordinal: 2,
+        catalogId: null,
+        state: 'running',
+        name: null,
+        url: null,
+        errorCode: null,
+        videoSets: [set('02', 2)]
+      }
+    ]
+  });
+  renderCatalogs();
+  await screen.findByText('Re-stitching videos: 1 of 2');
+  expect(runner.calls.at(-1)).toEqual({
+    active: true,
+    sets: [{ setId: 'c0790000-0000-4000-8000-000000000101', count: 2 }]
+  });
 });
