@@ -1,3 +1,5 @@
+// @deno-types="../../../packages/shared/dist/team/catalog-global-images.d.ts"
+import { GLOBAL_CATALOG_IMAGE_LIMITS } from '../../../packages/shared/dist/team/catalog-global-images.js';
 import { TeamFunctionError } from './errors.ts';
 import { isRecord } from './validation.ts';
 import {
@@ -27,8 +29,8 @@ export async function assertCatalogImageContract(
 
 /**
  * How many pictures one draw asks the pool for. The pool's own bound: it hands them out row by
- * row inside one short statement (`service_catalog_global_allocate`, 750 ms), and an attempt may
- * draw only once. A catalog of more products shows the drawn pictures again
+ * row inside one short statement (`service_catalog_global_allocate`, 750 ms once its turn comes),
+ * and an attempt may draw only once. A catalog of more products shows the drawn pictures again
  * (`spreadCatalogImages`).
  */
 export const CATALOG_IMAGE_DRAW_MAX = 400;
@@ -141,10 +143,12 @@ export async function drawCatalogImagePool(
         ),
         new Promise<never>((_, reject) => {
           if (options.contractVersion !== 3) return;
+          // The draw may first wait its turn behind other draws of the shared pool (20261229000000).
           deadline = setTimeout(
             () =>
               reject(new TeamFunctionError('GLOBAL_IMAGE_ALLOCATION_UNKNOWN', { retryable: true })),
-            1000
+            GLOBAL_CATALOG_IMAGE_LIMITS.allocationDeadlineMs +
+              GLOBAL_CATALOG_IMAGE_LIMITS.allocationQueueMs
           );
         })
       ]);
