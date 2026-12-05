@@ -586,6 +586,11 @@ Deno.serve(async request => {
             });
           },
           claimRetired: async limit => {
+            // 20261227200000: a retired copy of an R2 space leaves the space in the database
+            // itself (no Drive file to delete); the rows below are Drive's only.
+            await rpcValue(service, 'service_retire_space_restitch_copies', {
+              p_limit: limit
+            }).catch(() => undefined);
             const rows = await rpcValue(service, 'service_claim_retired_restitch_copies', {
               p_limit: limit
             });
