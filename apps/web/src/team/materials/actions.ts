@@ -394,7 +394,9 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionCopyLink',
     icon: Link2,
     inlinePriority: 70,
-    applies: (material, context) => !material.draft && spaceHasFileLinks(material, context),
+    // In an R2 space it copies Soty's own address of the file (owner, 2026-12-05: «мені потрібне
+    // посилання»): it opens for the space's members, on the file in its preview.
+    applies: material => !material.draft,
     available: material => ready(material)
   },
   {

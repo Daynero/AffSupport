@@ -3801,6 +3801,7 @@ export const en = {
   materialActionOpen: 'Open',
   materialActionDetails: 'Details',
   materialActionShowInFolder: 'Show in folder',
+  materialSotyLinkCopied: 'Link copied. It opens for the space’s members.',
   materialActionCopyLink: 'Copy link',
   materialActionShare: 'Share',
   materialActionDownload: 'Download',
