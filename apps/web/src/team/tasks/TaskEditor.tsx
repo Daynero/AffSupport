@@ -60,7 +60,8 @@ import { useToasts } from '../../components/toast';
 import { uploadTeamFile } from '../catalog/material-actions-client';
 import { classifyMaterial } from '@video-compressor/shared';
 import { teamErrorMessageFor } from '../errors';
-import { PermissionState, Skeleton, Textarea } from '../../components/ui/index';
+import { PermissionState, Skeleton } from '../../components/ui/index';
+import { TaskNoteEditor } from './TaskNoteEditor';
 import { LabeledSkeleton } from '../../components/LabeledSkeleton';
 import { ProductCatalogMenuDialog } from '../product-catalog/ProductCatalogMenuDialog';
 import { useOptionalSpaceAgentQueue } from '../processing/AgentQueueProvider';
@@ -1454,20 +1455,23 @@ export function TaskEditor({
                 label={t('teamTaskDescription')}
                 htmlFor="team-task-description"
               >
-                <Textarea
+                {/* Short when the brief is short; it grows as it is written (FR-087). A launch's
+                    address in it reads as the launch, and a click opens it (2026-12-05). */}
+                <TaskNoteEditor
                   id="team-task-description"
-                  className="team-task-description-input"
+                  teamId={teamId}
+                  className="ui-textarea team-task-description-input"
+                  label={t('teamTaskDescription')}
                   placeholder={t('teamTaskDescriptionPlaceholder')}
-                  // Short when the brief is short; it grows as it is written (FR-087).
-                  rows={3}
                   value={note}
                   maxLength={2_000}
                   disabled={!canEdit}
-                  onChange={event => {
-                    setNote(event.target.value);
-                    if (canEdit) autosave.saveSoon({ note: event.target.value || null });
+                  onChange={value => {
+                    setNote(value);
+                    if (canEdit) autosave.saveSoon({ note: value || null });
                   }}
                   onBlur={autosave.flush}
+                  onOpenLaunch={autosave.flush}
                 />
               </FormField>
               {/* Named where it stands, like Accounts and Tags below it: a

@@ -11,6 +11,7 @@
  */
 
 import { TaskAttachmentsPeek } from './TaskAttachmentsPeek';
+import { TaskNoteText } from './TaskNoteEditor';
 import {
   useEffect,
   useLayoutEffect,
@@ -299,7 +300,11 @@ export function TaskCard({
       {/* No brief, no line: "Add a description" on every card of a board read as a to-do list
           of its own, the same grey words repeated down the page (024; Linear shows nothing). */}
       <div className="team-task-card-description">
-        {task.note && <p ref={noteRef}>{task.note}</p>}
+        {task.note && (
+          <p ref={noteRef}>
+            <TaskNoteText teamId={task.teamId} text={task.note} />
+          </p>
+        )}
         {(clamped || expanded) && (
           <Button
             size="xs"
