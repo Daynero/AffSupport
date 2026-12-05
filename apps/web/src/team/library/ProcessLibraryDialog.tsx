@@ -246,7 +246,9 @@ export function ProcessLibraryDialog({
           batch.phase === 'ready' &&
           batch.scan &&
           totalOf(batch.scan, batch.supportedKinds) === 0 &&
-          batch.previewCount === 0 && <EmptyState size="sm" title={t('teamBatchNothing')} />}
+          batch.previewCount === 0 &&
+          // «Видалити зашивку» is still on offer: «everything is current» under it read as a lie.
+          !extra?.row && <EmptyState size="sm" title={t('teamBatchNothing')} />}
         {batch.agentAvailability === 'too_old' && batch.previewCount === 0 && (
           <Alert className="team-inline-error" color="warning" variant="soft" live="alert">
             {t('teamProcessAgentUpdate')}
