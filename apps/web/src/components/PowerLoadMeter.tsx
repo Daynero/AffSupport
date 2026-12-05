@@ -1,17 +1,16 @@
 import { useState } from 'react';
-import type { MachineLoad } from '@video-compressor/shared';
 
 /**
- * The header power button's load meter: a few bars that rise and fall with how busy the
- * computer is, the figure itself, and the bolt shrunk above it.
+ * The header power button's load meter: a few bars that rise and fall with how much of the
+ * computer Soty is using, the figure itself, and the bolt shrunk above it.
  *
  * Honest first, lively second. The bars' heights average to the reading exactly — only
  * their order changes from one reading to the next, the way an equaliser's bands trade
  * places — and the breathing between readings is a small dip below that height, never a
  * rise above it. Under reduced motion the breathing stops and the level just steps.
  *
- * Below a few percent the machine is idle for any purpose a person has, and the button is
- * the plain bolt it always was. The two thresholds differ so a machine idling at the edge
+ * Below a few percent Soty is idle for any purpose a person has, and the button is the
+ * plain bolt it always was. The two thresholds differ so a reading hovering at the edge
  * does not make the meter blink on and off every second.
  */
 
@@ -30,6 +29,14 @@ const PROFILES = [
 /** A band never vanishes while the meter is on: a flat bar reads as a broken one. */
 const MIN_BAND = 0.06;
 
+/** One reading to show; null while there is none. */
+export interface LoadReading {
+  /** 0–100, whole percent. */
+  percent: number;
+  /** Tells one reading from the next, so the bands are dealt anew only on a new one. */
+  sampledAt: string;
+}
+
 export interface LoadMeter {
   showing: boolean;
   /** The figure on the button; the last one shown while the meter fades away. */
@@ -47,8 +54,7 @@ interface Tracked {
   percent: number;
 }
 
-export function useLoadMeter(load: MachineLoad | null): LoadMeter {
-  const reading = load?.availability === 'ok' ? load : null;
+export function useLoadMeter(reading: LoadReading | null): LoadMeter {
   const [tracked, setTracked] = useState<Tracked>({
     sampledAt: null,
     beat: 0,
