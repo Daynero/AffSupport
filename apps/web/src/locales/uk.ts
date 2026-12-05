@@ -2676,6 +2676,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamTextEditorSave: 'Зберегти текст',
   teamOperationProgressLabel: 'Прогрес операції',
   teamOperationRunning: 'Операція виконується',
+  teamUploadingFile: 'Завантажуємо «{name}»',
+  teamUploadingFiles: 'Завантажуємо файли: {count}',
   teamWorkspaceStagePreparing: 'Підготовка файлів',
   teamWorkspaceDiscovered: 'Знайдено файлів: {files}, папок: {folders}',
   teamWorkspaceStageFolders: 'Створення папок',

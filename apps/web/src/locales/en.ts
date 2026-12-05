@@ -2694,6 +2694,8 @@ export const en = {
   teamTextEditorSave: 'Save text',
   teamOperationProgressLabel: 'Operation progress',
   teamOperationRunning: 'Operation in progress',
+  teamUploadingFile: 'Uploading “{name}”',
+  teamUploadingFiles: 'Uploading {count} files',
   teamWorkspaceStagePreparing: 'Preparing files',
   teamWorkspaceDiscovered: '{files} files and {folders} folders found',
   teamWorkspaceStageFolders: 'Creating folders',

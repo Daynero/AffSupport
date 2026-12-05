@@ -4567,3 +4567,16 @@ Replaces `public.list_my_unfinished_product_catalog_creations(uuid,uuid)` with t
 one key, `nameTemplate`, copied from the creation's frozen request. Undo: re-run the function from
 20261207370000 as `create or replace`. The web treats a missing `nameTemplate` as none and shows
 the creation's row as `<video>_vN_catalog`; nothing else reads the key.
+
+## 20261227800000 — quick catalogs reserve their variant numbers at admission
+
+Adds `private.quick_catalog_variant_reservations`, the statement trigger
+`reserve_quick_catalog_variants` on `private.quick_catalog_rows`,
+`private.quick_reserved_catalog_variant`, widens `private.next_catalog_variant` to count live
+quick reservations, and patches `private.catalog_image_begin_intent_legacy` to take a quick
+row's reserved number. Roll back: drop the trigger and `private.reserve_quick_catalog_variants()`,
+restore `private.next_catalog_variant` from 20261215100000, replace
+`private.quick_reserved_catalog_variant(p_team,p_video,p_key),` with nothing in
+`private.catalog_image_begin_intent_legacy`, then drop the function and the table. Intents
+already begun keep their numbers; no data is lost.
+
