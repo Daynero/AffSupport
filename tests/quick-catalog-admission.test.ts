@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import {
   admitQuickCatalogs,
+  drainQuickCatalogs,
   runQuickCatalogRows
 } from '../supabase/functions/drive-ops/quick-catalogs';
 import { catalogNameFromSnapshot } from '../supabase/functions/drive-ops/product-catalog';
@@ -42,7 +43,14 @@ it('settles each durable row independently after execution', async () => {
     error: null
   }));
   const execute = vi.fn(async () => undefined);
-  await expect(runQuickCatalogRows({ rpc }, execute)).resolves.toEqual({ claimed: 2, settled: 2 });
+  await expect(runQuickCatalogRows({ rpc }, execute)).resolves.toEqual({
+    claimed: 2,
+    settled: 2,
+    rows: [
+      { key: `${attemptKey}:1`, open: false },
+      { key: `${attemptKey}:2`, open: false }
+    ]
+  });
   expect(execute).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: key }), actorId);
   expect(rpc).toHaveBeenCalledWith(
     'service_settle_quick_catalog_row',
@@ -126,4 +134,136 @@ it('waits for re-stitched variations without spending a claim, and reports their
     p_code: null,
     p_yield: true
   });
+});
+
+it('claims as many rows at a time as it is asked for', async () => {
+  const rpc = vi.fn(async (name: string) => ({
+    data: name === 'service_claim_quick_catalog_rows' ? [] : true,
+    error: null
+  }));
+  await runQuickCatalogRows({ rpc }, vi.fn(), attemptKey, 1);
+  expect(rpc).toHaveBeenCalledWith('service_claim_quick_catalog_rows', {
+    p_owner: expect.any(String),
+    p_limit: 1,
+    p_attempt: attemptKey
+  });
+});
+
+it('reports a row that stopped to wait as still open', async () => {
+  const key = `product-catalog:${attemptKey}`;
+  const rpc = vi.fn(async (name: string) => ({
+    data:
+      name === 'service_claim_quick_catalog_rows'
+        ? [
+            {
+              actorId,
+              attemptId: attemptKey,
+              ordinal: 3,
+              request: { ...request, idempotencyKey: key }
+            }
+          ]
+        : true,
+    error: null
+  }));
+  const result = await runQuickCatalogRows({ rpc }, async () => ({
+    outcome: 'preparing_video',
+    state: 'preparing',
+    registeredCount: 1,
+    requestedCount: 3
+  }));
+  expect(result.rows).toEqual([{ key: `${attemptKey}:3`, open: true }]);
+});
+
+/**
+ * The drain (owner, 2026-12-05: «дуже довго створення»): every row of a batch, several at a time,
+ * not three passes of four and the rest a minute later.
+ */
+function fakeQueue(total: number, options: { waitOnce?: Set<number> } = {}) {
+  const due = Array.from({ length: total }, (_, index) => index + 1);
+  const made: number[] = [];
+  let clock = 0;
+  let inFlight = 0;
+  let peak = 0;
+  const waited = new Set<number>();
+  const pass = async () => {
+    const ordinal = due.shift();
+    if (ordinal === undefined) return { claimed: 0, rows: [] };
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    await Promise.resolve();
+    inFlight -= 1;
+    if (options.waitOnce?.has(ordinal) && !waited.has(ordinal)) {
+      waited.add(ordinal);
+      // Back in the queue, due once a second has passed.
+      setTimeoutLike(() => due.push(ordinal), 1_000);
+      return { claimed: 1, rows: [{ key: String(ordinal), open: true }] };
+    }
+    made.push(ordinal);
+    return { claimed: 1, rows: [{ key: String(ordinal), open: false }] };
+  };
+  const timers: { at: number; run: () => void }[] = [];
+  const setTimeoutLike = (run: () => void, ms: number) => timers.push({ at: clock + ms, run });
+  const sleep = async (ms: number) => {
+    clock += ms;
+    const ready = timers.filter(timer => timer.at <= clock);
+    timers.splice(0, timers.length, ...timers.filter(timer => timer.at > clock));
+    for (const timer of ready) timer.run();
+  };
+  return { pass, made, peak: () => peak, now: () => clock, sleep };
+}
+
+it('makes every row of a large batch in one go, several at a time', async () => {
+  const queue = fakeQueue(40);
+  const result = await drainQuickCatalogs(queue.pass, {
+    lanes: 8,
+    now: queue.now,
+    sleep: queue.sleep
+  });
+  expect(result.claimed).toBe(40);
+  expect(queue.made).toHaveLength(40);
+  expect(queue.peak()).toBe(8);
+});
+
+it('keeps asking for a row that stopped to wait, when following its batch', async () => {
+  const queue = fakeQueue(3, { waitOnce: new Set([2]) });
+  await drainQuickCatalogs(queue.pass, {
+    lanes: 2,
+    follow: true,
+    idleMs: 500,
+    now: queue.now,
+    sleep: queue.sleep
+  });
+  expect([...queue.made].sort()).toEqual([1, 2, 3]);
+});
+
+it('a cron pass leaves a waiting row to the next one instead of waiting for it', async () => {
+  const queue = fakeQueue(2, { waitOnce: new Set([1]) });
+  await drainQuickCatalogs(queue.pass, { lanes: 2, now: queue.now, sleep: queue.sleep });
+  expect(queue.made).toEqual([2]);
+});
+
+it('stops within its budget, and when nothing comes back for a while', async () => {
+  let clock = 0;
+  const pass = vi.fn(async () => ({ claimed: 0, rows: [{ key: 'x', open: true }] }));
+  await drainQuickCatalogs(pass, {
+    lanes: 1,
+    follow: true,
+    idleMs: 1_000,
+    quietMs: 5_000,
+    now: () => clock,
+    sleep: async ms => {
+      clock += ms;
+    }
+  });
+  expect(clock).toBeLessThanOrEqual(5_000);
+  pass.mockClear();
+  clock = 0;
+  await drainQuickCatalogs(
+    async () => {
+      clock += 400;
+      return { claimed: 1, rows: [] };
+    },
+    { lanes: 1, budgetMs: 2_000, now: () => clock }
+  );
+  expect(clock).toBe(2_000);
 });

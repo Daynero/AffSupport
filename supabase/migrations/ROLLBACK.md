@@ -4448,3 +4448,18 @@ next round without the readiness check — retire them first
 (`update public.team_catalog_restitch_copies set role = 'retired', next_delete_at = now() where
 drive_file_id like 'space:%' and role = 'spare'`) and delete their files from «Restitched» by hand.
 Drive spaces see no change either way: every added condition passes a file with a Drive connection.
+## 20261227500000 — quick catalogs wait 3 s for an R2 copy
+
+Replaces `public.service_settle_quick_catalog_row(uuid, integer, uuid, text, boolean, boolean,
+boolean)` with 20261226710000's body plus one case: a yield with `p_release_intent` (a row that
+stopped for an R2 copy of its video) is due again in 3 s instead of 15 s. Undo: re-run the
+`create function` of 20261226710000 as `create or replace` (same signature and grants). Rows that
+wait for a copy then come back after 15 s again; nothing else changes.
+
+## 20261227510000 — a quick catalog receipt names its rows' re-stitch sets
+
+Replaces `private.quick_catalog_receipt(uuid)` with 20261226680000's body plus `videoSets` on each
+pending or running row: the row's `private.space_catalog_variant_sets` still `preparing`, with
+their requested and registered counts. Undo: re-run 20261226680000's `create or replace function
+private.quick_catalog_receipt`. The web then hands no quick catalog set to the open Soty (the
+field is optional) and the background worker makes them as before.
