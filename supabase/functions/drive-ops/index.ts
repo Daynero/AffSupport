@@ -4790,11 +4790,14 @@ Deno.serve(async request => {
     } else if (path === '/updater/claim-as-actor' || path === '/updater/claim') {
       if (path === '/updater/claim-as-actor')
         assertExpectedMutationActor(body.expectedActorId, userId);
-      value = await claimRestitchJob(
-        updaterRestitchDeps(request, configured.service),
-        userId,
-        body
-      );
+      // 20261227200000: an R2 space's spare is made through space-storage by the member's
+      // background Soty (team-recovery). This Drive claim would take the job from the queue only
+      // to hand it back failed — its run cannot start without a Drive connection.
+      value =
+        typeof body.teamId === 'string' &&
+        (await spaceStorageBackendOf(configured.service, body.teamId, userId)) === 'r2'
+          ? { job: null }
+          : await claimRestitchJob(updaterRestitchDeps(request, configured.service), userId, body);
     } else if (path === '/updater/heartbeat') {
       value = await heartbeatRestitchJob(
         updaterRestitchDeps(request, configured.service),

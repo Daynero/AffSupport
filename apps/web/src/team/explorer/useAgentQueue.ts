@@ -80,6 +80,11 @@ export type AgentQueueItem = {
    * because the person asked for a new one.
    */
   fresh?: boolean;
+  /**
+   * Overwrite where the storage keeps no versions (an R2 space): once the result is in, this
+   * original goes to the trash, where it can be restored, and the result takes its name.
+   */
+  replaces?: string;
   options?: Record<string, unknown>;
 };
 
@@ -443,6 +448,22 @@ export function useAgentQueue({
               teamId,
               materialId: finished.materialId,
               newName: next.outputName,
+              conflictMode: 'cancel',
+              idempotencyKey: crypto.randomUUID()
+            })
+            .catch(() => undefined);
+        }
+        if (next.replaces && finished.materialId) {
+          await teamApi.trashMaterial({
+            teamId,
+            materialId: next.replaces,
+            idempotencyKey: crypto.randomUUID()
+          });
+          await teamApi
+            .renameMaterial({
+              teamId,
+              materialId: finished.materialId,
+              newName: next.name,
               conflictMode: 'cancel',
               idempotencyKey: crypto.randomUUID()
             })

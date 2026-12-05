@@ -4424,6 +4424,31 @@ Drive» again, and its preparation records are no longer read; Drive spaces see 
 way. Undo the space-storage change with it (the claim calls the dropped function, and an upload
 passes `md5`, which the unpatched commit ignores).
 
+## 20261227200000 — the catalog updater's spare video in an R2 space
+
+Adds `private.catalog_spare_public_state(uuid)`, `public.service_claim_space_restitch_job(uuid,
+uuid, bytea, integer)`, `public.service_space_job_is_updater_spare(uuid)`,
+`private.space_catalog_spare_finalized(uuid, uuid, uuid)`,
+`public.service_retire_space_restitch_copies(integer)` and the trigger
+`space_catalog_spare_copy_ready` on `private.catalog_video_r2_copies` (function
+`private.space_catalog_spare_copy_ready()`). Patches three functions at one anchor each:
+`private.catalog_has_usable_spare(uuid)` (an R2 spare counts while its public copy is ready or
+being made), `public.service_claim_catalog_updater_items(text, integer, integer)` (a round takes an
+R2 spare only with a ready public copy) and
+`public.service_finalize_space_process_output(uuid, uuid, uuid)` (after
+`private.space_catalog_variant_finalized` it calls `private.space_catalog_spare_finalized`). Undo:
+remove the added `and (… .connection_id is not null or private.catalog_spare_public_state(…) …)`
+line from the first two and the `perform private.space_catalog_spare_finalized(…);` line from the
+third, drop the trigger and the six functions. Undo the edge change with it (team-recovery's claim
+for an R2 space calls the dropped functions; `catalog-updater` only loses a call it already
+tolerates failing). An R2 space's catalog then never gets its next video ahead of the round again
+(«Відео ще не підготовлене»), as before; spares already recorded stay as rows of
+`team_catalog_restitch_copies` with `drive_file_id` `space:<material>` and are swapped in by the
+next round without the readiness check — retire them first
+(`update public.team_catalog_restitch_copies set role = 'retired', next_delete_at = now() where
+drive_file_id like 'space:%' and role = 'spare'`) and delete their files from «Restitched» by hand.
+Drive spaces see no change either way: every added condition passes a file with a Drive connection.
+
 ## 20261227400000 — the catalog sheet editor
 
 Adds `public.team_catalog_sheet_pins` and `private.catalog_sheet_edits` (both under the cleanup
