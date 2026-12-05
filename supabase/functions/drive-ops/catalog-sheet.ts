@@ -19,6 +19,7 @@ import {
   sheetCellUpdates,
   sheetCellsHold,
   sheetRowsOf,
+  sheetWritesRefusal,
   SHEET_COLUMN_INDEX,
   SHEET_READ_COLUMNS,
   type SheetCell
@@ -37,7 +38,8 @@ import { isRecord } from '../_shared/validation.ts';
  * 081: the catalog sheet editor's server side.
  *
  * - read: the products as the catalog's sheet holds them now (the feed of an R2 space, the Google
- *   sheet of a Drive space) and the pins.
+ *   sheet of a Drive space). An edit is one-off (owner, 2026-12-05): the next update rebuilds
+ *   every cell.
  * - save: accepted in the database under the catalog's updater lease (rounds skip a leased
  *   catalog), then only the named cells are written — the feed keeps its marker, the sheet its
  *   developer metadata, so the video publication's chain of markers is never broken — read back,
@@ -240,6 +242,8 @@ export async function writeCatalogSheetCells(
     // A feed without a marker is not one Soty wrote; a new marker would break the chain the
     // video publication checks.
     if (!current.marker) throw uncertain();
+    const refusal = sheetWritesRefusal(current.rows, writes, location.productCount);
+    if (refusal) throw new TeamFunctionError(refusal);
     const patched = patchSheetRows(current.rows, writes);
     onIssued();
     await writeCatalogFeed(
@@ -262,6 +266,16 @@ export async function writeCatalogSheetCells(
   const tab = await catalogTab(deps, drive, location);
   if (writes.some(write => write.row + 2 >= tab.rowCount))
     throw new TeamFunctionError('SOURCE_CHANGED');
+  // An ID or a removal is checked against the whole catalog: IDs stay apart, one product stays
+  // shown. Other cells need no read before they are written.
+  if (writes.some(write => write.column === 'id' || write.column === 'availability')) {
+    const { rows: before } = await readSheet(deps, drive, location, [
+      SHEET_COLUMN_INDEX.id,
+      SHEET_COLUMN_INDEX.availability
+    ]);
+    const refusal = sheetWritesRefusal(before, writes, location.productCount);
+    if (refusal) throw new TeamFunctionError(refusal);
+  }
   onIssued();
   for (const updates of sheetCellUpdates(writes, tab.sheetId))
     await drive.writeNativeSpreadsheetCells({ fileId: location.fileId, updates });
@@ -377,7 +391,7 @@ export async function handleCatalogSheet(
     });
     const location = locationOf(context);
     const c = context as Record<string, unknown>;
-    if (!Array.isArray(c.pins) || typeof c.revision !== 'string' || typeof c.busy !== 'boolean')
+    if (typeof c.revision !== 'string' || typeof c.busy !== 'boolean')
       throw new TeamFunctionError('INVALID_RESPONSE');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15_000);
@@ -390,7 +404,9 @@ export async function handleCatalogSheet(
         revision: c.revision,
         busy: c.busy,
         rows: sheetRowsOf(rows, location.productCount),
-        pins: c.pins
+        // Always empty since edits stopped being pinned; kept so a page still open on the
+        // previous web build reads the answer.
+        pins: []
       };
     } finally {
       clearTimeout(timer);
@@ -420,8 +436,7 @@ export async function handleCatalogSheet(
       p_request: {
         revision: request.revision,
         productCount: request.productCount,
-        changes: request.changes,
-        current: request.current
+        changes: request.changes
       }
     })
   );

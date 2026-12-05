@@ -1,6 +1,6 @@
 /*
  * 081: the catalog sheet editor. A plain table of products; a cell is its own button until it is
- * being typed into. The pinned mark is a dot in the cell's corner — there, not loud.
+ * being typed into. What a save writes is one-off: the next update rebuilds every cell.
  */
 .catalog-sheet-editor {
   --catalog-sheet-col-number: calc(var(--space-6) + var(--space-3));
@@ -36,16 +36,10 @@
 }
 
 .catalog-sheet-number,
-.catalog-sheet-id {
+.catalog-sheet-cell.is-id .catalog-sheet-text {
   color: var(--color-neutral-text-muted);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
-}
-
-.catalog-sheet-id {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .catalog-sheet-value {
@@ -82,6 +76,7 @@
   -webkit-line-clamp: 2;
 }
 
+.catalog-sheet-cell.is-id .catalog-sheet-text,
 .catalog-sheet-cell.is-link .catalog-sheet-text,
 .catalog-sheet-cell.is-price .catalog-sheet-text {
   -webkit-line-clamp: 1;
@@ -104,48 +99,11 @@
   border-color: var(--color-error-border);
 }
 
-.catalog-sheet-problem,
-.catalog-sheet-reverted {
+.catalog-sheet-problem {
   display: block;
   padding-inline: var(--space-1-5);
-  font-size: var(--text-xs);
-}
-
-.catalog-sheet-problem {
   color: var(--color-error-text);
-}
-
-.catalog-sheet-reverted {
-  color: var(--color-neutral-text-muted);
-}
-
-/* The pinned mark: a dot in the corner; the press gives the cell back to Soty. */
-.catalog-sheet-pin {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  /* A 16px target around an 8px dot: the dot is the background's content box. */
-  inline-size: var(--space-4);
-  min-inline-size: 0;
-  block-size: var(--space-4);
-  min-block-size: 0;
-  padding: var(--space-1);
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--color-primary-solid);
-  background-clip: content-box;
-  opacity: 0.55;
-  cursor: pointer;
-  transition: opacity var(--motion-fast) var(--ease-out-curve);
-}
-
-.catalog-sheet-pin:hover,
-.catalog-sheet-pin:focus-visible {
-  opacity: 1;
-}
-
-.catalog-sheet-pin:disabled {
-  cursor: default;
+  font-size: var(--text-xs);
 }
 
 /* A product taken off sale stays in its place, pale; its button brings it back. */
@@ -166,12 +124,7 @@
 .catalog-sheet-footer {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
   inline-size: 100%;
-}
-
-.catalog-sheet-footer-note {
-  margin-inline-end: auto;
-  color: var(--color-neutral-text-muted);
-  font-size: var(--text-xs);
 }

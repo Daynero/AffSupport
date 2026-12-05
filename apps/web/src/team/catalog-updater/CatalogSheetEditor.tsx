@@ -18,8 +18,7 @@ import {
   TableHeader,
   TableHeaderCell,
   TableRow,
-  Textarea,
-  Tooltip
+  Textarea
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
@@ -35,12 +34,9 @@ import {
   draftChanges,
   hasProblems,
   isEdited,
-  isPinned,
   isRemoved,
   mayRemove,
-  pinOf,
   problemOf,
-  revertCell,
   setCell,
   setShown,
   shownValue,
@@ -51,13 +47,14 @@ import './catalog-sheet-editor.css';
 /**
  * 081: «Редагувати таблицю» — the catalog's products as its sheet holds them, cell by cell.
  *
- * A changed cell is pinned: updates write the person's value into it until the faint mark beside
- * it is pressed. «Прибрати» takes a product off sale (`out of stock`); the row stays, pale. One
- * «Зберегти» writes everything at once; nothing reaches the sheet before it.
+ * A changed cell, the ID included, is written into the sheet by one «Зберегти»; nothing reaches the
+ * sheet before it. The change is one-off: the next update rebuilds every cell (owner, 2026-12-05).
+ * «Прибрати» takes a product off sale (`out of stock`); the row stays, pale.
  *
  * Nothing here names Google: an R2 space has none, and a Drive space's sheet is just «таблиця».
  */
 const COLUMNS: readonly CatalogSheetTypedColumn[] = [
+  'id',
   'title',
   'description',
   'price',
@@ -74,6 +71,7 @@ type Load =
 type SaveNote = 'busy' | 'changed' | 'failed' | 'background' | null;
 
 const HEADER_KEY: Record<CatalogSheetTypedColumn, TranslationKey> = {
+  id: 'catalogSheetId',
   title: 'catalogSheetTitle',
   description: 'catalogSheetDescription',
   price: 'catalogSheetPrice',
@@ -85,7 +83,8 @@ const PROBLEM_KEY: Record<CatalogSheetValueProblem, TranslationKey> = {
   too_long: 'catalogSheetProblemTooLong',
   price_format: 'catalogSheetProblemPrice',
   url_format: 'catalogSheetProblemUrl',
-  line_break: 'catalogSheetProblemLineBreak'
+  line_break: 'catalogSheetProblemLineBreak',
+  id_taken: 'catalogSheetProblemIdTaken'
 };
 
 export function CatalogSheetEditor({
@@ -154,7 +153,7 @@ export function CatalogSheetEditor({
 
   const sheet = load.state === 'ready' ? load.sheet : null;
   const changes = changeCount(draft);
-  const invalid = hasProblems(draft);
+  const invalid = sheet ? hasProblems(sheet, draft) : false;
   const update = (next: CatalogSheetDraft) => {
     setDraft(next);
     // A different set of changes is a different save.
@@ -176,7 +175,7 @@ export function CatalogSheetEditor({
     setNote(null);
     const id = (editId.current ??= crypto.randomUUID());
     flow.current?.stage('save_requested', undefined, id);
-    const { changes: list, current } = draftChanges(sheet, draft);
+    const list = draftChanges(draft);
     try {
       let receipt = await client.save({
         teamId,
@@ -185,8 +184,7 @@ export function CatalogSheetEditor({
         editId: id,
         revision: sheet.revision,
         productCount: sheet.rows.length,
-        changes: list,
-        current
+        changes: list
       });
       const started = Date.now();
       // A write whose answer was lost is finished in the background; ask until it says.
@@ -238,7 +236,6 @@ export function CatalogSheetEditor({
 
   const footer = (
     <div className="catalog-sheet-footer">
-      <span className="catalog-sheet-footer-note">{t('catalogSheetPinnedNote')}</span>
       <Button variant="ghost" onClick={close} disabled={saving}>
         {note === 'background' ? t('teamClose') : t('teamCancel')}
       </Button>
@@ -358,7 +355,6 @@ function SheetTable({
       >
         <TableHeader>
           <TableHeaderCell>№</TableHeaderCell>
-          <TableHeaderCell>ID</TableHeaderCell>
           {COLUMNS.map(column => (
             <TableHeaderCell key={column}>{t(HEADER_KEY[column])}</TableHeaderCell>
           ))}
@@ -366,7 +362,7 @@ function SheetTable({
             <span className="visually-hidden">{t('catalogSheetRowActions')}</span>
           </TableHeaderCell>
         </TableHeader>
-        {sheet.rows.map((product, index) => {
+        {sheet.rows.map((_, index) => {
           const removed = isRemoved(sheet, draft, index);
           return (
             <TableRow
@@ -375,9 +371,6 @@ function SheetTable({
               aria-label={t('catalogSheetRowLabel', { number: String(index + 1) })}
             >
               <TableCell className="catalog-sheet-number">{index + 1}</TableCell>
-              <TableCell className="catalog-sheet-id" title={product.id}>
-                {product.id}
-              </TableCell>
               {COLUMNS.map(column => (
                 <SheetCell
                   key={column}
@@ -449,9 +442,8 @@ function SheetCell({
 }) {
   const { t } = useI18n();
   const value = shownValue(sheet, draft, row, column);
-  const pinned = isPinned(sheet, draft, row, column);
   const edited = isEdited(draft, row, column);
-  const problem = problemOf(draft, row, column);
+  const problem = problemOf(sheet, draft, row, column);
   const label = t('catalogSheetCellLabel', {
     column: t(HEADER_KEY[column]),
     number: String(row + 1)
@@ -490,20 +482,6 @@ function SheetCell({
             <span className="catalog-sheet-text">{value}</span>
           )}
         </button>
-      )}
-      {pinned && !editing && (
-        <Tooltip asChild label={t('catalogSheetPinnedHint')}>
-          <button
-            type="button"
-            className="catalog-sheet-pin"
-            aria-label={t('catalogSheetRevert', { column: t(HEADER_KEY[column]) })}
-            disabled={locked}
-            onClick={() => onDraft(revertCell(sheet, draft, row, column))}
-          />
-        </Tooltip>
-      )}
-      {!pinned && pinOf(sheet, row, column) && edited && !editing && (
-        <span className="catalog-sheet-reverted">{t('catalogSheetAutomatic')}</span>
       )}
       {problem && <span className="catalog-sheet-problem">{t(PROBLEM_KEY[problem])}</span>}
     </TableCell>

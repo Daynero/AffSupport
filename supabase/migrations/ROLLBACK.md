@@ -4675,3 +4675,15 @@ Patches `public.service_catalog_global_work` (action `probe`, failure branch): `
 is now one minute after a failed serving probe, not fifteen. Makes every active `unknown`
 picture due at once. Undo: run the same replacement backwards (`'1 minute'` → `'15 minutes'`)
 on the function's definition. Nothing else changes.
+
+## 20261228800000 — a catalog sheet edit is one-off
+
+Deletes every row of `public.team_catalog_sheet_pins` (the table stays) and replaces, as
+`create or replace`, `private.catalog_sheet_value_ok` (adds `id` and `in stock`),
+`private.restore_catalog_sheet_pins` (does nothing), `public.service_catalog_sheet_context`
+(answers `pins: []`), `public.service_begin_catalog_sheet_edit` (pins nothing; `before` is empty;
+`in stock` is written, not given back), `public.service_catalog_sheet_pins` (answers `[]`) and
+`public.service_record_catalog_sheet_autos` (does nothing). Undo: re-run those functions from
+20261227400000 as `create or replace`. The deleted pins do not come back: the cells stay in the
+sheets as last written, and the next round writes the automatic values over them — what the owner
+asked for. The web and edge functions of the previous build work against either version.

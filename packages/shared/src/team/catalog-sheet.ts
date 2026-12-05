@@ -4,17 +4,19 @@ import { TEAM_ERROR_CODES, type TeamErrorCode } from './transport.js';
 
 /**
  * 081: the catalog sheet editor. A person changes the cells of a catalog's products — the feed of
- * an R2 space or the Google sheet of a Drive space — and what they change is *pinned*: every
- * update after it writes their value into that cell, until they give the cell back.
+ * an R2 space or the Google sheet of a Drive space — and the save writes them there at once.
+ * The change is one-off (owner, 2026-12-05): the next update rebuilds every cell as usual, the
+ * ID included.
  *
- * Pins are keyed by the product's position, never by its ID: an update mints new IDs, while the
- * position of a product never moves (updates rebuild rows in place and add new ones at the end).
+ * A cell is named by its product's position: the editor reads the rows as the catalog holds them
+ * now, and a save refuses a sheet that changed since (`revision`).
  *
- * «Remove a row» pins `availability` to `out of stock`: Meta does not show such a product in ads,
- * and the catalog keeps its rows, IDs and video links (removing a row outright would break the
- * video publication and the growth recipes that count rows).
+ * «Remove a row» writes `availability` as `out of stock`: Meta does not show such a product in
+ * ads, and the catalog keeps its rows, IDs and video links (removing a row outright would break the
+ * video publication and the growth recipes that count rows). «Restore» writes `in stock`.
  */
 export const CATALOG_SHEET_COLUMNS = [
+  'id',
   'title',
   'description',
   'availability',
@@ -26,6 +28,7 @@ export type CatalogSheetColumn = (typeof CATALOG_SHEET_COLUMNS)[number];
 /** The columns a person types into; `availability` changes only through remove / restore. */
 export type CatalogSheetTypedColumn = Exclude<CatalogSheetColumn, 'availability'>;
 export const CATALOG_SHEET_TYPED_COLUMNS: readonly CatalogSheetTypedColumn[] = [
+  'id',
   'title',
   'description',
   'price',
@@ -33,9 +36,10 @@ export const CATALOG_SHEET_TYPED_COLUMNS: readonly CatalogSheetTypedColumn[] = [
   'image_link'
 ];
 export const CATALOG_SHEET_REMOVED = 'out of stock';
+export const CATALOG_SHEET_SHOWN = 'in stock';
 /** The most changes one save carries. */
 export const CATALOG_SHEET_MAX_CHANGES = 400;
-/** The highest product position a pin may name (the 400 cap is being lifted elsewhere). */
+/** The highest product position a change may name (the 400 cap is being lifted elsewhere). */
 export const CATALOG_SHEET_MAX_ROW = 9999;
 
 export function isCatalogSheetColumn(value: unknown): value is CatalogSheetColumn {
@@ -43,9 +47,10 @@ export function isCatalogSheetColumn(value: unknown): value is CatalogSheetColum
 }
 
 export type CatalogSheetValueProblem =
-  'required' | 'too_long' | 'price_format' | 'url_format' | 'line_break';
+  'required' | 'too_long' | 'price_format' | 'url_format' | 'line_break' | 'id_taken';
 
 const LIMITS: Record<CatalogSheetTypedColumn, number> = {
+  id: 100,
   title: 200,
   description: 9999,
   price: 32,
@@ -82,12 +87,6 @@ export interface CatalogSheetRow {
   link: string;
   imageLink: string;
 }
-export interface CatalogSheetPin {
-  row: number;
-  column: CatalogSheetColumn;
-  /** The value Soty would write when the pin is given back; null when not known yet. */
-  auto: string | null;
-}
 export interface CatalogSheet {
   catalogId: string;
   backend: 'r2' | 'drive';
@@ -97,13 +96,15 @@ export interface CatalogSheet {
   /** Set when the catalog is updating or publishing and cannot be written now. */
   busy: boolean;
   rows: CatalogSheetRow[];
-  pins: CatalogSheetPin[];
 }
 
 export type CatalogSheetChange =
   | { row: number; column: CatalogSheetTypedColumn; value: string }
-  | { row: number; column: 'availability'; value: typeof CATALOG_SHEET_REMOVED }
-  | { row: number; column: CatalogSheetColumn; revert: true };
+  | {
+      row: number;
+      column: 'availability';
+      value: typeof CATALOG_SHEET_REMOVED | typeof CATALOG_SHEET_SHOWN;
+    };
 
 export interface CatalogSheetSaveRequest {
   teamId: string;
@@ -113,8 +114,6 @@ export interface CatalogSheetSaveRequest {
   revision: string;
   productCount: number;
   changes: CatalogSheetChange[];
-  /** The value each changed cell holds now, as the editor read it: a new pin's automatic value. */
-  current: Array<{ row: number; column: CatalogSheetColumn; value: string }>;
 }
 
 export interface CatalogSheetReceipt {
@@ -163,42 +162,28 @@ export function parseCatalogSheet(value: unknown): CatalogSheet | null {
     typeof value.busy !== 'boolean' ||
     !Array.isArray(value.rows) ||
     value.rows.length < 1 ||
-    value.rows.length > CATALOG_SHEET_MAX_ROW + 1 ||
-    !Array.isArray(value.pins)
+    value.rows.length > CATALOG_SHEET_MAX_ROW + 1
   )
     return null;
   const rows = value.rows.map(parseRow);
   if (rows.some(row => row === null)) return null;
-  const pins: CatalogSheetPin[] = [];
-  for (const pin of value.pins) {
-    if (
-      !isRecord(pin) ||
-      !position(pin.row) ||
-      !isCatalogSheetColumn(pin.column) ||
-      (pin.auto !== null && !text(pin.auto, 20000))
-    )
-      return null;
-    pins.push({ row: pin.row, column: pin.column, auto: pin.auto });
-  }
   return {
     catalogId: value.catalogId,
     backend: value.backend,
     kind: value.kind,
     revision: value.revision,
     busy: value.busy,
-    rows: rows as CatalogSheetRow[],
-    pins
+    rows: rows as CatalogSheetRow[]
   };
 }
 
 function parseChange(value: unknown, count: number): CatalogSheetChange | null {
   if (!isRecord(value) || !position(value.row, count) || !isCatalogSheetColumn(value.column))
     return null;
-  if (value.revert === true) return { row: value.row, column: value.column, revert: true };
   if (typeof value.value !== 'string') return null;
   if (value.column === 'availability')
-    return value.value === CATALOG_SHEET_REMOVED
-      ? { row: value.row, column: 'availability', value: CATALOG_SHEET_REMOVED }
+    return value.value === CATALOG_SHEET_REMOVED || value.value === CATALOG_SHEET_SHOWN
+      ? { row: value.row, column: 'availability', value: value.value }
       : null;
   if (catalogSheetValueProblem(value.column, value.value)) return null;
   return { row: value.row, column: value.column, value: value.value };
@@ -217,9 +202,7 @@ export function parseCatalogSheetSaveRequest(value: unknown): CatalogSheetSaveRe
     (value.productCount as number) > CATALOG_SHEET_MAX_ROW + 1 ||
     !Array.isArray(value.changes) ||
     value.changes.length < 1 ||
-    value.changes.length > CATALOG_SHEET_MAX_CHANGES ||
-    !Array.isArray(value.current) ||
-    value.current.length > CATALOG_SHEET_MAX_CHANGES
+    value.changes.length > CATALOG_SHEET_MAX_CHANGES
   )
     return null;
   const count = value.productCount as number;
@@ -227,18 +210,6 @@ export function parseCatalogSheetSaveRequest(value: unknown): CatalogSheetSaveRe
   if (changes.some(change => change === null)) return null;
   const cells = new Set(changes.map(change => `${change!.row}:${change!.column}`));
   if (cells.size !== changes.length) return null;
-  const current: CatalogSheetSaveRequest['current'] = [];
-  for (const cell of value.current) {
-    if (
-      !isRecord(cell) ||
-      !position(cell.row, count) ||
-      !isCatalogSheetColumn(cell.column) ||
-      !text(cell.value, 20000) ||
-      !cells.has(`${cell.row}:${cell.column}`)
-    )
-      return null;
-    current.push({ row: cell.row, column: cell.column, value: cell.value });
-  }
   return {
     teamId: value.teamId,
     catalogId: value.catalogId,
@@ -246,8 +217,7 @@ export function parseCatalogSheetSaveRequest(value: unknown): CatalogSheetSaveRe
     editId: value.editId,
     revision: value.revision,
     productCount: count,
-    changes: changes as CatalogSheetChange[],
-    current
+    changes: changes as CatalogSheetChange[]
   };
 }
 
