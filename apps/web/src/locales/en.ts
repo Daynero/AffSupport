@@ -1056,6 +1056,7 @@ export const en = {
   launchCreativeAdd: 'Add',
   launchCreativeDropHint: 'Drop videos or images here',
   launchCreativeDropMore: 'Drop more files here',
+  launchCreativeDropMoreShort: 'Drop more',
   launchCreativeChoose: 'Choose',
   launchCreativeRemoveOf: 'Remove {name}',
   launchCreativesMixed: 'One launch takes either videos or images',

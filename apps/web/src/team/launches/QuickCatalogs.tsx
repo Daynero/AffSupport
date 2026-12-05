@@ -298,6 +298,11 @@ export function QuickCatalogs({
   );
   /** Rows canceled here and not yet canceled in a read: shown canceled at once (US2.6). */
   const [canceledRows, setCanceledRows] = useState<ReadonlySet<number>>(new Set());
+  // The names the form showed when the batch was sent, by ordinal, so a row being made is named
+  // at once rather than only when ready (beta, 2026-12-05: eight bare «Каталог N» lines).
+  const [sentNames, setSentNames] = useState<{ key: string; names: (string | null)[] } | null>(
+    null
+  );
   const currentAttempt = useRef(attempt);
   const setAttempt = (key: string | null) => {
     currentAttempt.current = key;
@@ -497,6 +502,10 @@ export function QuickCatalogs({
         };
       });
       frozen.current = { key: crypto.randomUUID(), rows: requestRows };
+      setSentNames({
+        key: frozen.current.key,
+        names: rows.flatMap((row, index) => (filled(row) ? [previewNames[index] ?? null] : []))
+      });
     }
     const { key, rows: submitted } = frozen.current;
     active.current = key;
@@ -712,6 +721,13 @@ export function QuickCatalogs({
                   const state = rowState(row);
                   const progress = quickRowProgress(row, state);
                   const editingName = rename !== null && rename.id === row.catalogId;
+                  const name =
+                    state === 'ready'
+                      ? row.name
+                      : (state === 'pending' || state === 'running') &&
+                          sentNames?.key === receipt.attemptKey
+                        ? (sentNames.names[row.ordinal - 1] ?? null)
+                        : null;
                   return (
                     <li
                       key={row.ordinal}
@@ -727,11 +743,11 @@ export function QuickCatalogs({
                     >
                       <span className="quick-catalog-row-title">
                         <strong>{t('quickCatalogRowTitle', { number: row.ordinal })}</strong>
-                        {state === 'ready' && row.name && (
+                        {name && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="quick-catalog-row-name" title={row.name}>
-                              {row.name}
+                            <span className="quick-catalog-row-name" title={name}>
+                              {name}
                             </span>
                           </>
                         )}
