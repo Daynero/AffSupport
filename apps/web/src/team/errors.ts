@@ -208,6 +208,7 @@ const COPY: Record<TeamErrorCode, TranslationKey> = {
   // 057 — Soty spaces on R2.
   STORAGE_BACKEND_MISMATCH: 'spaceStorageErrorBackendMismatch',
   R2_PILOT_REQUIRED: 'spaceStorageErrorPilotRequired',
+  SPACE_LIMIT_REACHED: 'spaceStorageErrorSpaceLimit',
   CLIENT_UPDATE_REQUIRED: 'spaceStorageErrorClientUpdate',
   STORAGE_QUOTA_EXCEEDED: 'spaceStorageErrorQuota',
   STORAGE_OBJECT_TOO_LARGE: 'spaceStorageErrorTooLarge',

@@ -35,6 +35,7 @@ import {
   TEAM_DRIVE_STORAGE_ERROR_CODES,
   TEAM_CATALOG_HANG_ERROR_CODES,
   SPACE_STORAGE_ERROR_CODES,
+  SPACE_LIMIT_ERROR_CODES,
   TEAM_BACKEND_REACH_ERROR_CODES,
   TEAM_ERROR_CODES,
   OPERATION_GRANT_TTL_SECONDS,
@@ -313,6 +314,10 @@ describe('team contract', () => {
       'supabase/migrations/20261226800000_backend_unreachable_error_code.sql',
       'utf8'
     );
+    const spaceLimitDelta = readFileSync(
+      'supabase/migrations/20261229400000_space_limit_error_code.sql',
+      'utf8'
+    );
     expect(createHash('sha256').update(mutationDelta.replaceAll('\r\n', '\n')).digest('hex')).toBe(
       '5a4c059890f619a630cd9f221bd2774d6af3a68928913179122147ef1dff9eb9'
     );
@@ -352,6 +357,7 @@ describe('team contract', () => {
     expect(codes(catalogHangDelta)).toEqual([...TEAM_CATALOG_HANG_ERROR_CODES]);
     expect(codes(spaceStorageDelta)).toEqual([...SPACE_STORAGE_ERROR_CODES]);
     expect(codes(backendReachDelta)).toEqual([...TEAM_BACKEND_REACH_ERROR_CODES]);
+    expect(codes(spaceLimitDelta)).toEqual([...SPACE_LIMIT_ERROR_CODES]);
     expect(
       [
         ...codes(base),
@@ -375,7 +381,8 @@ describe('team contract', () => {
         ...codes(driveStorageDelta),
         ...codes(catalogHangDelta),
         ...codes(spaceStorageDelta),
-        ...codes(backendReachDelta)
+        ...codes(backendReachDelta),
+        ...codes(spaceLimitDelta)
       ].sort()
     ).toEqual([...TEAM_ERROR_CODES].sort());
     const directory = mkdtempSync(join(tmpdir(), 'wishly-team-contract-delta-'));
@@ -505,6 +512,7 @@ describe('team contract', () => {
       await db.db.exec(catalogHangDelta);
       await db.db.exec(spaceStorageDelta);
       await db.db.exec(backendReachDelta);
+      await db.db.exec(spaceLimitDelta);
       const catalog = await db.root<{ code: string }>(
         'select code from public.team_error_codes order by code'
       );
@@ -523,7 +531,8 @@ describe('team contract', () => {
               !(TEAM_DRIVE_STORAGE_ERROR_CODES as readonly string[]).includes(code) &&
               !(TEAM_CATALOG_HANG_ERROR_CODES as readonly string[]).includes(code) &&
               !(SPACE_STORAGE_ERROR_CODES as readonly string[]).includes(code) &&
-              !(TEAM_BACKEND_REACH_ERROR_CODES as readonly string[]).includes(code)
+              !(TEAM_BACKEND_REACH_ERROR_CODES as readonly string[]).includes(code) &&
+              !(SPACE_LIMIT_ERROR_CODES as readonly string[]).includes(code)
           )
       ).toEqual(before);
       await db.db.exec(publicationDelta);
@@ -536,6 +545,7 @@ describe('team contract', () => {
       await db.db.exec(catalogHangDelta);
       await db.db.exec(spaceStorageDelta);
       await db.db.exec(backendReachDelta);
+      await db.db.exec(spaceLimitDelta);
       expect(
         (
           await db.root<{ code: string }>('select code from public.team_error_codes order by code')

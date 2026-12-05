@@ -33,6 +33,7 @@ import {
   TEAM_CATALOG_HANG_ERROR_CODES,
   TEAM_BACKEND_REACH_ERROR_CODES,
   SPACE_STORAGE_ERROR_CODES,
+  SPACE_LIMIT_ERROR_CODES,
   TEAM_INVITATION_DELIVERY_STATES,
   TEAM_INVITATION_STATES,
   TEAM_MATERIAL_LIFECYCLES,
@@ -95,7 +96,9 @@ const extensionCodes = new Set([
   // Soty's own server not reached; hand-written (20261226800000), never part of the base seed.
   ...TEAM_BACKEND_REACH_ERROR_CODES,
   // 057: Soty spaces on R2, hand-written the same way.
-  ...SPACE_STORAGE_ERROR_CODES
+  ...SPACE_STORAGE_ERROR_CODES,
+  // Spaces on Soty storage per owner; hand-written (20261229400000), never part of the base seed.
+  ...SPACE_LIMIT_ERROR_CODES
 ]);
 const baselineErrorCodes = TEAM_ERROR_CODES.filter(code => !extensionCodes.has(code));
 if (
@@ -125,7 +128,8 @@ if (
       TEAM_DRIVE_STORAGE_ERROR_CODES.length +
       TEAM_CATALOG_HANG_ERROR_CODES.length +
       TEAM_BACKEND_REACH_ERROR_CODES.length +
-      SPACE_STORAGE_ERROR_CODES.length
+      SPACE_STORAGE_ERROR_CODES.length +
+      SPACE_LIMIT_ERROR_CODES.length
 )
   fail('Duplicate team error code');
 

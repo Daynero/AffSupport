@@ -118,6 +118,13 @@ export function restitchMinutesKey(language: Language, count: number): Translati
   return category === 'few' ? 'teamRestitchValueExactFew' : 'teamRestitchValueExactMany';
 }
 
+/** 20261229400000 — «не більше 1 простору», «не більше 5 просторів» on Soty storage. */
+export function spaceLimitKey(language: Language, count: number): TranslationKey {
+  const category = pluralCategory(language, count);
+  if (category === 'one') return 'spaceStorageSpaceLimitOne';
+  return category === 'few' ? 'spaceStorageSpaceLimitFew' : 'spaceStorageSpaceLimitMany';
+}
+
 /** 023 — "12 catalogs" on the updater's chip. */
 export function catalogCountKey(language: Language, count: number): TranslationKey {
   const category = pluralCategory(language, count);

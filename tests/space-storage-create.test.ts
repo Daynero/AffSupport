@@ -50,16 +50,21 @@ const snapshot = {
   contentRevision: '0'
 };
 
-/** A fake of `service_create_r2_space` with the database's rule: one space per key and person. */
-function fakeDatabase(options: { pilot: boolean }) {
+/**
+ * A fake of `service_create_r2_space_v2` with the database's rules: one space per key and person,
+ * and no new one past the person's limit (20261229400000).
+ */
+function fakeDatabase(options: { pilot: boolean; limit?: number }) {
   const spaces = new Map<string, typeof snapshot>();
   const roots = new Map<string, string>();
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
-    expect(name).toBe('service_create_r2_space');
-    if (!options.pilot) throw new TeamFunctionError('R2_PILOT_REQUIRED');
+    expect(name).toBe('service_create_r2_space_v2');
     const key = `${String(args.p_actor)}:${String(args.p_idempotency_key)}`;
     const existing = spaces.get(key);
     if (existing) return existing;
+    if (!options.pilot) throw new TeamFunctionError('R2_PILOT_REQUIRED');
+    if (spaces.size >= (options.limit ?? Infinity))
+      throw spaceRpcError({ message: 'SPACE_LIMIT_REACHED', code: 'P0001' });
     const created = { ...snapshot, name: String(args.p_name) };
     spaces.set(key, created);
     roots.set(created.teamId, created.rootMaterialId);
@@ -87,7 +92,7 @@ describe('/spaces/create', () => {
       parseCreateSpaceCommand({ name: '  Pilot   space ', idempotencyKey: KEY }),
       deps(database.rpc)
     );
-    expect(database.rpc).toHaveBeenCalledWith('service_create_r2_space', {
+    expect(database.rpc).toHaveBeenCalledWith('service_create_r2_space_v2', {
       p_actor: ACTOR,
       p_name: 'Pilot space',
       p_idempotency_key: KEY
@@ -124,6 +129,30 @@ describe('/spaces/create', () => {
       expect.objectContaining({ stage: 'create', outcome: 'rejected', code: 'R2_PILOT_REQUIRED' })
     ]);
     expect(JSON.stringify(journalEntries)).not.toContain('Pilot space');
+  });
+
+  it('refuses a space past the limit with SPACE_LIMIT_REACHED, a retry still answers', async () => {
+    journalEntries.length = 0;
+    const database = fakeDatabase({ pilot: true, limit: 1 });
+    const first = await createSpace(
+      parseCreateSpaceCommand({ name: 'One', idempotencyKey: KEY }),
+      deps(database.rpc)
+    );
+    await expect(
+      createSpace(
+        parseCreateSpaceCommand({ name: 'Two', idempotencyKey: `${KEY}-two` }),
+        deps(database.rpc)
+      )
+    ).rejects.toMatchObject({ code: 'SPACE_LIMIT_REACHED', status: 409, retryable: false });
+    expect(journalEntries.at(-1)).toEqual(
+      expect.objectContaining({ stage: 'create', outcome: 'rejected', code: 'SPACE_LIMIT_REACHED' })
+    );
+    expect(
+      await createSpace(
+        parseCreateSpaceCommand({ name: 'One', idempotencyKey: KEY }),
+        deps(database.rpc)
+      )
+    ).toEqual(first);
   });
 
   it('never accepts a snapshot that is not an R2 space', async () => {

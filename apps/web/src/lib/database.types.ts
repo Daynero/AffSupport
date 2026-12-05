@@ -8303,7 +8303,7 @@ export type GeneratedDatabase = {
       };
       admin_add_release_tester: { Args: { p_email: string }; Returns: string };
       admin_add_storage_r2_pilot: {
-        Args: { p_email: string; p_max_bytes: number };
+        Args: { p_email: string; p_max_bytes: number; p_max_spaces?: number };
         Returns: string;
       };
       admin_catalog_global_pool: {
@@ -8377,6 +8377,8 @@ export type GeneratedDatabase = {
           added_at: string;
           email: string;
           max_space_bytes: string;
+          max_spaces: number;
+          owned_spaces: number;
           removed_at: string | null;
           user_id: string;
         }[];
@@ -9348,6 +9350,7 @@ export type GeneratedDatabase = {
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean };
       is_release_tester: { Args: Record<PropertyKey, never>; Returns: boolean };
       is_storage_r2_pilot: { Args: Record<PropertyKey, never>; Returns: boolean };
+      storage_r2_space_allowance: { Args: Record<PropertyKey, never>; Returns: Json };
       issue_landing_preview_grant: {
         Args: {
           p_actor: string;

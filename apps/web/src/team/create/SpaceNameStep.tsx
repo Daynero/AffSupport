@@ -15,6 +15,7 @@ export function SpaceNameStep({
   onCancel,
   initialName = '',
   hint,
+  blocked = false,
   children
 }: {
   createTeam: (name: string) => Promise<TeamContextSnapshot>;
@@ -24,7 +25,9 @@ export function SpaceNameStep({
   initialName?: string;
   /** In place of the Drive wording, when the space will not take a folder's name (057). */
   hint?: string;
-  /** Drawn under the name: the storage choice a pilot gets (057). */
+  /** Continue is not offered, and `children` says why (the limit of spaces, 20261229400000). */
+  blocked?: boolean;
+  /** Drawn under the name. */
   children?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -35,7 +38,7 @@ export function SpaceNameStep({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const normalized = name.normalize('NFC').trim().replace(/\s+/g, ' ');
-    if (normalized.length < 1 || normalized.length > 120) return;
+    if (blocked || normalized.length < 1 || normalized.length > 120) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -51,9 +54,11 @@ export function SpaceNameStep({
             ? t('teamSpaceSaveDenied')
             : code === 'R2_PILOT_REQUIRED'
               ? t('spaceStorageErrorPilotRequired')
-              : code === 'CLIENT_UPDATE_REQUIRED'
-                ? t('spaceStorageErrorClientUpdate')
-                : t('teamLoadFailed')
+              : code === 'SPACE_LIMIT_REACHED'
+                ? t('spaceStorageErrorSpaceLimit')
+                : code === 'CLIENT_UPDATE_REQUIRED'
+                  ? t('spaceStorageErrorClientUpdate')
+                  : t('teamLoadFailed')
       );
     } finally {
       setSubmitting(false);
@@ -91,7 +96,7 @@ export function SpaceNameStep({
           color="primary"
           variant="solid"
           loading={submitting}
-          disabled={!name.trim()}
+          disabled={!name.trim() || blocked}
         >
           {t('teamCreateContinue')}
         </Button>

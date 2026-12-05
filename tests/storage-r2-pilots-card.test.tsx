@@ -21,7 +21,9 @@ const PILOT = {
   email: 'pilot@test.invalid',
   max_space_bytes: '100000000000',
   added_at: '2026-11-28T10:00:00Z',
-  removed_at: null
+  removed_at: null,
+  max_spaces: 5,
+  owned_spaces: 1
 };
 const REMOVED = {
   ...PILOT,
@@ -49,8 +51,10 @@ it('lists the active pilots with their space limit, not the removed ones', async
   render(<StorageR2PilotsCard />);
   expect(await screen.findByText('pilot@test.invalid')).toBeTruthy();
   expect(screen.getByText('100 GB')).toBeTruthy();
+  // 20261229400000: how many spaces on Soty storage they own, of how many they may.
+  expect(screen.getByText('1 of 5')).toBeTruthy();
   expect(screen.queryByText('former@test.invalid')).toBeNull();
-  expect(screen.getByText(/on https:\/\/next\./u)).toBeTruthy();
+  expect(screen.getByText(/Anyone can create 1 space of 25 GB/u)).toBeTruthy();
 });
 
 it('adds a person by email with the limit in decimal gigabytes', async () => {
@@ -60,11 +64,14 @@ it('adds a person by email with the limit in decimal gigabytes', async () => {
     target: { value: ' second@test.invalid ' }
   });
   fireEvent.change(screen.getByLabelText('Space limit, GB'), { target: { value: '250' } });
+  expect((screen.getByLabelText('Spaces') as HTMLInputElement).value).toBe('1');
+  fireEvent.change(screen.getByLabelText('Spaces'), { target: { value: '3' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add to pilot' }));
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith('admin_add_storage_r2_pilot', {
       p_email: 'second@test.invalid',
-      p_max_bytes: 250_000_000_000
+      p_max_bytes: 250_000_000_000,
+      p_max_spaces: 3
     })
   );
   // The list is read again after a change.
@@ -90,10 +97,34 @@ it('will not send a limit outside 1–10 240 GB', async () => {
   expect(rpc).not.toHaveBeenCalledWith('admin_add_storage_r2_pilot', expect.anything());
 });
 
+it('will not send a number of spaces outside 1–50', async () => {
+  render(<StorageR2PilotsCard />);
+  await screen.findByText('pilot@test.invalid');
+  fireEvent.change(screen.getByLabelText('Pilot email'), { target: { value: 'x@test.invalid' } });
+  const button = () => screen.getByRole('button', { name: 'Add to pilot' }) as HTMLButtonElement;
+  for (const value of ['0', '51', '', '2.5']) {
+    fireEvent.change(screen.getByLabelText('Spaces'), { target: { value } });
+    expect(button().disabled).toBe(true);
+  }
+  fireEvent.change(screen.getByLabelText('Spaces'), { target: { value: '50' } });
+  expect(button().disabled).toBe(false);
+  expect(rpc).not.toHaveBeenCalledWith('admin_add_storage_r2_pilot', expect.anything());
+});
+
+it('shows a dash for the spaces on a database before the limit', async () => {
+  const older: Partial<typeof PILOT> = { ...PILOT };
+  delete older.max_spaces;
+  delete older.owned_spaces;
+  listed = [older];
+  render(<StorageR2PilotsCard />);
+  await screen.findByText('pilot@test.invalid');
+  expect(screen.getAllByText('—')).toHaveLength(1);
+});
+
 it('removes a pilot and says the spaces stay', async () => {
   render(<StorageR2PilotsCard />);
   await screen.findByText('pilot@test.invalid');
-  expect(screen.getByText(/keeps the spaces they made/u)).toBeTruthy();
+  expect(screen.getByText(/keeps their spaces/u)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Remove pilot@test.invalid' }));
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith('admin_remove_storage_r2_pilot', { p_user_id: PILOT.user_id })

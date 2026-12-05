@@ -19,8 +19,7 @@ vi.mock('../apps/web/src/lib/supabase', async importOriginal => ({
   requireSupabaseClient: () => ({ rpc })
 }));
 
-import { r2SpaceCreationAvailable } from '../apps/web/src/api/space-storage';
-import type { TeamContextSnapshot } from '../apps/web/src/api/team';
+import { TeamApiError, type TeamContextSnapshot } from '../apps/web/src/api/team';
 import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { CreateSpaceWizard } from '../apps/web/src/team/create/CreateSpaceWizard';
@@ -64,28 +63,6 @@ afterEach(() => {
   rpc.mockReset();
 });
 
-describe('where «On Soty storage» may be offered', () => {
-  it('on next to a pilot, never on production, never to someone without the permit', () => {
-    expect(
-      r2SpaceCreationAvailable({ channel: 'next', environment: 'production', pilot: true })
-    ).toBe(true);
-    expect(
-      r2SpaceCreationAvailable({ channel: 'next', environment: 'production', pilot: false })
-    ).toBe(false);
-    expect(
-      r2SpaceCreationAvailable({ channel: 'production', environment: 'production', pilot: true })
-    ).toBe(false);
-    // The Agent's own copy of the production site is not next.
-    expect(
-      r2SpaceCreationAvailable({ channel: 'other', environment: 'production', pilot: true })
-    ).toBe(false);
-    // A beta stack proves the pilot before next.
-    expect(r2SpaceCreationAvailable({ channel: 'other', environment: 'beta', pilot: true })).toBe(
-      true
-    );
-  });
-});
-
 function wizard(client: ReturnType<typeof makeClient>, onCreated = vi.fn()) {
   return render(
     <AuthContextOverride value={adminAuthStub()}>
@@ -102,55 +79,64 @@ function wizard(client: ReturnType<typeof makeClient>, onCreated = vi.fn()) {
 }
 
 describe('the create wizard', () => {
-  it('offers a pilot on next the space on Soty storage, with no folder step', async () => {
-    const createR2Space = vi.fn(async () => R2_SPACE);
-    const client = makeClient({ isStorageR2Pilot: vi.fn(async () => true), createR2Space });
-    const onCreated = vi.fn();
-    wizard(client, onCreated);
-    const choice = await screen.findByLabelText(/On Soty storage/u);
-    expect(screen.getByText('Step 1 of 2')).toBeTruthy();
-    fireEvent.click(choice);
-    expect(screen.getByText('Step 1 of 1')).toBeTruthy();
-    expect(screen.getByText(/ready as soon as it has a name/u)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(R2_SPACE.id));
-    expect(createR2Space).toHaveBeenCalledWith(
-      'My space',
-      expect.stringMatching(/^[0-9a-f-]{36}$/u)
-    );
-    expect(client.createTeam).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Connect a Google Drive folder/u)).toBeNull();
-  });
+  it.each(['next', 'production'] as const)(
+    'makes every new space on Soty storage, with no folder step (%s address)',
+    async channel => {
+      address.channel = channel;
+      const createR2Space = vi.fn(async () => R2_SPACE);
+      const client = makeClient({ createR2Space });
+      const onCreated = vi.fn();
+      wizard(client, onCreated);
+      expect(await screen.findByText('Step 1 of 1')).toBeTruthy();
+      expect(screen.getByText(/ready as soon as it has a name/u)).toBeTruthy();
+      expect(screen.queryByText(/On Soty storage|Google Drive/u)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await waitFor(() => expect(onCreated).toHaveBeenCalledWith(R2_SPACE.id));
+      expect(createR2Space).toHaveBeenCalledWith(
+        'My space',
+        expect.stringMatching(/^[0-9a-f-]{36}$/u)
+      );
+    }
+  );
 
-  it('keeps the Drive path as it was when the pilot leaves the choice on Drive', async () => {
-    const client = makeClient({
-      isStorageR2Pilot: vi.fn(async () => true),
-      createR2Space: vi.fn(),
-      createTeam: vi.fn(async () => ({ ...R2_SPACE, storageBackend: undefined }))
-    });
+  it('at the limit says why before Continue (20261229400000)', async () => {
+    const r2SpaceAllowance = vi.fn(async () => ({ maxSpaces: 1, ownedSpaces: 1 }));
+    const client = makeClient({ r2SpaceAllowance, createR2Space: vi.fn() });
     wizard(client);
-    await screen.findByLabelText(/On Soty storage/u);
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(client.createTeam).toHaveBeenCalledWith('My space'));
+    expect(await screen.findByText('You may have at most 1 space on Soty storage.')).toBeTruthy();
+    const proceed = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    expect(proceed.disabled).toBe(true);
+    fireEvent.submit(proceed.closest('form')!);
     expect(client.createR2Space).not.toHaveBeenCalled();
   });
 
-  it('shows nothing new to someone without the permit on next', async () => {
-    const isStorageR2Pilot = vi.fn(async () => false);
-    wizard(makeClient({ isStorageR2Pilot, createR2Space: vi.fn() }));
-    await waitFor(() => expect(isStorageR2Pilot).toHaveBeenCalled());
-    expect(screen.queryByLabelText(/On Soty storage/u)).toBeNull();
-    expect(screen.getByText('Step 1 of 2')).toBeTruthy();
+  it('below the limit says nothing and creates', async () => {
+    const r2SpaceAllowance = vi.fn(async () => ({ maxSpaces: 5, ownedSpaces: 4 }));
+    const createR2Space = vi.fn(async () => R2_SPACE);
+    const onCreated = vi.fn();
+    wizard(makeClient({ r2SpaceAllowance, createR2Space }), onCreated);
+    await waitFor(() => expect(r2SpaceAllowance).toHaveBeenCalled());
+    expect(screen.queryByText(/at most/u)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(R2_SPACE.id));
   });
 
-  it('on the production address does not even ask for the permit', async () => {
-    address.channel = 'production';
-    const isStorageR2Pilot = vi.fn(async () => true);
-    wizard(makeClient({ isStorageR2Pilot, createR2Space: vi.fn() }));
-    await screen.findByLabelText(/Space name/u);
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(isStorageR2Pilot).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText(/On Soty storage/u)).toBeNull();
+  it('a creation refused at the limit says so, then shows the limit', async () => {
+    let owned = 1;
+    const r2SpaceAllowance = vi.fn(async () => ({ maxSpaces: 2, ownedSpaces: owned }));
+    const createR2Space = vi.fn(async () => {
+      owned = 2;
+      throw new TeamApiError('SPACE_LIMIT_REACHED', false);
+    });
+    wizard(makeClient({ r2SpaceAllowance, createR2Space }));
+    await waitFor(() => expect(r2SpaceAllowance).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText(/as many spaces on Soty storage as you may/u)).toBeTruthy();
+    expect(await screen.findByText('You may have at most 2 spaces on Soty storage.')).toBeTruthy();
+    expect(r2SpaceAllowance).toHaveBeenCalledTimes(2);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
   });
 });
 

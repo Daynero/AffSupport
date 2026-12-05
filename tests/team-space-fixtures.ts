@@ -29,8 +29,8 @@ export function makeClient(overrides: Partial<TeamSpaceClient> = {}): TeamSpaceC
   return {
     listTeams: vi.fn().mockResolvedValue([]),
     listMyInvitations: vi.fn().mockResolvedValue([]),
-    createTeam: vi.fn(),
-    deleteDraftTeam: vi.fn().mockResolvedValue(true),
+    // Every new space lives on Soty storage (2026-12-05).
+    createR2Space: vi.fn(),
     // 2026-11-25 — leaving and deleting a space. An owner alone, by default.
     getSpaceRemovalPreview: vi.fn().mockResolvedValue({
       role: 'owner',

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useState } from 'react';
-import { PREVIEW_SITE_ORIGIN } from '@video-compressor/shared';
 import {
   Alert,
   Button,
@@ -23,6 +22,9 @@ type Pilot = {
   max_space_bytes: string;
   added_at: string;
   removed_at: string | null;
+  /** 20261229400000: how many spaces on Soty storage they may own, and own now. Absent before it. */
+  max_spaces?: number;
+  owned_spaces?: number;
 };
 
 /** The limit is set in decimal gigabytes, as storage is sold (10^9 bytes). */
@@ -30,10 +32,13 @@ const GIGABYTE = 1_000_000_000;
 /** The database refuses more than 10 TiB per space; 10 240 GB stays below it. */
 const MAX_GIGABYTES = 10_240;
 const DEFAULT_GIGABYTES = '100';
+/** 20261229400000: spaces on Soty storage one person may own; the database allows 1 to 50. */
+const MAX_SPACES = 50;
+const DEFAULT_SPACES = '1';
 /** PostgREST answers PGRST202 for a function that is not in its schema cache. */
 const MISSING_FUNCTION = 'PGRST202';
 
-type Problem = 'unknown' | 'limit' | 'error' | 'load';
+type Problem = 'unknown' | 'limit' | 'spaces' | 'error' | 'load';
 
 function gigabytes(bytes: string): number | null {
   if (!/^[0-9]{1,19}$/u.test(bytes)) return null;
@@ -41,18 +46,20 @@ function gigabytes(bytes: string): number | null {
 }
 
 /**
- * 057 (US11): who may create spaces whose files live on Soty storage (R2) instead of Google
- * Drive, and how large each of their spaces may grow. The permit works on the `next` address
- * only; taking it away never deletes the spaces a person already made.
+ * Special limits on Soty storage (R2): everyone may own 1 space of 25 GB (20261229410000); a row
+ * here overrides how many spaces a person may own and how large each may grow. Taking it away
+ * never deletes the spaces a person already made; their limits go back to the usual ones.
  */
 export function StorageR2PilotsCard() {
   const { t, language } = useI18n();
   const headingId = useId();
   const emailId = useId();
   const limitId = useId();
+  const spacesId = useId();
   const [pilots, setPilots] = useState<Pilot[] | null>(null);
   const [email, setEmail] = useState('');
   const [limit, setLimit] = useState(DEFAULT_GIGABYTES);
+  const [spaces, setSpaces] = useState(DEFAULT_SPACES);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const locale = language === 'uk' ? 'uk-UA' : 'en-US';
@@ -74,6 +81,8 @@ export function StorageR2PilotsCard() {
 
   const parsedLimit = /^[0-9]{1,5}$/u.test(limit.trim()) ? Number(limit.trim()) : null;
   const limitValid = parsedLimit !== null && parsedLimit >= 1 && parsedLimit <= MAX_GIGABYTES;
+  const parsedSpaces = /^[0-9]{1,2}$/u.test(spaces.trim()) ? Number(spaces.trim()) : null;
+  const spacesValid = parsedSpaces !== null && parsedSpaces >= 1 && parsedSpaces <= MAX_SPACES;
 
   const add = async () => {
     const value = email.trim();
@@ -82,11 +91,16 @@ export function StorageR2PilotsCard() {
       setProblem('limit');
       return;
     }
+    if (!spacesValid || parsedSpaces === null) {
+      setProblem('spaces');
+      return;
+    }
     setBusy(true);
     setProblem(null);
     const { error } = await requireSupabaseClient().rpc('admin_add_storage_r2_pilot', {
       p_email: value,
-      p_max_bytes: parsedLimit * GIGABYTE
+      p_max_bytes: parsedLimit * GIGABYTE,
+      p_max_spaces: parsedSpaces
     });
     setBusy(false);
     if (error) {
@@ -117,6 +131,7 @@ export function StorageR2PilotsCard() {
   const problemText: Record<Problem, string> = {
     unknown: t('adminStorageR2PilotsUnknown'),
     limit: t('adminStorageR2PilotsBadLimit', { max: MAX_GIGABYTES.toLocaleString(locale) }),
+    spaces: t('adminStorageR2PilotsBadSpaces', { max: MAX_SPACES }),
     error: t('adminStorageR2PilotsError'),
     load: t('adminStorageR2PilotsLoadError')
   };
@@ -126,7 +141,7 @@ export function StorageR2PilotsCard() {
       <div className="admin-card-heading">
         <div>
           <h3 id={headingId}>{t('adminStorageR2PilotsTitle')}</h3>
-          <p>{t('adminStorageR2PilotsSubtitle', { origin: PREVIEW_SITE_ORIGIN })}</p>
+          <p>{t('adminStorageR2PilotsSubtitle')}</p>
         </div>
       </div>
       <form
@@ -155,11 +170,21 @@ export function StorageR2PilotsCard() {
             onChange={event => setLimit(event.target.value)}
           />
         </FormField>
+        <FormField label={t('adminStorageR2PilotsSpaces')} htmlFor={spacesId}>
+          <Input
+            id={spacesId}
+            inputMode="numeric"
+            autoComplete="off"
+            value={spaces}
+            invalid={!spacesValid}
+            onChange={event => setSpaces(event.target.value)}
+          />
+        </FormField>
         <Button
           type="submit"
           color="primary"
           loading={busy}
-          disabled={!email.trim() || !limitValid}
+          disabled={!email.trim() || !limitValid || !spacesValid}
         >
           {t('adminStorageR2PilotsAdd')}
         </Button>
@@ -173,12 +198,13 @@ export function StorageR2PilotsCard() {
         <Table
           size="sm"
           className="admin-table"
-          columns="minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto"
+          columns="minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto"
           aria-labelledby={headingId}
         >
           <TableHeader>
             <TableHeaderCell>{t('email')}</TableHeaderCell>
             <TableHeaderCell>{t('adminStorageR2PilotsLimitColumn')}</TableHeaderCell>
+            <TableHeaderCell>{t('adminStorageR2PilotsSpaces')}</TableHeaderCell>
             <TableHeaderCell>{t('joined')}</TableHeaderCell>
             <TableHeaderCell>
               <span className="sr-only">{t('adminStorageR2PilotsRemove')}</span>
@@ -193,6 +219,14 @@ export function StorageR2PilotsCard() {
                   {size === null
                     ? '—'
                     : t('adminStorageR2PilotsLimitValue', { size: size.toLocaleString(locale) })}
+                </TableCell>
+                <TableCell>
+                  {pilot.max_spaces === undefined
+                    ? '—'
+                    : t('adminStorageR2PilotsSpacesValue', {
+                        owned: pilot.owned_spaces ?? 0,
+                        max: pilot.max_spaces
+                      })}
                 </TableCell>
                 <TableCell>{new Date(pilot.added_at).toLocaleString(locale)}</TableCell>
                 <TableCell>

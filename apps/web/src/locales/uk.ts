@@ -1569,12 +1569,15 @@ export const uk: Record<keyof typeof en, string> = {
   adminReleaseTestersUnknown:
     'Немає акаунта з таким email. Попросіть людину спершу один раз увійти в Soty.',
   adminReleaseTestersError: 'Не вдалося зберегти. Спробуйте ще раз.',
-  adminStorageR2PilotsTitle: 'Пілот сховища Soty',
+  adminStorageR2PilotsTitle: 'Сховище Soty — особливі ліміти',
   adminStorageR2PilotsSubtitle:
-    'Ці акаунти можуть створювати простори, файли яких лежать у сховищі Soty, а не на Google Диску, — лише на {origin}. Кожен їхній простір обмежений обсягом, указаним тут. Якщо прибрати людину, створені нею простори лишаються.',
+    'Кожен може створити 1 простір у сховищі Soty на 25 ГБ. Тут — люди з іншими лімітами: скільки просторів вони можуть мати й скільки місця в кожному. Якщо прибрати людину, її простори лишаються, а ліміти стають звичайними.',
   adminStorageR2PilotsEmail: 'Email учасника пілоту',
   adminStorageR2PilotsLimit: 'Ліміт простору, ГБ',
   adminStorageR2PilotsLimitColumn: 'Ліміт',
+  adminStorageR2PilotsSpaces: 'Просторів',
+  adminStorageR2PilotsSpacesValue: '{owned} з {max}',
+  adminStorageR2PilotsBadSpaces: 'Просторів — від 1 до {max}.',
   adminStorageR2PilotsLimitValue: '{size} ГБ',
   adminStorageR2PilotsAdd: 'Додати до пілоту',
   adminStorageR2PilotsRemove: 'Прибрати',
@@ -2771,7 +2774,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamSpaceStorageDrive: 'Google Drive',
   teamSpaceCreateNew: 'Створити новий простір',
   teamSpaceEmptyTitle: 'У вас ще немає просторів',
-  teamSpaceEmptyBody: 'Створіть простір і підключіть папку Google Drive з креативами.',
+  teamSpaceEmptyBody: 'Створіть простір і завантажте в нього креативи.',
   teamSpaceEmptyAction: 'Створити перший простір',
   teamSpaceCardEnter: 'Відкрити',
   teamSpaceCardContinueSetup: 'Продовжити налаштування',
@@ -3638,13 +3641,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Можна лишити як є — простір назветься так само, як папка, яку ви оберете далі. Змінити можна будь-коли.',
   teamCreateStepNameHintR2:
     'Простір буде готовий, щойно отримає назву. Змінити її можна будь-коли.',
-  teamCreateStorageLabel: 'Де лежатимуть файли',
-  teamCreateStorageDrive: 'У папці Google Drive',
-  teamCreateStorageDriveHint:
-    'Soty працюватиме з папкою, яку ви оберете далі на своєму Google Drive.',
-  teamCreateStorageR2: 'У сховищі Soty',
-  teamCreateStorageR2Hint:
-    'Файли зберігає сама Soty, папка Google Drive не потрібна. Це пілот: простір відкривається лише в тестовій версії.',
   teamCreateStepFolderTitle: 'Підключіть папку Google Drive',
   teamCreateStepFolderHint: 'Оберіть папку Google Drive, з якою працюватиме простір.',
   teamCreateContinue: 'Далі',
@@ -4824,6 +4820,10 @@ export const uk: Record<keyof typeof en, string> = {
     'Цей простір зберігає файли у сховищі Soty, де ця дія поки недоступна.',
   spaceStorageErrorPilotRequired:
     'Простори зі сховищем Soty — у закритому пілоті. Попросіть адміністратора про доступ.',
+  spaceStorageErrorSpaceLimit: 'Досягнуто ліміту просторів у сховищі Soty.',
+  spaceStorageSpaceLimitOne: 'Можна мати не більше {max} простору у сховищі Soty.',
+  spaceStorageSpaceLimitFew: 'Можна мати не більше {max} просторів у сховищі Soty.',
+  spaceStorageSpaceLimitMany: 'Можна мати не більше {max} просторів у сховищі Soty.',
   spaceStorageErrorClientUpdate:
     'Ця версія Soty не відкриває простори зі сховищем Soty. Перезавантажте сторінку або оновіть Soty.',
   spaceStorageErrorQuota:

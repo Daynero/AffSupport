@@ -200,6 +200,7 @@ import {
 } from '@video-compressor/shared';
 import type {
   CatalogNameField,
+  R2SpaceAllowance,
   LaunchNameBlock,
   RestitchDrawResult,
   RestitchSlot,
@@ -2491,16 +2492,23 @@ export const teamApi = {
     return teams.filter((team): team is TeamContextSnapshot => team !== null);
   },
 
-  /** 057 (US11): does this person hold the permit to create spaces on Soty storage (R2)? */
-  async isStorageR2Pilot(): Promise<boolean> {
+  /**
+   * 20261229400000: how many spaces on Soty storage this person may own and owns now, so the
+   * wizard says why before anyone tries. Null for someone without the permit, and on a database
+   * without the limit (nothing to say there: creation itself still answers).
+   */
+  async r2SpaceAllowance(): Promise<R2SpaceAllowance | null> {
     try {
       const { data, error } = await withFreshSession(() =>
-        requireSupabaseClient().rpc('is_storage_r2_pilot')
+        requireSupabaseClient().rpc('storage_r2_space_allowance')
       );
-      // Before the release that adds the pilot, the function is missing: nobody is a pilot.
-      return !error && data === true;
+      if (error || !data || typeof data !== 'object' || Array.isArray(data)) return null;
+      const { maxSpaces, ownedSpaces } = data as Record<string, unknown>;
+      return Number.isInteger(maxSpaces) && Number.isInteger(ownedSpaces)
+        ? { maxSpaces: maxSpaces as number, ownedSpaces: ownedSpaces as number }
+        : null;
     } catch {
-      return false;
+      return null;
     }
   },
 

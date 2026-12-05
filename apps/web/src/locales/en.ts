@@ -1585,12 +1585,15 @@ export const en = {
   adminReleaseTestersUnknown:
     'There is no account with this email. Ask the person to sign in to Soty once first.',
   adminReleaseTestersError: 'Could not save. Try again.',
-  adminStorageR2PilotsTitle: 'Soty storage pilot',
+  adminStorageR2PilotsTitle: 'Soty storage — special limits',
   adminStorageR2PilotsSubtitle:
-    'These accounts can create spaces whose files live on Soty storage instead of Google Drive, on {origin} only. Each of their spaces is limited to the size set here. Removing someone keeps the spaces they made.',
+    'Anyone can create 1 space of 25 GB on Soty storage. These people have other limits: how many spaces they may own and how large each may grow. Removing someone keeps their spaces; their limits go back to the usual ones.',
   adminStorageR2PilotsEmail: 'Pilot email',
   adminStorageR2PilotsLimit: 'Space limit, GB',
   adminStorageR2PilotsLimitColumn: 'Limit',
+  adminStorageR2PilotsSpaces: 'Spaces',
+  adminStorageR2PilotsSpacesValue: '{owned} of {max}',
+  adminStorageR2PilotsBadSpaces: 'Spaces: from 1 to {max}.',
   adminStorageR2PilotsLimitValue: '{size} GB',
   adminStorageR2PilotsAdd: 'Add to pilot',
   adminStorageR2PilotsRemove: 'Remove',
@@ -2788,7 +2791,7 @@ export const en = {
   teamSpaceStorageDrive: 'Google Drive',
   teamSpaceCreateNew: 'Create a new space',
   teamSpaceEmptyTitle: 'You have no spaces yet',
-  teamSpaceEmptyBody: 'Create a space and connect the Google Drive folder with your creatives.',
+  teamSpaceEmptyBody: 'Create a space and upload your creatives to it.',
   teamSpaceEmptyAction: 'Create your first space',
   teamSpaceCardEnter: 'Open',
   teamSpaceCardContinueSetup: 'Continue setup',
@@ -3659,12 +3662,6 @@ export const en = {
   teamCreateStepNameHint:
     'Leave it as it is and the space takes the name of the folder you choose next. It can be changed later.',
   teamCreateStepNameHintR2: 'The space is ready as soon as it has a name. It can be changed later.',
-  teamCreateStorageLabel: 'Where the files live',
-  teamCreateStorageDrive: 'In a Google Drive folder',
-  teamCreateStorageDriveHint: 'Soty works with a folder you choose in your Google Drive next.',
-  teamCreateStorageR2: 'On Soty storage',
-  teamCreateStorageR2Hint:
-    'Soty keeps the files itself, with no Google Drive folder. A pilot: the space opens on the test version only.',
   teamCreateStepFolderTitle: 'Connect a Google Drive folder',
   teamCreateStepFolderHint: 'Choose the Google Drive folder this space works with.',
   teamCreateContinue: 'Continue',
@@ -4853,6 +4850,10 @@ export const en = {
     'This space keeps its files in Soty storage, where this action is not available yet.',
   spaceStorageErrorPilotRequired:
     'Spaces on Soty storage are in a closed pilot. Ask the administrator for access.',
+  spaceStorageErrorSpaceLimit: 'You already have as many spaces on Soty storage as you may.',
+  spaceStorageSpaceLimitOne: 'You may have at most {max} space on Soty storage.',
+  spaceStorageSpaceLimitFew: 'You may have at most {max} spaces on Soty storage.',
+  spaceStorageSpaceLimitMany: 'You may have at most {max} spaces on Soty storage.',
   spaceStorageErrorClientUpdate:
     'This version of Soty cannot open spaces on Soty storage. Reload the page or update Soty.',
   spaceStorageErrorQuota:

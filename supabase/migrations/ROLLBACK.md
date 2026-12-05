@@ -4770,3 +4770,21 @@ show no timer; nothing else reads them.
 Adds the read-only `public.space_moved_to(uuid)`: for a member of a Drive space, the newest copy
 run's target (id, name, and whether the asker is a member there), or null. Undo: drop the
 function. The web shows no banner while it cannot read the answer.
+
+## 20261229400000 / 20261229410000 — new spaces on Soty storage for everyone, per-owner limit
+
+20261229400000 only adds the row `SPACE_LIMIT_REACHED` to `public.team_error_codes`; it stays.
+20261229410000 adds `storage_r2_pilots.max_spaces` and `storage_r2_pilot_events.max_spaces`,
+`private.r2_spaces_owned`, `private.r2_space_limit`, `public.service_create_r2_space_v2`,
+`public.storage_r2_space_allowance`; replaces `private.space_capacity_bytes` (25 GB default, active
+overrides only) and `public.service_create_r2_space` (anyone, under create_team's tariff rule;
+pilots as before); patches `public.transfer_ownership` in place; and replaces
+`admin_add_storage_r2_pilot(text,bigint)` by `(text,bigint,integer default null)` and
+`admin_list_storage_r2_pilots()` by one with `max_spaces`, `owned_spaces`. Undo: re-create
+`service_create_r2_space` from 20261226130000 and `space_capacity_bytes` from 20261226150000 (both
+`create or replace`); re-create `transfer_ownership` from 20260801100000 (with any later patch);
+drop the three-argument `admin_add_storage_r2_pilot` and the new `admin_list_storage_r2_pilots`
+and re-create both from 20261226110000 with their grants; drop `service_create_r2_space_v2` only
+after the space-storage function that calls it is rolled back too. The columns and helpers may
+stay. Spaces already made on R2 by people without an override stay R2 spaces; with the old
+capacity function they get 0 bytes of room (uploads refused) until an override is added.

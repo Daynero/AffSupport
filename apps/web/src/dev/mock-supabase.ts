@@ -234,6 +234,7 @@ const RPC: Record<string, (args: Record<string, unknown>) => unknown> = {
         }))
       : [],
   is_storage_r2_pilot: () => false,
+  storage_r2_space_allowance: () => null,
   list_team_members: () => MEMBERS,
   list_team_invitations: () => [],
   list_team_audit: () => [],

@@ -86,21 +86,6 @@ export function spaceStorageRequestHeaders(): Record<string, string> {
 }
 
 /**
- * Where «On R2» may be offered at all (US11, FR-052/FR-053): on the `next` address to a pilot,
- * never on the production address. Any other address of a non-production stack (beta, a
- * developer's machine) offers it to a pilot too, because the pilot is proven there before it
- * reaches `next`; the Agent's own copy of the production site does not.
- */
-export function r2SpaceCreationAvailable(input: {
-  channel: SiteChannel;
-  environment: AppEnvironment;
-  pilot: boolean;
-}): boolean {
-  if (!input.pilot || input.channel === 'production') return false;
-  return input.channel === 'next' || input.environment !== 'production';
-}
-
-/**
  * Whether the team lists may show R2 spaces: everywhere except the production address, where
  * the old list keeps them out so an account with a pilot space sees nothing new (FR-053).
  */

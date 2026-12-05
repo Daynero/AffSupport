@@ -49,7 +49,8 @@ select is((select array_agg(action||':'||coalesce(max_space_bytes::text,'-')||':
 
 -- 2. Creating a space on R2 ---------------------------------------------------------------
 select throws_ok($$select public.service_create_r2_space('05713000-0000-4000-8000-000000000002','Plain','plain-key-0000000001')$$,
- '42501','R2_PILOT_REQUIRED','a person without the permit cannot create an R2 space');
+ '42501','PERMISSION_DENIED',
+ 'a person without the permit creates on Soty storage under the tariff rule of every space (20261229410000): none, no space');
 select throws_ok($$select public.service_create_r2_space('05713000-0000-4000-8000-000000000001','Pilot','short')$$,
  '22023','INVALID_INPUT','a malformed idempotency key is refused');
 select throws_ok($$select public.service_create_r2_space('05713000-0000-4000-8000-000000000001','   ','pilot-key-0000000001')$$,

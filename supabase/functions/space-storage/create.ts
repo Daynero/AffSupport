@@ -48,7 +48,8 @@ export async function createSpace(
       .catch(() => undefined);
   let value: unknown;
   try {
-    value = await deps.rpc('service_create_r2_space', {
+    // 20261229400000: the creation that counts the person's spaces on Soty storage.
+    value = await deps.rpc('service_create_r2_space_v2', {
       p_actor: deps.actorId,
       p_name: command.name,
       p_idempotency_key: command.idempotencyKey

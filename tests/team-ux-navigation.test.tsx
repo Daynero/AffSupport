@@ -238,30 +238,31 @@ describe('space switcher', () => {
 });
 
 describe('create wizard', () => {
-  it('steps back to the name step with what was typed still there', async () => {
-    const draft = makeTeam({
+  it('a second Continue after a lost reply asks with the same key, so one space is made', async () => {
+    const created = makeTeam({
       id: '20000000-0000-4000-8000-0000000000c2',
       name: 'Media buyers',
-      connectionState: 'none'
+      connectionState: 'none',
+      storageBackend: 'r2'
     });
-    const client = makeClient({
-      listTeams: vi.fn().mockResolvedValue([]),
-      createTeam: vi.fn().mockResolvedValue(draft)
-    });
+    const createR2Space = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('TEAM_TRANSPORT_UNAVAILABLE'))
+      .mockResolvedValueOnce(created);
+    const client = makeClient({ listTeams: vi.fn().mockResolvedValue([]), createR2Space });
     const user = userEvent.setup();
     renderSpace(client);
 
     await user.click(await screen.findByRole('button', { name: 'Create your first space' }));
+    await user.clear(screen.getByLabelText(/Space name/));
     await user.type(screen.getByLabelText(/Space name/), 'Media buyers');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-
-    await user.click(await screen.findByRole('button', { name: 'Back' }));
+    // The step stays, with what was typed.
+    await waitFor(() => expect(createR2Space).toHaveBeenCalledTimes(1));
     expect(await screen.findByLabelText(/Space name/)).toHaveProperty('value', 'Media buyers');
 
-    // Continuing with the same name reuses the draft rather than colliding with
-    // it — `create_team` refuses a duplicate name among your own spaces.
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await screen.findByRole('button', { name: 'Cancel' });
-    expect(client.createTeam).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(createR2Space).toHaveBeenCalledTimes(2));
+    expect(createR2Space.mock.calls[1]).toEqual(createR2Space.mock.calls[0]);
   });
 });

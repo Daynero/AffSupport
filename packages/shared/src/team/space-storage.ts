@@ -192,6 +192,18 @@ export const SPACE_STORAGE_ERROR_CODES = [
 ] as const;
 export type SpaceStorageErrorCode = (typeof SPACE_STORAGE_ERROR_CODES)[number];
 
+/**
+ * 20261229400000: a person already owns as many spaces on Soty storage as they may (one unless the
+ * admin raised it), on creating one or on being handed one.
+ */
+export const SPACE_LIMIT_ERROR_CODES = ['SPACE_LIMIT_REACHED'] as const;
+
+/** `storage_r2_space_allowance()`: the signed-in pilot's limit and how many spaces they own. */
+export interface R2SpaceAllowance {
+  maxSpaces: number;
+  ownedSpaces: number;
+}
+
 /** HTTP status of each code, by the contract's rule: 403 rights/archive/pilot, 409 state, 413 size. */
 export const SPACE_STORAGE_ERROR_STATUS: Readonly<Record<SpaceStorageErrorCode, number>> = {
   STORAGE_BACKEND_MISMATCH: 409,

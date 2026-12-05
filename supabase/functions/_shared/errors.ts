@@ -87,6 +87,7 @@ const STATUS_BY_CODE: Readonly<Record<TeamErrorCode, number>> = {
   // 057 — Soty spaces on R2 (SPACE_STORAGE_ERROR_STATUS in packages/shared/src/team/space-storage.ts).
   STORAGE_BACKEND_MISMATCH: 409,
   R2_PILOT_REQUIRED: 403,
+  SPACE_LIMIT_REACHED: 409,
   CLIENT_UPDATE_REQUIRED: 409,
   STORAGE_QUOTA_EXCEEDED: 409,
   STORAGE_OBJECT_TOO_LARGE: 413,
