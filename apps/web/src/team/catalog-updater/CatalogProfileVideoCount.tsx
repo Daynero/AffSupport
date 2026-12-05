@@ -63,6 +63,7 @@ export function CatalogProfileVideoCount({
     <div className="team-updater-filter-field">
       <FormField
         label={t('catalogVideoVariationCount')}
+        help={t('catalogVideoCountFuture')}
         error={
           conflict
             ? t('catalogUpdaterProfileConflict')
@@ -84,7 +85,6 @@ export function CatalogProfileVideoCount({
           }}
         />
       </FormField>
-      <p className="field-hint">{t('catalogVideoCountFuture')}</p>
       {dirty && (
         <>
           <Button

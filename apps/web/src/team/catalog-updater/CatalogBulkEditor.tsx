@@ -478,6 +478,7 @@ export function CatalogBulkEditor({
         <div className="team-updater-filter-field">
           <FormField
             label={t('catalogVideoVariationCount')}
+            help={t('catalogVideoCountFuture')}
             error={
               invalidVideoCount ? t('catalogVideoVariationLimit', { count: countLimit }) : undefined
             }
@@ -501,7 +502,6 @@ export function CatalogBulkEditor({
               }}
             />
           </FormField>
-          <p className="field-hint">{t('catalogVideoCountFuture')}</p>
           {draft.videoVariantCount !== undefined && (
             <Button
               size="sm"
