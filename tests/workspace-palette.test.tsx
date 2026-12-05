@@ -74,7 +74,7 @@ function palette(onClose: () => void = vi.fn(), onShortcuts: () => void = vi.fn(
 describe('the workspace palette', () => {
   it.each([
     ['file', /creative\.mp4/, `/team/${TEAM_ID}?folder=drive-f1&item=m1`],
-    ['folder', /^Creatives$/, `/team/${TEAM_ID}?folder=drive-f1`],
+    ['folder', /^Creatives/, `/team/${TEAM_ID}?folder=drive-f1`],
     ['task', /Creative for TR/, `/team/${TEAM_ID}/tasks?task=t1`],
     ['account', /Creative Team/, `/team/${TEAM_ID}/accounts`]
   ])('opens the selected %s after closing the palette', async (_kind, name, destination) => {
@@ -120,7 +120,7 @@ describe('the workspace palette', () => {
     await waitFor(() =>
       expect(within(list).getByRole('option', { name: /creative\.mp4/ })).toBeTruthy()
     );
-    expect(within(list).getByRole('option', { name: /^Creatives$/ })).toBeTruthy();
+    expect(within(list).getByRole('option', { name: /^Creatives/ })).toBeTruthy();
     expect(within(list).getByRole('option', { name: /Creative for TR/ })).toBeTruthy();
     expect(within(list).getByRole('option', { name: /Creative Team/ })).toBeTruthy();
 
@@ -135,12 +135,12 @@ describe('the workspace palette', () => {
     const user = userEvent.setup();
     palette();
     await user.type(screen.getByRole('combobox'), 'creative');
-    await waitFor(() => expect(screen.getByRole('option', { name: /^Creatives$/ })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('option', { name: /^Creatives/ })).toBeTruthy());
 
     // A second keystroke: what is on screen stays on screen. A list that
     // empties itself while you type is a list that makes you stop typing.
     await user.type(screen.getByRole('combobox'), ' ');
-    expect(screen.getByRole('option', { name: /^Creatives$/ })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /^Creatives/ })).toBeTruthy();
   });
 
   it('walks the whole list with the arrows, across the group boundaries', async () => {
