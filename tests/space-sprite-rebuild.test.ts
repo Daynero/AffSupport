@@ -198,18 +198,24 @@ describe('the page', () => {
     name: 'TR_30.mp4',
     contentId: CONTENT,
     contentType: 'video/mp4',
-    bytes: '32637091',
+    bytes: '5',
     leaseToken: TOKEN,
     leaseUntil: '2026-12-05T12:10:00Z'
   };
 
   function deps(overrides: Partial<SpriteRebuildDeps> = {}) {
     const fetcher = vi.fn(async (url: string, init?: RequestInit) =>
-      init?.method === 'PUT' ? new Response(null, { status: 200 }) : new Response('video')
+      init?.method === 'PUT'
+        ? new Response(null, { status: 200 })
+        : new Response('video', {
+            status: 206,
+            headers: { 'content-range': 'bytes 0-4/5', 'content-type': 'video/mp4' }
+          })
     );
     const value: SpriteRebuildDeps = {
       sourceUrl: vi.fn(async () => 'https://files.test/t/o/source?g=grant'),
       fetch: fetcher as unknown as typeof fetch,
+      wait: vi.fn(async () => undefined),
       make: vi.fn(async () => ({
         derivatives: [{ ...SPRITE, blob: new Blob(['sprite']) }],
         media: { durationMs: 1000, width: 1080, height: 1920 },
@@ -275,5 +281,59 @@ describe('the page', () => {
       outcome: 'failed',
       errorCode: 'SOURCE_UNAVAILABLE'
     });
+    // A refused grant is replaced once before the file is given up.
+    expect(d.value.sourceUrl).toHaveBeenCalledTimes(2);
+    expect(d.value.sourceUrl).toHaveBeenLastCalledWith(TEAM, MATERIAL, true);
+  });
+
+  it('reads the original in ranges past the browser cache, and reads a cut range again', async () => {
+    // next, 2026-12-05: one read of the whole file was cut after its 200 («Failed to fetch»).
+    let reads = 0;
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') return new Response(null, { status: 200 });
+      reads += 1;
+      if (reads === 1) throw new TypeError('Failed to fetch');
+      return new Response('video', { status: 206 });
+    });
+    const d = deps({ fetch: fetcher as unknown as typeof fetch });
+    await expect(rebuildOneSprite(job, d.value)).resolves.toBe('ready');
+    const source = fetcher.mock.calls.filter(([, init]) => init?.method !== 'PUT');
+    expect(source).toHaveLength(2);
+    expect(source[1]![1]).toMatchObject({
+      headers: { Range: 'bytes=0-4' },
+      cache: 'no-store',
+      credentials: 'omit'
+    });
+    expect(d.value.wait).toHaveBeenCalledWith(1_000);
+  });
+
+  it('names the step that failed and says why in the console', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const d = deps({
+      fetch: vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }) as unknown as typeof fetch
+    });
+    await expect(rebuildOneSprite(job, d.value)).resolves.toBe('failed');
+    expect(d.value.finish).toHaveBeenCalledWith(job, {
+      outcome: 'failed',
+      errorCode: 'SOURCE_READ_FAILED'
+    });
+    expect(warn).toHaveBeenCalledWith('[sprite-rebuild]', 'SOURCE_READ_FAILED', {
+      objectId: OBJECT,
+      step: 'SOURCE_READ',
+      error: 'TypeError: Failed to fetch'
+    });
+    const drawing = deps({
+      make: vi.fn(async () => {
+        throw new Error('decoder gone');
+      })
+    });
+    await rebuildOneSprite(job, drawing.value);
+    expect(drawing.value.finish).toHaveBeenCalledWith(job, {
+      outcome: 'failed',
+      errorCode: 'DRAW_FAILED'
+    });
+    warn.mockRestore();
   });
 });

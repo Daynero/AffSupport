@@ -4658,3 +4658,13 @@ mark the `space_objects` rows of kind `derivative` with `recipe_version = 2` and
 `sprite` as `purged` and let the sweeper remove their R2 objects. The space-storage function
 answers `/sprites/*` with an RPC error once the functions are gone; the web treats that as
 nothing to do.
+
+## 20261228600000 — a failed sprite remake waits and comes back
+
+Adds `next_attempt_at` to `private.space_sprite_rebuilds` (and keys its open index on it),
+patches `public.service_claim_space_sprite_rebuild` (eight attempts, not three; a job waiting for
+its time is not taken) and `public.service_finish_space_sprite_rebuild` (a failure is put back
+1–256 minutes later; only the eighth, `DERIVATIVE_UNSUPPORTED` or `SOURCE_TOO_LARGE` is final),
+and puts every `failed` job back in the queue. Undo: re-run both functions from 20261228500000 as
+`create or replace`, recreate the index on `(team_id, created_at)`, drop the column. Jobs put
+back stay pending; the old claim takes them in their first three attempts.
