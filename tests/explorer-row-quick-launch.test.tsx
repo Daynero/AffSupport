@@ -17,7 +17,10 @@ vi.mock('../apps/web/src/team/explorer/ExplorerProvider', () => ({
 vi.mock('../apps/web/src/team/TeamContext', () => ({
   useTeam: () => ({ teams: [], activeTeam: null })
 }));
-vi.mock('../apps/web/src/AgentContext', () => ({ useOptionalAgent: () => null }));
+vi.mock('../apps/web/src/AgentContext', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useOptionalAgent: () => null
+}));
 vi.mock('../apps/web/src/components/toast', () => ({ useToasts: () => ({ push: vi.fn() }) }));
 vi.mock('../apps/web/src/team/explorer/useSelectionDownload', () => ({
   useSelectionDownload: () => ({ download: vi.fn() })
