@@ -7,6 +7,10 @@ import { AuthContextOverride } from '../apps/web/src/auth/AuthContext';
 import type { DriveRootResult } from '../apps/web/src/api/team';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
+// TeamSpace loads the workspace and its explorer lazily; loaded here, entering a space after its folder connects
+// does not wait for the module's first transform (seconds on this machine, past the 5 s timeout).
+import '../apps/web/src/team/workspace/WorkspaceShell';
+import '../apps/web/src/team/explorer/ExplorerShell';
 import { makeClient, makeTeam } from './team-space-fixtures';
 import { adminAuthStub } from './support/auth-stub';
 
