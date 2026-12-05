@@ -17,6 +17,7 @@ import {
 import { ICON_STROKE } from '../../components/icons';
 import { ChevronDown, ChevronRight, FolderOpen } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { QueueMark } from './QueueMark';
 import { displayedSize, formatDate } from '../../format';
 import { KIND_LABEL, KIND_REASON, PREVIEWABLE_KINDS, previewSummary } from './rowKinds';
 import { useExplorer } from './ExplorerProvider';
@@ -426,6 +427,7 @@ function Row({
         {/* A fact about the kind, not about this file: an icon that says it on
             hover and focus, rather than a second line under every such row. */}
         {reason && <KindNote text={t(reason)} />}
+        {row.kind !== 'folder' && <QueueMark id={row.id} />}
       </TableCell>
       {/* Its own column right after the names, so the combs line up down the list; the launch
           count sits beside the comb, the date on hover. A video with no rank (never launched) is left

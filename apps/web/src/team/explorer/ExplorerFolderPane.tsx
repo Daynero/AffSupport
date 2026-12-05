@@ -1,6 +1,6 @@
 import type { TeamMaterialRow, TeamPermissions } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
-import type { useAgentQueue } from './useAgentQueue';
+import { agentQueueStateOf, type useAgentQueue } from './useAgentQueue';
 import type { ExplorerShellClient } from './ExplorerShell';
 import { PreviewPane } from './PreviewPane';
 
@@ -31,7 +31,7 @@ export function ExplorerFolderPane({
   currentFolderId: string | null;
   queue: Pick<
     ReturnType<typeof useAgentQueue>,
-    'enqueueTranscriptions' | 'active' | 'activeProgress'
+    'enqueueTranscriptions' | 'active' | 'activeProgress' | 'queued' | 'finished'
   >;
   onChanged: () => void;
   onPreview?: (material: TeamMaterialSummary) => void;
@@ -69,10 +69,13 @@ export function ExplorerFolderPane({
               ])
           : undefined
       }
-      transcribing={
-        queue.active?.tool === 'transcription'
-          ? { videoId: queue.active.id, progress: queue.activeProgress }
-          : null
+      transcription={agentQueueStateOf(queue, row.id, 'transcription')}
+      textRefresh={
+        queue.finished?.id === row.id &&
+        queue.finished.tool === 'transcription' &&
+        queue.finished.ok
+          ? queue.finished.seq
+          : 0
       }
       onCreateTask={onCreateTask}
       onClose={onClose}

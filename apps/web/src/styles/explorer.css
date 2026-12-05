@@ -1093,6 +1093,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A file the space's queue holds (2026-12-05): one quiet word before the facts, the accent
+   only while it runs. */
+.team-explorer-queue-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.team-explorer-queue-mark.is-running {
+  color: var(--color-accent-text);
+}
 .team-explorer-tile-render.is-failed {
   color: var(--color-error);
 }
