@@ -66,6 +66,9 @@ const VIDEO_COLUMN = PRODUCT_CATALOG_TEMPLATE.findIndex(
  * Meta remembered what it had rejected under those IDs. `buildProductCatalogRows` mints a fresh
  * one per row on every write. When `videoLinkOverride` is given, every row points at the
  * re-stitched copy instead, still distinct per row.
+ *
+ * A catalog may ask to keep its IDs (owner, 2026-12-05): `keptIds` are then written back over
+ * the fresh ones for the products it already has.
  */
 export function rebuildCatalogRows(input: {
   record: CatalogRecord;
@@ -75,8 +78,18 @@ export function rebuildCatalogRows(input: {
   preservedVideoCells?: readonly string[];
   /** 062: exact stored H cells of an image catalog; only the publication lane writes them. */
   preservedImageCells?: readonly string[];
+  /**
+   * The IDs the catalog's products carry now, in row order, for a catalog that keeps its IDs.
+   * Those rows are written under them again; rows past the list are new and get fresh IDs.
+   */
+  keptIds?: readonly string[];
 }): Cell[][] {
   const count = input.record.productCount;
+  if (
+    input.keptIds &&
+    (input.keptIds.length > count || !catalogIdsOf(input.keptIds, input.keptIds.length))
+  )
+    throw new TeamFunctionError('INVALID_INPUT');
   for (const preserved of [input.preservedVideoCells, input.preservedImageCells])
     if (
       preserved &&
@@ -114,7 +127,28 @@ export function rebuildCatalogRows(input: {
         t: 'string',
         v: input.preservedImageCells[index]!
       };
+  if (input.keptIds)
+    input.keptIds.forEach((id, index) => {
+      rows[index + 2]![ID_COLUMN] = { t: 'string', v: id };
+    });
   return rows;
+}
+
+/**
+ * A list of IDs stands for a catalog only when it names each of its `count` products once:
+ * anything else — a hand-edited column, a record of another size — is no list at all.
+ */
+export function catalogIdsOf(
+  value: readonly unknown[] | null | undefined,
+  count: number
+): string[] | null {
+  if (!value || value.length !== count || count < 1) return null;
+  const ids: string[] = [];
+  for (const id of value) {
+    if (typeof id !== 'string' || !id || id.length > 100 || id !== id.trim()) return null;
+    ids.push(id);
+  }
+  return new Set(ids).size === count ? ids : null;
 }
 
 /** H, `image_link`: the picture cell an image catalog's publication lane owns (062, R30). */

@@ -3295,8 +3295,7 @@ export const en = {
   catalogUpdaterRestitchPreparing: 'A desktop agent is preparing a spare video.',
   catalogUpdaterRestitchWaiting:
     'No spare video is ready yet. Agent availability is not confirmed.',
-  catalogUpdaterLinkVariationEffect:
-    'Adds a random variation to product links. Every update also replaces product IDs.',
+  catalogUpdaterLinkVariationEffect: 'Adds a random variation to product links.',
   catalogUpdaterImagesEffect:
     'Selects available images. If text updates are off, images must match the retained names and descriptions.',
   catalogUpdaterTextsEffect:
@@ -3320,6 +3319,10 @@ export const en = {
   catalogUpdaterRestitchEffect:
     'Prepares a new video using the space settings and replaces it in the catalog. A manual update waits for preparation to finish.',
   catalogUpdaterIds: 'Product IDs',
+  catalogUpdaterIdsEffect:
+    'Every update gives the products new IDs. When off, products keep their IDs and only added products get new ones.',
+  catalogDefaultsIdsAction: 'Change product IDs',
+  catalogDefaultsIdsKept: 'Keep product IDs',
   catalogUpdaterFilterStatus: 'Status',
   catalogUpdaterFilterInterval: 'Frequency',
   catalogUpdaterFilterAll: 'All catalogs',

@@ -4,6 +4,7 @@ import { globalImageFixture } from './fixtures/catalog-global.js';
 import { describe, expect, it, vi } from 'vitest';
 import yauzl from 'yauzl';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors.js';
+import { catalogIdsOf } from '../supabase/functions/_shared/catalog-updater.js';
 import {
   classifyCatalogReadback,
   parseClaimedCatalog,
@@ -745,6 +746,117 @@ describe('growing a catalog (024, US22)', () => {
     await runCatalogUpdaterTick(off.deps, { budgetMs: 8000 });
     expect(off.deps.readGrowCount).not.toHaveBeenCalled();
     expect(vi.mocked(off.deps.complete).mock.calls[0]![3]).toMatchObject({ productCount: 3 });
+  });
+});
+
+describe('keeping product IDs (owner, 2026-12-05)', () => {
+  const recorded = (calls: unknown[][]) =>
+    (calls[0]![3] as { snapshot: { _catalogPublicIds: string[] } }).snapshot._catalogPublicIds;
+
+  it('changes every ID by default and records the ones it wrote', async () => {
+    const { deps, written } = setup({ batches: [[claimedRow('a')]] });
+    deps.readKeptIds = vi.fn(async () => null);
+    deps.readSheetIds = vi.fn(async () => ['x', 'y', 'z']);
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    const ids = await sheetIds(written[0]!.bytes);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids).not.toContain('x');
+    expect(deps.readSheetIds).not.toHaveBeenCalled();
+    expect(deps.recordChanges).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ productIds: true })
+    );
+    // On record with every update, so a catalog told to keep its IDs later has them.
+    expect(recorded(vi.mocked(deps.complete).mock.calls)).toEqual(ids);
+    expect(
+      recorded(vi.mocked(deps.beginWrite).mock.calls.map(call => [0, 0, 0, call[1].became]))
+    ).toEqual(ids);
+  });
+
+  it('writes the IDs on record again and says nothing changed', async () => {
+    const { deps, written } = setup({ batches: [[claimedRow('a')]] });
+    deps.readKeptIds = vi.fn(async () => ({ ids: ['id-1', 'id-2', 'id-3'] }));
+    deps.readSheetIds = vi.fn(async () => ['x', 'y', 'z']);
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(deps.readKeptIds).toHaveBeenCalledWith('a');
+    expect(await sheetIds(written[0]!.bytes)).toEqual(['id-1', 'id-2', 'id-3']);
+    expect(deps.readSheetIds).not.toHaveBeenCalled();
+    expect(deps.recordChanges).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ productIds: false })
+    );
+    expect(recorded(vi.mocked(deps.complete).mock.calls)).toEqual(['id-1', 'id-2', 'id-3']);
+  });
+
+  it('gives fresh IDs only to the products an update adds', async () => {
+    const { deps, written } = setup({ batches: [[claimedRow('a', { grow_products: true })]] });
+    deps.readGrowCount = vi.fn(async () => 2);
+    deps.readKeptIds = vi.fn(async () => ({ ids: ['id-1', 'id-2', 'id-3'] }));
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    const ids = await sheetIds(written[0]!.bytes);
+    expect(ids.slice(0, 3)).toEqual(['id-1', 'id-2', 'id-3']);
+    expect(ids).toHaveLength(5);
+    expect(new Set(ids).size).toBe(5);
+    expect(deps.recordChanges).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ productIds: false, productsAdded: true })
+    );
+  });
+
+  it('reads the sheet back when the records name no IDs', async () => {
+    const { deps, written } = setup({ batches: [[claimedRow('a')]] });
+    deps.readKeptIds = vi.fn(async () => ({ ids: null }));
+    deps.readSheetIds = vi.fn(async () => ['x', 'y', 'z']);
+    deps.takeSheetsReads = vi.fn(async () => 0);
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(deps.takeSheetsReads).toHaveBeenCalledWith('cred', 2, expect.any(Number));
+    expect(await sheetIds(written[0]!.bytes)).toEqual(['x', 'y', 'z']);
+    expect(deps.recordChanges).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ productIds: false })
+    );
+  });
+
+  it.each([
+    ['a product named twice', ['x', 'y', 'x']],
+    ['a row short', ['x', 'y']],
+    ['an empty cell', ['x', '', 'z']],
+    ['no tab to read', null]
+  ])('does not follow a sheet with %s: fresh IDs, said and recorded', async (_name, cells) => {
+    const { deps, written } = setup({ batches: [[claimedRow('a')]] });
+    deps.readKeptIds = vi.fn(async () => ({ ids: null }));
+    deps.readSheetIds = vi.fn(async () => cells);
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    const ids = await sheetIds(written[0]!.bytes);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids).not.toContain('x');
+    expect(deps.recordChanges).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ productIds: true })
+    );
+    expect(recorded(vi.mocked(deps.complete).mock.calls)).toEqual(ids);
+    expect(deps.log).toHaveBeenCalledWith('[catalog-updater] ids to keep unknown', 'a');
+  });
+
+  it('retries the round when the choice cannot be read, and writes nothing', async () => {
+    const { deps, drive } = setup({ batches: [[claimedRow('a')]] });
+    deps.readKeptIds = vi.fn(async () => {
+      throw new TeamFunctionError('DRIVE_UNAVAILABLE', { retryable: true });
+    });
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(drive.updateConvertedFile).not.toHaveBeenCalled();
+    expect(deps.retry).toHaveBeenCalledWith('a', 'DRIVE_UNAVAILABLE', expect.any(Date));
+  });
+
+  it('takes a list of IDs only when it names every product once', () => {
+    expect(catalogIdsOf(['a', 'b'], 2)).toEqual(['a', 'b']);
+    expect(catalogIdsOf(['a', 'b'], 3)).toBeNull();
+    expect(catalogIdsOf(['a', 'a'], 2)).toBeNull();
+    expect(catalogIdsOf(['a', ' b'], 2)).toBeNull();
+    expect(catalogIdsOf(['a', 7], 2)).toBeNull();
+    expect(catalogIdsOf(['a', 'x'.repeat(101)], 2)).toBeNull();
+    expect(catalogIdsOf(null, 2)).toBeNull();
+    expect(catalogIdsOf([], 0)).toBeNull();
   });
 });
 

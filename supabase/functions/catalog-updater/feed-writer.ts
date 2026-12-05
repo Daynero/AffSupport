@@ -39,6 +39,11 @@ export interface CatalogFeedUpdater {
    * cells stay empty, its pictures are its creatives' own (H is rebuilt from the layout).
    */
   creativeCells?(item: ClaimedCatalog, count: number): Promise<string[] | null>;
+  /**
+   * The IDs the feed's products carry now, for a catalog that keeps its IDs and has none on
+   * record: read back from the feed, which is Soty's own output.
+   */
+  productIds?(item: ClaimedCatalog): Promise<string[]>;
   write(item: ClaimedCatalog, rows: Cell[][], marker: string): Promise<void>;
   verify(item: ClaimedCatalog, marker: string): Promise<void>;
 }
@@ -189,6 +194,12 @@ export function createCatalogFeedUpdater(deps: {
       const column = catalogVideoColumnIndices()[0]!;
       const kept = rows.slice(2).map(row => (layout.kind === 'image' ? '' : row[column]!));
       return Array.from({ length: count }, (_, index) => kept[index] ?? '');
+    },
+
+    async productIds(item) {
+      const rows = await readCatalogFeedCells(deps.store, feedOf(item).feedId, deps.signal);
+      const column = PRODUCT_CATALOG_TEMPLATE.findIndex(v => v.source.kind === 'contentId');
+      return rows.slice(2).map(row => row[column]!);
     },
 
     async write(item, rows, marker) {

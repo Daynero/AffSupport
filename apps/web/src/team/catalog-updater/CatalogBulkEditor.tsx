@@ -18,10 +18,12 @@ import type { CatalogUpdaterInterval } from '../../api/team';
 import { beginCatalogUiFlow } from './analytics';
 import { UpdaterIntervalPicker, intervalLabel } from './UpdaterIntervalPicker';
 import { CatalogBulkUndo, type CatalogBulkUndoReceipt } from './CatalogBulkUndo';
+import { catalogFieldAllowed } from './catalogFieldAllowed';
 
 const FIELDS = [
   ['randomLinkVariation', 'catalogRandomLinkVariation'],
   ['refreshImages', 'catalogUpdaterRefreshImages'],
+  ['changeIds', 'catalogUpdaterIds'],
   ['refreshTexts', 'catalogUpdaterRefreshTexts'],
   ['growProducts', 'catalogUpdaterGrow'],
   ['restitch', 'catalogUpdaterRestitch']
@@ -37,7 +39,7 @@ function allowedPatchFor(
 ): CatalogUpdateProfilePatch {
   const next: CatalogUpdateProfilePatch = { ...patch };
   for (const [field] of FIELDS)
-    if (field in next && !catalogUpdateFieldAllowed(profile, field)) delete next[field];
+    if (field in next && !catalogFieldAllowed(profile, field)) delete next[field];
   if ('videoVariantCount' in next && profile.creativeKind === 'image')
     delete next.videoVariantCount;
   // The number of new products goes where the growth setting itself may go.
@@ -84,7 +86,10 @@ export function CatalogBulkEditor({
   const legacyImages = useLegacyCatalogImageSettings();
   const fields = FIELDS.filter(
     ([field]) =>
-      (legacyImages || field !== 'refreshImages') && (!spaceR2 || field !== 'randomLinkVariation')
+      (legacyImages || field !== 'refreshImages') &&
+      (!spaceR2 || field !== 'randomLinkVariation') &&
+      // Keeping IDs is offered only when every chosen catalog comes from a server that says it.
+      (field !== 'changeIds' || items.every(item => item.profile.changeIds !== undefined))
   );
   const mounted = useRef(true);
   const scopeEpoch = useRef(privateCacheEpoch()).current;

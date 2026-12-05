@@ -17,6 +17,11 @@ export interface CatalogUpdateProfile {
    * draw. Absent on servers before 20261226960000.
    */
   growCount?: number | null;
+  /**
+   * Whether an update gives the products new IDs (the default) or keeps the ones they carry.
+   * Absent on servers before 20261226970000, where every update changes them.
+   */
+  changeIds?: boolean;
   randomLinkVariation: boolean;
   restitch: boolean;
   /** Missing on legacy servers; defaults to one physical variant. */
@@ -70,6 +75,7 @@ export type CatalogUpdateProfilePatch = Partial<
     | 'refreshTexts'
     | 'growProducts'
     | 'growCount'
+    | 'changeIds'
     | 'randomLinkVariation'
     | 'restitch'
     | 'videoVariantCount'
@@ -101,6 +107,7 @@ export interface CatalogUpdateAttempt {
     | 'refreshTexts'
     | 'growProducts'
     | 'growCount'
+    | 'changeIds'
     | 'randomLinkVariation'
     | 'restitch'
   > | null;

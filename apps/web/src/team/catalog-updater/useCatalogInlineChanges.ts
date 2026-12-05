@@ -48,7 +48,9 @@ const readValue = (snapshot: CatalogSnapshot, field: CatalogField): Value =>
         ? snapshot.interval
         : field === 'growCount'
           ? (snapshot.profile.growCount ?? null)
-          : snapshot.profile[field];
+          : field === 'changeIds'
+            ? (snapshot.profile.changeIds ?? true)
+            : snapshot.profile[field];
 const equal = (a: Value, b: Value) =>
   typeof a === 'object' && a !== null && typeof b === 'object' && b !== null
     ? a.interval === b.interval &&
@@ -161,6 +163,7 @@ export function useCatalogInlineChanges({
         refreshTexts: settings.profile.refreshTexts,
         growProducts: settings.profile.growProducts,
         growCount: settings.profile.growCount,
+        changeIds: settings.profile.changeIds,
         randomLinkVariation: settings.profile.randomLinkVariation,
         restitch: settings.profile.restitch,
         videoVariantCount: settings.profile.videoVariantCount,

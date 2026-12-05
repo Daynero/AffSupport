@@ -1,8 +1,17 @@
 import { isR2Space } from '../../api/space-storage';
 import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { useRef, useState } from 'react';
-import { Clapperboard, CloudUpload, Link, Image, Type, ListPlus, LoaderCircle } from 'lucide-react';
-import { catalogUpdateFieldAllowed, type CatalogUpdateProfile } from '@video-compressor/shared';
+import {
+  Clapperboard,
+  CloudUpload,
+  Link,
+  Image,
+  Type,
+  Hash,
+  ListPlus,
+  LoaderCircle
+} from 'lucide-react';
+import type { CatalogUpdateProfile } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { spaceRouteFor } from '../SpaceSettingsLink';
 import { PictoToggle, Tooltip } from '../../components/ui/index';
@@ -11,6 +20,7 @@ import type { CatalogField, InlineChangeState } from './useCatalogInlineChanges'
 import type { CatalogVideoR2Row } from '../product-catalog/useCatalogVideoR2Team';
 import { teamErrorMessageFor } from '../errors';
 import { growLabel } from './CatalogGrowCount';
+import { catalogFieldAllowed } from './catalogFieldAllowed';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -53,6 +63,14 @@ export const CATALOG_FIELDS = [
     icon: Image,
     label: 'catalogUpdaterRefreshImages',
     effect: 'catalogUpdaterImagesEffect'
+  },
+  // Owner, 2026-12-05: its own button between the video and the texts. On is «change», the
+  // default; off keeps the IDs the products carry.
+  {
+    field: 'changeIds',
+    icon: Hash,
+    label: 'catalogUpdaterIds',
+    effect: 'catalogUpdaterIdsEffect'
   },
   {
     field: 'refreshTexts',
@@ -110,7 +128,7 @@ export function CatalogIconControls({
     ({ field }) =>
       (legacyImages || field !== 'refreshImages') &&
       (!spaceR2 || field !== 'randomLinkVariation') &&
-      catalogUpdateFieldAllowed(profile, field)
+      catalogFieldAllowed(profile, field)
   );
   const { t } = useI18n();
   const count = fields.length + (videoR2 ? 1 : 0);
@@ -162,7 +180,7 @@ export function CatalogIconControls({
         }}
       >
         {fields.map(({ field, icon: Icon, label }, index) => {
-          const selected = profile[field];
+          const selected = profile[field] === true;
           const waiting = pending && state.field === field;
           // The growth icon says the catalog's own number when it has one.
           const fieldLabel = field === 'growProducts' ? growLabel(t, profile.growCount) : t(label);
@@ -275,10 +293,13 @@ export function CatalogIconLegend({
   teamId,
   onOpenSettings,
   videoR2 = false,
-  growCount
+  growCount,
+  ids = false
 }: {
   teamId: string;
   onOpenSettings: (href: string) => void;
+  /** List the ID button only where the server offers the choice. */
+  ids?: boolean;
   /** One catalog's own number of new products: its legend then says the number, not 1–5. */
   growCount?: number | null;
   /** 050: list the R2 icon only where the option is offered. */
@@ -288,7 +309,8 @@ export function CatalogIconLegend({
   const fields = CATALOG_FIELDS.filter(
     ({ field }) =>
       (legacyImages || field !== 'refreshImages') &&
-      (!isR2Space(teamId) || field !== 'randomLinkVariation')
+      (!isR2Space(teamId) || field !== 'randomLinkVariation') &&
+      (ids || field !== 'changeIds')
   );
   const { t } = useI18n();
   const linkedEffect = (field: CatalogField, effect: Parameters<typeof t>[0]) => {

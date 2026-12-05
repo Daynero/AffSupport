@@ -4452,3 +4452,32 @@ the two columns needs the patched `patch_team_catalog_update_profile` and
 `seed_catalog_update_profile` restored first: both name `grow_count`. Deploy the previous
 `catalog-updater` function before dropping `service_catalog_update_grow_count`, or its rounds
 with the growth tick fail until then.
+
+## 20261226970000 — a catalog keeps its product IDs when it updates
+
+Adds `change_ids boolean not null default true` to `public.team_catalog_update_profiles` and
+`public.team_catalog_updaters`; the before-insert trigger `catalog_round_change_ids` on
+`public.team_catalog_update_attempts` (`private.freeze_catalog_round_change_ids()`), which writes
+`changeIds: false` into a round's profile snapshot when its catalog keeps its IDs;
+`private.catalog_public_ids_of(jsonb,integer)`; `public.service_catalog_update_kept_ids`,
+`public.get_team_catalog_updater_change_ids` and
+`public.set_team_catalog_updater_change_ids_as_actor`. Recreates
+`public.list_team_catalog_update_profiles(uuid)` with a last column `change_ids` (it copies the
+body 20261226960000 made, and refuses to apply over any other). Patches two functions at
+anchored seams: `public.patch_team_catalog_update_profile` (accepts and returns `changeIds`) and
+`private.seed_catalog_update_profile()` (a new catalog takes the space's choice).
+
+Nothing is rewritten: with `change_ids = true` everywhere a round's snapshot has no new key and
+the updater worker is told to change IDs, as before. The `catalog-updater` function that comes
+with this migration also records the IDs it writes in every catalog's snapshot
+(`_catalogPublicIds`, until now only for catalogs with a publication policy); the key is ignored
+by readers that do not know it and may stay after a rollback.
+
+Undo, in this order: set `change_ids = true` in both tables (every round then changes its IDs
+again); deploy the previous `catalog-updater` function — it does not call
+`service_catalog_update_kept_ids`, and the function of this migration fails its rounds without
+it; drop the trigger and its function; drop the three new public functions and
+`private.catalog_public_ids_of` (the list's extra column may stay: readers ignore it). The two
+patched functions may stay — with the default they behave as before — or be restored from the
+definitions 20261226960000 left. Dropping the two columns needs both restored first: they name
+`change_ids`, and so does the recreated profile list.

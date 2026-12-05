@@ -383,3 +383,61 @@ it('rejects an invalid trash timestamp before it can crash date rendering', asyn
     code: 'INVALID_RESPONSE'
   });
 });
+
+// Owner, 2026-12-05: a catalog may keep its product IDs at an update.
+it('reads whether a catalog changes its IDs, and nothing from a server that does not say', async () => {
+  rpc.mockResolvedValue({
+    error: null,
+    data: [
+      { ...profile, catalog_material_id: 'kept', change_ids: false },
+      { ...profile, catalog_material_id: 'changed', change_ids: true },
+      { ...profile, catalog_material_id: 'older' },
+      { ...profile, catalog_material_id: 'odd', change_ids: 'no' }
+    ]
+  });
+  expect(
+    (await teamApi.listCatalogUpdateProfiles('team')).map(row => [row.catalogId, row.changeIds])
+  ).toEqual([
+    ['kept', false],
+    ['changed', true],
+    ['older', undefined],
+    ['odd', undefined]
+  ]);
+});
+it('says which round kept its IDs', async () => {
+  const attempt = (id: string, snapshot: Record<string, unknown>) => ({
+    attempt_id: id,
+    catalog_material_id: 'catalog',
+    trigger_kind: 'manual',
+    started_at: '2026-12-05T12:00:00Z',
+    result: 'success',
+    profile_snapshot: {
+      refreshImages: true,
+      refreshTexts: true,
+      growProducts: false,
+      randomLinkVariation: true,
+      restitch: false,
+      ...snapshot
+    }
+  });
+  rpc.mockResolvedValueOnce({
+    error: null,
+    data: [attempt('kept', { changeIds: false }), attempt('changed', {})]
+  });
+  expect(
+    (await teamApi.listCatalogUpdateAttempts('team', 'catalog')).map(
+      row => row.profileSnapshot?.changeIds
+    )
+  ).toEqual([false, undefined]);
+});
+it('reads and writes the space default, and treats a server without it as «change»', async () => {
+  rpc.mockResolvedValueOnce({ error: null, data: false });
+  expect(await teamApi.getCatalogUpdaterChangeIds('team')).toBe(false);
+  expect(rpc).toHaveBeenLastCalledWith('get_team_catalog_updater_change_ids', { p_team: 'team' });
+  rpc.mockResolvedValueOnce({ error: { code: 'PGRST202' }, data: null });
+  expect(await teamApi.getCatalogUpdaterChangeIds('team')).toBe(true);
+  rpc.mockResolvedValueOnce({ error: { code: 'PGRST202' }, data: null });
+  await expect(teamApi.setCatalogUpdaterChangeIds('team', false)).rejects.toMatchObject({
+    code: 'CATALOG_COMMAND_UNSUPPORTED'
+  });
+});

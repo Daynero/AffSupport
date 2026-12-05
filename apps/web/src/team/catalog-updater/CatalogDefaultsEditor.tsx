@@ -60,6 +60,12 @@ export interface CatalogDefaultsClient {
     value: boolean,
     options?: CatalogMutationOptions
   ) => Promise<boolean>;
+  getCatalogUpdaterChangeIds?: (teamId: string) => Promise<boolean>;
+  setCatalogUpdaterChangeIds?: (
+    teamId: string,
+    value: boolean,
+    options?: CatalogMutationOptions
+  ) => Promise<boolean>;
   /** The space's number for new catalogs; null is the 1–5 draw. Absent on an older client. */
   getCatalogUpdaterGrowCount?: (teamId: string) => Promise<number | null>;
   setCatalogUpdaterGrowCount?: (
@@ -90,6 +96,13 @@ const FIELDS = [
     'setCatalogUpdaterRefreshImages',
     'catalogDefaultsImagesAction',
     'catalogUpdaterImagesEffect'
+  ],
+  [
+    'changeIds',
+    'getCatalogUpdaterChangeIds',
+    'setCatalogUpdaterChangeIds',
+    'catalogDefaultsIdsAction',
+    'catalogUpdaterIdsEffect'
   ],
   [
     'refreshTexts',
@@ -136,7 +149,10 @@ function CatalogDefaultsEditorScope({
   const legacyImages = useLegacyCatalogImageSettings();
   const fields = FIELDS.filter(
     ([field]) =>
-      (legacyImages || field !== 'refreshImages') && (!spaceR2 || field !== 'randomLinkVariation')
+      (legacyImages || field !== 'refreshImages') &&
+      (!spaceR2 || field !== 'randomLinkVariation') &&
+      // Keeping IDs is one more tick only where the client can read it; the rest do not wait.
+      (field !== 'changeIds' || Boolean(client.getCatalogUpdaterChangeIds))
   );
   const mounted = useRef(true);
   const [owner] = useState(() => captureCatalogMutationOwner(() => mounted.current));
@@ -373,13 +389,19 @@ function CatalogDefaultsEditorScope({
             icon: <Settings2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />,
             aside: (
               <span className="catalog-defaults-summary">
+                {/* Changing IDs is what every update did: the summary names only the exception. */}
                 {saved &&
                   (fields
-                    .filter(([field]) => saved[field])
+                    .filter(([field]) => field !== 'changeIds' && saved[field])
                     .map(([field, , , label]) =>
                       field === 'growProducts' && savedCount !== null
                         ? t('catalogDefaultsGrowExactAction', { count: savedCount })
                         : t(label)
+                    )
+                    .concat(
+                      fields.some(([field]) => field === 'changeIds') && !saved.changeIds
+                        ? [t('catalogDefaultsIdsKept')]
+                        : []
                     )
                     .join(' · ') ||
                     t('catalogDefaultsEnabled', { count: 0 }))}

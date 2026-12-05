@@ -406,7 +406,8 @@ function CatalogStatusDetailsScope({
                           <dt>{t('catalogHistoryPlanned')}</dt>
                           <dd>
                             {[
-                              t('catalogUpdaterIds'),
+                              // A round that kept its IDs froze that; any other changed them.
+                              attempt.profileSnapshot.changeIds !== false && t('catalogUpdaterIds'),
                               attempt.profileSnapshot.randomLinkVariation &&
                                 t('catalogRandomLinkVariation'),
                               attempt.profileSnapshot.refreshImages &&

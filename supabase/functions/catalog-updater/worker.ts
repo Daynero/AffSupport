@@ -17,7 +17,7 @@ import {
   type CatalogDrawnImage,
   type CatalogImageDrawOptions
 } from '../_shared/catalog-image-rows.ts';
-import { rebuildCatalogRows, retryDelaySeconds } from '../_shared/catalog-updater.ts';
+import { catalogIdsOf, rebuildCatalogRows, retryDelaySeconds } from '../_shared/catalog-updater.ts';
 import type { GoogleDriveClient } from '../_shared/drive.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { createCatalogImageSharer } from '../_shared/catalog-image-sharing.ts';
@@ -69,6 +69,8 @@ const ORPHAN_LIMIT = 10;
 // Sheets reads of one nonvideo update: tabs with the marker, the preserved column before the
 // write; the marker and the column after it. An image catalog keeps a second column.
 const SHEETS_READS = { video: 4, image: 6 } as const;
+// Reading the ID column of a sheet the records name no IDs for: its tabs, then the column.
+const SHEET_ID_READS = 2;
 // A wait this short is reserved and slept through in place (the next caller waits behind it);
 // a longer one hands the round back until then. Claims stop after the tick's budget, so one
 // request still ends well inside the dispatcher's sixty seconds.
@@ -84,14 +86,41 @@ class SheetsBudgetSpent extends Error {
 }
 
 /** Take the reads of one update, sleeping through a reserved short wait and no more. */
-async function takeSheetsReads(deps: CatalogUpdaterDeps, item: ClaimedCatalog): Promise<void> {
+async function takeSheetsReads(
+  deps: CatalogUpdaterDeps,
+  item: ClaimedCatalog,
+  reads: number = SHEETS_READS[item.creatives?.kind === 'image' ? 'image' : 'video']
+): Promise<void> {
   if (!deps.takeSheetsReads) return;
-  const reads = SHEETS_READS[item.creatives?.kind === 'image' ? 'image' : 'video'];
   const maxWaitMs = deps.sleep ? INLINE_SHEETS_WAIT_MS : 0;
   const waitMs = await deps.takeSheetsReads(item.credentialId, reads, maxWaitMs);
   if (waitMs <= 0) return;
   if (waitMs > maxWaitMs || !deps.sleep) throw new SheetsBudgetSpent(waitMs);
   await deps.sleep(waitMs);
+}
+
+/**
+ * The IDs the catalog's products carry now, for a round that keeps them; null when nothing can
+ * say. The records come first. A catalog last written before IDs were recorded is read back:
+ * a feed from itself, a sheet from its ID column. What comes back is used only when it names
+ * every product once, so a column someone edited by hand never stops the update: the round
+ * then writes fresh IDs, says so in its changes, and records them for the next round to keep.
+ * A read that fails is another matter: it fails the round, which is retried.
+ */
+async function currentProductIds(
+  deps: CatalogUpdaterDeps,
+  item: ClaimedCatalog,
+  recorded: readonly string[] | null,
+  nonVideo: CatalogNonVideoUpdate | undefined,
+  feeds: CatalogFeedUpdater | undefined
+): Promise<string[] | null> {
+  const count = item.productCount;
+  const known = catalogIdsOf(recorded, count) ?? catalogIdsOf(nonVideo?.productIds, count);
+  if (known) return known;
+  if (feeds) return catalogIdsOf(await feeds.productIds?.(item), count);
+  if (nonVideo || !deps.readSheetIds) return null;
+  await takeSheetsReads(deps, item, SHEET_ID_READS);
+  return catalogIdsOf(await deps.readSheetIds(item), count);
 }
 
 export type UpdaterDrive = Pick<
@@ -158,6 +187,8 @@ export interface CatalogNonVideoUpdate {
   /** 062: H cells of an image catalog, as stored; only the publication lane writes them. */
   imageCells?: readonly string[];
   recipeRowIds?: readonly string[];
+  /** The ID cells as stored, for a catalog that keeps its IDs and has none on record. */
+  productIds?: readonly string[];
   write(rows: Cell[][], marker: string): Promise<void>;
   verify(marker: string): Promise<void>;
 }
@@ -236,6 +267,17 @@ export interface CatalogUpdaterDeps {
    * the catalog says none and the worker draws 1–5. Absent on a stack without the setting.
    */
   readGrowCount?(catalogId: string): Promise<number | null>;
+  /**
+   * Null when the held round changes its IDs — the default, and every stack without the
+   * setting. Otherwise the round keeps them: `ids` are the ones on record for the products
+   * the catalog has, in row order, or null when the records name none.
+   */
+  readKeptIds?(catalogId: string): Promise<{ ids: readonly string[] | null } | null>;
+  /**
+   * The ID cells a Drive sheet holds now, product rows only; null when the sheet has no
+   * catalog tab to read. Asked only for a catalog that keeps its IDs and has none on record.
+   */
+  readSheetIds?(item: ClaimedCatalog): Promise<readonly string[] | null>;
   /** Pictures from the space's pool, none repeated until the pool is spent (024). */
   drawImages?(
     teamId: string,
@@ -947,6 +989,13 @@ async function updateOne(
           : null
       );
     if (nonVideo && nonVideo.productCount !== count) throw new TeamFunctionError('SOURCE_CHANGED');
+    // Owner, 2026-12-05: a catalog may keep its IDs. A failed read fails the round (it is
+    // retried): writing fresh IDs instead would change what the person asked to keep.
+    const keeping = (await deps.readKeptIds?.(item.catalogId)) ?? null;
+    const keptIds = keeping
+      ? await currentProductIds(deps, item, keeping.ids, nonVideo, feeds)
+      : null;
+    if (keeping && !keptIds) deps.log('[catalog-updater] ids to keep unknown', item.catalogId);
     await deps.progress(item.catalogId, 'refreshing').catch(() => false);
     let rows: ProductCatalogRowValues[] | undefined;
     let textsChanged = false;
@@ -1046,7 +1095,8 @@ async function updateOne(
           : {}),
       ...(nonVideo && grownLayout?.kind === 'image'
         ? { preservedImageCells: nonVideo.imageCells }
-        : {})
+        : {}),
+      ...(keptIds ? { keptIds } : {})
     });
     const bytes =
       nonVideo || feeds
@@ -1074,16 +1124,16 @@ async function updateOne(
     // 062: the snapshot is replaced as a whole on completion; the creatives travel with it.
     if (grownLayout)
       became.snapshot = { ...became.snapshot, ...catalogCreativeSnapshot(grownLayout) };
-    if (nonVideo) {
-      const idColumn = PRODUCT_CATALOG_TEMPLATE.findIndex(
-        column => column.source.kind === 'contentId'
-      );
-      became.snapshot = {
-        ...became.snapshot,
-        _catalogPublicIds: builtRows.slice(2).map(row => String(row[idColumn]!.v)),
-        ...(nonVideo.recipeRowIds ? { _catalogRecipeRowIds: nonVideo.recipeRowIds } : {})
-      };
-    }
+    // The IDs this write carries are recorded with every update, whoever writes the sheet: a
+    // catalog that is later told to keep its IDs then has them on record.
+    const idColumn = PRODUCT_CATALOG_TEMPLATE.findIndex(
+      column => column.source.kind === 'contentId'
+    );
+    became.snapshot = {
+      ...became.snapshot,
+      _catalogPublicIds: builtRows.slice(2).map(row => String(row[idColumn]!.v)),
+      ...(nonVideo?.recipeRowIds ? { _catalogRecipeRowIds: nonVideo.recipeRowIds } : {})
+    };
     // The sheet's version and the two picture checks do not depend on each other: one is a
     // Google read, the others are database reads that take up to a second each with a large
     // pool. They go out together and are judged in their old order, so the first failure
@@ -1149,7 +1199,7 @@ async function updateOne(
     }
     await deps
       .recordChanges(item.catalogId, {
-        productIds: true,
+        productIds: !keptIds,
         linksVaried: !nonVideo && item.randomLinkVariation !== false,
         imagesRefreshed: Boolean(
           rows?.some(

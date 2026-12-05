@@ -1,4 +1,8 @@
-import { createCatalogNonVideoUpdater, CATALOG_NONVIDEO_MARKER } from './nonvideo-writer.ts';
+import {
+  createCatalogNonVideoUpdater,
+  readCatalogSheetIds,
+  CATALOG_NONVIDEO_MARKER
+} from './nonvideo-writer.ts';
 import { createCatalogFeedUpdater } from './feed-writer.ts';
 import { catalogFeedStoreFromEnv } from '../_shared/catalog-feed-store.ts';
 import {
@@ -411,6 +415,21 @@ Deno.serve(async request => {
               throw new TeamFunctionError('INVALID_RESPONSE');
             return value;
           },
+          readKeptIds: async catalogId => {
+            const value = await rpcValue(service, 'service_catalog_update_kept_ids', {
+              p_item: catalogId,
+              p_worker: workerId
+            });
+            if (value === null) return null;
+            if (
+              !isRecord(value) ||
+              (value.ids !== null &&
+                (!Array.isArray(value.ids) || value.ids.some(id => typeof id !== 'string')))
+            )
+              throw new TeamFunctionError('INVALID_RESPONSE');
+            return { ids: value.ids as string[] | null };
+          },
+          readSheetIds: async item => readCatalogSheetIds(await driveFor(item.credentialId), item),
           readImageLink: async teamId => {
             const rows = await rpcValue(service, 'service_get_team_product_catalog_settings', {
               p_team: teamId
