@@ -15,6 +15,7 @@ vi.mock('../apps/web/src/analytics/service', () => ({ analytics: { track } }));
 const permissions = vi.hoisted(() => ({ editable: true }));
 vi.mock('../apps/web/src/team/TeamContext', () => ({
   useTeam: () => ({ can: () => permissions.editable }),
+  useOptionalTeam: () => null,
   useLegacyCatalogImageSettings: () => true
 }));
 beforeEach(() => {

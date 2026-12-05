@@ -84,7 +84,7 @@ $$;
 select is(private.catalog_round_grow_count('{"growProducts":true,"growCount":7}'),7,'a growing round with a number adds that number');
 select is(private.catalog_round_grow_count('{"growProducts":true}'),null,'a growing round without a number keeps the old draw');
 select is(private.catalog_round_grow_count('{"growProducts":false,"growCount":7}'),null,'a round that does not grow adds nothing');
-select is(private.catalog_round_grow_count('{"growProducts":true,"growCount":51}'),null,'a number out of range is not followed');
+select is(private.catalog_round_grow_count('{"growProducts":true,"growCount":2501}'),null,'a number out of range is not followed');
 select is(private.catalog_round_grow_count('{"growProducts":true,"growCount":"7"}'),null,'nor is one that is not a number');
 
 -- 2. The round keeps the number it started with.
@@ -110,7 +110,7 @@ select is((select product_count from private.catalog_growth_video_recipes where 
 create temporary table full_sheet as select pg_temp.catalog('full',395,3) id;
 create temporary table full_round as select pg_temp.round((select id from full_sheet),true,50) id;
 select private.prepare_catalog_growth_video_recipe((select id from full_sheet),'worker');
-select is((select product_count from private.catalog_growth_video_recipes where attempt_id=(select id from full_round)),400,'a sheet never goes past 400 products');
+select is((select product_count from private.catalog_growth_video_recipes where attempt_id=(select id from full_round)),400,'a sheet of a Drive space never goes past 400 products');
 
 create temporary table off as select pg_temp.catalog('off',4,2) id;
 create temporary table off_round as select pg_temp.round((select id from off),false,9) id;
@@ -143,7 +143,7 @@ select is((select grow_count from public.list_team_catalog_update_profiles('c096
 select is((select (p->>'grow_count')::integer from jsonb_array_elements(public.list_team_catalog_manager_snapshot('c0960000-0000-4000-8000-000000000011')->'profiles') p where p->>'catalog_material_id'=(select id from said)::text),12,'and so does the manager''s snapshot');
 select ok(has_function_privilege('authenticated','public.list_team_catalog_update_profiles(uuid)','execute') and not has_function_privilege('anon','public.list_team_catalog_update_profiles(uuid)','execute'),'the list keeps its grants');
 select throws_ok($$select public.patch_team_catalog_update_profile('c0960000-0000-4000-8000-000000000011',(select id from said),2,'{"growCount":0}')$$,'22023','INVALID_INPUT','zero is not a number of products');
-select throws_ok($$select public.patch_team_catalog_update_profile('c0960000-0000-4000-8000-000000000011',(select id from said),2,'{"growCount":51}')$$,'22023','INVALID_INPUT','fifty is the most');
+select throws_ok($$select public.patch_team_catalog_update_profile('c0960000-0000-4000-8000-000000000011',(select id from said),2,'{"growCount":2501}')$$,'22023','INVALID_INPUT','2 500 is the most');
 select throws_ok($$select public.patch_team_catalog_update_profile('c0960000-0000-4000-8000-000000000011',(select id from said),2,'{"growCount":2.5}')$$,'22023','INVALID_INPUT','a fraction is refused');
 select throws_ok($$select public.patch_team_catalog_update_profile('c0960000-0000-4000-8000-000000000011',(select id from said),2,'{"growCount":"12"}')$$,'22023','INVALID_INPUT','text is refused');
 select is(public.patch_team_catalog_update_profile('c0960000-0000-4000-8000-000000000011',(select id from said),2,'{"growCount":null}')->'growCount','null'::jsonb,'null goes back to the 1–5 draw');

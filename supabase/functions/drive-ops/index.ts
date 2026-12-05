@@ -134,7 +134,7 @@ import {
   consolidateGeneratedFolders
 } from '../_shared/drive-cache.ts';
 import { corsHeadersForRequest, corsPreflight } from '../_shared/cors.ts';
-import { spaceStorageBackendOf } from '../_shared/space-storage-backend.ts';
+import { cappedCatalogRequest, spaceStorageBackendOf } from '../_shared/space-storage-backend.ts';
 import { catalogFeedStoreFromEnv } from '../_shared/catalog-feed-store.ts';
 import { SpaceR2, readSpaceR2Config } from '../_shared/r2-space.ts';
 import { spaceCreativeImageSource } from './catalog-space-creative-images.ts';
@@ -4707,8 +4707,11 @@ Deno.serve(async request => {
         : body;
       if (acceptedBody.catalogVideoProtocolVersion === 1)
         assertExpectedMutationActor(body.expectedActorId, userId);
-      const catalogBody = { ...acceptedBody };
+      let catalogBody = { ...acceptedBody };
       if (catalogBody.catalogVideoProtocolVersion === 1) delete catalogBody.expectedActorId;
+      // 20261229600000: a Drive space makes at most 400 products; a resume keeps what was accepted.
+      if (!path.endsWith('/resume'))
+        catalogBody = await cappedCatalogRequest(configured.service, userId, catalogBody);
       const catalogRequest = parseCreateProductCatalogRequest(catalogBody);
       if (catalogRequest.catalogVideoProtocolVersion === 1)
         assertExpectedMutationActor(body.expectedActorId, userId);

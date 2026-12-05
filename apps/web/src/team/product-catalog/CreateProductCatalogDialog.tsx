@@ -68,11 +68,12 @@ import { plannedCatalogName, usableNameSnapshot, type CatalogNameTemplate } from
 import type { CatalogNameSnapshot } from '../../api/team';
 import {
   PRODUCT_COUNT_DEFAULT,
-  PRODUCT_COUNT_DIGITS,
   SOURCE_LINK_MAX,
+  clampedCountText,
   validateProductCount,
   validateWebLink
 } from './limits';
+import { useProductCountMax } from './useProductCountMax';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import {
   catalogDurationPreferenceKey,
@@ -360,8 +361,14 @@ export function CreateProductCatalogDialog({
   const countId = useId();
 
   const [link, setLink] = useState(replaces?.sourceLink ?? '');
-  const [count, setCount] = useState(
-    String(replaces?.productCount ?? initialCount ?? PRODUCT_COUNT_DEFAULT)
+  // A Drive space's catalog holds 400, an R2 space's 2 500 (owner, 2026-12-05). A catalog made
+  // before, with more, is made again with what its space holds now.
+  const countMax = useProductCountMax(teamId);
+  const [count, setCount] = useState(() =>
+    clampedCountText(
+      String(replaces?.productCount ?? initialCount ?? PRODUCT_COUNT_DEFAULT),
+      countMax.max
+    )
   );
   const [touched, setTouched] = useState({ link: false, count: false });
   const [restitch, setRestitch] = useState(false);
@@ -605,7 +612,7 @@ export function CreateProductCatalogDialog({
   }, [restitch, restitchDefaults, restitchLoadError, restitchReadCommit]);
 
   const linkCheck = validateWebLink(link, SOURCE_LINK_MAX);
-  const countCheck = validateProductCount(count);
+  const countCheck = validateProductCount(count, countMax.max);
   const durationMode = duration.finalDurationMode;
   const customSeconds = duration.customFinalDurationSeconds ?? null;
   const durationValid =
@@ -868,7 +875,7 @@ export function CreateProductCatalogDialog({
         refused && !localPreparationFailure
           ? t('launchesCatalogExecutorRequired')
           : key
-            ? t(key)
+            ? t(key, { max: countMax.text })
             : teamErrorMessageFor(error, t);
       setFailure(text);
       const code =
@@ -1423,12 +1430,14 @@ export function CreateProductCatalogDialog({
                   {t('productCatalogCountLabel')}
                   {/* The bounds are said by the hint to a reader; on screen they are this. */}
                   <span className="product-catalog-count-limit" aria-hidden="true">
-                    {t('productCatalogCountRange')}
+                    {t('productCatalogCountRange', { max: countMax.text })}
                   </span>
                 </>
               }
               htmlFor={countId}
-              error={countError ? t('productCatalogCountInvalid') : undefined}
+              error={
+                countError ? t('productCatalogCountInvalid', { max: countMax.text }) : undefined
+              }
             >
               <Input
                 id={countId}
@@ -1436,18 +1445,16 @@ export function CreateProductCatalogDialog({
                 inputMode="numeric"
                 width="narrow"
                 required
-                maxLength={PRODUCT_COUNT_DIGITS}
+                maxLength={String(countMax.max).length}
                 value={count}
                 disabled={busy}
                 invalid={countError}
                 aria-describedby={`${countId}-hint`}
-                onChange={event =>
-                  setCount(event.target.value.replace(/[^\d]/gu, '').slice(0, PRODUCT_COUNT_DIGITS))
-                }
+                onChange={event => setCount(clampedCountText(event.target.value, countMax.max))}
                 onBlur={() => setTouched(current => ({ ...current, count: true }))}
               />
               <span id={`${countId}-hint`} className="sr-only">
-                {t('productCatalogCountHint')}
+                {t('productCatalogCountHint', { max: countMax.text })}
               </span>
             </FormField>
           </div>

@@ -179,3 +179,43 @@ describe('pictures for a catalog longer than one draw', () => {
     expect(distinctImageBatches([])).toEqual([]);
   });
 });
+
+// Owner, 2026-12-05: 2 500 is an R2 space's; a Google Drive space goes back to 400 — «жодним
+// способом не більше … тільки не помилками а запобіжниками».
+describe('a Google Drive space', () => {
+  it('holds 400 products a catalog on both sides, and an R2 space 2 500', () => {
+    expect(web.DRIVE_PRODUCT_COUNT_MAX).toBe(400);
+    expect(edge.DRIVE_PRODUCT_COUNT_MAX).toBe(web.DRIVE_PRODUCT_COUNT_MAX);
+    expect(web.productCountMaxFor(false)).toBe(400);
+    expect(web.productCountMaxFor(true)).toBe(web.PRODUCT_COUNT_MAX);
+  });
+
+  it('brings a typed count down to the cap instead of refusing it', () => {
+    expect(web.clampedCountText('900', 400)).toBe('400');
+    expect(web.clampedCountText('400', 400)).toBe('400');
+    expect(web.clampedCountText('0042', 400)).toBe('42');
+    expect(web.clampedCountText('12a3', 2_500)).toBe('123');
+    expect(web.clampedCountText('987654', 2_500)).toBe('2500');
+    expect(web.clampedCountText('', 400)).toBe('');
+    expect(web.validateProductCount('401', 400).ok).toBe(false);
+    expect(web.validateProductCount('400', 400).ok).toBe(true);
+  });
+
+  it('is held by the database too: quick catalogs, launches, creating and growing', () => {
+    const sql = readFileSync(
+      'supabase/migrations/20261229600000_drive_catalog_cap_400.sql',
+      'utf8'
+    );
+    expect(sql).toMatch(/then 2500 else 400 end/u);
+    for (const target of [
+      'service_admit_quick_catalogs',
+      'service_begin_catalog_intent',
+      'capture_catalog_round_video_snapshot',
+      'catalog_nonvideo_update_context',
+      'prepare_catalog_growth_video_recipe',
+      'set_team_catalog_updater_grow_count_as_actor'
+    ])
+      expect(sql).toContain(target);
+    expect(sql).toMatch(/before insert or update of draft_config on public\.team_launches/u);
+  });
+});

@@ -3,6 +3,7 @@ import { Button, FormField, Input, Popover, SegmentedControl } from '../../compo
 import { CATALOG_GROW_COUNT_MAX, clampedGrowCountText } from '../../api/team';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
+import { useProductCountMax } from '../product-catalog/useProductCountMax';
 
 /**
  * How many products an update adds (owner, 2026-12-04): the 1–5 draw, or the person's own number.
@@ -54,6 +55,8 @@ export function CatalogGrowCountChoice({
   after?: ReactNode;
 }) {
   const { t } = useI18n();
+  // A Drive space's catalog holds 400, so it never grows by more (owner, 2026-12-05).
+  const countMax = useProductCountMax();
   // The number last typed comes back when «my number» is chosen again in the same sitting.
   const typed = useRef(draft.mode === 'exact' ? draft.text : '3');
   if (draft.mode === 'exact' && draft.text !== '') typed.current = draft.text;
@@ -84,7 +87,7 @@ export function CatalogGrowCountChoice({
             onChange={event =>
               onChange({
                 mode: 'exact',
-                text: clampedGrowCountText(event.target.value)
+                text: clampedGrowCountText(event.target.value, countMax.max)
               })
             }
           />
@@ -109,6 +112,7 @@ export function CatalogProfileGrowCount({
   onSave(value: number | null): Promise<void>;
 }) {
   const { t } = useI18n();
+  const countMax = useProductCountMax();
   const [draft, setDraft] = useState<GrowCountDraft>(() => growCountDraft(value)),
     [pending, setPending] = useState(false),
     [error, setError] = useState<string | null>(null);
@@ -160,7 +164,7 @@ export function CatalogProfileGrowCount({
       <CatalogGrowCountChoice
         draft={draft}
         disabled={disabled || pending}
-        help={t('catalogGrowCountFuture')}
+        help={t('catalogGrowCountFuture', { max: countMax.text })}
         error={conflict ? t('catalogUpdaterProfileConflict') : (error ?? undefined)}
         onChange={next => {
           if (!dirty) base.current = value;

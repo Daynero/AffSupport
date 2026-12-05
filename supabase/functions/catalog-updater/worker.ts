@@ -25,6 +25,7 @@ import {
   PRODUCT_CATALOG_TEMPLATE,
   PRODUCT_CATALOG_SHEET_NAME,
   SPREADSHEET_MIME_TYPE,
+  DRIVE_PRODUCT_COUNT_MAX,
   PRODUCT_COUNT_MAX,
   randomPrice,
   automaticCatalogRow,
@@ -650,21 +651,30 @@ const rowsOf = (item: ClaimedCatalog, count: number): ProductCatalogRowValues[] 
 export const GROW_COUNT_MAX = PRODUCT_COUNT_MAX;
 
 /**
+ * The most products a catalog may grow to in its space (20261229600000): a feed catalog lives in
+ * an R2 space, any other in a Google Drive space, which holds 400.
+ */
+export const productCountCap = (item: { feed?: unknown }): number =>
+  item.feed ? PRODUCT_COUNT_MAX : DRIVE_PRODUCT_COUNT_MAX;
+
+/**
  * One to five more products than the sheet holds — or exactly `exact` more when the catalog says
- * a number (owner, 2026-12-04) — and never past `PRODUCT_COUNT_MAX`, what a catalog may hold.
+ * a number (owner, 2026-12-04) — and never past `cap`, what a catalog of its space may hold. A
+ * catalog already past it (a Drive catalog made before 400 came back) keeps what it has.
  */
 export function grownCount(
   productCount: number,
   grow: boolean,
   random: () => number = Math.random,
-  exact: number | null = null
+  exact: number | null = null,
+  cap: number = PRODUCT_COUNT_MAX
 ): number {
   if (!grow) return productCount;
   const added =
     exact !== null && Number.isSafeInteger(exact) && exact >= 1 && exact <= GROW_COUNT_MAX
       ? exact
       : 1 + Math.floor(random() * 5);
-  return Math.min(PRODUCT_COUNT_MAX, productCount + added);
+  return Math.max(productCount, Math.min(cap, productCount + added));
 }
 
 /**
@@ -950,7 +960,7 @@ async function updateOne(
       if (
         item.growProducts &&
         nonVideo.productCount === item.productCount &&
-        item.productCount < PRODUCT_COUNT_MAX
+        item.productCount < productCountCap(item)
       )
         throw new TeamFunctionError('CATALOG_PUBLICATION_PENDING', { retryable: false });
     }
@@ -984,9 +994,10 @@ async function updateOne(
         Math.random,
         // Read only when this worker decides the number itself. A failed read fails the round
         // (it is retried): drawing 1–5 instead would add a number the person did not ask for.
-        item.growProducts === true && item.productCount < PRODUCT_COUNT_MAX
+        item.growProducts === true && item.productCount < productCountCap(item)
           ? ((await deps.readGrowCount?.(item.catalogId)) ?? null)
-          : null
+          : null,
+        productCountCap(item)
       );
     if (nonVideo && nonVideo.productCount !== count) throw new TeamFunctionError('SOURCE_CHANGED');
     // Owner, 2026-12-05: a catalog may keep its IDs. A failed read fails the round (it is

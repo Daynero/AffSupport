@@ -53,6 +53,12 @@ export const PRODUCT_COUNT_MIN = 1;
  */
 export const PRODUCT_COUNT_MAX = 2_500;
 /**
+ * The most products a catalog of a Google Drive space holds (owner, 2026-12-05): its sheet is
+ * written through Google, and 400 is what it has run on. `PRODUCT_COUNT_MAX` is an R2 space's.
+ * The database holds the same number (`private.catalog_product_cap`, 20261229600000).
+ */
+export const DRIVE_PRODUCT_COUNT_MAX = 400;
+/**
  * How many different videos or pictures one catalog shows (re-stitch variations, creatives).
  * Unchanged by the product limit: each is a file somebody has to make.
  */

@@ -13,6 +13,25 @@ export const PRODUCT_COUNT_MIN = 1;
 export const PRODUCT_COUNT_MAX = 2_500;
 /** The longest count a field takes: the digits of `PRODUCT_COUNT_MAX`. */
 export const PRODUCT_COUNT_DIGITS = String(PRODUCT_COUNT_MAX).length;
+/**
+ * A catalog of a Google Drive space holds at most 400 products (owner, 2026-12-05); an R2 space
+ * holds `PRODUCT_COUNT_MAX`. The server holds the same (`DRIVE_PRODUCT_COUNT_MAX`).
+ */
+export const DRIVE_PRODUCT_COUNT_MAX = 400;
+/** The most products a catalog of the space holds. */
+export const productCountMaxFor = (r2Space: boolean): number =>
+  r2Space ? PRODUCT_COUNT_MAX : DRIVE_PRODUCT_COUNT_MAX;
+
+/**
+ * A typed count as the field keeps it (owner, 2026-12-05: «жодним способом не більше … тільки не
+ * помилками а запобіжниками»): digits only, no leading zeros, and above `max` it reads as `max`.
+ * Empty while nothing is typed.
+ */
+export function clampedCountText(raw: string, max: number): string {
+  const digits = raw.replace(/[^\d]/gu, '').replace(/^0+/u, '').slice(0, 6);
+  if (digits === '') return '';
+  return String(Math.min(max, Number(digits)));
+}
 export const PRODUCT_COUNT_DEFAULT = 100;
 export const PRICE_MIN = 1;
 export const PRICE_MAX = 999_999;
@@ -23,12 +42,12 @@ export const SOURCE_LINK_MAX = 8192;
 
 export type FieldCheck<T> = { ok: true; value: T } | { ok: false; reason: 'required' | 'invalid' };
 
-export function validateProductCount(raw: string): FieldCheck<number> {
+export function validateProductCount(raw: string, max = PRODUCT_COUNT_MAX): FieldCheck<number> {
   const digits = raw.trim();
   if (digits === '') return { ok: false, reason: 'required' };
   if (!/^\d{1,6}$/u.test(digits)) return { ok: false, reason: 'invalid' };
   const count = Number(digits);
-  return count >= PRODUCT_COUNT_MIN && count <= PRODUCT_COUNT_MAX
+  return count >= PRODUCT_COUNT_MIN && count <= max
     ? { ok: true, value: count }
     : { ok: false, reason: 'invalid' };
 }

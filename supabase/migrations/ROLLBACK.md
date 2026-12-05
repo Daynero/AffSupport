@@ -4770,3 +4770,23 @@ show no timer; nothing else reads them.
 Adds the read-only `public.space_moved_to(uuid)`: for a member of a Drive space, the newest copy
 run's target (id, name, and whether the asker is a member there), or null. Undo: drop the
 function. The web shows no banner while it cannot read the answer.
+
+## 20261229600000 — a Google Drive space's catalogs hold 400 products
+
+Adds `private.catalog_product_cap` (2 500 in an R2 space, 400 in any other),
+`private.catalog_copies_capped`, `private.catalog_request_capped`,
+`private.launch_config_capped`, `public.service_cap_catalog_request` (service role), and three
+triggers that bring a launch draft and launch defaults down to the cap:
+`team_launches_cap_catalog`, `team_launch_defaults_cap_catalog`,
+`team_launch_offer_defaults_cap_catalog`. Patches six functions in place:
+`service_admit_quick_catalogs` (rows stored brought down), `service_begin_catalog_intent` (a new
+creation above the cap refused), `capture_catalog_round_video_snapshot`,
+`catalog_nonvideo_update_context`, `prepare_catalog_growth_video_recipe` (growth up to the cap)
+and `set_team_catalog_updater_grow_count_as_actor` (grow count no higher than the cap).
+
+Undo: drop the three triggers and their two functions; in the six functions put back the text
+this migration replaced (each `private.catalog_product_cap(…)` back to `2500`, the
+`greatest(c.product_count, …)` wrapper and the inserted refusal, grow-count line and admission
+lines removed); then drop `public.service_cap_catalog_request` and the four private functions.
+Nothing stored was rewritten, so no data needs to go back. The Edge Functions read the new
+function only when it exists (PGRST202 reads as «as sent»), so they may stay.

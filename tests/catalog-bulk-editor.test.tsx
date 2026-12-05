@@ -576,7 +576,8 @@ describe('how many products, for several catalogs at once', () => {
     // Not typed yet: nothing to save.
     expect(apply).toHaveProperty('disabled', true);
     await userEvent.type(field, '77777');
-    expect((field as HTMLInputElement).value).toBe('2500');
+    // Outside an R2 space a catalog holds 400, so it never grows by more (owner, 2026-12-05).
+    expect((field as HTMLInputElement).value).toBe('400');
     expect(screen.queryByText(/Enter a number/)).toBeNull();
     await userEvent.clear(field);
     await userEvent.type(field, '9');

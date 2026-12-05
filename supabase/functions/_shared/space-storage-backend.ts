@@ -38,3 +38,30 @@ export async function requireDriveSpace(
     throw new TeamFunctionError('STORAGE_BACKEND_MISMATCH', { retryable: false });
   }
 }
+
+/**
+ * A catalog request as it will be made in its space (20261229600000): a Google Drive space makes
+ * at most 400 products, so a larger request (an older page) is brought down — the copies of its
+ * creatives shared out again — instead of refused. An R2 space's request comes back as sent.
+ * A database without the function yet answers the request as sent.
+ */
+export async function cappedCatalogRequest(
+  client: ServiceRpcClient,
+  actorId: string,
+  body: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  if (typeof body.teamId !== 'string' || typeof body.productCount !== 'number') return body;
+  const { data, error } = await client.rpc('service_cap_catalog_request', {
+    p_team: body.teamId,
+    p_actor: actorId,
+    p_request: body
+  });
+  if (error) {
+    if (error.code === 'PGRST202') return body;
+    if (error.code === '22023') throw new TeamFunctionError('INVALID_INPUT', { retryable: false });
+    throw new TeamFunctionError('DRIVE_UNAVAILABLE', { retryable: true });
+  }
+  return data !== null && typeof data === 'object' && !Array.isArray(data)
+    ? (data as Record<string, unknown>)
+    : body;
+}
