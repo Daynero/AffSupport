@@ -1,4 +1,5 @@
 import {
+  catalogFileName,
   catalogNameValues,
   renderLaunchName
 } from '../../../packages/shared/dist/team/launches/name-template.js';
@@ -494,7 +495,7 @@ export async function executeLaunchCatalog(
                   512
                 );
                 if (!result.name) throw new TeamFunctionError('INVALID_INPUT');
-                return result.name;
+                return catalogFileName(result.name);
               }
             }
           : {}),

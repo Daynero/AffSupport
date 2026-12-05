@@ -267,3 +267,22 @@ it('stops within its budget, and when nothing comes back for a while', async () 
   );
   expect(clock).toBe(2_000);
 });
+
+it('names a catalog whose template dates it DD/MM without a slash, which no file may have', () => {
+  // Beta, 2026-12-05: «05/12 clip QA» failed every catalog of the space with INVALID_INPUT.
+  expect(
+    catalogNameFromSnapshot(
+      {
+        catalog: [
+          { kind: 'field', field: 'date', format: 'DD/MM' },
+          { kind: 'separator', text: ' ' },
+          { kind: 'field', field: 'creative' },
+          { kind: 'text', text: ' A/B' }
+        ],
+        date: '2026-12-05',
+        ordinal: 1
+      },
+      { fileName: 'clip.mp4', variant: 2, creativeCount: 1 }
+    )
+  ).toBe('05.12 clip A.B');
+});

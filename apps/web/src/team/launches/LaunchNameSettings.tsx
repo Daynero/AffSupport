@@ -9,6 +9,7 @@ import {
   CAMPAIGN_NAME_FIELDS,
   CATALOG_NAME_FIELDS,
   isLaunchNameTemplate,
+  catalogFileName,
   renderLaunchName,
   type CampaignNameField,
   type CatalogNameField,
@@ -228,8 +229,11 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   onDragging,
   blocks: stored,
   editable,
-  onChange
+  onChange,
+  fileName = false
 }: {
+  /** A catalog's name is a file's: «/» reads «.» there (catalogFileName). */
+  fileName?: boolean;
   title: string;
   fields: readonly Field[];
   example: Record<Field, string>;
@@ -341,7 +345,9 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
     const list = mirror && mirror.preview !== preview ? moved(mirror.from, mirror.to) : blocks;
     const parts = new Map<number, string>();
     if (preview)
-      renderLaunchName(list, example, nameLimit, (index, value) => parts.set(index, value));
+      renderLaunchName(list, example, nameLimit, (index, value) =>
+        parts.set(index, fileName ? catalogFileName(value) : value)
+      );
     const visibleIndices = [...parts.keys()];
     return (
       <DragDropProvider
@@ -407,7 +413,8 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
       </DragDropProvider>
     );
   };
-  const rendered = renderLaunchName(blocks, example, nameLimit).name;
+  const plain = renderLaunchName(blocks, example, nameLimit).name;
+  const rendered = fileName ? catalogFileName(plain) : plain;
   return (
     <section className="launch-name-editor" aria-label={title}>
       <div className="launch-name-sample">
@@ -520,7 +527,9 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
             </strong>
             {current.kind === 'field' ? (
               <span className="text-caption text-ink-muted">
-                {renderLaunchName([current], example, 2000).name}
+                {(fileName ? catalogFileName : String)(
+                  renderLaunchName([current], example, 2000).name
+                )}
               </span>
             ) : (
               <Input
@@ -590,7 +599,8 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
                       aria-pressed={current.format === format}
                       onClick={() => replace({ ...current, format })}
                     >
-                      {format ?? t('launchNameOriginalFormat')}
+                      {(fileName && format ? catalogFileName(format) : format) ??
+                        t('launchNameOriginalFormat')}
                     </Button>
                   ))}
                 </div>
@@ -932,6 +942,7 @@ export function LaunchNameSettings({
               )}
               <TemplateEditor
                 title={t('launchNameCatalog')}
+                fileName
                 onDragging={setDragging}
                 nameLimit={512}
                 fields={CATALOG_NAME_FIELDS}

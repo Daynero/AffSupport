@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   CATALOG_PRODUCT_COUNT_MAX,
   balanceCopies,
+  catalogFileName,
   catalogNameValues,
   draftCreatives,
   productCatalogName,
@@ -135,7 +136,7 @@ export function quickCatalogName(
     }),
     512
   );
-  return name ? unknownVariant(name) : null;
+  return name ? unknownVariant(catalogFileName(name)) : null;
 }
 
 type ReceiptRow = QuickCatalogReceipt['rows'][number];
