@@ -484,6 +484,31 @@ it('sends the product count and the deferred link set once for every row', async
   expect(rows[0]).toMatchObject({ productCount: 40, videoPublication: { mode: 'immediate' } });
 });
 
+it('names a row of a sent batch while it is being made, as the form did (beta 2026-12-05)', async () => {
+  api.submit.mockImplementation(async (_team: string, _actor: string, key: string) => ({
+    id: key,
+    attemptKey: key,
+    canceled: false,
+    rows: [
+      { ordinal: 1, catalogId: null, state: 'running', name: null, url: null, errorCode: null },
+      { ordinal: 2, catalogId: null, state: 'pending', name: null, url: null, errorCode: null }
+    ]
+  }));
+  api.read.mockReturnValue(new Promise(() => undefined));
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  expect(await screen.findByText('A_vN_catalog')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 2 catalogs' }));
+  expect(await screen.findByText('Creating the catalog')).toBeTruthy();
+  const results = screen.getAllByText('A_vN_catalog').map(name => name.closest('li')!);
+  expect(results).toHaveLength(2);
+  expect(results.every(row => row.classList.contains('quick-catalog-result'))).toBe(true);
+});
+
 it('refuses a product count out of range and says so', async () => {
   renderCatalogs();
   fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {

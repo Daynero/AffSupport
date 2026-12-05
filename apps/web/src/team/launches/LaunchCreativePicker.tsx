@@ -515,7 +515,14 @@ export function LaunchCreativePicker({
               <span className="launch-creative-drop-hint min-w-0 truncate">
                 {busy
                   ? t('launchCreativeUploading')
-                  : t(creatives.length ? 'launchCreativeDropMore' : 'launchCreativeDropHint')}
+                  : t(
+                      !creatives.length
+                        ? 'launchCreativeDropHint'
+                        : // On one line beside the chips the long hint was cut to «Перетягніть ще фай…».
+                          compact
+                          ? 'launchCreativeDropMoreShort'
+                          : 'launchCreativeDropMore'
+                    )}
               </span>
             </>
           )}

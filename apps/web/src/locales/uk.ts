@@ -1051,6 +1051,7 @@ export const uk: Record<keyof typeof en, string> = {
   launchCreativeAdd: 'Додати',
   launchCreativeDropHint: 'Перетягніть відео чи зображення сюди',
   launchCreativeDropMore: 'Перетягніть ще файли сюди',
+  launchCreativeDropMoreShort: 'Перетягніть ще',
   launchCreativeChoose: 'Обрати',
   launchCreativeRemoveOf: 'Прибрати {name}',
   launchCreativesMixed: 'В одному запуску — або відео, або зображення',
