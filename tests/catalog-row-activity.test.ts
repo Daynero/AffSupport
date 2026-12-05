@@ -8,7 +8,7 @@ import {
   catalogVideosAutoStopped,
   catalogVideosStoppable
 } from '../apps/web/src/team/catalog-updater/catalogRowActivity';
-import { needsAttention } from '../apps/web/src/team/catalog-updater/catalogRowState';
+import { needsAttention, videoKept } from '../apps/web/src/team/catalog-updater/catalogRowState';
 
 /**
  * 072 П5: one answer for what a catalog row is doing — the stop button, the lock on its settings,
@@ -285,5 +285,34 @@ describe('parseCatalogManagerRuntime', () => {
     expect(
       parseCatalogManagerRuntime({ drive_connection: { state: 'Not A State' } }).driveConnection
     ).toBeNull();
+  });
+});
+
+describe('needsAttention', () => {
+  // Owner, 2026-12-05: «Відео попереднє» is the sheet updated while the next video is made.
+  const kept = row({
+    inUpdater: true,
+    profile: {
+      restitch: true,
+      restitchStatus: 'preparing',
+      lastResult: 'partial'
+    } as CatalogRegistryRow['profile']
+  });
+
+  it('does not count a catalog that kept its video while the next one is made', () => {
+    expect(videoKept(kept)).toBe(true);
+    expect(needsAttention(kept, NOW)).toBe(false);
+  });
+
+  it('still counts a partial round without re-stitch, with an error or with a refused re-stitch', () => {
+    const profile = kept.profile!;
+    expect(needsAttention({ ...kept, profile: { ...profile, restitch: false } }, NOW)).toBe(true);
+    expect(needsAttention({ ...kept, lastUpdateError: 'DRIVE_UNAVAILABLE' }, NOW)).toBe(true);
+    expect(
+      needsAttention({ ...kept, profile: { ...profile, restitchStatus: 'blocked' } }, NOW)
+    ).toBe(true);
+    expect(needsAttention({ ...kept, profile: { ...profile, lastResult: 'failed' } }, NOW)).toBe(
+      true
+    );
   });
 });
