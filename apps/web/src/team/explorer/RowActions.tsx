@@ -91,11 +91,9 @@ export function RowActions({
   onChanged,
   onEditText,
   onProcess,
-  onCompress,
   onProcessFolder,
   onVideoTrashed,
   onDownloadRestitched,
-  onProductCatalog,
   onOpen,
   onCreateTask,
   row
@@ -161,13 +159,10 @@ export function RowActions({
     addToTask: addToTask ? () => addToTask([{ id: row.id, name: row.name }]) : undefined,
     editText: row.kind === 'transcript' && onEditText ? () => onEditText(row) : undefined,
     process: onProcess ? () => onProcess(row) : undefined,
-    compress: onCompress ? () => onCompress(row) : undefined,
     processInside:
       row.kind === 'folder' && onProcessFolder ? () => onProcessFolder(row) : undefined,
     downloadRestitched:
       row.kind === 'video' && onDownloadRestitched ? () => onDownloadRestitched(row) : undefined,
-    productCatalog:
-      row.category === 'video' && onProductCatalog ? () => onProductCatalog(row) : undefined,
     regeneratePreview:
       row.kind === 'landing'
         ? () => {

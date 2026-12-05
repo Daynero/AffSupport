@@ -3,7 +3,7 @@ import { browserDownloadVerdict, type DownloadMetadata } from './download-materi
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowDownToLine,
-  ClipboardList,
+  Rocket,
   ClipboardPaste,
   Copy,
   Eye,
@@ -13,7 +13,6 @@ import {
   GitBranch,
   Link2,
   ListPlus,
-  Minimize2,
   PencilLine,
   Scissors,
   Share2,
@@ -71,9 +70,9 @@ export const MATERIAL_ACTION_IDS = [
   'downloadRestitched',
   'copyText',
   // make
-  'productCatalog',
+  'launchQuick',
+  'launchFull',
   'transcribe',
-  'compress',
   'process',
   'processInside',
   'regeneratePreview',
@@ -258,6 +257,8 @@ const isFolder = (m: MaterialRef) => m.kind === 'folder';
 const isFile = (m: MaterialRef) => m.kind !== 'folder';
 const isVideo = (m: MaterialRef) => m.category === 'video';
 const isLanding = (m: MaterialRef) => m.category === 'landing';
+/** What a launch can carry as a creative. */
+const isCreative = (m: MaterialRef) => m.category === 'video' || m.category === 'image';
 /** A picture or a video: what "Download" cleans and "Download with metadata" does not (073). */
 const carriesMetadata = (m: MaterialRef) =>
   isFile(m) &&
@@ -454,44 +455,36 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
 
   // ── Make ──────────────────────────────────────────────────────────────────
   {
-    id: 'productCatalog',
+    id: 'launchQuick',
     group: 'make',
     order: 1,
-    labelKey: 'materialActionProductCatalog',
-    icon: ClipboardList,
-    // The owner's example. High enough to be on the tile itself, because
-    // reaching it through a menu is most of what was wrong with it.
+    labelKey: 'materialActionLaunchQuick',
+    icon: Rocket,
+    // Where «Каталог товарів» stood on the tile (owner, 2026-12-05: «в провіднику прибери
+    // каталог, зроби швидкий запуск чи детальний»): a catalog is made by a launch, named by the
+    // space's template, never by a window of its own.
     inlinePriority: 80,
-    applies: (material, context) => isVideo(material) && context.host !== 'selection',
-    available: (material, context) =>
-      all(
-        ready(material),
-        may(context, 'upload'),
-        context.storageConnected ? OK : no('STORAGE_DISCONNECTED'),
-        // An existing catalog can always be opened; only making one needs the
-        // space's defaults.
-        material.companions?.productCatalog || context.catalogSettingsReady
-          ? OK
-          : no('CATALOG_SETTINGS_MISSING')
-      )
+    applies: (material, context) =>
+      isCreative(material) && context.host !== 'selection' && context.host !== 'explorer-detail',
+    available: (material, context) => all(ready(material), may(context, 'upload'))
+  },
+  {
+    id: 'launchFull',
+    group: 'make',
+    order: 2,
+    labelKey: 'materialActionLaunchFull',
+    icon: Rocket,
+    inlinePriority: null,
+    applies: (material, context) =>
+      isCreative(material) && context.host !== 'selection' && context.host !== 'explorer-detail',
+    available: (material, context) => all(ready(material), may(context, 'edit'))
   },
   {
     id: 'transcribe',
     group: 'make',
-    order: 2,
+    order: 3,
     labelKey: 'materialActionTranscribe',
     icon: FileText,
-    inlinePriority: null,
-    applies: isVideo,
-    available: (material, context) =>
-      all(ready(material), may(context, 'process'), needsAgent(context))
-  },
-  {
-    id: 'compress',
-    group: 'make',
-    order: 3,
-    labelKey: 'materialActionCompress',
-    icon: Minimize2,
     inlinePriority: null,
     applies: isVideo,
     available: (material, context) =>

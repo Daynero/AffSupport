@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { startLaunchWith } from '../launches/launchSeed';
 import { recordOriginalResultDelivery } from '../library/original-result-analytics';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
 import {
@@ -192,7 +193,15 @@ export function useMaterialActionHost({
     note: () => setPrompt('note'),
     uploadInto: () => uploadInput.current?.open(),
     trash: () => void trashWithR2Warning(),
-    restore: () => void actions.restore()
+    restore: () => void actions.restore(),
+    launchQuick: () =>
+      startLaunchWith(teamId, 'quick', material.category === 'image' ? 'image' : 'video', [
+        { id: material.id, name: material.name }
+      ]),
+    launchFull: () =>
+      startLaunchWith(teamId, 'full', material.category === 'image' ? 'image' : 'video', [
+        { id: material.id, name: material.name }
+      ])
   };
 
   const dialogs = (

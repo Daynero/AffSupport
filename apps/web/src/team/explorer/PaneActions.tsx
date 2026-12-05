@@ -2,16 +2,13 @@ import type { TeamMaterialRow } from '@video-compressor/shared';
 import { useOptionalAddToTask } from '../tasks/AddToTask';
 import { useOptionalAgent } from '../../AgentContext';
 import { useTeam } from '../TeamContext';
-import { useState } from 'react';
-import { useI18n } from '../../i18n';
 import {
   spaceOf,
   type ActionContext,
   type MaterialCompanions,
   type MaterialRef
 } from '../materials/actions';
-import { ProductCatalogMenuDialog } from '../product-catalog/ProductCatalogMenuDialog';
-import { catalogActionWords, MaterialInlineActions } from '../materials/MaterialInlineActions';
+import { MaterialInlineActions } from '../materials/MaterialInlineActions';
 import { useMaterialActionHost } from '../materials/MaterialActionHost';
 import { useMaterialActionList } from '../materials/useMaterialActionList';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
@@ -39,7 +36,6 @@ export function PaneActions({
   onTranscribe,
   browseClient,
   onChanged,
-  onCompanionsChanged,
   companions
 }: {
   row: TeamMaterialRow;
@@ -60,8 +56,6 @@ export function PaneActions({
   /** Something was made beside this file — a catalog — so the pane reads its companions again. */
   onCompanionsChanged?: () => void;
 }) {
-  const { t } = useI18n();
-  const [catalogOpen, setCatalogOpen] = useState(false);
   const { teams, activeTeam } = useTeam();
   const space = spaceOf(teams, activeTeam, teamId);
   const agent = useOptionalAgent();
@@ -106,32 +100,15 @@ export function PaneActions({
     createTask: onCreateTask,
     addToTask: addToTask ? () => addToTask([{ id: row.id, name: row.name }]) : undefined,
     trash: onDelete,
-    transcribe: onTranscribe,
+    transcribe: onTranscribe
     // Deliberately not `copyText`: the pane carries the text surface itself,
     // which displays and copies the original transcript.
-    // The catalog dialog opens over the explorer and knows how to offer the
-    // one that exists as well as how to make a new one, so both readings of
-    // "Product catalog" land in the same place.
-    productCatalog: () => setCatalogOpen(true)
   });
 
   return (
     <>
-      <MaterialInlineActions
-        list={list}
-        name={row.name}
-        worded={{ productCatalog: catalogActionWords(companions?.productCatalog?.count, t) }}
-        className="team-explorer-pane-icons"
-      />
+      <MaterialInlineActions list={list} name={row.name} className="team-explorer-pane-icons" />
       {host.dialogs}
-      {catalogOpen && (
-        <ProductCatalogMenuDialog
-          teamId={teamId}
-          video={{ id: row.id, name: row.name, parentFolderId: row.parentFolderId }}
-          onClose={() => setCatalogOpen(false)}
-          onChanged={onCompanionsChanged}
-        />
-      )}
     </>
   );
 }

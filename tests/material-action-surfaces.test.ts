@@ -137,39 +137,31 @@ describe('one material, every surface', () => {
 });
 
 describe('the owner’s example', () => {
+  // 2026-12-05: «в провіднику прибери каталог, зроби швидкий запуск чи детальний» — a file is
+  // made into a launch, whose catalog is named by the space's template.
   const taskHost = context('task-attachment');
 
-  it('offers the product catalog on a video attached to a task', () => {
+  it('offers a quick launch on the card and a detailed one in the menu, never a catalog', () => {
     const list = resolveMaterialActions(video, taskHost, everyHandler());
     const ids = list.groups.flatMap(group => group.actions.map(entry => entry.action.id));
-    expect(ids).toContain('productCatalog');
+    expect(ids).toContain('launchQuick');
+    expect(ids).toContain('launchFull');
+    expect(ids).not.toContain('productCatalog');
+    expect(list.inline.map(entry => entry.action.id)).toContain('launchQuick');
   });
 
-  it('offers it without opening a menu', () => {
-    // Behind a menu it is still two presses further away than it should be.
-    const list = resolveMaterialActions(video, taskHost, everyHandler());
-    expect(list.inline.map(entry => entry.action.id)).toContain('productCatalog');
-  });
-
-  it('keeps it out of the way on anything that cannot have one', () => {
+  it('keeps launches out of the way on anything that cannot be a creative', () => {
     const folder: MaterialRef = { ...video, kind: 'folder', category: null };
     const list = resolveMaterialActions(folder, taskHost, everyHandler());
     const ids = list.groups.flatMap(group => group.actions.map(entry => entry.action.id));
-    expect(ids).not.toContain('productCatalog');
+    expect(ids).not.toContain('launchQuick');
+    expect(ids).not.toContain('launchFull');
   });
 
-  it('keeps it visible, with a reason, when the Drive is not connected', () => {
-    const list = resolveMaterialActions(
-      video,
-      context('task-attachment', { storageConnected: false }),
-      everyHandler()
-    );
-    const make = list.groups.find(group => group.group === 'make');
-    const catalog = make?.actions.find(entry => entry.action.id === 'productCatalog');
-    expect(catalog).toBeDefined();
-    expect(catalog?.availability).toEqual({ ok: false, reason: 'STORAGE_DISCONNECTED' });
-    // …and it does not take one of the four inline places while it cannot run.
-    expect(list.inline.map(entry => entry.action.id)).not.toContain('productCatalog');
+  it('leaves the preview pane to its own «Запустити» menu', () => {
+    const list = resolveMaterialActions(video, context('explorer-detail'), everyHandler());
+    const ids = list.groups.flatMap(group => group.actions.map(entry => entry.action.id));
+    expect(ids).not.toContain('launchQuick');
   });
 });
 
@@ -208,21 +200,5 @@ describe('companions', () => {
       .flatMap(group => group.actions)
       .find(action => action.action.id === 'copyText');
     expect(entry?.availability).toEqual({ ok: false, reason: 'NOT_READY' });
-  });
-
-  it('opens a catalog that exists even where a new one could not be made', () => {
-    const hasCatalog: MaterialRef = {
-      ...video,
-      companions: { productCatalog: { link: 'https://docs.google.com/x', productCount: 12 } }
-    };
-    const list = resolveMaterialActions(
-      hasCatalog,
-      context('explorer-detail', { catalogSettingsReady: false }),
-      everyHandler()
-    );
-    const entry = list.groups
-      .flatMap(group => group.actions)
-      .find(action => action.action.id === 'productCatalog');
-    expect(entry?.availability).toEqual({ ok: true });
   });
 });

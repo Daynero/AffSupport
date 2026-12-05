@@ -1,3 +1,5 @@
+import { navigateTo } from '../../lib/navigation';
+import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
 import {
   CATALOG_PRODUCT_COUNT_MAX,
   addCreatives,
@@ -100,4 +102,28 @@ export function withSeedCreatives(
     catalog.productCount
   );
   return { ...base, ...creativesPatch(base, next.creatives, kind ?? 'video', next.productCount) };
+}
+
+/**
+ * Open a new launch on the Launches page with these files as its creatives, quick or full —
+ * the selection bar's «Створити запуск» and a single file's «Швидкий/Детальний запуск».
+ */
+export function startLaunchWith(
+  teamId: string,
+  mode: LaunchSeedMode,
+  kind: LaunchCreativeKind,
+  materials: readonly LaunchSeedMaterial[]
+): void {
+  const key = stashLaunchSeed(teamId, { mode, kind, materials: [...materials] });
+  navigateTo(
+    buildTeamRoute({
+      spaceId: teamId,
+      section: 'launches',
+      query: {
+        ...emptyTeamRouteQuery(),
+        ...(mode === 'full' ? { launchId: 'new', launchTab: 'settings' as const } : {}),
+        launchSeed: key
+      }
+    })
+  );
 }

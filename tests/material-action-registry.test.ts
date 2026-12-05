@@ -135,19 +135,10 @@ describe('the material action registry', () => {
     }
   });
 
-  it('never offers a catalog on a folder — absent, not disabled', () => {
-    const catalog = MATERIAL_ACTIONS.find(action => action.id === 'productCatalog');
-    expect(catalog?.applies(folder, context('explorer-row'))).toBe(false);
-  });
-
-  it('keeps the catalog present and explained when the Drive is disconnected', () => {
-    const catalog = MATERIAL_ACTIONS.find(action => action.id === 'productCatalog');
-    const where = context('task-attachment', { storageConnected: false });
-    expect(catalog?.applies(video, where)).toBe(true);
-    expect(catalog?.available(video, where)).toEqual({
-      ok: false,
-      reason: 'STORAGE_DISCONNECTED'
-    });
+  it('never offers a launch on a folder — absent, not disabled', () => {
+    const launch = MATERIAL_ACTIONS.find(action => action.id === 'launchQuick');
+    expect(launch?.applies(folder, context('explorer-row'))).toBe(false);
+    expect(launch?.applies(video, context('explorer-row'))).toBe(true);
   });
 
   it('explains rather than hides what a role cannot do', () => {

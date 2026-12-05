@@ -5,9 +5,7 @@ import { Button, DropdownMenu } from '../../components/ui/index';
 import type { MenuItem } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n } from '../../i18n';
-import { navigateTo } from '../../lib/navigation';
-import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
-import { stashLaunchSeed, type LaunchSeedMode } from '../launches/launchSeed';
+import { startLaunchWith, type LaunchSeedMode } from '../launches/launchSeed';
 import type { SelectedMaterial } from './ExplorerSelection';
 
 /**
@@ -18,10 +16,13 @@ import type { SelectedMaterial } from './ExplorerSelection';
  */
 export function SelectionLaunch({
   items,
-  permissions
+  permissions,
+  label: named
 }: {
   items: readonly SelectedMaterial[];
   permissions: TeamPermissions | null;
+  /** A single file's pane says «Запустити»; the selection counts what it takes. */
+  label?: string;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -36,33 +37,23 @@ export function SelectionLaunch({
   ];
   if (!teamId || modes.length === 0) return null;
 
-  const start = (mode: LaunchSeedMode) => {
-    const key = stashLaunchSeed(teamId, {
+  const start = (mode: LaunchSeedMode) =>
+    startLaunchWith(
+      teamId,
       mode,
-      kind: videos.length ? 'video' : 'image',
-      materials: taken.map(item => ({ id: item.id, name: item.name }))
-    });
-    navigateTo(
-      buildTeamRoute({
-        spaceId: teamId,
-        section: 'launches',
-        query: {
-          ...emptyTeamRouteQuery(),
-          ...(mode === 'full' ? { launchId: 'new', launchTab: 'settings' as const } : {}),
-          launchSeed: key
-        }
-      })
+      videos.length ? 'video' : 'image',
+      taken.map(item => ({ id: item.id, name: item.name }))
     );
-  };
   const menu: MenuItem[] = modes.map(mode => ({
     id: mode,
     label: t(mode === 'quick' ? 'teamExplorerLaunchQuick' : 'teamExplorerLaunchFull'),
     onSelect: () => start(mode)
   }));
   const label =
-    taken.length < items.length
+    named ??
+    (taken.length < items.length
       ? t('teamExplorerCreateLaunchMany', { count: taken.length })
-      : t('teamExplorerCreateLaunch');
+      : t('teamExplorerCreateLaunch'));
 
   return (
     <>

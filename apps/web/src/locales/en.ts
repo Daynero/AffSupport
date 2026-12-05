@@ -3719,6 +3719,8 @@ export const en = {
   materialActionDownloadRestitched: 'Download re-stitched',
   materialActionCopyText: 'Copy the text',
   materialActionProductCatalog: 'Product catalog',
+  materialActionLaunchQuick: 'Quick launch',
+  materialActionLaunchFull: 'Detailed launch',
   materialActionProductCatalogs: 'Catalogs: {count}',
   materialActionTranscribe: 'Transcribe',
   materialActionCompress: 'Compress',
@@ -4201,8 +4203,7 @@ export const en = {
   processUnstitchReplace: 'Instead of the originals',
   processUnstitchBeside: 'Beside them',
   processUnstitchPrefix: 'Name prefix',
-  processUnstitchReplaceR2:
-    'The originals go to the space trash, where they can be restored.',
+  processUnstitchReplaceR2: 'The originals go to the space trash, where they can be restored.',
   processActionCompress: 'Compress videos',
   processScopeFile: 'This file',
   processScopeSelection: 'Selected files · {count}',

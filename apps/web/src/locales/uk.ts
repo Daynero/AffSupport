@@ -3699,6 +3699,8 @@ export const uk: Record<keyof typeof en, string> = {
   materialActionDownloadRestitched: 'Завантажити перезашите',
   materialActionCopyText: 'Скопіювати текст',
   materialActionProductCatalog: 'Каталог товарів',
+  materialActionLaunchQuick: 'Швидкий запуск',
+  materialActionLaunchFull: 'Детальний запуск',
   materialActionProductCatalogs: 'Каталоги: {count}',
   materialActionTranscribe: 'Зробити текст',
   materialActionCompress: 'Стиснути',
@@ -4173,8 +4175,7 @@ export const uk: Record<keyof typeof en, string> = {
   processUnstitchReplace: 'Замість наявних',
   processUnstitchBeside: 'Поруч',
   processUnstitchPrefix: 'Префікс назви',
-  processUnstitchReplaceR2:
-    'Оригінали підуть у кошик простору, їх можна відновити звідти.',
+  processUnstitchReplaceR2: 'Оригінали підуть у кошик простору, їх можна відновити звідти.',
   processActionCompress: 'Стиснути відео',
   processScopeFile: 'Цей файл',
   processScopeSelection: 'Виділені файли · {count}',
