@@ -70,6 +70,15 @@ function formatLaunchNameValue(
   return value;
 }
 
+/**
+ * A catalog's name is a file's name, and no file in a space may have «/» in its name (Drive and
+ * R2 alike, `[[:cntrl:]/]`). A catalog template with the date as DD/MM made every catalog fail
+ * with INVALID_INPUT (beta, 2026-12-05); there the date reads DD.MM, and any other «/» a dot.
+ */
+export function catalogFileName(name: string): string {
+  return name.replace(/\//gu, '.');
+}
+
 export function renderLaunchName<Field extends string>(
   blocks: readonly LaunchNameBlock<Field>[],
   values: Readonly<Partial<Record<Field, string>>>,

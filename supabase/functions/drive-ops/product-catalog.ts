@@ -39,6 +39,7 @@ import { isRecord } from '../_shared/validation.ts';
 import { RESTITCH_DURATION_MODES } from '../../../packages/shared/dist/team/restitch.js';
 import {
   CATALOG_NAME_FIELDS,
+  catalogFileName,
   catalogNameValues,
   isLaunchNameTemplate,
   renderLaunchName,
@@ -488,7 +489,7 @@ export function catalogNameFromSnapshot(
     512
   );
   if (!name) throw new TeamFunctionError('INVALID_INPUT');
-  return name;
+  return catalogFileName(name);
 }
 
 /** 062: the creative list of a request: distinct materials, the first is the request's video, shares add up. */

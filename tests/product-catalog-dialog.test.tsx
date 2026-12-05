@@ -744,6 +744,22 @@ describe('creating a catalog', () => {
     );
   });
 
+  it('shows a DD/MM date in the catalog name as DD.MM, since a file name has no slash', async () => {
+    const client = dialogClient({
+      nextProductCatalogVariant: vi.fn().mockResolvedValue(2),
+      readNameTemplates: vi.fn().mockResolvedValue({
+        catalog: [
+          { kind: 'field', field: 'date', format: 'DD/MM' },
+          { kind: 'separator', text: ' ' },
+          { kind: 'field', field: 'creative' }
+        ]
+      })
+    });
+    renderDialog(client);
+    const [, month, day] = new Date().toISOString().slice(0, 10).split('-');
+    expect(await screen.findByText(`${day}.${month} clip`)).toBeTruthy();
+  });
+
   it('keeps the standing name for a space without a catalog template', async () => {
     const client = dialogClient({
       nextProductCatalogVariant: vi.fn().mockResolvedValue(2),

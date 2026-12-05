@@ -1,4 +1,5 @@
 import {
+  catalogFileName,
   catalogNameValues,
   renderLaunchName,
   type CatalogNameField,
@@ -61,5 +62,5 @@ function rendered(videoName: string, variant: number, snapshot: CatalogNameSnaps
     }),
     512
   );
-  return name;
+  return catalogFileName(name);
 }
