@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TeamPermissions } from '@video-compressor/shared';
 import type { CatalogRegistryRow } from '../../api/team';
+import { isR2Space } from '../../api/space-storage';
 import { TeamApiError, teamApi } from '../../api/team';
 import type { useToasts } from '../../components/toast';
 import type { useI18n } from '../../i18n';
@@ -177,6 +178,7 @@ export function useCatalogManagerTrash({
           rows={trashRows}
           names={managerTrash.names}
           executing={managerTrash.executing?.has(group.id)}
+          forever={isR2Space(teamId)}
           uncertain={managerTrash.uncertain}
           onVisible={managerTrash.acknowledgeVisible}
           onDismiss={managerTrash.dismiss}
