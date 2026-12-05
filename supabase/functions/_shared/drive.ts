@@ -2,6 +2,14 @@ import { nativeCatalogCellRows, type NativeCatalogSheet } from './catalog-native
 import type { XlsxCell } from './xlsx.ts';
 import { TeamFunctionError, redactForLog } from './errors.ts';
 import { isRecord } from './validation.ts';
+import { PRODUCT_CATALOG_ROWS_MAX } from './product-catalog.ts';
+
+/**
+ * The tallest grid of a catalog tab this client accepts. A tab's grid is what Google keeps, not
+ * what the catalog fills: it is never shorter than the table, and a hand-grown one may be taller.
+ * Never less than the 10 000 rows it accepted while a catalog held 400 products.
+ */
+const CATALOG_GRID_ROWS_MAX = Math.max(10_000, 2 * PRODUCT_CATALOG_ROWS_MAX);
 
 export interface DriveCapabilities {
   canDownload: boolean;
@@ -1079,10 +1087,10 @@ export class GoogleDriveClient {
       !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/u.test(input.sheetName) ||
       !Number.isSafeInteger(input.rowCount) ||
       input.rowCount < (tolerant ? 1 : 3) ||
-      (!tolerant && input.rowCount > 10000) ||
+      (!tolerant && input.rowCount > CATALOG_GRID_ROWS_MAX) ||
       !Number.isSafeInteger(input.expectedRows) ||
       input.expectedRows < 3 ||
-      input.expectedRows > 402 ||
+      input.expectedRows > PRODUCT_CATALOG_ROWS_MAX ||
       (!tolerant && input.expectedRows > input.rowCount) ||
       // 081: the tolerant reader may take up to eight columns in its one request (the editor).
       (tolerant
@@ -1272,7 +1280,7 @@ export class GoogleDriveClient {
         frame.sheetId < 0 ||
         !Number.isSafeInteger(frame.rows) ||
         frame.rows < 3 ||
-        frame.rows > 402 ||
+        frame.rows > PRODUCT_CATALOG_ROWS_MAX ||
         !Number.isSafeInteger(frame.columns) ||
         frame.columns < 1 ||
         frame.columns > 64 ||
@@ -1301,13 +1309,13 @@ export class GoogleDriveClient {
           u.sheetId < 0 ||
           !Number.isSafeInteger(u.rowIndex) ||
           u.rowIndex < 0 ||
-          u.rowIndex > 10000 ||
+          u.rowIndex > CATALOG_GRID_ROWS_MAX ||
           !Number.isSafeInteger(u.columnIndex) ||
           u.columnIndex < 0 ||
           u.columnIndex >= 64 ||
           u.values.length < 1 ||
-          u.values.length > 402 ||
-          u.rowIndex + u.values.length > 10000 ||
+          u.values.length > PRODUCT_CATALOG_ROWS_MAX ||
+          u.rowIndex + u.values.length > CATALOG_GRID_ROWS_MAX ||
           u.values.some(v => typeof v !== 'string' || v.length > 8192)
       )
     )

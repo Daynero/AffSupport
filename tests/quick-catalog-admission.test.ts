@@ -29,6 +29,21 @@ it('admits catalog requests without an account or offer and lets SQL assign chil
   expect(args[1].p_requests[0]).not.toHaveProperty('idempotencyKey');
 });
 
+it('refuses a batch of more than 50 000 products together before asking the database', async () => {
+  const rpc = vi.fn(async () => ({ data: { attemptKey }, error: null }));
+  const rows = (catalogs: number, productCount: number) =>
+    Array.from({ length: catalogs }, () => ({ ...request, productCount }));
+  await expect(
+    admitQuickCatalogs({ rpc }, actorId, { teamId, attemptKey, rows: rows(21, 2_500) })
+  ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  await expect(
+    admitQuickCatalogs({ rpc }, actorId, { teamId, attemptKey, rows: rows(100, 501) })
+  ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  expect(rpc).not.toHaveBeenCalled();
+  await admitQuickCatalogs({ rpc }, actorId, { teamId, attemptKey, rows: rows(20, 2_500) });
+  expect(rpc).toHaveBeenCalledTimes(1);
+});
+
 it('settles each durable row independently after execution', async () => {
   const key = `product-catalog:${attemptKey}`;
   const row = { actorId, attemptId: attemptKey, request: { ...request, idempotencyKey: key } };

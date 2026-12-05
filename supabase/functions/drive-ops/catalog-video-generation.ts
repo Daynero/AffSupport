@@ -1,6 +1,10 @@
 import type { CatalogVideoForegroundProgressExecutor } from '../../../packages/shared/dist/team/catalog-video-foreground.js';
 import type { CatalogCreationVideoPreferences } from './product-catalog.ts';
-import type { CatalogVideoCellDelivery } from '../_shared/product-catalog.ts';
+import {
+  CATALOG_VARIANT_COUNT_MAX,
+  PRODUCT_COUNT_MAX,
+  type CatalogVideoCellDelivery
+} from '../_shared/product-catalog.ts';
 import { parseCatalogVideoPublication } from '../../../packages/shared/dist/team/catalog-publication.js';
 import { distributeVariations } from '../../../packages/shared/dist/team/launches.js';
 import { TeamFunctionError } from '../_shared/errors.ts';
@@ -312,10 +316,11 @@ export function createCatalogInitialVideoPlan(
   if (
     !Number.isSafeInteger(productCount) ||
     productCount < 1 ||
-    productCount > 400 ||
+    productCount > PRODUCT_COUNT_MAX ||
     !Number.isSafeInteger(preferences.videoVariationCount) ||
     preferences.videoVariationCount < 1 ||
-    preferences.videoVariationCount > productCount
+    preferences.videoVariationCount > productCount ||
+    preferences.videoVariationCount > CATALOG_VARIANT_COUNT_MAX
   )
     throw new TeamFunctionError('INVALID_INPUT');
   return {

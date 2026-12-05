@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { distributeVariations } from '@video-compressor/shared';
+import { CATALOG_VARIANT_COUNT_MAX, distributeVariations } from '@video-compressor/shared';
 import { FormField, Input } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import {
@@ -38,7 +38,9 @@ export function CatalogCreationVideoFields({
   // No upper bound while the product count is itself invalid: it has its own error, and «from
   // 1 to 0 variations» said nothing true (next QA 2026-11-21).
   const productLimit =
-    Number.isSafeInteger(productCount) && productCount >= 1 ? productCount : null;
+    Number.isSafeInteger(productCount) && productCount >= 1
+      ? Math.min(productCount, CATALOG_VARIANT_COUNT_MAX)
+      : null;
   const tooFew = value.variationCount !== '' && Number.isInteger(count) && count < minimum;
   const invalid =
     value.variationCount !== '' &&

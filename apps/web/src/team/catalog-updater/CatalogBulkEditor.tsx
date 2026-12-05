@@ -7,6 +7,8 @@ import { profilePatchMatches } from './profilePatchMatches';
 import type { CatalogSnapshot } from './useCatalogInlineChanges';
 import { useEffect, useRef, useState } from 'react';
 import {
+  CATALOG_PRODUCT_COUNT_MAX,
+  CATALOG_VARIANT_COUNT_MAX,
   catalogUpdateFieldAllowed,
   type CatalogUpdateProfile,
   type CatalogUpdateProfilePatch
@@ -263,9 +265,11 @@ export function CatalogBulkEditor({
       item =>
         Number.isSafeInteger(item.productCount) &&
         item.productCount! >= 1 &&
-        item.productCount! <= 400
+        item.productCount! <= CATALOG_PRODUCT_COUNT_MAX
     );
-  const countLimit = countsKnown ? Math.min(...items.map(item => item.productCount!)) : 0;
+  const countLimit = countsKnown
+    ? Math.min(CATALOG_VARIANT_COUNT_MAX, ...items.map(item => item.productCount!))
+    : 0;
   const currentCount = items.every(
     item => (item.profile.videoVariantCount ?? 1) === (items[0]?.profile.videoVariantCount ?? 1)
   )

@@ -1,7 +1,7 @@
 import { ChevronDown, FolderOpen, Monitor, Upload, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  CATALOG_PRODUCT_COUNT_MAX,
+  CATALOG_VARIANT_COUNT_MAX,
   CATALOG_VIDEO_R2_LIMITS,
   addCreatives,
   balanceCopies,
@@ -163,7 +163,7 @@ export function LaunchCreativePicker({
       return { ok: false as const, error: { kind: 'mixed' as const } };
     if (!catalogMode && picked.length !== 1)
       return { ok: false as const, error: { kind: 'selection' as const } };
-    if (catalogMode && creatives.length + picked.length > CATALOG_PRODUCT_COUNT_MAX)
+    if (catalogMode && creatives.length + picked.length > CATALOG_VARIANT_COUNT_MAX)
       return { ok: false as const, error: { kind: 'limit' as const } };
     return { ok: true as const, kind: [...kinds][0] as LaunchCreativeKind };
   };
@@ -616,7 +616,7 @@ export function LaunchCreativePicker({
                       : 'launch-creative-replace'
                   }
                   disabled={
-                    unavailable || (catalogMode && creatives.length >= CATALOG_PRODUCT_COUNT_MAX)
+                    unavailable || (catalogMode && creatives.length >= CATALOG_VARIANT_COUNT_MAX)
                   }
                   loading={busy}
                   aria-label={

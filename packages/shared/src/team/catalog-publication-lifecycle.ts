@@ -1,3 +1,5 @@
+import { CATALOG_PRODUCT_COUNT_MAX } from './catalog-video-set.js';
+
 /** Publication ownership is independent from video preparation and routine updates.
  * These decisions authorize no provider write; the server must still reserve its
  * catalog-wide writer and verify current access and the immutable target. */
@@ -189,9 +191,9 @@ export function parseCatalogPublicationTarget(raw: unknown): CatalogPublicationT
         (g.videoSetId === undefined) !== (g.recipeRevision === undefined) ||
         (g.recipeRevision !== undefined && !count(g.recipeRevision, 1, Number.MAX_SAFE_INTEGER)) ||
         (g.imageId !== undefined && (g.kind !== 'image' || !uuid(g.imageId))) ||
-        !count(g.rowStart, 0, 399) ||
-        !count(g.rowCount, 1, 400) ||
-        (g.rowStart as number) + (g.rowCount as number) > 400
+        !count(g.rowStart, 0, CATALOG_PRODUCT_COUNT_MAX - 1) ||
+        !count(g.rowCount, 1, CATALOG_PRODUCT_COUNT_MAX) ||
+        (g.rowStart as number) + (g.rowCount as number) > CATALOG_PRODUCT_COUNT_MAX
       )
         throw new Error('INVALID_INPUT');
       return Object.freeze({

@@ -738,9 +738,9 @@ describe('growing a catalog (024, US22)', () => {
     expect(vi.mocked(deps.complete).mock.calls[0]![3]).toMatchObject({ productCount: 3 });
   });
 
-  it('never grows past the four hundred a sheet may hold', () => {
-    expect(grownCount(400, true, () => 0.99)).toBe(400);
-    expect(grownCount(398, true, () => 0.99)).toBe(400);
+  it('never grows past what a catalog may hold', () => {
+    expect(grownCount(2_500, true, () => 0.99)).toBe(2_500);
+    expect(grownCount(2_498, true, () => 0.99)).toBe(2_500);
     expect(grownCount(10, true, () => 0)).toBe(11);
     expect(grownCount(10, false, () => 0.99)).toBe(10);
   });
@@ -748,7 +748,7 @@ describe('growing a catalog (024, US22)', () => {
   it('adds the exact number a catalog says, not a draw (owner, 2026-12-04)', () => {
     expect(grownCount(10, true, () => 0.99, 7)).toBe(17);
     expect(grownCount(10, true, () => 0, 50)).toBe(60);
-    expect(grownCount(395, true, () => 0, 50)).toBe(400);
+    expect(grownCount(2_495, true, () => 0, 50)).toBe(2_500);
     expect(grownCount(10, false, () => 0, 7)).toBe(10);
     // A number the server would never send falls back to the draw, never to nothing.
     expect(grownCount(10, true, () => 0, 0)).toBe(11);

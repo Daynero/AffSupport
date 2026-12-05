@@ -341,7 +341,7 @@ export const TEAM_ANALYTICS_PROPERTY_RULES: Readonly<
   launch_state: { kind: 'enum', values: LAUNCH_GENERATION_STATES },
   creative_kind: { kind: 'enum', values: ['video', 'image'] },
   creative_count: { kind: 'number', range: [1, 400], integer: true },
-  product_count: { kind: 'number', range: [1, 400], integer: true },
+  product_count: { kind: 'number', range: [1, 10_000], integer: true },
   variation_count: { kind: 'number', range: [0, 400], integer: true },
   custom_distribution: { kind: 'boolean' },
   creative_ordinal: { kind: 'number', range: [0, 399], integer: true },

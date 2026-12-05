@@ -1,7 +1,7 @@
 import { navigateTo } from '../../lib/navigation';
 import { buildTeamRoute, emptyTeamRouteQuery } from '../routes';
 import {
-  CATALOG_PRODUCT_COUNT_MAX,
+  CATALOG_VARIANT_COUNT_MAX,
   addCreatives,
   builtinLaunchCatalogConfig,
   creativesPatch,
@@ -39,7 +39,7 @@ const KEY_PATTERN = /^[A-Za-z0-9-]{8,64}$/u;
 /** Keeps the selection for the Launches page and returns the key its address carries. */
 export function stashLaunchSeed(teamId: string, seed: LaunchSeed): string | null {
   const key = crypto.randomUUID();
-  const materials = seed.materials.slice(0, CATALOG_PRODUCT_COUNT_MAX);
+  const materials = seed.materials.slice(0, CATALOG_VARIANT_COUNT_MAX);
   try {
     sessionStorage.setItem(
       PREFIX + key,
@@ -74,7 +74,7 @@ export function readLaunchSeed(teamId: string, key: string | null | undefined): 
     if (typeof id !== 'string' || !id || typeof name !== 'string' || seen.has(id)) continue;
     seen.add(id);
     materials.push({ id, name });
-    if (materials.length === CATALOG_PRODUCT_COUNT_MAX) break;
+    if (materials.length === CATALOG_VARIANT_COUNT_MAX) break;
   }
   return materials.length ? { mode: stored.mode, kind: stored.kind, materials } : null;
 }

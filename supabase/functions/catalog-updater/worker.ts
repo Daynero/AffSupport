@@ -659,7 +659,7 @@ export const GROW_COUNT_MAX = 50;
 
 /**
  * One to five more products than the sheet holds — or exactly `exact` more when the catalog says
- * a number (owner, 2026-12-04) — and never past the 400 a sheet may hold.
+ * a number (owner, 2026-12-04) — and never past `PRODUCT_COUNT_MAX`, what a catalog may hold.
  */
 export function grownCount(
   productCount: number,

@@ -9,7 +9,11 @@ import {
   type CatalogFeedStore
 } from '../_shared/catalog-feed.ts';
 import { CATALOG_IMAGE_COLUMN, catalogVideoColumnIndices } from '../_shared/catalog-updater.ts';
-import { PRODUCT_CATALOG_TEMPLATE, type Cell } from '../_shared/product-catalog.ts';
+import {
+  PRODUCT_CATALOG_TEMPLATE,
+  PRODUCT_COUNT_MAX,
+  type Cell
+} from '../_shared/product-catalog.ts';
 import { isRecord } from '../_shared/validation.ts';
 import type { CatalogNonVideoUpdate, ClaimedCatalog } from './worker.ts';
 
@@ -120,7 +124,7 @@ export function createCatalogFeedUpdater(deps: {
         typeof c.productCount !== 'number' ||
         !Number.isSafeInteger(c.productCount) ||
         c.productCount < item.productCount ||
-        c.productCount > 400
+        c.productCount > PRODUCT_COUNT_MAX
       )
         throw uncertain();
       const productCount = c.productCount;

@@ -1,6 +1,7 @@
 import type { GoogleDriveClient } from '../_shared/drive.ts';
 import { proveLiveAncestry } from '../_shared/drive.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
+import { PRODUCT_COUNT_MAX } from '../_shared/product-catalog.ts';
 
 export interface FrozenPublicationCells {
   readonly fileId: string;
@@ -50,7 +51,7 @@ export function parseFrozenPublicationCells(value: unknown): FrozenPublicationCe
     ) ||
     !Array.isArray(v.products) ||
     v.products.length < 1 ||
-    v.products.length > 400
+    v.products.length > PRODUCT_COUNT_MAX
   )
     return null;
   if (v.cellKind !== undefined && v.cellKind !== 'video' && v.cellKind !== 'image') return null;
@@ -83,7 +84,7 @@ const changed = () => new TeamFunctionError('SOURCE_CHANGED');
 async function observe(drive: PublicationCellsDrive, frozen: FrozenPublicationCells) {
   if (
     frozen.products.length < 1 ||
-    frozen.products.length > 400 ||
+    frozen.products.length > PRODUCT_COUNT_MAX ||
     new Set(frozen.products.map(p => p.id)).size !== frozen.products.length ||
     frozen.products.some(p => !p.id || !/^https:\/\//u.test(p.url))
   )

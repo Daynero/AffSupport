@@ -1,6 +1,24 @@
 import { isRecord } from './contract.js';
 
-export const CATALOG_PRODUCT_COUNT_MAX = 400;
+/**
+ * How many products one catalog may hold. Was 400 until the owner asked for no limit
+ * (2026-12-05); 2 500 is what the system carries — while a catalog is made its rows are kept in
+ * the creation's checkpoint, about 5 KB a product against 16 MiB a step. The server holds the same number as
+ * `PRODUCT_COUNT_MAX` (`supabase/functions/_shared/product-catalog.ts`, migration
+ * 20261227600000).
+ */
+export const CATALOG_PRODUCT_COUNT_MAX = 2_500;
+/**
+ * How many different videos or pictures one catalog shows: re-stitch variations, creatives of
+ * a launch. Not moved with the product limit — each is a file somebody has to make.
+ */
+export const CATALOG_VARIANT_COUNT_MAX = 400;
+/**
+ * How many products the catalogs of one quick batch may hold together. A batch is up to a
+ * hundred catalogs made at once — 40 000 products at most while a catalog held 400. Fifty
+ * thousand keeps a batch about where it was; a hundred catalogs of 2 500 would be six times it.
+ */
+export const QUICK_CATALOG_BATCH_PRODUCTS_MAX = 50_000;
 export const CATALOG_VIDEO_ASSIGNMENT_VERSION = 1;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const SEED = /^[0-9a-f]{64}$/iu;
@@ -40,6 +58,7 @@ export function parseCatalogVideoVariationCount(
   if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1)
     return invalid('invalid_count');
   if (count > effectiveProductCount) return invalid('count_exceeds_products');
+  if (count > CATALOG_VARIANT_COUNT_MAX) return invalid('invalid_count');
   if (count > 1 && restitchEnabled !== true) return invalid('restitch_required');
   return count;
 }

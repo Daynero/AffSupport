@@ -520,7 +520,29 @@ it('refuses a product count out of range and says so', async () => {
   });
   fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
   expect(api.submit).not.toHaveBeenCalled();
-  expect(screen.getByText('Enter a whole number from 1 to 400 products.')).toBeTruthy();
+  expect(screen.getByText('Enter a whole number from 1 to 2,500 products.')).toBeTruthy();
+});
+
+it('takes a count above 400 and holds the batch to 50 000 products together', () => {
+  // Owner, 2026-12-05: 900 products were refused as «1 to 400». A catalog holds 2 500 now; a
+  // batch of many such catalogs is held as a whole, and says so before anything is sent.
+  renderCatalogs();
+  const count = screen.getByRole('textbox', { name: 'Products in catalog' }) as HTMLInputElement;
+  fireEvent.change(count, { target: { value: '900' } });
+  expect(screen.queryByText(/whole number from 1 to/)).toBeNull();
+  fireEvent.change(count, { target: { value: '987654' } });
+  expect(count.value).toBe('9876');
+  expect(screen.getByText('Enter a whole number from 1 to 2,500 products.')).toBeTruthy();
+  for (let row = 1; row <= 21; row += 1) {
+    if (row > 1) fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
+    fireEvent.change(screen.getByRole('textbox', { name: `Tracking link ${row}` }), {
+      target: { value: `https://example.invalid/${row}` }
+    });
+  }
+  fireEvent.change(count, { target: { value: '2500' } });
+  expect(screen.getByText('No more than 50,000 products in one batch.')).toBeTruthy();
+  fireEvent.change(count, { target: { value: '2380' } });
+  expect(screen.queryByText('No more than 50,000 products in one batch.')).toBeNull();
 });
 
 it('fills each working row green by how far it has come, and stops when it is settled', () => {

@@ -9,7 +9,10 @@
  */
 
 export const PRODUCT_COUNT_MIN = 1;
-export const PRODUCT_COUNT_MAX = 400;
+/** What the system carries, not a product rule: see the server's `PRODUCT_COUNT_MAX`. */
+export const PRODUCT_COUNT_MAX = 2_500;
+/** The longest count a field takes: the digits of `PRODUCT_COUNT_MAX`. */
+export const PRODUCT_COUNT_DIGITS = String(PRODUCT_COUNT_MAX).length;
 export const PRODUCT_COUNT_DEFAULT = 100;
 export const PRICE_MIN = 1;
 export const PRICE_MAX = 999_999;
@@ -23,7 +26,7 @@ export type FieldCheck<T> = { ok: true; value: T } | { ok: false; reason: 'requi
 export function validateProductCount(raw: string): FieldCheck<number> {
   const digits = raw.trim();
   if (digits === '') return { ok: false, reason: 'required' };
-  if (!/^\d{1,3}$/u.test(digits)) return { ok: false, reason: 'invalid' };
+  if (!/^\d{1,6}$/u.test(digits)) return { ok: false, reason: 'invalid' };
   const count = Number(digits);
   return count >= PRODUCT_COUNT_MIN && count <= PRODUCT_COUNT_MAX
     ? { ok: true, value: count }

@@ -9,6 +9,7 @@
 
 import { TeamFunctionError } from './errors.ts';
 import {
+  PRODUCT_CATALOG_ROWS_MAX,
   PRODUCT_CATALOG_TEMPLATE,
   buildProductCatalogRows,
   catalogCreativeCells,
@@ -190,7 +191,7 @@ export function catalogNonVideoCellUpdates(
     !Number.isSafeInteger(sheetId) ||
     sheetId < 0 ||
     rows.length < 3 ||
-    rows.length > 402 ||
+    rows.length > PRODUCT_CATALOG_ROWS_MAX ||
     rows.some(row => row.length !== PRODUCT_CATALOG_TEMPLATE.length)
   )
     throw new TeamFunctionError('INVALID_INPUT');

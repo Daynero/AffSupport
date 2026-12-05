@@ -68,6 +68,7 @@ import { plannedCatalogName, usableNameSnapshot, type CatalogNameTemplate } from
 import type { CatalogNameSnapshot } from '../../api/team';
 import {
   PRODUCT_COUNT_DEFAULT,
+  PRODUCT_COUNT_DIGITS,
   SOURCE_LINK_MAX,
   validateProductCount,
   validateWebLink
@@ -1422,7 +1423,7 @@ export function CreateProductCatalogDialog({
                   {t('productCatalogCountLabel')}
                   {/* The bounds are said by the hint to a reader; on screen they are this. */}
                   <span className="product-catalog-count-limit" aria-hidden="true">
-                    1–400
+                    {t('productCatalogCountRange')}
                   </span>
                 </>
               }
@@ -1435,12 +1436,14 @@ export function CreateProductCatalogDialog({
                 inputMode="numeric"
                 width="narrow"
                 required
-                maxLength={3}
+                maxLength={PRODUCT_COUNT_DIGITS}
                 value={count}
                 disabled={busy}
                 invalid={countError}
                 aria-describedby={`${countId}-hint`}
-                onChange={event => setCount(event.target.value.replace(/[^\d]/gu, '').slice(0, 3))}
+                onChange={event =>
+                  setCount(event.target.value.replace(/[^\d]/gu, '').slice(0, PRODUCT_COUNT_DIGITS))
+                }
                 onBlur={() => setTouched(current => ({ ...current, count: true }))}
               />
               <span id={`${countId}-hint`} className="sr-only">

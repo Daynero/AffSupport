@@ -15,7 +15,7 @@ import {
   draftCreatives,
   launchCreativeAlias
 } from '../packages/shared/src/team/launches';
-import { CATALOG_PRODUCT_COUNT_MAX } from '../packages/shared/src/team/catalog-video-set';
+import { CATALOG_VARIANT_COUNT_MAX } from '../packages/shared/src/team/catalog-video-set';
 
 afterEach(() => sessionStorage.clear());
 
@@ -36,7 +36,7 @@ it('keeps the selection under a short key for this space only', () => {
   expect(readLaunchSeed(TEAM, null)).toBeNull();
 });
 
-it('drops what it cannot trust and never takes more than a catalog holds', () => {
+it('drops what it cannot trust and never takes more creatives than a launch holds', () => {
   sessionStorage.setItem(
     'soty.launch-seed.tampered-key',
     JSON.stringify({
@@ -55,9 +55,9 @@ it('drops what it cannot trust and never takes more than a catalog holds', () =>
   const key = stashLaunchSeed(TEAM, {
     mode: 'full',
     kind: 'video',
-    materials: files(CATALOG_PRODUCT_COUNT_MAX + 5)
+    materials: files(CATALOG_VARIANT_COUNT_MAX + 5)
   });
-  expect(readLaunchSeed(TEAM, key)?.materials).toHaveLength(CATALOG_PRODUCT_COUNT_MAX);
+  expect(readLaunchSeed(TEAM, key)?.materials).toHaveLength(CATALOG_VARIANT_COUNT_MAX);
 });
 
 it('writes several videos as a catalog launch’s creatives, split the way the picker splits them', () => {
