@@ -1694,6 +1694,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamBulkTrashQueued: 'У черзі',
   teamBulkTrashRunning: 'Виконується',
   teamBulkTrashConfirmed: 'У кошику',
+  teamBulkDeleteCatalogsTitle: 'Видалення каталогів',
+  teamBulkDeleteCatalogsConfirmed: 'Видалено назавжди',
   teamBulkTrashFailed: 'Помилка',
   teamBulkTrashUnknown: 'Очікуємо підтвердження',
   imageSelectionRandom: 'Випадкове активне зображення',

@@ -1710,6 +1710,8 @@ export const en = {
   teamBulkTrashQueued: 'Queued',
   teamBulkTrashRunning: 'In progress',
   teamBulkTrashConfirmed: 'Moved to trash',
+  teamBulkDeleteCatalogsTitle: 'Deleting catalogs',
+  teamBulkDeleteCatalogsConfirmed: 'Deleted forever',
   teamBulkTrashFailed: 'Failed',
   teamBulkTrashUnknown: 'Awaiting confirmation',
   imageSelectionRandom: 'Random enabled image',
