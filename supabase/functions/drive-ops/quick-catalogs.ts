@@ -104,14 +104,20 @@ export async function runQuickCatalogRows(
     naming?: ProductCatalogDeps['nameForCatalog']
   ) => Promise<unknown>,
   attemptId?: string,
-  limit = 4
+  limit = 4,
+  productBudget: number | null = QUICK_CATALOG_PRODUCTS_IN_FLIGHT
 ) {
   const owner = crypto.randomUUID();
-  const claimed = await rpc(service, 'service_claim_quick_catalog_rows', {
+  const answer = await rpc(service, 'service_claim_quick_catalog_rows', {
     p_owner: owner,
     p_limit: limit,
-    ...(attemptId ? { p_attempt: attemptId } : {})
+    ...(attemptId ? { p_attempt: attemptId } : {}),
+    ...(productBudget !== null ? { p_product_budget: productBudget } : {})
   });
+  // With a budget the answer is {rows, deferred}: rows that were due but held back for room.
+  const claimed: unknown = isRecord(answer) ? answer.rows : answer;
+  const deferred =
+    isRecord(answer) && Number.isSafeInteger(answer.deferred) ? Number(answer.deferred) : 0;
   if (!Array.isArray(claimed) || claimed.length > limit)
     throw new TeamFunctionError('INVALID_RESPONSE');
   const settled = await Promise.allSettled(
@@ -215,6 +221,7 @@ export async function runQuickCatalogRows(
   );
   return {
     claimed: claimed.length,
+    deferred,
     settled: settled.filter(result => result.status === 'fulfilled' && result.value.accepted)
       .length,
     /**
@@ -235,6 +242,16 @@ const canceledCode = (code: string | null) => code === 'PROCESS_CANCELED';
 
 /** How many rows of a batch are made at once, each lane one row at a time. */
 export const QUICK_CATALOG_LANES = 8;
+/**
+ * At most this many products in flight across every lane and every invocation (owner,
+ * 2026-12-05: «abc роби, базу не збільшуємо»). On next eight 2 500-product catalogs at once took
+ * 2.5–10+ minutes each: every lane rewrote a ~12 MB checkpoint on one Small database and they
+ * shared one invocation's CPU, so rows retried and the image pool refused. Under this budget a
+ * 2 500-product row runs alone or beside small ones, two never together; rows of 100 still get
+ * all eight lanes. A row larger than the budget runs alone. The database keeps the count, so a
+ * cron pass and a batch's own request share it (migration 20261229100000).
+ */
+export const QUICK_CATALOG_PRODUCTS_IN_FLIGHT = 4_000;
 /**
  * How long one request keeps making rows. Inside the Edge runtime's wall clock with room to
  * spare; what is left over is the minute cron's, as before.
@@ -263,7 +280,12 @@ export const QUICK_CATALOG_QUIET_MS = 30_000;
  * not — it ends when nothing is due, and the next minute picks up the rest.
  */
 export async function drainQuickCatalogs(
-  pass: () => Promise<{ claimed: number; rows: readonly { key: string; open: boolean }[] }>,
+  pass: () => Promise<{
+    claimed: number;
+    /** Rows due but held back for the products budget; another lane is making room. */
+    deferred?: number;
+    rows: readonly { key: string; open: boolean }[];
+  }>,
   options: {
     lanes?: number;
     budgetMs?: number;
@@ -292,6 +314,12 @@ export async function drainQuickCatalogs(
       }
       if (result.claimed > 0) {
         lastClaimAt = now();
+        continue;
+      }
+      // Held back for room, not idle: the rows in flight finish and free it. Waits as long as
+      // the request lasts, in a cron pass too, since the next minute would find the same.
+      if ((result.deferred ?? 0) > 0) {
+        await sleep(options.idleMs ?? QUICK_CATALOG_IDLE_MS);
         continue;
       }
       if (!options.follow || waiting.size === 0) return;

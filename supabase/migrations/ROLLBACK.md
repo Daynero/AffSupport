@@ -4687,3 +4687,15 @@ Deletes every row of `public.team_catalog_sheet_pins` (the table stays) and repl
 20261227400000 as `create or replace`. The deleted pins do not come back: the cells stay in the
 sheets as last written, and the next round writes the automatic values over them — what the owner
 asked for. The web and edge functions of the previous build work against either version.
+
+## 20261229100000 — quick catalogs claim within a budget of products in flight
+
+Replaces `public.service_claim_quick_catalog_rows(uuid, integer, uuid)` with
+`(uuid, integer, uuid, integer default null)` and adds `private.quick_catalog_row_products(jsonb)`.
+Without the new argument the function claims and answers exactly as before (a JSON array), so an
+Edge function older than this migration keeps working; the Edge function of this change passes
+`p_product_budget` and reads `{rows, deferred}`, so **apply the migration before deploying
+drive-ops**. Roll back: deploy the previous drive-ops first, then drop the 4-argument function,
+recreate the 3-argument one from 20261226650000 with its grants (service_role only), and drop
+`private.quick_catalog_row_products`. No data changes.
+
