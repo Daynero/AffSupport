@@ -54,7 +54,7 @@ it('takes a big row with the small ones but not a second big one, and says it he
   expect(first.rows.map(row => row.ordinal)).toEqual([1, 3, 4]);
   expect(first.deferred).toBe(1);
   // Still no room while those are under lease, from any claimer.
-  expect(await claim(attempt, 4_000)).toEqual({ rows: [], deferred: 1 });
+  expect(await claim(attempt, 4_000)).toMatchObject({ rows: [], deferred: 1 });
   // The first big one is done: the second goes.
   await db.root(
     "update private.quick_catalog_rows set state='ready', lease_owner=null, lease_until=null where attempt_id=$1 and ordinal=1",
@@ -77,4 +77,41 @@ it('without a budget, claims as before and answers in the old shape', async () =
   const answer = await claim(attempt, null);
   expect(Array.isArray(answer)).toBe(true);
   expect((answer as { ordinal: number }[]).map(row => row.ordinal)).toEqual([1, 2, 3]);
+});
+
+it('tells the drain when the next waiting row is due again', async () => {
+  const attempt = await batch([100, 100]);
+  await db.root(
+    "update private.quick_catalog_rows set next_attempt_at=clock_timestamp()+interval '8 seconds' where attempt_id=$1 and ordinal=2",
+    [attempt]
+  );
+  const answer = (await claim(attempt, 4_000)) as Budgeted & { nextDueInMs: number | null };
+  expect(answer.rows.map(row => row.ordinal)).toEqual([1]);
+  expect(answer.nextDueInMs).toBeGreaterThan(6_000);
+  expect(answer.nextDueInMs).toBeLessThanOrEqual(8_000);
+  await db.root(
+    "update private.quick_catalog_rows set state='ready', lease_owner=null, lease_until=null where attempt_id=$1",
+    [attempt]
+  );
+  expect(await claim(attempt, 4_000)).toMatchObject({ rows: [], nextDueInMs: null });
+});
+
+it('wakes the next request only when a row is near due, and at most once in 5 s', async () => {
+  const wake = async () =>
+    (await db.root<{ woken: boolean }>('select public.service_wake_quick_catalogs() woken'))[0]!
+      .woken;
+  await db.root('delete from private.quick_catalog_wakes');
+  // Nothing due: no wake, so a chain of requests ends.
+  expect(await wake()).toBe(false);
+  const attempt = await batch([2_500]);
+  expect(await wake()).toBe(true);
+  expect(await wake()).toBe(false);
+  await db.root(
+    "update private.quick_catalog_wakes set woken_at=clock_timestamp()-interval '6 seconds'"
+  );
+  expect(await wake()).toBe(true);
+  // A row under a live lease is someone's: that is no reason to wake.
+  await db.root('delete from private.quick_catalog_wakes');
+  await claim(attempt, 4_000);
+  expect(await wake()).toBe(false);
 });

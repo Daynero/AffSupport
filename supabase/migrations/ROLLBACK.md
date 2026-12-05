@@ -4747,3 +4747,12 @@ Undo in this order, or catalogs being made lose their rows:
 Step 1 rewrites big checkpoints again (about 9 MB each at 2 500 products), so run it when few
 catalogs are being made. Nothing outside the database changes; the Edge Functions read the
 same checkpoint object before and after.
+
+## 20261229110000 — quick catalog drains hand on to the next request
+
+Replaces `public.service_claim_quick_catalog_rows(uuid, integer, uuid, integer)` in place (same
+signature, same grants; the budgeted answer gains `nextDueInMs`), and adds
+`private.quick_catalog_wakes` (one row) and `public.service_wake_quick_catalogs()` (service_role).
+An older drive-ops ignores `nextDueInMs` and never calls the wake, so the migration can go first.
+Roll back: deploy the previous drive-ops, drop `public.service_wake_quick_catalogs()` and
+`private.quick_catalog_wakes`, and re-run the function body of 20261229100000. No data changes.

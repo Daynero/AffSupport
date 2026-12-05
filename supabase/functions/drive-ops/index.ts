@@ -78,7 +78,12 @@ import {
   recoverLaunchBatchOther,
   type LaunchBatchDeps
 } from './launch-batch.ts';
-import { admitQuickCatalogs, drainQuickCatalogs, runQuickCatalogRows } from './quick-catalogs.ts';
+import {
+  admitQuickCatalogs,
+  drainQuickCatalogs,
+  runQuickCatalogRows,
+  wakeQuickCatalogs
+} from './quick-catalogs.ts';
 import { CatalogStepYield } from './creative-image-pool.ts';
 import { launchNameTemplateReader } from './launch-name-templates.ts';
 import {
@@ -4087,10 +4092,16 @@ Deno.serve(async request => {
       const quickCatalogs = await drainQuickCatalogs(
         () => runQuickCatalogRecovery(request, configured, undefined, 1),
         { budgetMs: QUICK_CATALOG_RECOVERY_MS }
-      ).catch(error => ({
-        pending: true,
-        errorCode: mapUnknownError(error).code
-      }));
+      )
+        .then(async drained => ({
+          ...drained,
+          // The rest goes on in the next request now, not at the next minute.
+          handedOff: drained.unfinished ? await wakeQuickCatalogs(configured.service) : false
+        }))
+        .catch(error => ({
+          pending: true,
+          errorCode: mapUnknownError(error).code
+        }));
       const quickCatalogCleanup = await rpcValue(
         configured.service,
         'service_clean_canceled_quick_r2_catalogs',
@@ -4243,10 +4254,13 @@ Deno.serve(async request => {
             const backgroundRequest = new Request(request.url, { headers: request.headers });
             // Every row of the batch, several at a time, and the ones that stop to wait are
             // picked up again here rather than by the minute cron (quick-catalogs.ts).
-            await drainQuickCatalogs(
+            const drained = await drainQuickCatalogs(
               () => runQuickCatalogRecovery(backgroundRequest, configured, attemptId, 1),
               { follow: true }
             );
+            // Out of time or past its share with rows left: a fresh request goes on with them
+            // now, instead of the minute cron (next, 2026-12-05: row 7 of 8 waited ~3 min).
+            if (drained.unfinished) await wakeQuickCatalogs(configured.service);
           })().catch(error => {
             console.error('[quick catalogs] dispatch', mapUnknownError(error).code);
           })

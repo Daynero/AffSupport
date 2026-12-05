@@ -105,7 +105,7 @@ export async function runQuickCatalogRows(
   ) => Promise<unknown>,
   attemptId?: string,
   limit = 4,
-  productBudget: number | null = QUICK_CATALOG_PRODUCTS_IN_FLIGHT
+  productBudget: number | null = quickCatalogProductsInFlight()
 ) {
   const owner = crypto.randomUUID();
   const answer = await rpc(service, 'service_claim_quick_catalog_rows', {
@@ -118,6 +118,11 @@ export async function runQuickCatalogRows(
   const claimed: unknown = isRecord(answer) ? answer.rows : answer;
   const deferred =
     isRecord(answer) && Number.isSafeInteger(answer.deferred) ? Number(answer.deferred) : 0;
+  // When the next waiting row of this scope is due again; null when none is waiting.
+  const nextDueInMs =
+    isRecord(answer) && Number.isSafeInteger(answer.nextDueInMs)
+      ? Math.max(0, Number(answer.nextDueInMs))
+      : null;
   if (!Array.isArray(claimed) || claimed.length > limit)
     throw new TeamFunctionError('INVALID_RESPONSE');
   const settled = await Promise.allSettled(
@@ -219,9 +224,21 @@ export async function runQuickCatalogRows(
       return { accepted: accepted === true, open };
     })
   );
+  // What this pass made, weighed as the claim weighs it (private.quick_catalog_row_products).
+  const products = claimed.reduce<number>((sum, row) => {
+    const count = isRecord(row) && isRecord(row.request) ? row.request.productCount : undefined;
+    return (
+      sum +
+      (typeof count === 'number' && Number.isFinite(count)
+        ? Math.max(1, Math.min(100_000, Math.floor(count)))
+        : 1)
+    );
+  }, 0);
   return {
     claimed: claimed.length,
     deferred,
+    nextDueInMs,
+    products,
     settled: settled.filter(result => result.status === 'fulfilled' && result.value.accepted)
       .length,
     /**
@@ -252,18 +269,60 @@ export const QUICK_CATALOG_LANES = 8;
  * cron pass and a batch's own request share it (migration 20261229100000).
  */
 export const QUICK_CATALOG_PRODUCTS_IN_FLIGHT = 4_000;
+
 /**
- * How long one request keeps making rows. Inside the Edge runtime's wall clock with room to
- * spare; what is left over is the minute cron's, as before.
+ * The budget in force: QUICK_CATALOG_PRODUCTS_IN_FLIGHT, or the function secret of that name,
+ * so it can be raised and measured on next (7 500 = three 2 500 rows) without a release.
+ */
+export function quickCatalogProductsInFlight(): number {
+  const raw = (
+    globalThis as typeof globalThis & { Deno?: { env: { get(name: string): string | undefined } } }
+  ).Deno?.env.get('QUICK_CATALOG_PRODUCTS_IN_FLIGHT');
+  const value = raw === undefined ? NaN : Number(raw);
+  return Number.isSafeInteger(value) && value >= 500 && value <= 50_000
+    ? value
+    : QUICK_CATALOG_PRODUCTS_IN_FLIGHT;
+}
+/**
+ * How long one request keeps claiming rows. Inside the Edge runtime's wall clock with room to
+ * spare; what is left over goes to the request the drain wakes as it ends.
  */
 export const QUICK_CATALOG_DRAIN_MS = 100_000;
 /** How often an idle lane asks again while a row of the batch waits (copies, variations). */
 export const QUICK_CATALOG_IDLE_MS = 2_000;
 /**
+ * No row is claimed this close to the end of a drain's budget (next, 2026-12-05: a 2 500-product
+ * row is ~12 s of work). It is left to the request the drain wakes as it ends, which starts
+ * with a whole budget, rather than started at the edge of this one's.
+ */
+export const QUICK_CATALOG_CLAIM_MARGIN_MS = 15_000;
+/**
+ * Products one request makes before it hands the rest to a fresh one (next 20f6405e, 8 × 2 500:
+ * rows 1–6 ready by 85 s in one request, then row 7 held its lease untouched until ~265 s, the
+ * mark of an invocation that ended mid-row and left its lease to run out). Each 2 500 row
+ * rewrites a checkpoint of megabytes, so one request making a whole batch heaps up CPU and
+ * memory until the runtime stops it. Past this many a drain stops claiming and wakes the next
+ * request, which starts clean. Three 2 500-product rows; any number of small ones up to that.
+ */
+export const QUICK_CATALOG_PRODUCTS_PER_REQUEST = 7_500;
+/**
  * A waiting row is due again within seconds (settle puts it back 3–15 s out). Nothing to claim
  * for this long means the rows went elsewhere — the cron took them, or they were canceled.
  */
 export const QUICK_CATALOG_QUIET_MS = 30_000;
+
+/**
+ * Hands what a drain left to a fresh request at once (migration 20261229110000): the database
+ * wakes the recovery route when a row is claimable now or within seconds, at most once per 5 s,
+ * so drains ending together never fan out. Best effort: the minute cron is still there.
+ */
+export async function wakeQuickCatalogs(service: ServiceRpcClient): Promise<boolean> {
+  try {
+    return (await rpc(service, 'service_wake_quick_catalogs', {})) === true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Makes rows until there are none left to make, several at a time (owner, 2026-12-05: «дуже
@@ -284,30 +343,57 @@ export async function drainQuickCatalogs(
     claimed: number;
     /** Rows due but held back for the products budget; another lane is making room. */
     deferred?: number;
+    /** When the next waiting row is due again, if the claim said. */
+    nextDueInMs?: number | null;
+    /** Products of the rows this pass made. */
+    products?: number;
     rows: readonly { key: string; open: boolean }[];
   }>,
   options: {
     lanes?: number;
     budgetMs?: number;
+    /** No claim closer than this to the end of the budget; at most a third of it. */
+    marginMs?: number;
+    /** Products after which this drain stops claiming and leaves the rest to the next request. */
+    productsPerRequest?: number;
     idleMs?: number;
     follow?: boolean;
     quietMs?: number;
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
   } = {}
-): Promise<{ claimed: number }> {
+): Promise<{ claimed: number; unfinished: boolean }> {
   const lanes = Math.max(1, options.lanes ?? QUICK_CATALOG_LANES);
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
-  const deadline = now() + (options.budgetMs ?? QUICK_CATALOG_DRAIN_MS);
+  const budget = options.budgetMs ?? QUICK_CATALOG_DRAIN_MS;
+  // The last moment a lane may claim: a row started later would run past the budget's edge.
+  const lastClaim =
+    now() + budget - Math.min(options.marginMs ?? QUICK_CATALOG_CLAIM_MARGIN_MS, budget / 3);
+  const idle = options.idleMs ?? QUICK_CATALOG_IDLE_MS;
+  const productCap = options.productsPerRequest ?? QUICK_CATALOG_PRODUCTS_PER_REQUEST;
   let claimed = 0;
+  let products = 0;
+  /**
+   * Something was left when the drain ended: rows held back for room, a waiting row due soon,
+   * or a lane stopped by the clock. The caller then wakes the next request instead of leaving
+   * the rest to the minute cron.
+   */
+  let unfinished = false;
   /** Rows that went back to wait, as their last pass left them; empty once none are left. */
   const waiting = new Set<string>();
   let lastClaimAt = now();
   const lane = async () => {
-    while (now() < deadline) {
+    for (;;) {
+      if (now() >= lastClaim || products >= productCap) {
+        // Out of time, or made its share: the next request, woken by the caller, takes the
+        // rest, if there is any (the wake asks the database first).
+        unfinished = true;
+        return;
+      }
       const result = await pass();
       claimed += result.claimed;
+      products += result.products ?? 0;
       for (const row of result.rows) {
         if (row.open) waiting.add(row.key);
         else waiting.delete(row.key);
@@ -319,14 +405,25 @@ export async function drainQuickCatalogs(
       // Held back for room, not idle: the rows in flight finish and free it. Waits as long as
       // the request lasts, in a cron pass too, since the next minute would find the same.
       if ((result.deferred ?? 0) > 0) {
-        await sleep(options.idleMs ?? QUICK_CATALOG_IDLE_MS);
+        await sleep(idle);
         continue;
+      }
+      // A waiting row due again while this drain may still claim: be there when it is.
+      const nextDue = result.nextDueInMs;
+      if (typeof nextDue === 'number') {
+        if (now() + nextDue < lastClaim) {
+          lastClaimAt = now();
+          await sleep(Math.max(250, Math.min(nextDue, idle * 4)));
+          continue;
+        }
+        unfinished = true;
+        return;
       }
       if (!options.follow || waiting.size === 0) return;
       if (now() - lastClaimAt >= (options.quietMs ?? QUICK_CATALOG_QUIET_MS)) return;
-      await sleep(options.idleMs ?? QUICK_CATALOG_IDLE_MS);
+      await sleep(idle);
     }
   };
   await Promise.all(Array.from({ length: lanes }, lane));
-  return { claimed };
+  return { claimed, unfinished };
 }

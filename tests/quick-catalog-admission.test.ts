@@ -3,7 +3,9 @@ import {
   admitQuickCatalogs,
   drainQuickCatalogs,
   QUICK_CATALOG_PRODUCTS_IN_FLIGHT,
-  runQuickCatalogRows
+  QUICK_CATALOG_PRODUCTS_PER_REQUEST,
+  runQuickCatalogRows,
+  wakeQuickCatalogs
 } from '../supabase/functions/drive-ops/quick-catalogs';
 import { catalogNameFromSnapshot } from '../supabase/functions/drive-ops/product-catalog';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
@@ -63,6 +65,8 @@ it('settles each durable row independently after execution', async () => {
   await expect(runQuickCatalogRows({ rpc }, execute)).resolves.toEqual({
     claimed: 2,
     deferred: 0,
+    nextDueInMs: null,
+    products: 200,
     settled: 2,
     rows: [
       { key: `${attemptKey}:1`, open: false },
@@ -328,14 +332,119 @@ it('stops within its budget, and when nothing comes back for a while', async () 
   expect(clock).toBeLessThanOrEqual(5_000);
   pass.mockClear();
   clock = 0;
-  await drainQuickCatalogs(
+  const drained = await drainQuickCatalogs(
     async () => {
       clock += 400;
       return { claimed: 1, rows: [] };
     },
     { lanes: 1, budgetMs: 2_000, now: () => clock }
   );
-  expect(clock).toBe(2_000);
+  // No claim in the budget's last stretch (here its last third); the rest is handed on.
+  expect(clock).toBe(1_600);
+  expect(drained.unfinished).toBe(true);
+});
+
+/**
+ * next 20f6405e, 8 × 2 500 (2026-12-05): rows 1–6 ready by 85 s, row 7 from 85 to 280 s, row 8
+ * to 290 s. A row must not start at the edge of a request, and what a drain leaves goes on in
+ * the next request at once.
+ */
+it('claims no row in the last 15 s of its budget and says it left work', async () => {
+  let clock = 0;
+  const started: number[] = [];
+  const drained = await drainQuickCatalogs(
+    async () => {
+      started.push(clock);
+      clock += 12_000;
+      return { claimed: 1, products: 2_500, rows: [] };
+    },
+    { lanes: 1, budgetMs: 100_000, productsPerRequest: 1_000_000, now: () => clock }
+  );
+  expect(Math.max(...started)).toBeLessThan(85_000);
+  expect(clock).toBeLessThanOrEqual(100_000);
+  expect(drained.unfinished).toBe(true);
+});
+
+it('makes at most its share of products in one request, then hands on', async () => {
+  let clock = 0;
+  const pass = vi.fn(async () => {
+    clock += 12_000;
+    return { claimed: 1, products: 2_500, rows: [] };
+  });
+  const drained = await drainQuickCatalogs(pass, {
+    lanes: 1,
+    budgetMs: 1_000_000,
+    now: () => clock
+  });
+  expect(pass).toHaveBeenCalledTimes(QUICK_CATALOG_PRODUCTS_PER_REQUEST / 2_500);
+  expect(drained).toEqual({ claimed: 3, unfinished: true });
+});
+
+it('waits for a row due again in seconds, in a cron pass too, instead of leaving it', async () => {
+  let clock = 0;
+  const answers = [
+    { claimed: 0, nextDueInMs: 3_000, rows: [] },
+    { claimed: 1, products: 100, rows: [{ key: 'a:1', open: false }] },
+    { claimed: 0, nextDueInMs: null, rows: [] }
+  ];
+  const drained = await drainQuickCatalogs(async () => answers.shift()!, {
+    lanes: 1,
+    now: () => clock,
+    sleep: async ms => {
+      clock += ms;
+    }
+  });
+  expect(drained).toEqual({ claimed: 1, unfinished: false });
+  expect(clock).toBe(3_000);
+});
+
+it('a row due after its last claim is handed on, not waited for', async () => {
+  let clock = 0;
+  const drained = await drainQuickCatalogs(
+    async () => ({ claimed: 0, nextDueInMs: 25_000, rows: [] }),
+    { lanes: 1, budgetMs: 30_000, now: () => clock, sleep: async ms => void (clock += ms) }
+  );
+  expect(drained).toEqual({ claimed: 0, unfinished: true });
+  expect(clock).toBe(0);
+});
+
+it('reports the products it made and when the next waiting row is due', async () => {
+  const rpc = vi.fn(async (name: string) => ({
+    data:
+      name === 'service_claim_quick_catalog_rows'
+        ? {
+            rows: [
+              {
+                actorId,
+                attemptId: attemptKey,
+                ordinal: 1,
+                request: { ...request, productCount: 2_500 }
+              }
+            ],
+            deferred: 0,
+            nextDueInMs: 4_200
+          }
+        : true,
+    error: null
+  }));
+  expect(
+    await runQuickCatalogRows(
+      { rpc },
+      vi.fn(async () => ({}))
+    )
+  ).toMatchObject({
+    claimed: 1,
+    products: 2_500,
+    nextDueInMs: 4_200
+  });
+});
+
+it('a wake that fails is only a missed shortcut: the minute cron stays', async () => {
+  const failing = vi.fn(async () => ({ data: null, error: { message: 'boom' } }));
+  await expect(wakeQuickCatalogs({ rpc: failing })).resolves.toBe(false);
+  const woken = vi.fn(async () => ({ data: true, error: null }));
+  await expect(wakeQuickCatalogs({ rpc: woken })).resolves.toBe(true);
+  expect(woken).toHaveBeenCalledWith('service_wake_quick_catalogs', {});
 });
 
 /**
