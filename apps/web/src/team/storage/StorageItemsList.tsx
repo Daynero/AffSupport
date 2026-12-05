@@ -54,9 +54,10 @@ const SEARCH_SETTLE_MS = 250;
  * space's usage moves (`revision`), so a delete in another window shows here too.
  *
  * 057 T124: everything a person can free is freed from here (US9.2, US10). A catalog is deleted
- * the way the catalog manager deletes it in an R2 space — to the trash, its videos at once — with
- * the numbers of what that frees and what stays shared; a catalog in the trash goes for good; the
- * trash itself is emptied with one confirmation. `onChanged` redraws the scale at once, without
+ * at once and for good (owner, 2026-12-05: its videos stop the moment it is trashed, so a catalog
+ * waiting in the trash was one nobody could bring back): the question says so, names what is
+ * freed, and says in words — not in megabytes — that what other catalogs use stays. The trash
+ * itself is emptied with one confirmation. `onChanged` redraws the scale at once, without
  * waiting for the `usage` signal. A task's attachment and the shared picture library only open.
  */
 export function StorageItemsList({
@@ -150,17 +151,28 @@ export function StorageItemsList({
   const remove = async (item: SpaceStorageItem) => {
     if (!item.id) return;
     setBusy(true);
+    // Whether anything moved: a catalog that reached the trash but not its end is re-read too.
+    let changed = false;
     try {
       if (item.trashed) await client.emptyTrash(teamId, [item.id]);
-      else await client.mutate({ teamId, action: 'trash', materialIds: [item.id] });
+      else {
+        await client.mutate({ teamId, action: 'trash', materialIds: [item.id] });
+        changed = true;
+        // The server deletes a trashed catalog for good by itself (20261227220000); asking again
+        // costs nothing and covers a server that does not yet.
+        if (item.kind === 'catalog') await client.emptyTrash(teamId, [item.id]);
+      }
+      changed = true;
       toasts?.push({ tone: 'success', text: t('spaceStorageDeleted', { name: item.name ?? '' }) });
-      setConfirming(null);
-      setAsked(value => value + 1);
-      onChanged?.();
     } catch (cause) {
       toasts?.push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
     } finally {
       setBusy(false);
+      if (changed) {
+        setConfirming(null);
+        setAsked(value => value + 1);
+        onChanged?.();
+      }
     }
   };
 
@@ -194,17 +206,16 @@ export function StorageItemsList({
   const confirmText = (item: SpaceStorageItem) => {
     const name = item.name ?? '';
     const size = words.bytes(item.freedBytes);
-    const shared = words.bytes(item.sharedBytes);
     if (item.kind === 'catalog')
-      return item.trashed
-        ? {
-            title: t('spaceStorageDeleteForeverTitle', { name }),
-            body: t('spaceStorageDeleteCatalogForeverBody', { size, shared })
-          }
-        : {
-            title: t('spaceStorageDeleteCatalogTitle', { name }),
-            body: t('spaceStorageDeleteCatalogBody', { size, shared })
-          };
+      return {
+        title: t('spaceStorageDeleteCatalogTitle', { name }),
+        body: [
+          t('spaceStorageDeleteCatalogBody', { size }),
+          item.sharedBytes > 0n ? t('spaceStorageDeleteCatalogSharedNote') : null
+        ]
+          .filter(Boolean)
+          .join(' ')
+      };
     return item.trashed
       ? {
           title: t('spaceStorageDeleteForeverTitle', { name }),
@@ -394,7 +405,9 @@ export function StorageItemsList({
           onCancel={() => setConfirming(null)}
           onConfirm={() => void remove(confirming)}
           {...confirmText(confirming)}
-          confirmLabel={deleteLabel(confirming)}
+          confirmLabel={
+            confirming.kind === 'catalog' ? t('spaceStorageDeleteForever') : deleteLabel(confirming)
+          }
           cancelLabel={t('cancel')}
         />
       ) : null}

@@ -211,8 +211,28 @@ export async function mutateMaterials(
     if (!isRecord(value) || value.kind !== 'ok') return refuse('INVALID_RESPONSE');
     const parsed = parseSpaceMutationResult(value);
     if (!parsed.ok) return refuse('INVALID_RESPONSE');
+    if (command.action === 'trash') await purgeTrashedCatalogs(command, deps);
     return parsed.value;
   });
+}
+
+/**
+ * A catalog of the space does not wait in the trash (20261227220000, owner 2026-12-05): trashing
+ * it retires its videos in the same transaction, so nothing could bring it back to work — it is
+ * deleted for good right away, whoever trashed it and from where. The database picks the catalogs
+ * out of what was trashed; everything else stays in the trash. Best effort: a purge that fails
+ * leaves the catalog in the trash, where «Видалити назавжди» still takes it.
+ */
+async function purgeTrashedCatalogs(command: MutateCommand, deps: MutateDeps): Promise<void> {
+  try {
+    await deps.rpc('service_purge_trashed_space_catalogs', {
+      p_actor: deps.actorId,
+      p_team: command.teamId,
+      p_ids: command.materialIds
+    });
+  } catch {
+    // The trash itself succeeded and is what the caller is answered with.
+  }
 }
 
 export async function emptyTrash(

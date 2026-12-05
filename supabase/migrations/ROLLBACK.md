@@ -4456,3 +4456,16 @@ videos re-stitching made (`team_material_links` of the `restitch` tool, a catalo
 variations of a catalog in an R2 space). Nothing is changed or stored. Undo: drop the function. The
 web then leaves out of «Перезашиті відео — за секунди» only what lies in «Restitched» (it treats a
 failed call as an empty answer); nothing else reads it.
+
+## 20261227220000 — a catalog of an R2 space is deleted at once and for good
+
+Adds `public.service_purge_trashed_space_catalogs(uuid, uuid, uuid[])` (space-storage calls it
+after every trash), the trigger `space_catalog_copy_removed` on `public.team_catalog_restitch_copies`
+(function `private.space_catalog_copy_removed()`) and the trigger `space_catalog_spare_job_removed`
+on `private.catalog_restitch_jobs` (function `private.space_catalog_spare_job_removed()`). Undo:
+drop the two triggers and the three functions. space-storage tolerates the missing function (the
+catalog then stays in the trash, as before), so the edge change need not be undone with it; the
+web's storage list still deletes a catalog for good by asking «empty the trash» for it. Without
+the triggers a catalog deleted for good leaves its updater's copies as files in «Restitched» again,
+and a run making its next video ends by itself when its lease lapses. Catalogs already deleted
+cannot be brought back. Drive spaces see no change either way.

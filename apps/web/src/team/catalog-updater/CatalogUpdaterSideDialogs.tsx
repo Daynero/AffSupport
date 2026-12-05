@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { TeamPermissions } from '@video-compressor/shared';
 import type { CatalogRegistryRow } from '../../api/team';
+import { isR2Space } from '../../api/space-storage';
 import { ConfirmDialog } from '../../components/ui/index';
 import { catalogDeleteConfirmKey, useI18n } from '../../i18n';
 import { CatalogPublicationDialog } from '../product-catalog/CatalogPublicationDialog';
@@ -89,6 +90,9 @@ export function CatalogUpdaterSideDialogs({
   videoVariationsRow
 }: CatalogUpdaterSideDialogsProps) {
   const { t, language } = useI18n();
+  // A space on Soty storage deletes a catalog at once and for good (owner, 2026-12-05): its
+  // videos stop the moment it is trashed, so a trash it could not come back from is not offered.
+  const forever = isR2Space(teamId);
   return (
     <>
       {replaceVideoCatalogId && (
@@ -213,10 +217,10 @@ export function CatalogUpdaterSideDialogs({
           nested
           title={t('catalogUpdaterDeleteSelected')}
           body={[
-            t(catalogDeleteConfirmKey(language, confirmDelete.length), {
+            t(catalogDeleteConfirmKey(language, confirmDelete.length, forever), {
               count: confirmDelete.length
             }),
-            confirmDelete.some(id => videoR2.row(id).enabled)
+            !forever && confirmDelete.some(id => videoR2.row(id).enabled)
               ? t('catalogVideoR2DeleteWarning')
               : null,
             confirmDelete.some(id => rowsById.get(id)?.driveConnection?.state === 'detached')
