@@ -13,11 +13,13 @@ import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { launchBatchLoading, launchMutation } from './analytics';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { readLaunchSeed, type LaunchSeed } from './launchSeed';
+import { launchChipLabel, launchUrl, rememberLaunchChipNames } from '../tasks/taskLaunchLinks';
 import {
   ChevronDown,
   Copy,
   Link2,
   ListChecks,
+  ListTodo,
   MoreHorizontal,
   Play,
   Plus,
@@ -610,6 +612,54 @@ function LaunchSpaceContent({
       setArchiveTarget({ items: targets });
     }
   };
+  /*
+   * «Створити завдання» from the selected launches (owner, 2026-12-05): a new task whose brief
+   * names them, one a line, each read as its chip; the task opens. A brief holds 2 000 letters,
+   * so a selection longer than that keeps the launches that fit and says how many.
+   */
+  const [creatingTask, setCreatingTask] = useState(false);
+  const createTaskFromSelected = async () => {
+    const chosen = items.filter(item => selectedIds.has(item.id));
+    if (!chosen.length || creatingTask) return;
+    rememberLaunchChipNames(teamId, chosen);
+    let note = '';
+    let fitted = 0;
+    for (const launch of chosen) {
+      const next = note ? `${note}\n${launchUrl(teamId, launch.id)}` : launchUrl(teamId, launch.id);
+      if (next.length > 2_000) break;
+      note = next;
+      fitted += 1;
+    }
+    const first = launchChipLabel(
+      { offer: chosen[0]!.offer, social: chosen[0]!.social, alias: chosen[0]!.creativeAlias },
+      t('taskLaunchChip')
+    );
+    const title = (
+      fitted > 1 ? t('launchesTaskTitleMany', { first, count: fitted - 1 }) : first
+    ).slice(0, 160);
+    setCreatingTask(true);
+    try {
+      const created = await teamApi.createTask({ teamId, title, note });
+      if (fitted < chosen.length)
+        toasts?.push({
+          tone: 'warning',
+          text: t('launchesTaskNoteCut', { count: fitted, total: chosen.length })
+        });
+      setSelectedIds(new Set());
+      navigateTo(
+        buildTeamRoute({
+          spaceId: teamId,
+          section: 'tasks',
+          query: { ...emptyTeamRouteQuery(), taskId: created.id }
+        })
+      );
+    } catch (cause) {
+      setError(teamErrorMessageFor(cause, t));
+    } finally {
+      setCreatingTask(false);
+    }
+  };
+
   const deleteSelected = () => {
     if (!can('delete') || archiveBusy) return;
     const rows = items.filter(i => selectedIds.has(i.id));
@@ -994,6 +1044,26 @@ function LaunchSpaceContent({
                             onSelect: () => {
                               setSelectedIds(new Set(items.map(i => i.id)));
                               setBulkOpen(false);
+                            }
+                          }
+                        ]
+                      : []),
+                    ...(can('edit')
+                      ? [
+                          {
+                            id: 'create-task',
+                            label: t('launchesCreateTask'),
+                            icon: (
+                              <ListTodo
+                                size={ICON_SIZE}
+                                strokeWidth={ICON_STROKE}
+                                aria-hidden="true"
+                              />
+                            ),
+                            disabled: creatingTask,
+                            onSelect: () => {
+                              setBulkOpen(false);
+                              void createTaskFromSelected();
                             }
                           }
                         ]

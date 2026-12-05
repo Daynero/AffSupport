@@ -156,8 +156,10 @@ describe('the task editor as a brief', () => {
     expect(facts.querySelector('.team-task-status-control')).toBeTruthy();
     expect(facts.querySelector('.team-task-status-select')).toBeTruthy();
     expect(facts.querySelector('#team-task-assignee')).toBeTruthy();
-    // The brief is short until it is written.
-    expect(screen.getByLabelText('Description').getAttribute('rows')).toBe('3');
+    // The brief is a text of several lines, as tall as what is written in it.
+    expect(
+      screen.getByRole('textbox', { name: 'Description' }).getAttribute('aria-multiline')
+    ).toBe('true');
   });
 
   it('retains the stored assignee label when the current directory is unavailable', async () => {
@@ -348,9 +350,7 @@ describe('the task editor as a brief', () => {
     expect((document.querySelector('#team-task-title') as HTMLInputElement).value).toBe(
       'Latest peer'
     );
-    expect((document.querySelector('#team-task-description') as HTMLTextAreaElement).value).toBe(
-      'Latest brief'
-    );
+    expect(document.querySelector('#team-task-description')!.textContent).toBe('Latest brief');
     expect(screen.getByRole('button', { name: 'Done' }).getAttribute('aria-pressed')).toBe('true');
     expect(api.updateTask).toHaveBeenCalledOnce();
   });

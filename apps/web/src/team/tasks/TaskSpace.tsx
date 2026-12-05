@@ -214,6 +214,37 @@ export function TaskSpace({
     rememberedOpen.current = listedOpenTask.id;
     rememberRecent(teamId, { kind: 'task', id: listedOpenTask.id, name: listedOpenTask.title });
   }, [listedOpenTask, teamId]);
+  /*
+   * An address naming a task the board has not read — made a moment ago from the launches
+   * (2026-12-05), or outside the board's filter — opened nothing until a reload: the editor
+   * only opened what the board listed. The task is read by itself, and the board read again.
+   */
+  const [unlistedOpen, setUnlistedOpen] = useState<TeamTaskSummary | null>(null);
+  const missingOpenId =
+    effectiveOpenId &&
+    !listedOpenTask &&
+    lastOpenTask.current?.id !== effectiveOpenId &&
+    !tasks.loading
+      ? effectiveOpenId
+      : null;
+  const refetchTasks = tasks.refetch;
+  useEffect(() => {
+    if (!missingOpenId) return;
+    let live = true;
+    void client
+      .getTask({ teamId, taskId: missingOpenId, attachmentPageSize: 1 })
+      .then(({ task }) => {
+        if (live && task.id === missingOpenId) setUnlistedOpen(task);
+      })
+      // Gone or not this person's: the board stays as it is, as before.
+      .catch(() => {});
+    void refetchTasks();
+    return () => {
+      live = false;
+    };
+  }, [client, missingOpenId, refetchTasks, teamId]);
+  if (!listedOpenTask && unlistedOpen && unlistedOpen.id === effectiveOpenId)
+    lastOpenTask.current = unlistedOpen;
   const openTask =
     listedOpenTask ??
     (effectiveOpenId && lastOpenTask.current?.id === effectiveOpenId ? lastOpenTask.current : null);
