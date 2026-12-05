@@ -294,6 +294,12 @@ export function usePaletteResults(
       id: `folder:${folder.id}`,
       kind: 'folder' as const,
       name: folder.name,
+      // Where it is (owner, 2026-12-05): six «vid» folders read the same without their parents.
+      hint: folderPathLabel(
+        folder.parentFolderId,
+        foldersRef.current,
+        translate(languageRef.current, 'teamExplorerRootLabel')
+      ),
       run: () => {
         keepQuery();
         rememberRecent(teamId, {
