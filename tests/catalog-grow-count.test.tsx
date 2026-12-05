@@ -97,7 +97,8 @@ describe("a catalog's own number, in its settings", () => {
     fireEvent.change(field, { target: { value: '99' } });
     expect((field as HTMLInputElement).value).toBe('99');
     fireEvent.change(field, { target: { value: '99999' } });
-    expect((field as HTMLInputElement).value).toBe('2500');
+    // Outside an R2 space a catalog holds 400, so it never grows by more (owner, 2026-12-05).
+    expect((field as HTMLInputElement).value).toBe('400');
     expect(screen.queryByText(/Enter a number/)).toBeNull();
     fireEvent.change(field, { target: { value: '0' } });
     expect((field as HTMLInputElement).value).toBe('');

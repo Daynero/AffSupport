@@ -1,4 +1,5 @@
 import { isR2Space } from '../../api/space-storage';
+import { useProductCountMax } from '../product-catalog/useProductCountMax';
 import { useLegacyCatalogImageSettings } from '../TeamContext';
 import { useEffect, useRef, useState } from 'react';
 import type { CatalogUpdateProfile, CatalogUpdateProfilePatch } from '@video-compressor/shared';
@@ -60,6 +61,7 @@ export function CatalogProfileEditor({
       (legacyImages || field !== 'refreshImages') && (!spaceR2 || field !== 'randomLinkVariation')
   );
   const { t } = useI18n();
+  const countMax = useProductCountMax(activeTeamId);
   const [draft, setDraft] = useState<CatalogUpdateProfilePatch>({});
   useEffect(() => {
     if (!legacyImages || spaceR2)
@@ -219,7 +221,7 @@ export function CatalogProfileEditor({
             />
             <details>
               <summary>{t('catalogUpdaterDetails')}</summary>
-              <small className="field-hint">{t(effect)}</small>
+              <small className="field-hint">{t(effect, { max: countMax.text })}</small>
             </details>
           </div>
         ))}

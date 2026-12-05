@@ -9,6 +9,7 @@ import {
   classifyCatalogReadback,
   parseClaimedCatalog,
   grownCount,
+  productCountCap,
   runCatalogUpdaterTick,
   type CatalogUpdaterDeps
 } from '../supabase/functions/catalog-updater/worker.js';
@@ -732,6 +733,16 @@ describe('growing a catalog (024, US22)', () => {
     expect(grownCount(2_498, true, () => 0.99)).toBe(2_500);
     expect(grownCount(10, true, () => 0)).toBe(11);
     expect(grownCount(10, false, () => 0.99)).toBe(10);
+  });
+
+  it('grows a Drive catalog only to 400, and never shrinks one already past it (owner, 2026-12-05)', () => {
+    expect(productCountCap({})).toBe(400);
+    expect(productCountCap({ feed: { feedId: 'f'.repeat(32), revision: 1 } })).toBe(2_500);
+    expect(grownCount(398, true, () => 0.99, null, 400)).toBe(400);
+    expect(grownCount(10, true, () => 0, 1_000, 400)).toBe(400);
+    expect(grownCount(400, true, () => 0.99, null, 400)).toBe(400);
+    expect(grownCount(700, true, () => 0.99, 50, 400)).toBe(700);
+    expect(grownCount(398, true, () => 0.99, null, 2_500)).toBe(403);
   });
 
   it('adds the exact number a catalog says, not a draw (owner, 2026-12-04)', () => {

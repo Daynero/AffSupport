@@ -5,6 +5,7 @@ import {
   type GrowCountDraft
 } from './CatalogGrowCount';
 import { isR2Space } from '../../api/space-storage';
+import { useProductCountMax } from '../product-catalog/useProductCountMax';
 import { useLegacyCatalogImageSettings } from '../TeamContext';
 import { privateClientId, usePrivateCacheEpoch } from '../private-cache-scope';
 import { captureCatalogMutationOwner } from './captureCatalogMutationOwner';
@@ -165,6 +166,7 @@ function CatalogDefaultsEditorScope({
     };
   }, []);
   const { t } = useI18n();
+  const countMax = useProductCountMax(teamId);
   const { can } = useTeam();
   const editable = can('process');
   const supported = fields.every(([, get]) => Boolean(client[get]));
@@ -453,7 +455,7 @@ function CatalogDefaultsEditorScope({
                               flow.current?.stage('draft_changed');
                             }}
                           />
-                          <DefaultsHelp label={t(label)} hint={t(hint)} />
+                          <DefaultsHelp label={t(label)} hint={t(hint, { max: countMax.text })} />
                           {!client[set] && (
                             <span className="field-hint">{t('catalogDefaultsUnavailable')}</span>
                           )}

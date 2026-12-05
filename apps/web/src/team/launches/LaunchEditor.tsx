@@ -13,7 +13,6 @@ import {
   isLaunchUrl,
   missingLaunchSubSlots,
   rescaleCopies,
-  CATALOG_PRODUCT_COUNT_MAX,
   type LaunchCreative,
   type LaunchDraft,
   type LaunchSourceSnapshot,
@@ -34,6 +33,8 @@ import {
   Collapse
 } from '../../components/ui/index';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { clampedCountText } from '../product-catalog/limits';
+import { useProductCountMax } from '../product-catalog/useProductCountMax';
 import { LaunchDictionaryManager } from './LaunchDictionaryManager';
 import { LaunchAccountSelector } from './LaunchAccountSelector';
 import { LaunchSelector } from './LaunchSelectors';
@@ -111,6 +112,9 @@ export function LaunchEditor({
   submitAttempt?: number;
 }) {
   const { t } = useI18n();
+  // A Drive space's catalogs hold 400, an R2 space's 2 500 (owner, 2026-12-05): the field
+  // never goes past it.
+  const countMax = useProductCountMax(teamId);
   const executor = useRestitchExecutor(
     teamId,
     config.method === 'catalog' && Boolean(config.catalog?.restitchEnabled) && !disabled
@@ -214,7 +218,7 @@ export function LaunchEditor({
     .join(' · ');
   if (config.method === 'catalog' && config.catalog) {
     const count = config.catalog.productCount;
-    if (!Number.isSafeInteger(count) || count < 1 || count > CATALOG_PRODUCT_COUNT_MAX)
+    if (!Number.isSafeInteger(count) || count < 1 || count > countMax.max)
       errors.productCount = 'INVALID_INPUT';
     const seconds = config.catalog.customFinalDurationSeconds;
     if (
@@ -328,7 +332,8 @@ export function LaunchEditor({
                           : key === 'productCount'
                             ? 'launchesProductCountInvalid'
                             : 'launchesInvalid'
-                    : 'launchesRequired'
+                    : 'launchesRequired',
+                { max: countMax.text }
               )
             : undefined
         }
@@ -556,11 +561,13 @@ export function LaunchEditor({
                       width="narrow"
                       value={productText ?? config.catalog.productCount}
                       min={Math.max(1, creativeCount)}
-                      max={CATALOG_PRODUCT_COUNT_MAX}
+                      max={countMax.max}
                       disabled={disabled}
                       onChange={e => {
+                        // Above the space's cap the field reads as the cap, as typed.
+                        const entered = clampedCountText(e.target.value, countMax.max);
                         if (creativeCount <= 1) {
-                          const typed = Number(e.target.value);
+                          const typed = Number(entered);
                           const only = Array.isArray(config.creatives) ? config.creatives : null;
                           // One creative takes every product: its share follows the count, or
                           // the launch is refused as «check the creative» with nothing to see
@@ -586,11 +593,11 @@ export function LaunchEditor({
                         // to "100" does not wipe a custom split. Fewer than the creatives is
                         // refused with the reason.
                         if (productText === null) typingBase.current = draftCreatives(config);
-                        setProductText(e.target.value);
-                        const typed = Number(e.target.value);
-                        const whole = e.target.value !== '' && Number.isSafeInteger(typed);
+                        setProductText(entered);
+                        const typed = Number(entered);
+                        const whole = entered !== '' && Number.isSafeInteger(typed);
                         setProductsBelowCreatives(whole && typed < creativeCount);
-                        if (whole && typed >= creativeCount && typed <= CATALOG_PRODUCT_COUNT_MAX)
+                        if (whole && typed >= creativeCount && typed <= countMax.max)
                           changed(
                             creativesPatch(
                               config,
@@ -636,7 +643,7 @@ export function LaunchEditor({
                         className="ui-field-error basis-full"
                         role="alert"
                       >
-                        {t('launchesProductCountInvalid')}
+                        {t('launchesProductCountInvalid', { max: countMax.text })}
                       </p>
                     )
                   )}

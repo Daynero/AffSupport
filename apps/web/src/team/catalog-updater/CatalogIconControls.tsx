@@ -1,4 +1,5 @@
 import { isR2Space } from '../../api/space-storage';
+import { useProductCountMax } from '../product-catalog/useProductCountMax';
 import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { useRef, useState } from 'react';
 import { Clapperboard, CloudUpload, Link, Image, Type, ListPlus, LoaderCircle } from 'lucide-react';
@@ -315,8 +316,9 @@ export function CatalogIconLegend({
       (ids || field !== 'changeIds')
   );
   const { t } = useI18n();
+  const countMax = useProductCountMax(teamId);
   const linkedEffect = (field: CatalogField, effect: Parameters<typeof t>[0]) => {
-    if (field !== 'restitch') return t(effect);
+    if (field !== 'restitch') return t(effect, { max: countMax.text });
     const [before, after] = t('catalogLegendRestitch', { settings: '[[settings]]' }).split(
       '[[settings]]'
     );
@@ -355,7 +357,7 @@ export function CatalogIconLegend({
             <strong>{field === 'growProducts' ? growLabel(t, growCount) : t(label)}</strong>
             <small>
               {field === 'growProducts' && growCount != null
-                ? t('catalogUpdaterGrowEffectExact', { count: growCount })
+                ? t('catalogUpdaterGrowEffectExact', { count: growCount, max: countMax.text })
                 : linkedEffect(field, effect)}
             </small>
           </span>

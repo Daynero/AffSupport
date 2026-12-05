@@ -971,7 +971,7 @@ export const en = {
   launchesAdsCountInvalid: 'Enter a whole number from 1 to 1,000.',
   launchesAgeInvalid: 'Enter a whole age of at least 1 year.',
   launchesDateInvalid: 'Choose a valid launch date.',
-  launchesProductCountInvalid: 'Enter a whole number from 1 to 2,500 products.',
+  launchesProductCountInvalid: 'Enter a whole number from 1 to {max} products.',
   launchesDurationInvalid: 'Enter a whole number of minutes from 1 to 60.',
   launchesUrlHelp: 'Use an HTTP or HTTPS link. Missing SUB values stay unchanged.',
   launchesRefreshSources: 'Refresh sources',
@@ -2973,9 +2973,9 @@ export const en = {
   productCatalogCountLabel: 'Products',
   productCatalogRestitch: 'Re-stitch video',
   productCatalogRestitching: 'Re-stitching the video before creating the catalog…',
-  productCatalogCountHint: 'From 1 to 2,500',
-  productCatalogCountRange: '1–2,500',
-  productCatalogCountInvalid: 'A whole number from 1 to 2,500.',
+  productCatalogCountHint: 'From 1 to {max}',
+  productCatalogCountRange: '1–{max}',
+  productCatalogCountInvalid: 'A whole number from 1 to {max}.',
   productCatalogConfirm: 'Create',
   productCatalogRecreateConfirm: 'Re-create',
   productCatalogCancel: 'Cancel',
@@ -3344,21 +3344,21 @@ export const en = {
     'Selects available images. If text updates are off, images must match the retained names and descriptions.',
   catalogUpdaterTextsEffect:
     'Generates names and descriptions for each image and a price within its category range. When off, existing texts and prices stay unchanged.',
-  catalogUpdaterGrowEffect: 'Adds 1–5 products per update, up to 2,500 total.',
+  catalogUpdaterGrowEffect: 'Adds 1–5 products per update, up to {max} total.',
   catalogUpdaterGrowExact: 'New products: {count}',
   catalogUpdaterGrowEffectExact:
-    'Adds this many products per update: {count}. A catalog never holds more than 2,500.',
+    'Adds this many products per update: {count}. A catalog never holds more than {max}.',
   catalogDefaultsGrowExactAction: 'Add products: {count}',
   catalogDefaultsGrowAnyAction: 'Add new products',
   catalogDefaultsGrowAnyEffect:
-    'Each update adds new products. A catalog never holds more than 2,500.',
+    'Each update adds new products. A catalog never holds more than {max}.',
   catalogGrowCountLabel: 'How many products to add',
   catalogGrowCountRandom: 'Random 1–5',
   catalogGrowCountExact: 'My number',
   catalogGrowCountNumber: 'Number of products',
   catalogGrowCountLimit: 'Enter a number from 1 to {max}.',
   catalogGrowCountFuture:
-    'Applies from the next update. A catalog never holds more than 2,500 products.',
+    'Applies from the next update. A catalog never holds more than {max} products.',
   catalogGrowCountDefaultHint:
     'New catalogs start with this number. Existing catalogs do not change.',
   catalogUpdaterRestitchEffect:

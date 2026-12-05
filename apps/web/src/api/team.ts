@@ -580,10 +580,10 @@ export const CATALOG_GROW_COUNT_MAX = 2500;
  * помилками а запобіжниками»): digits only, no leading zeros, and anything above the cap reads
  * as the cap. Empty while nothing is typed.
  */
-export function clampedGrowCountText(raw: string): string {
+export function clampedGrowCountText(raw: string, max = CATALOG_GROW_COUNT_MAX): string {
   const digits = raw.replace(/[^\d]/gu, '').replace(/^0+/u, '').slice(0, 6);
   if (digits === '') return '';
-  return String(Math.min(CATALOG_GROW_COUNT_MAX, Number(digits)));
+  return String(Math.min(max, Number(digits)));
 }
 
 /**

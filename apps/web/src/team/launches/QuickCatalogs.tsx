@@ -6,7 +6,6 @@ import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
-  CATALOG_PRODUCT_COUNT_MAX,
   CATALOG_VARIANT_COUNT_MAX,
   QUICK_CATALOG_BATCH_PRODUCTS_MAX,
   balanceCopies,
@@ -54,10 +53,10 @@ import { navigateTo } from '../../lib/navigation';
 import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
 import { QuickCatalogTimer } from './QuickCatalogTimer';
+import { clampedCountText } from '../product-catalog/limits';
+import { useProductCountMax } from '../product-catalog/useProductCountMax';
 
 type Row = { id: string; sourceLink: string; config: LaunchDraft };
-/** The longest product count the field takes: the digits of the limit. */
-const COUNT_DIGITS = String(CATALOG_PRODUCT_COUNT_MAX).length;
 
 const blank = (productCount: number): Row => ({
   id: crypto.randomUUID(),
@@ -302,13 +301,13 @@ export function QuickCatalogs({
   onClose: () => void;
 }) {
   const { t, language } = useI18n();
-  const defaultCount = defaults?.productCount ?? 100;
+  /** A Drive space's catalogs hold 400, an R2 space's 2 500; the field never goes past it. */
+  const countMax = useProductCountMax(teamId);
+  const defaultCount = Math.min(defaults?.productCount ?? 100, countMax.max);
   /** «Скільки товарів», one for every row of the batch (owner, 2026-12-05). */
   const [countText, setCountText] = useState(String(defaultCount));
   const countValid =
-    /^\d{1,6}$/u.test(countText) &&
-    Number(countText) >= 1 &&
-    Number(countText) <= CATALOG_PRODUCT_COUNT_MAX;
+    /^\d{1,6}$/u.test(countText) && Number(countText) >= 1 && Number(countText) <= countMax.max;
   const productCount = countValid ? Number(countText) : defaultCount;
   /** As many different videos as products, and never more than a catalog shows. */
   const variationLimit = Math.min(productCount, CATALOG_VARIANT_COUNT_MAX);
@@ -1241,7 +1240,7 @@ export function QuickCatalogs({
                   label={t('launchesCatalogProductCount')}
                   error={
                     !countValid
-                      ? t('launchesProductCountInvalid')
+                      ? t('launchesProductCountInvalid', { max: countMax.text })
                       : batchTooLarge
                         ? t('quickCatalogBatchTooLarge')
                         : undefined
@@ -1256,9 +1255,7 @@ export function QuickCatalogs({
                     invalid={!countValid || batchTooLarge}
                     disabled={busy}
                     onChange={event =>
-                      setCountText(
-                        event.currentTarget.value.replace(/[^\d]/gu, '').slice(0, COUNT_DIGITS)
-                      )
+                      setCountText(clampedCountText(event.currentTarget.value, countMax.max))
                     }
                   />
                 </FormField>

@@ -1,7 +1,8 @@
 import { isR2Space } from '../../api/space-storage';
 import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { privateCacheEpoch, privateCacheSuperseded } from '../private-cache-scope';
-import { CATALOG_GROW_COUNT_MAX, TeamApiError, clampedGrowCountText } from '../../api/team';
+import { TeamApiError, clampedGrowCountText } from '../../api/team';
+import { useProductCountMax } from '../product-catalog/useProductCountMax';
 import { saveCatalogProfile } from './saveCatalogProfile';
 import { profilePatchMatches } from './profilePatchMatches';
 import type { CatalogSnapshot } from './useCatalogInlineChanges';
@@ -104,6 +105,8 @@ export function CatalogBulkEditor({
     };
   }, []);
   const { t } = useI18n();
+  // A Drive space's catalog holds 400, so it never grows by more (owner, 2026-12-05).
+  const countMax = useProductCountMax(activeTeamId);
   const [draft, setDraft] = useState<CatalogUpdateProfilePatch>({});
   const skippedIds = useRef(new Set<string>());
   useEffect(() => {
@@ -291,7 +294,7 @@ export function CatalogBulkEditor({
     typeof draft.growCount === 'number' &&
     (!Number.isSafeInteger(draft.growCount) ||
       draft.growCount < 1 ||
-      draft.growCount > CATALOG_GROW_COUNT_MAX);
+      draft.growCount > countMax.max);
   const currentGrowCount = items.every(
     item => (item.profile.growCount ?? null) === (items[0]?.profile.growCount ?? null)
   )
@@ -618,7 +621,7 @@ export function CatalogBulkEditor({
                   value={draft.growCount ? String(draft.growCount) : ''}
                   onChange={event => {
                     resetResults();
-                    const raw = clampedGrowCountText(event.target.value);
+                    const raw = clampedGrowCountText(event.target.value, countMax.max);
                     setDraft(current => ({ ...current, growCount: raw === '' ? 0 : Number(raw) }));
                   }}
                 />
