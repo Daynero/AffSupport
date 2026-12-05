@@ -13,6 +13,7 @@ import {
   usablePrep,
   RECOVERY_BUDGET,
   RECOVERY_PREUPLOAD_FAILURE_CODES,
+  TEAM_RECOVERY_CLAIM_STORE_VERSION,
   TEAM_RECOVERY_PROTOCOL_VERSION,
   RESTITCH_CONTRACT_VERSION,
   type RecoveryRetirementStage,
@@ -1603,6 +1604,7 @@ export class TeamRecoveryWorker {
           // 057: the workspace contract this agent speaks; an R2 space's work is claimed only by
           // contract 3, and an agent that says nothing is treated as contract 2.
           teamWorkspaceContractVersion: AGENT_TOOL_CONTRACTS.teamWorkspace,
+          claimStoreVersion: TEAM_RECOVERY_CLAIM_STORE_VERSION,
           ...(this.options.screenRefusals
             ? { screenRefusals: await this.options.screenRefusals(r.teamId) }
             : {})

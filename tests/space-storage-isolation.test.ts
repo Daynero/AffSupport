@@ -209,8 +209,22 @@ describe('delegated background work (team-recovery)', () => {
     );
     const d = { ...deps(rpc), space: space() };
     await handleRecovery(claim({ teamWorkspaceContractVersion: 3, restitchContractVersion: 2 }), d);
-    expect(d.space.claim).toHaveBeenCalledWith(ACTOR, { teamId: TEAM, restitchContractVersion: 2 });
+    // An agent that does not say how it keeps a held job is taken to keep it in its credential.
+    expect(d.space.claim).toHaveBeenCalledWith(ACTOR, {
+      teamId: TEAM,
+      restitchContractVersion: 2,
+      claimStoreVersion: 1
+    });
     expect(d.drive).not.toHaveBeenCalled();
+    await handleRecovery(
+      claim({ teamWorkspaceContractVersion: 3, restitchContractVersion: 2, claimStoreVersion: 2 }),
+      d
+    );
+    expect(d.space.claim).toHaveBeenLastCalledWith(ACTOR, {
+      teamId: TEAM,
+      restitchContractVersion: 2,
+      claimStoreVersion: 2
+    });
   });
 
   it('a Drive claim goes to the Drive updater with the body it always had', async () => {

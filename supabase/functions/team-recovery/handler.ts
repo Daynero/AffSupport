@@ -251,6 +251,7 @@ export async function handleRecovery(
     }
     if (authorized.pending === true) return { pending: true };
     const teamId = uuid(authorized.teamId);
+    const claimStore = body.claimStoreVersion;
     const claimBody = {
       teamId,
       restitchContractVersion: executorVersion,
@@ -262,7 +263,17 @@ export async function handleRecovery(
     try {
       claimed =
         authorized.storageBackend === 'r2'
-          ? await spaceStep(deps, 'claim', authorized, claimBody)
+          ? await spaceStep(deps, 'claim', authorized, {
+              ...claimBody,
+              // How the agent keeps a held job; one that says nothing keeps it in its
+              // credential, and is never handed a spare (updater-spare-recovery.ts).
+              claimStoreVersion:
+                typeof claimStore === 'number' &&
+                Number.isSafeInteger(claimStore) &&
+                claimStore >= 1
+                  ? Math.min(claimStore, 1000)
+                  : 1
+            })
           : await deps.drive('claim', credential, claimBody);
     } catch (error) {
       if (error instanceof TeamFunctionError && error.code === 'RESTITCH_CLIENT_OUTDATED') {

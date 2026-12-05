@@ -1063,6 +1063,9 @@ describe('background recovery worker', () => {
     expect(JSON.parse(String(f.fetcher.mock.calls[0][1]?.body)).teamWorkspaceContractVersion).toBe(
       3
     );
+    // Production 2026-12-05: it keeps the job it holds outside its credential, so it may take a
+    // spare as large as a space's whole re-stitch settings.
+    expect(JSON.parse(String(f.fetcher.mock.calls[0][1]?.body)).claimStoreVersion).toBe(2);
     await vi.advanceTimersByTimeAsync(29000);
     await f.worker.idle();
     expect(f.fetcher).toHaveBeenCalledTimes(1);
