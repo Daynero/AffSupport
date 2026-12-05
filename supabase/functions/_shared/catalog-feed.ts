@@ -47,7 +47,7 @@ const INVALID_SHEET_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/gu;
 const LONE_SURROGATE = /[\ud800-\udfff]/gu;
 
 /** What the sheet shows for one cell, as its CSV export would spell it. */
-function cellText(cell: XlsxCell): string {
+export function catalogCellText(cell: XlsxCell): string {
   if (cell.t === 'string')
     return cell.v.replace(INVALID_SHEET_TEXT, '').replace(LONE_SURROGATE, '�');
   if (cell.t === 'decimal') return cell.v.endsWith('.00') ? cell.v.slice(0, -3) : cell.v;
@@ -61,7 +61,7 @@ function csvField(text: string): string {
 
 export function catalogFeedText(rows: readonly (readonly XlsxCell[])[]): string {
   if (rows.length === 0) throw new TeamFunctionError('INVALID_INPUT');
-  return rows.map(row => row.map(cell => csvField(cellText(cell))).join(',')).join('\r\n');
+  return rows.map(row => row.map(cell => csvField(catalogCellText(cell))).join(',')).join('\r\n');
 }
 
 export function catalogFeedCsv(rows: readonly (readonly XlsxCell[])[]): Uint8Array {

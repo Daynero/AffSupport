@@ -240,6 +240,28 @@ describe('a tick', () => {
       )?.randomLinkVariation
     ).toBe(true);
   });
+  it('081: writes a pinned cell over the rebuilt row and keeps what the round built there', async () => {
+    const { deps, written } = setup({ batches: [[claimedRow('a')]] });
+    deps.readSheetPins = vi.fn(async () => [
+      { row: 1, column: 'title' as const, value: 'Pinned by hand' },
+      { row: 2, column: 'availability' as const, value: 'out of stock' }
+    ]);
+    deps.recordSheetAutos = vi.fn(async () => undefined);
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    expect(deps.readSheetPins).toHaveBeenCalledWith('a');
+    const strings = await zipEntry(written[0]!.bytes, 'xl/sharedStrings.xml');
+    expect(strings).toContain('Pinned by hand');
+    expect(strings).toContain('out of stock');
+    expect(deps.recordSheetAutos).toHaveBeenCalledWith(
+      'a',
+      expect.arrayContaining([
+        expect.objectContaining({ row: 1, column: 'title' }),
+        { row: 2, column: 'availability', value: 'in stock' }
+      ])
+    );
+    expect(deps.complete).toHaveBeenCalledWith('a', 1, null, expect.anything());
+  });
+
   it('writes each claimed sheet once with its IDs one update on', async () => {
     const { deps, written } = setup({
       batches: [[claimedRow('a'), claimedRow('b', { update_count: 2 })]]

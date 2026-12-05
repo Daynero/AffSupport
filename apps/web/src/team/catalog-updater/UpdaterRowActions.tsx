@@ -17,6 +17,16 @@ import { useMaterialActionHost } from '../materials/MaterialActionHost';
 import { useMaterialActionList, withoutAction } from '../materials/useMaterialActionList';
 import { MaterialDetailDialog } from '../materials/MaterialDetailDialog';
 import { MaterialInlineActions } from '../materials/MaterialInlineActions';
+import { CatalogSheetEditor } from './CatalogSheetEditor';
+
+/** 081: video publication states that write the catalog's sheet now. */
+const PUBLICATION_WRITING = new Set([
+  'preparing',
+  'applying',
+  'verifying',
+  'unknown',
+  'cancel_requested'
+]);
 
 /**
  * A catalog in the updater's list is a file like any other (024).
@@ -76,6 +86,8 @@ export function UpdaterRowActions({
   const [open, setOpen] = useState(false);
   /* The sheet's details card (070, T025), the one the explorer's pane shows, over the updater. */
   const [detailOpen, setDetailOpen] = useState(false);
+  /* 081: the catalog sheet editor, over the updater like the details card. */
+  const [sheetOpen, setSheetOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const { teams, activeTeam } = useTeam();
   const space = spaceOf(teams, activeTeam, teamId);
@@ -160,6 +172,14 @@ export function UpdaterRowActions({
     row.videoPublication.jobState === 'published' ||
     row.videoPublication.blockedReason === 'legacy_adoption_required';
 
+  const sheetNote =
+    lockedReason ??
+    (detached
+      ? t('catalogSheetDetached')
+      : row.videoPublication?.jobState && PUBLICATION_WRITING.has(row.videoPublication.jobState)
+        ? t('catalogSheetPublishing')
+        : undefined);
+
   return (
     <div className="team-updater-row-actions">
       <IconButton
@@ -196,6 +216,17 @@ export function UpdaterRowActions({
                   disabled: Boolean(lockedReason) || linksLive,
                   note: lockedReason ?? (linksLive ? t('catalogPublicationLinksLive') : undefined),
                   onSelect: onPublication
+                }
+              ]
+            : []),
+          ...(permissions.edit
+            ? [
+                {
+                  id: 'edit_sheet',
+                  label: t('catalogSheetEdit'),
+                  disabled: Boolean(sheetNote),
+                  note: sheetNote,
+                  onSelect: () => setSheetOpen(true)
                 }
               ]
             : []),
@@ -236,6 +267,14 @@ export function UpdaterRowActions({
           busy={forgetting}
           onCancel={() => setConfirmForget(false)}
           onConfirm={() => void forget()}
+        />
+      )}
+      {sheetOpen && (
+        <CatalogSheetEditor
+          teamId={teamId}
+          row={row}
+          onClose={() => setSheetOpen(false)}
+          onChanged={onChanged}
         />
       )}
       {detailOpen && (

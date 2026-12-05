@@ -1084,8 +1084,11 @@ export class GoogleDriveClient {
       input.expectedRows < 3 ||
       input.expectedRows > 402 ||
       (!tolerant && input.expectedRows > input.rowCount) ||
-      input.columns.length !== 2 ||
-      new Set(input.columns).size !== 2 ||
+      // 081: the tolerant reader may take up to eight columns in its one request (the editor).
+      (tolerant
+        ? input.columns.length < 2 || input.columns.length > 8
+        : input.columns.length !== 2) ||
+      new Set(input.columns).size !== input.columns.length ||
       input.columns.some(c => !Number.isSafeInteger(c) || c < 0 || c >= 64)
     )
       throw new TeamFunctionError('INVALID_INPUT');
@@ -1138,7 +1141,7 @@ export class GoogleDriveClient {
         !isRecord(data) ||
         data.spreadsheetId !== input.fileId ||
         !Array.isArray(data.valueRanges) ||
-        data.valueRanges.length !== 2
+        data.valueRanges.length !== ranges.length
       )
         throw new TeamFunctionError('INVALID_RESPONSE');
       return data.valueRanges.map((range, index) => {
@@ -1251,7 +1254,8 @@ export class GoogleDriveClient {
       columnIndex: number;
       values: readonly string[];
     }[];
-    marker: { key: string; value: string; replacesValue?: string };
+    /** 081: absent for a writer that must leave the sheet's markers as they are (the editor). */
+    marker?: { key: string; value: string; replacesValue?: string };
     frame?: {
       sheetId: number;
       rows: number;
@@ -1288,8 +1292,9 @@ export class GoogleDriveClient {
       !input.fileId ||
       input.updates.length < 1 ||
       input.updates.length > 64 ||
-      !/^[a-zA-Z0-9_-]{1,128}$/u.test(input.marker.key) ||
-      !/^[a-zA-Z0-9:_-]{1,1024}$/u.test(input.marker.value) ||
+      (input.marker &&
+        (!/^[a-zA-Z0-9_-]{1,128}$/u.test(input.marker.key) ||
+          !/^[a-zA-Z0-9:_-]{1,1024}$/u.test(input.marker.value))) ||
       input.updates.some(
         u =>
           !Number.isSafeInteger(u.sheetId) ||
@@ -1349,7 +1354,7 @@ export class GoogleDriveClient {
           fields: 'userEnteredValue'
         }
       });
-    if (input.marker.replacesValue !== undefined) {
+    if (input.marker && input.marker.replacesValue !== undefined) {
       if (!/^[a-zA-Z0-9:_-]{1,1024}$/u.test(input.marker.replacesValue))
         throw new TeamFunctionError('INVALID_INPUT');
       requests.push({
@@ -1365,16 +1370,17 @@ export class GoogleDriveClient {
         }
       });
     }
-    requests.push({
-      createDeveloperMetadata: {
-        developerMetadata: {
-          metadataKey: input.marker.key,
-          metadataValue: input.marker.value,
-          visibility: 'DOCUMENT',
-          location: { spreadsheet: true }
+    if (input.marker)
+      requests.push({
+        createDeveloperMetadata: {
+          developerMetadata: {
+            metadataKey: input.marker.key,
+            metadataValue: input.marker.value,
+            visibility: 'DOCUMENT',
+            location: { spreadsheet: true }
+          }
         }
-      }
-    });
+      });
     const body = JSON.stringify({ requests });
     if (new TextEncoder().encode(body).byteLength > 4 * 1024 * 1024)
       throw new TeamFunctionError('TOO_LARGE');

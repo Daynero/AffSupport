@@ -1,0 +1,270 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_ROLE_PERMISSIONS, type CatalogSheet } from '@video-compressor/shared';
+import type { CatalogRegistryRow, TeamContextSnapshot } from '../apps/web/src/api/team';
+import { TeamApiError } from '../apps/web/src/api/team';
+import type { CatalogSheetClient } from '../apps/web/src/api/catalog-sheet';
+import { ToastProvider } from '../apps/web/src/components/toast';
+import { TeamProvider } from '../apps/web/src/team/TeamContext';
+import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
+import { CatalogSheetEditor } from '../apps/web/src/team/catalog-updater/CatalogSheetEditor';
+import { UpdaterRowActions } from '../apps/web/src/team/catalog-updater/UpdaterRowActions';
+
+/**
+ * 081: «Редагувати таблицю». A changed cell is pinned and saved with the others in one press; the
+ * mark beside a pinned cell gives it back to Soty; a removed product stays pale in its place.
+ */
+
+const ACTOR = '81000000-0000-4000-8000-000000000001';
+const TEAM_ID = '81000000-0000-4000-8000-000000000002';
+const CATALOG = '81000000-0000-4000-8000-000000000003';
+
+const owned: TeamContextSnapshot = {
+  id: TEAM_ID,
+  name: 'Creatives',
+  role: 'owner',
+  permissions: DEFAULT_ROLE_PERMISSIONS.owner,
+  connectionState: 'connected'
+};
+const row = {
+  catalogId: CATALOG,
+  name: 'TR 81 catalog',
+  sheetUrl: 'https://feeds.test/feeds/a.csv',
+  videoId: null,
+  videoName: null,
+  folderName: 'Polo',
+  productCount: 3,
+  createdAt: '2026-12-01T10:00:00.000Z',
+  lastUpdatedAt: '2026-12-04T10:00:00.000Z',
+  updateCount: 3,
+  inUpdater: true,
+  lastUpdateError: null,
+  updateInterval: null,
+  nextRunAt: null,
+  updatePending: false,
+  updateStage: null,
+  restitchProgress: null,
+  restitchStage: null,
+  folderDriveId: null
+} as unknown as CatalogRegistryRow;
+
+const product = (n: number, extra: Partial<CatalogSheet['rows'][number]> = {}) => ({
+  id: `id-${n}`,
+  title: `Polo ${n}`,
+  description: 'Knit',
+  availability: 'in stock',
+  price: '12,00 USD',
+  link: `https://shop.test/${n}`,
+  imageLink: `https://img.test/${n}.jpg`,
+  ...extra
+});
+const sheet = (patch: Partial<CatalogSheet> = {}): CatalogSheet => ({
+  catalogId: CATALOG,
+  backend: 'r2',
+  kind: 'video',
+  revision: '',
+  busy: false,
+  rows: [product(1, { title: 'Mine' }), product(2), product(3)],
+  pins: [{ row: 0, column: 'title', auto: 'Polo 1' }],
+  ...patch
+});
+const client = (read: CatalogSheet = sheet()) =>
+  ({
+    read: vi.fn().mockResolvedValue(read),
+    save: vi.fn().mockImplementation(async input => ({
+      editId: input.editId,
+      state: 'saved',
+      errorCode: null,
+      revision: input.editId
+    })),
+    status: vi.fn()
+  }) satisfies CatalogSheetClient;
+
+function open(api: CatalogSheetClient, onClose = vi.fn(), onChanged = vi.fn()) {
+  render(
+    <ToastProvider>
+      <CatalogSheetEditor
+        teamId={TEAM_ID}
+        row={row}
+        client={api}
+        onClose={onClose}
+        onChanged={onChanged}
+      />
+    </ToastProvider>
+  );
+  return { onClose, onChanged };
+}
+
+beforeEach(() => {
+  localStorage.setItem('language', 'en');
+  setPrivateCacheScope(ACTOR, TEAM_ID);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  setPrivateCacheScope(null, '');
+  localStorage.clear();
+});
+
+describe('the catalog sheet editor', () => {
+  it('shows the products, and a pinned cell with its mark', async () => {
+    const api = client();
+    open(api);
+    const dialog = await screen.findByRole('dialog', { name: 'TR 81 catalog' });
+    expect(await within(dialog).findByText('Mine')).toBeTruthy();
+    expect(within(dialog).getByText('id-3')).toBeTruthy();
+    expect(
+      within(dialog).getAllByRole('button', { name: /^Return the automatic value/ })
+    ).toHaveLength(1);
+    // Nothing in an R2 space names Google.
+    expect(dialog.textContent).not.toMatch(/google|drive/iu);
+    expect(api.read).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      catalogId: CATALOG,
+      expectedActorId: ACTOR
+    });
+  });
+
+  it('saves typed cells, a revert and a removed row in one press', async () => {
+    const user = userEvent.setup();
+    const api = client();
+    const { onClose, onChanged } = open(api);
+    await screen.findByText('Mine');
+    await user.click(screen.getByRole('button', { name: 'Price, product 2' }));
+    const price = screen.getByRole('textbox', { name: 'Price, product 2' });
+    await user.clear(price);
+    await user.type(price, '15,50 USD{Enter}');
+    // The typed price is pinned too: two marks now.
+    expect(screen.getAllByRole('button', { name: /^Return the automatic value/ })).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Return the automatic value: Title' }));
+    expect(screen.getByText('Polo 1')).toBeTruthy();
+    const third = screen.getByRole('row', { name: 'Product 3' });
+    await user.click(within(third).getByRole('button', { name: 'Remove row' }));
+    expect(third.className).toContain('is-removed');
+    await user.click(screen.getByRole('button', { name: 'Save (3)' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onChanged).toHaveBeenCalled();
+    const request = api.save.mock.calls[0]![0];
+    expect(request).toMatchObject({
+      teamId: TEAM_ID,
+      catalogId: CATALOG,
+      revision: '',
+      productCount: 3
+    });
+    expect(request.changes).toEqual(
+      expect.arrayContaining([
+        { row: 1, column: 'price', value: '15,50 USD' },
+        { row: 0, column: 'title', revert: true },
+        { row: 2, column: 'availability', value: 'out of stock' }
+      ])
+    );
+    expect(request.current).toEqual(
+      expect.arrayContaining([
+        { row: 1, column: 'price', value: '12,00 USD' },
+        { row: 0, column: 'title', value: 'Mine' },
+        { row: 2, column: 'availability', value: 'in stock' }
+      ])
+    );
+  });
+
+  it('holds a bad value back with its reason, and Escape drops the typing', async () => {
+    const user = userEvent.setup();
+    open(client());
+    await screen.findByText('Mine');
+    await user.click(screen.getByRole('button', { name: 'Link, product 2' }));
+    const link = screen.getByRole('textbox', { name: 'Link, product 2' });
+    await user.clear(link);
+    await user.type(link, 'shop.test/x{Enter}');
+    expect(screen.getByText('The link must start with https://')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save (1)' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Title, product 3' }));
+    await user.type(screen.getByRole('textbox', { name: 'Title, product 3' }), ' new{Escape}');
+    expect(screen.getByText('Polo 3')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'TR 81 catalog' })).toBeTruthy();
+  });
+
+  it('keeps the last product shown', async () => {
+    const user = userEvent.setup();
+    open(client(sheet({ rows: [product(1), product(2)], pins: [] })));
+    await screen.findByText('Polo 1');
+    await user.click(
+      within(screen.getByRole('row', { name: 'Product 1' })).getByRole('button', {
+        name: 'Remove row'
+      })
+    );
+    const last = within(screen.getByRole('row', { name: 'Product 2' })).getByRole('button', {
+      name: 'Remove row'
+    }) as HTMLButtonElement;
+    expect(last.disabled).toBe(true);
+  });
+
+  it('a busy catalog says so and does not save; a newer sheet asks to open it again', async () => {
+    const user = userEvent.setup();
+    const api = client();
+    api.save.mockRejectedValueOnce(new TeamApiError('SOURCE_CHANGED', false));
+    open(api);
+    await screen.findByText('Mine');
+    await user.click(screen.getByRole('button', { name: 'Title, product 2' }));
+    await user.type(screen.getByRole('textbox', { name: 'Title, product 2' }), '!{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Save (1)' }));
+    expect(
+      await screen.findByText('Someone has just changed this table. Open it again.')
+    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Open again' }));
+    await waitFor(() => expect(api.read).toHaveBeenCalledTimes(2));
+
+    cleanup();
+    open(client(sheet({ busy: true })));
+    expect(
+      await screen.findByText('The catalog is updating. Try saving in a minute.')
+    ).toBeTruthy();
+  });
+
+  it('a failed read offers a retry', async () => {
+    const user = userEvent.setup();
+    const api = client();
+    api.read.mockRejectedValueOnce(new TeamApiError('STORAGE_UNAVAILABLE', true));
+    open(api);
+    expect(await screen.findByText('Could not read the catalog table.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Mine')).toBeTruthy();
+  });
+});
+
+describe('the row menu', () => {
+  it('offers «Edit table» to an editor, and not while a publication writes the sheet', async () => {
+    const user = userEvent.setup();
+    const renderMenu = (r: CatalogRegistryRow) =>
+      render(
+        <ToastProvider>
+          <TeamProvider realtime={false} initialTeams={[owned]}>
+            <UpdaterRowActions
+              row={r}
+              teamId={TEAM_ID}
+              permissions={DEFAULT_ROLE_PERMISSIONS.owner}
+              onChanged={vi.fn()}
+            />
+          </TeamProvider>
+        </ToastProvider>
+      );
+    renderMenu(row);
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    const item = await screen.findByRole('menuitem', { name: /^Edit table/ });
+    expect(item.getAttribute('aria-disabled')).not.toBe('true');
+
+    cleanup();
+    renderMenu({
+      ...row,
+      videoPublication: { jobState: 'applying' }
+    } as unknown as CatalogRegistryRow);
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    const locked = await screen.findByRole('menuitem', { name: /^Edit table/ });
+    expect(locked.getAttribute('aria-disabled')).toBe('true');
+  });
+});

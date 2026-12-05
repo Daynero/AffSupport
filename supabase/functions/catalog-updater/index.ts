@@ -28,6 +28,8 @@ import {
 } from './publication-lane.ts';
 import { prepareCatalogClaims } from './claim-preparation.ts';
 import { catalogUpdaterRpcError } from './rpc-error.ts';
+import { parseSheetCells } from '../_shared/catalog-sheet.ts';
+import { recoverCatalogSheetEdits } from '../drive-ops/catalog-sheet.ts';
 import { drawCatalogImagePool } from '../_shared/catalog-image-draw.ts';
 import { runProcessOutputCleanupTick } from '../drive-ops/process-output-recovery.ts';
 import { reconcileUncertainProcessUploads } from '../drive-ops/uncertain-upload-reconcile.ts';
@@ -359,6 +361,16 @@ Deno.serve(async request => {
           );
         }
       }
+      // 081: editor saves whose writer went away are finished before rounds claim: the catalog
+      // stays leased to the save until then, so no round writes half of one.
+      await recoverCatalogSheetEdits({
+        service,
+        feeds: catalogFeedStoreFromEnv(key => Deno.env.get(key)),
+        driveFor,
+        owner: `sheet-recovery:${crypto.randomUUID()}`
+      }).catch(error =>
+        console.error('[catalog-updater] sheet edit recovery', mapUnknownError(error).code)
+      );
       let claimQuarantined = 0;
       let claimStale = 0;
       // 057: an R2 space's catalog is a feed in the public catalog bucket (feed-writer.ts).
@@ -444,6 +456,26 @@ Deno.serve(async request => {
             return typeof settings.image_link === 'string' && settings.image_link.trim()
               ? settings.image_link.trim()
               : null;
+          },
+          // 081: the editor's pins. A stack without the editor's migration has none; any other
+          // failure fails the round, which is retried (writing without them undoes a person's cells).
+          readSheetPins: async catalogId => {
+            const { data, error } = await service.rpc('service_catalog_sheet_pins', {
+              p_catalog: catalogId
+            });
+            if (error) {
+              if (error.code === 'PGRST202' || error.code === '42883') return [];
+              throw catalogUpdaterRpcError('service_catalog_sheet_pins', error);
+            }
+            const pins = parseSheetCells(data);
+            if (!pins) throw new TeamFunctionError('INVALID_RESPONSE');
+            return pins;
+          },
+          recordSheetAutos: async (catalogId, autos) => {
+            await rpcValue(service, 'service_record_catalog_sheet_autos', {
+              p_catalog: catalogId,
+              p_autos: autos
+            });
           },
           drawImages: async (teamId, count, options) =>
             drawCatalogImagePool(
