@@ -831,6 +831,11 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* The frame is sized against this layer (cqw/cqh), not against whatever holds it. A holder
+     that measured nothing (a task's attachment, beta 2026-12-05) left the units to the window,
+     and the frame came out the size of the screen: two colour bars of seven, the same at every
+     point of the clip. */
+  container-type: size;
 }
 .team-explorer-tile-start {
   position: absolute;
