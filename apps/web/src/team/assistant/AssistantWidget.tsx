@@ -29,6 +29,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode
 } from 'react';
@@ -60,6 +61,7 @@ import { observeAssistant } from './analytics';
 import { launchRows, notifyLaunchesChanged, openLaunch } from './bridge';
 import { runToolCard } from './tool-runner';
 import { TableCard, ToolReviewCard } from './ToolCards';
+import { useAssistantPosition } from './useAssistantPosition';
 
 /** Refusals that mean the card's rows changed after it was shown: asking again shows them fresh. */
 const STALE_CODES = new Set([
@@ -219,6 +221,7 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
   const list = useRef<HTMLOListElement>(null);
   const menuAnchor = useRef<HTMLButtonElement>(null);
   const fab = useRef<HTMLButtonElement>(null);
+  const place = useAssistantPosition(fab);
 
   const apply = (conversation: AssistantConversation) => {
     setDialogId(conversation.conversationId);
@@ -1133,16 +1136,36 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
   // and a fixed corner inside moving content jumped with every click between sections.
   const dock = (content: ReactNode) => createPortal(content, document.body);
 
+  // Where the person put the corner button (owner, 2026-12-05); the window opens from there too,
+  // held inside the window by its own stylesheet.
+  const dockStyle = place.position
+    ? ({
+        '--assistant-right': `${place.position.right}px`,
+        '--assistant-bottom': `${place.position.bottom}px`
+      } as CSSProperties)
+    : undefined;
+
   if (!panel) {
     return dock(
-      <div className="assistant-dock">
+      <div
+        className="assistant-dock"
+        data-placed={place.position ? 'true' : undefined}
+        data-dragging={place.dragging ? 'true' : undefined}
+        style={dockStyle}
+        onPointerDownCapture={place.onPointerDownCapture}
+      >
         <Button
           ref={fab}
           size="md"
           variant="primary"
           className="assistant-fab"
+          title={t('assistantMoveHint')}
           leading={<Sparkles size={ICON_SIZE} strokeWidth={ICON_STROKE} />}
-          onClick={() => toggle(true)}
+          onClick={() => {
+            // A press that carried the button somewhere else is not a click.
+            if (place.dragged.current) return;
+            toggle(true);
+          }}
         >
           {t('assistantTitle')}
         </Button>
@@ -1151,7 +1174,11 @@ export function AssistantWidget({ teamId, canEdit }: AssistantWidgetProps) {
   }
 
   return dock(
-    <div className="assistant-dock">
+    <div
+      className="assistant-dock"
+      data-placed={place.position ? 'true' : undefined}
+      style={dockStyle}
+    >
       <section className="assistant-window" aria-label={t('assistantTitle')}>
         <header className="assistant-head">
           {/* The conversation's name is the way to the others (070, T081): an inventory button

@@ -1217,6 +1217,8 @@ export const en = {
   powerKeepAwake: 'Keep the computer awake while Soty works',
   powerKeepAwakeFailed: 'Could not change it — try again',
   powerLoadTitle: 'Soty is using {percent}% of the processor · Power limit: {limit}%',
+  powerLoadTitleGraphics:
+    'Soty is using {percent}% of the processor · the computer’s graphics: {graphics}% · Power limit: {limit}%',
   menu: 'Menu',
   toastDismiss: 'Dismiss notification',
   help: 'Help',
@@ -5302,6 +5304,7 @@ export const en = {
   creditsMonthClosed: 'The monthly budget is used up.',
   creditsUnavailable: 'The balance is unavailable right now.',
   assistantTitle: 'Assistant',
+  assistantMoveHint: 'Open the assistant. Hold and drag to move it',
   assistantSendFree: 'Send',
   assistantShort: 'Short by {missing} · renews at {time}',
   assistantCounter: '{count} / 4,000',

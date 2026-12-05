@@ -1210,6 +1210,8 @@ export const uk: Record<keyof typeof en, string> = {
   powerKeepAwake: 'Не даємо компʼютеру заснути, поки йде робота',
   powerKeepAwakeFailed: 'Не вдалося змінити — спробуйте ще раз',
   powerLoadTitle: 'Soty використовує {percent}% процесора · Ліміт потужності: {limit}%',
+  powerLoadTitleGraphics:
+    'Soty використовує {percent}% процесора · відеоядро компʼютера: {graphics}% · Ліміт потужності: {limit}%',
   menu: 'Меню',
   toastDismiss: 'Закрити сповіщення',
   help: 'Допомога',
@@ -5269,6 +5271,7 @@ export const uk: Record<keyof typeof en, string> = {
   creditsMonthClosed: 'Загальний ліміт місяця вичерпано.',
   creditsUnavailable: 'Баланс зараз недоступний.',
   assistantTitle: 'Помічник',
+  assistantMoveHint: 'Відкрити помічника. Утримуйте й тягніть, щоб посунути',
   assistantSendFree: 'Надіслати',
   assistantShort: 'Бракує {missing} · поновиться о {time}',
   assistantCounter: '{count} / 4000',

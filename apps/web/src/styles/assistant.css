@@ -12,8 +12,35 @@
   flex-direction: column;
   align-items: flex-end;
 }
+/* Moved by hand (owner, 2026-12-05): the corner button stands where it was put. The open window
+   starts from the same place, held inside the browser window whatever its size. */
+.assistant-dock[data-placed] {
+  right: var(--assistant-right);
+  bottom: var(--assistant-bottom);
+}
+.assistant-dock[data-placed]:has(.assistant-window) {
+  right: max(
+    var(--space-2),
+    min(
+      var(--assistant-right),
+      calc(100vw - min(22rem, calc(100vw - 2 * var(--space-4))) - var(--space-2))
+    )
+  );
+  bottom: max(
+    var(--space-2),
+    min(var(--assistant-bottom), calc(100dvh - min(30rem, calc(100dvh - 7rem)) - var(--space-2)))
+  );
+}
+.assistant-dock .assistant-fab {
+  touch-action: none;
+  user-select: none;
+}
+.assistant-dock[data-dragging] .assistant-fab {
+  cursor: grabbing;
+  box-shadow: var(--shadow-xl);
+}
 /* The test-build badge sits in the same corner on next; the assistant stands above it. */
-body:has(.next-channel-badge) .assistant-dock {
+body:has(.next-channel-badge) .assistant-dock:not([data-placed]) {
   bottom: calc(var(--space-5) + var(--space-6) + var(--space-3));
 }
 .assistant-fab {
