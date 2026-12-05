@@ -2482,6 +2482,8 @@ export const en = {
   teamMemberDetails: 'About: {permission}',
   teamInvitationBetaHint:
     'No email is sent in beta. After creating the invitation, copy its link and share it with the person.',
+  teamInvitationPilotHint:
+    'This space keeps its files in Soty storage, which is in a closed pilot. Only a pilot user can accept the invitation: ask the Soty administrator to add the person.',
   teamInvitationCreateLink: 'Create invitation',
   teamTagRed: 'Red',
   teamTagOrange: 'Orange',

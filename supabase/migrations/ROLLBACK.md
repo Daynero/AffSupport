@@ -4580,3 +4580,9 @@ restore `private.next_catalog_variant` from 20261215100000, replace
 `private.catalog_image_begin_intent_legacy`, then drop the function and the table. Intents
 already begun keep their numbers; no data is lost.
 
+## 20261228000000 — an invitation into a storage pilot space names the pilot
+
+Replaces `public.accept_invitation(uuid,text)` with the same function, except that a refusal for
+a Soty-storage pilot space whose invitee is not in the pilot says `R2_PILOT_REQUIRED` instead of
+`SPACE_BLOCKED`. Undo: re-run the function from 20261207110000 as `create or replace`. Both codes
+refuse the same request; only the message the invitee reads differs.
