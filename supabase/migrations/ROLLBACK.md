@@ -4718,3 +4718,32 @@ count of the accepted number) in `public.patch_team_catalog_update_profile`,
 Undo: first `update … set grow_count = 50 where grow_count > 50` on both tables, then put the
 three checks back to 50 and run the five replacements backwards. A catalog never holds more than
 2 500 either way: the round clamps to it.
+
+## 20261228900000 — a catalog being made keeps its big data beside its checkpoint
+
+Adds `private.catalog_generation_intent_parts` (one row per intent and key: `sheetRows`,
+`rowRecipe`, `images`, `texts`) and four functions: `private.catalog_intent_part_names`,
+`private.catalog_intent_part`, `private.catalog_intent_full_checkpoint`,
+`private.catalog_intent_store_parts`. Patches nine functions in place: the two checkpoint
+writers (`service_checkpoint_catalog_intent`, `service_plan_catalog_resources`) store those keys
+in the table, and every reader of them (`service_plan_catalog_resources`,
+`catalog_baseline_video_rows`, `service_authorize_launch_permission_cleanup`,
+`service_begin_initial_catalog_publication`, `service_catalog_publication_cells_context`,
+`service_catalog_update_kept_ids`, `catalog_image_begin_intent_legacy`) reads them through
+`catalog_intent_part` / `catalog_intent_full_checkpoint`.
+
+Undo in this order, or catalogs being made lose their rows:
+
+1. Put the parts back first:
+   `update private.catalog_generation_intents i set checkpoint = private.catalog_intent_full_checkpoint(i.id, i.checkpoint) where exists (select 1 from private.catalog_generation_intent_parts p where p.intent_id = i.id);`
+2. Re-create the nine functions from the definitions before this migration: replace each
+   `private.catalog_intent_part(<row>.id, <row>.checkpoint, '<key>')` with
+   `<row>.checkpoint->'<key>'`, `private.catalog_intent_part(known.id, known.checkpoint, 'images') is not null`
+   with `known.checkpoint ? 'images'`, `private.catalog_intent_full_checkpoint(r.id,r.checkpoint)`
+   with `r.checkpoint`, and each `(checkpoint-private.catalog_intent_part_names())||private.catalog_intent_store_parts(<intent>,checkpoint,<patch>)`
+   with `checkpoint||<patch>`.
+3. Drop the four functions, then the table.
+
+Step 1 rewrites big checkpoints again (about 9 MB each at 2 500 products), so run it when few
+catalogs are being made. Nothing outside the database changes; the Edge Functions read the
+same checkpoint object before and after.
