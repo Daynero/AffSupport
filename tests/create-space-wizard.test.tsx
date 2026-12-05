@@ -24,16 +24,14 @@ afterEach(() => {
 function wizardClient() {
   return makeClient({
     listTeams: vi.fn().mockResolvedValue([]),
-    createR2Space: vi
-      .fn()
-      .mockResolvedValue(
-        makeTeam({
-          id: NEW_ID,
-          name: 'Media buyers',
-          connectionState: 'none',
-          storageBackend: 'r2'
-        })
-      )
+    createR2Space: vi.fn().mockResolvedValue(
+      makeTeam({
+        id: NEW_ID,
+        name: 'Media buyers',
+        connectionState: 'none',
+        storageBackend: 'r2'
+      })
+    )
   });
 }
 
@@ -140,9 +138,18 @@ describe('create space wizard', () => {
 
   it('names a resumed Drive space after its folder when the suggested name was kept', async () => {
     const client = resumeClient('My space');
+    // The server's list answers whatever the space is called now, as the real one does: the
+    // space is entered after its folder connects and the list may be read again then.
+    let name = 'My space';
+    vi.mocked(client.listTeams).mockImplementation(async () => [
+      makeTeam({ id: NEW_ID, name, connectionState: name === 'My space' ? 'none' : 'connected' })
+    ]);
     const getConnectionStatus = client.getConnectionStatus;
     Object.assign(client, {
-      renameTeam: vi.fn().mockResolvedValue('Team media'),
+      renameTeam: vi.fn(async () => {
+        name = 'Team media';
+        return name;
+      }),
       getConnectionStatus: vi.fn(async (teamId: string) => ({
         ...(await getConnectionStatus(teamId)),
         rootFolderName: 'Team media'
