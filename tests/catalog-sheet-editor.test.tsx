@@ -14,8 +14,9 @@ import { CatalogSheetEditor } from '../apps/web/src/team/catalog-updater/Catalog
 import { UpdaterRowActions } from '../apps/web/src/team/catalog-updater/UpdaterRowActions';
 
 /**
- * 081: «Редагувати таблицю». A changed cell is pinned and saved with the others in one press; the
- * mark beside a pinned cell gives it back to Soty; a removed product stays pale in its place.
+ * 081: «Редагувати таблицю». Changed cells, the ID among them, are saved together in one press and
+ * are one-off (the next update rebuilds them); a removed product stays pale in its place. A
+ * catalog of 2 500 products opens a page at a time.
  */
 
 const ACTOR = '81000000-0000-4000-8000-000000000001';
@@ -292,4 +293,36 @@ describe('the row menu', () => {
     const locked = await screen.findByRole('menuitem', { name: /^Edit table/ });
     expect(locked.getAttribute('aria-disabled')).toBe('true');
   });
+
+  it('opens 2 500 products a page at a time and finds a clash across pages', async () => {
+    const user = userEvent.setup();
+    const rows = Array.from({ length: 2500 }, (_, n) => product(n + 1));
+    const started = performance.now();
+    open(client(sheet({ rows })));
+    await screen.findByText('Polo 2');
+    const opened = performance.now() - started;
+    // One page drawn, not the whole catalog (owner, 2026-12-05: 2 500 rows hung the page).
+    expect(screen.getAllByRole('row', { name: /^Product \d+$/ })).toHaveLength(100);
+    expect(screen.queryByText('Polo 101')).toBeNull();
+    expect(screen.getByText('1 / 25')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Polo 101')).toBeTruthy();
+    expect(screen.queryByText('Polo 2')).toBeNull();
+
+    // An ID typed on page 2 that the last product already has.
+    await user.click(screen.getByRole('button', { name: 'ID, product 101' }));
+    const id = screen.getByRole('textbox', { name: 'ID, product 101' });
+    await user.clear(id);
+    await user.type(id, 'id-2500{Enter}');
+    expect(screen.getByText('Another product already has this ID.')).toBeTruthy();
+    // Away from it, the footer says where the problem is and takes the person there.
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    await user.click(screen.getByRole('button', { name: 'Fix a cell on page 2' }));
+    expect(screen.getByText('Another product already has this ID.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save (1)' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    // A generous bound: only a page is drawn, so this is far from the seconds it once took.
+    expect(opened).toBeLessThan(5000);
+  }, 60_000);
 });

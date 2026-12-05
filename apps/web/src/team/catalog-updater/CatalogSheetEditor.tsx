@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { EyeOff, Undo2 } from 'lucide-react';
 import type {
   CatalogSheet,
@@ -12,6 +12,7 @@ import {
   IconButton,
   Input,
   Modal,
+  Pagination,
   Skeleton,
   Table,
   TableCell,
@@ -32,7 +33,8 @@ import {
   EMPTY_SHEET_DRAFT,
   changeCount,
   draftChanges,
-  hasProblems,
+  firstProblemRow,
+  indexSheet,
   isEdited,
   isRemoved,
   mayRemove,
@@ -40,7 +42,9 @@ import {
   setCell,
   setShown,
   shownValue,
-  type CatalogSheetDraft
+  viewOf,
+  type CatalogSheetDraft,
+  type DraftView
 } from './catalogSheetDraft';
 import './catalog-sheet-editor.css';
 
@@ -50,6 +54,9 @@ import './catalog-sheet-editor.css';
  * A changed cell, the ID included, is written into the sheet by one «Зберегти»; nothing reaches the
  * sheet before it. The change is one-off: the next update rebuilds every cell (owner, 2026-12-05).
  * «Прибрати» takes a product off sale (`out of stock`); the row stays, pale.
+ *
+ * A catalog may hold 2 500 products: the window shows a page of them at a time (owner,
+ * 2026-12-05: drawing them all hung the page), and nothing walks every row on a change.
  *
  * Nothing here names Google: an R2 space has none, and a Drive space's sheet is just «таблиця».
  */
@@ -61,6 +68,8 @@ const COLUMNS: readonly CatalogSheetTypedColumn[] = [
   'link',
   'image_link'
 ];
+/** Products on one page of the window. */
+export const CATALOG_SHEET_PAGE_SIZE = 100;
 const STATUS_POLL_MS = 2000;
 const STATUS_POLL_LIMIT_MS = 60_000;
 
@@ -111,6 +120,7 @@ export function CatalogSheetEditor({
   );
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<SaveNote>(null);
+  const [page, setPage] = useState(1);
   const flow = useRef<CatalogUiFlow | null>(null);
   const editId = useRef<string | null>(null);
   const alive = useRef(true);
@@ -132,6 +142,7 @@ export function CatalogSheetEditor({
       if (!alive.current) return;
       setDraft(EMPTY_SHEET_DRAFT);
       editId.current = null;
+      setPage(1);
       setLoad({ state: 'ready', sheet });
       flow.current.stage('result_visible');
     } catch (error) {
@@ -152,8 +163,17 @@ export function CatalogSheetEditor({
   );
 
   const sheet = load.state === 'ready' ? load.sheet : null;
+  const index = useMemo(() => (sheet ? indexSheet(sheet) : null), [sheet]);
+  const view = useMemo(
+    () => (sheet && index ? viewOf(sheet, index, draft) : null),
+    [sheet, index, draft]
+  );
   const changes = changeCount(draft);
-  const invalid = sheet ? hasProblems(sheet, draft) : false;
+  const problemRow = view ? firstProblemRow(draft, view) : null;
+  const invalid = problemRow !== null;
+  const pageCount = sheet ? Math.max(1, Math.ceil(sheet.rows.length / CATALOG_SHEET_PAGE_SIZE)) : 1;
+  const problemPage =
+    problemRow === null ? null : Math.floor(problemRow / CATALOG_SHEET_PAGE_SIZE) + 1;
   const update = (next: CatalogSheetDraft) => {
     setDraft(next);
     // A different set of changes is a different save.
@@ -236,6 +256,19 @@ export function CatalogSheetEditor({
 
   const footer = (
     <div className="catalog-sheet-footer">
+      {problemPage !== null && problemPage !== page && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="catalog-sheet-problem-page"
+          onClick={() => {
+            setEditing(null);
+            setPage(problemPage);
+          }}
+        >
+          {t('catalogSheetProblemOnPage', { page: String(problemPage) })}
+        </Button>
+      )}
       <Button variant="ghost" onClick={close} disabled={saving}>
         {note === 'background' ? t('teamClose') : t('teamCancel')}
       </Button>
@@ -299,13 +332,29 @@ export function CatalogSheetEditor({
               }
             />
           )}
-          <SheetTable
-            sheet={sheet}
-            draft={draft}
-            editing={editing}
-            disabled={saving}
-            onEdit={setEditing}
-            onDraft={update}
+          {view && (
+            <SheetTable
+              sheet={sheet}
+              draft={draft}
+              view={view}
+              page={Math.min(page, pageCount)}
+              editing={editing}
+              disabled={saving}
+              onEdit={setEditing}
+              onDraft={update}
+            />
+          )}
+          <Pagination
+            className="catalog-sheet-pagination"
+            page={Math.min(page, pageCount)}
+            pageCount={pageCount}
+            onChange={next => {
+              setEditing(null);
+              setPage(next);
+            }}
+            label={t('catalogSheetPages')}
+            previousLabel={t('catalogSheetPrevious')}
+            nextLabel={t('catalogSheetNext')}
           />
         </>
       )}
@@ -330,6 +379,8 @@ function noteKey(note: SaveNote): TranslationKey {
 function SheetTable({
   sheet,
   draft,
+  view,
+  page,
   editing,
   disabled,
   onEdit,
@@ -337,6 +388,9 @@ function SheetTable({
 }: {
   sheet: CatalogSheet;
   draft: CatalogSheetDraft;
+  view: DraftView;
+  /** 1-based; the page's products are the only ones drawn. */
+  page: number;
   editing: { row: number; column: CatalogSheetTypedColumn } | null;
   disabled: boolean;
   onEdit(cell: { row: number; column: CatalogSheetTypedColumn } | null): void;
@@ -344,8 +398,15 @@ function SheetTable({
 }) {
   const { t } = useI18n();
   const imageLocked = sheet.kind === 'image';
+  const start = (page - 1) * CATALOG_SHEET_PAGE_SIZE;
+  const rows = sheet.rows.slice(start, start + CATALOG_SHEET_PAGE_SIZE);
+  const scroller = useRef<HTMLDivElement>(null);
+  // A new page starts at its top.
+  useEffect(() => {
+    scroller.current?.scrollTo?.({ top: 0 });
+  }, [page]);
   return (
-    <div className="catalog-sheet-scroll">
+    <div className="catalog-sheet-scroll" ref={scroller}>
       <Table
         size="sm"
         stickyHeader
@@ -362,7 +423,8 @@ function SheetTable({
             <span className="visually-hidden">{t('catalogSheetRowActions')}</span>
           </TableHeaderCell>
         </TableHeader>
-        {sheet.rows.map((_, index) => {
+        {rows.map((_, offset) => {
+          const index = start + offset;
           const removed = isRemoved(sheet, draft, index);
           return (
             <TableRow
@@ -376,6 +438,7 @@ function SheetTable({
                   key={column}
                   sheet={sheet}
                   draft={draft}
+                  view={view}
                   row={index}
                   column={column}
                   locked={removed || disabled || (column === 'image_link' && imageLocked)}
@@ -402,11 +465,11 @@ function SheetTable({
                     className="catalog-sheet-remove"
                     label={t('catalogSheetRemove')}
                     title={
-                      mayRemove(sheet, draft, index)
+                      mayRemove(sheet, draft, view, index)
                         ? t('catalogSheetRemoveHint')
                         : t('catalogSheetRemoveLast')
                     }
-                    disabled={disabled || !mayRemove(sheet, draft, index)}
+                    disabled={disabled || !mayRemove(sheet, draft, view, index)}
                     onClick={() => onDraft(setShown(sheet, draft, index, false))}
                   >
                     <EyeOff size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
@@ -424,6 +487,7 @@ function SheetTable({
 function SheetCell({
   sheet,
   draft,
+  view,
   row,
   column,
   locked,
@@ -433,6 +497,7 @@ function SheetCell({
 }: {
   sheet: CatalogSheet;
   draft: CatalogSheetDraft;
+  view: DraftView;
   row: number;
   column: CatalogSheetTypedColumn;
   locked: boolean;
@@ -443,7 +508,7 @@ function SheetCell({
   const { t } = useI18n();
   const value = shownValue(sheet, draft, row, column);
   const edited = isEdited(draft, row, column);
-  const problem = problemOf(sheet, draft, row, column);
+  const problem = problemOf(draft, view, row, column);
   const label = t('catalogSheetCellLabel', {
     column: t(HEADER_KEY[column]),
     number: String(row + 1)
