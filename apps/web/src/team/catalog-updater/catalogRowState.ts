@@ -17,6 +17,19 @@ export function lastSuccess(row: CatalogRegistryRow): string | null {
 
 export { needsVideo };
 
+/**
+ * The sheet is updated and the video stayed while the next one is made: calm, not a problem to
+ * fix (owner, 2026-12-05). The row says «Відео попереднє», and nothing counts it as attention.
+ */
+export function videoKept(row: CatalogRegistryRow): boolean {
+  return (
+    !row.lastUpdateError &&
+    row.profile?.lastResult === 'partial' &&
+    Boolean(row.profile.restitch) &&
+    row.profile.restitchStatus !== 'blocked'
+  );
+}
+
 export function needsAttention(row: CatalogRegistryRow, now = Date.now()) {
   if (row.profile?.reconciliationRequired) return row.profile.lastResult !== 'running';
   // Work under way needs a person only when it stands on something (072, П5: an error between
@@ -25,7 +38,7 @@ export function needsAttention(row: CatalogRegistryRow, now = Date.now()) {
   if (activity.active) return activity.motion === 'problem' || activity.motion === 'stalled';
   return Boolean(
     row.lastUpdateError ||
-    ['failed', 'partial', 'unknown'].includes(row.profile?.lastResult ?? '') ||
+    (['failed', 'partial', 'unknown'].includes(row.profile?.lastResult ?? '') && !videoKept(row)) ||
     (needsVideo(row) && row.profile?.restitchStatus === 'blocked')
   );
 }
