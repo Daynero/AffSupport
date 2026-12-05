@@ -92,9 +92,13 @@
   white-space: nowrap;
   border: 0;
 }
+/* Five creatives and more scroll sideways; they never push «Обрати» out of the row (owner,
+   2026-12-05: the button stood half outside it). */
 .launch-creative-picker-line > .launch-creative-tiles {
   flex: 0 1 auto;
+  min-width: 0;
   padding: 0;
+  overflow-x: auto;
   scrollbar-width: thin;
 }
 .launch-creative-picker-line .launch-creative-tile {
@@ -131,7 +135,7 @@
   background: transparent;
 }
 .launch-creative-picker-line > .launch-creative-drop {
-  flex: 1 1 11rem;
+  flex: 1 0 auto;
   min-height: var(--control-height-md);
 }
 
