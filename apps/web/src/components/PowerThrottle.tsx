@@ -34,8 +34,8 @@ export function PowerThrottle() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const panelId = useId();
-  // Soty's own load, never the whole computer's: the panel below says Soty's figure, and
-  // the button above it must not contradict it with somebody else's.
+  // The busier of Soty's processor share and the graphics; the tooltip and the panel name
+  // both, so the number on the button is always one the panel says.
   const load = useSotyLoad();
   const meter = useLoadMeter(load);
 
@@ -89,10 +89,16 @@ export function PowerThrottle() {
         label={t('powerControl')}
         title={
           load
-            ? t('powerLoadTitle', {
-                percent: load.sharePercent.toFixed(1),
-                limit: limitPercent
-              })
+            ? load.graphicsPercent !== null && load.graphicsPercent > load.sharePercent
+              ? t('powerLoadTitleGraphics', {
+                  percent: load.sharePercent.toFixed(1),
+                  graphics: load.graphicsPercent,
+                  limit: limitPercent
+                })
+              : t('powerLoadTitle', {
+                  percent: load.sharePercent.toFixed(1),
+                  limit: limitPercent
+                })
             : t('powerLimitAt', { percent: limitPercent })
         }
         aria-expanded={open}

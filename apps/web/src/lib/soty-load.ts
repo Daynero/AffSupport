@@ -13,8 +13,12 @@ import { usePower } from './power';
  * descendants (FFmpeg, speech recognition, a recording browser), as a share of every core
  * together — so the button and the panel cannot disagree, and an idle Soty reads near 0%.
  *
- * Graphics are left out on purpose. The agent can read only the whole device's graphics
- * figure, and the panel names it as the computer's; a button with no words on it cannot.
+ * The button shows the busier of the two: Soty's processor share or the graphics (owner,
+ * 2026-12-05: «пиши тут найбільше ядро навантаження … якщо відеоядро навантажується майже на
+ * 100%, то ми пишемо саме це число»). A transcription loads the graphics to 76% while Soty's
+ * processor share is 11.5%, and a bolt reading 12% then said the computer was calm. The
+ * graphics figure is the whole device's (the agent can read no other); the panel and the
+ * tooltip name both figures, so the button's number is never left unexplained.
  *
  * Asked for only from an agent that offers the multiplexed stream: that stream parks while
  * the tab is hidden, and parking is what lets the agent stop measuring. An older agent's
@@ -34,8 +38,13 @@ import { usePower } from './power';
 export const SOTY_LOAD_FRESH_MS = 5_000;
 
 export interface SotyLoad {
-  /** Soty's share of every core together, 0–100, whole percent: the figure on the button. */
+  /**
+   * The figure on the button, 0–100, whole percent: Soty's processor share or the graphics,
+   * whichever is higher.
+   */
   percent: number;
+  /** The graphics load, whole percent, when the sample has one. */
+  graphicsPercent: number | null;
   /** The same share to one decimal, as the panel says it. */
   sharePercent: number;
   sampledAt: string;
@@ -64,8 +73,13 @@ export function sotyLoadFrom(sample: PowerSample, nowMs: number): SotyLoad | nul
   const share = Number.isFinite(sample.systemSharePercent)
     ? Math.min(100, Math.max(0, sample.systemSharePercent))
     : 0;
+  const graphics =
+    typeof sample.graphicsSharePercent === 'number' && Number.isFinite(sample.graphicsSharePercent)
+      ? Math.round(Math.min(100, Math.max(0, sample.graphicsSharePercent)))
+      : null;
   return {
-    percent: Math.round(share),
+    percent: Math.max(Math.round(share), graphics ?? 0),
+    graphicsPercent: graphics,
     sharePercent: Math.round(share * 10) / 10,
     sampledAt: sample.sampledAt
   };

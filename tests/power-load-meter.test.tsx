@@ -118,10 +118,22 @@ describe('load meter on the power button', () => {
     expect(button().querySelector('.power-toggle__load')?.textContent).toBe('47%');
   });
 
-  it('does not borrow the computer’s graphics figure, which is not Soty’s', () => {
-    const { button } = renderButton(sotyUsing(0.4, NOW, 81));
-    expect(button().getAttribute('data-meter')).toBeNull();
-    expect(button().getAttribute('title')).not.toMatch(/81/);
+  it('shows the busier of the two: the graphics at 76% over Soty’s 11.5% of the processor', () => {
+    // Owner, 2026-12-05: «пиши тут найбільше ядро навантаження».
+    const { button } = renderButton(sotyUsing(11.5, NOW, 76));
+    expect(button().getAttribute('data-meter')).toBe('on');
+    expect(button().querySelector('.power-toggle__load')?.textContent).toBe('76%');
+    expect(button().getAttribute('title')).toBe(
+      'Soty is using 11.5% of the processor · the computer’s graphics: 76% · Power limit: 100%'
+    );
+  });
+
+  it('keeps the processor figure when it is the busier one', () => {
+    const { button } = renderButton(sotyUsing(47.4, NOW, 20));
+    expect(button().querySelector('.power-toggle__load')?.textContent).toBe('47%');
+    expect(button().getAttribute('title')).toBe(
+      'Soty is using 47.4% of the processor · Power limit: 100%'
+    );
   });
 
   it('asks the local app for live samples while the header is on screen', () => {
@@ -169,6 +181,7 @@ describe('Soty’s figure', () => {
   it('rounds for the button and keeps one decimal for the words', () => {
     expect(sotyLoadFrom(sotyUsing(12.46), NOW)).toEqual({
       percent: 12,
+      graphicsPercent: null,
       sharePercent: 12.5,
       sampledAt: new Date(NOW).toISOString()
     });
@@ -183,6 +196,16 @@ describe('Soty’s figure', () => {
   it('stays inside 0–100', () => {
     expect(sotyLoadFrom(sotyUsing(140), NOW)?.percent).toBe(100);
     expect(sotyLoadFrom(sotyUsing(-3), NOW)?.percent).toBe(0);
+    expect(sotyLoadFrom(sotyUsing(3, NOW, 180), NOW)?.percent).toBe(100);
+  });
+
+  it('takes the graphics when they are busier, rounded', () => {
+    expect(sotyLoadFrom(sotyUsing(11.5, NOW, 75.6), NOW)).toMatchObject({
+      percent: 76,
+      graphicsPercent: 76,
+      sharePercent: 11.5
+    });
+    expect(sotyLoadFrom(sotyUsing(30, NOW, 12), NOW)?.percent).toBe(30);
   });
 });
 
