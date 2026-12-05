@@ -86,6 +86,7 @@ import {
   recoverCatalogRenames,
   type CatalogRenameDeps
 } from './catalog-rename.ts';
+import { handleCatalogSheet } from './catalog-sheet.ts';
 import { executeLaunchCatalog } from './launch-catalog.ts';
 import { runLaunchCatalogRecovery } from './launch-recovery.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -4614,6 +4615,23 @@ Deno.serve(async request => {
         body,
         userId,
         catalogRenameDeps(request, configured.service)
+      );
+    } else if (
+      path === '/catalogs/sheet' ||
+      path === '/catalogs/sheet/save' ||
+      path === '/catalogs/sheet/status'
+    ) {
+      // 081: the catalog sheet editor (catalog-sheet.ts).
+      const service = configured.service;
+      value = await handleCatalogSheet(
+        path === '/catalogs/sheet' ? 'read' : path.endsWith('/save') ? 'save' : 'status',
+        body,
+        userId,
+        {
+          service,
+          feeds: catalogFeedStoreFromEnv(key => Deno.env.get(key)),
+          driveFor: credentialId => driveClient(service, credentialId, request)
+        }
       );
     } else if (
       [

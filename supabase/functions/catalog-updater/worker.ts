@@ -18,6 +18,7 @@ import {
   type CatalogImageDrawOptions
 } from '../_shared/catalog-image-rows.ts';
 import { rebuildCatalogRows, retryDelaySeconds } from '../_shared/catalog-updater.ts';
+import { applySheetPins, type SheetCell } from '../_shared/catalog-sheet.ts';
 import type { GoogleDriveClient } from '../_shared/drive.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { createCatalogImageSharer } from '../_shared/catalog-image-sharing.ts';
@@ -228,6 +229,13 @@ export interface CatalogUpdaterDeps {
   /** New publication policies cannot be interpreted by a legacy video writer.
    * False is a known hold, never permission to substitute a metadata URL. */
   authorizeLegacyVideoWrite?(catalogId: string): Promise<boolean>;
+  /**
+   * 081: the cells a person pinned in the catalog sheet editor. Every round writes them over the
+   * rows it rebuilt. Absent on a stack without the editor.
+   */
+  readSheetPins?(catalogId: string): Promise<SheetCell[]>;
+  /** 081: what this round built for the pinned cells — the value a pin given back restores. */
+  recordSheetAutos?(catalogId: string, autos: SheetCell[]): Promise<void>;
   prepareNonVideoUpdate?(item: ClaimedCatalog): Promise<CatalogNonVideoUpdate>;
   /** Current single-image fallback, distinct from a catalog's historical row snapshot. */
   readImageLink?(teamId: string): Promise<string | null>;
@@ -1023,6 +1031,11 @@ async function updateOne(
         ? { preservedImageCells: nonVideo.imageCells }
         : {})
     });
+    // 081: what a person pinned wins over what the round built; the IDs, the video cells and the
+    // record's own rows stay the round's. A failed read fails the round (it is retried): writing
+    // without the pins would undo the person's cells.
+    const sheetPins = (await deps.readSheetPins?.(item.catalogId)) ?? [];
+    const sheetAutos = applySheetPins(builtRows, sheetPins, layout?.kind ?? 'video');
     const bytes =
       nonVideo || feeds
         ? null
@@ -1122,6 +1135,8 @@ async function updateOne(
         throw new TeamFunctionError('DELIVERY_UNAVAILABLE', { retryable: true });
       }
     }
+    if (sheetAutos.length)
+      await deps.recordSheetAutos?.(item.catalogId, sheetAutos).catch(() => undefined);
     await deps
       .recordChanges(item.catalogId, {
         productIds: true,

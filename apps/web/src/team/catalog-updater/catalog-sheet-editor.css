@@ -1,0 +1,177 @@
+/*
+ * 081: the catalog sheet editor. A plain table of products; a cell is its own button until it is
+ * being typed into. The pinned mark is a dot in the cell's corner — there, not loud.
+ */
+.catalog-sheet-editor {
+  --catalog-sheet-col-number: calc(var(--space-6) + var(--space-3));
+  --catalog-sheet-col-id: calc(var(--space-6) * 4);
+  --catalog-sheet-col-title: calc(var(--space-6) * 7);
+  --catalog-sheet-col-description: calc(var(--space-6) * 9);
+  --catalog-sheet-col-price: calc(var(--space-6) * 4);
+  --catalog-sheet-col-link: calc(var(--space-6) * 6);
+  --catalog-sheet-col-image: calc(var(--space-6) * 4);
+  --catalog-sheet-col-action: calc(var(--space-6) + var(--space-4));
+  --catalog-sheet-thumb: calc(var(--space-6) + var(--space-3));
+}
+
+.catalog-sheet-scroll {
+  max-block-size: 64vh;
+  overflow: auto;
+  border: var(--space-px) solid var(--color-neutral-border);
+  border-radius: var(--radius-md);
+}
+
+.catalog-sheet-loading {
+  padding: var(--space-4);
+}
+
+.catalog-sheet-note {
+  margin-block-end: var(--space-3);
+}
+
+.catalog-sheet-table .catalog-sheet-row .ui-table-cell {
+  position: relative;
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.catalog-sheet-number,
+.catalog-sheet-id {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-sheet-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-sheet-value {
+  display: block;
+  inline-size: 100%;
+  padding: var(--space-1) var(--space-1-5);
+  border: var(--space-px) solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: text;
+}
+
+.catalog-sheet-value:hover:not(:disabled) {
+  border-color: var(--color-neutral-border);
+}
+
+.catalog-sheet-value:focus-visible {
+  outline: calc(var(--space-px) * 2) solid var(--color-primary-border);
+  outline-offset: 0;
+}
+
+.catalog-sheet-value:disabled {
+  cursor: default;
+}
+
+.catalog-sheet-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.catalog-sheet-cell.is-link .catalog-sheet-text,
+.catalog-sheet-cell.is-price .catalog-sheet-text {
+  -webkit-line-clamp: 1;
+}
+
+.catalog-sheet-thumb {
+  display: block;
+  inline-size: var(--catalog-sheet-thumb);
+  block-size: var(--catalog-sheet-thumb);
+  border-radius: var(--radius-sm);
+  background: var(--color-neutral-surface-subtle);
+  object-fit: cover;
+}
+
+.catalog-sheet-cell.is-edited .catalog-sheet-value {
+  background: var(--color-primary-softer);
+}
+
+.catalog-sheet-cell.is-invalid .catalog-sheet-value {
+  border-color: var(--color-error-border);
+}
+
+.catalog-sheet-problem,
+.catalog-sheet-reverted {
+  display: block;
+  padding-inline: var(--space-1-5);
+  font-size: var(--text-xs);
+}
+
+.catalog-sheet-problem {
+  color: var(--color-error-text);
+}
+
+.catalog-sheet-reverted {
+  color: var(--color-neutral-text-muted);
+}
+
+/* The pinned mark: a dot in the corner; the press gives the cell back to Soty. */
+.catalog-sheet-pin {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  /* A 16px target around an 8px dot: the dot is the background's content box. */
+  inline-size: var(--space-4);
+  min-inline-size: 0;
+  block-size: var(--space-4);
+  min-block-size: 0;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-solid);
+  background-clip: content-box;
+  opacity: 0.55;
+  cursor: pointer;
+  transition: opacity var(--motion-fast) var(--ease-out-curve);
+}
+
+.catalog-sheet-pin:hover,
+.catalog-sheet-pin:focus-visible {
+  opacity: 1;
+}
+
+.catalog-sheet-pin:disabled {
+  cursor: default;
+}
+
+/* A product taken off sale stays in its place, pale; its button brings it back. */
+.catalog-sheet-row.is-removed .ui-table-cell:not(.catalog-sheet-action) {
+  opacity: 0.45;
+}
+
+.catalog-sheet-row .catalog-sheet-remove {
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-out-curve);
+}
+
+.catalog-sheet-row:hover .catalog-sheet-remove,
+.catalog-sheet-row:focus-within .catalog-sheet-remove {
+  opacity: 1;
+}
+
+.catalog-sheet-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 100%;
+}
+
+.catalog-sheet-footer-note {
+  margin-inline-end: auto;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-xs);
+}

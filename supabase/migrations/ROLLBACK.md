@@ -4423,3 +4423,19 @@ else reads it) or be dropped. An R2 space's pools then read empty and «not conn
 Drive» again, and its preparation records are no longer read; Drive spaces see no change either
 way. Undo the space-storage change with it (the claim calls the dropped function, and an upload
 passes `md5`, which the unpatched commit ignores).
+
+## 20261227400000 — the catalog sheet editor
+
+Adds `public.team_catalog_sheet_pins` and `private.catalog_sheet_edits` (both under the cleanup
+fence trigger), the private helpers `private.catalog_sheet_*`, `private.restore_catalog_sheet_pins`,
+`private.release_catalog_sheet_lease`, the service RPCs `public.service_catalog_sheet_context`,
+`service_begin_catalog_sheet_edit`, `service_settle_catalog_sheet_edit`,
+`service_catalog_sheet_edit_status`, `service_due_catalog_sheet_edits`, `service_catalog_sheet_pins`,
+`service_record_catalog_sheet_autos`, and the view `public.analytics_catalog_sheet_edits`. No
+existing function is patched. Undo: first release any lease the editor holds
+(`update public.team_catalog_updater_items set lease_owner = null, lease_expires_at = null where
+lease_owner like 'catalog-sheet-edit:%'`), then drop the view, the service RPCs, the helpers and the
+two tables. The cells people pinned stay in the sheets as last written; the next round writes the
+automatic values over them. The catalog-updater function treats a missing
+`service_catalog_sheet_pins` as no pins (PGRST202/42883), so it may stay deployed; the web's «Редагувати таблицю» then fails to
+read and must be rolled back with the migration.
