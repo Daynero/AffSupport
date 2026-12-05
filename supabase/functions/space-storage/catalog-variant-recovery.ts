@@ -67,7 +67,7 @@ const refuse = (code: ConstructorParameters<typeof TeamFunctionError>[0]): never
 };
 
 /** SHA-256 as the `\x…` hex a bytea parameter takes. */
-async function leaseHash(token: string): Promise<string> {
+export async function leaseHash(token: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
   return '\\x' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
 }
@@ -135,7 +135,7 @@ function parseLease(value: unknown): LeasedVariant {
 }
 
 /** Older settings and the opposite slot cannot consume this slot's refusal window (as on Drive). */
-function remembered(history: unknown, revision: string) {
+export function remembered(history: unknown, revision: string) {
   if (!Array.isArray(history)) return [];
   const counts = { start: 0, end: 0 };
   return history.filter(item => {
@@ -157,7 +157,7 @@ function remembered(history: unknown, revision: string) {
  * One picture per enabled slot from the space's pools, each with a ticket this member's agent
  * trades at `/agent/source`; null when none can be drawn or granted now.
  */
-async function drawScreens(
+export async function drawScreens(
   deps: SpaceVariantRecoveryDeps,
   teamId: string,
   refusals: Array<{ slot: string; materialId: string; checksum: string }>
@@ -227,7 +227,7 @@ const CONTENT_ID = /^[0-9a-f]{64}$/u;
  * the way the Drive updater hands over a record with the video's Drive version. Best effort: with
  * none, the agent reads the video itself, as it did before.
  */
-async function sourcePreparation(
+export async function sourcePreparation(
   deps: SpaceVariantRecoveryDeps,
   teamId: string,
   materialId: string

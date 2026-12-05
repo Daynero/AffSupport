@@ -158,6 +158,22 @@ export function catalogVariantOutputName(sourceName: string, index: number): str
   return displayDriveName(`${stem} restitched ${index + 1}.mp4`);
 }
 
+/** The space's «Restitched» folder in its root, made on first use. */
+export async function spaceRestitchedFolder(teamId: string, deps: ProcessDeps): Promise<string> {
+  const actorId = deps.actorId ?? refuse('PERMISSION_DENIED');
+  const folder = await call(deps, 'service_mutate_space_materials', {
+    p_actor: actorId,
+    p_team: teamId,
+    p_input: { action: 'create_folder', name: SPACE_RESTITCHED_FOLDER_NAME, ensure: true }
+  });
+  const folderId =
+    isRecord(folder) && Array.isArray(folder.materials) && isRecord(folder.materials[0])
+      ? folder.materials[0].id
+      : null;
+  if (!isSpaceUuid(folderId)) return refuse('INVALID_RESPONSE');
+  return folderId;
+}
+
 /**
  * Opens one attempt of a variation as a tool run of the space, in «Restitched», under
  * `space-variant:<request>:<attempt>`, and binds it with `bind` (the page's CAS, or the delegated
@@ -176,17 +192,7 @@ export async function openCatalogVariantRun(
   deps: ProcessDeps,
   bind: (operationId: string) => Promise<unknown>
 ): Promise<OpenedSpaceProcess> {
-  const actorId = deps.actorId ?? refuse('PERMISSION_DENIED');
-  const folder = await call(deps, 'service_mutate_space_materials', {
-    p_actor: actorId,
-    p_team: run.teamId,
-    p_input: { action: 'create_folder', name: SPACE_RESTITCHED_FOLDER_NAME, ensure: true }
-  });
-  const folderId =
-    isRecord(folder) && Array.isArray(folder.materials) && isRecord(folder.materials[0])
-      ? folder.materials[0].id
-      : null;
-  if (!isSpaceUuid(folderId)) return refuse('INVALID_RESPONSE');
+  const folderId = await spaceRestitchedFolder(run.teamId, deps);
   const started = await openSpaceProcess(
     {
       teamId: run.teamId,

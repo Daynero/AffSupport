@@ -908,7 +908,7 @@ async function updateOne(
       nonVideo.imageCells?.length !== nonVideo.productCount
     )
       throw new TeamFunctionError('PROCESS_RESULT_UNCERTAIN');
-    const swappedCopy = nonVideo ? null : (item.spare?.materialId ?? null);
+    let spare = item.spare;
     await deps.progress(item.catalogId, 'preparing').catch(() => false);
     const drive = feeds ? null : await deps.driveFor(item.credentialId);
     // A feed links only published pictures; a legacy Drive picture has nothing to share it with.
@@ -984,12 +984,21 @@ async function updateOne(
       (layout.creatives.length > 1 || layout.kind === 'image')
     )
       throw new TeamFunctionError('MULTI_CREATIVE_UNSUPPORTED', { retryable: false });
-    const videoR2 =
+    let videoR2 =
       nonVideo || feedVideoCells
         ? null
         : await deps
-            .resolveVideoLink?.(item.catalogId, item.spare?.materialId ?? null)
+            .resolveVideoLink?.(item.catalogId, spare?.materialId ?? null)
             .catch(() => null);
+    // 20261227200000: a feed links its spare only by a ready public copy, and only when this
+    // round writes the video column from one link. Otherwise the round keeps the video it has
+    // and the spare waits for the next one — it is never swapped in without its link written.
+    if (feeds && spare && (feedVideoCells || videoR2?.kind !== 'r2')) {
+      spare = null;
+      if (!feedVideoCells)
+        videoR2 = await deps.resolveVideoLink?.(item.catalogId, null).catch(() => null);
+    }
+    const swappedCopy = nonVideo ? null : (spare?.materialId ?? null);
     await deps.progress(item.catalogId, 'building').catch(() => false);
     // Added rows belong to the last creative; growth is offered only to a single creative.
     if (layout && layout.creatives.length > 1 && count !== layout.rowCreatives.length)
@@ -1013,7 +1022,7 @@ async function updateOne(
         ...(grownLayout ? { creatives: grownLayout } : {})
       },
       videoLinkOverride:
-        videoR2?.kind === 'r2' ? videoR2.url : (item.spare?.link ?? item.currentVideoLink),
+        videoR2?.kind === 'r2' ? videoR2.url : (spare?.link ?? item.currentVideoLink),
       ...(nonVideo
         ? { preservedVideoCells: nonVideo.videoCells }
         : feedVideoCells

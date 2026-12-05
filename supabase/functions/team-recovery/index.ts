@@ -23,12 +23,12 @@ import { BUILD_ID } from '../../../packages/shared/dist/release.js';
 import { publicFunctionEndpoint } from '../_shared/function-endpoints.ts';
 import { writeSpaceStorageJournal } from '../_shared/space-storage-journal.ts';
 import { spaceRpcError } from '../space-storage/handler.ts';
+import { type SpaceVariantRecoveryDeps } from '../space-storage/catalog-variant-recovery.ts';
 import {
-  claimSpaceCatalogVariantJob,
-  completeSpaceCatalogVariantJob,
-  heartbeatSpaceCatalogVariantJob,
-  type SpaceVariantRecoveryDeps
-} from '../space-storage/catalog-variant-recovery.ts';
+  claimSpaceRecoveryJob,
+  completeSpaceRecoveryJob,
+  heartbeatSpaceRecoveryJob
+} from '../space-storage/updater-spare-recovery.ts';
 import { claimDerivativeJob, type SpaceDerivativeBucket } from '../space-storage/derivatives.ts';
 
 /** A claim reads no bucket: the job's bytes are read by the agent through its ticket. */
@@ -145,14 +145,16 @@ Deno.serve(async request => {
         return recoveryDriveResult(response);
       },
       space: {
+        // A variation of a catalog being created first, else the updater's next spare video
+        // (20261227200000): both are this member's background work in an R2 space.
         claim: (actorId, body) =>
-          claimSpaceCatalogVariantJob(spaceDeps(actorId), {
+          claimSpaceRecoveryJob(spaceDeps(actorId), {
             teamId: String(body.teamId),
             restitchContractVersion: Number(body.restitchContractVersion),
             screenRefusals: body.screenRefusals
           }),
-        heartbeat: (actorId, body) => heartbeatSpaceCatalogVariantJob(spaceDeps(actorId), body),
-        complete: (actorId, body) => completeSpaceCatalogVariantJob(spaceDeps(actorId), body),
+        heartbeat: (actorId, body) => heartbeatSpaceRecoveryJob(spaceDeps(actorId), body),
+        complete: (actorId, body) => completeSpaceRecoveryJob(spaceDeps(actorId), body),
         // 057 T121: the credential names the member and the space; space-storage's own claim
         // leases the job and issues its source ticket, as for the page's `/derivatives/claim`.
         derivativeClaim: async (digest, body) => {
