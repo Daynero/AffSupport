@@ -10,6 +10,7 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import type { CompressPlan } from '../explorer/TeamCompressorDialog';
 import { compressJobs, TeamCompressorDialog } from '../explorer/TeamCompressorDialog';
 import { useOptionalSpaceAgentQueue } from './AgentQueueProvider';
+import { useUnstitchChoice } from './UnstitchChoice';
 import type { FolderPickerClient } from '../catalog/FolderPicker';
 import { ProcessLibraryDialog } from '../library/ProcessLibraryDialog';
 import { useLibraryProcessing } from '../library/LibraryProcessingProvider';
@@ -118,6 +119,7 @@ export function ProcessScopeDialog({
   }
   return (
     <ProcessBatchScope
+      teamId={teamId}
       state={state}
       origin={door}
       action={action}
@@ -130,6 +132,7 @@ export function ProcessScopeDialog({
 
 /** Processing: the space's batch window, pointed at what the chooser resolved. */
 function ProcessBatchScope({
+  teamId,
   state,
   origin,
   action,
@@ -137,6 +140,7 @@ function ProcessBatchScope({
   onScope,
   onClose
 }: {
+  teamId: string;
   state: ProcessScopeState;
   origin: ProcessOrigin;
   action: ReactNode;
@@ -163,6 +167,7 @@ function ProcessBatchScope({
    */
   const applied = ready !== null && sameLibraryScope(batch.scope, ready.library);
   const { t } = useI18n();
+  const unstitch = useUnstitchChoice(teamId, ready?.videos ?? [], running);
   return (
     <ProcessLibraryDialog
       scope={ready?.library ?? chosenScope(state, origin, scope)}
@@ -172,6 +177,7 @@ function ProcessBatchScope({
           <ProcessScopeChooser state={state} origin={origin} locked={running} />
         </>
       }
+      extra={unstitch}
       blocked={!running && !applied}
       blockedReason={
         BLOCKED_REASON[resolution.state] ? t(BLOCKED_REASON[resolution.state]!) : undefined
