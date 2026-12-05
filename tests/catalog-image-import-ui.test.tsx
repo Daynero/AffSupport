@@ -1495,6 +1495,8 @@ it('manages 400 images with full search, explicit shown selection and cancellabl
   mount(client);
   expect(await screen.findByText('Used: 400 KB')).toBeTruthy();
   expect(screen.getAllByText('Free: 99.6 MB').length).toBeGreaterThan(0);
+  // The collapsed row's bytes are the owner's, not this space's: it says so.
+  expect(screen.getByText("Owner's storage: 400 KB used, 99.6 MB free")).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Manage images' }));
   await screen.findByText('All 400 images are available for search.');
   expect(client.readLibrary).toHaveBeenCalledWith(TEAM, '300');

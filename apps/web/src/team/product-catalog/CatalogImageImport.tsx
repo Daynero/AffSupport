@@ -269,8 +269,12 @@ export function CatalogImageImport({
               {t('productCatalogImagesPool', { count: state.inventory.total })}
               {state.storage && state.storageError === null && (
                 <span>
-                  {t('catalogImagesUsed', { size: sizeLabel(state.storage.usedBytes) })} ·{' '}
-                  {t('catalogImagesFree', { size: sizeLabel(state.storage.availableBytes) })}
+                  {/* The count is this space's; the bytes are the owner's storage across all
+                      their spaces. Said so, or «0 images · 29 MB used» reads as a contradiction. */}
+                  {t('catalogImagesOwnerAside', {
+                    used: sizeLabel(state.storage.usedBytes),
+                    free: sizeLabel(state.storage.availableBytes)
+                  })}
                 </span>
               )}
               {state.storageError !== null && <span>{t('catalogImagesCapacityUnconfirmed')}</span>}

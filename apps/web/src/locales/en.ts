@@ -277,6 +277,7 @@ export const en = {
     'The image list is incomplete. Refresh before selecting all images.',
   catalogImagesUsed: 'Used: {size}',
   catalogImagesFree: 'Free: {size}',
+  catalogImagesOwnerAside: "Owner's storage: {used} used, {free} free",
   catalogImagesStorageMeter: '{used} used · {free} free · {limit} total',
   catalogImagesOwnerLimit: 'Shared storage across the owner’s spaces.',
   catalogImagesManage: 'Manage images',

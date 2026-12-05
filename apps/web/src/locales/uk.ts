@@ -272,6 +272,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Список зображень неповний. Оновіть стан перед вибором усіх зображень.',
   catalogImagesUsed: 'Зайнято: {size}',
   catalogImagesFree: 'Вільно: {size}',
+  catalogImagesOwnerAside: 'Сховище власника: зайнято {used}, вільно {free}',
   catalogImagesStorageMeter: '{used} зайнято · {free} вільно · {limit} усього',
   catalogImagesOwnerLimit: 'Спільне сховище просторів власника.',
   catalogImagesManage: 'Керувати зображеннями',
