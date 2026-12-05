@@ -1938,6 +1938,7 @@ export function LaunchSession({
             catalogName={previewCatalogName}
             onCopied={rememberPreviewCopy}
             onCopyOutcome={reportPreviewCopy}
+            showNotes={false}
           />
           <p className="text-label text-ink-muted">{t('launchesBulkPreviousResult')}</p>
         </>

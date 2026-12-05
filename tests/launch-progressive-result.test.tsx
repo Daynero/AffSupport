@@ -123,3 +123,16 @@ it('reads a canceled launch as canceled and points to its settings', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
   expect(settings).toHaveBeenCalledOnce();
 });
+
+it('shows the launch notes while the videos are still being made (owner, 2026-12-05)', () => {
+  const config = {
+    ...launchConfig({ method: 'catalog' }),
+    notes: [{ id: 'note-1', title: 'Таргет', text: 'Таргет: TR 25–45' }]
+  };
+  const view = render(<LaunchPendingResult config={config} sources={null} />);
+  expect(screen.getByText('Notes')).toBeTruthy();
+  expect(screen.getByText('Таргет')).toBeTruthy();
+  // Above the previous result the same notes stand once, below.
+  view.rerender(<LaunchPendingResult config={config} sources={null} showNotes={false} />);
+  expect(screen.queryByText('Notes')).toBeNull();
+});

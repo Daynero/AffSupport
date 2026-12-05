@@ -306,6 +306,19 @@ export interface SpaceAdmitInput {
   idempotencyKey: string;
 }
 
+/** A video whose hover frames this page makes again, as `/sprites/claim` answers it. */
+export interface SpaceSpriteRebuild {
+  teamId: string;
+  objectId: string;
+  materialId: string;
+  name: string;
+  contentId: string;
+  contentType: string;
+  bytes: string;
+  leaseToken: string;
+  leaseUntil: string;
+}
+
 /** A picture job for this member's agent, as `/derivatives/claim` answers it (T047). */
 export interface SpaceDerivativeJob {
   teamId: string;
@@ -479,6 +492,71 @@ export const spaceStorageApi = {
       parseSpaceDerivativeUrls,
       signal
     );
+  },
+
+  /**
+   * A video whose hover frames this page makes again (owner, 2026-12-05): a lease, or null when
+   * none waits. The lease token is a secret, never logged.
+   */
+  claimSpriteRebuild(teamId: string): Promise<SpaceSpriteRebuild | null> {
+    return callSpaceStorage<SpaceSpriteRebuild | null>('sprites/claim', { teamId }, value => {
+      if (!value || typeof value !== 'object') return { ok: false };
+      const job = (value as { job?: unknown }).job;
+      if (job === null) return { ok: true, value: null };
+      const row = job as Partial<SpaceSpriteRebuild> | undefined;
+      return row &&
+        typeof row.objectId === 'string' &&
+        typeof row.materialId === 'string' &&
+        typeof row.contentId === 'string' &&
+        typeof row.contentType === 'string' &&
+        typeof row.leaseToken === 'string'
+        ? { ok: true, value: row as SpaceSpriteRebuild }
+        : { ok: false };
+    });
+  },
+
+  /** One signed PUT for the new sprite. */
+  stageSpriteRebuild(
+    job: SpaceSpriteRebuild,
+    derivative: SpaceDerivativeDeclaration
+  ): Promise<SpaceDerivativeUrl[]> {
+    return callSpaceStorage(
+      'sprites/stage',
+      {
+        teamId: job.teamId,
+        objectId: job.objectId,
+        leaseToken: job.leaseToken,
+        derivative: { ...derivative }
+      },
+      parseSpaceDerivativeUrls
+    );
+  },
+
+  /** The outcome: `ready` once the staged sprite is in (the server checks it). */
+  finishSpriteRebuild(
+    job: SpaceSpriteRebuild,
+    outcome:
+      | { outcome: 'ready'; derivative: SpaceDerivativeDeclaration }
+      | { outcome: 'failed'; errorCode: string }
+  ): Promise<{ state: string }> {
+    return callSpaceStorage<{ state: string }>(
+      'sprites/finish',
+      { teamId: job.teamId, objectId: job.objectId, leaseToken: job.leaseToken, ...outcome },
+      value =>
+        value && typeof (value as { state?: unknown }).state === 'string'
+          ? { ok: true, value: { state: (value as { state: string }).state } }
+          : { ok: false }
+    );
+  },
+
+  /** The space's files whose frames were made again (their sprite is at recipe 2). */
+  rebuiltSprites(teamId: string): Promise<string[]> {
+    return callSpaceStorage<string[]>('sprites/rebuilt', { teamId }, value => {
+      const ids = (value as { contentIds?: unknown } | null)?.contentIds;
+      return Array.isArray(ids) && ids.every(id => typeof id === 'string')
+        ? { ok: true, value: ids as string[] }
+        : { ok: false };
+    });
   },
 
   /**

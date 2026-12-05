@@ -135,3 +135,42 @@ it('does not claim as a replacement actor after an installed-executor probe fini
   expect(installed.refusals).not.toHaveBeenCalled();
   hook.unmount();
 });
+
+it('asks for a job at once when the updater changes, not at its next 30-second look', async () => {
+  // Owner, 2026-12-05: «відео має перезашиватись одразу коли включили автооновлення».
+  vi.useFakeTimers();
+  const claimRestitchJob = vi.fn(async () => null);
+  const client = {
+    claimRestitchJob,
+    heartbeatRestitchJob: vi.fn(),
+    completeRestitchJob: vi.fn(),
+    startProcess: vi.fn(),
+    cancelProcess: vi.fn()
+  };
+  const hook = renderHook(
+    ({ wake }: { wake: number }) =>
+      useRestitchPreparer({ teamId: 'team', enabled: true, onR2: true, client, wake }),
+    { initialProps: { wake: 0 } }
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3001);
+  });
+  expect(claimRestitchJob).toHaveBeenCalledOnce();
+  // A catalog's auto-update is turned on two seconds later: the job is asked for within the
+  // three seconds after the last look, and a burst of changes is still one look.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  hook.rerender({ wake: 1 });
+  hook.rerender({ wake: 2 });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1100);
+  });
+  expect(claimRestitchJob).toHaveBeenCalledTimes(2);
+  // Without a change the tab keeps its 30-second look.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(29_000);
+  });
+  expect(claimRestitchJob).toHaveBeenCalledTimes(2);
+  hook.unmount();
+});

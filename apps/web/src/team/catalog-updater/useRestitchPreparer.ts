@@ -199,6 +199,12 @@ export function useRestitchPreparer(input: {
   /** Current authorized workspace session; absence keeps the legacy read-only owner. */
   automatic?: { actorId: string; sessionKey: string };
   onSetupStage?: (event: RecoverySetupObservation) => void;
+  /**
+   * Changes when the space's updater changed (a catalog's auto-update or re-stitch turned on, a
+   * round closed): an idle tab asks for a job at once instead of at its next 30-second look.
+   * Owner, 2026-12-05: «відео має перезашиватись одразу коли включили автооновлення».
+   */
+  wake?: unknown;
 }): {
   preparing: boolean;
   backgroundStatus: BackgroundRecoveryStatus | null;
@@ -223,6 +229,10 @@ export function useRestitchPreparer(input: {
   const automaticSession = input.automatic?.sessionKey;
   const setupStageRef = useRef(input.onSetupStage);
   setupStageRef.current = input.onSetupStage;
+  const wakeRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    wakeRef.current?.();
+  }, [input.wake]);
 
   useAgentEventStream<{
     type: 'team:operations';
@@ -363,15 +373,28 @@ export function useRestitchPreparer(input: {
     let stopped = false;
     let timer: number | null = null;
     let failures = 0;
+    /** Waiting for the next look with nothing in hand (not working, not backing off). */
+    let idle = false;
+    let lastClaimAt = 0;
 
-    const schedule = (delay: number) => {
+    const schedule = (delay: number, idleWait = false) => {
       if (stopped) return;
+      idle = idleWait;
       timer = window.setTimeout(() => void tick(), delay);
+    };
+    // The updater changed: an idle look comes now, though never sooner than AFTER_JOB_MS after
+    // the last one, so a burst of changes is one claim.
+    wakeRef.current = () => {
+      if (stopped || !idle || timer === null) return;
+      window.clearTimeout(timer);
+      schedule(Math.max(0, lastClaimAt + AFTER_JOB_MS - Date.now()));
     };
 
     const tick = async () => {
       timer = null;
+      idle = false;
       if (stopped) return;
+      lastClaimAt = Date.now();
       let claim: RestitchClaim | null;
       try {
         claim = await clientRef.current.claimRestitchJob(teamId);
@@ -409,7 +432,7 @@ export function useRestitchPreparer(input: {
         return;
       }
       if (!claim) {
-        schedule(POLL_MS);
+        schedule(POLL_MS, true);
         return;
       }
       setPreparing(true);
@@ -436,6 +459,7 @@ export function useRestitchPreparer(input: {
     schedule(AFTER_JOB_MS);
     return () => {
       stopped = true;
+      wakeRef.current = null;
       if (timer !== null) window.clearTimeout(timer);
       setPreparing(false);
     };

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { SPACE_DERIVATIVE_SPRITE } from '@video-compressor/shared';
 import { prefersReducedMotion } from '../../lib/navigation';
+import { forgetSpaceMediaAddress } from '../storage/spaceMediaUrls';
 
 /**
  * 057 T123 (US7, research R5): a video's frames under the pointer, on its tile in an R2 space.
@@ -93,7 +94,11 @@ export function TileHoverFrames({
       failed.add(url);
       if (latest.current !== url) return;
       setRefused(value => value + 1);
-      onUnavailable?.();
+      // A kept address whose grant ran out: the explorer asks for its own retry; elsewhere (a
+      // launch card, a task's attachment) the address is forgotten here and built again once
+      // from the current grant. Without it those frames stood still for the rest of the session.
+      if (onUnavailable) onUnavailable();
+      else forgetSpaceMediaAddress(url);
     };
     image.src = url;
   };

@@ -256,3 +256,45 @@ describe('the original', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('hover frames made again (owner 2026-12-05)', () => {
+  it('a file whose frames were made again is asked for at recipe 2, under an address of its own', async () => {
+    const { markSpriteRebuilt, forgetRebuiltSprites } =
+      await import('../apps/web/src/team/storage/spriteRecipes');
+    forgetRebuiltSprites();
+    const at = (n: number) =>
+      stableSpaceMediaUrl({
+        teamId: TEAM,
+        contentId: CONTENT,
+        variant: 'sprite',
+        filesOrigin: FILES,
+        grant: grant(n).grant
+      });
+    const old = at(1);
+    expect(old).toContain(`/d/${CONTENT}/1/sprite?`);
+    markSpriteRebuilt(TEAM, CONTENT);
+    // Not the kept address of the old sprite: the browser has that one for a year.
+    const fresh = at(2);
+    expect(fresh).toContain(`/d/${CONTENT}/2/sprite?`);
+    expect(fresh).toContain(grant(2).grant);
+    expect(at(3)).toBe(fresh);
+    forgetRebuiltSprites();
+  });
+
+  it('a refused address held by a surface without its own retry is forgotten and built afresh', async () => {
+    const { forgetSpaceMediaAddress } = await import('../apps/web/src/team/storage/spaceMediaUrls');
+    const build = (n: number) =>
+      stableSpaceMediaUrl({
+        teamId: TEAM,
+        contentId: CONTENT,
+        variant: 'sprite',
+        filesOrigin: FILES,
+        grant: grant(n).grant
+      });
+    const kept = build(1);
+    expect(build(2)).toBe(kept);
+    expect(forgetSpaceMediaAddress(kept)).toBe(true);
+    expect(forgetSpaceMediaAddress(kept)).toBe(false);
+    expect(build(2)).toContain(grant(2).grant);
+  });
+});

@@ -4643,3 +4643,18 @@ to 0 and its `version` moves forward. Undo: remove that statement (from the comm
 belongs to the ad account» to its semicolon) and re-create the function from the definition the
 database then holds. Colours cleared in the meantime stay cleared; a person sets them again with
 one click. No other table or function changes.
+
+## 20261228500000 — R2 hover frames made again by a member's page
+
+Adds `private.space_sprite_rebuilds`, the trigger `space_derivative_jobs_sprite_rebuild` on
+`public.space_derivative_jobs`, and four service functions:
+`public.service_claim_space_sprite_rebuild`, `public.service_space_sprite_rebuild_lease`,
+`public.service_finish_space_sprite_rebuild`, `public.service_space_rebuilt_sprites`. A finished
+job adds a second sprite row (`recipe_version` 2, key `…/2/sprite`); the recipe-1 sprite stays
+as it was. Roll back: drop the trigger and its function, the four service functions, then the
+table. The recipe-2 rows may stay: nothing reads them once the web stops asking
+`/sprites/rebuilt`, and the sweeper purges them with their original. To drop them as well,
+mark the `space_objects` rows of kind `derivative` with `recipe_version = 2` and variant
+`sprite` as `purged` and let the sweeper remove their R2 objects. The space-storage function
+answers `/sprites/*` with an RPC error once the functions are gone; the web treats that as
+nothing to do.

@@ -6,6 +6,7 @@ import { ICON_SIZE, ICON_STROKE } from '../../components/icons.js';
 import { useThumbnailSession } from '../explorer/useThumbnailSession.js';
 import { r2ResultPicture, r2ResultSprite, useR2ResultFacts } from '../explorer/r2ResultPictures.js';
 import { TileHoverFrames } from '../explorer/TileHoverFrames.js';
+import { useSpriteRecipesVersion } from '../storage/spriteRecipes.js';
 
 /**
  * The pictures of a launch's creatives, wherever a launch shows them (owner, 2026-12-04): the
@@ -36,6 +37,8 @@ export function useCreativePictures(
   } = {}
 ): CreativePictures {
   const on = Boolean(teamId) && (options.enabled ?? true) && materialIds.length > 0;
+  // A sprite made again (recipe 2), or a refused address forgotten: build the addresses again.
+  useSpriteRecipesVersion();
   const session = useThumbnailSession({ teamId: teamId ?? '', client: teamApi, enabled: on });
   useR2ResultFacts(
     on && (options.readFacts ?? true) ? teamId! : null,
