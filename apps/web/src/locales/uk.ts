@@ -2975,7 +2975,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Додайте її в Commerce Manager як заплановане завантаження за URL. Soty переписує стрічку за цією адресою після кожного оновлення каталогу.',
   catalogFeedCopy: 'Скопіювати адресу',
   catalogFeedCopyOf: 'Скопіювати адресу стрічки {name}',
-  catalogFeedOpenOf: 'Відкрити стрічку {name}',
+  catalogFeedOpenOf: 'Скачати таблицю {name}',
+  catalogFeedDownload: 'Скачати таблицю',
   catalogFeedCopied: 'Адресу стрічки скопійовано',
   catalogFeedBlockedTarget:
     'Посилання не записано в стрічку: сховище Soty не відповідало. Опублікуйте ще раз.',
@@ -3101,6 +3102,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogIconsReadOnly: 'Ви можете переглядати налаштування; для зміни потрібні права.',
   catalogIconsCatalog: 'Каталог',
   catalogIconsOpenSheet: 'Відкрити таблицю',
+  catalogIconsDownloadSheet: 'Скачати таблицю',
   catalogIconsHelp: 'Що означають іконки?',
   catalogIconsLegendHint:
     'Усі ввімкнені зміни зберігаються й будуть застосовані під час наступного оновлення.',

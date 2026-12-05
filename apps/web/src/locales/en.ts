@@ -2990,7 +2990,8 @@ export const en = {
     'Add it in Commerce Manager as a scheduled upload from a URL. Soty rewrites the feed at this address after every catalog update.',
   catalogFeedCopy: 'Copy address',
   catalogFeedCopyOf: 'Copy the feed address of {name}',
-  catalogFeedOpenOf: 'Open the feed of {name}',
+  catalogFeedOpenOf: 'Download the sheet of {name}',
+  catalogFeedDownload: 'Download the sheet',
   catalogFeedCopied: 'Feed address copied',
   catalogFeedBlockedTarget:
     'The links were not written to the feed: Soty storage did not answer. Publish again.',
@@ -3118,6 +3119,7 @@ export const en = {
   catalogIconsReadOnly: 'You can view these settings; editing requires permission.',
   catalogIconsCatalog: 'Catalog',
   catalogIconsOpenSheet: 'Open sheet',
+  catalogIconsDownloadSheet: 'Download the sheet',
   catalogIconsHelp: 'What do the icons mean?',
   catalogIconsLegendHint:
     'All enabled changes are saved and will be applied during the next update.',

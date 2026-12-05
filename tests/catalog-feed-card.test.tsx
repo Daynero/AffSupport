@@ -98,7 +98,7 @@ describe('the catalog card of an R2 space', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Скопіювати адресу стрічки Clip' }));
     expect(writeText).toHaveBeenCalledWith(FEED_URL);
     await waitFor(() => expect(screen.getByText('Адресу стрічки скопійовано')).toBeTruthy());
-    expect(screen.getByRole('link', { name: 'Відкрити стрічку Clip' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: 'Скачати таблицю Clip' }).getAttribute('href')).toBe(
       FEED_URL
     );
     expect(document.body.textContent).not.toMatch(/Google|Таблиц/u);
