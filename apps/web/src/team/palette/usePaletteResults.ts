@@ -5,7 +5,7 @@ import type { PaletteResult } from './WorkspacePalette';
 import { folderPathLabel, indexFolders, type FolderPathNode } from '../explorer/folderPath';
 import { translate, type Language } from '../../i18n';
 import { readRecent, readRecentQueries, rememberQuery, rememberRecent } from './recent';
-import { filterBySearchQuery } from '@video-compressor/shared';
+import { convertKeyboardLayout, filterBySearchQuery } from '@video-compressor/shared';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
 
 /**
@@ -169,7 +169,13 @@ export function usePaletteResults(
           // A late answer to a question nobody is asking any more.
           if (token !== latest.current) return;
           setRemote(
-            rankByName(found.items, term, item => item.name)
+            // A folder is answered by the folder list below, by its own row and icon; the
+            // file search names R2 folders too, and they came up as documents.
+            rankByName(
+              found.items.filter(item => item.kind !== 'folder'),
+              term,
+              item => item.name
+            )
               .slice(0, PER_GROUP)
               .map(item => ({
                 id: `material:${item.id}`,
@@ -263,26 +269,42 @@ export function usePaletteResults(
   /* The in-memory lists answer like the rest of the space: every word, any order, and the other
      keyboard layout when the words as typed find nothing. */
   const folderHits = filterBySearchQuery(small.folders, term, folder => [folder.name]);
+  /*
+   * A folder is also looked for in the other layout, even when the words as typed find one
+   * (owner, 2026-12-05): «ек» is in «Мексика», and «TR - Туреччина», which «ек» meant, never
+   * came up. As typed first, then the other layout's.
+   */
+  const swappedTerm = convertKeyboardLayout(term);
+  const swappedFolders =
+    swappedTerm && !folderHits.converted
+      ? filterBySearchQuery(small.folders, swappedTerm, folder => [folder.name])
+      : null;
+  const folderRanked = [
+    ...rankByName(folderHits.items, folderHits.query, folder => folder.name),
+    ...(swappedFolders
+      ? rankByName(swappedFolders.items, swappedFolders.query, folder => folder.name).filter(
+          folder => !folderHits.items.includes(folder)
+        )
+      : [])
+  ];
   const taskHits = filterBySearchQuery(small.tasks, term, task => [task.title, task.note]);
   const accountHits = filterBySearchQuery(small.accounts, term, account => [account.name]);
   const local: PaletteResult[] = [
-    ...rankByName(folderHits.items, folderHits.query, folder => folder.name)
-      .slice(0, PER_GROUP)
-      .map(folder => ({
-        id: `folder:${folder.id}`,
-        kind: 'folder' as const,
-        name: folder.name,
-        run: () => {
-          keepQuery();
-          rememberRecent(teamId, {
-            kind: 'folder',
-            id: folder.id,
-            name: folder.name,
-            driveFileId: folder.driveFileId
-          });
-          at.current.openFolder(folder.driveFileId);
-        }
-      })),
+    ...folderRanked.slice(0, PER_GROUP).map(folder => ({
+      id: `folder:${folder.id}`,
+      kind: 'folder' as const,
+      name: folder.name,
+      run: () => {
+        keepQuery();
+        rememberRecent(teamId, {
+          kind: 'folder',
+          id: folder.id,
+          name: folder.name,
+          driveFileId: folder.driveFileId
+        });
+        at.current.openFolder(folder.driveFileId);
+      }
+    })),
     ...rankByName(taskHits.items, taskHits.query, task => task.title)
       .slice(0, PER_GROUP)
       .map(task => ({

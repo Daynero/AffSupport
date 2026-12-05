@@ -9,6 +9,7 @@ import {
 } from '../../api/team';
 import type { CatalogUpdateProfile, CatalogUpdateProfilePatch } from '@video-compressor/shared';
 import { useTeam } from '../TeamContext';
+import { privateCacheActor } from '../private-cache-scope';
 import { catalogRowActivity } from './catalogRowActivity';
 
 /**
@@ -88,6 +89,11 @@ export function useCatalogUpdater(teamId: string, client: CatalogUpdaterClient =
     true,
     client
   );
+  // The space page reads the manager's list ahead, after it settles: opening it finds it.
+  useEffect(() => {
+    const timer = window.setTimeout(() => warmCatalogRegistry(teamId, client), 1500);
+    return () => window.clearTimeout(timer);
+  }, [teamId, client]);
   // Server time minus local time when the state was read; applied to every countdown tick.
   useEffect(() => {
     if (!value?.activeCount) return;
@@ -100,6 +106,32 @@ export function useCatalogUpdater(teamId: string, client: CatalogUpdaterClient =
     [value]
   );
   return { state: value, error, reload, offsetMs };
+}
+
+/**
+ * The last list of the manager read in this tab, per person and space (owner, 2026-12-05:
+ * «кожен раз коли відкриваю менеджер є затримка… чим більше їх то більша»). The window shows
+ * it at once and the fresh read replaces it a moment later; the space page reads it ahead, once,
+ * so even the first open finds it.
+ */
+type RegistrySnapshot = { rows: CatalogRegistryRow[]; invalidRowCount: number };
+const lastRegistry = new Map<string, RegistrySnapshot>();
+const warming = new Set<string>();
+const registryKey = (teamId: string) => `${privateCacheActor() ?? ''}:${teamId}`;
+
+export function warmCatalogRegistry(teamId: string, client: CatalogUpdaterClient = defaultClient) {
+  const key = registryKey(teamId);
+  if (lastRegistry.has(key) || warming.has(key) || !client.listCatalogManagerSnapshot) return;
+  warming.add(key);
+  void client
+    .listCatalogManagerSnapshot(teamId)
+    .then(snapshot => {
+      if (!lastRegistry.has(key)) lastRegistry.set(key, snapshot);
+    })
+    .catch(() => {
+      // A head start only: the window reads the list itself when it opens.
+    })
+    .finally(() => warming.delete(key));
 }
 
 export function useCatalogRegistry(
@@ -177,9 +209,12 @@ export function useCatalogRegistry(
     return () => window.clearTimeout(timer);
     // Every read re-arms it: after the "near" read the same time still needs its after-read.
   }, [enabled, nextDue, poll, value]);
+  const key = registryKey(teamId);
+  if (value) lastRegistry.set(key, value);
+  const shown = value ?? (enabled ? (lastRegistry.get(key) ?? null) : null);
   return {
-    rows: value?.rows ?? null,
-    invalidRowCount: value?.invalidRowCount ?? 0,
+    rows: shown?.rows ?? null,
+    invalidRowCount: shown?.invalidRowCount ?? 0,
     error,
     lastLoadedAt,
     reloadFresh,

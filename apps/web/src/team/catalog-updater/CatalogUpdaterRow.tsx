@@ -1,3 +1,4 @@
+import { TeamApiError } from '../../api/team';
 import type { ReactNode } from 'react';
 import { Check, LoaderCircle, RefreshCw, Square } from 'lucide-react';
 import type {
@@ -469,6 +470,12 @@ export function CatalogUpdaterRow({
             onChange={(field, value) => ctx.changeField(row, field, value)}
             onReadiness={runningLock ? undefined : actions.configure}
             videoR2={ctx.videoR2For(row.catalogId, runningLock, row.profile?.creativeKind)}
+            onGrowCount={async value => {
+              if (!ctx.mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
+              if (busy) throw new TeamApiError('WRONG_STATE', false);
+              const confirmed = await ctx.inline.change(row.catalogId, 'growCount', value);
+              if (!confirmed) throw new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
+            }}
           />
         ) : (
           <small>{t('catalogUpdaterProfileUnknown')}</small>

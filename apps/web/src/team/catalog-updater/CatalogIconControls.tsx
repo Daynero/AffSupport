@@ -19,7 +19,7 @@ import { useI18n } from '../../i18n';
 import type { CatalogField, InlineChangeState } from './useCatalogInlineChanges';
 import type { CatalogVideoR2Row } from '../product-catalog/useCatalogVideoR2Team';
 import { teamErrorMessageFor } from '../errors';
-import { growLabel } from './CatalogGrowCount';
+import { CatalogGrowCountButton, growLabel } from './CatalogGrowCount';
 import { catalogFieldAllowed } from './catalogFieldAllowed';
 
 type Translate = ReturnType<typeof useI18n>['t'];
@@ -96,7 +96,8 @@ export function CatalogIconControls({
   restitching,
   onChange,
   onReadiness,
-  videoR2
+  videoR2,
+  onGrowCount
 }: {
   profile: CatalogUpdateProfile;
   name: string;
@@ -119,6 +120,8 @@ export function CatalogIconControls({
   onReadiness?: () => void;
   /** 050: the catalog's R2 option, saved on its own; absent while R2 is unavailable. */
   videoR2?: { row: CatalogVideoR2Row; disabledReason?: string; onToggle: (next: boolean) => void };
+  /** Saves how many products an update adds; with it, the number stands beside the toggle. */
+  onGrowCount?: (value: number | null) => Promise<void>;
 }) {
   const activeTeamId = useOptionalTeam()?.activeTeamId;
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
@@ -285,6 +288,13 @@ export function CatalogIconControls({
             );
           })()}
       </div>
+      {onGrowCount && profile.growProducts && profile.growCount !== undefined && (
+        <CatalogGrowCountButton
+          value={profile.growCount}
+          disabled={Boolean(disabledReason)}
+          onSave={onGrowCount}
+        />
+      )}
     </div>
   );
 }

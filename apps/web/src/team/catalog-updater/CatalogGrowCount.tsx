@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, FormField, Input, SegmentedControl } from '../../components/ui/index';
+import { Button, FormField, Input, Popover, SegmentedControl } from '../../components/ui/index';
 import { CATALOG_GROW_COUNT_MAX } from '../../api/team';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
@@ -188,5 +188,60 @@ export function CatalogProfileGrowCount({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The number beside the «+ products» toggle in the manager's row (owner, 2026-12-05: «не бачу
+ * налаштувань щоб обрати скільки товарів додати»): it was only inside the catalog's settings.
+ * «1–5» or the number; pressed, it opens the same choice.
+ */
+export function CatalogGrowCountButton({
+  value,
+  disabled,
+  onSave
+}: {
+  value: number | null;
+  disabled: boolean;
+  onSave(value: number | null): Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Button
+        ref={anchor}
+        size="sm"
+        variant="ghost"
+        className="catalog-grow-count-button"
+        disabled={disabled}
+        aria-label={`${t('catalogGrowCountLabel')}: ${value == null ? '1–5' : value}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(current => !current)}
+      >
+        {value == null ? '1–5' : `+${value}`}
+      </Button>
+      <Popover
+        anchor={anchor}
+        open={open}
+        onClose={() => setOpen(false)}
+        label={t('catalogGrowCountLabel')}
+        placement="bottom-start"
+        frequent
+      >
+        <div className="catalog-grow-count-popover">
+          <CatalogProfileGrowCount
+            value={value}
+            disabled={disabled}
+            onSave={async next => {
+              await onSave(next);
+              setOpen(false);
+            }}
+          />
+        </div>
+      </Popover>
+    </>
   );
 }
