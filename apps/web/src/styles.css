@@ -15212,10 +15212,17 @@ a.history-subject {
   }
 }
 /* The stem is what tells catalogs apart: on a narrow row it keeps its letters and the
-   "_vN_catalog" tail gives way first (it was the stem that vanished). */
+   "_vN_catalog" tail gives way first (it was the stem that vanished). The tail gives way down to
+   its version number, never to nothing, and only then is the stem cut. The stem had a `60%` cap,
+   and a percentage of a button that is as wide as its own text is always a cut: «chrome-qa-
+   catalog-10+1» lost its end with eighty pixels of the row free (click test, 2026-12-05). */
 .catalog-name-prefix {
-  flex: 0 0 auto;
-  max-width: 60%;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.catalog-identity .catalog-name-suffix {
+  flex: 0 100 auto;
+  min-width: 5ch;
 }
 /* A name with no "_vN_catalog" tail is all stem: it takes the whole width before it gives way
    (070, phase 8б) — «QA-next-1411 — ручна перевірка» was cut at 60% of its column. */
