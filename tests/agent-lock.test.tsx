@@ -109,14 +109,14 @@ describe('a file menu without Soty', () => {
         typeof entry === 'object' && 'id' in entry
     );
 
-    const compress = rows.find(row => row.id === 'compress')!;
-    expect(compress.locked).toBe(true);
+    const processRow = rows.find(row => row.id === 'process')!;
+    expect(processRow.locked).toBe(true);
     // Not disabled: a disabled row answers nothing, and this one has an answer.
-    expect(compress.disabled).toBe(false);
-    expect(compress.note).toBe(t('agentLockNote'));
-    compress.onSelect?.();
+    expect(processRow.disabled).toBe(false);
+    expect(processRow.note).toBe(t('agentLockNote'));
+    processRow.onSelect?.();
     expect(explain).toHaveBeenCalledWith(
-      t(MATERIAL_ACTIONS.find(a => a.id === 'compress')!.labelKey)
+      t(MATERIAL_ACTIONS.find(a => a.id === 'process')!.labelKey)
     );
     expect(ran).not.toHaveBeenCalled();
 
