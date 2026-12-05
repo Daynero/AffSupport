@@ -15511,6 +15511,13 @@ a.history-subject {
 .catalog-row-feedback:empty {
   display: none;
 }
+/* A running update writes its stage under the name. The name gives it the room, so the row keeps
+   its height and the list below does not step down six pixels and back with every update
+   (click test, 2026-12-05). */
+.catalog-name-cell:has(.catalog-row-feedback:not(:empty)) .catalog-identity.ui-button {
+  height: var(--control-height-sm);
+  min-height: var(--control-height-sm);
+}
 /* «Посилання о 19:42»: a scheduled link, quiet beside the row's own status. */
 .catalog-row-publication {
   display: inline-flex;

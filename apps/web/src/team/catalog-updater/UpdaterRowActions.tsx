@@ -9,6 +9,7 @@ import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { materialMenuEntries } from '../materials/MaterialActionMenu';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
 import type { CatalogRegistryRow } from '../../api/team';
+import { isR2Space } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
 import { useOptionalAgent } from '../../AgentContext';
 import { useTeam } from '../TeamContext';
@@ -114,6 +115,13 @@ export function UpdaterRowActions({
     }
   };
 
+  /*
+   * In a space on Soty storage a catalog does not wait in the trash: it is deleted at once and
+   * for good (owner, 2026-12-05). The menu said «До кошика» and the toast offered an Undo that
+   * could only fail; the item now says what it does, and asks first.
+   */
+  const foreverDelete = isR2Space(teamId) && !detached;
+
   const ref: MaterialRef = {
     id: row.catalogId,
     teamId,
@@ -142,7 +150,8 @@ export function UpdaterRowActions({
     storageKind,
     surface: 'catalog_manager',
     replaceMaterialId: row.catalogId,
-    onChanged
+    onChanged,
+    spaceCatalog: foreverDelete
   });
 
   const list = useMaterialActionList(
@@ -253,7 +262,11 @@ export function UpdaterRowActions({
                 }
               ]
             : []),
-          ...materialMenuEntries(list, t, subject => agentLock.explain({ subject }))
+          ...materialMenuEntries(list, t, subject => agentLock.explain({ subject })).map(entry =>
+            foreverDelete && typeof entry === 'object' && 'id' in entry && entry.id === 'trash'
+              ? { ...entry, label: t('catalogVideoR2DeleteConfirm') }
+              : entry
+          )
         ]}
       />
       {host.dialogs}
@@ -284,8 +297,9 @@ export function UpdaterRowActions({
             id: row.catalogId,
             teamId,
             name: row.name,
-            // A catalog is a Google Sheet: a document, as the folder list calls it.
-            kind: 'document',
+            // A catalog is a Google Sheet: a document, as the folder list calls it. In a space
+            // on Soty storage it is a file of the space, and the card said «Google-документ».
+            kind: isR2Space(teamId) ? 'other' : 'document',
             category: 'other',
             modifiedAt: row.lastUpdatedAt
           }}

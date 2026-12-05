@@ -289,6 +289,7 @@ export function CatalogUpdaterBulkBar({
   pending,
   onConfigure,
   onRunNow,
+  onDelete,
   onClear
 }: {
   selected: number;
@@ -299,6 +300,11 @@ export function CatalogUpdaterBulkBar({
   pending: boolean;
   onConfigure: (mode: 'all' | 'restitch' | 'schedule') => void;
   onRunNow: () => void;
+  /**
+   * Deleting the ticked catalogs, for someone who may. It was only in the «…» menu at the top of
+   * the window, away from the selection it acts on (click test, 2026-12-05).
+   */
+  onDelete?: () => void;
   onClear: () => void;
 }) {
   const { t, language } = useI18n();
@@ -309,9 +315,9 @@ export function CatalogUpdaterBulkBar({
         {t(catalogSelectedCountKey(language, selected), { count: selected })}
         {hidden > 0 && ` · ${t('catalogUpdaterHiddenSelected', { count: hidden })}`}
       </span>
-      {mayRun && (
+      {(mayRun || onDelete) && (
         <div className="team-updater-bulk">
-          {canConfigure && (
+          {mayRun && canConfigure && (
             <>
               <Button
                 size="sm"
@@ -339,9 +345,16 @@ export function CatalogUpdaterBulkBar({
               </Button>
             </>
           )}
-          <Button size="sm" color="success" variant="soft" onClick={onRunNow}>
-            {t('catalogUpdaterNow')}
-          </Button>
+          {mayRun && (
+            <Button size="sm" color="success" variant="soft" onClick={onRunNow}>
+              {t('catalogUpdaterNow')}
+            </Button>
+          )}
+          {onDelete && (
+            <Button size="sm" color="error" variant="ghost" onClick={onDelete}>
+              {t('catalogUpdaterDeleteSelected')}
+            </Button>
+          )}
           <Button size="sm" variant="ghost" onClick={onClear}>
             {t('catalogUpdaterClearSelection')}
           </Button>

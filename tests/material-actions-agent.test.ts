@@ -78,7 +78,7 @@ describe('what Soty on a computer does', () => {
   it('is exactly these acts, on a small file in an R2 space', () => {
     expect(lockedIds(context())).toEqual(
       [
-        'compress',
+        // «Стиснути» is no longer an act of its own: it lives inside «Обробити» (45775b70).
         // A folder: the browser saves files one at a time.
         'download',
         'downloadRestitched',

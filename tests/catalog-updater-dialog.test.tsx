@@ -1308,6 +1308,19 @@ it('refreshes partial trash results and keeps failed and unstarted catalogs sele
   );
 });
 
+// Click test of the beta, 2026-12-05: «Delete selected» was only in the «…» menu at the top of
+// the window, away from the bar that names the selection and holds every other bulk action.
+it('offers deleting the ticked catalogs in the bar that names the selection', async () => {
+  const catalogs = [row('1', 'first.mp4'), row('2', 'second.mp4')];
+  renderDialog(client(catalogs, stopped));
+  await userEvent.click(await screen.findByLabelText('Select first.mp4 catalog'));
+  const bar = screen.getByRole('group', { name: 'Selected catalogs' });
+  await userEvent.click(within(bar).getByRole('button', { name: 'Delete selected' }));
+  const confirmation = screen.getAllByRole('dialog').at(-1)!;
+  expect(within(confirmation).getByRole('button', { name: 'Delete selected' })).toBeTruthy();
+  expect(confirmation.textContent).toContain('1 selected catalog');
+});
+
 it('rediscovers an unfinished hosted catalog batch after reopening without unrelated file batches', async () => {
   const item = row('1', 'polo.mp4');
   const group = {

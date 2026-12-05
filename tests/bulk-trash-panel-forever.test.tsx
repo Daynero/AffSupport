@@ -45,3 +45,17 @@ it('speaks of deleting for good in a space on Soty storage, and of the trash on 
   expect(screen.getByText('Move files to trash')).toBeTruthy();
   expect(screen.getByText('Moved to trash')).toBeTruthy();
 });
+
+it('says the outcome, not «0 of 0», once the deleted catalogs took their lines with them', () => {
+  const view = render(
+    <BulkTrashPanel
+      group={{ ...group, items: [] }}
+      rows={[]}
+      uncertain={false}
+      forever
+      onVisible={vi.fn()}
+    />
+  );
+  expect(screen.getByText('Deleted forever')).toBeTruthy();
+  expect(view.container.textContent).not.toMatch(/0 of 0|0 \/ 0/u);
+});

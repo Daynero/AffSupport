@@ -406,23 +406,37 @@ export function useMaterialActions(input: {
    * fix (FR-028). Undo retains the original actor and a durable restore identity;
    * an uncertain acknowledgement cannot authorize a replacement request.
    */
-  const trash = useCallback(async () => {
-    const owner = captureOwner();
-    const code = await run(
-      'trash',
-      () => trashMaterialWithTail({ teamId, material: tailMaterial, client, owner }),
-      null,
-      owner
-    );
-    if (code) return code;
-    if (!owner.current()) return 'PERMISSION_DENIED';
-    push({
-      tone: 'success',
-      text: t('teamToastTrashed'),
-      action: { label: t('teamUndo'), run: () => void restore(owner) }
-    });
-    return null;
-  }, [captureOwner, client, push, restore, run, t, tailMaterial, teamId]);
+  const trash = useCallback(
+    /**
+     * `forever`: a catalog of a space on Soty storage does not wait in the trash — the server
+     * deletes it for good right after (20261227220000). There is nothing to undo, and the toast
+     * said «У кошику» with an Undo that could only fail (click test, 2026-12-05).
+     */
+    async (options?: { forever?: boolean }) => {
+      const owner = captureOwner();
+      const code = await run(
+        'trash',
+        () => trashMaterialWithTail({ teamId, material: tailMaterial, client, owner }),
+        null,
+        owner
+      );
+      if (code) return code;
+      if (!owner.current()) return 'PERMISSION_DENIED';
+      if (options?.forever)
+        push({
+          tone: 'success',
+          text: t('productCatalogRemovedForever', { name: tailMaterial.name })
+        });
+      else
+        push({
+          tone: 'success',
+          text: t('teamToastTrashed'),
+          action: { label: t('teamUndo'), run: () => void restore(owner) }
+        });
+      return null;
+    },
+    [captureOwner, client, push, restore, run, t, tailMaterial, teamId]
+  );
 
   return {
     busy,

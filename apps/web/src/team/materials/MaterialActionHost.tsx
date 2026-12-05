@@ -16,6 +16,7 @@ import {
 } from '../../components/ui/index';
 import { useMaterialLink } from './useMaterialLink';
 import { useI18n } from '../../i18n';
+import { isR2Space } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
 import { useToasts } from '../../components/toast';
 import { teamErrorMessageFor } from '../errors';
@@ -54,6 +55,11 @@ export interface MaterialActionHostInput {
   onChanged: () => void;
   /** Raised after a video is trashed, so its transcript companion follows. */
   onTrashed?: () => void;
+  /**
+   * This material is a catalog of a space on Soty storage: «trash» deletes it at once and for
+   * good (20261227220000), so it is asked first, in those words, and nothing offers an undo.
+   */
+  spaceCatalog?: boolean;
 }
 
 export interface MaterialActionHostResult {
@@ -75,7 +81,8 @@ export function useMaterialActionHost({
   destinationFolderId = null,
   replaceMaterialId = null,
   onChanged,
-  onTrashed
+  onTrashed,
+  spaceCatalog = false
 }: MaterialActionHostInput): MaterialActionHostResult {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -155,8 +162,10 @@ export function useMaterialActionHost({
   };
 
   const [confirmR2Trash, setConfirmR2Trash] = useState(false);
-  const trashNow = () =>
-    actions.trash().then(code => {
+  // In a space on Soty storage a catalog is deleted for good, whichever way it was found to be one.
+  const spaceR2 = isR2Space(teamId);
+  const trashNow = (forever = false) =>
+    actions.trash({ forever }).then(code => {
       if (!code) onTrashed?.();
     });
   /**
@@ -167,6 +176,11 @@ export function useMaterialActionHost({
    * can be catalogs, and only when the space reports the option on for this one.
    */
   const trashWithR2Warning = async () => {
+    // The catalog manager knows its row is a catalog: no need to ask the server what it is.
+    if (spaceCatalog) {
+      setConfirmR2Trash(true);
+      return;
+    }
     if (material.kind === 'file' && material.category !== 'video') {
       const signals = await teamApi.catalogVideoR2
         .listSignals(teamId, { signal: AbortSignal.timeout(5000) })
@@ -329,13 +343,15 @@ export function useMaterialActionHost({
         <ConfirmDialog
           nested
           title={t('catalogVideoR2DeleteTitle')}
-          body={t('catalogVideoR2DeleteBody', { name: material.name })}
+          body={t(spaceR2 ? 'catalogSpaceDeleteBody' : 'catalogVideoR2DeleteBody', {
+            name: material.name
+          })}
           confirmLabel={t('catalogVideoR2DeleteConfirm')}
           cancelLabel={t('teamCancel')}
           onCancel={() => setConfirmR2Trash(false)}
           onConfirm={() => {
             setConfirmR2Trash(false);
-            void trashNow();
+            void trashNow(spaceR2);
           }}
         />
       )}

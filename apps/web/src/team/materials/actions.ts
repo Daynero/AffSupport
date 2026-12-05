@@ -317,6 +317,15 @@ const browserOrAgent = (
 };
 
 /**
+ * A link to a file is Drive's own sharing, and a space on Soty storage has none yet: «Скопіювати
+ * посилання» and «Поділитися» sat in the menu of every file there and both ended in «ця дія поки
+ * недоступна» (click test, 2026-12-05). An action that cannot work anywhere in the space is not
+ * offered in it.
+ */
+const spaceHasFileLinks = (material: MaterialRef, context: ActionContext): boolean =>
+  (context.storageBackend ?? (spaceOnR2(material.teamId) ? 'r2' : 'drive')) !== 'r2';
+
+/**
  * The registry.
  *
  * Order within a group is the order on screen, everywhere. A surface renders
@@ -385,7 +394,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionCopyLink',
     icon: Link2,
     inlinePriority: 70,
-    applies: material => !material.draft,
+    applies: (material, context) => !material.draft && spaceHasFileLinks(material, context),
     available: material => ready(material)
   },
   {
@@ -395,7 +404,7 @@ export const MATERIAL_ACTIONS: readonly MaterialAction[] = [
     labelKey: 'materialActionShare',
     icon: Share2,
     inlinePriority: null,
-    applies: material => !material.draft,
+    applies: (material, context) => !material.draft && spaceHasFileLinks(material, context),
     available: material => ready(material)
   },
   {

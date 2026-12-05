@@ -782,6 +782,9 @@ function CatalogUpdaterDialogScope({
           setBulkOpen(true);
         }}
         onRunNow={() => void updateNow(liveSelected.map(row => row.catalogId))}
+        onDelete={
+          can('delete') ? () => setConfirmDelete(liveSelected.map(row => row.catalogId)) : undefined
+        }
         onClear={() => setSelected(new Set())}
       />
       <CatalogUpdaterWindows

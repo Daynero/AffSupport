@@ -118,7 +118,13 @@ export function BulkTrashPanel({
         title={t(forever ? 'teamBulkDeleteCatalogsTitle' : 'teamBulkTrashTitle')}
         onDismiss={onDismiss ? () => onDismiss(group.id) : undefined}
         dismissLabel={t('teamBulkTrashHide')}
-        detail={t('teamWorkspaceItemsProgress', { done: confirmed, total: group.items.length })}
+        detail={
+          // Catalogs deleted for good take their lines with them: «0 з 0» said nothing, the
+          // outcome does (click test, 2026-12-05).
+          forever && group.items.length === 0
+            ? t('teamBulkDeleteCatalogsConfirmed')
+            : t('teamWorkspaceItemsProgress', { done: confirmed, total: group.items.length })
+        }
         phase={uncertain ? t('teamBulkTrashUnknown') : null}
         progress={group.items.length ? (confirmed / group.items.length) * 100 : 100}
         active={

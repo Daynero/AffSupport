@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
 import type { CatalogRegistryRow, TeamContextSnapshot } from '../apps/web/src/api/team';
 import { ToastProvider } from '../apps/web/src/components/toast';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
+import { teamApi } from '../apps/web/src/api/team';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { UpdaterRowActions } from '../apps/web/src/team/catalog-updater/UpdaterRowActions';
 
@@ -49,6 +51,59 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.restoreAllMocks();
+  rememberSpaceBackend(TEAM_ID, 'drive');
+});
+
+const renderRow = () =>
+  render(
+    <ToastProvider>
+      <TeamProvider realtime={false} initialTeams={[owned]}>
+        <UpdaterRowActions
+          row={row}
+          teamId={TEAM_ID}
+          permissions={DEFAULT_ROLE_PERMISSIONS.owner}
+          onChanged={vi.fn()}
+        />
+      </TeamProvider>
+    </ToastProvider>
+  );
+
+// Click test of the beta, 2026-12-05: a catalog of a space on Soty storage is deleted at once and
+// for good (20261227220000), yet its row's menu said «До кошика» and warned in the words of R2.
+describe('deleting a catalog from its row', () => {
+  it('in a space on Soty storage the item says «for good» and asks at once, in plain words', async () => {
+    localStorage.setItem('language', 'en');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    // The row is a catalog: nothing is asked of the server before the question.
+    const signals = vi.spyOn(teamApi.catalogVideoR2, 'listSignals');
+    const trash = vi.spyOn(teamApi, 'trashMaterial');
+    const user = userEvent.setup();
+    renderRow();
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
+    expect(names.some(name => name.startsWith('Move to trash'))).toBe(false);
+    await user.click(screen.getByRole('menuitem', { name: /^Delete for good/ }));
+    const question = await screen
+      .findByRole('alertdialog')
+      .catch(() => screen.findByText('Delete the catalog for good?'));
+    expect(question).toBeTruthy();
+    const body = document.body.textContent ?? '';
+    expect(body).toContain('The catalog “TR 7 catalog” and its ad videos are deleted for good.');
+    expect(body).toContain('The original video stays in the space.');
+    expect(body).not.toMatch(/has its video in R2/u);
+    expect(signals).not.toHaveBeenCalled();
+    expect(trash).not.toHaveBeenCalled();
+  });
+
+  it('a Drive space keeps «Move to trash»', async () => {
+    localStorage.setItem('language', 'en');
+    const user = userEvent.setup();
+    renderRow();
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
+    expect(names.some(name => name.startsWith('Move to trash'))).toBe(true);
+    expect(names.some(name => name.startsWith('Delete for good'))).toBe(false);
+  });
 });
 
 describe('a catalog in the updater', () => {
