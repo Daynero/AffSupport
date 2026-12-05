@@ -1,4 +1,5 @@
 import { useAccountReorderItem } from './AccountReorderProvider';
+import { releasedView } from './releasedView';
 import { TEAM_ACCOUNT_NAME_COLORS, type TeamAccountNameColor } from '@video-compressor/shared';
 /**
  * One agent under an account, in whichever of its states it is in.
@@ -233,22 +234,7 @@ export function AgentRow({
    * the press on, the work finishes underneath, and a refusal puts the row back with its reason.
    */
   const [releasing, setReleasing] = useState(false);
-  const shown = releasing
-    ? {
-        ...agent,
-        runs: [],
-        ...(agent.availability
-          ? {
-              availability: {
-                ...agent.availability,
-                status: 'free' as const,
-                assignmentCount: 0,
-                legacyCount: 0
-              }
-            }
-          : {})
-      }
-    : agent;
+  const shown = releasing ? releasedView(agent) : agent;
   const availability = getTeamAgentAvailability(shown);
   const free = availability === 'free';
   const tag = teamAgentLabel(accountName, agent.agentId);
