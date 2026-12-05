@@ -157,17 +157,12 @@
   background-image:
     linear-gradient(
       to right,
-      transparent calc((var(--catalog-row-sheen) * var(--catalog-row-progress) - 0.06) * 100%),
+      /* The sheen crosses the whole row at one speed and shows only over the fill: tied to
+         the fill's width it raced across a short fill and jumped back (owner, 2026-12-05). */
+      transparent calc(min(var(--catalog-row-progress), var(--catalog-row-sheen) - 0.06) * 100%),
       var(--color-success-border)
-        calc(var(--catalog-row-sheen) * var(--catalog-row-progress) * 100%),
-      transparent
-        calc(
-          min(
-              var(--catalog-row-progress),
-              var(--catalog-row-sheen) * var(--catalog-row-progress) + 0.06
-            ) *
-            100%
-        )
+        calc(min(var(--catalog-row-progress), var(--catalog-row-sheen)) * 100%),
+      transparent calc(min(var(--catalog-row-progress), var(--catalog-row-sheen) + 0.06) * 100%)
     ),
     linear-gradient(
       to right,

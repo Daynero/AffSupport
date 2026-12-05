@@ -1,15 +1,6 @@
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useRestitchExecutor } from './useRestitchExecutor';
-import {
-  Check,
-  Copy,
-  Pencil,
-  RotateCcw,
-  Split,
-  Table2,
-  Trash2,
-  X
-} from 'lucide-react';
+import { Check, Copy, Pencil, RotateCcw, Split, Table2, Trash2, X } from 'lucide-react';
 import { CatalogSheetEditor } from '../catalog-updater/CatalogSheetEditor';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
@@ -163,11 +154,25 @@ type ReceiptRow = QuickCatalogReceipt['rows'][number];
  * way. Never a timer that pretends the server moved. Null once the row is settled.
  */
 export function quickRowProgress(
-  row: Pick<ReceiptRow, 'state' | 'videoProgress'>,
+  row: Pick<ReceiptRow, 'state' | 'videoProgress' | 'videoSets'>,
   state: string = row.state
 ): { value: number; motion: 'live' | 'waiting' } | null {
   if (state !== 'pending' && state !== 'running') return null;
-  const video = row.videoProgress;
+  // A row that re-stitches is measured by its videos from the start: before its first pass
+  // reported them it read «running» at 0.6 — half a bar for minutes — and then fell to a sliver
+  // once «0 of 1» came (owner, 2026-12-05). The receipt names its sets from admission.
+  const sets = row.videoSets ?? [];
+  const video =
+    row.videoProgress ??
+    (sets.length
+      ? {
+          done: sets.reduce(
+            (sum, set) => sum + Math.min(set.registeredCount, set.requestedCount),
+            0
+          ),
+          total: sets.reduce((sum, set) => sum + set.requestedCount, 0)
+        }
+      : null);
   if (video && video.done < video.total)
     return { value: 0.08 + 0.72 * (video.done / video.total), motion: 'live' };
   if (state === 'pending') return { value: 0.04, motion: 'waiting' };
@@ -190,6 +195,32 @@ export function quickCatalogVariantSets(
 
 /** Stops with nothing to say: Soty not reachable here, or sets this person may not hand over. */
 const QUIET_VARIANT_STOPS = new Set([SPACE_VARIANTS_UNREACHABLE, 'NOT_FOUND', 'PERMISSION_DENIED']);
+
+const REACHED_KEY = 'soty.quick-catalog-reached';
+
+function readReached(): Map<string, number> {
+  try {
+    const raw: unknown = JSON.parse(sessionStorage.getItem(REACHED_KEY) ?? '[]');
+    if (!Array.isArray(raw)) return new Map();
+    return new Map(
+      raw.filter(
+        (entry): entry is [string, number] =>
+          Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'number'
+      )
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+function keepReached(reached: Map<string, number>) {
+  try {
+    // The latest 400 rows are plenty: a batch holds 100 at most.
+    sessionStorage.setItem(REACHED_KEY, JSON.stringify([...reached].slice(-400)));
+  } catch {
+    // Not kept: the fill starts from what the server says next time.
+  }
+}
 
 const cancelPrefix = (teamId: string, actorId: string) =>
   `soty.quick-catalog-cancel.${teamId}.${actorId}.`;
@@ -327,8 +358,11 @@ export function QuickCatalogs({
   };
   const [rename, setRename] = useState<{ id: string; name: string; key: string } | null>(null);
   const [sheetFor, setSheetFor] = useState<{ catalogId: string; name: string } | null>(null);
-  /** The furthest each sent row's fill has come, by batch and row: it never goes back. */
-  const rowReached = useRef(new Map<string, number>());
+  /**
+   * The furthest each sent row's fill has come, by batch and row: it never goes back, not even
+   * when the window is closed and opened again (owner, 2026-12-05).
+   */
+  const rowReached = useRef<Map<string, number>>(readReached());
   const [renaming, setRenaming] = useState(false);
   const [receipt, setReceipt] = useState<QuickCatalogReceipt | null>(null);
   const [error, setError] = useState<unknown>();
@@ -747,7 +781,15 @@ export function QuickCatalogs({
               </Button>
             )}
             {!terminal && !stuck && isR2Space(teamId) && (
-              <Button variant="ghost" onClick={cancelAttempt}>
+              // Canceled, the batch is done with: the window closes instead of showing an empty
+              // form (owner, 2026-12-05).
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  cancelAttempt();
+                  onClose();
+                }}
+              >
                 {readyCount > 0 ? t('quickCatalogCancelAll', { count: readyCount }) : t('cancel')}
               </Button>
             )}
@@ -811,7 +853,10 @@ export function QuickCatalogs({
                   const progress = raw
                     ? { ...raw, value: Math.max(raw.value, reached.get(rowKey) ?? 0) }
                     : null;
-                  if (progress) reached.set(rowKey, progress.value);
+                  if (progress && progress.value !== reached.get(rowKey)) {
+                    reached.set(rowKey, progress.value);
+                    keepReached(reached);
+                  }
                   const movedOn = (reached.get(rowKey) ?? 0) > 0.04;
                   const editingName = rename !== null && rename.id === row.catalogId;
                   const name =

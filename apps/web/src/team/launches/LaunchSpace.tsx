@@ -1162,6 +1162,7 @@ function LaunchSpaceContent({
         {actorId && !otherFiltersActive && (
           <QuickCatalogList
             teamId={teamId}
+            actorId={actorId}
             dates={dates}
             epoch={quickListEpoch}
             onOpen={key => setShowQuickCatalogs(key)}

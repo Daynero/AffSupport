@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { TeamMaterialRow } from '@video-compressor/shared';
 import { useI18n } from '../../i18n';
@@ -88,11 +88,22 @@ export function ExplorerProcessStack({
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
+  // A group with no lines left is catalogs deleted for good: the catalog manager reported it.
+  // Closed before its panel went away, the group fell back here as «Перенесення файлів до
+  // кошика 0 з 0» for a second (owner, 2026-12-05). It is done; close it without a word.
+  const emptied = (bulkTrash?.groups ?? [])
+    .filter(group => group.items.length === 0 && !bulkTrash?.claimed?.has(group.id))
+    .map(group => group.id)
+    .join(' ');
+  const dismissTrash = bulkTrash?.dismiss;
+  useEffect(() => {
+    if (emptied && dismissTrash) for (const id of emptied.split(' ')) dismissTrash(id);
+  }, [emptied, dismissTrash]);
   const panels: ReactNode = (
     <>
       {/* A group the catalog manager is showing is reported there, once. */}
       {bulkTrash?.groups
-        .filter(group => !bulkTrash?.claimed?.has(group.id))
+        .filter(group => group.items.length > 0 && !bulkTrash?.claimed?.has(group.id))
         .slice(0, 3)
         .map(group => (
           <BulkTrashPanel

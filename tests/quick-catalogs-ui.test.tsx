@@ -92,6 +92,7 @@ const renderCatalogs = () =>
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   localStorage.setItem('language', 'en');
   api.submit.mockReset();
   api.cancel.mockReset();
@@ -284,12 +285,42 @@ it('lists past batches and opens one by its key (US1.9)', async () => {
     ],
     next: null
   });
-  render(<QuickCatalogList teamId={TEAM} epoch={0} onOpen={open} />);
+  render(<QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} onOpen={open} />);
   fireEvent.click(await screen.findByRole('button', { name: /Quick catalogs · 10/ }));
   expect(open).toHaveBeenCalledWith(KEY);
   expect(screen.getByText('8 of 10 ready · 2 failed')).toBeTruthy();
   // A batch with ready catalogs is named by them, so two batches can be told apart.
   expect(screen.getByText('TR 84_v1_catalog and 1 more')).toBeTruthy();
+});
+
+it('deletes a whole batch from its card menu, after asking', async () => {
+  api.cancel.mockResolvedValue(undefined);
+  api.list.mockResolvedValue({
+    items: [
+      {
+        id: 'c0790000-0000-4000-8000-0000000000d2',
+        attemptKey: KEY,
+        createdAt: '2026-12-02T09:00:00Z',
+        total: 8,
+        ready: 4,
+        failed: 4,
+        active: 0,
+        names: []
+      }
+    ],
+    next: null
+  });
+  render(<QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} onOpen={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Launch actions' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Delete/ }));
+  expect(await screen.findByText('Delete quick catalogs (8)?')).toBeTruthy();
+  expect(api.cancel).not.toHaveBeenCalled();
+  const confirm = screen.getAllByRole('button', { name: 'Delete' }).at(-1)!;
+  fireEvent.click(confirm);
+  await waitFor(() => expect(api.cancel).toHaveBeenCalledWith(TEAM, ACTOR, KEY));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: /Quick catalogs · 8/ })).toBeNull()
+  );
 });
 
 it('a batch opened from the list does not replace the one this browser remembers', async () => {
@@ -555,6 +586,17 @@ it('fills each working row green by how far it has come, and stops when it is se
     motion: 'live'
   });
   expect(quickRowProgress({ state: 'running', videoProgress: null })?.value).toBe(0.6);
+  // A re-stitching row is measured by its sets before it reports its own videos: no half bar
+  // that later falls back to a sliver.
+  expect(
+    quickRowProgress({
+      state: 'running',
+      videoProgress: null,
+      videoSets: [
+        { setId: 'c0790000-0000-4000-8000-000000000101', requestedCount: 1, registeredCount: 0 }
+      ]
+    })?.value
+  ).toBe(0.08);
   expect(quickRowProgress({ state: 'ready', videoProgress: null })).toBeNull();
   expect(quickRowProgress({ state: 'running', videoProgress: null }, 'canceled')).toBeNull();
 });

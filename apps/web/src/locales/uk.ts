@@ -779,6 +779,12 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogBatchTitle: 'Швидкі каталоги · {count}',
   quickCatalogBatchReady: 'Готово {ready} з {total}',
   quickCatalogBatchReadyFailed: 'Готово {ready} з {total} · помилок {failed}',
+  quickCatalogBatchDelete: 'Видалити',
+  quickCatalogBatchDeleteTitle: 'Видалити швидкі каталоги ({count})?',
+  quickCatalogBatchDeleteBody:
+    'Запуск зникне зі списку, а ще не створені каталоги створюватись не будуть. Уже створені каталоги лишаться в менеджері каталогів.',
+  quickCatalogBatchDeleteBodyR2:
+    'Запуск зникне зі списку разом з усіма каталогами, які він створив. Посилання на них перестануть працювати. Повернути не вийде.',
   quickCatalogRemoveRow: 'Прибрати каталог {number}',
   quickCatalogClose: 'Закрити',
   quickCatalogCopyAll: 'Копіювати всі посилання',

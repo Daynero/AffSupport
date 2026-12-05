@@ -785,6 +785,12 @@ export const en = {
   quickCatalogBatchTitle: 'Quick catalogs · {count}',
   quickCatalogBatchReady: '{ready} of {total} ready',
   quickCatalogBatchReadyFailed: '{ready} of {total} ready · {failed} failed',
+  quickCatalogBatchDelete: 'Delete',
+  quickCatalogBatchDeleteTitle: 'Delete quick catalogs ({count})?',
+  quickCatalogBatchDeleteBody:
+    'The batch leaves the list, and catalogs not made yet will not be made. Catalogs already made stay in the catalog manager.',
+  quickCatalogBatchDeleteBodyR2:
+    'The batch leaves the list together with every catalog it made. Their links stop working. This cannot be undone.',
   quickCatalogRemoveRow: 'Remove catalog {number}',
   quickCatalogClose: 'Close',
   quickCatalogCopyAll: 'Copy all links',

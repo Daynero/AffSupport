@@ -4,8 +4,19 @@ import {
   type QuickCatalogAttemptSummary,
   type QuickCatalogCursor
 } from '../../api/quick-catalogs';
-import { Button, Progress } from '../../components/ui/index';
+import { MoreHorizontal, Trash2 } from 'lucide-react';
+import { isR2Space } from '../../api/space-storage';
+import {
+  Button,
+  ConfirmDialog,
+  DropdownMenu,
+  IconButton,
+  Progress
+} from '../../components/ui/index';
+import { useOptionalToasts } from '../../components/toast';
 import { useI18n } from '../../i18n';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
+import { teamErrorMessageFor } from '../errors';
 import { localDateValue, type TaskDateFilter } from '../tasks/useTasks';
 
 /**
@@ -31,12 +42,15 @@ export function quickBatchInDates(
 
 export function QuickCatalogList({
   teamId,
+  actorId,
   epoch,
   dates = { kind: 'all' },
   onOpen,
   onCount
 }: {
   teamId: string;
+  /** Who made the batches: a batch is deleted in its maker's name. */
+  actorId: string;
   /** The launch list's dates: batches made on other days are left out. */
   dates?: TaskDateFilter;
   /** Bumped when a batch was made, canceled or closed. */
@@ -52,6 +66,28 @@ export function QuickCatalogList({
   const [loadingMore, setLoadingMore] = useState(false);
   const read = useRef(0);
   const active = items.some(item => item.active > 0);
+  const toasts = useOptionalToasts();
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const menuAnchor = useRef<HTMLButtonElement | null>(null);
+  const [deleting, setDeleting] = useState<QuickCatalogAttemptSummary | null>(null);
+  const [busy, setBusy] = useState(false);
+  /**
+   * The whole batch at once (owner, 2026-12-05: «щоб просто взяти і видалити … весь цей масовий
+   * запуск», not row by row). The batch is canceled: what is still to make is not made, it
+   * leaves the list, and in an R2 space the catalogs it made are deleted by the cleanup.
+   */
+  const deleteBatch = async (item: QuickCatalogAttemptSummary) => {
+    setBusy(true);
+    try {
+      await quickCatalogApi.cancel(teamId, actorId, item.attemptKey);
+      setItems(current => current.filter(known => known.id !== item.id));
+      setDeleting(null);
+    } catch (cause) {
+      toasts?.push({ tone: 'error', text: teamErrorMessageFor(cause, t) });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     onCount?.(items.length);
@@ -99,7 +135,7 @@ export function QuickCatalogList({
         {items.map(item => {
           const done = item.ready + item.failed;
           return (
-            <li key={item.id}>
+            <li key={item.id} className="quick-catalog-batch-item">
               <Button
                 block
                 variant="outline"
@@ -144,10 +180,57 @@ export function QuickCatalogList({
                   )}
                 </span>
               </Button>
+              <IconButton
+                ref={menuFor === item.id ? menuAnchor : undefined}
+                title=""
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                className="quick-catalog-batch-menu"
+                label={t('launchesCardActions')}
+                onClick={event => {
+                  menuAnchor.current = event.currentTarget;
+                  setMenuFor(current => (current === item.id ? null : item.id));
+                }}
+              >
+                <MoreHorizontal size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+              </IconButton>
             </li>
           );
         })}
       </ul>
+      <DropdownMenu
+        open={menuFor !== null}
+        onClose={() => setMenuFor(null)}
+        anchor={menuAnchor}
+        placement="start-top"
+        label={t('launchesCardActions')}
+        items={[
+          {
+            id: 'delete',
+            label: t('quickCatalogBatchDelete'),
+            icon: <Trash2 size={ICON_SIZE} />,
+            destructive: true,
+            onSelect: () => {
+              setDeleting(items.find(item => item.id === menuFor) ?? null);
+              setMenuFor(null);
+            }
+          }
+        ]}
+      />
+      {deleting && (
+        <ConfirmDialog
+          title={t('quickCatalogBatchDeleteTitle', { count: deleting.total })}
+          body={t(
+            isR2Space(teamId) ? 'quickCatalogBatchDeleteBodyR2' : 'quickCatalogBatchDeleteBody'
+          )}
+          confirmLabel={t('quickCatalogBatchDelete')}
+          cancelLabel={t('launchesCancel')}
+          busy={busy}
+          onConfirm={() => void deleteBatch(deleting)}
+          onCancel={() => setDeleting(null)}
+        />
+      )}
       {next && (
         <Button
           className="self-start"

@@ -195,6 +195,19 @@
   height: auto;
   padding-block: var(--space-2);
 }
+/* «⋯» sits inside the card's right edge; the card keeps room for it. */
+.quick-catalog-batch-item {
+  position: relative;
+}
+.quick-catalog-batch-item > .quick-catalog-batch {
+  padding-inline-end: calc(var(--space-6) + var(--space-4));
+}
+.quick-catalog-batch-menu {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: var(--space-2);
+  transform: translateY(-50%);
+}
 .quick-catalog-batch .ui-button-label {
   display: flex;
   flex: 1;
