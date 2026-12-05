@@ -14,6 +14,7 @@ import { TeamFunctionError } from '../_shared/errors.ts';
 import { isRecord } from '../_shared/validation.ts';
 import { acceptCatalogVideoSet, captureCatalogVideoSource } from './catalog-video-set-admission.ts';
 import { distributeVariations } from '../../../packages/shared/dist/team/launches.js';
+import { CATALOG_PRODUCT_COUNT_MAX } from '../../../packages/shared/dist/team/catalog-video-set.js';
 
 /** 062 (R28): one video's set of an updater round over a catalog of several videos. */
 export interface CatalogUpdaterVariantSegment {
@@ -430,7 +431,12 @@ export async function resolveCatalogUpdaterVariantLinks(
     p_request: identity.requestId
   });
   if (result.error) rpcError(result.error.message ?? '');
-  if (!Array.isArray(result.data) || result.data.length < 1 || result.data.length > 400)
+  // One row per product of the catalog, so the bound is the catalog's, not the 400 variations'.
+  if (
+    !Array.isArray(result.data) ||
+    result.data.length < 1 ||
+    result.data.length > CATALOG_PRODUCT_COUNT_MAX
+  )
     throw new TeamFunctionError('INVALID_RESPONSE');
   const { catalogPublicationSourceIdentity } =
     await import('../../../packages/shared/dist/team/catalog-publication-source.js');

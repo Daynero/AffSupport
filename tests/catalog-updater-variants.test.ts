@@ -115,7 +115,8 @@ it('explicit resume uses original admission without reopening the round', async 
     false
   );
 });
-it('the existing cron consumer proves each distinct output once and attaches a pending target without writing catalog cells', async () => {
+// 2026-12-05: a catalog past 400 products (401 rows) failed every round with INVALID_RESPONSE.
+it.each([2, 401])('the existing cron consumer proves each distinct output once and attaches a pending target without writing catalog cells (%i rows)', async rowCount => {
   const { settleCatalogUpdaterVariantTargets } =
     await import('../supabase/functions/drive-ops/updater-variants');
   const { catalogPublicationSourceIdentity } =
@@ -141,7 +142,7 @@ it('the existing cron consumer proves each distinct output once and attaches a p
     sizeBytes: live.size,
     driveVersion: live.version
   });
-  const rows = [0, 1].map(index => ({
+  const rows = Array.from({ length: rowCount }, (_, index) => ({
     rowId: id(20 + index),
     ordinal: index + 1,
     materialId: id(8),
