@@ -99,10 +99,58 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Every video in the space, with the version each preparation will be keyed to. */
+/** Where every re-stitched copy of a space lands, on Drive and on Soty storage alike. */
+const RESTITCHED_FOLDER_NAME = 'Restitched';
+
+/** The «Restitched» folder and everything under it, by the id a listing is asked with. */
+export function restitchedFolderIds(
+  folders: readonly { driveFileId: string; parentFolderId: string | null; name: string }[]
+): Set<string> {
+  const inside = new Set(
+    folders
+      .filter(folder => folder.name === RESTITCHED_FOLDER_NAME)
+      .map(folder => folder.driveFileId)
+  );
+  for (let grew = inside.size > 0; grew;) {
+    grew = false;
+    for (const folder of folders) {
+      if (folder.parentFolderId === null || inside.has(folder.driveFileId)) continue;
+      if (!inside.has(folder.parentFolderId)) continue;
+      inside.add(folder.driveFileId);
+      grew = true;
+    }
+  }
+  return inside;
+}
+
+async function restitchOutputs(teamId: string): Promise<Set<string>> {
+  try {
+    return await teamApi.listRestitchOutputs(teamId);
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Every video of the space a re-stitch can start from, with the version each preparation will
+ * be keyed to.
+ *
+ * What re-stitching has made is left out (owner, 2026-12-05: the run was reading
+ * «TR_33 restitched 1.mp4» and counting the copies in «Готово 24 з 114»): nobody re-stitches a
+ * copy, only its original. That is everything in «Restitched», and every video the server knows
+ * as a re-stitch output wherever it lies (20261227210000). A server that cannot say yet leaves
+ * the folder rule alone to do it.
+ */
 export async function listVideos(teamId: string, signal: AbortSignal): Promise<TeamMaterialRow[]> {
-  const folders = await teamApi.listFolderTree(teamId);
-  const parents: (string | null)[] = [null, ...folders.map(folder => folder.driveFileId)];
+  const [folders, outputs] = await Promise.all([
+    teamApi.listFolderTree(teamId),
+    restitchOutputs(teamId)
+  ]);
+  const copies = restitchedFolderIds(folders);
+  const parents: (string | null)[] = [
+    null,
+    ...folders.filter(folder => !copies.has(folder.driveFileId)).map(folder => folder.driveFileId)
+  ];
   const rows: TeamMaterialRow[] = [];
   for (const parentFolderId of parents) {
     let after = null as Parameters<typeof teamApi.listFolderPage>[1]['after'];
@@ -114,7 +162,7 @@ export async function listVideos(teamId: string, signal: AbortSignal): Promise<T
         after,
         limit: 100
       });
-      rows.push(...page.rows.filter(row => row.kind === 'video'));
+      rows.push(...page.rows.filter(row => row.kind === 'video' && !outputs.has(row.id)));
       after = page.next;
     } while (after);
   }

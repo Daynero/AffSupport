@@ -4448,3 +4448,11 @@ next round without the readiness check — retire them first
 (`update public.team_catalog_restitch_copies set role = 'retired', next_delete_at = now() where
 drive_file_id like 'space:%' and role = 'spare'`) and delete their files from «Restitched» by hand.
 Drive spaces see no change either way: every added condition passes a file with a Drive connection.
+
+## 20261227210000 — what re-stitching made, for the space's preparation
+
+Adds `public.list_team_restitch_outputs(uuid)`: for a member who may view the space, the ids of the
+videos re-stitching made (`team_material_links` of the `restitch` tool, a catalog's copies, the
+variations of a catalog in an R2 space). Nothing is changed or stored. Undo: drop the function. The
+web then leaves out of «Перезашиті відео — за секунди» only what lies in «Restitched» (it treats a
+failed call as an empty answer); nothing else reads it.
