@@ -1,5 +1,5 @@
 import { SelectionLaunch } from './SelectionLaunch';
-import { AudioLines, X } from 'lucide-react';
+import { AudioLines, Clock, X } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { IconButton } from '../../components/ui/index';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,6 +21,7 @@ import { useThumbnailSession, type ThumbnailSessionClient } from './useThumbnail
 import { PaneActions } from './PaneActions';
 import { VideoTextActions } from '../library/VideoTextActions';
 import { WorkStrip } from '../../translation/TranslationProgress';
+import type { AgentQueueFileState } from './useAgentQueue';
 import { useToasts } from '../../components/toast';
 import { MaterialDetail } from '../materials/MaterialDetail';
 import { useMaterialCompanions } from '../materials/useMaterialCompanions';
@@ -63,7 +64,8 @@ export function PreviewPane({
   client,
   onOpen,
   onTranscribe,
-  transcribing,
+  transcription,
+  textRefresh = 0,
   onCreateTask,
   onDownload,
   onDownloadRestitched,
@@ -85,7 +87,13 @@ export function PreviewPane({
   /** `fresh` is a re-transcribe (012, T007): never reuse an identical transcript. */
   onTranscribe?: (row: TeamMaterialRow, options?: { fresh?: boolean }) => void;
   /** The video currently being transcribed and how far along, if any. */
-  transcribing?: { videoId: string; progress: number } | null;
+  /**
+   * This video's place in the transcription queue (2026-12-05): waiting, with its place in line,
+   * or running, with its progress. While it has one, the pane offers no second «Transcribe».
+   */
+  transcription?: AgentQueueFileState | null;
+  /** Grows when the queue finishes this video, so its text is read again. */
+  textRefresh?: number;
   /** Create a task from this material (shown on a file's card). */
   onCreateTask?: (asset: { id: string; name: string }) => void;
   /** Save the original to this computer; absent when the member may not download. */
@@ -357,19 +365,32 @@ export function PreviewPane({
       {row.category === 'video' && (
         <div className="team-explorer-pane-transcript">
           <p className="team-explorer-pane-transcript-title">{t('teamTranscriptSection')}</p>
-          {transcribing && transcribing.videoId === row.id ? (
+          {transcription?.state === 'running' ? (
             <div className="team-explorer-pane-transcribing">
               <WorkStrip
                 compact
                 icon={<AudioLines size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
                 label={t('teamTranscriptInProgress')}
-                percent={transcribing.progress}
+                percent={transcription.progress}
               />
+            </div>
+          ) : transcription?.state === 'queued' ? (
+            // Waiting its turn: said where the button was, with no bar, because nothing moves yet.
+            <div className="team-explorer-pane-transcribing">
+              <div className="translation-progress is-compact" role="status">
+                <div className="translation-progress-head">
+                  <Clock size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <span className="translation-progress-text">
+                    {t('teamTranscriptQueued', { position: transcription.position })}
+                  </span>
+                </div>
+              </div>
             </div>
           ) : (
             <VideoTextActions
               teamId={teamId}
               videoId={row.id}
+              reloadKey={textRefresh}
               onTranscribe={onTranscribe ? () => onTranscribe(row) : undefined}
               onRetranscribe={onTranscribe ? () => onTranscribe(row, { fresh: true }) : undefined}
               videoName={row.name}

@@ -32,6 +32,9 @@ export interface VideoTextActionsClient {
 
 const defaultClient: VideoTextActionsClient = teamApi;
 
+const INGEST_POLL_MS = 3000;
+const INGEST_POLLS = 40;
+
 function currentText(variant: LibraryVideoTextVariant | undefined): string | null {
   return variant?.ingestState === 'full' && !variant.truncated && variant.text
     ? variant.text
@@ -51,7 +54,8 @@ export function VideoTextActions({
   onTranscribe,
   onRetranscribe,
   onCopied,
-  compact = false
+  compact = false,
+  reloadKey = 0
 }: {
   teamId: string;
   videoId: string;
@@ -70,6 +74,11 @@ export function VideoTextActions({
    * buttons drop the word "text" and fit one line (024, round 8).
    */
   compact?: boolean;
+  /**
+   * Grows when the queue has just made this video's transcript: the text is read again, without
+   * the loading line in between, until it is there.
+   */
+  reloadKey?: number;
 }) {
   const { t, language } = useI18n();
   const toasts = useOptionalToasts();
@@ -81,20 +90,31 @@ export function VideoTextActions({
   /** A translation started here opens by itself when it is ready (US1). */
   const [awaiting, setAwaiting] = useState<string | null>(null);
 
+  /** Which video the loaded text is of: a refresh of the same one keeps what is shown. */
+  const loadedFor = useRef<string | null>(null);
+  /**
+   * A transcript is saved before its words are: the file lands, then the server reads it into
+   * the index (`ingestState: 'pending'`). In between this view had no text and offered
+   * «Transcribe» again (owner, 2026-12-05). It says the text is coming and reads again.
+   */
+  const [poll, setPoll] = useState(0);
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    const sameVideo = loadedFor.current === `${teamId}:${videoId}`;
+    if (!sameVideo) setLoading(true);
     void client
       .listVideoTextVariants(teamId, videoId)
       .then(value => {
         if (!active) return;
+        loadedFor.current = `${teamId}:${videoId}`;
         setPayload({
           ...value,
           variants: value.variants.filter(variant => variant.kind === 'original')
         });
       })
       .catch(() => {
-        if (active) setPayload(null);
+        // A failed re-read keeps the text already on screen; a first read has nothing to keep.
+        if (active && !sameVideo) setPayload(null);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -102,10 +122,27 @@ export function VideoTextActions({
     return () => {
       active = false;
     };
-  }, [client, teamId, videoId]);
+  }, [client, teamId, videoId, reloadKey, poll]);
 
   const selected = payload?.variants.find(variant => currentText(variant) !== null);
   const text = currentText(selected);
+  /*
+   * Or the queue has just made it (`reloadKey`): on Soty storage the run reads as finished a moment
+   * before its text is read in and the transcript is linked to the video, so the first read can
+   * find nothing at all.
+   */
+  const ingesting =
+    !text &&
+    (reloadKey > 0 || Boolean(payload?.variants.some(item => item.ingestState === 'pending')));
+  useEffect(() => {
+    setPoll(0);
+  }, [teamId, videoId, reloadKey]);
+  useEffect(() => {
+    // Every 3 s, for up to two minutes: past that the text is not on its way.
+    if (!ingesting || poll >= INGEST_POLLS) return;
+    const timer = window.setTimeout(() => setPoll(value => value + 1), INGEST_POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [ingesting, poll]);
   const segments = useMemo(() => (text ? splitTranscriptLines(text) : null), [text]);
   const source = useMemo(
     () =>
@@ -159,6 +196,12 @@ export function VideoTextActions({
   };
 
   if (loading) return <small>{t('creativeLibraryTextLoading')}</small>;
+  if (!text && ingesting && poll < INGEST_POLLS)
+    return (
+      <small role="status" aria-live="polite">
+        {t('teamTranscriptIngesting')}
+      </small>
+    );
   if (!text) {
     return payload?.canProcess !== false && onTranscribe ? (
       <Button

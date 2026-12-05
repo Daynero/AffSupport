@@ -126,6 +126,31 @@ export interface AgentQueue {
   stopNow: () => Promise<void>;
   /** 0–100 for the file in flight, from whichever source is further along. */
   activeProgress: number;
+  /**
+   * The job this queue finished last, whatever its outcome. `seq` grows with every finish, so a
+   * surface showing that file's result knows to read it again (2026-12-05: the details pane kept
+   * offering «Transcribe» for a video whose transcript had been made a minute before).
+   */
+  finished: { id: string; tool: AgentQueueItem['tool']; ok: boolean; seq: number } | null;
+}
+
+/** Where one file stands in the queue for one tool: running, waiting (1 = next), or not in it. */
+export type AgentQueueFileState =
+  { state: 'running'; progress: number } | { state: 'queued'; position: number };
+
+export function agentQueueStateOf(
+  queue: Pick<AgentQueue, 'active' | 'queued' | 'activeProgress'>,
+  id: string,
+  tool: AgentQueueItem['tool']
+): AgentQueueFileState | null {
+  if (queue.active?.id === id && queue.active.tool === tool)
+    return { state: 'running', progress: queue.activeProgress };
+  // The running job stays the head of `queued` until it settles; it is not a place in line.
+  const waiting = queue.queued.filter(
+    item => !(queue.active && item.id === queue.active.id && item.tool === queue.active.tool)
+  );
+  const index = waiting.findIndex(item => item.id === id && item.tool === tool);
+  return index < 0 ? null : { state: 'queued', position: index + 1 };
 }
 
 /** The closing toast's words, named after what the run actually carried. */
@@ -197,6 +222,7 @@ export function useAgentQueue({
   /** Stopped on purpose (B5): neither made nor failed, so neither toast counts them. */
   const [tStopped, setTStopped] = useState(0);
   const [tTotal, setTTotal] = useState(0);
+  const [tFinished, setTFinished] = useState<AgentQueue['finished']>(null);
   // The batch is held: nothing new starts, and the file already in flight is
   // suspended too when the local app can do that (`tHeld`). Both are needed —
   // a pause that leaves the machine at full load for the next twenty minutes
@@ -552,6 +578,12 @@ export function useAgentQueue({
             }
           );
         if (activeRun.current === run) activeRun.current = null;
+        setTFinished(current => ({
+          id: next.id,
+          tool: next.tool,
+          ok: outcome === 'success',
+          seq: (current?.seq ?? 0) + 1
+        }));
         setTDone(current => current + 1);
         setTActive(null);
         // Stop may have removed this job already and a fresh batch may now be
@@ -729,7 +761,8 @@ export function useAgentQueue({
       setTTotal(tDone + 1);
     },
     stopNow,
-    activeProgress
+    activeProgress,
+    finished: tFinished
   };
 }
 

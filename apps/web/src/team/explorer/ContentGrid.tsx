@@ -21,6 +21,7 @@ import {
 import { ICON_STROKE } from '../../components/icons';
 import { ExternalLink, FolderOpen, Paperclip } from 'lucide-react';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { QueueMark } from './QueueMark';
 import { RankEmblem } from '../ranks/RankEmblem';
 import { RankFacts } from '../ranks/RankFacts';
 import {
@@ -529,6 +530,7 @@ function Tile({
               onChange={color => tagging?.onSetTag(row, color)}
             />
           )}
+          {row.kind !== 'folder' && <QueueMark id={row.id} />}
           <span className="team-explorer-tile-facts">
             {[
               image || row.kind === 'folder' ? null : t(KIND_LABEL[row.kind]),

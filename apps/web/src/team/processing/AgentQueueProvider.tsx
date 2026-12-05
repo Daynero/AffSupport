@@ -1,8 +1,8 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { useI18n } from '../../i18n';
 import { defaultMaterialActionsClient } from '../catalog/material-actions-client';
 import { ProcessPanel } from '../explorer/ProcessPanel';
-import { useAgentQueue, type AgentQueue } from '../explorer/useAgentQueue';
+import { useAgentQueue, type AgentQueue, type AgentQueueItem } from '../explorer/useAgentQueue';
 
 interface SpaceAgentQueue {
   queue: AgentQueue;
@@ -11,6 +11,16 @@ interface SpaceAgentQueue {
 }
 
 const AgentQueueContext = createContext<SpaceAgentQueue | null>(null);
+
+/** Which files the queue holds, for a tool, and whether each runs or waits. */
+type AgentQueueMarks = ReadonlyMap<string, { tool: AgentQueueItem['tool']; running: boolean }>;
+
+/*
+ * Apart from the queue itself: the queue's value changes with every progress tick, and every
+ * tile in a folder reading it would draw again each time. This changes only when a file joins,
+ * starts or leaves.
+ */
+const AgentQueueMarksContext = createContext<AgentQueueMarks>(new Map());
 
 /**
  * The local app's queue, owned by the space (024, FR-077).
@@ -38,10 +48,18 @@ export function AgentQueueProvider({
     onChanged
   });
   const [stack, setStack] = useState<HTMLElement | null>(null);
+  const activeKey = queue.active ? `${queue.active.tool}:${queue.active.id}` : null;
+  const marks = useMemo<AgentQueueMarks>(() => {
+    const map = new Map<string, { tool: AgentQueueItem['tool']; running: boolean }>();
+    for (const item of queue.queued)
+      if (!map.has(item.id))
+        map.set(item.id, { tool: item.tool, running: `${item.tool}:${item.id}` === activeKey });
+    return map;
+  }, [queue.queued, activeKey]);
 
   return (
     <AgentQueueContext.Provider value={{ queue, stack }}>
-      {children}
+      <AgentQueueMarksContext.Provider value={marks}>{children}</AgentQueueMarksContext.Provider>
       {/* One corner, one stack: the queue and any other long job share it. */}
       <div className="team-process-stack" ref={setStack}>
         {(queue.active || queue.queued.length > 0) && <AgentQueuePanel queue={queue} t={t} />}
@@ -53,6 +71,13 @@ export function AgentQueueProvider({
 /** The space's queue, or null outside a space (a Files shell mounted on its own). */
 export function useOptionalSpaceAgentQueue(): SpaceAgentQueue | null {
   return useContext(AgentQueueContext);
+}
+
+/** This file's place in the space's queue, if it has one: a tile's quiet «queued» mark. */
+export function useAgentQueueMark(
+  id: string
+): { tool: AgentQueueItem['tool']; running: boolean } | null {
+  return useContext(AgentQueueMarksContext).get(id) ?? null;
 }
 
 export function AgentQueuePanel({
