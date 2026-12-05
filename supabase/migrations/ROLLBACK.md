@@ -4708,3 +4708,13 @@ restarts its 750 ms bound. No table or stored picture changes. Undo: re-run the 
 function had before (pg_get_functiondef from a backup, or 20261208100000 with the pilot patches of
 20261216100000 and 20261217100000) as `create or replace`. The functions' longer deadline
 (`allocationQueueMs`) is harmless without it: a draw then simply never waits.
+
+## 20261229200000 — an update may add up to 2 500 products, not 50
+
+Widens `grow_count` on `public.team_catalog_update_profiles` and `public.team_catalog_updaters`
+to 1–2 500, the growth recipe check to `base + 2500`, and patches the same bound (and the digit
+count of the accepted number) in `public.patch_team_catalog_update_profile`,
+`private.catalog_round_grow_count` and `public.set_team_catalog_updater_grow_count_as_actor`.
+Undo: first `update … set grow_count = 50 where grow_count > 50` on both tables, then put the
+three checks back to 50 and run the five replacements backwards. A catalog never holds more than
+2 500 either way: the round clamps to it.

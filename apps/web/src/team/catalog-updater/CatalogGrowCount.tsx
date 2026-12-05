@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, FormField, Input, Popover, SegmentedControl } from '../../components/ui/index';
-import { CATALOG_GROW_COUNT_MAX } from '../../api/team';
+import { CATALOG_GROW_COUNT_MAX, clampedGrowCountText } from '../../api/team';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 
@@ -57,13 +57,10 @@ export function CatalogGrowCountChoice({
   // The number last typed comes back when «my number» is chosen again in the same sitting.
   const typed = useRef(draft.mode === 'exact' ? draft.text : '3');
   if (draft.mode === 'exact' && draft.text !== '') typed.current = draft.text;
+  // The field cannot hold a number out of range (it is clamped as typed), so it never says one.
   const invalid = draft.mode === 'exact' && draft.text !== '' && growCountOf(draft) === undefined;
   return (
-    <FormField
-      label={t('catalogGrowCountLabel')}
-      help={help}
-      error={invalid ? t('catalogGrowCountLimit', { max: CATALOG_GROW_COUNT_MAX }) : error}
-    >
+    <FormField label={t('catalogGrowCountLabel')} help={help} error={error}>
       <div className="flex flex-wrap items-center gap-2">
         <SegmentedControl
           label={t('catalogGrowCountLabel')}
@@ -87,7 +84,7 @@ export function CatalogGrowCountChoice({
             onChange={event =>
               onChange({
                 mode: 'exact',
-                text: event.target.value.replace(/[^\d]/gu, '').slice(0, 2)
+                text: clampedGrowCountText(event.target.value)
               })
             }
           />

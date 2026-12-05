@@ -643,8 +643,11 @@ async function refreshedRows(
 const rowsOf = (item: ClaimedCatalog, count: number): ProductCatalogRowValues[] =>
   Array.from({ length: count }, (_, index) => item.rows?.[index] ?? { ...item.settings });
 
-/** The most products a catalog may be told to add at one update (20261226960000). */
-export const GROW_COUNT_MAX = 50;
+/**
+ * The most products a catalog may be told to add at one update: all it holds (20261229200000).
+ * What is added never takes the catalog past `PRODUCT_COUNT_MAX` (below).
+ */
+export const GROW_COUNT_MAX = PRODUCT_COUNT_MAX;
 
 /**
  * One to five more products than the sheet holds — or exactly `exact` more when the catalog says

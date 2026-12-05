@@ -1,7 +1,7 @@
 import { isR2Space } from '../../api/space-storage';
 import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { privateCacheEpoch, privateCacheSuperseded } from '../private-cache-scope';
-import { CATALOG_GROW_COUNT_MAX, TeamApiError } from '../../api/team';
+import { CATALOG_GROW_COUNT_MAX, TeamApiError, clampedGrowCountText } from '../../api/team';
 import { saveCatalogProfile } from './saveCatalogProfile';
 import { profilePatchMatches } from './profilePatchMatches';
 import type { CatalogSnapshot } from './useCatalogInlineChanges';
@@ -608,13 +608,7 @@ export function CatalogBulkEditor({
               }}
             />
             {growChoice === 'exact' && (
-              <FormField
-                error={
-                  invalidGrowCount && draft.growCount !== 0
-                    ? t('catalogGrowCountLimit', { max: CATALOG_GROW_COUNT_MAX })
-                    : undefined
-                }
-              >
+              <FormField>
                 <Input
                   aria-label={t('catalogGrowCountNumber')}
                   width="narrow"
@@ -624,7 +618,7 @@ export function CatalogBulkEditor({
                   value={draft.growCount ? String(draft.growCount) : ''}
                   onChange={event => {
                     resetResults();
-                    const raw = event.target.value.replace(/[^\d]/gu, '').slice(0, 2);
+                    const raw = clampedGrowCountText(event.target.value);
                     setDraft(current => ({ ...current, growCount: raw === '' ? 0 : Number(raw) }));
                   }}
                 />

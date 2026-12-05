@@ -568,11 +568,25 @@ export interface CatalogRegistryRow extends CatalogManagerRuntime {
   profile?: CatalogUpdateProfile;
 }
 
-/** The most products a catalog may be told to add at one update (20261226960000). */
-export const CATALOG_GROW_COUNT_MAX = 50;
+/**
+ * The most products a catalog may be told to add at one update: what a catalog holds
+ * (20261229200000; it was 50). The round adds only what still fits under it.
+ */
+export const CATALOG_GROW_COUNT_MAX = 2500;
 
 /**
- * The exact number of products an update adds: 1–50, null for the 1–5 draw, undefined when the
+ * What a typed number becomes (owner, 2026-12-05: «жодним способом не більше 2500, тільки не
+ * помилками а запобіжниками»): digits only, no leading zeros, and anything above the cap reads
+ * as the cap. Empty while nothing is typed.
+ */
+export function clampedGrowCountText(raw: string): string {
+  const digits = raw.replace(/[^\d]/gu, '').replace(/^0+/u, '').slice(0, 6);
+  if (digits === '') return '';
+  return String(Math.min(CATALOG_GROW_COUNT_MAX, Number(digits)));
+}
+
+/**
+ * The exact number of products an update adds: 1–2 500, null for the 1–5 draw, undefined when the
  * server does not say (an older one) or says something it should not.
  */
 function catalogGrowCountFrom(value: unknown): number | null | undefined {
