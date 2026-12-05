@@ -2466,6 +2466,8 @@ export const uk: Record<keyof typeof en, string> = {
   teamMemberDetails: 'Про дозвіл: {permission}',
   teamInvitationBetaHint:
     'Лист у беті не надсилається. Після створення скопіюйте посилання й передайте учаснику.',
+  teamInvitationPilotHint:
+    'Простір зі сховищем Soty у закритому пілоті. Прийняти запрошення зможе лише учасник пілоту: попросіть адміністратора Soty додати цю людину.',
   teamInvitationCreateLink: 'Створити запрошення',
   teamTagRed: 'Червоний',
   teamTagOrange: 'Помаранчевий',

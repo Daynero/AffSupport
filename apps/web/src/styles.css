@@ -6934,6 +6934,8 @@ body:has(.public-home) {
 .team-invitation-link p {
   margin: 0;
   color: var(--color-text-muted);
+  /* The same step as the form's own hints right above it. */
+  font-size: var(--text-caption);
 }
 .team-invitation-link input {
   width: 100%;

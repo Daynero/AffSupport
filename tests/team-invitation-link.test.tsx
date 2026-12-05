@@ -9,6 +9,7 @@ import {
   type InvitationPanelClient
 } from '../apps/web/src/team/members/InvitationPanel';
 import { ToastProvider } from '../apps/web/src/components/toast';
+import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
 
 const TEAM_ID = '21000000-0000-4000-8000-000000000001';
 const LINK = 'http://127.0.0.1:5175/team/invitations/abc?token=secret';
@@ -169,5 +170,37 @@ describe('invitation form clarity', () => {
     expect(screen.getByRole('button', { name: / Role$/ }).getAttribute('disabled')).not.toBeNull();
     await user.keyboard('{Enter}{Enter}');
     expect(client.createInvitation).toHaveBeenCalledTimes(1);
+  });
+
+  it('brings the link into view as it appears, since it lands below the form', async () => {
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      value: scroll,
+      configurable: true,
+      writable: true
+    });
+    await invite(makeClient({ inviteUrl: LINK }));
+    await screen.findByLabelText('Invitation link');
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: 'nearest' }));
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it('says before inviting that a storage pilot space takes pilot users only', async () => {
+    const pilot = '21000000-0000-4000-8000-000000000002';
+    rememberSpaceBackend(pilot, 'r2');
+    render(
+      <ToastProvider>
+        <InvitationPanel teamId={pilot} client={makeClient()} canManage />
+      </ToastProvider>
+    );
+    expect(await screen.findByText(/Only a pilot user can accept the invitation/u)).toBeTruthy();
+    cleanup();
+    render(
+      <ToastProvider>
+        <InvitationPanel teamId={TEAM_ID} client={makeClient()} canManage />
+      </ToastProvider>
+    );
+    await screen.findByLabelText('Email');
+    expect(screen.queryByText(/Only a pilot user can accept the invitation/u)).toBeNull();
   });
 });
