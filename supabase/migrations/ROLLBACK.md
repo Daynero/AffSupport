@@ -4634,3 +4634,12 @@ Drive connection: SOURCE_CHANGED). Adds the trigger `space_publication_policy_ve
 function from 20261207175000 as `create or replace`; drop the trigger and
 `private.space_publication_policy_verified()`. The released jobs are not blocked again: a
 released job publishes its link when due, which is what its policy asked for.
+
+## 20261228400000 — a name colour belongs to the ad account, not to its row
+
+Inserts one statement into `public.update_team_account_agent(uuid,uuid,text)`: when a row gets a
+different ad account ID, every person's `team_account_preferences.name_color` of that row is set
+to 0 and its `version` moves forward. Undo: remove that statement (from the comment «The colour
+belongs to the ad account» to its semicolon) and re-create the function from the definition the
+database then holds. Colours cleared in the meantime stay cleared; a person sets them again with
+one click. No other table or function changes.
