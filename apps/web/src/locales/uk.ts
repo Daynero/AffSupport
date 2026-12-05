@@ -4504,7 +4504,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamAgentTagsDescription:
     'Мітки рекламних кабінетів у вкладці «Акаунти»: групують кабінети й підписують повідомлення про платежі.',
   teamAgentTagNamePlaceholder: '#2, #5, Visa…',
-  teamAgentTagsEmpty: 'Тегів РК ще немає. Для першого вкажіть назву і колір.',
+  teamAgentTagsEmpty: 'Тегів РК ще немає. Для першого вкажіть назву й колір.',
   teamAccountsCopied: 'Скопійовано — РК: {count}',
   teamAgentFree: 'Вільний',
   teamAgentBusy: 'Зайнятий',
@@ -4605,7 +4605,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTaskTagsFull: 'У просторі вже максимум тегів. Видаліть один, щоб створити інший.',
   teamTaskTagsLoading: 'Завантажуємо теги…',
   teamTaskTagsLoadFailed: 'Список може бути застарілим — не вдалося оновити.',
-  teamTaskTagsEmpty: 'Тегів ще немає. Першому потрібні назва і колір.',
+  teamTaskTagsEmpty: 'Тегів ще немає. Для першого вкажіть назву й колір.',
   teamTaskTagRename: 'Редагувати тег',
   teamTaskTagDelete: 'Видалити тег',
   teamTaskTagDeleteTitle: 'Видалити «{name}»?',
