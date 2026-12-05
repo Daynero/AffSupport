@@ -394,6 +394,8 @@ export interface ModalProps {
   children: ReactNode;
   /** Drawn along the bottom, actions right-aligned. */
   footer?: ReactNode;
+  /** One quiet action at the right of the title, about the whole window. */
+  headerAction?: ReactNode;
   /**
    * A selector for what should hold focus when this opens.
    *
@@ -421,6 +423,7 @@ export function Modal({
   className,
   children,
   footer,
+  headerAction,
   initialFocus,
   describedBy
 }: ModalProps) {
@@ -463,6 +466,7 @@ export function Modal({
         {title && (
           <div className="ui-modal-header">
             <h2 id={generatedId}>{title}</h2>
+            {headerAction}
           </div>
         )}
         <div className="ui-modal-body">{children}</div>

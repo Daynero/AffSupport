@@ -777,6 +777,7 @@ export const en = {
   quickCatalogGenerateMany: 'Generate {count} catalogs',
   quickCatalogRowTitle: 'Catalog {number}',
   quickCatalogRestitchSettings: 'Re-stitching settings',
+  quickCatalogCopyName: 'Copy the name',
   quickCatalogCopyLink: 'Copy link',
   quickCatalogOpenLink: 'Open catalog',
   quickCatalogBatchNamed: '{name} and {more} more',

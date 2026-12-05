@@ -286,3 +286,28 @@
     grid-row: auto;
   }
 }
+
+/* A name or link that copies when pressed; green once copied, as a launch's results are. */
+.quick-catalog-copyable {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: copy;
+}
+.quick-catalog-copyable:hover {
+  text-decoration: underline;
+}
+.quick-catalog-copyable:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+.quick-catalog-copyable.is-copied {
+  color: var(--color-success-text);
+}

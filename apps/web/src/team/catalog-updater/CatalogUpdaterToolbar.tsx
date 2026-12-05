@@ -350,14 +350,15 @@ export function CatalogUpdaterBulkBar({
               {t('catalogUpdaterNow')}
             </Button>
           )}
-          {onDelete && (
-            <Button size="sm" color="error" variant="ghost" onClick={onDelete}>
-              {t('catalogUpdaterDeleteSelected')}
-            </Button>
-          )}
           <Button size="sm" variant="ghost" onClick={onClear}>
             {t('catalogUpdaterClearSelection')}
           </Button>
+          {/* Last, at the right edge: the one step that cannot be undone, apart from the rest. */}
+          {onDelete && (
+            <Button size="sm" color="error" variant="soft" onClick={onDelete}>
+              {t('catalogUpdaterDeleteSelected')}
+            </Button>
+          )}
         </div>
       )}
     </footer>

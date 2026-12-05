@@ -1,6 +1,16 @@
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useRestitchExecutor } from './useRestitchExecutor';
-import { Check, Copy, ExternalLink, Pencil, Split, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Pencil,
+  RotateCcw,
+  Split,
+  Table2,
+  Trash2,
+  X
+} from 'lucide-react';
+import { CatalogSheetEditor } from '../catalog-updater/CatalogSheetEditor';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -309,6 +319,9 @@ export function QuickCatalogs({
     setAttemptState(key);
   };
   const [rename, setRename] = useState<{ id: string; name: string; key: string } | null>(null);
+  const [sheetFor, setSheetFor] = useState<{ catalogId: string; name: string } | null>(null);
+  /** The furthest each sent row's fill has come, by batch and row: it never goes back. */
+  const rowReached = useRef(new Map<string, number>());
   const [renaming, setRenaming] = useState(false);
   const [receipt, setReceipt] = useState<QuickCatalogReceipt | null>(null);
   const [error, setError] = useState<unknown>();
@@ -584,6 +597,7 @@ export function QuickCatalogs({
     let outcome: 'copied' | 'failed' = 'copied';
     try {
       await navigator.clipboard.writeText(url);
+      mark(`link:${ordinal}`);
     } catch {
       outcome = 'failed';
     }
@@ -599,11 +613,58 @@ export function QuickCatalogs({
       receipt?.rows.filter(row => rowState(row) === 'ready' && row.name && row.url) ?? [];
     try {
       await navigator.clipboard.writeText(ready.map(row => `${row.name} — ${row.url}`).join('\n'));
+      ready.forEach(row => mark(`link:${row.ordinal}`));
       setCopiedAll('copied');
     } catch {
       setCopiedAll('failed');
     }
     window.setTimeout(() => setCopiedAll(null), 1500);
+  }
+
+  /**
+   * What was copied from this batch, kept per batch in this browser (owner, 2026-12-05): the
+   * name and link go green as a launch's results do, until «Скинути позначки».
+   */
+  const marksKey = attempt ? `soty.quick-catalog-copied.${teamId}.${attempt}` : null;
+  const [marks, setMarks] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (!marksKey) return setMarks(new Set());
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(marksKey) ?? '[]');
+      setMarks(new Set(Array.isArray(stored) ? stored.filter(x => typeof x === 'string') : []));
+    } catch {
+      setMarks(new Set());
+    }
+  }, [marksKey]);
+  const keepMarks = (next: ReadonlySet<string>) => {
+    setMarks(next);
+    if (!marksKey) return;
+    try {
+      if (next.size) localStorage.setItem(marksKey, JSON.stringify([...next]));
+      else localStorage.removeItem(marksKey);
+    } catch {
+      // Marks are a help on this screen, not a record: a refused write keeps them for the visit.
+    }
+  };
+  function mark(id: string) {
+    setMarks(current => {
+      const next = new Set(current).add(id);
+      if (marksKey)
+        try {
+          localStorage.setItem(marksKey, JSON.stringify([...next]));
+        } catch {
+          // As above.
+        }
+      return next;
+    });
+  }
+  async function copyName(ordinal: number, name: string) {
+    try {
+      await navigator.clipboard.writeText(name);
+      mark(`name:${ordinal}`);
+    } catch {
+      // The name stays as it was; nothing is marked that was not copied.
+    }
   }
 
   async function saveName() {
@@ -633,6 +694,14 @@ export function QuickCatalogs({
   return (
     <Modal
       title={t('quickCatalogs')}
+      headerAction={
+        marks.size > 0 ? (
+          <Button variant="ghost" size="sm" onClick={() => keepMarks(new Set())}>
+            <RotateCcw size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+            {t('launchesCopyMarksReset')}
+          </Button>
+        ) : undefined
+      }
       className="launch-name-modal quick-catalogs-modal"
       size="xl"
       onClose={onClose}
@@ -719,7 +788,17 @@ export function QuickCatalogs({
               <ol className="quick-catalog-list" aria-live="polite">
                 {receipt.rows.map(row => {
                   const state = rowState(row);
-                  const progress = quickRowProgress(row, state);
+                  // Forward only (owner, 2026-12-05): a row waiting a few seconds for its video's
+                  // copy reads «pending» again, and the fill went back to a sliver and «У черзі»,
+                  // twice or three times per catalog. What a row has reached it keeps.
+                  const reached = rowReached.current;
+                  const rowKey = `${receipt.attemptKey}:${row.ordinal}`;
+                  const raw = quickRowProgress(row, state);
+                  const progress = raw
+                    ? { ...raw, value: Math.max(raw.value, reached.get(rowKey) ?? 0) }
+                    : null;
+                  if (progress) reached.set(rowKey, progress.value);
+                  const movedOn = (reached.get(rowKey) ?? 0) > 0.04;
                   const editingName = rename !== null && rename.id === row.catalogId;
                   const name =
                     state === 'ready'
@@ -746,9 +825,20 @@ export function QuickCatalogs({
                         {name && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="quick-catalog-row-name" title={name}>
-                              {name}
-                            </span>
+                            {state === 'ready' && row.name ? (
+                              <button
+                                type="button"
+                                className={`quick-catalog-row-name quick-catalog-copyable${marks.has(`name:${row.ordinal}`) ? ' is-copied' : ''}`}
+                                title={t('quickCatalogCopyName')}
+                                onClick={() => void copyName(row.ordinal, row.name!)}
+                              >
+                                {name}
+                              </button>
+                            ) : (
+                              <span className="quick-catalog-row-name" title={name}>
+                                {name}
+                              </span>
+                            )}
                           </>
                         )}
                       </span>
@@ -763,6 +853,7 @@ export function QuickCatalogs({
                           >
                             <Input
                               size="sm"
+                              className="min-w-0 flex-1"
                               aria-label={t('launchNameCatalog')}
                               value={rename.name}
                               disabled={renaming}
@@ -778,6 +869,9 @@ export function QuickCatalogs({
                               type="submit"
                               size="sm"
                               variant="primary"
+                              // The buttons keep their words; the name field gives way (owner,
+                              // 2026-12-05: «Зберегти» was cut in half).
+                              className="shrink-0"
                               disabled={renaming || !rename.name.trim()}
                             >
                               {t('launchNameSave')}
@@ -786,6 +880,7 @@ export function QuickCatalogs({
                               type="button"
                               size="sm"
                               variant="ghost"
+                              className="shrink-0"
                               disabled={renaming}
                               onClick={() => setRename(null)}
                             >
@@ -793,15 +888,16 @@ export function QuickCatalogs({
                             </Button>
                           </form>
                         ) : state === 'ready' && row.url ? (
-                          <a
-                            href={row.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            title={row.url}
-                            className="quick-catalog-result-link"
+                          // A feed a browser only downloads: pressed, it is copied, as a launch's
+                          // result fields are, and stays green (owner, 2026-12-05).
+                          <button
+                            type="button"
+                            title={t('quickCatalogCopyLink')}
+                            className={`quick-catalog-result-link quick-catalog-copyable${marks.has(`link:${row.ordinal}`) ? ' is-copied' : ''}`}
+                            onClick={() => void copyLink(row.ordinal, row.url!)}
                           >
                             {row.url}
-                          </a>
+                          </button>
                         ) : state === 'failed' ? (
                           <Badge color="error">
                             {row.errorCode
@@ -823,7 +919,9 @@ export function QuickCatalogs({
                                   total: row.videoProgress.total
                                 })
                               : t(
-                                  state === 'pending' ? 'quickCatalogQueued' : 'quickCatalogPending'
+                                  state === 'pending' && !movedOn
+                                    ? 'quickCatalogQueued'
+                                    : 'quickCatalogPending'
                                 )}
                           </span>
                         )}
@@ -857,17 +955,23 @@ export function QuickCatalogs({
                                 />
                               )}
                             </IconButton>
-                            <IconButton
-                              size="sm"
-                              label={t('quickCatalogOpenLink')}
-                              onClick={() => window.open(row.url!, '_blank', 'noopener,noreferrer')}
-                            >
-                              <ExternalLink
-                                size={ICON_SIZE}
-                                strokeWidth={ICON_STROKE}
-                                aria-hidden="true"
-                              />
-                            </IconButton>
+                            {/* The feed is a CSV a browser only saves (owner, 2026-12-05: «відкрити
+                                і качає»): the catalog opens in Soty's own table editor. */}
+                            {row.catalogId && row.name ? (
+                              <IconButton
+                                size="sm"
+                                label={t('catalogSheetEdit')}
+                                onClick={() =>
+                                  setSheetFor({ catalogId: row.catalogId!, name: row.name! })
+                                }
+                              >
+                                <Table2
+                                  size={ICON_SIZE}
+                                  strokeWidth={ICON_STROKE}
+                                  aria-hidden="true"
+                                />
+                              </IconButton>
+                            ) : null}
                           </>
                         )}
                         {state === 'ready' &&
@@ -1154,6 +1258,14 @@ export function QuickCatalogs({
           </>
         )}
       </div>
+      {sheetFor && (
+        <CatalogSheetEditor
+          teamId={teamId}
+          row={sheetFor}
+          onClose={() => setSheetFor(null)}
+          onChanged={() => undefined}
+        />
+      )}
     </Modal>
   );
 }

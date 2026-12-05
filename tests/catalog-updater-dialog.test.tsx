@@ -1290,8 +1290,11 @@ it('refreshes partial trash results and keeps failed and unstarted catalogs sele
   for (const name of ['first', 'second', 'third']) {
     await userEvent.click(await screen.findByLabelText(`Select ${name}.mp4 catalog`));
   }
-  await userEvent.click(screen.getByRole('button', { name: 'Catalog manager actions' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Delete selected' }));
+  await userEvent.click(
+    within(screen.getByRole('group', { name: 'Selected catalogs' })).getByRole('button', {
+      name: 'Delete selected'
+    })
+  );
   const confirmation = screen.getAllByRole('dialog').at(-1)!;
   const readsBefore = vi.mocked(api.listTeamProductCatalogs).mock.calls.length;
   await userEvent.click(within(confirmation).getByRole('button', { name: 'Delete selected' }));

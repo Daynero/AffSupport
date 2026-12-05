@@ -771,6 +771,7 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogGenerateMany: 'Згенерувати {count} каталогів',
   quickCatalogRowTitle: 'Каталог {number}',
   quickCatalogRestitchSettings: 'Налаштування перезашивки',
+  quickCatalogCopyName: 'Копіювати назву',
   quickCatalogCopyLink: 'Копіювати посилання',
   quickCatalogOpenLink: 'Відкрити каталог',
   quickCatalogBatchNamed: '{name} і ще {more}',

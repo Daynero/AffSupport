@@ -628,17 +628,9 @@ function CatalogUpdaterDialogScope({
               guard(() =>
                 navigateTo(spaceRouteFor(teamId, { kind: 'settings', tab: 'product-catalog' }))
               )
-          },
-          ...(liveSelected.length > 0 && can('delete')
-            ? [
-                {
-                  id: 'delete',
-                  label: t('catalogUpdaterDeleteSelected'),
-                  destructive: true,
-                  onSelect: () => setConfirmDelete(liveSelected.map(row => row.catalogId))
-                }
-              ]
-            : [])
+          }
+          // «Видалити вибрані» lives in the selection bar at the bottom right, beside the other
+          // actions on the selection (owner, 2026-12-05), not in the window's menu.
         ]}
       />
 

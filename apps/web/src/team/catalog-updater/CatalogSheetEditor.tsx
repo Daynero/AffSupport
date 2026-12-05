@@ -96,7 +96,8 @@ export function CatalogSheetEditor({
   client = catalogSheetApi
 }: {
   teamId: string;
-  row: CatalogRegistryRow;
+  /** Which catalog and its name: a quick catalog's result row opens it too (owner, 2026-12-05). */
+  row: Pick<CatalogRegistryRow, 'catalogId' | 'name'>;
   onClose(): void;
   onChanged(): void;
   client?: CatalogSheetClient;

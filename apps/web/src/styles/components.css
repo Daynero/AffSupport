@@ -3081,6 +3081,12 @@
   --ui-modal-width: calc(100vw - var(--space-6) * 2);
   max-height: calc(100vh - var(--space-6) * 2);
 }
+.ui-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
 .ui-modal-header h2 {
   margin: 0;
   font-size: var(--text-title);
