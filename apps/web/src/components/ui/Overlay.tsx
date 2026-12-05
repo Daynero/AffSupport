@@ -385,6 +385,11 @@ export interface ModalProps {
   /** Work is running inside: the surface says so and keeps its controls. */
   busy?: boolean;
   closeOnEscape?: boolean;
+  /**
+   * Whether a press beside the dialog closes it. A form that holds unsent work says no: a
+   * stray click must not throw away what was filled in (owner, 2026-12-05).
+   */
+  closeOnBackdrop?: boolean;
   className?: string;
   children: ReactNode;
   /** Drawn along the bottom, actions right-aligned. */
@@ -412,6 +417,7 @@ export function Modal({
   nested = false,
   busy = false,
   closeOnEscape = true,
+  closeOnBackdrop = true,
   className,
   children,
   footer,
@@ -438,7 +444,7 @@ export function Modal({
       ref={leaving}
       className={uiClasses('overlay', { states: { nested } })}
       onMouseDown={event => {
-        if (event.target === event.currentTarget) close();
+        if (closeOnBackdrop && event.target === event.currentTarget) close();
       }}
     >
       <div

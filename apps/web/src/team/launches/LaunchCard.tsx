@@ -320,6 +320,16 @@ export function LaunchCard({
             ) : null}
           </span>
         </span>
+        {/* The card's empty middle, its whole width, between the facts and the dates
+            (owner, 2026-12-05): the pictures are what a launch is told apart by. */}
+        {teamId && value.creativeMaterialIds?.length ? (
+          <LaunchCardCreatives
+            teamId={teamId}
+            ids={value.creativeMaterialIds}
+            total={Math.max(value.creativeCount ?? 1, value.creativeMaterialIds.length)}
+            kind={value.creativeKind ?? null}
+          />
+        ) : null}
       </div>
       <div className="launch-card-progress">
         {(state === 'running' || state === 'queued' || state === 'partial') && (
@@ -332,15 +342,6 @@ export function LaunchCard({
         )}
       </div>
       <div className="team-task-card-footer">
-        {/* Beside the dates, the part of the card nothing else uses: the card keeps its height. */}
-        {teamId && value.creativeMaterialIds?.length ? (
-          <LaunchCardCreatives
-            teamId={teamId}
-            ids={value.creativeMaterialIds}
-            total={Math.max(value.creativeCount ?? 1, value.creativeMaterialIds.length)}
-            kind={value.creativeKind ?? null}
-          />
-        ) : null}
         {shownOn && (
           <>
             <time

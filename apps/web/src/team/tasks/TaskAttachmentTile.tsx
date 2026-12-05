@@ -25,6 +25,9 @@ import { cachedPreview } from '../preview-url-cache';
 import { usePrivateCacheEpoch } from '../private-cache-scope';
 import { getThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import { MaterialPreview } from '../preview/MaterialPreview';
+import { VideoStage } from '../preview/VideoStage';
+import { TileHoverFrames } from '../explorer/TileHoverFrames';
+import { useCreativePictures } from '../launches/creativePictures';
 import { MaterialDetailDialog } from '../materials/MaterialDetailDialog';
 import { KindIcon } from '../explorer/KindIcon';
 import { materialKindOf, type TeamMaterialRowKind } from '@video-compressor/shared';
@@ -179,6 +182,14 @@ export function TaskAttachmentTile({
     attachment.category === 'landing' ||
     attachment.category === 'archive' ||
     attachment.category === 'transcript';
+  // The video's frames under the pointer, as on Explorer's tiles and launch cards (owner,
+  // 2026-12-05): a task's video is told apart by running a finger over it, not by opening it.
+  const pictures = useCreativePictures(
+    teamId,
+    attachment.category === 'video' ? [attachment.materialId] : [],
+    'video'
+  );
+  const sprite = attachment.category === 'video' ? pictures.sprite(attachment.materialId) : null;
   const [action, setAction] = useState<'download' | 'copy-link' | null>(null);
   const [copied, setCopied] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
@@ -498,6 +509,7 @@ export function TaskAttachmentTile({
             onError={fallBackToRangePreview}
           />
         )}
+        {thumbnailUrl && sprite && <TileHoverFrames url={sprite} />}
         {attachment.category === 'video' && rangeUrl && !thumbnailUrl && (
           <video
             ref={element => {
@@ -667,11 +679,14 @@ export function TaskAttachmentTile({
           <div className="team-task-attachment-viewer">
             <h2 id={viewerTitleId}>{attachment.name}</h2>
             {attachment.category === 'video' ? (
-              <video
-                controls
-                preload="metadata"
+              // The same player as Explorer's (owner, 2026-12-05): it starts on open, silently
+              // when the browser refuses sound, with the sound one press away.
+              <VideoStage
                 src={rangeUrl}
-                ref={element => element?.setAttribute('referrerpolicy', 'no-referrer')}
+                poster={null}
+                waiting={false}
+                onReady={() => undefined}
+                onFailed={() => undefined}
               />
             ) : (
               <img

@@ -843,11 +843,13 @@ it('shows one reconciliation status instead of running and stacked errors', asyn
   const tableRow = identity.closest('tr')!;
   expect(tableRow.getAttribute('aria-busy')).toBe('true');
   expect(tableRow.style.getPropertyValue('--catalog-row-progress')).toBe('0.94');
-  expect(tableRow.getAttribute('title')).toBe('Checking the sheet on Google Drive…');
+  expect(tableRow.getAttribute('title')).toBe('Checking the written sheet…');
   expect(within(tableRow).queryByText('Updating…')).toBeNull();
   expect(within(tableRow).queryByText('Unknown result')).toBeNull();
   expect(
-    within(tableRow).queryByRole('button', { name: 'Checking Drive confirmation… · details' })
+    within(tableRow).queryByRole('button', {
+      name: 'Checking that the sheet was written… · details'
+    })
   ).toBeNull();
   expect(screen.queryByRole('button', { name: /Needs attention/ })).toBeNull();
   expect(within(tableRow).queryByRole('button', { name: 'Cancel this update' })).toBeNull();

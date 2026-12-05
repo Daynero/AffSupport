@@ -408,3 +408,41 @@ it('a selection brought from Explorer opens a new batch with its videos in the f
   expect(api.read).not.toHaveBeenCalled();
   expect(localStorage.getItem(storageKey)).toBe(remembered);
 });
+
+it('splits every row of several creatives into one row per creative, its link kept', async () => {
+  // Owner, 2026-12-05: two links of two videos each are four catalogs, one video in each.
+  api.submit.mockReturnValue(new Promise(() => undefined));
+  renderCatalogs();
+  expect(screen.queryByRole('button', { name: 'One per creative' })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/one' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add row' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 2' }), {
+    target: { value: 'https://example.invalid/two' }
+  });
+  fireEvent.click(screen.getAllByRole('button', { name: 'pick two videos' })[1]!);
+  fireEvent.click(screen.getByRole('button', { name: 'One per creative' }));
+  const links = [1, 2, 3, 4].map(
+    number =>
+      (screen.getByRole('textbox', { name: `Tracking link ${number}` }) as HTMLInputElement).value
+  );
+  expect(links).toEqual([
+    'https://example.invalid/one',
+    'https://example.invalid/one',
+    'https://example.invalid/two',
+    'https://example.invalid/two'
+  ]);
+  // Nothing left to split: the button goes.
+  expect(screen.queryByRole('button', { name: 'One per creative' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 4 catalogs' }));
+  await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
+  const submitted = JSON.stringify(api.submit.mock.calls[0]);
+  const rows = (submitted.match(/"sourceLink"/gu) ?? []).length;
+  expect(rows).toBe(4);
+  for (const id of ['aa', 'bb'])
+    expect(submitted.split(`c0790000-0000-4000-8000-0000000000${id}`).length - 1).toBeGreaterThan(
+      1
+    );
+});

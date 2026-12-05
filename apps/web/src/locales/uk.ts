@@ -153,8 +153,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogPublicationTableHeld: 'Очікувану публікацію посилань креативів призупинено.',
   catalogPublicationHeldVideoCanceled:
     'Відеопосилання не буде опубліковано: створення відео скасовано. Каталог збережено без посилань.',
-  catalogPublicationAddNow: 'Запросити публікацію зараз',
-  catalogPublicationAddNowConfirm: 'Опублікувати посилання в таблиці зараз?',
+  catalogPublicationAddNow: 'Додати відео зараз',
+  catalogPublicationAddNowConfirm: 'Додати посилання на відео в таблицю зараз?',
   catalogPublicationAddNowConfirmAction: 'Опублікувати',
   catalogPublicationPublishing: 'Публікуємо посилання…',
   catalogPublicationPublished: 'Посилання опубліковано.',
@@ -214,18 +214,20 @@ export const uk: Record<keyof typeof en, string> = {
   catalogRowPublicationToday: 'Посилання о {time}',
   catalogRowPublicationOn: 'Посилання {date} о {time}',
   catalogRowPublicationWaiting: 'Посилання чекає на відео',
-  catalogPublicationVerify: 'Перевірити чинні посилання',
+  catalogPublicationVerify: 'Перевірити посилання',
 
-  catalogPublicationSaved: 'Налаштування публікації збережено.',
+  catalogPublicationSaved: 'Збережено.',
 
   catalogPublicationPending:
     'Оновлення відеопосилань очікує відкладеної публікації або перевірки чинних посилань. Перевірте налаштування публікації каталогу.',
 
   catalogPublicationLegacyHold:
-    'Публікацію призупинено, доки не підтверджено чинні посилання цього каталогу. Наявні посилання збережено.',
-  catalogPublicationTitle: 'Відкладене відеопосилання',
+    'Відео поки не додається: спершу перевірте посилання, що вже є в каталозі. Вони лишаються як є.',
+  catalogPublicationLinksLive:
+    'Посилання на відео вже в каталозі. Відкласти його можна лише для нового каталогу.',
+  catalogPublicationTitle: 'Коли додати відео',
   catalogPublicationExplanation:
-    'Посилання буде додано у вибраний час. Вимкнення відкладення утримує очікувану публікацію; чинні посилання залишаються.',
+    'Посилання на відео з’явиться в каталозі в обраний час. До того каталог працює як зараз.',
   catalogPublicationStorageError:
     'Не вдалося зберегти стан запиту в браузері. Перевірте доступ до локального сховища.',
   catalogPublicationAmbiguous:
@@ -237,7 +239,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogPublicationUnknown:
     'Результат збереження ще не підтверджено. Перевірка читає початковий запит без повторного запису.',
   catalogPublicationCheck: 'Перевірити стан',
-  catalogPublicationDelayed: 'Відкласти додавання відеопосилання',
+  catalogPublicationDelayed: 'Додати відео пізніше',
   catalogPublicationDelayedImages: 'Відкласти підстановку зображень',
   catalogPublicationDay: 'Дата',
   catalogTimeChoose: 'Обрати час',
@@ -755,6 +757,8 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogDuplicate: 'Дублювати',
   quickCatalogRemove: 'Прибрати',
   quickCatalogAdd: 'Додати рядок',
+  quickCatalogSplit: 'Розбити по креативах',
+  quickCatalogSplitHint: 'Кожен креатив — окремий каталог із тим самим посиланням',
   quickCatalogRestitch: 'Перезашити',
   quickCatalogVariations: 'Варіації відео',
   quickCatalogGenerate: 'Згенерувати',
@@ -2982,7 +2986,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogFeedVerifyingWrite: 'Перевіряємо, чи посилання записались у стрічку…',
   catalogFeedRetryWait:
     'Запис у стрічку не вдався з першого разу — повторимо автоматично за хвилину.',
-  catalogFeedAddNowConfirm: 'Опублікувати посилання в стрічці зараз?',
+  catalogFeedAddNowConfirm: 'Додати посилання на відео в каталог зараз?',
   productCatalogNameCopied: 'Назву скопійовано',
   productCatalogActionsFor: 'Дії для {name}',
   productCatalogRemove: 'Видалити варіацію',
@@ -3044,8 +3048,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterVideoProgress: 'Прогрес перезашивки відео',
   catalogUpdaterStageRefreshing: 'Оновлюємо картинки, назви й ціни…',
   catalogUpdaterStageBuilding: 'Формуємо оновлену таблицю товарів…',
-  catalogUpdaterStageUploading: 'Завантажуємо таблицю на Google Drive…',
-  catalogUpdaterStageVerifying: 'Перевіряємо таблицю на Google Drive…',
+  catalogUpdaterStageUploading: 'Записуємо таблицю…',
+  catalogUpdaterStageVerifying: 'Перевіряємо записану таблицю…',
   catalogUpdaterStageFinalizing: 'Зберігаємо завершене оновлення…',
   catalogUpdaterIntervalFor: 'Як часто оновлювати {name}',
   catalogUpdaterNowFor: 'Оновити {name} зараз',
@@ -3080,9 +3084,9 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterNow: 'Оновити зараз',
   catalogUpdaterClearSelection: 'Скинути вибір',
   catalogUpdaterDeleteSelected: 'Видалити вибрані',
-  catalogUpdaterDeleteConfirmOne: 'Перемістити {count} вибраний каталог у кошик Google Drive?',
-  catalogUpdaterDeleteConfirmFew: 'Перемістити {count} вибрані каталоги у кошик Google Drive?',
-  catalogUpdaterDeleteConfirmMany: 'Перемістити {count} вибраних каталогів у кошик Google Drive?',
+  catalogUpdaterDeleteConfirmOne: 'Перемістити {count} вибраний каталог у кошик?',
+  catalogUpdaterDeleteConfirmFew: 'Перемістити {count} вибрані каталоги у кошик?',
+  catalogUpdaterDeleteConfirmMany: 'Перемістити {count} вибраних каталогів у кошик?',
   catalogUpdaterTitle: 'Менеджер каталогів',
   catalogUpdaterFilters: 'Фільтри',
   catalogUpdaterListFacts: 'Каталогів: {count} · За розкладом: {scheduled}',
@@ -3133,13 +3137,13 @@ export const uk: Record<keyof typeof en, string> = {
   catalogCreatedAfter: 'Від {date}',
   catalogCreatedOn: 'Створено {date}',
   catalogCreatedOldest: 'Спочатку найстаріші',
-  catalogRunVerifying: 'Перевіряємо підтвердження Drive… · деталі',
+  catalogRunVerifying: 'Перевіряємо, чи таблиця записалась… · деталі',
   catalogDeliveryCheckingHint:
-    'Очікуємо підтвердження від Google Drive. Перевіряємо автоматично — повторно запускати оновлення не потрібно.',
-  catalogDeliveryChecking: 'Перевіряємо підтвердження Drive…',
+    'Чекаємо підтвердження, що таблицю записано. Перевіряємо автоматично — повторно запускати оновлення не потрібно.',
+  catalogDeliveryChecking: 'Перевіряємо, чи таблиця записалась…',
   catalogDeliveryUncertain: 'Результат ще не підтверджено · деталі',
   catalogDeliveryUncertainHint:
-    'Google Drive не підтвердив результат. Автоматично перевіряємо, що збережено; повторний запуск заблокований, щоб не застосувати зміни двічі.',
+    'Запис таблиці ще не підтверджено. Автоматично перевіряємо, що збережено; повторний запуск заблокований, щоб не застосувати зміни двічі.',
   catalogRunPreparingVideo: 'Готуємо відео для заміни…',
   catalogSpareVideoReady: 'Відео готове до наступного оновлення',
   catalogRunVideoNotPrepared: 'Відео ще не підготовлене',
@@ -3259,9 +3263,9 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterActualChanges: 'Підтверджено в доставленому результаті: {changes}',
   catalogUpdaterNoActualEvidence: 'деталі змін недоступні',
   catalogUpdaterUnknownDelivery:
-    'Drive міг прийняти таблицю. Автоматичний повтор зупинено, щоб не застосувати зміни двічі. Перевірте таблицю перед новим оновленням.',
+    'Таблицю могло вже бути записано. Автоматичний повтор зупинено, щоб не застосувати зміни двічі. Перевірте таблицю перед новим оновленням.',
   catalogUpdaterReconciliationHold:
-    'Автоматично перевіряємо підтвердження від Google Drive. Дочекайтеся результату — повторний запуск тимчасово недоступний.',
+    'Автоматично перевіряємо, чи таблиця записалась. Дочекайтеся результату — повторний запуск тимчасово недоступний.',
   catalogUpdaterVideoUnknownStop:
     'Результат відео ще не підтверджено. Soty перевіряє його сам; щоб не чекати, зупиніть це оновлення.',
   catalogUpdaterPartialVideo:

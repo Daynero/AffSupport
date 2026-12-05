@@ -1,6 +1,6 @@
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useRestitchExecutor } from './useRestitchExecutor';
-import { Check, Copy, ExternalLink, Pencil, Trash2, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Pencil, Split, Trash2, X } from 'lucide-react';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
 import { useEffect, useRef, useState } from 'react';
@@ -35,6 +35,7 @@ import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { spaceRouteFor } from '../SpaceSettingsLink';
 import { navigateTo } from '../../lib/navigation';
 import { withSeedCreatives, type LaunchSeed } from './launchSeed';
+import { creativesPatch } from './launchCreatives';
 
 type Row = { id: string; sourceLink: string; config: LaunchDraft };
 const blank = (productCount: number): Row => ({
@@ -50,6 +51,30 @@ const blank = (productCount: number): Row => ({
     }
   }
 });
+
+/**
+ * Every row of several creatives becomes one row per creative, its link kept (owner,
+ * 2026-12-05): two links of two videos each are four catalogs, two per link, one video in each.
+ * A row of one creative stays as it is, in its place.
+ */
+export function splitRowsByCreative(rows: readonly Row[]): Row[] {
+  return rows.flatMap(row => {
+    const creatives = draftCreatives(row.config);
+    if (creatives.length < 2) return [row];
+    return creatives.map(creative => ({
+      id: crypto.randomUUID(),
+      sourceLink: row.sourceLink,
+      config: {
+        ...row.config,
+        ...creativesPatch(
+          row.config,
+          [{ ...creative, pinned: null }],
+          row.config.creativeKind ?? null
+        )
+      }
+    }));
+  });
+}
 
 const CANCEL_WAKE = 'soty:quick-catalog-cancel';
 
@@ -491,6 +516,9 @@ export function QuickCatalogs({
       className="launch-name-modal quick-catalogs-modal"
       size="xl"
       onClose={onClose}
+      // Videos brought from Explorer, a typed link, a batch being sent: a click beside the
+      // window closed it and all of that was gone (owner, 2026-12-05).
+      closeOnBackdrop={!busy && !(attempt === null && rows.some(filled))}
       footer={
         attempt ? (
           <>
@@ -847,19 +875,32 @@ export function QuickCatalogs({
                 </div>
               );
             })}
-            <Button
-              className="self-start"
-              variant="outline"
-              size="sm"
-              disabled={rows.length >= 100}
-              onClick={() => {
-                setRows(current =>
-                  current.length < 100 ? [...current, blank(productCount)] : current
-                );
-              }}
-            >
-              {t('quickCatalogAdd')}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={rows.length >= 100}
+                onClick={() => {
+                  setRows(current =>
+                    current.length < 100 ? [...current, blank(productCount)] : current
+                  );
+                }}
+              >
+                {t('quickCatalogAdd')}
+              </Button>
+              {rows.some(row => draftCreatives(row.config).length > 1) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || splitRowsByCreative(rows).length > 100}
+                  title={t('quickCatalogSplitHint')}
+                  onClick={() => setRows(current => splitRowsByCreative(current))}
+                >
+                  <Split size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  {t('quickCatalogSplit')}
+                </Button>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-3">
               <Checkbox
                 label={t('quickCatalogRestitch')}

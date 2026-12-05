@@ -1,16 +1,7 @@
 import { isR2Space } from '../../api/space-storage';
 import { useLegacyCatalogImageSettings, useOptionalTeam } from '../TeamContext';
 import { useRef, useState } from 'react';
-import {
-  Clapperboard,
-  CloudUpload,
-  Link,
-  Image,
-  Type,
-  ListPlus,
-  LoaderCircle,
-  LockKeyhole
-} from 'lucide-react';
+import { Clapperboard, CloudUpload, Link, Image, Type, ListPlus, LoaderCircle } from 'lucide-react';
 import { catalogUpdateFieldAllowed, type CatalogUpdateProfile } from '@video-compressor/shared';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { spaceRouteFor } from '../SpaceSettingsLink';
@@ -204,8 +195,6 @@ export function CatalogIconControls({
                       className="is-spinning"
                       aria-hidden="true"
                     />
-                  ) : disabledReason && !pending && !(field === 'restitch' && selected) ? (
-                    <LockKeyhole size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   ) : (
                     <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                   )}
@@ -269,8 +258,6 @@ export function CatalogIconControls({
                         className="is-spinning"
                         aria-hidden="true"
                       />
-                    ) : r2Disabled ? (
-                      <LockKeyhole size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                     ) : (
                       <CloudUpload size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                     )}

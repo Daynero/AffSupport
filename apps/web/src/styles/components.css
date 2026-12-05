@@ -251,18 +251,16 @@
   white-space: normal;
 }
 .launch-card-body {
+  display: flex;
   min-width: 0;
+  flex-direction: column;
+  gap: var(--space-2);
 }
-/* The launch's creatives in the card's free space (owner, 2026-12-04): at the right of its foot,
-   as high as the two date lines, one line that scrolls sideways; the card never grows for it. */
-.launch-card .team-task-card-footer > :not(.launch-card-creatives) {
-  grid-column: 1;
-}
+/* The launch's creatives in the card's empty middle (owner, 2026-12-05): the whole width between
+   the facts and the dates, one line that scrolls sideways, at the foot of the free space. */
 .launch-creative-tiles.launch-card-creatives {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  justify-self: end;
-  max-width: 100%;
+  width: 100%;
+  margin-top: auto;
   padding: 0;
   scrollbar-width: none;
 }
@@ -310,12 +308,9 @@
 .launch-card .team-task-card-footer {
   display: grid;
   grid-template-rows: 1.5em 1.5em;
-  grid-template-columns: auto minmax(0, 1fr);
   align-content: end;
   justify-content: stretch;
-  /* The pictures' column keeps a gap from the dates: a margin on the row was eaten by its
-     max-width, and the first picture stood against the creation time (next, 2026-12-04). */
-  gap: 0 var(--space-2);
+  gap: 0;
   margin: 0;
   padding: 0;
   line-height: 1.5;

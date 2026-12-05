@@ -200,17 +200,17 @@ it('shows automatic confirmation as progress and refreshes details when it becom
   const load = vi.fn().mockResolvedValue([pending]);
   const props = { teamId: 'team', catalogId: 'catalog', load, onClose: vi.fn() };
   const view = render(<CatalogStatusDetails {...props} checkingDelivery />);
-  await screen.findByText('Checking Drive confirmation…');
+  await screen.findByText('Checking that the sheet was written…');
   expect(screen.queryByText('Unknown result')).toBeNull();
-  expect(screen.getByText(/Waiting for Google Drive confirmation/)).toBeTruthy();
+  expect(screen.getByText(/Waiting for confirmation that the sheet was written/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull();
   load.mockResolvedValue([
     { ...pending, result: 'success', failureCode: null, deliveryVerifiedAt: '2026-10-19T10:00:05Z' }
   ]);
   view.rerender(<CatalogStatusDetails {...props} checkingDelivery={false} />);
   await screen.findByText('Updated');
-  expect(screen.queryByText('Checking Drive confirmation…')).toBeNull();
-  expect(screen.queryByText(/Waiting for Google Drive confirmation/)).toBeNull();
+  expect(screen.queryByText('Checking that the sheet was written…')).toBeNull();
+  expect(screen.queryByText(/Waiting for confirmation that the sheet was written/)).toBeNull();
 });
 
 it('retains a terminal failure reason even before the registry clears its checking flag', async () => {
@@ -230,7 +230,7 @@ it('retains a terminal failure reason even before the registry clears its checki
   );
   await screen.findByText(/You do not have permission for this/);
   expect(screen.getByText(/Finished/)).toBeTruthy();
-  expect(screen.queryByText('Checking Drive confirmation…')).toBeNull();
+  expect(screen.queryByText('Checking that the sheet was written…')).toBeNull();
 });
 
 it('does not overlap confirmation history reads or allow older responses to replace success', async () => {
@@ -343,8 +343,8 @@ it('does not label an older running history row as the active attempt’s Drive 
     />
   );
   await screen.findByText('Updating');
-  expect(screen.queryByText('Checking Drive confirmation…')).toBeNull();
-  expect(screen.queryByText(/Waiting for Google Drive confirmation/)).toBeNull();
+  expect(screen.queryByText('Checking that the sheet was written…')).toBeNull();
+  expect(screen.queryByText(/Waiting for confirmation that the sheet was written/)).toBeNull();
 });
 
 it('reads current history before allowing another retry after its reply is lost', async () => {
