@@ -110,10 +110,13 @@ export function workspaceToastInput(
       : null;
   // A running upload stays on screen and can be stopped (owner, 2026-12-04): thirty files
   // dropped by mistake used to leave nothing to do but wait and delete them afterwards.
+  // What is going up, by name (beta, 2026-12-05): «Операція виконується» over «Підтверджено 0 з
+  // 1 елементів» did not say which file, and a second drop looked like the first one again.
+  const only = total === 1 ? group.items[0]!.relativePath.split('/').pop() : undefined;
   const base = {
     tone: 'info' as const,
     sticky: true,
-    text: t('teamOperationRunning'),
+    text: only ? t('teamUploadingFile', { name: only }) : t('teamUploadingFiles', { count: total }),
     ...(cancel ? { dismissible: false, action: { label: t('teamCancel'), run: cancel } } : {})
   };
   const running = group.items.some(item => item.state === 'running');

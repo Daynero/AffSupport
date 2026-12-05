@@ -133,3 +133,21 @@ describe('upload toast with the stitching cut first', () => {
     expect(workspaceToastInput(group({}), t).progress).toBe('indeterminate');
   });
 });
+
+describe('upload toast headline', () => {
+  it('names the one file going up, and counts several', () => {
+    const one = group({
+      items: [
+        {
+          clientItemKey: 'a',
+          relativePath: 'Folder/clip.mp4',
+          idempotencyKey: 'a',
+          state: 'running',
+          errorCode: null
+        }
+      ]
+    });
+    expect(workspaceToastInput(one, t).text).toBe('teamUploadingFile {"name":"clip.mp4"}');
+    expect(workspaceToastInput(group({}), t).text).toBe('teamUploadingFiles {"count":2}');
+  });
+});
