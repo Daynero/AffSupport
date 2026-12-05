@@ -377,6 +377,16 @@ it('retains the manual entries in bulk release and offers their explicit restora
   );
   expect(screen.getByText('Manual work')).toBeTruthy();
 });
+it('counts the agent free on the chips from the press on, and busy again after a refusal', async () => {
+  const freeCount = () =>
+    document.querySelector('.team-accounts-occupancy-option.is-free b')?.textContent;
+  await startBulkRelease(true);
+  // The row, the chips and the group's dot read the same state (owner, 2026-12-05).
+  expect(freeCount()).toBe('1');
+  await waitFor(() => expect(agentReleaseApi.read).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText('Manual work')).toBeTruthy();
+  await waitFor(() => expect(freeCount()).toBe('0'));
+});
 it('refuses bulk deletion when the snapshot changes before its manual recovery copy is captured', async () => {
   await startBulkRelease(true);
   // The row reads as free from the press on (owner, 2026-12-04) …

@@ -76,6 +76,7 @@ import { Modal, DropdownMenu } from '../../components/ui/index';
 import { MoreHorizontal } from 'lucide-react';
 import type { TeamAccountEntityKind } from '@video-compressor/shared';
 import { MoveAgentDialog } from './finance/MoveAgentDialog';
+import { withReleasing } from './releasedView';
 import { financeToday } from '@video-compressor/shared';
 
 export type AccountSpaceClient = AccountsClient & TaskLabelsClient;
@@ -572,17 +573,26 @@ function AccountSpaceContent({
    * many of the matching agents are free and running, which is the question
    * the chips answer, rather than a total for a list that is not on screen.
    */
+  /**
+   * Agents whose «Звільнити» is in flight. They read free everywhere — the row, the chips' counts,
+   * the group's dot, the occupancy filter — until the release settles; a refusal puts them back.
+   */
+  const [releasingIds, setReleasingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const liveAccounts = useMemo(
+    () => withReleasing(accounts.accounts, releasingIds),
+    [accounts.accounts, releasingIds]
+  );
   const periodAccounts = useMemo(() => {
-    if (client) return accounts.accounts;
+    if (client) return liveAccounts;
     return accountsForPeriod(
-      accounts.accounts,
+      liveAccounts,
       finance.reportRange?.[0] ?? finance.date,
       finance.reportRange?.[1] ?? finance.date,
       finance.reportRange ? finance.reports.snapshot : finance.snapshot,
       id => finance.getAffectedDrafts([id]).length > 0
     );
   }, [
-    accounts.accounts,
+    liveAccounts,
     client,
     finance.snapshot,
     finance.reports.snapshot,
@@ -1602,7 +1612,18 @@ function AccountSpaceContent({
                         : accounts.detachLabel(agent, labelId)
                       ).then(() => undefined)
                     }
-                    onRelease={release}
+                    onRelease={async agent => {
+                      setReleasingIds(current => new Set(current).add(agent.id));
+                      try {
+                        await release(agent);
+                      } finally {
+                        setReleasingIds(current => {
+                          const next = new Set(current);
+                          next.delete(agent.id);
+                          return next;
+                        });
+                      }
+                    }}
                     onMoveAgent={
                       canEdit && accounts.accounts.length > 1
                         ? agent => setMoving(agent.id)
