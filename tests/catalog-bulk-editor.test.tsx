@@ -555,7 +555,7 @@ describe('how many products, for several catalogs at once', () => {
     expect(screen.queryByText(/How many products to add/)).toBeNull();
   });
 
-  it('saves the typed number to each catalog and refuses one out of range', async () => {
+  it('saves the typed number to each catalog, clamped to what a catalog holds', async () => {
     const save = vi.fn(async (id: string, _version: number, patch: CatalogUpdateProfilePatch) => {
       written.set(id, patch);
       return { ...profile(id), growProducts: true, ...patch, version: 2 };
@@ -575,9 +575,9 @@ describe('how many products, for several catalogs at once', () => {
     const apply = screen.getByRole('button', { name: 'Save settings' });
     // Not typed yet: nothing to save.
     expect(apply).toHaveProperty('disabled', true);
-    await userEvent.type(field, '77');
-    expect(screen.getByText('Enter a number from 1 to 50.')).toBeTruthy();
-    expect(apply).toHaveProperty('disabled', true);
+    await userEvent.type(field, '77777');
+    expect((field as HTMLInputElement).value).toBe('2500');
+    expect(screen.queryByText(/Enter a number/)).toBeNull();
     await userEvent.clear(field);
     await userEvent.type(field, '9');
     await userEvent.click(apply);

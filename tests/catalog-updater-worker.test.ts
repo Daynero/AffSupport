@@ -741,7 +741,10 @@ describe('growing a catalog (024, US22)', () => {
     expect(grownCount(10, false, () => 0, 7)).toBe(10);
     // A number the server would never send falls back to the draw, never to nothing.
     expect(grownCount(10, true, () => 0, 0)).toBe(11);
-    expect(grownCount(10, true, () => 0, 51)).toBe(11);
+    // Any number up to what a catalog holds; the catalog never passes 2 500 (owner, 2026-12-05).
+    expect(grownCount(10, true, () => 0, 51)).toBe(61);
+    expect(grownCount(2_000, true, () => 0, 2_500)).toBe(2_500);
+    expect(grownCount(10, true, () => 0, 2_501)).toBe(11);
     expect(grownCount(10, true, () => 0, 2.5)).toBe(11);
   });
 

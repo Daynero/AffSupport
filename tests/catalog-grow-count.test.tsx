@@ -40,7 +40,9 @@ describe('the draft of «how many products»', () => {
     expect(growCountOf({ mode: 'exact', text: '50' })).toBe(50);
     expect(growCountOf({ mode: 'exact', text: '' })).toBeUndefined();
     expect(growCountOf({ mode: 'exact', text: '0' })).toBeUndefined();
-    expect(growCountOf({ mode: 'exact', text: '51' })).toBeUndefined();
+    expect(growCountOf({ mode: 'exact', text: '51' })).toBe(51);
+    expect(growCountOf({ mode: 'exact', text: '2500' })).toBe(2500);
+    expect(growCountOf({ mode: 'exact', text: '2501' })).toBeUndefined();
   });
 
   it('names the setting by the number when there is one', () => {
@@ -87,13 +89,18 @@ describe("a catalog's own number, in its settings", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(12));
   });
 
-  it('refuses a number the server would refuse, and says the range', () => {
+  it('clamps a number above what a catalog holds instead of refusing it (owner, 2026-12-05)', async () => {
     const onSave = vi.fn(async () => {});
     render(<CatalogProfileGrowCount value={4} disabled={false} onSave={onSave} />);
     const field = screen.getByRole('textbox', { name: 'Number of products' });
     expect((field as HTMLInputElement).value).toBe('4');
     fireEvent.change(field, { target: { value: '99' } });
-    expect(screen.getByText('Enter a number from 1 to 50.')).toBeTruthy();
+    expect((field as HTMLInputElement).value).toBe('99');
+    fireEvent.change(field, { target: { value: '99999' } });
+    expect((field as HTMLInputElement).value).toBe('2500');
+    expect(screen.queryByText(/Enter a number/)).toBeNull();
+    fireEvent.change(field, { target: { value: '0' } });
+    expect((field as HTMLInputElement).value).toBe('');
     expect(screen.getByRole('button', { name: 'Save settings' })).toHaveProperty('disabled', true);
     fireEvent.change(field, { target: { value: '' } });
     expect(screen.getByRole('button', { name: 'Save settings' })).toHaveProperty('disabled', true);
