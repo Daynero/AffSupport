@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
+import { buildTeamRoute } from '../apps/web/src/team/routes';
 import { makeClient, makeTeam } from './team-space-fixtures';
 
 const STORAGE_KEY = 'wishly.active-team.v1';
@@ -12,6 +13,7 @@ const STORAGE_KEY = 'wishly.active-team.v1';
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
 });
 
@@ -51,6 +53,42 @@ describe('content-first workspace shell', () => {
     await user.click(screen.getByRole('button', { name: 'Space' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Space settings' }));
     expect(await screen.findByRole('heading', { name: 'Google Drive storage' })).toBeTruthy();
+  }, 15_000);
+
+  it('closes the space switcher while route-driven settings are open and can switch afterward', async () => {
+    const team = makeTeam();
+    const other = makeTeam({ id: '20000000-0000-4000-8000-000000000002', name: 'DreamTeam' });
+    const client = makeClient({ listTeams: vi.fn().mockResolvedValue([team, other]) });
+    const user = userEvent.setup();
+    renderEnteredSpace(client, team.id);
+
+    const trigger = await screen.findByRole('button', { name: /Media buyers/ });
+    await user.click(trigger);
+    expect(await screen.findByRole('link', { name: 'DreamTeam' })).toBeTruthy();
+
+    act(() => {
+      window.history.pushState(
+        null,
+        '',
+        buildTeamRoute({ spaceId: team.id, query: { settings: true } })
+      );
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(await screen.findByRole('dialog', { name: 'Space settings' })).toBeTruthy();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('link', { name: 'DreamTeam' })).toBeNull();
+    await user.click(trigger);
+    expect(screen.queryByRole('link', { name: 'DreamTeam' })).toBeNull();
+    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Space settings' })).toBeNull()
+    );
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    await user.click(trigger);
+    await user.click(await screen.findByRole('link', { name: 'DreamTeam' }));
+    expect(await screen.findByRole('heading', { name: 'DreamTeam' })).toBeTruthy();
   }, 15_000);
 
   it('keeps the indexed catalog browsable, read-only, when storage needs a person', async () => {

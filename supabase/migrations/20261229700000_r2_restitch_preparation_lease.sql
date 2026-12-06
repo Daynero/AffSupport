@@ -9,6 +9,12 @@ create table private.r2_restitch_preparation_leases (
 );
 
 revoke all on private.r2_restitch_preparation_leases from public, anon, authenticated, service_role;
+alter table private.r2_restitch_preparation_leases enable row level security;
+-- Every table that may name a material keeps the attachment cleanup fence (20261205122000):
+-- without it private.task_cleanup_coverage_verified() is false for the whole database and the
+-- task attachment cleanup stops handing out work.
+create trigger task_cleanup_reference_fence before insert or update on private.r2_restitch_preparation_leases
+  for each row execute function private.guard_task_cleanup_reference();
 
 -- Mirror the required SourceProfile fields so a malformed legacy cache row
 -- cannot suppress a new inspection.
