@@ -68,10 +68,10 @@ select is((select content_revision from public.list_my_teams_v2() where id='0571
  'and carries its content revision');
 select is((select role from public.list_my_teams_v2() where id='05710000-0000-4000-8000-000000000011'),'owner','the owner is the owner');
 select set_config('request.jwt.claim.sub','05710000-0000-4000-8000-000000000002',true);
-select is((select count(*)::int from public.list_my_teams_v2() where id='05710000-0000-4000-8000-000000000011'),0,
- 'an invited member who is not a pilot does not see the pilot space');
-select throws_ok($$select public.list_team_folder_page('05710000-0000-4000-8000-000000000011')$$,'42501','PERMISSION_DENIED',
- 'nor can they read it');
+select is((select count(*)::int from public.list_my_teams_v2() where id='05710000-0000-4000-8000-000000000011'),1,
+ 'an invited member who is not a pilot sees the space of a pilot owner (20261229710000)');
+select lives_ok($$select public.list_team_folder_page('05710000-0000-4000-8000-000000000011')$$,
+ 'and can read it');
 select set_config('request.jwt.claim.sub','05710000-0000-4000-8000-000000000004',true);
 select is((select count(*)::int from public.list_my_teams_v2() where id='05710000-0000-4000-8000-000000000011'),1,
  'a member who is a pilot sees it without any tariff');
@@ -128,8 +128,8 @@ select is((public.search_materials('05710000-0000-4000-8000-000000000011','Deep'
 select is(public.search_materials('05710000-0000-4000-8000-000000000013','Drive clip') #>> '{items,0,name}',
  'Drive clip.mp4','Drive retains connected material search');
 select set_config('request.jwt.claim.sub','05710000-0000-4000-8000-000000000002',true);
-select throws_ok($$select public.search_materials('05710000-0000-4000-8000-000000000011','Clip')$$,
- '42501','PERMISSION_DENIED','R2 search enforces the pilot access gate');
+select lives_ok($$select public.search_materials('05710000-0000-4000-8000-000000000011','Clip')$$,
+ 'R2 search is open to a member of a pilot owner''s space');
 reset role;
 
 -- 3. access_epoch -------------------------------------------------------------------------

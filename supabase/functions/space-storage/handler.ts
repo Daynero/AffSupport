@@ -186,7 +186,9 @@ const refuse = (code: ConstructorParameters<typeof TeamFunctionError>[0]): never
 export function checkSpaceRequest(context: SpaceStorageContext | null): SpaceStorageContext {
   if (!context || !context.member) return refuse('PERMISSION_DENIED');
   if (context.storageBackend !== 'r2') return refuse('STORAGE_BACKEND_MISMATCH');
-  if (context.storagePilot && !context.actorPilot) return refuse('R2_PILOT_REQUIRED');
+  // A pilot space is open to all its members while its owner is a pilot (20261229710000);
+  // workspaceAllowed below says so. Refusing members who are not pilots themselves locked the
+  // team of a copied space out of its own files.
   if (context.archived) return refuse('SPACE_ARCHIVED');
   if (!context.workspaceAllowed) return refuse('SPACE_BLOCKED');
   if (!context.allowed) return refuse('PERMISSION_DENIED');

@@ -97,8 +97,8 @@ select is((select (ctx->>'member')||':'||(ctx->>'actorPilot')||':'||(ctx->>'stor
  'true:false:r2','the request context names a member who is not a pilot, so the function can refuse them');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','05713000-0000-4000-8000-000000000002',true);
-select is((select count(*)::int from public.list_my_teams_v2() where storage_backend='r2'),0,
- 'an invited member without the permit does not see the space');
+select is((select count(*)::int from public.list_my_teams_v2() where storage_backend='r2'),1,
+ 'an invited member without the permit sees the space of a pilot owner (20261229710000)');
 reset role;
 
 -- 4. Taking the permit away -----------------------------------------------------------------

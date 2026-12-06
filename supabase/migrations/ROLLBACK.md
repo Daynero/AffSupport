@@ -4808,3 +4808,20 @@ this migration replaced (each `private.catalog_product_cap(…)` back to `2500`,
 lines removed); then drop `public.service_cap_catalog_request` and the four private functions.
 Nothing stored was rewritten, so no data needs to go back. The Edge Functions read the new
 function only when it exists (PGRST202 reads as «as sent»), so they may stay.
+
+## 20261229700000 — R2 re-stitch preparation is taken in turn
+
+Adds `private.r2_restitch_preparation_leases` (RLS on, cleanup fence trigger),
+`private.r2_restitch_profile_readable`, `private.write_material_restitch_prep` (the previous body of
+`public.set_material_restitch_prep`), replaces `public.set_material_restitch_prep` with a wrapper
+that refuses a write under another member's live lease in an R2 space, and adds
+`public.r2_restitch_preparation_lease`. Undo: re-create `public.set_material_restitch_prep` from
+`private.write_material_restitch_prep`'s body, then drop the lease function, the two private
+functions and the table. Pages without the lease keep preparing one video at a time as before.
+
+## 20261229710000 — a pilot R2 space is open to all its members
+
+`private.team_workspace_allowed`: a pilot space is open while its owner is a pilot, whoever acts
+(it was: while the acting member is a pilot). Undo: put back
+`private.is_storage_r2_pilot_user(coalesce(auth.uid(), team.owner_id))` in the pilot branch.
+Also forces RLS on `public.team_catalog_sheet_pins` (undo: `no force row level security`).

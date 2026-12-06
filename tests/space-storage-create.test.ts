@@ -270,8 +270,8 @@ describe('the shared request checks', () => {
     expect(refusal({ storageBackend: 'drive', actorPilot: false })).toBe(
       'STORAGE_BACKEND_MISMATCH'
     );
-    // The owner may be a pilot (the database gate passes for a service call), the acting person not.
-    expect(refusal({ actorPilot: false, workspaceAllowed: true })).toBe('R2_PILOT_REQUIRED');
+    // A member who is not a pilot works in a pilot space whose owner is one (20261229710000).
+    expect(refusal({ actorPilot: false, workspaceAllowed: true })).toBeNull();
     expect(refusal({ archived: true, workspaceAllowed: false })).toBe('SPACE_ARCHIVED');
     expect(refusal({ workspaceAllowed: false, allowed: false })).toBe('SPACE_BLOCKED');
     expect(refusal({ allowed: false })).toBe('PERMISSION_DENIED');
@@ -292,9 +292,10 @@ describe('the shared request checks', () => {
       contentRevision: '0',
       rootMaterialId: ROOT
     }));
+    // A member who is not a pilot is let through in a pilot owner's space (20261229710000).
     await expect(
       requireSpaceRequest(rpc, { teamId: TEAM, actorId: ACTOR, permission: 'upload' })
-    ).rejects.toMatchObject({ code: 'R2_PILOT_REQUIRED' });
+    ).resolves.toMatchObject({ member: true, actorPilot: false });
     expect(rpc).toHaveBeenCalledWith('service_space_storage_context', {
       p_team: TEAM,
       p_actor: ACTOR,
