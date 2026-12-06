@@ -45,7 +45,8 @@ const LAUNCH_ROUTE = 'src/team/launches/LaunchSpace.tsx';
 const ACCOUNTS_INCREMENTAL_ALLOWANCE = 56_000;
 // Owner approved 2026-11-09 for 049 installer choice (measured 80 009).
 const ACCOUNTS_EXCLUSIVE_CEILING = 81_000;
-const LAUNCH_ROOT_CEILING = 20_000;
+// 1.8.1 (2026-12-06): quick catalogs, the timer and batch delete live in the Launch root (25 617 B).
+const LAUNCH_ROOT_CEILING = 26_000;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
