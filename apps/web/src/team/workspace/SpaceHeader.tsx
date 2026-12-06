@@ -53,13 +53,16 @@ export function SpaceHeader({
   teams,
   health,
   onFind,
-  menu
+  menu,
+  settingsOpen = false
 }: {
   activeTeam: TeamContextSnapshot | null;
   teams: TeamContextSnapshot[];
   health: SpaceHealthProps | null;
   onFind: () => void;
   menu: SpaceHeaderMenu;
+  /** The space's settings are open (the route says so); the switcher stays shut meanwhile. */
+  settingsOpen?: boolean;
 }) {
   const { t } = useI18n();
   const narrow = useMediaQuery(NARROW_SM_QUERY);
@@ -123,7 +126,12 @@ export function SpaceHeader({
   return (
     <header className="team-space-shell-header">
       <div className="team-space-shell-identity">
-        <SpaceSwitcher activeTeam={activeTeam} teams={teams} headingId="team-space-shell-title" />
+        <SpaceSwitcher
+          activeTeam={activeTeam}
+          teams={teams}
+          headingId="team-space-shell-title"
+          settingsOpen={settingsOpen}
+        />
       </div>
       {health && <SpaceHealth {...health} />}
       <div className="team-space-shell-utilities">

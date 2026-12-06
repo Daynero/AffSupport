@@ -7,6 +7,10 @@ import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { buildTeamRoute } from '../apps/web/src/team/routes';
 import { makeClient, makeTeam } from './team-space-fixtures';
+// TeamSpace loads the workspace and its explorer lazily; loaded here, the first test does not
+// wait for the module's first transform (seconds on this machine, past the 5 s timeout).
+import '../apps/web/src/team/workspace/WorkspaceShell';
+import '../apps/web/src/team/explorer/ExplorerShell';
 
 const STORAGE_KEY = 'wishly.active-team.v1';
 

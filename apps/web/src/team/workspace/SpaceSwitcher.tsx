@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { TeamContextSnapshot } from '../../api/team';
 import { useI18n } from '../../i18n';
 import { internalLink } from '../../lib/navigation';
@@ -18,18 +18,26 @@ import { Button, Popover } from '../../components/ui/index';
 export function SpaceSwitcher({
   activeTeam,
   teams,
-  headingId
+  headingId,
+  settingsOpen = false
 }: {
   activeTeam: TeamContextSnapshot | null;
   teams: TeamContextSnapshot[];
   /** The shell's h1 id, so the trigger keeps labelling the page. */
   headingId: string;
+  /** The space's settings are open: the menu closes and waits (it drew over the dialog). */
+  settingsOpen?: boolean;
 }) {
   const { t } = useI18n();
   const { leaveSpace } = useTeam();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
+  const menuOpen = open && !settingsOpen;
+
+  useEffect(() => {
+    if (settingsOpen) setOpen(false);
+  }, [settingsOpen]);
 
   const others = teams.filter(team => team.id !== activeTeam?.id);
   // The menu always carries the way back to the lobby, so it always has
@@ -44,8 +52,9 @@ export function SpaceSwitcher({
         <Button
           variant="ghost"
           className="team-space-switcher-trigger"
-          aria-expanded={open}
+          aria-expanded={menuOpen}
           aria-controls={menuId}
+          disabled={settingsOpen}
           trailing={<ChevronDown className="team-space-switcher-caret" />}
           onClick={() => setOpen(value => !value)}
         >
@@ -53,7 +62,7 @@ export function SpaceSwitcher({
         </Button>
       </h1>
       <Popover
-        open={open}
+        open={menuOpen}
         onClose={() => setOpen(false)}
         anchor={containerRef}
         placement="bottom-start"

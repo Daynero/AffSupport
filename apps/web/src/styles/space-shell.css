@@ -626,7 +626,8 @@
 
 /* Placed by the component (021). */
 .team-space-switcher-menu {
-  z-index: var(--layer-popover);
+  /* The shared anchor's inline layer is for popovers that can live inside dialogs. */
+  z-index: var(--layer-popover) !important;
   width: 240px;
   max-height: 60vh;
   padding: var(--space-2);

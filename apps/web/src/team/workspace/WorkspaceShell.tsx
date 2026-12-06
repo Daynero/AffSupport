@@ -943,6 +943,7 @@ export function WorkspaceShell({
                   <SpaceHeader
                     activeTeam={activeTeam}
                     teams={teams}
+                    settingsOpen={Boolean(query?.settings)}
                     health={
                       activeTeam
                         ? {
