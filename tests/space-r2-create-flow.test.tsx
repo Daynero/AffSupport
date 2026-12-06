@@ -181,12 +181,19 @@ describe('teamApi.listTeams', () => {
     expect(teams).toEqual([expect.objectContaining({ id: R2_SPACE.id, storageBackend: 'r2' })]);
   });
 
-  it('on the production address asks only the old list, which has no R2 space', async () => {
+  it('on the production address lists R2 spaces too, since 1.8.1', async () => {
     address.channel = 'production';
-    rpc.mockImplementation(async () => ({ data: [row()], error: null }));
+    rpc.mockImplementation(async (name: string) =>
+      name === 'list_my_teams_v2'
+        ? {
+            data: [row({ storage_backend: 'r2', storage_pilot: true, content_revision: 0 })],
+            error: null
+          }
+        : { data: [], error: null }
+    );
     const teams = await (await freshApi()).listTeams();
-    expect(rpc.mock.calls.map(([name]) => name)).toEqual(['list_my_teams']);
-    expect(teams[0]?.storageBackend).toBeUndefined();
+    expect(rpc).toHaveBeenCalledWith('list_my_teams_v2', {});
+    expect(teams).toEqual([expect.objectContaining({ id: R2_SPACE.id, storageBackend: 'r2' })]);
   });
 
   it('falls back to list_my_teams on PGRST202, and stays there', async () => {

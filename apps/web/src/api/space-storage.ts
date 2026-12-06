@@ -86,11 +86,13 @@ export function spaceStorageRequestHeaders(): Record<string, string> {
 }
 
 /**
- * Whether the team lists may show R2 spaces: everywhere except the production address, where
- * the old list keeps them out so an account with a pilot space sees nothing new (FR-053).
+ * Whether the team lists may show R2 spaces: everywhere, the production address included since
+ * 1.8.1 (owner, 2026-12-06: every space was copied to R2, and new spaces are made only there).
+ * The pilot kept them off production (FR-053); the channel stays an argument for a future fence.
  */
 export function listsR2Spaces(channel: SiteChannel): boolean {
-  return channel !== 'production';
+  void channel;
+  return true;
 }
 
 /**
