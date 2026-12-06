@@ -55,6 +55,8 @@ const LAUNCH_ROOT_CEILING = 26_000;
 // Owner approved 2026-11-13 for 1.4.4: published 1.4.3 already measured 54 054 B;
 // the new reliability fixes remain bounded at 54 500 B (hosted build: 54 357 B).
 const LAUNCH_EXCLUSIVE_CEILING = 54_500;
+// 1.8.1 (2026-12-06): quick catalogs, the sheet editor, timer and batch delete (measured +20 868).
+const RELEASE_181_LAUNCH_ALLOWANCE = 21_200;
 // 1.4.4 existing growth is already included in the release ceilings below.
 // Charge 053 once; retain its exact detached-base incremental checks.
 // Owner-requested durable server batches, automatic setup, compact settings and
@@ -291,7 +293,8 @@ describeRequiring(
         LAUNCH_EXCLUSIVE_CEILING +
           FEATURE_053_LAUNCH_ALLOWANCE +
           RELEASE_159_LAUNCH_ALLOWANCE +
-          RELEASE_162_LAUNCH_ALLOWANCE
+          RELEASE_162_LAUNCH_ALLOWANCE +
+          RELEASE_181_LAUNCH_ALLOWANCE
       );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -311,7 +314,8 @@ describeRequiring(
       ).toBeLessThanOrEqual(
         FEATURE_053_LAUNCH_INCREMENT_CEILING +
           RELEASE_159_LAUNCH_ALLOWANCE +
-          RELEASE_162_LAUNCH_ALLOWANCE
+          RELEASE_162_LAUNCH_ALLOWANCE +
+          RELEASE_181_LAUNCH_ALLOWANCE
       );
       expect(
         Math.max(0, existingBytes - feature053.baseline.shared_existing_gzip)
