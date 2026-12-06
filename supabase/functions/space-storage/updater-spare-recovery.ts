@@ -25,6 +25,7 @@
 import { RESTITCH_CONTRACT_VERSION } from '../../../packages/shared/dist/team/restitch.js';
 // @deno-types="../../../packages/shared/dist/team/space-storage.d.ts"
 import { isSpaceUuid } from '../../../packages/shared/dist/team/space-storage.js';
+import { TEAM_RECOVERY_CLAIM_STORE_VERSION } from '../../../packages/shared/dist/team/recovery.js';
 import { TeamFunctionError } from '../_shared/errors.ts';
 import { isRecord } from '../_shared/validation.ts';
 import {
@@ -65,6 +66,8 @@ function leaseToken(value: unknown): string {
 interface ClaimBody {
   teamId: string;
   restitchContractVersion: number;
+  /** How the agent keeps a held job (TEAM_RECOVERY_CLAIM_STORE_VERSION); 1 when it said nothing. */
+  claimStoreVersion?: number;
   screenRefusals?: unknown;
 }
 
@@ -215,21 +218,24 @@ export async function isUpdaterSpareJob(
 
 /** An R2 space's next background job: a variation of a catalog being created, else a spare. */
 /**
- * Off until the agent keeps a claimed job outside its credential (next app release).
+ * A spare goes only to an agent that keeps a claimed job outside its credential.
  * Production 2026-12-05 03:27: the first spare claimed carried the space's whole re-stitch
- * settings; the macOS agent stores a claim inside its Keychain credential through
+ * settings; the macOS agent stored a claim inside its Keychain credential through
  * `security -i`, whose input line is bounded, so the credential was written cut short and read
  * back as lost (RECOVERY_SECRET_LOST). The delegation was retired and set up again every two
- * minutes, and the space's background work stood. A variation's claim is smaller and fits.
+ * minutes, and the space's background work stood. A variation's claim is smaller and fits, so
+ * an older agent still makes variations; it is only never handed a spare.
  */
-const UPDATER_SPARE_CLAIMS = false;
+function keepsLargeClaims(body: ClaimBody): boolean {
+  return (body.claimStoreVersion ?? 1) >= TEAM_RECOVERY_CLAIM_STORE_VERSION;
+}
 
 export async function claimSpaceRecoveryJob(
   deps: SpaceVariantRecoveryDeps,
   body: ClaimBody
 ): Promise<Claimed> {
   const variant = await claimSpaceCatalogVariantJob(deps, body);
-  if (variant.job !== null || !UPDATER_SPARE_CLAIMS) return variant;
+  if (variant.job !== null || !keepsLargeClaims(body)) return variant;
   return claimSpaceUpdaterSpareJob(deps, body);
 }
 

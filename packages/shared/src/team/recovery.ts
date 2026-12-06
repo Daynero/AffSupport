@@ -3,6 +3,13 @@ import { isRecord } from './contract.js';
 /** Actor-bound desktop protocol. A version marker is compatibility, not identity proof. */
 export const TEAM_RECOVERY_PROTOCOL_VERSION = 2;
 
+/**
+ * How the computer keeps the job it holds. 2: outside its credential, so a job of any size
+ * survives (production 2026-12-05: an R2 updater's spare outgrew the macOS Keychain line and
+ * was read back as a lost credential). The server gives a spare only to an agent that says 2.
+ */
+export const TEAM_RECOVERY_CLAIM_STORE_VERSION = 2;
+
 /** Closed native retirement observations; local preparation is not server acknowledgement. */
 export const RECOVERY_RETIREMENT_STAGES = [
   'pending_server',

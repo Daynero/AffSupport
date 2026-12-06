@@ -151,6 +151,7 @@ Deno.serve(async request => {
           claimSpaceRecoveryJob(spaceDeps(actorId), {
             teamId: String(body.teamId),
             restitchContractVersion: Number(body.restitchContractVersion),
+            claimStoreVersion: Number(body.claimStoreVersion) || 1,
             screenRefusals: body.screenRefusals
           }),
         heartbeat: (actorId, body) => heartbeatSpaceRecoveryJob(spaceDeps(actorId), body),

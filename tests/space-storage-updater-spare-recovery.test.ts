@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RESTITCH_CONTRACT_VERSION } from '../packages/shared/src/team/restitch';
+import { TEAM_RECOVERY_CLAIM_STORE_VERSION } from '../packages/shared/src/team/recovery';
 import {
   SPACE_VARIANT_LEASE_SECONDS,
   type SpaceVariantRecoveryDeps
@@ -360,12 +361,26 @@ describe('the background agent makes an R2 catalog’s next video ahead of its r
 });
 
 describe('team-recovery’s three steps in an R2 space', () => {
-  it('hands out no spare until the agent can keep its claim (production 2026-12-05)', async () => {
+  it('hands no spare to an agent that keeps its claim in its credential (production 2026-12-05)', async () => {
     // The spare's claim did not fit the macOS agent's credential and lost it every time.
+    for (const claimStoreVersion of [undefined, 1]) {
+      const f = world({ variant: null });
+      await expect(claimSpaceRecoveryJob(f.deps, { ...body, claimStoreVersion })).resolves.toEqual({
+        job: null
+      });
+      expect(f.names().indexOf('service_claim_space_catalog_variant')).toBe(0);
+      expect(f.names()).not.toContain('service_claim_space_restitch_job');
+    }
+  });
+
+  it('hands a spare to an agent that keeps its claim outside its credential', async () => {
     const f = world({ variant: null });
-    await expect(claimSpaceRecoveryJob(f.deps, body)).resolves.toEqual({ job: null });
-    expect(f.names().indexOf('service_claim_space_catalog_variant')).toBe(0);
-    expect(f.names()).not.toContain('service_claim_space_restitch_job');
+    const claimed = await claimSpaceRecoveryJob(f.deps, {
+      ...body,
+      claimStoreVersion: TEAM_RECOVERY_CLAIM_STORE_VERSION
+    });
+    expect(f.names()).toContain('service_claim_space_restitch_job');
+    expect(claimed.job).not.toBeNull();
   });
 
   it('with nothing of either kind the agent is told to rest', async () => {
