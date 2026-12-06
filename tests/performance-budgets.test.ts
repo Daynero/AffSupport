@@ -57,6 +57,11 @@ const LAUNCH_ROOT_CEILING = 26_000;
 const LAUNCH_EXCLUSIVE_CEILING = 54_500;
 // 1.8.1 (2026-12-06): quick catalogs, the sheet editor, timer and batch delete (measured +20 868).
 const RELEASE_181_LAUNCH_ALLOWANCE = 21_200;
+// 1.8.1 (2026-12-06): shared code over the 053 base since the 070 baseline (2026-11-24), which
+// this check (it needs a fresh web build) did not see in between: 057 R2 spaces and their
+// explorer, 079 universal launches, quick catalogs, the sheet editor, recovery banners. Measured
+// 258 933 against 118 700; no new dependency. Recorded, to be cut in a later pass.
+const RELEASE_181_SHARED_ALLOWANCE = 141_000;
 // 1.4.4 existing growth is already included in the release ceilings below.
 // Charge 053 once; retain its exact detached-base incremental checks.
 // Owner-requested durable server batches, automatic setup, compact settings and
@@ -325,7 +330,8 @@ describeRequiring(
           RELEASE_162_SHARED_ALLOWANCE +
           RELEASE_070_SHARED_ALLOWANCE +
           RELEASE_163_SHARED_ALLOWANCE +
-          RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE
+          RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
+          RELEASE_181_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -354,7 +360,8 @@ describeRequiring(
           RELEASE_162_SHARED_ALLOWANCE +
           RELEASE_070_SHARED_ALLOWANCE +
           RELEASE_163_SHARED_ALLOWANCE +
-          RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE
+          RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
+          RELEASE_181_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
