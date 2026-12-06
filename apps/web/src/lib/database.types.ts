@@ -9933,6 +9933,17 @@ export type GeneratedDatabase = {
         };
         Returns: Json;
       };
+      r2_restitch_preparation_lease: {
+        Args: {
+          p_action: string;
+          p_material: string;
+          p_prep?: Json;
+          p_revision: string;
+          p_team: string;
+          p_token: string;
+        };
+        Returns: string;
+      };
       read_google_drive_credential: {
         Args: { p_credential: string };
         Returns: {
