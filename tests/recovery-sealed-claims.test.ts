@@ -2,6 +2,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { removeTemporaryDirectory } from './support/temp-dir.js';
 import {
   sealedRecoverySecrets,
   type RecoveryCredentialStore,
@@ -59,7 +60,7 @@ beforeEach(async () => {
   writes = [];
 });
 afterEach(async () => {
-  await rm(directory, { recursive: true, force: true });
+  await removeTemporaryDirectory(directory);
 });
 
 const store = () => sealedRecoverySecrets({ credential: keychain, directory: () => directory });

@@ -62,14 +62,24 @@ it('retained writes preserve manual rank and actor-private decoration; new RK ap
       await call('add_team_agent_run', [f.team, f.agent, 'New run must not move row'])
     );
     expect(run.runs).toHaveLength(2);
-    const renamed = check(
-      await call('update_team_account_agent', [f.team, f.agent, '000-renamed'])
-    );
-    expect(renamed.agentId).toBe('000-renamed');
     const labelled = check(await call('attach_team_agent_label', [f.team, f.agent, f.label]));
     expect(labelled.labels).toHaveLength(1);
     const released = check(await call('clear_team_agent_runs', [f.team, f.agent]));
     expect(released.runs).toEqual([]);
+    // A new ad account ID in the row keeps the rank but not the colour: the colour belongs to the
+    // ad account, and its version moves forward (20261228400000).
+    const renamed = parseTeamAccountAgent(
+      await call('update_team_account_agent', [f.team, f.agent, '000-renamed'])
+    );
+    expect(renamed).toMatchObject({
+      id: f.agent,
+      agentId: '000-renamed',
+      sortRank: 1,
+      lifecycleVersion: '0',
+      archivedAt: null,
+      nameColor: 0,
+      nameColorVersion: '2'
+    });
     const third = parseTeamAccountAgent(
       await call('add_team_account_agent', [
         f.team,

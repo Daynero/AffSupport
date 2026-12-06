@@ -72,8 +72,12 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
     'a stub R2 part upload that has to take time for the parts in flight to be counted',
   'space-upload-client.test.ts':
     'a stub part upload that has to take time for the parts in flight to be counted',
-  'space-r2-create-flow.test.tsx':
-    'a zero-delay yield before asserting the production address never asked for the permit',
+  'background-automatic-ui.test.tsx':
+    'a delay before asserting a notice left to another tab, or to an update, repaired nothing',
+  'drive-space-moved-banner.test.tsx':
+    'a zero-delay yield before asserting a failed read drew no banner — absence cannot be polled for',
+  'poster-frames-r2-drain.test.tsx':
+    'a delay before asserting a hidden tab claimed no further poster frame',
   'storage-meter-panel.test.tsx': 'a delay before asserting a Drive space read no storage summary'
 };
 

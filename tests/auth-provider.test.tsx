@@ -108,6 +108,7 @@ import {
   useAuth
 } from '../apps/web/src/auth/AuthContext';
 import { forgetSessionLiveness } from '../apps/web/src/auth/session-liveness';
+import { PROFILE_ACTIVATION_PAIR_MS } from '../apps/web/src/auth/profile-invalidation';
 
 const user = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -292,9 +293,18 @@ describe('global Supabase auth provider', () => {
     expect(screen.getByTestId('status').textContent).toBe('authenticated');
 
     testState.getUser.mockImplementation(serverForgotTheSession);
-    await new Promise(resolve => setTimeout(resolve, 1_100));
-    act(() => window.dispatchEvent(new Event('focus')));
-    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthenticated'));
+    // Past the window that pairs `focus` with `visibilitychange` into one activation: the clock
+    // moves on instead of the test sleeping through it.
+    const realNow = Date.now.bind(Date);
+    const later = vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => realNow() + PROFILE_ACTIVATION_PAIR_MS + 100);
+    try {
+      act(() => window.dispatchEvent(new Event('focus')));
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('unauthenticated'));
+    } finally {
+      later.mockRestore();
+    }
     expect(testState.signOut).not.toHaveBeenCalled();
   });
 

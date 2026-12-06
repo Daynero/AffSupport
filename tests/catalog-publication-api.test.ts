@@ -3,6 +3,7 @@ import {
   parseCatalogPublicationCommand,
   parseCatalogPublicationSnapshot
 } from '../packages/shared/src/team/catalog-publication-api';
+import { CATALOG_PRODUCT_COUNT_MAX } from '../packages/shared/src/team/catalog-video-set';
 const id = '77000000-0000-4000-8000-000000000010',
   source = '77000000-0000-4000-8000-000000000011';
 const target = { kind: 'source', materialId: source, sourceVersion: 'v1' };
@@ -132,7 +133,9 @@ it('still refuses a creatives target that is not what the server writes', () => 
     broken({ ordinal: 5 }),
     broken({ kind: 'audio' }),
     broken({ materialId: 'not-a-uuid' }),
-    broken({ rowStart: 380, rowCount: 50 }),
+    // Past the largest catalog any space may hold (2 500, an R2 space's; a Drive space's 400 is
+    // the database's cap per space, not the wire contract's).
+    broken({ rowStart: CATALOG_PRODUCT_COUNT_MAX - 20, rowCount: 50 }),
     broken({ videoSetId: '77000000-0000-4000-8000-0000000000a1' }),
     broken({ imageId: '77000000-0000-4000-8000-0000000000a2' }),
     { ...draft, target: { ...creatives('video'), extra: true } },
