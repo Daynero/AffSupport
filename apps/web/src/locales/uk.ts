@@ -2,8 +2,12 @@ import type { en } from './en';
 
 export const uk: Record<keyof typeof en, string> = {
   backgroundRecoveryAttention: 'Фонова робота очікує.',
-  backgroundRecoveryLost:
-    'Soty на цьому комп’ютері втратив дозвіл на фонову роботу, тому перезашивка й оновлення каталогів стоять. Налаштуйте її заново — це займе кілька секунд.',
+  backgroundRecoveryNotStarted:
+    'Фонова робота Soty на цьому комп’ютері не запустилась. Спробуйте ще раз — це займе кілька секунд.',
+  backgroundRecoveryRetry: 'Спробувати ще раз',
+  backgroundRecoveryUpdateTo:
+    'Оновіть Soty до {version}, щоб працювали перезашивка й оновлення каталогів.',
+  backgroundRecoveryUpdate: 'Оновіть Soty, щоб працювали перезашивка й оновлення каталогів.',
   backgroundRecoveryRepair: 'Налаштувати заново',
   backgroundRecoveryRepairing: 'Налаштовуємо…',
   launchesBulkWork: 'Масові запуски',

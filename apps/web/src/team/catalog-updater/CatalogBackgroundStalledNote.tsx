@@ -4,6 +4,7 @@ import { useOptionalAgent } from '../../AgentContext';
 import { disableBackgroundRecovery } from '../../api/recovery.js';
 import { Button } from '../../components/ui/index.js';
 import { teamErrorMessageFor } from '../errors.js';
+import { UpdateSotyAction, useAgentTooOldForSpace, useUpdateSotyText } from './updateSoty.js';
 
 /**
  * A round the server handed to this computer's background work, which never took it.
@@ -26,10 +27,19 @@ export function CatalogBackgroundStalledNote({
   const agent = useOptionalAgent();
   const [repairing, setRepairing] = useState(false);
   const [repairError, setRepairError] = useState<string | null>(null);
+  const tooOld = useAgentTooOldForSpace(teamId);
+  const updateText = useUpdateSotyText();
   if (agent?.connection !== 'connected')
     return (
       <span className="catalog-background-stalled" role="status">
         {t('catalogVideoCreationWaitingAgent')}
+      </span>
+    );
+  // Setting it up again cannot help a Soty too old for this space.
+  if (tooOld)
+    return (
+      <span className="catalog-background-stalled" role="status">
+        {updateText} <UpdateSotyAction />
       </span>
     );
   if (!agent.capabilities?.includes('team-background-recovery-lost-handle'))

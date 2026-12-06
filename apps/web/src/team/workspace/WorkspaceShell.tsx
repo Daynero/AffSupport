@@ -1001,6 +1001,8 @@ export function WorkspaceShell({
                     teamId={teamId}
                     status={restitchPreparer.backgroundStatus}
                     errorCode={restitchPreparer.setupErrorCode}
+                    onR2={spaceOnR2(teamId, activeTeam)}
+                    autoRepair={auth?.status === 'authenticated' && !!user && can('process')}
                   />
 
                   {/* Real links, not toggles: middle-click, copy-link and Back all work,

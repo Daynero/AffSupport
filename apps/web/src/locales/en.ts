@@ -1,7 +1,10 @@
 export const en = {
   backgroundRecoveryAttention: 'Background work is waiting.',
-  backgroundRecoveryLost:
-    'Soty on this computer lost its permission for background work, so restitching and catalog updates are stopped. Set it up again — it takes a few seconds.',
+  backgroundRecoveryNotStarted:
+    'Soty’s background work did not start on this computer. Try again — it takes a few seconds.',
+  backgroundRecoveryRetry: 'Try again',
+  backgroundRecoveryUpdateTo: 'Update Soty to {version} so restitching and catalog updates work.',
+  backgroundRecoveryUpdate: 'Update Soty so restitching and catalog updates work.',
   backgroundRecoveryRepair: 'Set up again',
   backgroundRecoveryRepairing: 'Setting up…',
   launchesBulkWork: 'Bulk launches',

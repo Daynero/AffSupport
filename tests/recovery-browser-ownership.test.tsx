@@ -11,7 +11,8 @@ const state = vi.hoisted(() => ({
   ensure: vi.fn(),
   status: vi.fn(),
   connection: 'connected',
-  instanceId: 'agent-one'
+  instanceId: 'agent-one',
+  teamWorkspace: 3
 }));
 vi.mock('../apps/web/src/AgentContext', () => ({
   useOptionalAgent: () => ({
@@ -22,6 +23,7 @@ vi.mock('../apps/web/src/AgentContext', () => ({
         ]
       : [],
     connection: state.connection,
+    toolContracts: { teamWorkspace: state.teamWorkspace },
     lastKnownAgent: { instanceId: state.instanceId }
   })
 }));
@@ -42,6 +44,7 @@ afterEach(() => {
   state.ensure.mockReset();
   state.connection = 'connected';
   state.instanceId = 'agent-one';
+  state.teamWorkspace = 3;
 });
 function controller() {
   const claim = vi.fn(async () => null);
@@ -85,6 +88,21 @@ describe('one restitch executor owner', () => {
     expect(view.result.current.backgroundStatus).toMatchObject({ enabled: true });
   });
 
+  // 06.12: a 1.7.2 app (contract 2) in an R2 space was set up five times in a day, each set-up
+  // refused on its first claim. It is told to update; nothing is enrolled.
+  it('enrolls nothing for a Soty too old for an R2 space and asks for the update', async () => {
+    state.actorBound = true;
+    state.onR2 = true;
+    state.teamWorkspace = 2;
+    state.automatic = { actorId: 'actor', sessionKey: 'session' };
+    state.status.mockResolvedValue({ enabled: false, automaticSetup: 'eligible' });
+    let view!: ReturnType<typeof controller>;
+    await act(async () => {
+      view = controller();
+    });
+    expect(state.ensure).not.toHaveBeenCalled();
+    expect(view.result.current.setupErrorCode).toBe('AGENT_UPDATE_REQUIRED');
+  });
   it('bounds a hung ownership read and automatically retries without issuing browser work', async () => {
     vi.useFakeTimers();
     state.status

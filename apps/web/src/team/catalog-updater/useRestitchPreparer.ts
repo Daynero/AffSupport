@@ -1,3 +1,4 @@
+import { spaceStorageAgentSupported } from '@video-compressor/shared';
 import {
   claimRestitchForInstalledAgent,
   claimSpaceRestitchForInstalledAgent
@@ -262,6 +263,11 @@ export function useRestitchPreparer(input: {
   const actorBound = agent?.capabilities?.includes('team-background-recovery-actor-bound') === true;
   const agentConnected = agent?.connection === 'connected';
   const nativeInstanceId = agent?.lastKnownAgent?.instanceId;
+  // An R2 space's background work is claimed by contract 3 (1.8.0) only; an older Soty is
+  // refused with AGENT_UPDATE_REQUIRED on its first claim (06.12: a 1.7.2 app on stable was set
+  // up five times in a day, each set-up refused within a second, each read as «lost permission»).
+  const r2TooOld =
+    onR2 && agentConnected && !spaceStorageAgentSupported(agent?.toolContracts ?? {});
   // Unknown native status must not start a competing browser executor.
   const [nativeOwner, setNativeOwner] = useState<boolean | null>(null);
   useEffect(() => {
@@ -294,6 +300,8 @@ export function useRestitchPreparer(input: {
         .then(async value => {
           if (!isCurrent()) return;
           setBackgroundStatus(value);
+          // Setting it up again cannot help: say «update Soty», enroll nothing.
+          if (r2TooOld) throw new Error('AGENT_UPDATE_REQUIRED');
           if (automaticActor && actorBound) {
             // Native ownership is the only executor in the automatic mode.
             // A disabled/unknown response must not open a browser claim race.
@@ -364,7 +372,8 @@ export function useRestitchPreparer(input: {
     agentConnected,
     nativeInstanceId,
     automaticActor,
-    automaticSession
+    automaticSession,
+    r2TooOld
   ]);
 
   useEffect(() => {

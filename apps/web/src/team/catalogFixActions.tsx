@@ -9,6 +9,7 @@ import { teamErrorCodeOf, teamErrorMessage, teamErrorMessageFor } from './errors
 import { spaceRouteFor } from './SpaceSettingsLink';
 import type { TeamSettingsTab } from './routes';
 import { useOptionalTeam } from './TeamContext';
+import { UpdateSotyAction, useAgentTooOldForSpace } from './catalog-updater/updateSoty.js';
 
 /**
  * Where a catalog that cannot go on is fixed (072).
@@ -149,6 +150,8 @@ function RepairBackground({ teamId, onRepaired }: { teamId: string; onRepaired?:
   const { t } = useI18n();
   const [repairing, setRepairing] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A Soty too old for this space is updated, not set up again (06.12).
+  const tooOld = useAgentTooOldForSpace(teamId);
   const repair = async () => {
     setRepairing(true);
     setFailure(null);
@@ -170,6 +173,7 @@ function RepairBackground({ teamId, onRepaired }: { teamId: string; onRepaired?:
       setRepairing(false);
     }
   };
+  if (tooOld) return <UpdateSotyAction />;
   return (
     <>
       <Button variant="outline" size="sm" disabled={repairing} onClick={() => void repair()}>
