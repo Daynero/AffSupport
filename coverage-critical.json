@@ -59,6 +59,7 @@
     "packages/shared/src/team/accounts.ts": 85,
     "packages/shared/src/team/analytics.ts": 86,
     "packages/shared/src/team/catalog-search.ts": 95,
+    "packages/shared/src/team/catalog-sheet.ts": 95,
     "packages/shared/src/team/contract.ts": 92,
     "packages/shared/src/team/creative-library.ts": 56,
     "packages/shared/src/team/index.ts": 99,
