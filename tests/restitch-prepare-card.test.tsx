@@ -94,6 +94,33 @@ describe('the preparation card', () => {
     expect(onPause).toHaveBeenCalled();
   });
 
+  it('does not mark a finished run with refusals and failures as ready', () => {
+    renderCard({
+      state: { ...idle, phase: 'finished', done: 4, ready: 1, unsupported: 1, failed: 2, total: 4 }
+    });
+    expect(screen.getByText('1 of 4 videos ready')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Prepare the rest: 2' })).toBeTruthy();
+  });
+
+  it('estimates from committed successes and shared readiness', () => {
+    renderCard({
+      readiness: { total: 10, ready: 3, unsupported: 2, lastPreparedAt: null },
+      state: {
+        ...idle,
+        shared: true,
+        phase: 'running',
+        total: 10,
+        done: 6,
+        ready: 1,
+        saved: 1,
+        failed: 3,
+        startedAt: Date.now() - 60_000
+      }
+    });
+    expect(screen.getByText('3 of 10 videos ready')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('about 7 min left');
+  });
+
   it('says a pause keeps what is done, and continues', () => {
     renderCard({
       state: { ...idle, phase: 'canceled', done: 5, ready: 5, total: 256, already: 3 }

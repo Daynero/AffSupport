@@ -23,6 +23,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usablePrep } from '@video-compressor/shared';
+import { isR2Space } from '../../../api/space-storage';
 import { teamApi } from '../../../api/team';
 import { listVideos } from '../../restitch/useRestitchPreparation';
 import { restitchSourceVersion } from '../../restitch/restitch-version';
@@ -30,6 +31,7 @@ import { restitchSourceVersion } from '../../restitch/restitch-version';
 export interface RestitchReadiness {
   total: number;
   ready: number;
+  unsupported?: number;
   /** When the newest preparation was made; null when none is. */
   lastPreparedAt: string | null;
 }
@@ -57,7 +59,9 @@ export function useRestitchReadiness(
   /** Changes whenever the space's realtime feed reports a change (see the header). */
   live?: unknown
 ): RestitchReadiness | null {
-  const [readiness, setReadiness] = useState<RestitchReadiness | null>(null);
+  const [snapshot, setSnapshot] = useState<{ teamId: string; readiness: RestitchReadiness } | null>(
+    null
+  );
   const [pulse, setPulse] = useState(0);
   const lastRead = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -90,9 +94,11 @@ export function useRestitchReadiness(
     const onVisible = () => {
       if (document.visibilityState === 'visible') kick();
     };
+    const poll = isR2Space(teamId) ? window.setInterval(onVisible, READINESS_MIN_GAP_MS) : null;
     window.addEventListener(PREP_CHANGED, onStored);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      if (poll !== null) window.clearInterval(poll);
       window.removeEventListener(PREP_CHANGED, onStored);
       document.removeEventListener('visibilitychange', onVisible);
       if (timer.current !== null) clearTimeout(timer.current);
@@ -102,7 +108,7 @@ export function useRestitchReadiness(
 
   useEffect(() => {
     if (!enabled) {
-      setReadiness(null);
+      setSnapshot(null);
       return;
     }
     const controller = new AbortController();
@@ -117,21 +123,29 @@ export function useRestitchReadiness(
       );
       if (controller.signal.aborted) return;
       let ready = 0;
+      let unsupported = 0;
       let lastPreparedAt: string | null = null;
       for (const video of videos) {
         const prep = known.get(video.id) ?? null;
         if (!usablePrep(prep, restitchSourceVersion(teamId, video))) continue;
+        if (prep?.unsupportedReason) {
+          unsupported += 1;
+          continue;
+        }
         ready += 1;
         if (prep && (!lastPreparedAt || prep.preparedAt > lastPreparedAt))
           lastPreparedAt = prep.preparedAt;
       }
-      setReadiness({ total: videos.length, ready, lastPreparedAt });
+      setSnapshot({
+        teamId,
+        readiness: { total: videos.length, ready, unsupported, lastPreparedAt }
+      });
     })().catch(() => {
       // The count is a courtesy: without it the card still offers the run. A later read that
       // fails keeps the count already on screen rather than hiding it.
-      if (!controller.signal.aborted && !repeat) setReadiness(null);
+      if (!controller.signal.aborted && !repeat) setSnapshot(null);
     });
     return () => controller.abort();
   }, [teamId, enabled, revision, pulse]);
-  return readiness;
+  return enabled && snapshot?.teamId === teamId ? snapshot.readiness : null;
 }

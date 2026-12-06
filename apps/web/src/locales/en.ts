@@ -3644,6 +3644,7 @@ export const en = {
   teamRestitchBoostResume: 'Continue',
   teamRestitchBoostNew: 'Prepare the rest: {count}',
   teamRestitchBoostCounting: 'Counting the space’s videos…',
+  teamRestitchBoostWaitingForPeer: 'Waiting for preparation on another computer…',
   teamRestitchBoostReading: 'Reading “{name}”',
   teamRestitchBoostConverting: 'Converting “{name}” · {progress}%',
   teamRestitchBoostOnFile: '{minutes} min on this video',

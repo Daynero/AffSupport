@@ -75,6 +75,10 @@ export interface RestitchPreparationState {
    * what show it is working, and the pace of the finished ones is what an estimate rests on.
    */
   already?: number;
+  shared?: boolean;
+  waitingForPeer?: boolean;
+  saved?: number;
+  alreadyUnsupported?: number;
   startedAt?: number | null;
   current?: { name: string; since: number } | null;
 }
@@ -90,12 +94,15 @@ const IDLE: RestitchPreparationState = {
 };
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
   return new Promise(resolve => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener('abort', () => {
+    const done = () => {
       clearTimeout(timer);
+      signal.removeEventListener('abort', done);
       resolve();
-    });
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
   });
 }
 
@@ -245,24 +252,25 @@ export function useRestitchPreparation(teamId: string) {
   const cancel = useCallback(async () => {
     const id = run.operation;
     run.controller?.abort();
-    if (id) await cancelTeamRestitchPreparation(id).catch(() => false);
     setState(current => ({ ...current, phase: 'canceled' }));
+    if (id) await cancelTeamRestitchPreparation(id).catch(() => false);
   }, [run, setState]);
 
   const prepare = useCallback(async () => {
-    run.controller?.abort();
+    if (run.controller && !run.controller.signal.aborted) return;
     const controller = new AbortController();
     run.controller = controller;
     run.actorEpoch = privateCacheActorEpoch();
     const signal = controller.signal;
     const r2 = isR2Space(teamId);
-    setState({ ...IDLE, phase: r2 ? 'listing' : 'folder' });
+    setState({ ...IDLE, phase: r2 ? 'listing' : 'folder', shared: r2 });
     // How long preparing a space actually takes, and how it ends. Cold by definition: it is
     // the run that makes everything after it warm.
     const flow = startTeamWorkflow({ category: 'video', cacheState: 'cold', stage: 'processing' });
 
     try {
       const capability = await agentCanRestitch();
+      if (signal.aborted) return;
       if (capability !== 'yes') {
         // Same distinction the delivery makes: an app that could not be asked is reported as
         // one that is not there, never as one that is out of date.
@@ -287,16 +295,21 @@ export function useRestitchPreparation(teamId: string) {
         teamId,
         videos.map(video => video.id)
       );
-      const pending = videos.filter(
-        video => !usablePrep(known.get(video.id) ?? null, restitchSourceVersion(teamId, video))
-      );
+      if (signal.aborted) return;
+      const cached = (video: TeamMaterialRow) =>
+        usablePrep(known.get(video.id) ?? null, restitchSourceVersion(teamId, video));
+      const pending = videos.filter(video => !cached(video));
       const already = videos.length - pending.length;
+      const unsupported = videos.filter(video => cached(video)?.unsupportedReason).length;
       setState({
         phase: 'running',
         done: already,
         total: videos.length,
-        ready: already,
-        unsupported: 0,
+        ready: already - unsupported,
+        unsupported,
+        shared: r2,
+        saved: 0,
+        alreadyUnsupported: unsupported,
         failed: 0,
         errorCode: null,
         already,
@@ -304,54 +317,49 @@ export function useRestitchPreparation(teamId: string) {
         current: null
       });
 
-      for (let index = 0; index < pending.length; index += BATCH) {
-        if (signal.aborted) return;
-        const batch = pending.slice(index, index + BATCH);
-        setState(current => ({
-          ...current,
-          current: { name: batch[0]!.name, since: Date.now() },
-          mediaPhase: null,
-          mediaProgress: 0,
-          mediaBytes: 0,
-          mediaBytesTotal: null
-        }));
-        const materials = [];
-        let transferUrl = '';
-        for (const video of batch) {
-          const grant = await teamApi.requestDownload(teamId, video.id, 'agent');
-          if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
-          transferUrl = grant.transferUrl;
-          materials.push({
-            materialId: video.id,
-            // The version the agent stamps on what it finds: the Drive version, or in an R2
-            // space the content id the server keeps the record against.
-            driveVersion: restitchSourceVersion(teamId, video) ?? '',
-            fileName: video.name,
-            transferGrant: grant.grant
+      if (r2) {
+        await runSharedPreparation(teamId, pending, run, signal, setState);
+      } else {
+        for (let index = 0; index < pending.length; index += BATCH) {
+          if (signal.aborted) return;
+          const batch = pending.slice(index, index + BATCH);
+          setState(current => ({
+            ...current,
+            current: { name: batch[0]!.name, since: Date.now() },
+            mediaPhase: null,
+            mediaProgress: 0,
+            mediaBytes: 0,
+            mediaBytesTotal: null
+          }));
+          const materials = [];
+          let transferUrl = '';
+          for (const video of batch) {
+            const grant = await teamApi.requestDownload(teamId, video.id, 'agent');
+            if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
+            transferUrl = grant.transferUrl;
+            materials.push({
+              materialId: video.id,
+              driveVersion: restitchSourceVersion(teamId, video) ?? '',
+              fileName: video.name,
+              transferGrant: grant.grant
+            });
+          }
+          if (signal.aborted) return;
+
+          const operationId = crypto.randomUUID();
+          run.operation = operationId;
+          await prepareTeamRestitchMaterials({
+            operationId,
+            teamId,
+            transferUrl,
+            materials,
+            audio: { sampleRate: 48000, channels: 2 }
           });
+          await follow(operationId, signal, setState);
         }
-        if (signal.aborted) return;
-
-        const operationId = crypto.randomUUID();
-        run.operation = operationId;
-        await prepareTeamRestitchMaterials({
-          operationId,
-          teamId,
-          transferUrl,
-          materials,
-          audio: { sampleRate: 48000, channels: 2 }
-        });
-        await follow(operationId, signal, setState);
       }
-
       if (!signal.aborted) setState(current => ({ ...current, phase: 'finished', current: null }));
-      completeTeamWorkflow(flow, {
-        outcome: signal.aborted ? 'cancelled' : 'success',
-        retryable: false,
-        stage: 'finalizing'
-      });
     } catch (error) {
-      completeTeamWorkflow(flow, { outcome: 'failure', retryable: true, stage: 'processing' });
       if (signal.aborted) return;
       setState(current => ({
         ...current,
@@ -359,6 +367,18 @@ export function useRestitchPreparation(teamId: string) {
         errorCode: error instanceof Error ? error.message : 'PREPARE_FAILED'
       }));
     } finally {
+      const failed = run.state.phase === 'failed' || run.state.failed > 0;
+      completeTeamWorkflow(flow, {
+        outcome: signal.aborted
+          ? 'cancelled'
+          : failed
+            ? 'failure'
+            : run.state.unsupported > 0
+              ? 'unsupported'
+              : 'success',
+        retryable: !signal.aborted && failed,
+        stage: run.state.phase === 'finished' ? 'finalizing' : 'processing'
+      });
       // A later run of this space may have replaced this one; its handles are not ours to drop.
       if (run.controller === controller) {
         run.controller = null;
@@ -368,6 +388,169 @@ export function useRestitchPreparation(teamId: string) {
   }, [teamId, run, setState]);
 
   return { state, prepare, cancel, reset: () => setState(IDLE) };
+}
+
+type UpdatePreparation = (
+  update: (state: RestitchPreparationState) => RestitchPreparationState
+) => void;
+
+async function runSharedPreparation(
+  teamId: string,
+  pending: TeamMaterialRow[],
+  run: SpaceRun,
+  signal: AbortSignal,
+  update: UpdatePreparation
+): Promise<void> {
+  const actorEpoch = run.actorEpoch;
+  // Try the other videos before waiting for leases held by another computer.
+  while (pending.length && !signal.aborted) {
+    const waiting: TeamMaterialRow[] = [];
+    for (const video of pending) {
+      if (signal.aborted) return;
+      const revision = restitchSourceVersion(teamId, video);
+      const token = crypto.randomUUID();
+      const lease = (
+        action: Parameters<typeof teamApi.r2RestitchPreparationLease>[4],
+        prep?: Parameters<typeof teamApi.setMaterialRestitchPrep>[0]
+      ) =>
+        teamApi.r2RestitchPreparationLease(teamId, video.id, revision ?? '', token, action, prep);
+
+      // A failed claim can have committed. Its token expires if this client cannot recover it.
+      const claim = revision
+        ? await lease('claim').catch(async (error: unknown) => {
+            await sleep(POLL_MS, signal);
+            if (signal.aborted) return 'stale' as const;
+            return lease('claim').catch(() => {
+              throw error;
+            });
+          })
+        : 'stale';
+      if (signal.aborted && claim !== 'claimed') return;
+      if (claim === 'busy') {
+        waiting.push(video);
+        continue;
+      }
+      let outcome: 'ready' | 'unsupported' | 'stale' | 'saved' = 'stale';
+      let reason: string | null = null;
+      if (claim === 'ready' || claim === 'unsupported') outcome = claim;
+      if (claim === 'claimed') {
+        let operation: string | null = null;
+        let terminal = false;
+        try {
+          if (signal.aborted) return;
+          update(state => ({
+            ...state,
+            waitingForPeer: false,
+            current: { name: video.name, since: Date.now() },
+            mediaPhase: null,
+            mediaProgress: 0,
+            mediaBytes: 0,
+            mediaBytesTotal: null
+          }));
+          const grant = await teamApi.requestDownload(teamId, video.id, 'agent');
+          if (signal.aborted) return;
+          if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
+          if ((await lease('renew')) !== 'claimed') throw new Error('PREPARE_FAILED');
+          if (signal.aborted) return;
+          operation = token;
+          run.operation = operation;
+          await prepareTeamRestitchMaterials({
+            operationId: operation,
+            teamId,
+            transferUrl: grant.transferUrl,
+            materials: [
+              {
+                materialId: video.id,
+                driveVersion: revision ?? '',
+                fileName: video.name,
+                transferGrant: grant.grant
+              }
+            ],
+            audio: { sampleRate: 48000, channels: 2 }
+          });
+          let renewAt = Date.now() + 20_000;
+          let readFailures = 0;
+          while (!signal.aborted) {
+            if (Date.now() >= renewAt) {
+              if (
+                (await lease('renew').catch(async (error: unknown) => {
+                  await sleep(POLL_MS, signal);
+                  if (signal.aborted) return 'stale' as const;
+                  return lease('renew').catch(() => {
+                    throw error;
+                  });
+                })) !== 'claimed'
+              )
+                break;
+              renewAt = Date.now() + 20_000;
+            }
+            if (signal.aborted) return;
+            const report = await readTeamRestitchPreparation(operation).catch(() => undefined);
+            if (signal.aborted) return;
+            if (!report) {
+              if (++readFailures >= 3) break;
+            } else {
+              readFailures = 0;
+              update(state => ({
+                ...state,
+                mediaPhase: report.phase,
+                mediaProgress: report.currentProgress,
+                mediaBytes: report.currentBytes ?? 0,
+                mediaBytesTotal: report.currentBytesTotal ?? null
+              }));
+              if (report.state !== 'running') {
+                terminal = true;
+                const finding = report.findings.find(entry => entry.materialId === video.id);
+                if (
+                  finding?.prep?.materialId === video.id &&
+                  finding.prep.driveVersion === revision &&
+                  (finding.state === 'prepared' || finding.state === 'unsupported')
+                ) {
+                  const result = await lease('finish', finding.prep);
+                  if (result === 'saved' || result === 'ready' || result === 'unsupported')
+                    outcome = result;
+                } else {
+                  reason = finding?.reason ?? null;
+                }
+                break;
+              }
+            }
+            await sleep(POLL_MS, signal);
+          }
+        } catch (error) {
+          reason = error instanceof Error ? error.message : null;
+        } finally {
+          // If the app cannot confirm a stop, retain the lease until expiry.
+          const stopped =
+            !operation ||
+            terminal ||
+            (await cancelTeamRestitchPreparation(operation).catch(() => false)) ||
+            (await readTeamRestitchPreparation(operation).catch(() => null))?.state === 'canceled';
+          if (stopped && actorEpoch === privateCacheActorEpoch()) {
+            await lease('release').catch(() => undefined);
+          }
+          if (run.operation === operation) run.operation = null;
+        }
+      }
+      if (signal.aborted) return;
+      update(state => ({
+        ...state,
+        done: state.done + 1,
+        current: null,
+        ready: state.ready + Number(outcome === 'ready' || outcome === 'saved'),
+        unsupported: state.unsupported + Number(outcome === 'unsupported'),
+        failed: state.failed + Number(outcome === 'stale'),
+        saved: (state.saved ?? 0) + Number(outcome === 'saved'),
+        errorCode: outcome === 'stale' ? (reason ?? state.errorCode) : state.errorCode
+      }));
+    }
+    pending = waiting;
+    if (waiting.length && !signal.aborted) {
+      update(state => ({ ...state, waitingForPeer: true, current: null }));
+      await sleep(5_000, signal);
+    }
+  }
+  if (!signal.aborted) update(state => ({ ...state, waitingForPeer: false }));
 }
 
 /**
@@ -410,7 +593,8 @@ async function follow(
       setState(current => ({
         ...current,
         done: current.done + 1,
-        ready: current.ready + (finding.state === 'prepared' ? 1 : 0),
+        ready: current.ready + Number(finding.state === 'prepared'),
+        saved: (current.saved ?? 0) + Number(finding.state === 'prepared'),
         unsupported: current.unsupported + (finding.state === 'unsupported' ? 1 : 0),
         failed: current.failed + (finding.state === 'failed' ? 1 : 0),
         // Kept rather than counted only: "could not be prepared" is not something a member can

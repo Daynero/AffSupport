@@ -3622,6 +3622,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchBoostResume: 'Продовжити',
   teamRestitchBoostNew: 'Підготувати решту: {count}',
   teamRestitchBoostCounting: 'Рахуємо відео простору…',
+  teamRestitchBoostWaitingForPeer: 'Очікуємо завершення підготовки на іншому комп’ютері…',
   teamRestitchBoostReading: 'Читаємо «{name}»',
   teamRestitchBoostConverting: 'Перекодовуємо «{name}» · {progress}%',
   teamRestitchBoostOnFile: '{minutes} хв на цьому відео',

@@ -72,19 +72,15 @@ export function RestitchPrepareCard({
   const working = busy(state.phase);
   const now = useNow(working);
 
-  // The run's own count while it runs or has just run; the space's otherwise.
-  const fromRun = state.phase !== 'idle' && state.total > 0;
+  const fromRun = state.phase !== 'idle' && state.total > 0 && (!state.shared || !readiness);
   const total = fromRun ? state.total : (readiness?.total ?? 0);
   const ready = fromRun ? state.ready : (readiness?.ready ?? 0);
-  const done = fromRun ? state.done : ready;
+  const unsupported = fromRun ? state.unsupported : (readiness?.unsupported ?? 0);
   const known = fromRun || readiness !== null;
-  const remaining = Math.max(0, total - done);
-  const complete = known && total > 0 && remaining === 0 && !working;
+  const remaining = Math.max(0, total - ready - unsupported);
+  const complete = known && total > 0 && ready === total && !working;
 
-  const fraction =
-    total > 0
-      ? Math.min(1, (done + (working ? Math.min(0.95, state.mediaProgress ?? 0) : 0)) / total)
-      : 0;
+  const fraction = total > 0 ? ready / total : 0;
 
   /** The video in hand, in the words of its step; the download by the byte (071). */
   const fileDetail = (
@@ -112,10 +108,11 @@ export function RestitchPrepareCard({
   };
 
   // The pace of this run's finished videos is the only honest base for an estimate.
-  const finishedThisRun = fromRun ? state.done - (state.already ?? 0) : 0;
+  const finishedThisRun = state.saved ?? Math.max(0, state.ready - (state.already ?? 0));
+  const estimateRemaining = Math.max(0, total - ready - (state.alreadyUnsupported ?? 0));
   const eta =
-    working && state.startedAt && finishedThisRun > 0 && remaining > 0
-      ? ((now - state.startedAt) / finishedThisRun) * remaining
+    working && !state.waitingForPeer && state.startedAt && finishedThisRun > 0 && remaining > 0
+      ? ((now - state.startedAt) / finishedThisRun) * estimateRemaining
       : null;
   const onCurrent = state.current ? now - state.current.since : 0;
 
@@ -133,6 +130,7 @@ export function RestitchPrepareCard({
     if (state.phase === 'folder' || state.phase === 'listing')
       return t('teamRestitchBoostCounting');
     if (state.phase === 'running') {
+      if (state.waitingForPeer) return t('teamRestitchBoostWaitingForPeer');
       const parts: string[] = [];
       if (state.current)
         parts.push(
@@ -153,6 +151,8 @@ export function RestitchPrepareCard({
     if (state.phase === 'failed')
       return teamErrorMessageFor(new Error(state.errorCode ?? 'PREPARE_FAILED'), t);
     if (state.phase === 'canceled') return t('teamRestitchBoostPaused');
+    if (state.phase === 'finished' && state.errorCode)
+      return teamErrorMessageFor(new Error(state.errorCode), t);
     if (known && total === 0) return t('teamRestitchBoostEmpty');
     return '';
   })();
@@ -165,7 +165,7 @@ export function RestitchPrepareCard({
           {t('teamRestitchBoostPause')}
         </Button>
       );
-    if (complete || (known && total === 0)) return null;
+    if (known && remaining === 0) return null;
     const label =
       state.phase === 'canceled' || state.phase === 'failed'
         ? t('teamRestitchBoostResume')
@@ -219,21 +219,21 @@ export function RestitchPrepareCard({
                   : t('teamRestitchBoostAllReady', { total })}
               </strong>
             ) : (
-              <strong>{t('teamRestitchBoostReady', { ready: done, total })}</strong>
+              <strong>{t('teamRestitchBoostReady', { ready, total })}</strong>
             )}
             {!complete && <span>{t('teamRestitchBoostIncludesManual')}</span>}
             {state.failed > 0 && (
               <span>{t('teamRestitchBoostFailed', { count: state.failed })}</span>
             )}
-            {state.unsupported > 0 && (
-              <span>{t('teamRestitchPrepareUnsupported', { count: state.unsupported })}</span>
+            {unsupported > 0 && (
+              <span>{t('teamRestitchPrepareUnsupported', { count: unsupported })}</span>
             )}
           </div>
           <Progress
             value={fraction * 100}
             color={complete ? 'success' : 'primary'}
             flowing={working && state.phase === 'running'}
-            label={t('teamRestitchBoostReady', { ready: done, total })}
+            label={t('teamRestitchBoostReady', { ready, total })}
           />
         </div>
       )}

@@ -7469,6 +7469,47 @@ export const teamApi = {
     );
   },
 
+  async r2RestitchPreparationLease(
+    teamId: string,
+    materialId: string,
+    revision: string,
+    token: string,
+    action: 'claim' | 'renew' | 'finish' | 'release',
+    prep?: MaterialRestitchPrep
+  ): Promise<'claimed' | 'busy' | 'ready' | 'unsupported' | 'stale' | 'saved' | 'released'> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('r2_restitch_preparation_lease', {
+        p_team: teamId,
+        p_material: materialId,
+        p_revision: revision,
+        p_token: token,
+        p_action: action,
+        p_prep: (prep
+          ? {
+              detectorVersion: prep.detectorVersion,
+              detectedStartSeconds: prep.detectedStartSeconds,
+              detectedEndSeconds: prep.detectedEndSeconds,
+              profile: prep.profile && { ...prep.profile, path: 'source' },
+              unsupportedReason: prep.unsupportedReason
+            }
+          : null) as unknown as Json
+      })
+    );
+    throwRpc(error);
+    switch (data) {
+      case 'claimed':
+      case 'busy':
+      case 'ready':
+      case 'unsupported':
+      case 'stale':
+      case 'saved':
+      case 'released':
+        return data;
+      default:
+        throw new Error('PREPARE_FAILED');
+    }
+  },
+
   /** Records what a run found, so the next one does not pay for it again. */
   async setMaterialRestitchPrep(prep: MaterialRestitchPrep): Promise<void> {
     const { error } = await withFreshSession(() =>
