@@ -79,18 +79,21 @@ describe('content-first workspace shell', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
     expect(await screen.findByRole('dialog', { name: 'Space settings' })).toBeTruthy();
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    // The header may re-render under the dialog; read the switcher afresh each time.
+    const current = () =>
+      screen.getAllByRole('button', { name: /Media buyers/, hidden: true })[0] as HTMLButtonElement;
+    await waitFor(() => expect(current().getAttribute('aria-expanded')).toBe('false'));
     expect(screen.queryByRole('link', { name: 'DreamTeam' })).toBeNull();
-    await user.click(trigger);
+    await user.click(current());
     expect(screen.queryByRole('link', { name: 'DreamTeam' })).toBeNull();
-    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+    expect(current().disabled).toBe(true);
 
     await user.keyboard('{Escape}');
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Space settings' })).toBeNull()
     );
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    await user.click(trigger);
+    expect(current().getAttribute('aria-expanded')).toBe('false');
+    await user.click(current());
     await user.click(await screen.findByRole('link', { name: 'DreamTeam' }));
     expect(await screen.findByRole('heading', { name: 'DreamTeam' })).toBeTruthy();
   }, 15_000);
