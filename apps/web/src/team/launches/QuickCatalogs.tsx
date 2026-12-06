@@ -892,14 +892,16 @@ export function QuickCatalogs({
                           <>
                             <span aria-hidden="true">·</span>
                             {state === 'ready' && row.name ? (
-                              <button
-                                type="button"
+                              <Button
+                                variant="link"
+                                color="neutral"
+                                size="sm"
                                 className={`quick-catalog-row-name quick-catalog-copyable${marks.has(`name:${row.ordinal}`) ? ' is-copied' : ''}`}
                                 title={t('quickCatalogCopyName')}
                                 onClick={() => void copyName(row.ordinal, row.name!)}
                               >
                                 {name}
-                              </button>
+                              </Button>
                             ) : (
                               <span className="quick-catalog-row-name" title={name}>
                                 {name}
@@ -956,14 +958,16 @@ export function QuickCatalogs({
                         ) : state === 'ready' && row.url ? (
                           // A feed a browser only downloads: pressed, it is copied, as a launch's
                           // result fields are, and stays green (owner, 2026-12-05).
-                          <button
-                            type="button"
+                          <Button
+                            variant="link"
+                            color="neutral"
+                            size="sm"
                             title={t('quickCatalogCopyLink')}
                             className={`quick-catalog-result-link quick-catalog-copyable${marks.has(`link:${row.ordinal}`) ? ' is-copied' : ''}`}
                             onClick={() => void copyLink(row.ordinal, row.url!)}
                           >
                             {row.url}
-                          </button>
+                          </Button>
                         ) : state === 'failed' ? (
                           <Badge color="error">
                             {row.errorCode

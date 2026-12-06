@@ -42,9 +42,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-.catalog-sheet-value {
+/* The inventory Button, drawn as the cell's own text: no control height, start-aligned, wrapping. */
+.catalog-sheet-value.ui-button {
   display: block;
   inline-size: 100%;
+  min-height: 0;
+  font-weight: inherit;
+  white-space: normal;
   padding: var(--space-1) var(--space-1-5);
   border: var(--space-px) solid transparent;
   border-radius: var(--radius-sm);

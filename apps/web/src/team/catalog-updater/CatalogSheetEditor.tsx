@@ -534,8 +534,10 @@ function SheetCell({
           }}
         />
       ) : (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          color="neutral"
+          size="sm"
           className="catalog-sheet-value"
           aria-label={label}
           disabled={locked}
@@ -546,7 +548,7 @@ function SheetCell({
           ) : (
             <span className="catalog-sheet-text">{value}</span>
           )}
-        </button>
+        </Button>
       )}
       {problem && <span className="catalog-sheet-problem">{t(PROBLEM_KEY[problem])}</span>}
     </TableCell>
