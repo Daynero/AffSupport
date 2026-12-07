@@ -53,6 +53,8 @@ import { navigateTo } from '../../lib/navigation';
 import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
 import { QuickCatalogTimer } from './QuickCatalogTimer';
+import { useGenerateShortcut } from './useGenerateShortcut';
+import { readQuickCatalogSettings, rememberQuickCatalogSettings } from './quickCatalogMemory';
 import { clampedCountText } from '../product-catalog/limits';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 
@@ -94,6 +96,42 @@ export function splitRowsByCreative(rows: readonly Row[]): Row[] {
       }
     }));
   });
+}
+
+const ROWS_MAX = 100;
+
+/** The links of a pasted column: every web address in it, in order. */
+export function pastedLinks(text: string): string[] {
+  return text.split(/\s+/u).filter(part => /^https?:\/\/\S+$/iu.test(part));
+}
+
+/**
+ * One video, many catalogs: a pasted column of links fills this row and those under it that
+ * have no link yet, then adds rows holding this row's creatives. A row that already has a
+ * link is never written over, and one with creatives of its own keeps them.
+ */
+export function spreadLinks(rows: readonly Row[], rowId: string, links: readonly string[]): Row[] {
+  const at = rows.findIndex(row => row.id === rowId);
+  if (at < 0 || !links.length) return [...rows];
+  const source = rows[at]!;
+  const next = [...rows];
+  next[at] = { ...source, sourceLink: links[0]! };
+  let taken = 1;
+  let end = at + 1;
+  for (; end < next.length && taken < links.length; end++) {
+    const row = next[end]!;
+    if (row.sourceLink.trim()) break;
+    next[end] = {
+      ...row,
+      config: draftCreatives(row.config).length ? row.config : source.config,
+      sourceLink: links[taken++]!
+    };
+  }
+  const added = links
+    .slice(taken, taken + Math.max(0, ROWS_MAX - next.length))
+    .map(sourceLink => ({ id: crypto.randomUUID(), sourceLink, config: source.config }));
+  next.splice(end, 0, ...added);
+  return next;
 }
 
 const CANCEL_WAKE = 'soty:quick-catalog-cancel';
@@ -303,7 +341,11 @@ export function QuickCatalogs({
   const { t, language } = useI18n();
   /** A Drive space's catalogs hold 400, an R2 space's 2 500; the field never goes past it. */
   const countMax = useProductCountMax(teamId);
-  const defaultCount = Math.min(defaults?.productCount ?? 100, countMax.max);
+  const [remembered] = useState(() => readQuickCatalogSettings(teamId, actorId, defaults));
+  const defaultCount = Math.min(
+    remembered?.productCount ?? defaults?.productCount ?? 100,
+    countMax.max
+  );
   /** «Скільки товарів», one for every row of the batch (owner, 2026-12-05). */
   const [countText, setCountText] = useState(String(defaultCount));
   const countValid =
@@ -335,11 +377,15 @@ export function QuickCatalogs({
     1,
     ...rows.filter(restitchApplies).map(row => draftCreatives(row.config).length)
   );
-  const [restitch, setRestitch] = useState(defaults?.restitchEnabled ?? false);
+  const [restitch, setRestitch] = useState(
+    remembered?.restitch ?? defaults?.restitchEnabled ?? false
+  );
   // 077: who would re-stitch, known before Start instead of from the rows after it.
   const agentLock = useAgentLock();
   const executor = useRestitchExecutor(teamId, restitch);
-  const [variationCount, setVariationCount] = useState(defaults?.videoVariationCount ?? 1);
+  const [variationCount, setVariationCount] = useState(
+    remembered?.variationCount ?? defaults?.videoVariationCount ?? 1
+  );
   // A selection brought from Explorer is a new batch: the remembered one stays in the list.
   const [attempt, setAttemptState] = useState<string | null>(
     () => openAttempt ?? (seed ? null : localStorage.getItem(storageKey))
@@ -370,19 +416,23 @@ export function QuickCatalogs({
   const [missing, setMissing] = useState(false);
   /** Set by the first refused «Згенерувати»: from then on a row says what it still lacks. */
   const [checked, setChecked] = useState(false);
-  const [duration, setDuration] = useState<RestitchDurationValue>(() => ({
-    finalDurationMode: defaults?.finalDurationMode ?? 'random-30-40',
-    customFinalDurationSeconds: defaults?.customFinalDurationSeconds ?? 2700,
-    ...(defaults?.finalDurationRangeSeconds
-      ? { finalDurationRangeSeconds: defaults.finalDurationRangeSeconds }
-      : {})
-  }));
+  const [duration, setDuration] = useState<RestitchDurationValue>(
+    () =>
+      remembered?.duration ?? {
+        finalDurationMode: defaults?.finalDurationMode ?? 'random-30-40',
+        customFinalDurationSeconds: defaults?.customFinalDurationSeconds ?? 2700,
+        ...(defaults?.finalDurationRangeSeconds
+          ? { finalDurationRangeSeconds: defaults.finalDurationRangeSeconds }
+          : {})
+      }
+  );
   const [copiedAll, setCopiedAll] = useState<'copied' | 'failed' | null>(null);
   const [copiedRow, setCopiedRow] = useState<{
     ordinal: number;
     outcome: 'copied' | 'failed';
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const generateSlot = useGenerateShortcut<HTMLSpanElement>();
   /** `undefined` while unknown: then no row shows a name rather than a wrong one. */
   const [template, setTemplate] = useState<
     readonly LaunchNameBlock<CatalogNameField>[] | null | undefined
@@ -563,6 +613,12 @@ export function QuickCatalogs({
         };
       });
       frozen.current = { key: crypto.randomUUID(), rows: requestRows };
+      rememberQuickCatalogSettings(teamId, actorId, defaults, {
+        productCount,
+        restitch,
+        variationCount,
+        duration
+      });
       setSentNames({
         key: frozen.current.key,
         names: rows.flatMap((row, index) => (filled(row) ? [previewNames[index] ?? null] : []))
@@ -821,20 +877,23 @@ export function QuickCatalogs({
             <Button variant="ghost" onClick={onClose}>
               {t('cancel')}
             </Button>
-            <Button
-              variant="primary"
-              disabled={busy}
-              locked={restitch && executor === 'none'}
-              onClick={() =>
-                restitch && executor === 'none'
-                  ? agentLock.explain({ subject: t('quickCatalogRestitch') })
-                  : void submit()
-              }
-            >
-              {filledCount > 0
-                ? t(quickCatalogCountKey(language, filledCount), { count: filledCount })
-                : t('quickCatalogGenerate')}
-            </Button>
+            <span ref={generateSlot} className="contents">
+              <Button
+                variant="primary"
+                aria-keyshortcuts="Meta+Enter Control+Enter"
+                disabled={busy}
+                locked={restitch && executor === 'none'}
+                onClick={() =>
+                  restitch && executor === 'none'
+                    ? agentLock.explain({ subject: t('quickCatalogRestitch') })
+                    : void submit()
+                }
+              >
+                {filledCount > 0
+                  ? t(quickCatalogCountKey(language, filledCount), { count: filledCount })
+                  : t('quickCatalogGenerate')}
+              </Button>
+            </span>
           </>
         )
       }
@@ -1142,15 +1201,21 @@ export function QuickCatalogs({
                         const sourceLink = event.currentTarget.value;
                         update(row.id, current => ({ ...current, sourceLink }));
                       }}
+                      onPaste={event => {
+                        const links = pastedLinks(event.clipboardData.getData('text'));
+                        if (links.length < 2 || busy) return;
+                        event.preventDefault();
+                        setRows(current => spreadLinks(current, row.id, links));
+                      }}
                     />
                     <div className="quick-catalog-row-actions">
                       <IconButton
                         size="sm"
                         label={t('quickCatalogDuplicate')}
-                        disabled={rows.length >= 100}
+                        disabled={rows.length >= ROWS_MAX}
                         onClick={() => {
                           setRows(current => {
-                            if (current.length >= 100) return current;
+                            if (current.length >= ROWS_MAX) return current;
                             const from = current.findIndex(candidate => candidate.id === row.id);
                             if (from < 0) return current;
                             const copy = { ...current[from]!, id: crypto.randomUUID() };
@@ -1214,10 +1279,10 @@ export function QuickCatalogs({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={rows.length >= 100}
+                disabled={rows.length >= ROWS_MAX}
                 onClick={() => {
                   setRows(current =>
-                    current.length < 100 ? [...current, blank(productCount)] : current
+                    current.length < ROWS_MAX ? [...current, blank(productCount)] : current
                   );
                 }}
               >
@@ -1227,7 +1292,7 @@ export function QuickCatalogs({
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={busy || splitRowsByCreative(rows).length > 100}
+                  disabled={busy || splitRowsByCreative(rows).length > ROWS_MAX}
                   title={t('quickCatalogSplitHint')}
                   onClick={() => setRows(current => splitRowsByCreative(current))}
                 >
@@ -1235,6 +1300,7 @@ export function QuickCatalogs({
                   {t('quickCatalogSplit')}
                 </Button>
               )}
+              <span className="text-caption text-ink-muted">{t('quickCatalogPasteHint')}</span>
             </div>
             {/* What every row of the batch shares, said once at the foot (owner, 2026-12-05). */}
             <section className="quick-catalog-settings" aria-label={t('quickCatalogSettings')}>
