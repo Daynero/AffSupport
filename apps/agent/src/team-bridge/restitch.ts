@@ -93,10 +93,18 @@ export interface RestitchDelegateDeps {
    * caller says otherwise, and never said for a result that goes to somebody's disk.
    */
   bodyFirst?: () => boolean;
+  /**
+   * Whether a result that goes up to an R2 space stores each repeated run of samples once
+   * (stitcher/body-first.ts): a held screen is one key frame and one cycle of the frames
+   * after it. Off unless a caller says otherwise; on its own or together with `bodyFirst`.
+   */
+  sharedRepeats?: () => boolean;
 }
 
 /** An R2 space names a file by its content id; Drive names a version some other way. */
 const SPACE_CONTENT_ID = /^[a-f0-9]{64}$/u;
+/** Repeats that save less than this leave the result as the join wrote it. */
+const SHARED_REPEATS_MIN_BYTES = 1024 * 1024;
 
 /**
  * What the run found, when it had to look.
@@ -509,6 +517,10 @@ export function createRestitchDelegate(
       bodyFirst:
         deps.bodyFirst?.() && SPACE_CONTENT_ID.test(input.sourceVersion ?? '')
           ? { minLeadingBytes: SPACE_STORAGE_LIMITS.defaultPartBytes }
+          : null,
+      sharedRepeats:
+        deps.sharedRepeats?.() && SPACE_CONTENT_ID.test(input.sourceVersion ?? '')
+          ? { minSharedBytes: SHARED_REPEATS_MIN_BYTES }
           : null,
       imagePathFor: async id =>
         id === automaticFrameId && automaticFramePath

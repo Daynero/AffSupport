@@ -21,6 +21,25 @@
  * read back through the new tables and must hash to what the joined file's did.
  *
  * Anything this does not recognise is refused, and the caller keeps the joined file.
+ *
+ * ## Repeats stored once
+ *
+ * The same rewriting of the two tables can do a second thing, on its own or together with the
+ * first. A screen held for most of an hour is one picture: in the measured result 21 of its
+ * key frames are the same 250 KB byte for byte, and its 188 000 other frames are 23 different
+ * strings of 43 bytes in a cycle of 32 — 13.4 of the file's 55 MiB are bytes it already holds
+ * elsewhere in the same track. A sample table says where each sample lies, and nothing says
+ * two samples may not lie at the same place. So a run of samples that repeats a run already
+ * in the file is not written again: its chunk points at the bytes that are there.
+ *
+ * Every sample is still in its track, with its size, its timestamps and its key-frame mark;
+ * a reader that follows the tables reads exactly the packets the joined file gave it, which
+ * is what the check at the end proves. What changes is that the file is shorter, and that
+ * its samples can no longer be read front to back without seeking.
+ *
+ * On its own this keeps the index in front, where the join put it:
+ *
+ *   ftyp · moov · mdat (the samples, each run of repeats once)
  */
 
 import { createHash } from 'node:crypto';
@@ -28,6 +47,14 @@ import { open, rm, stat, type FileHandle } from 'node:fs/promises';
 
 /** A chunk is closed at this size, as the muxer that wrote the joined file closes its own. */
 const CHUNK_BYTES = 1024 * 1024;
+/**
+ * A run of samples is read from an earlier copy of itself only when it is at least this long.
+ * Each such run is a chunk of its own, and a chunk costs an entry in the index; below this a
+ * run is written again, which also lengthens what later runs can be read from.
+ */
+const SHARED_RUN_BYTES = 4096;
+/** Places a run is looked for: the first few where a sample with the same bytes is stored. */
+const SHARED_RUN_PLACES = 8;
 /** An index larger than this is not read into memory; such a result is left as it is. */
 const MAX_INDEX_BYTES = 256 * 1024 * 1024;
 const COPY_BUFFER_BYTES = 4 * 1024 * 1024;
@@ -45,7 +72,7 @@ export type BodyFirstRefusal =
   | 'tracks'
   /** The parts do not add up to the joined file, so the body cannot be told from the rest. */
   | 'sample_count'
-  /** The body is too small for a whole part to be made of it. */
+  /** The body is too small for a whole part to be made of it, or too little repeats. */
   | 'small'
   /** Four gigabytes or more: the index of such a file is written in a form not handled here. */
   | 'large'
@@ -61,6 +88,8 @@ export type BodyFirstResult =
       leadingBytes: number;
       bodyBytes: number;
       sizeBytes: number;
+      /** Bytes of repeated runs that were not written again; zero when that was not asked. */
+      sharedBytes: number;
     }
   | { ok: false; reason: BodyFirstRefusal };
 
@@ -75,6 +104,28 @@ export interface BodyFirstOptions {
   bodyIndex: number;
   /** Below this many leading bytes there is nothing to gain, and the joined file is kept. */
   minLeadingBytes: number;
+  /** Also store each repeated run of the screens' samples once. */
+  shareRepeats?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface SharedRepeatsOptions {
+  /** The joined result. Only read. */
+  joined: string;
+  /** Where the shorter file is written. It exists afterwards only when the answer is ok. */
+  output: string;
+  /** Saving less than this is not worth a file of an unusual shape; the joined one is kept. */
+  minSharedBytes: number;
+  signal?: AbortSignal;
+}
+
+interface RearrangeOptions {
+  joined: string;
+  output: string;
+  /** The body's samples first and the index last; absent, the index stays in front. */
+  body: { segments: readonly string[]; bodyIndex: number; minLeadingBytes: number } | null;
+  /** Repeated runs once; refused when it saves less than this. */
+  share: { minSharedBytes: number } | null;
   signal?: AbortSignal;
 }
 
@@ -405,10 +456,14 @@ function mediaDataHeader(payload: number): Buffer {
   return header;
 }
 
-/** The two rewritten tables of one track, for samples that now lie at `offsets`. */
+/**
+ * The two rewritten tables of one track, for samples that now lie at `offsets` counted from
+ * `base`. The length of both depends on how the samples follow one another, never on `base`.
+ */
 function chunkTables(
   track: Track,
-  offsets: Float64Array
+  offsets: Float64Array,
+  base: number
 ): { chunkSamples: Buffer; chunkOffsets: Buffer } {
   const starts: number[] = [];
   const counts: number[] = [];
@@ -450,7 +505,7 @@ function chunkTables(
   chunkOffsets.writeUInt32BE(chunkOffsets.length, 0);
   chunkOffsets.write('stco', 4, 'latin1');
   chunkOffsets.writeUInt32BE(starts.length, 12);
-  starts.forEach((start, n) => chunkOffsets.writeUInt32BE(start, 16 + n * 4));
+  starts.forEach((start, n) => chunkOffsets.writeUInt32BE(base + start, 16 + n * 4));
   return { chunkSamples, chunkOffsets };
 }
 
@@ -527,10 +582,101 @@ async function trackDigest(
   return hash.digest('hex');
 }
 
-async function rearrange(options: BodyFirstOptions): Promise<BodyFirstResult> {
+/** A digest of every listed sample of one track, read from where the file holds it. */
+async function sampleDigests(
+  handle: FileHandle,
+  track: Track,
+  list: Uint32Array,
+  signal?: AbortSignal
+): Promise<string[]> {
+  const digests = new Array<string>(list.length);
+  let n = 0;
+  while (n < list.length) {
+    if (signal?.aborted) refuse('cancelled');
+    // One read for the samples that lie one after another, as far as the buffer goes.
+    const start = track.offsets[list[n]!]!;
+    let length = track.sizes[list[n]!]!;
+    let end = n + 1;
+    while (
+      end < list.length &&
+      track.offsets[list[end]!]! === start + length &&
+      length + track.sizes[list[end]!]! <= COPY_BUFFER_BYTES
+    ) {
+      length += track.sizes[list[end]!]!;
+      end += 1;
+    }
+    const bytes = await readExactly(handle, start, length);
+    let at = 0;
+    for (; n < end; n += 1) {
+      const size = track.sizes[list[n]!]!;
+      digests[n] = createHash('md5')
+        .update(bytes.subarray(at, at + size))
+        .digest('base64');
+      at += size;
+    }
+  }
+  return digests;
+}
+
+/**
+ * For every listed sample of a track, the sample whose bytes it is read from: itself, or the
+ * one at the same place in an earlier run that holds the same bytes.
+ *
+ * The list is gone through in order. Where the samples from here on repeat a run that is
+ * already stored, and that run is `SHARED_RUN_BYTES` long, they are read from it; otherwise
+ * the sample is stored, which is also what later runs are found in. A screen that holds one
+ * picture so comes down to its first key frame and the first cycle of the frames after it.
+ *
+ * Samples are told apart by a digest, which is where to look and not the proof: the file is
+ * read back through its new tables and every track must hash to what it did.
+ */
+function repeatsOf(track: Track, list: Uint32Array, digests: readonly string[]): Int32Array {
+  const from = new Int32Array(track.sizes.length).fill(-1);
+  /** Places in `list`, in the order their samples are stored. */
+  const stored: number[] = [];
+  /** By digest: where in `stored` a sample of those bytes lies (the first few places). */
+  const places = new Map<string, number[]>();
+  let n = 0;
+  while (n < list.length) {
+    let best = 0;
+    let bestAt = 0;
+    for (const place of places.get(digests[n]!) ?? []) {
+      let run = 0;
+      while (
+        n + run < list.length &&
+        place + run < stored.length &&
+        digests[stored[place + run]!] === digests[n + run]
+      )
+        run += 1;
+      if (run > best) {
+        best = run;
+        bestAt = place;
+      }
+    }
+    let bytes = 0;
+    for (let k = 0; k < best && bytes < SHARED_RUN_BYTES; k += 1)
+      bytes += track.sizes[list[n + k]!]!;
+    if (bytes >= SHARED_RUN_BYTES) {
+      for (let k = 0; k < best; k += 1) from[list[n + k]!] = list[stored[bestAt + k]!]!;
+      n += best;
+      continue;
+    }
+    const known = places.get(digests[n]!);
+    if (!known) places.set(digests[n]!, [stored.length]);
+    else if (known.length < SHARED_RUN_PLACES) known.push(stored.length);
+    stored.push(n);
+    from[list[n]!] = list[n]!;
+    n += 1;
+  }
+  return from;
+}
+
+async function rearrange(options: RearrangeOptions): Promise<BodyFirstResult> {
   const { signal } = options;
   // What each part brought, so the body's samples can be told from the screens'.
-  const parts = await Promise.all(options.segments.map(segment => partTracks(segment)));
+  const parts = options.body
+    ? await Promise.all(options.body.segments.map(segment => partTracks(segment)))
+    : [];
   const source = await open(options.joined, 'r');
   try {
     const fileSize = (await source.stat()).size;
@@ -549,53 +695,102 @@ async function rearrange(options: BodyFirstOptions): Promise<BodyFirstResult> {
     if (pictures !== 1 || sounds > 1 || tracks.length !== pictures + sounds || tracks.length > 255)
       return refuse('tracks');
 
-    const windows = tracks.map(track => {
-      const counts = parts.map(part => part.get(track.handler)?.sizes.length ?? 0);
-      if (counts.reduce((sum, count) => sum + count, 0) !== track.sizes.length)
+    // The body's samples, when they go first; with no body asked for, every sample is "the
+    // rest" and stays in the order the joined file holds it.
+    let windows = tracks.map(() => ({ first: 0, count: 0 }));
+    let body = placementOf(0);
+    if (options.body) {
+      const { bodyIndex } = options.body;
+      windows = tracks.map(track => {
+        const counts = parts.map(part => part.get(track.handler)?.sizes.length ?? 0);
+        if (counts.reduce((sum, count) => sum + count, 0) !== track.sizes.length)
+          return refuse('sample_count');
+        return {
+          first: counts.slice(0, bodyIndex).reduce((sum, count) => sum + count, 0),
+          count: counts[bodyIndex] ?? 0
+        };
+      });
+      if (parts.some(part => [...part.keys()].some(kind => !tracks.some(t => t.handler === kind))))
         return refuse('sample_count');
-      return {
-        first: counts.slice(0, options.bodyIndex).reduce((sum, count) => sum + count, 0),
-        count: counts[options.bodyIndex] ?? 0
-      };
-    });
-    if (parts.some(part => [...part.keys()].some(kind => !tracks.some(t => t.handler === kind))))
-      return refuse('sample_count');
-
-    const body = bodyOrder(
-      tracks,
-      windows,
-      tracks.map(track => parts[options.bodyIndex]!.get(track.handler))
-    );
+      body = bodyOrder(
+        tracks,
+        windows,
+        tracks.map(track => parts[bodyIndex]!.get(track.handler))
+      );
+    }
     const rest = restOrder(tracks, windows);
-    const bodyBytes = sizeOf(tracks, body);
-    const restBytes = sizeOf(tracks, rest);
-    const bodyHeader = mediaDataHeader(bodyBytes);
-    const leadingBytes = first.size + bodyHeader.length + bodyBytes;
-    if (bodyBytes < 1 || leadingBytes < options.minLeadingBytes) return refuse('small');
-    const restHeader = restBytes > 0 ? mediaDataHeader(restBytes) : Buffer.alloc(0);
-    const indexAt = leadingBytes + restHeader.length + restBytes;
 
-    // Where every sample goes.
+    // Which of the rest is written, and where each sample that is not written is read from.
+    let kept = rest;
+    const readFrom: (Int32Array | null)[] = tracks.map(() => null);
+    if (options.share) {
+      for (let t = 0; t < tracks.length; t += 1) {
+        const list: number[] = [];
+        for (let n = 0; n < rest.length; n += 1)
+          if (rest.tracks[n] === t) list.push(rest.samples[n]!);
+        const listed = Uint32Array.from(list);
+        readFrom[t] = repeatsOf(
+          tracks[t]!,
+          listed,
+          await sampleDigests(source, tracks[t]!, listed, signal)
+        );
+      }
+      kept = placementOf(rest.length);
+      for (let n = 0; n < rest.length; n += 1) {
+        const track = rest.tracks[n]!;
+        const sample = rest.samples[n]!;
+        if (readFrom[track]![sample] === sample) place(kept, track, sample);
+      }
+    }
+    const bodyBytes = sizeOf(tracks, body);
+    const restBytes = sizeOf(tracks, kept);
+    const sharedBytes = sizeOf(tracks, rest) - restBytes;
+    const bodyHeader = options.body ? mediaDataHeader(bodyBytes) : Buffer.alloc(0);
+    const leadingBytes = options.body ? first.size + bodyHeader.length + bodyBytes : 0;
+    if (options.body && (bodyBytes < 1 || leadingBytes < options.body.minLeadingBytes))
+      return refuse('small');
+    if (!options.body && sharedBytes < (options.share?.minSharedBytes ?? 0))
+      return refuse('small');
+    const restHeader = restBytes > 0 ? mediaDataHeader(restBytes) : Buffer.alloc(0);
+
+    // Where every sample goes, counted from the first byte after the file's first box and,
+    // when the index stays in front, after the index.
     const moved = tracks.map(track => new Float64Array(track.sizes.length));
-    let at = first.size + bodyHeader.length;
+    let at = bodyHeader.length;
     for (let n = 0; n < body.length; n += 1) {
       moved[body.tracks[n]!]![body.samples[n]!] = at;
       at += tracks[body.tracks[n]!]!.sizes[body.samples[n]!]!;
     }
     at += restHeader.length;
     for (let n = 0; n < rest.length; n += 1) {
-      moved[rest.tracks[n]!]![rest.samples[n]!] = at;
-      at += tracks[rest.tracks[n]!]!.sizes[rest.samples[n]!]!;
+      const track = rest.tracks[n]!;
+      const sample = rest.samples[n]!;
+      const origin = readFrom[track]?.[sample] ?? sample;
+      if (origin !== sample) {
+        // A track's samples are gone through in order, so the one it repeats has its place.
+        moved[track]![sample] = moved[track]![origin]!;
+        continue;
+      }
+      moved[track]![sample] = at;
+      at += tracks[track]!.sizes[sample]!;
     }
-    if (at !== indexAt) return refuse('index');
+    const dataBytes = bodyHeader.length + bodyBytes + restHeader.length + restBytes;
+    if (at !== dataBytes) return refuse('index');
 
-    const replaced = new Map<number, Buffer>();
-    tracks.forEach((track, n) => {
-      const tables = chunkTables(track, moved[n]!);
-      replaced.set(track.chunkSamples.start, tables.chunkSamples);
-      replaced.set(track.chunkOffsets.start, tables.chunkOffsets);
-    });
-    const index = rebuildIndex(joined.index, replaced);
+    const indexFor = (base: number) => {
+      const replaced = new Map<number, Buffer>();
+      tracks.forEach((track, n) => {
+        const tables = chunkTables(track, moved[n]!, base);
+        replaced.set(track.chunkSamples.start, tables.chunkSamples);
+        replaced.set(track.chunkOffsets.start, tables.chunkOffsets);
+      });
+      return rebuildIndex(joined.index, replaced);
+    };
+    // With the body first the index is last and the data begins right after the first box.
+    // Otherwise the data begins after the index, whose length does not depend on where.
+    const dataAt = options.body ? first.size : first.size + indexFor(0).length;
+    const index = indexFor(dataAt);
+    const sizeBytes = first.size + index.length + dataBytes;
 
     const target = await open(options.output, 'w');
     try {
@@ -615,13 +810,16 @@ async function rearrange(options: BodyFirstOptions): Promise<BodyFirstResult> {
         }
       };
       await copy(first.start, first.size);
-      await target.write(bodyHeader);
-      await eachStretch(tracks, body, copy);
+      if (!options.body) await target.write(index);
+      if (options.body) {
+        await target.write(bodyHeader);
+        await eachStretch(tracks, body, copy);
+      }
       if (restBytes > 0) {
         await target.write(restHeader);
-        await eachStretch(tracks, rest, copy);
+        await eachStretch(tracks, kept, copy);
       }
-      await target.write(index);
+      if (options.body) await target.write(index);
     } finally {
       await target.close().catch(() => undefined);
     }
@@ -630,7 +828,7 @@ async function rearrange(options: BodyFirstOptions): Promise<BodyFirstResult> {
     const written = await open(options.output, 'r');
     try {
       const size = (await written.stat()).size;
-      if (size !== indexAt + index.length) return refuse('check');
+      if (size !== sizeBytes) return refuse('check');
       const again = await readIndex(written, size);
       if (again.tracks.length !== tracks.length) return refuse('check');
       for (let n = 0; n < tracks.length; n += 1) {
@@ -651,7 +849,7 @@ async function rearrange(options: BodyFirstOptions): Promise<BodyFirstResult> {
         ]);
         if (was !== is) return refuse('check');
       }
-      return { ok: true, leadingBytes, bodyBytes, sizeBytes: size };
+      return { ok: true, leadingBytes, bodyBytes, sizeBytes: size, sharedBytes };
     } finally {
       await written.close().catch(() => undefined);
     }
@@ -660,25 +858,62 @@ async function rearrange(options: BodyFirstOptions): Promise<BodyFirstResult> {
   }
 }
 
+/** Never throws: a refusal is an answer, and nothing is left at `output` after one. */
+async function answered(
+  output: string,
+  signal: AbortSignal | undefined,
+  work: () => Promise<BodyFirstResult>
+): Promise<BodyFirstResult> {
+  let result: BodyFirstResult;
+  try {
+    result = await work();
+  } catch (error) {
+    result = {
+      ok: false,
+      reason: signal?.aborted ? 'cancelled' : error instanceof Refused ? error.reason : 'io'
+    };
+  }
+  if (!result.ok) await rm(output, { force: true }).catch(() => undefined);
+  return result;
+}
+
 /**
  * Writes `joined` again at `output` with the body's samples first. Never throws: a file this
  * cannot rearrange is refused with the reason, nothing is left at `output`, and the joined file
  * is as it was.
  */
 export async function writeBodyFirst(options: BodyFirstOptions): Promise<BodyFirstResult> {
-  let result: BodyFirstResult;
-  try {
+  return answered(options.output, options.signal, async () => {
     if (options.bodyIndex < 0 || options.bodyIndex >= options.segments.length)
-      result = { ok: false, reason: 'sample_count' };
-    else result = await rearrange(options);
-  } catch (error) {
-    result = {
-      ok: false,
-      reason: options.signal?.aborted ? 'cancelled' : error instanceof Refused ? error.reason : 'io'
-    };
-  }
-  if (!result.ok) await rm(options.output, { force: true }).catch(() => undefined);
-  return result;
+      return { ok: false, reason: 'sample_count' };
+    return rearrange({
+      joined: options.joined,
+      output: options.output,
+      body: {
+        segments: options.segments,
+        bodyIndex: options.bodyIndex,
+        minLeadingBytes: options.minLeadingBytes
+      },
+      share: options.shareRepeats ? { minSharedBytes: 0 } : null,
+      signal: options.signal
+    });
+  });
+}
+
+/**
+ * Writes `joined` again at `output` with every repeated run of samples stored once and the
+ * index still in front. Never throws; refused as `small` when too little repeats.
+ */
+export async function writeSharedRepeats(options: SharedRepeatsOptions): Promise<BodyFirstResult> {
+  return answered(options.output, options.signal, () =>
+    rearrange({
+      joined: options.joined,
+      output: options.output,
+      body: null,
+      share: { minSharedBytes: options.minSharedBytes },
+      signal: options.signal
+    })
+  );
 }
 
 /** The top-level boxes of a file, for a journal line or a test: `ftyp mdat mdat moov`. */

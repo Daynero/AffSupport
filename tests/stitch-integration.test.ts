@@ -141,7 +141,10 @@ async function pixelAt(file: string, seconds: number): Promise<string> {
 async function stitch(
   source: string,
   screens = SCREENS,
-  extra: { bodyFirst?: { minLeadingBytes: number } } = {}
+  extra: {
+    bodyFirst?: { minLeadingBytes: number };
+    sharedRepeats?: { minSharedBytes: number };
+  } = {}
 ) {
   const probed = await probeSource(source);
   expect(probed.ok).toBe(true);
@@ -747,6 +750,59 @@ describeRequiring(ffmpegBinaries, 'stitching a real creative', () => {
       'mdat'
     ]);
   }, 180_000);
+
+  it('stores the repeats of a long end screen once when asked, as the same media', async () => {
+    // Two minutes of one picture: long enough for the empty frames to repeat by the kilobyte.
+    const screens = { ...SCREENS, endDurationSeconds: 120 };
+    const plain = await stitch(legacy, screens);
+    const shared = await stitch(legacy, screens, { sharedRepeats: { minSharedBytes: 1024 } });
+    const both = await stitch(legacy, screens, {
+      bodyFirst: { minLeadingBytes: 1024 },
+      sharedRepeats: { minSharedBytes: 1024 }
+    });
+    if (!plain.produced.ok) throw new Error(plain.produced.error);
+    if (!shared.produced.ok) throw new Error(shared.produced.error);
+    if (!both.produced.ok) throw new Error(both.produced.error);
+    const sizeOf = async (file: string) => (await stat(file)).size;
+    // On its own the index stays in front; with the body first it goes last, as without it.
+    expect(await topLevelLayout(shared.produced.stagedPath)).toEqual(['ftyp', 'moov', 'mdat']);
+    expect(await topLevelLayout(both.produced.stagedPath)).toEqual([
+      'ftyp',
+      'mdat',
+      'mdat',
+      'moov'
+    ]);
+    const plainBytes = await sizeOf(plain.produced.stagedPath);
+    expect(await sizeOf(shared.produced.stagedPath)).toBeLessThan(plainBytes - 1024);
+    expect(await sizeOf(both.produced.stagedPath)).toBeLessThan(plainBytes - 1024);
+    // The three runs encode the same screens from the same plan: the same packets, the same
+    // frames, the same rates — only where the bytes lie differs.
+    for (const made of [shared, both]) {
+      if (!made.produced.ok) throw new Error(made.produced.error);
+      for (const track of ['v:0', 'a:0'])
+        expect(await packetTable(made.produced.stagedPath, track)).toBe(
+          await packetTable(plain.produced.stagedPath, track)
+        );
+      expect(await frameHashes(made.produced.stagedPath)).toEqual(
+        await frameHashes(plain.produced.stagedPath)
+      );
+      for (const field of ['r_frame_rate', 'avg_frame_rate', 'nb_frames'])
+        expect(await videoFact(made.produced.stagedPath, field)).toBe(
+          await videoFact(plain.produced.stagedPath, field)
+        );
+      const measured = await measureSegment(made.produced.stagedPath);
+      expect(measured?.frameCount).toBe(made.produced.verification.frameCount);
+    }
+    // A screen of a few seconds repeats too little to be worth an unusual file: left alone.
+    const short = await stitch(legacy, SCREENS, { sharedRepeats: { minSharedBytes: 1024 * 1024 } });
+    if (!short.produced.ok) throw new Error(short.produced.error);
+    expect(await topLevelLayout(short.produced.stagedPath)).toEqual([
+      'ftyp',
+      'moov',
+      'free',
+      'mdat'
+    ]);
+  }, 240_000);
 
   it('finds a long screen held on a detailed photograph', async () => {
     const probed = { ok: true as const, value: unwrap(await probeSource(photoTail)) };

@@ -19,6 +19,7 @@
  * and ffprobe run of the last variation with its time. `--keep-outputs <dir>` keeps every
  * uploaded file (the directory must exist), to compare the bytes of two variations.
  *
+ * `--shared-samples` stores every repeated run of samples of a result once.
  * `--body-first` lays every result out with the body's bytes first, and `--part-copy` makes
  * the storage offer `/process/output/copy`: a part whose bytes an earlier output holds at the
  * same place is made there instead of uploaded. The time R2 takes to copy a part is not known
@@ -81,6 +82,7 @@ const keepOutputs = typeof options['keep-outputs'] === 'string' ? options['keep-
 const PART = 16 * 1024 * 1024;
 const uploadNames = new Map();
 const bodyFirst = Boolean(options['body-first']);
+const sharedSamples = Boolean(options['shared-samples']);
 const partCopy = Boolean(options['part-copy']);
 const copyMs = Number(options['copy-ms'] ?? 400);
 /** Outputs the storage holds, by content id: their parts' MD5s, as R2 would have them. */
@@ -359,7 +361,8 @@ const restitch = createRestitchDelegate({
   bodies: new PreparedBodyCache({ root: work }),
   compatibility: new HevcCompatibility({ root: work }),
   threads: () => null,
-  bodyFirst: () => bodyFirst
+  bodyFirst: () => bodyFirst,
+  sharedRepeats: () => sharedSamples
 });
 
 const timings = new Map();
@@ -543,6 +546,7 @@ const summary = {
   outputMBCopied: Math.round(counters.outputBytesCopied / 1e5) / 10,
   partsCopied: counters.partsCopied,
   bodyFirst,
+  sharedSamples,
   claimIdleSeconds: (catalogs - 1) * CLAIM_IDLE_SECONDS,
   bodyRecoveries: recoveries,
   bodySoundFits: soundFits,
