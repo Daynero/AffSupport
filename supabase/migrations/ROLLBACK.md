@@ -4825,3 +4825,33 @@ functions and the table. Pages without the lease keep preparing one video at a t
 (it was: while the acting member is a pilot). Undo: put back
 `private.is_storage_r2_pilot_user(coalesce(auth.uid(), team.owner_id))` in the pilot branch.
 Also forces RLS on `public.team_catalog_sheet_pins` (undo: `no force row level security`).
+
+## 20261230300000 — a bulk launch's catalogs go on pass after pass
+
+Adds `private.recovery_route_wakes` and `public.service_wake_launch_recovery(boolean, boolean)`.
+Undo after 20261230310000's undo (its fan-out throttle keeps a row in the table): drop the
+function, then the table. An Edge Function that still calls the wake reads the missing function
+as «not woken» and the per-minute cron picks the rest up, as before.
+
+## 20261230310000 — quick catalogs in several invocations, woken on their own route
+
+Replaces `public.service_claim_quick_catalog_rows` (adds `p_room`) and
+`public.service_wake_quick_catalogs` (adds `p_fan_out`, `p_invocations`; wakes `/drive-ops/quick-catalogs/drain`
+instead of the recovery route), adds `private.wake_quick_catalog_drain()`. Undo after
+20261230320000's undo (its triggers call the new wake): drop the 5-argument claim and the
+`(boolean, integer)` wake, re-create both from 20261229110000 (4-argument claim, no-argument wake), drop
+`private.wake_quick_catalog_drain()`, `delete from private.recovery_route_wakes where route =
+'quick-fan-out'`. drive-ops may stay: a claim with `p_room` answered PGRST202 is sent again
+without it, and a fan-out wake that fails reads as «not woken».
+
+## 20261230320000 — a registered variation wakes the catalog waiting for it
+
+Adds `private.wake_space_variant_waiters(uuid)`, the triggers
+`space_variant_registered_wakes_waiters` on `private.space_catalog_variants` and
+`catalog_registered_wakes_quick_row` on `private.catalog_generation_intents` with their two
+functions, and the variant-registered branch of `public.service_settle_quick_catalog_row`
+(`copy_turned_ready`). Undo: drop both triggers and the three functions, then re-create
+`public.service_settle_quick_catalog_row` from `pg_get_functiondef` with the block this migration
+inserted removed (from its `-- 20261230320000:` comment to the `);` closing that `exists`; the
+body is otherwise 20261227500000's). Without them a waiting row is due again on its own 15 s
+retry, as before; nothing stored changes.

@@ -1,0 +1,373 @@
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
+
+/**
+ * perf/catalog-many (2026-12-07): nothing between two stages waits for a clock.
+ * - 20261230300000: a recovery pass that stops with Launch catalogs left wakes the next one; a
+ *   Launch just accepted wakes the route (production: the executor started p50 31 s after
+ *   acceptance, the per-minute cron's wait).
+ * - 20261230320000: in an R2 space the last registered variation of a creation wakes the quick
+ *   row (or creation) waiting for it; a creation registered by another pass wakes its quick row;
+ *   a row that yields after a variation landed during its pass is due again at once.
+ */
+const OWNER = '50000000-0000-4000-8000-000000000301';
+let db: TeamTestDb, team: string, connection: string;
+let serial = 0;
+
+beforeAll(async () => {
+  db = await createTeamTestDb();
+  await createUser(db, { id: OWNER, email: 'catalog-many@example.test' });
+  await db.root('insert into public.admin_users(user_id) values($1)', [OWNER]);
+  team = (await db.asUser<{ id: string }>(OWNER, "select id from public.create_team('Many')"))[0]!
+    .id;
+  const credential = (
+    await db.root<{ id: string }>(
+      "insert into private.google_drive_credentials(google_permission_id,google_account_email,scope,vault_secret_id,connected_by) values('catalog-many','many@soty.invalid','https://www.googleapis.com/auth/drive.file',gen_random_uuid(),$1) returning id",
+      [OWNER]
+    )
+  )[0]!.id;
+  connection = (
+    await db.root<{ id: string }>(
+      "insert into public.team_drive_connections(team_id,credential_id,root_folder_id,root_folder_name,drive_kind,state) values($1,$2,'root','Root','my_drive','connected') returning id",
+      [team, credential]
+    )
+  )[0]!.id;
+  // Count each route's wakes instead of dispatching them.
+  await db.root('create table public.test_wakes(route text not null)');
+  await db.root(
+    "create or replace function private.wake_launch_recovery() returns void language sql security definer set search_path='' as $$ insert into public.test_wakes values ('launch') $$"
+  );
+  await db.root(
+    "create or replace function private.wake_quick_catalog_drain() returns void language sql security definer set search_path='' as $$ insert into public.test_wakes values ('quick') $$"
+  );
+}, 240_000);
+afterAll(async () => {
+  await db?.close();
+});
+beforeEach(async () => {
+  await db.root('delete from public.test_wakes');
+  await db.root("update private.quick_catalog_rows set state='ready'");
+});
+
+const wakes = async (route: 'launch' | 'quick') =>
+  Number(
+    (
+      await db.root<{ n: string }>('select count(*) n from public.test_wakes where route=$1', [
+        route
+      ])
+    )[0]!.n
+  );
+
+async function material(name: string) {
+  serial++;
+  return (
+    await db.root<{ id: string }>(
+      "insert into public.team_materials(team_id,connection_id,drive_file_id,parent_folder_id,name,kind,category,mime_type,size_bytes) values($1,$2,$3,'root',$4,'file','video','video/mp4',4000000) returning id",
+      [team, connection, `many-${serial}`, name]
+    )
+  )[0]!.id;
+}
+
+/** A quick row waiting for its variations: pending, parked 15 s, as a yield leaves it. */
+async function waitingQuickRow() {
+  const attempt = (
+    await db.root<{ id: string }>(
+      'insert into private.quick_catalog_attempts(team_id,actor_id,attempt_key) values($1,$2,gen_random_uuid()) returning id',
+      [team, OWNER]
+    )
+  )[0]!.id;
+  const childKey = (
+    await db.root<{ child_key: string }>(
+      "insert into private.quick_catalog_rows(attempt_id,team_id,ordinal,request,state,next_attempt_at,claims) values($1,$2,1,'{}','pending',clock_timestamp()+interval '15 seconds',1) returning child_key",
+      [attempt, team]
+    )
+  )[0]!.child_key;
+  return { attempt, key: `product-catalog:${childKey}` };
+}
+
+async function creation(requestKey: string, state = 'interrupted', gate = "interval '15 seconds'") {
+  const video = await material('source.mp4');
+  return (
+    await db.root<{ id: string }>(
+      `insert into private.catalog_generation_intents(team_id,actor_id,video_material_id,request_key,request_digest,request_payload,variant,state,next_attempt_at) values($1,$2,$3,$4,repeat('a',64),'{}',1,$5,clock_timestamp()+${gate}) returning id`,
+      [team, OWNER, video, requestKey, state]
+    )
+  )[0]!.id;
+}
+
+async function variantSet(intent: string, count: number) {
+  const set = (
+    await db.root<{ id: string }>(
+      "insert into private.space_catalog_variant_sets(id,team_id,actor_id,catalog_intent_id,source_material_id,source_content_id,settings,settings_digest,variant_count) values(gen_random_uuid(),$1,$2,$3,$4,repeat('b',64),'{}',repeat('c',64),$5) returning id",
+      [team, OWNER, intent, await material('video.mp4'), count]
+    )
+  )[0]!.id;
+  for (let ordinal = 0; ordinal < count; ordinal++)
+    await db.root(
+      'insert into private.space_catalog_variants(set_id,ordinal,request_id,team_id) values($1,$2,gen_random_uuid(),$3)',
+      [set, ordinal, team]
+    );
+  return set;
+}
+
+/** What private.space_catalog_variant_finalized does when a variation's output lands. */
+async function register(set: string, ordinal: number) {
+  const output = await material(`variation-${ordinal}.mp4`);
+  await db.root(
+    'update private.space_catalog_variants set output_material_id=$3,updated_at=clock_timestamp() where set_id=$1 and ordinal=$2',
+    [set, ordinal, output]
+  );
+}
+
+const rowWaits = async (attempt: string) =>
+  (
+    await db.root<{ waiting: boolean }>(
+      'select next_attempt_at>clock_timestamp() waiting from private.quick_catalog_rows where attempt_id=$1',
+      [attempt]
+    )
+  )[0]!.waiting;
+
+it('the last variation of every video wakes the quick row, not one before', async () => {
+  const row = await waitingQuickRow();
+  const intent = await creation(row.key);
+  const first = await variantSet(intent, 2);
+  const second = await variantSet(intent, 1);
+
+  await register(first, 0);
+  await register(first, 1);
+  // The second video's variation is still being made.
+  expect(await rowWaits(row.attempt)).toBe(true);
+  expect(await wakes('quick')).toBe(0);
+
+  await register(second, 0);
+  expect(await rowWaits(row.attempt)).toBe(false);
+  expect(await wakes('quick')).toBe(1);
+  expect(await wakes('launch')).toBe(0);
+  // The creation itself is left to the row's pass, so two passes never race for it.
+  const gate = (
+    await db.root<{ waiting: boolean }>(
+      'select next_attempt_at>clock_timestamp() waiting from private.catalog_generation_intents where id=$1',
+      [intent]
+    )
+  )[0]!.waiting;
+  expect(gate).toBe(true);
+});
+
+it('a creation that is no quick row is woken through its own gate', async () => {
+  const intent = await creation(`product-catalog:${crypto.randomUUID()}`);
+  const set = await variantSet(intent, 1);
+  await register(set, 0);
+  const gate = (
+    await db.root<{ waiting: boolean }>(
+      'select next_attempt_at>clock_timestamp() waiting from private.catalog_generation_intents where id=$1',
+      [intent]
+    )
+  )[0]!.waiting;
+  expect(gate).toBe(false);
+  expect(await wakes('launch')).toBe(1);
+  expect(await wakes('quick')).toBe(0);
+});
+
+/**
+ * perf-bench `launch` on beta (2f6ac66a, 2026-12-07): an R2 Launch with re-stitch had its three
+ * variations at 70.9 s and planned its R2 copies at 106 s, the next minute's pass — 35 s idle.
+ */
+it('the last variation of a Launch catalog makes its generation due and wakes the route', async () => {
+  const generation = crypto.randomUUID();
+  // The generation's launch and revision are not what this is about: insert it bare.
+  await db.root('set session_replication_role = replica');
+  try {
+    await db.root(
+      "insert into public.team_launch_generations(id,team_id,launch_id,revision_id,actor_id,request_key,request_digest,input_version,state,next_attempt_at) values($1,$2,gen_random_uuid(),gen_random_uuid(),$3,$4,repeat('d',64),'1','accepted',clock_timestamp()+interval '60 seconds')",
+      [generation, team, OWNER, `launch-request:${generation}`]
+    );
+  } finally {
+    await db.root('set session_replication_role = origin');
+  }
+  const intent = await creation(`launch:${generation}:catalog`);
+  const set = await variantSet(intent, 2);
+  const due = async () =>
+    (
+      await db.root<{ due: boolean }>(
+        'select next_attempt_at<=clock_timestamp() due from public.team_launch_generations where id=$1',
+        [generation]
+      )
+    )[0]!.due;
+  await register(set, 0);
+  expect(await due()).toBe(false);
+  expect(await wakes('launch')).toBe(0);
+  await register(set, 1);
+  expect(await due()).toBe(true);
+  expect(await wakes('launch')).toBe(1);
+  expect(await wakes('quick')).toBe(0);
+});
+
+it('a row held by a pass is not touched, and a finished creation wakes nobody', async () => {
+  const held = await waitingQuickRow();
+  await db.root(
+    "update private.quick_catalog_rows set state='running',lease_owner=gen_random_uuid(),lease_until=clock_timestamp()+interval '180 seconds' where attempt_id=$1",
+    [held.attempt]
+  );
+  const heldSet = await variantSet(await creation(held.key), 1);
+  await register(heldSet, 0);
+  expect(await wakes('quick')).toBe(0);
+
+  const done = await waitingQuickRow();
+  const doneSet = await variantSet(await creation(done.key, 'registered'), 1);
+  await register(doneSet, 0);
+  expect(await rowWaits(done.attempt)).toBe(true);
+  expect(await wakes('quick')).toBe(0);
+  expect(await wakes('launch')).toBe(0);
+});
+
+it('a creation registered by another pass wakes its quick row at once', async () => {
+  const row = await waitingQuickRow();
+  const intent = await creation(row.key);
+  await db.root("update private.catalog_generation_intents set state='registered' where id=$1", [
+    intent
+  ]);
+  expect(await rowWaits(row.attempt)).toBe(false);
+  expect(await wakes('quick')).toBe(1);
+});
+
+it('a row that yields after its variation landed during its pass is due again at once', async () => {
+  const owner = '60000000-0000-4000-8000-000000000301';
+  const settleYield = async (attempt: string) =>
+    (
+      await db.root<{ settled: boolean }>(
+        'select public.service_settle_quick_catalog_row($1,1,$2,null,true,true,false) settled',
+        [attempt, owner]
+      )
+    )[0]!.settled;
+  const claim = (attempt: string) =>
+    db.root(
+      "update private.quick_catalog_rows set state='running',lease_owner=$2,lease_until=clock_timestamp()+interval '180 seconds',updated_at=clock_timestamp() where attempt_id=$1",
+      [attempt, owner]
+    );
+
+  const landed = await waitingQuickRow();
+  const set = await variantSet(await creation(landed.key), 2);
+  await claim(landed.attempt);
+  await register(set, 0);
+  expect(await settleYield(landed.attempt)).toBe(true);
+  expect(await rowWaits(landed.attempt)).toBe(false);
+
+  // Nothing landed during the pass: the usual 15 s.
+  const quiet = await waitingQuickRow();
+  await variantSet(await creation(quiet.key), 1);
+  await claim(quiet.attempt);
+  expect(await settleYield(quiet.attempt)).toBe(true);
+  expect(await rowWaits(quiet.attempt)).toBe(true);
+});
+
+it('wakes the next Launch pass only when a catalog is due, at most once per 2 s', async () => {
+  const listing = async (due: boolean) =>
+    db.root(
+      `create or replace function public.service_list_launch_catalog_recovery(p_limit integer default 3) returns jsonb language sql stable set search_path='' as $$ select ${due ? `jsonb_build_array(jsonb_build_object('generationId', gen_random_uuid()))` : `'[]'::jsonb`} $$`
+    );
+  const wake = async (args = '') =>
+    (
+      await db.root<{ woke: boolean }>(`select public.service_wake_launch_recovery(${args}) woke`)
+    )[0]!.woke;
+
+  await listing(false);
+  expect(await wake()).toBe(false);
+  expect(await wake('p_accepted => true')).toBe(false);
+  expect(await wakes('launch')).toBe(0);
+
+  await listing(true);
+  expect(await wake()).toBe(true);
+  // Passes ending together: one wake.
+  expect(await wake()).toBe(false);
+  // A Launch just accepted is never left to the cron.
+  expect(await wake('p_accepted => true')).toBe(true);
+  expect(await wakes('launch')).toBe(2);
+
+  await db.root(
+    "update private.recovery_route_wakes set woken_at=clock_timestamp()-interval '3 seconds' where route='launch'"
+  );
+  expect(await wake('p_fan_out => true')).toBe(true);
+  expect(await wakes('launch')).toBe(3);
+});
+
+async function batch(products: number[]) {
+  const attempt = (
+    await db.root<{ id: string }>(
+      'insert into private.quick_catalog_attempts(team_id,actor_id,attempt_key) values($1,$2,gen_random_uuid()) returning id',
+      [team, OWNER]
+    )
+  )[0]!.id;
+  for (const [index, count] of products.entries())
+    await db.root(
+      "insert into private.quick_catalog_rows(attempt_id,team_id,ordinal,request) values($1,$2,$3,jsonb_build_object('productCount',$4::int))",
+      [attempt, team, index + 1, count]
+    );
+  return attempt;
+}
+type Claim = {
+  rows: { ordinal: number }[];
+  deferred: number;
+  roomDeferred: number;
+  dueLeft: number;
+};
+const claim = async (attempt: string, room: number | null, budget = 10_000) =>
+  (
+    await db.root<{ answer: Claim }>(
+      'select public.service_claim_quick_catalog_rows(gen_random_uuid(),1,$1,$2,$3) answer',
+      [attempt, budget, room]
+    )
+  )[0]!.answer;
+
+it('an invocation takes only what fits in its room; one holding nothing takes a big row', async () => {
+  const attempt = await batch([2_500, 2_500, 300]);
+  // Holding nothing: the first big row, whatever its size.
+  const first = await claim(attempt, null);
+  expect(first.rows.map(row => row.ordinal)).toEqual([1]);
+  // Both others are due and fit the budget: past the caller's lanes, another invocation's.
+  expect(first.dueLeft).toBe(2);
+  // Holding 2 500 of 2 500: the second big row is another invocation's, the small one is not.
+  // Full: one row another invocation can take is enough to say so.
+  const full = await claim(attempt, 0);
+  expect(full.rows).toEqual([]);
+  expect(full.roomDeferred).toBe(1);
+  const some = await claim(attempt, 500);
+  expect(some.rows.map(row => row.ordinal)).toEqual([3]);
+  expect(some.roomDeferred).toBe(1);
+  // The products budget across invocations still holds: 2 800 in flight, 2 500 more is over
+  // 4 000. A row nobody may take now is not another invocation's either: no fan-out for it.
+  const budgeted = await claim(attempt, null, 4_000);
+  expect(budgeted.rows).toEqual([]);
+  expect(budgeted.deferred).toBe(1);
+  const fullBudget = await claim(attempt, 0, 4_000);
+  expect(fullBudget.deferred).toBe(1);
+  expect(fullBudget.roomDeferred).toBe(0);
+});
+
+it('a fan-out wakes the quick drain at most once a second, apart from the hand-off', async () => {
+  await batch([100]);
+  const wake = async (fanOut: boolean) =>
+    (
+      await db.root<{ woke: boolean }>('select public.service_wake_quick_catalogs($1) woke', [
+        fanOut
+      ])
+    )[0]!.woke;
+  await db.root('delete from private.quick_catalog_wakes');
+  await db.root("delete from private.recovery_route_wakes where route='quick-fan-out'");
+  expect(await wake(true)).toBe(true);
+  expect(await wake(true)).toBe(false);
+  // The hand-off has its own throttle.
+  expect(await wake(false)).toBe(true);
+  expect(await wake(false)).toBe(false);
+  await db.root(
+    "update private.recovery_route_wakes set woken_at=clock_timestamp()-interval '2 seconds' where route='quick-fan-out'"
+  );
+  expect(await wake(true)).toBe(true);
+  expect(await wakes('quick')).toBe(3);
+  expect(await wakes('launch')).toBe(0);
+  // One fan-out may start several invocations, never more than four.
+  await db.root(
+    "update private.recovery_route_wakes set woken_at=clock_timestamp()-interval '2 seconds' where route='quick-fan-out'"
+  );
+  await db.root('select public.service_wake_quick_catalogs(true, 9)');
+  expect(await wakes('quick')).toBe(7);
+});
