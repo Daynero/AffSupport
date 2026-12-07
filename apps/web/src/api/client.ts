@@ -41,6 +41,7 @@ import {
   type RestitchScreen,
   teamPosterFrameSupported,
   teamProcessPauseSupported,
+  teamRestitchParallelSupported,
   toolContractCompatible,
   cleanDeliverySupported,
   isMetadataBearingFileName,
@@ -1055,16 +1056,34 @@ export async function agentCanRestitch(automaticEndFrame = false): Promise<Resti
  * how its runs read the source and write the output.
  */
 export async function agentCanRunSpaceVariants(): Promise<RestitchCapability> {
+  return (await spaceVariantAgent()).restitch;
+}
+
+export interface SpaceVariantAgent {
+  restitch: RestitchCapability;
+  /**
+   * Whether it can be handed several variations at once. An agent from before
+   * `teamRestitchParallel` kept one slot of findings for all its runs, so it is handed one
+   * variation at a time, as it always was.
+   */
+  together: boolean;
+}
+
+/** `agentCanRunSpaceVariants`, and how the variations may be handed over — from one answer. */
+export async function spaceVariantAgent(): Promise<SpaceVariantAgent> {
   try {
     const health = await request<Partial<HealthResponse>>('/api/health', 'GET');
     const contracts = health.toolContracts ?? {};
-    return toolContractCompatible('teamWorkspace', contracts) &&
+    const able =
+      toolContractCompatible('teamWorkspace', contracts) &&
       toolContractCompatible('stitcher', contracts) &&
-      spaceStorageAgentSupported(contracts)
-      ? 'yes'
-      : 'too-old';
+      spaceStorageAgentSupported(contracts);
+    return {
+      restitch: able ? 'yes' : 'too-old',
+      together: able && teamRestitchParallelSupported(contracts)
+    };
   } catch {
-    return 'unreachable';
+    return { restitch: 'unreachable', together: false };
   }
 }
 

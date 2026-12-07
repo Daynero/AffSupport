@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  SPACE_VARIANTS_REACH_RETRY_MS,
+  SPACE_VARIANTS_RETRY_MS,
+  SPACE_VARIANTS_TOGETHER,
   SPACE_VARIANTS_UNREACHABLE,
   runSpaceCatalogVariants,
   runSpaceVariantSets,
-  type SpaceCatalogVariantsDeps
+  spaceVariantsRetryMs,
+  useSpaceCatalogVariantRunner,
+  type SpaceCatalogVariantsDeps,
+  type SpaceVariantSetWork
 } from '../apps/web/src/team/product-catalog/spaceCatalogVariants';
 import { spaceLaunchVariantSets } from '../apps/web/src/team/launches/useSpaceLaunchVariants';
 
@@ -51,7 +58,9 @@ function deps(overrides: Partial<SpaceCatalogVariantsDeps> = {}) {
   const made: string[] = [];
   const base: SpaceCatalogVariantsDeps = {
     run: vi.fn(async ({ index }) => runAnswer(index)) as never,
-    canRestitch: vi.fn(async () => 'yes' as const),
+    // An agent from before `teamRestitchParallel`: one variation at a time, as it always was.
+    agent: vi.fn(async () => ({ restitch: 'yes' as const, together: false })),
+    pause: vi.fn(async () => undefined),
     prepareScreens: vi.fn(async () => ({
       kind: 'ready' as const,
       screens: [{ slot: 'end', materialId: 'p' } as never]
@@ -156,7 +165,9 @@ describe('handing an R2 catalog’s variations to the agent', () => {
   });
 
   it('stops on what this computer cannot do, before or during a run', async () => {
-    const old = deps({ canRestitch: vi.fn(async () => 'too-old' as const) });
+    const old = deps({
+      agent: vi.fn(async () => ({ restitch: 'too-old' as const, together: false }))
+    });
     expect(await runSpaceCatalogVariants(input(), old.deps)).toEqual({
       kind: 'stopped',
       code: 'AGENT_UPDATE_REQUIRED'
@@ -175,13 +186,55 @@ describe('handing an R2 catalog’s variations to the agent', () => {
   });
 
   it('stops quietly when Soty on this computer is not reachable (T119)', async () => {
-    const away = deps({ canRestitch: vi.fn(async () => 'unreachable' as const) });
+    const away = deps({
+      agent: vi.fn(async () => ({ restitch: 'unreachable' as const, together: false }))
+    });
     // Not «update Soty»: background work may make them, and the server says when nothing does.
     expect(await runSpaceCatalogVariants(input(), away.deps)).toEqual({
       kind: 'stopped',
       code: SPACE_VARIANTS_UNREACHABLE
     });
     expect(away.deps.run).not.toHaveBeenCalled();
+  });
+
+  it('asks an agent that did not answer again before it gives the pass up', async () => {
+    // Measured on the stand: one look failed as five catalogs began, and they sat for 20 s.
+    let looks = 0;
+    const late = deps({
+      agent: vi.fn(async () =>
+        ++looks < 3
+          ? { restitch: 'unreachable' as const, together: false }
+          : { restitch: 'yes' as const, together: false }
+      )
+    });
+    expect(await runSpaceCatalogVariants(input(), late.deps)).toEqual({ kind: 'done' });
+    expect(late.made).toEqual([op(0), op(1), op(2)]);
+    expect(vi.mocked(late.deps.pause).mock.calls.map(([ms]) => ms)).toEqual([
+      ...SPACE_VARIANTS_REACH_RETRY_MS
+    ]);
+    // An agent that is not there costs the pass those looks and no more.
+    const gone = deps({
+      agent: vi.fn(async () => ({ restitch: 'unreachable' as const, together: false }))
+    });
+    await runSpaceCatalogVariants(input(), gone.deps);
+    expect(gone.deps.agent).toHaveBeenCalledTimes(1 + SPACE_VARIANTS_REACH_RETRY_MS.length);
+  });
+
+  it('looks again soon after a pass that found no agent, and backs off to the usual wait', () => {
+    const away = { kind: 'stopped', code: SPACE_VARIANTS_UNREACHABLE } as const;
+    expect([1, 2, 3, 4, 5, 9].map(row => spaceVariantsRetryMs(away, row))).toEqual([
+      2000,
+      4000,
+      8000,
+      16_000,
+      SPACE_VARIANTS_RETRY_MS,
+      SPACE_VARIANTS_RETRY_MS
+    ]);
+    // Work that is elsewhere, or a stop that is not about reach, waits as it did.
+    expect(spaceVariantsRetryMs({ kind: 'waiting' }, 0)).toBe(SPACE_VARIANTS_RETRY_MS);
+    expect(spaceVariantsRetryMs({ kind: 'stopped', code: 'DISK_FULL' }, 3)).toBe(
+      SPACE_VARIANTS_RETRY_MS
+    );
   });
 
   it('a space on Soty’s standard pictures draws none: the agent renders the end frame itself', async () => {
@@ -247,7 +300,9 @@ describe('handing an R2 Launch’s variations to this computer’s Soty (T119)',
   });
 
   it('stops at the first set this computer cannot make', async () => {
-    const away = deps({ canRestitch: vi.fn(async () => 'unreachable' as const) });
+    const away = deps({
+      agent: vi.fn(async () => ({ restitch: 'unreachable' as const, together: false }))
+    });
     expect(
       await runSpaceVariantSets(
         {
@@ -261,7 +316,9 @@ describe('handing an R2 Launch’s variations to this computer’s Soty (T119)',
         away.deps
       )
     ).toEqual({ kind: 'stopped', code: SPACE_VARIANTS_UNREACHABLE });
-    expect(away.deps.canRestitch).toHaveBeenCalledTimes(1);
+    // Asked once per pass (and its quick repeats), not once per set.
+    expect(away.deps.agent).toHaveBeenCalledTimes(1 + SPACE_VARIANTS_REACH_RETRY_MS.length);
+    expect(away.deps.run).not.toHaveBeenCalled();
   });
 
   it('hands over only an R2 generation’s unfinished sets while it prepares', () => {
@@ -289,5 +346,277 @@ describe('handing an R2 Launch’s variations to this computer’s Soty (T119)',
       []
     );
     expect(spaceLaunchVariantSets(generation('accepted', null))).toEqual([]);
+  });
+});
+
+/**
+ * Several variations with the agent at once. A fake agent that holds every run until the test
+ * lets it go shows which runs are with it together.
+ */
+function heldAgent(overrides: Partial<SpaceCatalogVariantsDeps> = {}) {
+  const held = new Map<string, (failure?: Error) => void>();
+  const order: string[] = [];
+  let peak = 0;
+  let asks = 0;
+  let peakAsks = 0;
+  const f = deps({
+    agent: vi.fn(async () => ({ restitch: 'yes' as const, together: true })),
+    run: vi.fn(async ({ setId, index }) => {
+      asks += 1;
+      peakAsks = Math.max(peakAsks, asks);
+      await Promise.resolve();
+      asks -= 1;
+      return { ...runAnswer(index), operationId: `${setId}#${index}` };
+    }) as never,
+    process: vi.fn(
+      request =>
+        new Promise((resolve, reject) => {
+          order.push(request.operationId);
+          held.set(request.operationId, failure => {
+            held.delete(request.operationId);
+            if (failure) reject(failure);
+            else resolve({ operationId: request.operationId, state: 'succeeded', materialId: 'o' });
+          });
+          peak = Math.max(peak, held.size);
+        })
+    ) as never,
+    ...overrides
+  });
+  return {
+    deps: f.deps,
+    held,
+    order,
+    peak: () => peak,
+    peakAsks: () => peakAsks,
+    /** Lets the promise jobs of the pass run until it is waiting on the agent again. */
+    settle: async () => {
+      for (let turn = 0; turn < 200; turn++) await Promise.resolve();
+    }
+  };
+}
+
+describe('handing several variations to the agent at once', () => {
+  const A = '05797000-0000-4000-8000-00000000000a';
+  const B = '05797000-0000-4000-8000-00000000000b';
+  const pass = (sets: SpaceVariantSetWork[] | (() => SpaceVariantSetWork[])) => ({
+    teamId: TEAM,
+    sets,
+    signal: new AbortController().signal
+  });
+
+  it('keeps three with the agent, set by set, and asks the server for one run at a time', async () => {
+    const agent = heldAgent();
+    const done = runSpaceVariantSets(
+      pass([
+        { setId: A, count: 4 },
+        { setId: B, count: 2 }
+      ]),
+      agent.deps
+    );
+    await agent.settle();
+    // The first three are of one video: they share its download and its prepared body.
+    expect([...agent.held.keys()]).toEqual([`${A}#0`, `${A}#1`, `${A}#2`]);
+    agent.held.get(`${A}#1`)!();
+    await agent.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`, `${A}#2`, `${A}#3`]);
+    agent.held.get(`${A}#0`)!();
+    agent.held.get(`${A}#2`)!();
+    await agent.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#3`, `${B}#0`, `${B}#1`]);
+    for (const release of [...agent.held.values()]) release();
+    expect(await done).toEqual({ kind: 'done' });
+    expect(agent.order).toEqual([`${A}#0`, `${A}#1`, `${A}#2`, `${A}#3`, `${B}#0`, `${B}#1`]);
+    expect(agent.peak()).toBe(SPACE_VARIANTS_TOGETHER);
+    // Opening a run makes the «Restitched» folder on first use and reserves the output's name.
+    expect(agent.peakAsks()).toBe(1);
+  });
+
+  it('gives an agent from before the capability one variation at a time', async () => {
+    const agent = heldAgent({
+      agent: vi.fn(async () => ({ restitch: 'yes' as const, together: false }))
+    });
+    const done = runSpaceVariantSets(pass([{ setId: A, count: 3 }]), agent.deps);
+    for (const id of [`${A}#0`, `${A}#1`, `${A}#2`]) {
+      await agent.settle();
+      // Its findings were one slot for all runs: two videos at once could swap them.
+      expect([...agent.held.keys()]).toEqual([id]);
+      agent.held.get(id)!();
+    }
+    expect(await done).toEqual({ kind: 'done' });
+    expect(agent.peak()).toBe(1);
+  });
+
+  it('opens no more runs once one says this computer cannot make them', async () => {
+    const agent = heldAgent();
+    const done = runSpaceVariantSets(pass([{ setId: A, count: 6 }]), agent.deps);
+    await agent.settle();
+    agent.held.get(`${A}#0`)!(Object.assign(new Error('x'), { code: 'DISK_FULL' }));
+    await agent.settle();
+    // The two already with the agent go on; nothing new joins them.
+    expect([...agent.held.keys()]).toEqual([`${A}#1`, `${A}#2`]);
+    for (const release of [...agent.held.values()]) release();
+    expect(await done).toEqual({ kind: 'stopped', code: 'DISK_FULL' });
+    expect(agent.order).toHaveLength(3);
+    expect(agent.deps.cancel).not.toHaveBeenCalled();
+  });
+
+  it('takes the next variation from the list as it is when a lane is free', async () => {
+    const agent = heldAgent();
+    let list: SpaceVariantSetWork[] = [{ setId: A, count: 1 }];
+    const done = runSpaceVariantSets(
+      pass(() => list),
+      agent.deps
+    );
+    await agent.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`]);
+    // A second video joins while the first is being made; the made one leaves the list.
+    list = [{ setId: B, count: 3 }];
+    agent.held.get(`${A}#0`)!();
+    await agent.settle();
+    // Every lane is back at work, not only the one that was busy.
+    expect([...agent.held.keys()]).toEqual([`${B}#0`, `${B}#1`, `${B}#2`]);
+    for (const release of [...agent.held.values()]) release();
+    expect(await done).toEqual({ kind: 'done' });
+  });
+
+  it('waits for a run of its own to end when the server still refuses a held name', async () => {
+    // A server from before the fix refuses the second variation of one video NAME_CONFLICT
+    // while the first holds the name. That is not a stop: the name frees when the run ends.
+    const agent = heldAgent();
+    let refusals = 0;
+    let firstEnded = false;
+    vi.mocked(agent.deps.run).mockImplementation(async ({ setId, index }) => {
+      if (index > 0 && !firstEnded) {
+        refusals += 1;
+        throw Object.assign(new Error('x'), { code: 'NAME_CONFLICT' });
+      }
+      return { ...runAnswer(index), operationId: `${setId}#${index}` } as never;
+    });
+    const done = runSpaceVariantSets(pass([{ setId: A, count: 2 }]), agent.deps);
+    await agent.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`]);
+    expect(refusals).toBe(1);
+    firstEnded = true;
+    agent.held.get(`${A}#0`)!();
+    await agent.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#1`]);
+    agent.held.get(`${A}#1`)!();
+    expect(await done).toEqual({ kind: 'done' });
+    // With nothing of its own in the way the refusal is what it was: a stop.
+    const alone = heldAgent({
+      run: vi.fn(async () => {
+        throw Object.assign(new Error('x'), { code: 'NAME_CONFLICT' });
+      }) as never
+    });
+    expect(await runSpaceVariantSets(pass([{ setId: A, count: 2 }]), alone.deps)).toEqual({
+      kind: 'stopped',
+      code: 'NAME_CONFLICT'
+    });
+  });
+});
+
+describe('the page’s runner of passes', () => {
+  const A = '05797000-0000-4000-8000-00000000000a';
+  const B = '05797000-0000-4000-8000-00000000000b';
+  const C = '05797000-0000-4000-8000-00000000000c';
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  function mount(agent: ReturnType<typeof heldAgent>, sets: SpaceVariantSetWork[]) {
+    const onMade = vi.fn();
+    const onStopped = vi.fn();
+    const hook = renderHook(
+      (props: { active: boolean; sets: SpaceVariantSetWork[] }) =>
+        useSpaceCatalogVariantRunner({
+          active: props.active,
+          teamId: TEAM,
+          sets: props.sets,
+          onMade,
+          onStopped,
+          deps: agent.deps
+        }),
+      { initialProps: { active: true, sets } }
+    );
+    const settle = () => act(() => agent.settle());
+    return { hook, onMade, onStopped, settle };
+  }
+
+  it('never starts a second pass beside the first when the list changes', async () => {
+    const agent = heldAgent();
+    const one = (setId: string) => ({ setId, count: 1 });
+    const page = mount(agent, [one(A), one(B), one(C)]);
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`, `${B}#0`, `${C}#0`]);
+    // The first is made and leaves the list. The pass used to be left and begun again here:
+    // the agent answered "already making" for the two still with it, and each restart would
+    // now add three runs of its own.
+    await act(async () => agent.held.get(`${A}#0`)!());
+    page.hook.rerender({ active: true, sets: [one(B), one(C)] });
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${B}#0`, `${C}#0`]);
+    expect(agent.order).toEqual([`${A}#0`, `${B}#0`, `${C}#0`]);
+    expect(agent.deps.agent).toHaveBeenCalledTimes(1);
+    expect(page.onMade).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      for (const release of [...agent.held.values()]) release();
+    });
+    await page.settle();
+    expect(agent.peak()).toBe(3);
+  });
+
+  it('starts the next pass at once for a list that changed after the last one ended', async () => {
+    const agent = heldAgent();
+    const page = mount(agent, [{ setId: A, count: 1 }]);
+    await page.settle();
+    await act(async () => agent.held.get(`${A}#0`)!());
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(1);
+    page.hook.rerender({ active: true, sets: [{ setId: B, count: 1 }] });
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${B}#0`]);
+    expect(agent.deps.agent).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks for an agent that is not there after 2 s, 4 s, … and says so quietly each time', async () => {
+    vi.useFakeTimers();
+    const agent = heldAgent({
+      agent: vi.fn(async () => ({ restitch: 'unreachable' as const, together: false }))
+    });
+    const page = mount(agent, [{ setId: A, count: 1 }]);
+    const looksPerPass = 1 + SPACE_VARIANTS_REACH_RETRY_MS.length;
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(looksPerPass);
+    expect(page.onStopped).toHaveBeenLastCalledWith(SPACE_VARIANTS_UNREACHABLE);
+    await act(() => vi.advanceTimersByTimeAsync(1999));
+    expect(agent.deps.agent).toHaveBeenCalledTimes(looksPerPass);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(2 * looksPerPass);
+    await act(() => vi.advanceTimersByTimeAsync(3999));
+    expect(agent.deps.agent).toHaveBeenCalledTimes(2 * looksPerPass);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(3 * looksPerPass);
+  });
+
+  it('opens no run after the creation is no longer shown, and lets the ones in flight end', async () => {
+    const agent = heldAgent();
+    const sets = [{ setId: A, count: 5 }];
+    const page = mount(agent, sets);
+    await page.settle();
+    expect(agent.held.size).toBe(3);
+    page.hook.rerender({ active: false, sets });
+    await act(async () => {
+      for (const release of [...agent.held.values()]) release();
+    });
+    await page.settle();
+    expect(agent.order).toHaveLength(3);
+    // Shown again: a new pass, and only after the old one has let go of the agent.
+    page.hook.rerender({ active: true, sets });
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(2);
+    expect(agent.held.size).toBe(3);
   });
 });

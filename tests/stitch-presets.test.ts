@@ -286,6 +286,79 @@ describe('preparing the body (D6)', () => {
     expect(args).not.toContain('-to');
   });
 
+  it('cuts the picture by count and leaves the sound to the length when nothing is fitted', () => {
+    const args = buildBodyRemuxArgs({
+      input: '/videos/creative.mp4',
+      output: '/cache/body.mp4',
+      startSeconds: 3.23737,
+      endSeconds: 101.154037,
+      videoTimescale: 15360,
+      frameRate: 60
+    });
+    expect(valueAfter(args, '-frames:v')).toBe('5875');
+    expect(args).not.toContain('-af');
+    expect(args).not.toContain('-bsf:v');
+  });
+
+  it('fits the sound with silence past the cut and still copies exactly the same pictures', () => {
+    const args = buildBodyRemuxArgs({
+      input: '/videos/creative.mp4',
+      output: '/cache/tail.mp4',
+      startSeconds: 3.23737,
+      endSeconds: 101.154037,
+      videoTimescale: 15360,
+      frameRate: 60,
+      audioSeconds: 97.966667
+    });
+    expect(valueAfter(args, '-c:v')).toBe('copy');
+    // `-frames:v` would end the sound where the picture's last packet ends (FFmpeg stops the
+    // other streams of an output with the counted one), so the silence would never be written.
+    expect(args).not.toContain('-frames:v');
+    // Zero for every kept packet: a negative value drops packets at random.
+    expect(valueAfter(args, '-bsf:v')).toBe('noise=drop=floor(n/5875)');
+    // The source's sound only up to the cut — never the old end card's — then silence.
+    expect(valueAfter(args, '-af')).toBe(
+      'aresample=async=1:first_pts=0,atrim=end=97.916667,apad=whole_dur=97.966667'
+    );
+    // The length bounds the sound now; the picture is bounded by its count.
+    expect(valueAfter(args, '-t')).toBe('97.966667');
+  });
+
+  it('cuts a sound that is the longer one instead of padding it', () => {
+    const args = buildBodyRemuxArgs({
+      input: '/videos/creative.mp4',
+      output: '/cache/tail.mp4',
+      startSeconds: 0,
+      endSeconds: 20,
+      videoTimescale: 15360,
+      frameRate: 30,
+      audioSeconds: 19.9
+    });
+    expect(valueAfter(args, '-af')).toBe(
+      'aresample=async=1:first_pts=0,atrim=end=19.9,apad=whole_dur=19.9'
+    );
+    // Never shorter than the range: the picture still needs all of its packets read.
+    expect(valueAfter(args, '-t')).toBe('20');
+    expect(valueAfter(args, '-bsf:v')).toBe('noise=drop=floor(n/600)');
+  });
+
+  it('refuses a fitted sound it cannot make', () => {
+    const base = {
+      input: '/videos/creative.mp4',
+      output: '/cache/tail.mp4',
+      startSeconds: 0,
+      endSeconds: 20,
+      videoTimescale: 15360
+    };
+    expect(() => buildBodyRemuxArgs({ ...base, frameRate: 30, audioSeconds: 0 })).toThrow(
+      StitchArgumentError
+    );
+    // Without a frame rate the picture cannot be counted, and `-t` would then cut it too.
+    expect(() => buildBodyRemuxArgs({ ...base, frameRate: 0, audioSeconds: 20.05 })).toThrow(
+      StitchArgumentError
+    );
+  });
+
   it('omits an -ss of zero rather than seeking to the start', () => {
     const args = buildBodyRemuxArgs({
       input: '/videos/creative.mp4',

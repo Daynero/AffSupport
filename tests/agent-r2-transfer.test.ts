@@ -10,6 +10,7 @@ import { SpaceR2Transfer } from '../apps/agent/src/team-bridge/r2-transfer';
 import { TeamSourceCache } from '../apps/agent/src/team-bridge/source-cache';
 import { removeTemporaryDirectory } from './support/temp-dir';
 import {
+  createCachedSpaceTransfer,
   TeamSourceIntegrityError,
   TeamTransferClient
 } from '../apps/agent/src/team-bridge/transfer';
@@ -274,7 +275,7 @@ describe('agent R2 output upload (057 T033)', () => {
       threadBudget: () => null,
       retryDelayMs: 0,
       sourceCache: {
-        placeContent: async () => false,
+        placeContent: async () => null,
         keepContent: async (contentId, bytes, file) => {
           kept.push([contentId, bytes, file]);
         }
@@ -437,7 +438,7 @@ describe('agent R2 source download (057 T033)', () => {
     const transfer = new SpaceR2Transfer({
       fetchImpl: cloud.fetchImpl,
       temporaryRoot: path.join(root, 'tampered'),
-      sourceCache: { placeContent: async () => false, keepContent },
+      sourceCache: { placeContent: async () => null, keepContent },
       retryDelayMs: 0
     });
     const failure = await transfer
@@ -497,5 +498,145 @@ describe('TeamTransferClient picks the storage by address (057 T033)', () => {
     );
     expect(paths.some(entry => entry.includes('drive-transfer'))).toBe(false);
     expect(paths[0]).toBe('/functions/v1/space-storage/agent/source');
+  });
+
+  /*
+   * The transfer the tools run on. Every variation of a catalog is its own run over the same
+   * video; the plain client above has no content cache, so each of them downloaded it whole
+   * (measured: five catalogs over one 42 MB video read 212 MB).
+   */
+  it('reads one video once for every run of the tools, and hashes a held copy once', async () => {
+    const cloud = fakeCloud();
+    const cache = new TeamSourceCache({ root: path.join(root, 'tools-cache') });
+    const placed = vi.spyOn(cache, 'placeContent');
+    const client = createCachedSpaceTransfer({
+      fetchImpl: cloud.fetchImpl,
+      temporaryRoot: root,
+      sourceCache: cache
+    });
+    const read = () =>
+      client.downloadSource(
+        { operationId: OPERATION, transferUrl: SOURCE_URL, grant: grant('process_input') },
+        new AbortController().signal
+      );
+    const first = await read();
+    await first.cleanup();
+    const reads = cloud.state.rangeReads;
+    for (let run = 0; run < 3; run += 1) {
+      const next = await read();
+      try {
+        expect(next.sourceChecksum).toBe(md5(source));
+        expect((await readFile(next.file)).equals(source)).toBe(true);
+      } finally {
+        await next.cleanup();
+      }
+    }
+    expect(cloud.state.rangeReads).toBe(reads);
+    // Each run still asks the server: the ticket keeps its authorization in the loop.
+    expect(cloud.state.sourceTrades).toBe(4);
+    // The checksum comes from the read that verified the held copy, not from a second one.
+    expect(await placed.mock.results.at(-1)!.value).toEqual({ md5: md5(source) });
+  });
+
+  it('reads a video once when several runs ask for it at the same moment', async () => {
+    const cloud = fakeCloud();
+    const client = createCachedSpaceTransfer({
+      fetchImpl: cloud.fetchImpl,
+      temporaryRoot: root,
+      sourceCache: new TeamSourceCache({ root: path.join(root, 'tools-cache-together') })
+    });
+    const read = () =>
+      client.downloadSource(
+        { operationId: OPERATION, transferUrl: SOURCE_URL, grant: grant('process_input') },
+        new AbortController().signal
+      );
+    // Three variations of one video, handed over together: none of them finds it held yet.
+    const together = await Promise.all([read(), read(), read()]);
+    try {
+      // One read of the 33 MiB (two ranges), not three.
+      expect(cloud.state.rangeReads).toBe(2);
+      expect(cloud.state.sourceTrades).toBe(3);
+      for (const one of together) {
+        expect((await readFile(one.file)).equals(source)).toBe(true);
+        expect(one.sourceChecksum).toBe(md5(source));
+      }
+      // Each run has its own workspace: one ending does not take the others' file away.
+      expect(new Set(together.map(one => one.workspace)).size).toBe(3);
+    } finally {
+      for (const one of together) await one.cleanup();
+    }
+  });
+
+  it('lets a waiting run read for itself when the read it waited for fails', async () => {
+    const tampered = Buffer.from(source);
+    tampered[9] = (tampered[9]! + 1) % 256;
+    let serveBroken = true;
+    const cloud = fakeCloud();
+    const broken = fakeCloud({ servedSource: tampered });
+    // The first run's bytes arrive damaged; whoever reads after it gets the real ones.
+    const fetchImpl = ((...call: Parameters<typeof fetch>) => {
+      const ranged = new Headers(call[1]?.headers).has('range');
+      if (ranged && serveBroken) {
+        return broken.fetchImpl(...call).finally(() => {
+          if (broken.state.rangeReads >= 2) serveBroken = false;
+        });
+      }
+      return cloud.fetchImpl(...call);
+    }) as typeof fetch;
+    const client = createCachedSpaceTransfer({
+      fetchImpl,
+      temporaryRoot: root,
+      sourceCache: new TeamSourceCache({ root: path.join(root, 'tools-cache-failed-first') })
+    });
+    const read = () =>
+      client.downloadSource(
+        { operationId: OPERATION, transferUrl: SOURCE_URL, grant: grant('process_input') },
+        new AbortController().signal
+      );
+    const settled = await Promise.allSettled([read(), read()]);
+    // Whichever of the two became the reader got the damaged bytes and failed its check…
+    const failed = settled.filter(one => one.status === 'rejected');
+    expect(failed).toHaveLength(1);
+    expect((failed[0] as PromiseRejectedResult).reason).toBeInstanceOf(TeamSourceIntegrityError);
+    // …and the one that waited did not inherit the failure: it read the video itself.
+    const made = settled.find(one => one.status === 'fulfilled');
+    if (made?.status !== 'fulfilled') throw new Error('the waiting run did not finish');
+    try {
+      expect((await readFile(made.value.file)).equals(source)).toBe(true);
+      expect(cloud.state.rangeReads).toBe(2);
+    } finally {
+      await made.value.cleanup();
+    }
+  });
+
+  it('never hands the tools a held copy whose bytes changed on disk', async () => {
+    const cloud = fakeCloud();
+    const cache = new TeamSourceCache({ root: path.join(root, 'tools-cache-tampered') });
+    const client = createCachedSpaceTransfer({
+      fetchImpl: cloud.fetchImpl,
+      temporaryRoot: root,
+      sourceCache: cache
+    });
+    const read = () =>
+      client.downloadSource(
+        { operationId: OPERATION, transferUrl: SOURCE_URL, grant: grant('process_input') },
+        new AbortController().signal
+      );
+    const first = await read();
+    await first.cleanup();
+    const held = cache.contentPathFor(await contentIdOf(source), source.length);
+    const tampered = Buffer.from(source);
+    tampered[7] = (tampered[7]! + 1) % 256;
+    await writeFile(held, tampered);
+    const reads = cloud.state.rangeReads;
+    const second = await read();
+    try {
+      // The copy failed its own identity: it is dropped and the video is read from R2 again.
+      expect(cloud.state.rangeReads).toBeGreaterThan(reads);
+      expect((await readFile(second.file)).equals(source)).toBe(true);
+      expect(second.sourceChecksum).toBe(md5(source));
+    } finally {
+      await second.cleanup();
+    }
   });
 });
