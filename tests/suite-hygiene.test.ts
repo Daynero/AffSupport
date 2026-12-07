@@ -4,15 +4,17 @@ import { describe, expect, it } from 'vitest';
 
 const TEST_DIRECTORY = path.join(import.meta.dirname, '.');
 
-function testFiles(): string[] {
-  return readdirSync(TEST_DIRECTORY)
+// Read once, while this file is collected: some 1,500 files off a cold USB disk took longer
+// than a test's timeout when each test read them for itself.
+const SOURCES = new Map(
+  readdirSync(TEST_DIRECTORY)
     .filter(name => name.endsWith('.test.ts') || name.endsWith('.test.tsx'))
-    .sort();
-}
+    .sort()
+    .map(name => [name, readFileSync(path.join(TEST_DIRECTORY, name), 'utf8')])
+);
 
-function read(name: string): string {
-  return readFileSync(path.join(TEST_DIRECTORY, name), 'utf8');
-}
+const testFiles = (): string[] => [...SOURCES.keys()];
+const read = (name: string): string => SOURCES.get(name) ?? '';
 
 /**
  * Sleeping is legitimate in exactly two shapes, and both are about the code

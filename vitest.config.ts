@@ -93,13 +93,18 @@ export default defineConfig({
           name: 'unit',
           globalSetup: ['tests/support/isolated-agent-state.ts'],
           env: { AGENT_SUPPORT_DIRECTORY_NAME: `${stateNamespace}-unit` },
-          // A multi-step instrumented flow needs more than the 5s allowed to
-          // one individual Testing Library query in setup-dom.ts. These are
-          // hang watchdogs; explicit performance assertions stay unchanged.
-          testTimeout: coverageRun ? 15_000 : 5_000,
-          hookTimeout: coverageRun ? 30_000 : 10_000,
-          // CI runners (Windows above all) are loaded and slow, and a UI test that races there
-          // must not stop a release for an hour. One retry on CI only; a real failure fails twice.
+          // A multi-step flow needs more than the 5s allowed to one individual
+          // Testing Library query in setup-dom.ts. These are hang watchdogs;
+          // explicit performance assertions stay unchanged. Hosted runners get
+          // the same room as an instrumented run: they are slower than a laptop
+          // and CI now overlaps shards there, so a test that takes 3s alone
+          // must not fail for taking 6s beside two others.
+          testTimeout: coverageRun || process.env.CI ? 15_000 : 5_000,
+          hookTimeout: coverageRun || process.env.CI ? 30_000 : 10_000,
+          // One retry on CI only; a real failure fails twice. It stays because
+          // one lost race among thousands of tests must not cost a release a
+          // rebuild — and it is not silent: the progress reporter names every
+          // test that passed only on retry, to be fixed like any other bug.
           retry: process.env.CI ? 1 : 0,
           include: ['tests/**/*.test.{ts,tsx}'],
           exclude: ['**/node_modules/**', '**/dist/**', 'release/**', 'tests/**/*-e2e.test.ts']

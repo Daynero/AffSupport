@@ -12,6 +12,7 @@ import { SpaceComingSoon } from '../apps/web/src/team/SpaceComingSoon';
 import { SpaceStatePanel } from '../apps/web/src/team/workspace/SpaceStatePanel';
 import { makeClient, makeTeam } from './team-space-fixtures';
 import { adminAuthStub } from './support/auth-stub';
+import './support/preload-workspace';
 
 /**
  * US4 — the membership lifecycle has no dead ends.
