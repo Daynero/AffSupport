@@ -2,21 +2,30 @@
  * Where the Mac packages of a release are built, and what the hosted build needs.
  *
  * Packaging both Mac targets is the heaviest thing a release does, and until
- * now it was done on the owner's laptop: twenty minutes of compiling, signing
- * and waiting for Apple during which the machine could do nothing else and
- * could not be closed. The hosted build does the same work with the same
- * scripts on GitHub's Macs, started with the release rather than after
- * everything else, and the laptop only collects the result and checks it.
+ * now all of it was done on the owner's laptop: twenty minutes of compiling,
+ * signing and waiting for Apple during which the machine could do nothing else.
+ *
+ * The work is now divided by what it needs. Building the app -- the install,
+ * the compile, the copying -- needs nothing secret, so GitHub's Macs do it,
+ * started with the release rather than after everything else. Vouching for it
+ * needs the Developer ID and the notary's credentials, and those stay where
+ * they are: the release machine collects the app, signs over it, has Apple
+ * notarize it, makes the disk image and signs that too
+ * (scripts/finish-mac-package.sh, scripts/package-dmg.sh). No secret of the
+ * release is given to GitHub at all.
+ *
+ * The workflow can also be asked to sign there (`trust=developer-id`), with
+ * the identity in a GitHub Environment. The release runner does not ask for
+ * that; it is kept for a day the owner decides otherwise, and has never been
+ * proven with a real identity.
  *
  * This module is the one place that names the pieces, so the workflow, the
  * runner, the preflight and the owner's setup script cannot drift apart: a test
  * holds each of them to the names below.
  *
  * What is deliberately NOT here: the key that signs the release manifest and
- * the seed that signs update descriptors. Those stay on the release machine.
- * A hosted environment that leaks can then produce a signed, notarized app --
- * which is bad -- but cannot make a single installed copy accept it as an
- * update, because nothing it holds can sign what installed copies trust.
+ * the seed that signs update descriptors. Those stay on the release machine
+ * whichever way the app is signed.
  */
 
 /** The workflow file, as `gh workflow run` names it. */
@@ -95,7 +104,25 @@ export function missingCloudSecrets(present) {
 /** The two targets a release ships, in the order they are named everywhere. */
 export const MACOS_CLOUD_TARGETS = Object.freeze(['arm64', 'x64']);
 
-/** The artifact of one target: the image, the archive and their digests. */
+/**
+ * What a hosted build may be asked to do about trust.
+ *
+ * `adhoc`: build the app, sign it ad-hoc so it is whole, and stop -- no disk
+ * image, no secret. `developer-id`: sign, notarize and image it there, with the
+ * environment's secrets.
+ */
+export const MACOS_CLOUD_TRUSTS = Object.freeze(['adhoc', 'developer-id']);
+
+/** What the release runner asks for: the app only. The trust is added here. */
+export const MACOS_CLOUD_BUILD_TRUST = 'adhoc';
+
+/** The signing chain's own account of what it signed, which travels with the archive. */
+export const MACOS_CLOUD_SUMMARY = 'signing.json';
+
+/**
+ * The artifact of one target: the archive of the app, its digest and the
+ * signing summary -- and, from a build that signed there, the image too.
+ */
 export const macosCloudPackageArtifact = arch => `macos-${arch}-package`;
 
 /** The artifact that vouches for the whole run, published only after both targets passed. */
@@ -131,13 +158,19 @@ const sealedFile = file =>
  * is made where the proof is written (`seal`) and where it is read (the release
  * runner), so the two cannot disagree about what a proof is.
  *
+ * What a proof names depends on what was asked. An ad-hoc build made the app
+ * and nothing else: its proof names the archive and the signing summary, and
+ * an image in it would be one nobody asked for. A Developer ID build made the
+ * image as well, and its proof must name it.
+ *
  * @param {any} proof
  * @param {{sourceSha: string, workflowRunId: string, trust: string, nativeUpdates: string, names?: Record<string, string>}} binding
  */
 export function validateMacosCloudEvidence(proof, binding) {
   const targets = MACOS_CLOUD_TARGETS.map(arch => `macos-${arch}`);
+  const imaged = binding.trust === 'developer-id';
   const signedAsAsked = signing =>
-    binding.trust === 'developer-id'
+    imaged
       ? signing?.identity === 'developer-id' &&
         signing.notarized === true &&
         signing.stapled === true &&
@@ -147,7 +180,7 @@ export function validateMacosCloudEvidence(proof, binding) {
     proof?.schemaVersion !== 1 ||
     !/^[a-f0-9]{40}$/u.test(binding.sourceSha ?? '') ||
     !/^\d{1,32}$/u.test(binding.workflowRunId ?? '') ||
-    !['developer-id', 'adhoc'].includes(binding.trust) ||
+    !MACOS_CLOUD_TRUSTS.includes(binding.trust) ||
     !MACOS_CLOUD_NATIVE_UPDATE_POLICIES.includes(binding.nativeUpdates) ||
     proof.sourceSha !== binding.sourceSha ||
     proof.workflowRunId !== binding.workflowRunId ||
@@ -159,12 +192,18 @@ export function validateMacosCloudEvidence(proof, binding) {
     Object.keys(proof.targets).sort().join() !== [...targets].sort().join() ||
     targets.some(target => {
       const made = proof.targets[target];
+      // The release names its images; an archive is the same name with `.zip`.
+      const archiveName = binding.names?.[target]?.replace(/\.dmg$/u, '.zip');
       return (
-        !sealedFile(made?.image) ||
-        !sealedFile(made.archive) ||
-        !made.image.name.endsWith('.dmg') ||
-        made.archive.name !== made.image.name.replace(/\.dmg$/u, '.zip') ||
-        (binding.names && made.image.name !== binding.names[target]) ||
+        !sealedFile(made?.archive) ||
+        !made.archive.name.endsWith('.zip') ||
+        (archiveName && made.archive.name !== archiveName) ||
+        !sealedFile(made.summary) ||
+        made.summary.name !== MACOS_CLOUD_SUMMARY ||
+        (imaged
+          ? !sealedFile(made.image) ||
+            made.image.name !== made.archive.name.replace(/\.zip$/u, '.dmg')
+          : made.image !== undefined) ||
         !signedAsAsked(made.signing)
       );
     })
@@ -185,8 +224,9 @@ export function validateMacosCloudEvidence(proof, binding) {
         return [
           target,
           {
-            image: file(made.image),
+            ...(imaged ? { image: file(made.image) } : {}),
             archive: file(made.archive),
+            summary: file(made.summary),
             signing: {
               identity: made.signing.identity,
               teamId: made.signing.teamId ?? null,

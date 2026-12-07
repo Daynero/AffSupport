@@ -2,6 +2,14 @@
 # One-time setup of the hosted Mac build. Run by the owner, by hand, on the
 # release machine -- never by an agent and never in CI.
 #
+# A release needs only step 3 of this (`--only=inputs`). The hosted build is
+# asked for the app alone and is given no secret: the Developer ID signature,
+# the notarization and the disk image are made on the release machine
+# (scripts/finish-mac-package.sh). Steps 1 and 2 are for a hosted build that
+# signs on GitHub instead (`trust=developer-id`) -- a path the runner does not
+# ask for and no run has proved, kept for the day the owner decides the
+# identity may live in GitHub.
+#
 #   zsh scripts/release-cloud-secrets.sh            everything, with one question before any change
 #   zsh scripts/release-cloud-secrets.sh --dry-run  say what would be done and stop
 #
