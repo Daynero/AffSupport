@@ -313,8 +313,16 @@ describeRequiring(ffmpegBinaries, 'a result with its repeats stored once', () =>
       reason: 'small'
     });
     await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
-    // Nothing repeats in a moving picture with a tone under it.
-    const moving = await join('moving', [body]);
+    // Nothing repeats in a moving picture with noise under it. (A steady tone will not do for
+    // this: its samples come round again, and an encoder may well write the same bytes twice.)
+    const noisy = await part(
+      'noisy.mp4',
+      'testsrc2=size=320x240:rate=30:duration=6',
+      'anoisesrc=color=white:sample_rate=48000:amplitude=0.2:seed=7',
+      6,
+      30
+    );
+    const moving = await join('moving', [noisy]);
     expect(await writeSharedRepeats({ joined: moving, output, minSharedBytes: 1 })).toEqual({
       ok: false,
       reason: 'small'
