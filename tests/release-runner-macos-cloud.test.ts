@@ -26,7 +26,7 @@ import {
   missingCloudSecrets,
   validateMacosCloudEvidence
 } from '../scripts/lib/release/macos-cloud.mjs';
-import { createStepAdapter } from '../scripts/lib/release/step-adapter.mjs';
+import { createStepAdapter, neverGivenARunner } from '../scripts/lib/release/step-adapter.mjs';
 import {
   ATTENDED_UNTIL,
   STEP_IDS,
@@ -741,6 +741,70 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
           attendedUntil: adapter.attendedUntil()
         })
       ).toMatchObject({ code: 'MACOS_CI_FAILED', phase: 1 });
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'starts the build once more when GitHub never found a machine for one of its jobs',
+    async () => {
+      // Hosted run 47926674248: Intel green in seven minutes, ARM cancelled by
+      // GitHub after a quarter of an hour in the queue, the seal never reached.
+      const unstarted: View[] = [
+        {
+          status: 'completed',
+          conclusion: 'failure',
+          jobs: [
+            {
+              name: 'package (x64)',
+              conclusion: 'success',
+              steps: [{ name: 'Package, sign and notarize the app', conclusion: 'success' }]
+            },
+            { name: 'package (arm64)', conclusion: 'cancelled', steps: [] },
+            { name: 'seal', conclusion: 'skipped', steps: [] }
+          ]
+        }
+      ];
+      // Nothing of the release ran in that job, so nothing is known against it.
+      expect(neverGivenARunner(unstarted[0] as Parameters<typeof neverGivenARunner>[0])).toBe(true);
+      // A job swept away because another really failed is not the same thing.
+      expect(
+        neverGivenARunner({
+          jobs: [
+            { conclusion: 'failure', steps: [{ name: 'Build and check', conclusion: 'failure' }] },
+            { conclusion: 'cancelled', steps: [] }
+          ]
+        })
+      ).toBe(false);
+      // Nor is one that was cancelled halfway, nor a run with nothing wrong in it.
+      expect(
+        neverGivenARunner({ jobs: [{ conclusion: 'cancelled', steps: [{ name: 'Set up job' }] }] })
+      ).toBe(false);
+      expect(neverGivenARunner({ jobs: [{ conclusion: 'success', steps: [] }] })).toBe(false);
+
+      const second = await fixture({ ...built('202'), script: [unstarted, green] });
+      expect(await second.adapter.early('macos_package', {}, { signal: null })).toMatchObject({
+        ok: true,
+        workflowRunId: '202'
+      });
+      expect(await second.adapter.execute('macos_package')).toMatchObject({ ok: true });
+      expect(dispatches(await second.calls())).toHaveLength(2);
+      const retry = (await second.events()).find(event => event.type === 'remote_retry')?.payload;
+      expect(retry).toMatchObject({ stepId: 'macos_package', workflowRunId: '201' });
+      expect(String(retry?.reason)).toContain('package (arm64)');
+      expect(String(retry?.reason)).toContain('before any runner took it');
+
+      // Once. A second run left unstarted is said to the owner, in those words.
+      const twice = await fixture({ script: [unstarted, unstarted] });
+      const stopped = (await twice.adapter.early('macos_package', {}, { signal: null })) as {
+        ok: boolean;
+        error: { code: string; subject: string };
+      };
+      expect(stopped).toMatchObject({ ok: false, error: { code: 'GATE_FAILED' } });
+      expect(stopped.error.subject).toContain('macOS workflow run 202 ended failure');
+      expect(stopped.error.subject).toContain('before any runner took it');
+      expect(dispatches(await twice.calls())).toHaveLength(2);
     },
     30_000
   );

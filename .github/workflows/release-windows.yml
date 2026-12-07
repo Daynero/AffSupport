@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_sha || github.sha }}
 
@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -98,7 +98,7 @@ jobs:
       matrix:
         shards: ['1,2', '3,4', '5,6', '7,8']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_sha || github.sha }}
 
@@ -110,7 +110,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -131,7 +131,7 @@ jobs:
       - name: Restore the media test packages
         id: media-cache
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ~/apt-archives
           key: apt-media-ubuntu-24.04
@@ -156,10 +156,13 @@ jobs:
             echo "key=apt-media-ubuntu-24.04-$digest" >> "$GITHUB_OUTPUT"
           fi
 
+      # The four jobs download the same files and would save them under the same
+      # key at the same moment: one is let in and the other three are told the
+      # key is taken, as a warning on a green run. So one job saves.
       - name: Keep the media test packages for the next run
-        if: steps.media.outputs.key != '' && steps.media-cache.outputs.cache-matched-key != steps.media.outputs.key
+        if: matrix.shards == '1,2' && steps.media.outputs.key != '' && steps.media-cache.outputs.cache-matched-key != steps.media.outputs.key
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ~/apt-archives
           key: ${{ steps.media.outputs.key }}
@@ -202,7 +205,7 @@ jobs:
     # The first run compiles FFmpeg from source; later runs restore it from cache.
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_sha || github.sha }}
 
@@ -236,7 +239,7 @@ jobs:
             fi
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -332,7 +335,7 @@ jobs:
 
       - name: Restore the compiled FFmpeg
         id: ffmpeg-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: release/windows/ffmpeg
           key: ffmpeg-win64-${{ steps.ffmpeg-key.outputs.key }}
@@ -397,7 +400,7 @@ jobs:
 
       - name: Save the compiled FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: release/windows/ffmpeg
           key: ffmpeg-win64-${{ steps.ffmpeg-key.outputs.key }}
@@ -588,14 +591,14 @@ jobs:
       # may still be running. `seal` republishes it as `windows-release-evidence`
       # once they have passed.
       - name: Upload the Windows build record
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-build-record
           path: release/windows/release-evidence.json
           if-no-files-found: error
 
       - name: Upload the installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-installer
           path: release/windows/Output/*.exe
@@ -612,12 +615,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_sha || github.sha }}
 
       - name: Download the Windows build record
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: windows-build-record
           path: release/windows
@@ -634,7 +637,7 @@ jobs:
           test "$(jq -r .workflowRunId "$record")" = "$GITHUB_RUN_ID"
 
       - name: Upload Windows execution evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-release-evidence
           path: release/windows/release-evidence.json
@@ -642,7 +645,7 @@ jobs:
 
       - name: Download the installer
         if: ${{ inputs.publish }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: windows-installer
           path: release/windows/Output
