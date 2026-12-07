@@ -457,7 +457,7 @@ async function dispatchAndWatch(
  * worth starting once more before anybody is told the build is red.
  */
 const WORKFLOW_INFRASTRUCTURE_STEP =
-  /^(?:set up job|(?:run )?actions\/(?:checkout|setup-node|cache)|install dependencies|install media test dependencies|restore the compiled ffmpeg|set up msys2|complete job)/iu;
+  /^(?:set up job|(?:run )?actions\/(?:checkout|setup-node|cache|download-artifact|upload-artifact)|install dependencies|install media test dependencies|restore the compiled ffmpeg|set up msys2|download the (?:windows build record|installer)|complete job)/iu;
 
 /**
  * Watches the Windows run from the moment the release starts.

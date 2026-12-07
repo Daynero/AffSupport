@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { releaseArtifactName } from '../packages/shared/src/release';
 import { createJournal, readJournal } from '../scripts/lib/release/journal.mjs';
 import { createStepAdapter } from '../scripts/lib/release/step-adapter.mjs';
@@ -648,6 +648,40 @@ describe('a Mac package that stopped halfway is finished, not started again', ()
     },
     30_000
   );
+});
+
+describe('the hosted workflow builds beside the validation and seals after it', () => {
+  it('lets nothing leave the run before the validation and the build have both passed', async () => {
+    const workflow = await readFile('.github/workflows/release-windows.yml', 'utf8');
+    const build = workflow.slice(workflow.indexOf('\n  build:\n'), workflow.indexOf('\n  seal:\n'));
+    const seal = workflow.slice(workflow.indexOf('\n  seal:\n'));
+    expect(build.length).toBeGreaterThan(0);
+    expect(seal.length).toBeGreaterThan(0);
+    // The build no longer waits for the suite...
+    expect(build).not.toMatch(/^ {4}needs:/mu);
+    // ...and what the release reads exists only once both are green.
+    expect(seal).toContain('needs: [validate-static, validate-suite, build]');
+    expect(build).not.toContain('name: windows-release-evidence');
+    expect(seal).toContain('name: windows-release-evidence');
+    expect(build).not.toContain('gh release upload');
+    expect(seal).toContain('gh release upload');
+    // The published bytes are checked against the record before they are attached.
+    expect(seal.indexOf('sha256sum')).toBeGreaterThan(-1);
+    expect(seal.indexOf('sha256sum')).toBeLessThan(seal.indexOf('gh release upload'));
+    // The artifact the runner attaches from is still the build's own.
+    expect(build).toContain('name: windows-installer');
+  });
+
+  it('runs the suite as four jobs of two shards and never cancels one for another', async () => {
+    const workflow = await readFile('.github/workflows/release-windows.yml', 'utf8');
+    expect(workflow).toContain("shards: ['1,2', '3,4', '5,6', '7,8']");
+    expect(workflow).toContain('fail-fast: false');
+    expect(workflow).toContain('SOTY_SUITE_SHARDS: ${{ matrix.shards }}');
+    // A build-only run of one release does not queue behind another's.
+    expect(workflow).toMatch(
+      /group: \$\{\{ inputs\.publish && 'release-windows-publish' \|\| format\(/u
+    );
+  });
 });
 
 describe('what a signed release needs at its end is asked at its beginning', () => {

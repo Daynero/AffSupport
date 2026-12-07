@@ -92,7 +92,7 @@ jobs:
   # sized for that case.
   validate-suite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -136,8 +136,17 @@ jobs:
           SOTY_SUITE_SHARDS: ${{ matrix.shards }}
         run: node scripts/verify-all.mjs --form=fast --gates=suite
 
+  # Beside the validation, not after it.
+  #
+  # The build waited for the suite to pass before it started, which made the run
+  # as long as the two added together. Nothing the build produces is used until
+  # the whole run is green: the installer and the record of how it was made are
+  # artifacts of this job, and it is `seal` below -- which needs the validation
+  # jobs as well as this one -- that publishes the record under the name the
+  # release reads and attaches the installer to the tag. A red suite therefore
+  # still means no evidence and no published asset; it only no longer means a
+  # build that never began.
   build:
-    needs: [validate-static, validate-suite]
     runs-on: windows-2022
     # The first run compiles FFmpeg from source; later runs restore it from cache.
     timeout-minutes: 120
@@ -524,10 +533,13 @@ jobs:
         shell: bash
         run: node scripts/record-windows-release-evidence.mjs final "release/windows/Output/$(node scripts/release-meta.mjs windows-artifact-name)"
 
-      - name: Upload Windows execution evidence
+      # Not yet evidence: `validation` in this record is a claim about jobs that
+      # may still be running. `seal` republishes it as `windows-release-evidence`
+      # once they have passed.
+      - name: Upload the Windows build record
         uses: actions/upload-artifact@v4
         with:
-          name: windows-release-evidence
+          name: windows-build-record
           path: release/windows/release-evidence.json
           if-no-files-found: error
 
@@ -538,6 +550,52 @@ jobs:
           path: release/windows/Output/*.exe
           if-no-files-found: error
 
+  # The run's verdict: the validation passed and the build passed.
+  #
+  # Only here does the build record become `windows-release-evidence`, the
+  # artifact the release runner reads, and only here is the installer attached
+  # to the tag. Both are bound again to this run and this source first, and the
+  # installer to the digest the record names.
+  seal:
+    needs: [validate-static, validate-suite, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+
+      - name: Download the Windows build record
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-build-record
+          path: release/windows
+
+      - name: Bind the record to this run and source
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.source_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          record=release/windows/release-evidence.json
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(jq -r .sourceSha "$record")" = "$EXPECTED_SHA"
+          test "$(jq -r .workflowRunId "$record")" = "$GITHUB_RUN_ID"
+
+      - name: Upload Windows execution evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-evidence
+          path: release/windows/release-evidence.json
+          if-no-files-found: error
+
+      - name: Download the installer
+        if: ${{ inputs.publish }}
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: release/windows/Output
+
       # Publishing attaches the artifact to the existing immutable release tag.
       # A tag is never rebuilt and an existing asset is never overwritten.
       - name: Attach to the release tag
@@ -547,13 +605,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="v$(node scripts/release-meta.mjs product-version)"
-          artifact="$(node scripts/release-meta.mjs windows-artifact-name)"
+          # Read rather than built: this job installs nothing.
+          version="$(sed -n "s/^export const PRODUCT_VERSION = '\(.*\)';$/\1/p" packages/shared/src/release.ts)"
+          test -n "$version"
+          tag="v$version"
+          shopt -s nullglob
+          installers=(release/windows/Output/*.exe)
+          test "${#installers[@]}" -eq 1
+          installer="${installers[0]}"
+          artifact="$(basename "$installer")"
+          # The bytes about to be published are the ones the record describes.
+          test "$(sha256sum "$installer" | cut -d' ' -f1)" = "$(jq -r .installerSha256 release/windows/release-evidence.json)"
           if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq "$artifact"; then
             echo "::error::$artifact is already published on $tag. Published releases are never rebuilt."
             exit 1
           fi
-          gh release upload "$tag" "release/windows/Output/$artifact"
+          gh release upload "$tag" "$installer"
           echo "Attached $artifact to $tag."
           echo "Next, on the maintainer's machine (the release signing key never enters CI):"
           echo "  node scripts/sign-release-manifest.mjs --dmg <downloaded installer> --platform windows-x64"
