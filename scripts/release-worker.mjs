@@ -15,6 +15,8 @@ import { processIdentity } from './lib/release/target-ownership.mjs';
 import { loadSnapshot, runDirectory, saveSnapshot } from './lib/release/store.mjs';
 import { activeBinding } from './lib/release/bindings.mjs';
 import { createWorkerAdmission, installedProbeFrom } from './lib/release/worker-admission.mjs';
+import { transientRetryPolicy } from './lib/release/transient.mjs';
+import { attentionFor } from './lib/release/attention.mjs';
 import {
   adoptWorktree,
   createOwnedWorktree,
@@ -86,7 +88,13 @@ async function performStep({ stepId, run, journal, adapter, snapshot }) {
   // to start the next one.
   if ((await loadSnapshot(run.runId).catch(() => null))?.state === 'cancelled')
     return { ok: false, error: { code: 'RELEASE_CANCELLED', subject: 'the run was cancelled' } };
-  await journal.append('step_started', { stepId, resourceClass: step.resourceClass });
+  await journal.append('step_started', {
+    stepId,
+    resourceClass: step.resourceClass,
+    // For whoever is watching: is this the Mac working, or the cloud.
+    where: step.where,
+    load: step.load
+  });
   const active = await persist(
     startStep({ ...snapshot.current, waitReason: null, nextCheckAt: null }, stepId)
   );
@@ -158,7 +166,8 @@ async function handOffFailure({ directory, runId, sourceSha, failedStep, error, 
  *   backendPlan?: {changes: readonly unknown[]} | null,
  *   admission?: {withAdmission: (stepId: string, run: () => Promise<any>) => Promise<any>, setWaitReporter?: (reporter: (event: any) => Promise<void>) => void} | null,
  *   directory?: string,
- *   journal?: {append: (type: string, payload: unknown) => Promise<unknown>, snapshot: (run: unknown) => Promise<unknown>, journalPath: string} | null
+ *   journal?: {append: (type: string, payload: unknown) => Promise<unknown>, snapshot: (run: unknown) => Promise<unknown>, journalPath: string} | null,
+ *   retry?: Parameters<typeof executeReleaseFlow>[0]['retry']
  * }} options
  */
 export async function runWorker({
@@ -167,7 +176,11 @@ export async function runWorker({
   backendPlan = null,
   admission = null,
   directory = runDirectory(runId),
-  journal: suppliedJournal = null
+  journal: suppliedJournal = null,
+  // A failure that is the network's or a neighbour's is tried again by the
+  // worker that is already running, a bounded number of times, instead of
+  // ending the run and waiting for somebody to type `start`.
+  retry = transientRetryPolicy()
 }) {
   const journal = suppliedJournal ?? (await createJournal(directory, runId));
   // Anything the previous worker left behind is reconciled before this one
@@ -234,10 +247,56 @@ export async function runWorker({
       backendPlan,
       admission,
       completed: recovered.completedSteps ?? [],
+      retry,
       adapter: {
-        execute: (stepId, run) => performStep({ stepId, run, journal, adapter, snapshot })
+        execute: (stepId, run) => performStep({ stepId, run, journal, adapter, snapshot }),
+        // Remote work that can start with the run (the hosted Windows build).
+        // An adapter without one -- a sandbox rehearsal -- simply has none.
+        ...(typeof adapter.early === 'function'
+          ? { early: (stepId, run, options) => adapter.early(stepId, run, options) }
+          : {})
       },
       async onStep(event) {
+        if (event.phase === 'retry') {
+          // Between the `step_failed` the attempt wrote and the `step_started`
+          // of the next: a reader sees a failure that is being dealt with, not
+          // one that is waiting for somebody.
+          await journal.append('step_retry', {
+            stepId: event.stepId,
+            attempt: event.attempt,
+            maxAttempts: event.maxAttempts,
+            delayMs: event.delayMs,
+            reason: event.reason,
+            error: event.error ?? null
+          });
+          return;
+        }
+        if (event.phase === 'early_failed') {
+          // Written the moment the remote half fails, while a local step may
+          // still be running: the release is already known not to ship, and
+          // that should not wait for the walk to reach the step to be said.
+          const error = /** @type {Record<string, unknown>} */ (event.error ?? {});
+          await journal.append('remote_failed', {
+            stepId: event.stepId,
+            workflowRunId: error.workflowRunId ?? null,
+            url: error.url ?? null,
+            error: { code: error.code ?? 'GATE_FAILED', subject: error.subject ?? null }
+          });
+          await journal.append(
+            'attention_needed',
+            attentionFor({ stepId: event.stepId, error: /** @type {any} */ (error) })
+          );
+          return;
+        }
+        if (event.phase === 'unattended_ready') {
+          // The verdict the attended phase exists to give: everything that has
+          // ever stopped a release for a knowable reason has now been run.
+          await journal.append('unattended_ready', {
+            checks: event.checks ?? [],
+            afterStepId: event.stepId
+          });
+          return;
+        }
         // A backend step nobody declared still advances the run: it is a step
         // with no work, not a step left undone, and the journal says which.
         if (event.phase !== 'not_declared') return;
@@ -259,6 +318,13 @@ export async function runWorker({
       // Nobody is asked to repair a release somebody stopped on purpose.
       if (stored.cancelled) return { ok: false, state: 'cancelled', failedStep: result.failedStep };
       await journal.snapshot(blocked);
+      // Two sentences for the person, beside the precise record for the repair.
+      // A red hosted run was already said when it happened.
+      if (!('early' in result && result.early))
+        await journal.append(
+          'attention_needed',
+          attentionFor({ stepId: result.failedStep, error: /** @type {any} */ (result.error) })
+        );
       await handOffFailure({
         directory,
         runId,

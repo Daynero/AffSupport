@@ -73,6 +73,9 @@ else
     notary_args=(--keychain-profile "$SOTY_NOTARY_KEYCHAIN_PROFILE" --wait --timeout "${SOTY_NOTARY_TIMEOUT:-30m}")
     log_args=(--keychain-profile "$SOTY_NOTARY_KEYCHAIN_PROFILE")
     if [[ -n "${SOTY_SIGNING_KEYCHAIN:-}" ]]; then notary_args+=(--keychain "$SOTY_SIGNING_KEYCHAIN"); log_args+=(--keychain "$SOTY_SIGNING_KEYCHAIN"); fi
+    # For whoever times the release (step-adapter.mjs `substep`): from here this
+    # Mac only waits for Apple.
+    print -u2 -- "SOTY_SUBSTEP notarize-dmg cloud low"
     submission=$(xcrun notarytool submit "$dmg" "${notary_args[@]}" 2>&1) || { print -u2 -- "$submission"; print -u2 "NOTARIZE_FAILED: $dmg submission did not complete"; exit 1; }
     if ! print -r -- "$submission" | grep -Eq '^\s*status: Accepted\s*$'; then
       print -u2 -- "$submission"
@@ -80,6 +83,7 @@ else
       [[ -z "$submission_id" ]] || xcrun notarytool log "$submission_id" "${log_args[@]}" >&2 || true
       print -u2 "NOTARIZE_FAILED: $dmg status is not Accepted"; exit 1
     fi
+    print -u2 -- "SOTY_SUBSTEP seal-dmg mac low"
     xcrun stapler staple "$dmg" >/dev/null 2>&1 || { print -u2 "STAPLE_FAILED: $dmg"; exit 1; }
     xcrun stapler validate "$dmg" >/dev/null 2>&1 || { print -u2 "STAPLE_FAILED: validate $dmg"; exit 1; }
     spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg" 2>/dev/null || { print -u2 "GATEKEEPER_REJECTED: $dmg"; exit 1; }

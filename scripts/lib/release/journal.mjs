@@ -23,17 +23,37 @@ export async function createJournal(directory, runId) {
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
   }
+  /**
+   * One append at a time, in the order they were asked for.
+   *
+   * Each event carries the sequence number and digest of the one before it, and
+   * both are read before the write and stored after it. That was safe while the
+   * worker did one thing at a time. It no longer does: a remote build is watched
+   * while a local step runs, and two appends that interleave would both claim the
+   * same sequence number -- a journal the next reader rejects as corrupt, which is
+   * the whole release record gone on the evidence of a race. The chain is the
+   * journal's own invariant, so the journal keeps it, rather than every caller
+   * having to know not to write at the same moment as another.
+   */
+  let tail = Promise.resolve();
+  const writeNext = async (type, payload, timestamp) => {
+    const event = { schemaVersion: 1, runId, sequence: sequence + 1, previousDigest, type, payload, timestamp };
+    event.digest = digest(JSON.stringify(event));
+    const file = await open(journalPath, 'a', 0o600);
+    try { await file.write(`${JSON.stringify(event)}\n`); await file.sync(); } finally { await file.close(); }
+    sequence = event.sequence;
+    previousDigest = event.digest;
+    return event;
+  };
   return {
     journalPath,
     snapshotPath,
-    async append(type, payload, timestamp = new Date().toISOString()) {
-      const event = { schemaVersion: 1, runId, sequence: sequence + 1, previousDigest, type, payload, timestamp };
-      event.digest = digest(JSON.stringify(event));
-      const file = await open(journalPath, 'a', 0o600);
-      try { await file.write(`${JSON.stringify(event)}\n`); await file.sync(); } finally { await file.close(); }
-      sequence = event.sequence;
-      previousDigest = event.digest;
-      return event;
+    append(type, payload, timestamp = new Date().toISOString()) {
+      const written = tail.then(() => writeNext(type, payload, timestamp));
+      // A failed write is the caller's to hear about; it must not also refuse
+      // every write queued behind it.
+      tail = written.catch(() => {});
+      return written;
     },
     async snapshot(state) {
       const temporary = `${snapshotPath}.${process.pid}.tmp`;

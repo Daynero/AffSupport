@@ -385,9 +385,21 @@ artifacts. On failure, fix and repeat the affected gate only.
   contained in `beta` with a clean packaged beta verification; when `main` has
   moved on to work that is not shipping, cut a `release/X.Y.Z` branch and put
   `beta` on it. Heavy local commands run one at a time via `nice -n 15`.
-- The runner dispatches Windows twice on its own -- `publish=false` to validate,
-  then `publish=true` to attach the `.exe` -- and adopts a run already under way
-  rather than starting a second. Never use `gh run watch` or rapid log polling.
+- The runner dispatches Windows once, on its own, the moment the release starts
+  (`publish=false`), and watches that run beside the local steps; it adopts a run
+  already under way rather than starting a second. `publish` attaches the
+  installer that run built and smoke-tested, after checking its bytes against
+  the run's own evidence -- there is no second workflow. The old publishing run
+  (`publish=true`) remains only as the fallback when no tested build can be
+  found, and `SOTY_RELEASE_WINDOWS_PUBLISH=workflow` forces it. Never use
+  `gh run watch` or rapid log polling.
+- A release has two phases. Everything that has ever failed for a knowable
+  reason runs first -- environment, gates, the hosted suite and Windows build,
+  the signing inputs, the packaged beta -- and ends with `unattended_ready` in
+  the journal; before that any stop is `attention_needed`. What follows
+  (`macos_package` onward) retries its own network and busy-resource failures
+  (`step_retry`), a bounded number of times, and only for steps that change
+  nothing outside this machine.
 - A failed step is resumed by running `start` again with the same intent: the
   journal says what is done and the kept worktree still holds the artifacts. A
   new `sourceSha` needs a new `runId`.

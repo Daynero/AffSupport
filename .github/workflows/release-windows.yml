@@ -37,15 +37,66 @@ on:
 permissions:
   contents: write
 
+# A publishing run writes to the release tag, so there is only ever one of
+# those at a time. A build-only run writes nothing shared -- its installer and
+# its evidence are artifacts of the run itself -- and it is now started with the
+# release rather than ninth, so it must not queue behind another release's run:
+# a group holds one running and one waiting, and a third arrival cancels the
+# one waiting. Each release therefore gets a group of its own.
 concurrency:
-  group: release-windows-publish
+  group: ${{ inputs.publish && 'release-windows-publish' || format('release-windows-build-{0}', inputs.release_id || github.sha) }}
   cancel-in-progress: false
 
 jobs:
-  validate:
+  # The gates that read the code, beside the suite rather than in front of it:
+  # a formatting mistake is reported in three minutes whatever the tests do.
+  validate-static:
     runs-on: ubuntu-24.04
-    # The serial suite has a 60-minute deadline; allow setup and static gates too.
-    timeout-minutes: 75
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+
+      - name: Assert the checked out immutable source
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.source_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify
+        run: node scripts/verify-all.mjs --form=fast --gates=static
+
+  # The whole suite, in four jobs of two shards each.
+  #
+  # One job ran all eight shards in turn and took thirty to forty minutes, which
+  # was the longest thing in a release and the last thing to report: a red test
+  # was learned of an hour in. The shards are the suite's own (`--shard=n/8`), so
+  # the four jobs together run exactly the files the one job ran, and each
+  # reports its failures without waiting for the others (`fail-fast: false` --
+  # one pass names every failure, not one per release).
+  #
+  # `SOTY_SUITE_SHARDS` is read by scripts/run-unit-suite.mjs. A source commit
+  # from before that script learned the variable ignores it and runs the whole
+  # suite in each job: slower and wasteful, never less checked. The timeout is
+  # sized for that case.
+  validate-suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        shards: ['1,2', '3,4', '5,6', '7,8']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,10 +132,12 @@ jobs:
       # rather than corrected: a curated subset reports green for everything it
       # forgot to include.
       - name: Verify
-        run: node scripts/verify-all.mjs --form=fast
+        env:
+          SOTY_SUITE_SHARDS: ${{ matrix.shards }}
+        run: node scripts/verify-all.mjs --form=fast --gates=suite
 
   build:
-    needs: validate
+    needs: [validate-static, validate-suite]
     runs-on: windows-2022
     # The first run compiles FFmpeg from source; later runs restore it from cache.
     timeout-minutes: 120

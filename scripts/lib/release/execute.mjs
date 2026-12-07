@@ -7,11 +7,12 @@ import { processIdentity } from './target-ownership.mjs';
  * @param {string[]} argv
  * @param {{cwd: string, env?: Record<string, string>, timeoutMs?: number,
  *   onOutput?: (text: string) => void, managedTree?: boolean,
+ *   onRaw?: (text: string) => void,
  *   onSpawn?: (identity: {pid: number|null, processGroupId: number|null, startedAt: number, leaseId: string|null, startMarker: string|null, bootId: string|null}) => void|Promise<void>,
  *   lease?: {leaseId: string} | null,
  *   admission?: {request: () => Promise<{ok: boolean, lease?: {leaseId: string}, reason?: string}>, release?: (lease: {leaseId: string}) => Promise<void>} | null}} options
  */
-export async function execute(argv, { cwd, env = {}, timeoutMs, onOutput = () => {}, lease = null, admission = null, managedTree = false, onSpawn }) {
+export async function execute(argv, { cwd, env = {}, timeoutMs, onOutput = () => {}, onRaw = null, lease = null, admission = null, managedTree = false, onSpawn }) {
   if (!Array.isArray(argv) || argv.length === 0 || argv.some(value => typeof value !== 'string' || !value)) throw new Error('argv must be a non-empty string array');
   if (!cwd) throw new Error('cwd is required');
   let admittedLease = lease;
@@ -26,8 +27,20 @@ export async function execute(argv, { cwd, env = {}, timeoutMs, onOutput = () =>
   const output = [];
   /** @param {string} value */
   const push = value => { if (!value) return; output.push(value); if (output.length > 200) output.shift(); onOutput(value); };
+  /**
+   * What the child wrote, as it wrote it and when it wrote it.
+   *
+   * The redactor holds back the tail of the stream so a secret split across two
+   * chunks is still masked, which is right for anything kept and wrong for
+   * anything timed: a line announcing "waiting for Apple now" would be released
+   * only when more output arrived, which is when the wait is over. A caller that
+   * needs the moment gets the raw text here and must take nothing from it but a
+   * fixed marker -- it is unredacted, and it is not to be stored.
+   * @param {unknown} chunk
+   */
+  const raw = chunk => { if (onRaw) try { onRaw(String(chunk)); } catch { /* a listener never fails the command */ } };
   if (managedTree) return executeManagedTree(argv, {
-    cwd, env, timeoutMs, admission, admittedLease, redactor, output, push, onSpawn
+    cwd, env, timeoutMs, admission, admittedLease, redactor, output, push, onSpawn, raw
   });
   return new Promise(resolve => {
     const child = spawn('nice', ['-n', '15', ...argv], { cwd, env: { ...process.env, ...env }, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -35,8 +48,8 @@ export async function execute(argv, { cwd, env = {}, timeoutMs, onOutput = () =>
     let timedOut = false;
     const timer = timeoutMs ? setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, timeoutMs) : null;
     timer?.unref?.();
-    child.stdout.on('data', chunk => push(redactor.write(chunk)));
-    child.stderr.on('data', chunk => push(redactor.write(chunk)));
+    child.stdout.on('data', chunk => { raw(chunk); push(redactor.write(chunk)); });
+    child.stderr.on('data', chunk => { raw(chunk); push(redactor.write(chunk)); });
     child.once('error', async error => { if (timer) clearTimeout(timer); push(redactor.end()); if (admission && admittedLease) await admission.release?.(admittedLease); resolve({ ok: false, code: null, timedOut, output, identity, error: redactTextError(error) }); });
     child.once('close', async code => { if (timer) clearTimeout(timer); push(redactor.end()); if (admission && admittedLease) await admission.release?.(admittedLease); resolve({ ok: code === 0 && !timedOut, code, timedOut, output, identity }); });
   });
@@ -56,7 +69,7 @@ function privateGroupPresent(pid) {
 }
 
 /** Opt-in POSIX supervision. The legacy runner's process semantics above stay unchanged. */
-function executeManagedTree(argv, { cwd, env, timeoutMs, admission, admittedLease, redactor, output, push, onSpawn }) {
+function executeManagedTree(argv, { cwd, env, timeoutMs, admission, admittedLease, redactor, output, push, onSpawn, raw = () => {} }) {
   if (process.platform === 'win32') return Promise.resolve({
     ok: false, code: 'MANAGED_TREE_UNSUPPORTED', timedOut: false, output, identity: null,
     cleanupConfirmed: true, interrupted: null
@@ -162,8 +175,8 @@ function executeManagedTree(argv, { cwd, env, timeoutMs, admission, admittedLeas
       grace = setTimeout(killAndDrain, TREE_TERM_GRACE_MS);
     }
 
-    child.stdout.on('data', chunk => push(redactor.write(chunk)));
-    child.stderr.on('data', chunk => push(redactor.write(chunk)));
+    child.stdout.on('data', chunk => { raw(chunk); push(redactor.write(chunk)); });
+    child.stderr.on('data', chunk => { raw(chunk); push(redactor.write(chunk)); });
     child.once('error', error => {
       failure = redactTextError(error);
       initialized = true;
