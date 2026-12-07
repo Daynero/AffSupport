@@ -416,11 +416,26 @@ final class CloudMacTests: XCTestCase {
     XCTAssertEqual(s.macPlan.first?.load, .medium)
   }
 
-  func testTheVerdictCountsTheSigningAfterTheCloudBuild() {
-    let tail = StepCatalog.laneTailSeconds["macos_package"]!
-    let s = run(through: "beta_package", at: 6, extra: [(5, "step_started", "beta_package", ["where": "mac", "load": "high"])])
+  // Severus: in github mode the verdict waits for the Windows check and the Mac's GitHub build, not its signing.
+  func testTheVerdictWaitsForTheMacBuildButNotItsSigning() {
+    let s = run(
+      through: "macos_package", at: 10,
+      extra: [(9, "step_started", "macos_package", ["where": "mac", "load": "medium"])])
     guard case .pending(let seconds)? = s.verdict else { return XCTFail("verdict should be pending") }
-    XCTAssertGreaterThan(seconds!, StepCatalog.info("macos_package").typicalSeconds - 6 * 60 + tail - 60)
+    XCTAssertEqual(seconds!, StepCatalog.info("macos_package").typicalSeconds - 9.9 * 60, accuracy: 60)
+  }
+
+  func testTheVerdictCanComeWhileTheMacSigns() {
+    let s = run(
+      through: "macos_package", at: 30,
+      extra: [
+        sub(20, "substep_completed", "macos-ci", "cloud", "low"),
+        (25, "step_started", "macos_package", ["where": "mac", "load": "medium"]),
+        (25.5, "unattended_ready", nil, ["afterStepId": "windows_smoke"]),
+        sub(26, "substep_started", "sign-arm64", "mac", "medium")
+      ])
+    guard case .go? = s.verdict else { return XCTFail("verdict should be go: \(String(describing: s.verdict))") }
+    XCTAssertEqual(s.detail, "Підписую збірку ARM")
   }
 
   func testTheOldLocalBuildDoesNotStandForTheSigning() {
