@@ -56,7 +56,16 @@ const NETWORK = new RegExp(
     'secondary rate',
     'temporarily unavailable',
     'could not connect to',
-    'failed to connect to'
+    'failed to connect to',
+    // Apple's tools, in the words of the system's own networking. `codesign`
+    // asks Apple for the time it signs at; `notarytool` uploads and then waits.
+    // A release whose owner has been told to go meets these with nobody there.
+    'timestamp service is not available',
+    'request timed out',
+    'network connection was lost',
+    'internet connection appears to be offline',
+    'server with the specified hostname could not be found',
+    'HTTP status code: (?:429|500|502|503|504)\\b'
   ].join('|'),
   'iu'
 );

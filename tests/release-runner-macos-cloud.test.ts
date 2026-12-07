@@ -1056,7 +1056,7 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
   );
 });
 
-describe('a release that builds its Macs on GitHub waits for them before it may be left', () => {
+describe('a release that builds its Macs on GitHub waits for that build before it may be left', () => {
   it('names both hosted builds as the steps with a remote half to start early', () => {
     expect(earlySteps()).toEqual(['windows_smoke', 'macos_package']);
     expect(stepDefinition('macos_package')).toMatchObject({ early: true });
@@ -1074,23 +1074,149 @@ describe('a release that builds its Macs on GitHub waits for them before it may 
     expect(() => phaseOf('publish', 'nonsense')).toThrow('Unknown release step');
   });
 
-  it('gives the verdict after the Mac packages, and only once', async () => {
-    const verdicts: { stepId: string; checks: string[] }[] = [];
+  /** One walk of a run that builds its Macs on GitHub, with what it said and in which order. */
+  const walk = async (
+    adapter: {
+      early?: (stepId: string) => Promise<unknown>;
+      execute?: (stepId: string) => Promise<{ ok: boolean; error?: unknown }>;
+    },
+    options: { completed?: string[]; onVerdict?: () => void } = {}
+  ) => {
+    const order: string[] = [];
+    const verdicts: { stepId: string; checks: string[]; early: string[] }[] = [];
     const result = await executeReleaseFlow({
       run: { targetKind: 'sandbox' },
-      adapter: { execute: async () => ({ ok: true }) },
+      adapter: { execute: async () => ({ ok: true }), ...adapter } as never,
       attendedUntil: 'macos_package',
-      onStep: (event: { stepId: string; phase: string; checks?: string[] }) => {
-        if (event.phase === 'unattended_ready')
-          verdicts.push({ stepId: event.stepId, checks: event.checks ?? [] });
+      ...(options.completed ? { completed: options.completed } : {}),
+      onStep: (event: { stepId: string; phase: string; checks?: string[]; early?: string[] }) => {
+        order.push(`${event.stepId}:${event.phase}`);
+        if (event.phase !== 'unattended_ready') return;
+        verdicts.push({
+          stepId: event.stepId,
+          checks: event.checks ?? [],
+          early: event.early ?? []
+        });
+        options.onVerdict?.();
       }
     });
+    return { result, order, verdicts };
+  };
+
+  it('may be left once Windows is collected and the hosted Mac build is proven', async () => {
+    // Both hosted builds answer while the local steps run, as they usually do.
+    const { result, order, verdicts } = await walk({ early: async () => ({ ok: true }) });
     expect(result.ok).toBe(true);
     expect(verdicts).toHaveLength(1);
-    expect(verdicts[0].stepId).toBe('macos_package');
-    expect(verdicts[0].checks).toEqual(
-      expect.arrayContaining(['beta_verify', 'windows_smoke', 'macos_package'])
+    // Taken on the word of its early half: the Mac step itself is still to run.
+    expect(verdicts[0]).toMatchObject({ stepId: 'windows_smoke', early: ['macos_package'] });
+    expect(verdicts[0].checks).toEqual(expect.arrayContaining(['beta_verify', 'windows_smoke']));
+    expect(verdicts[0].checks).not.toContain('macos_package');
+    expect(order.indexOf('windows_smoke:unattended_ready')).toBe(
+      order.indexOf('windows_smoke:completed') + 1
     );
+    expect(order.indexOf('windows_smoke:unattended_ready')).toBeLessThan(
+      order.indexOf('macos_package:started')
+    );
+  });
+
+  it('says so the moment the hosted Mac build is proven, when that comes after Windows', async () => {
+    let proven = (_answer: { ok: boolean }) => {};
+    const hosted = new Promise<{ ok: boolean }>(resolve => {
+      proven = resolve;
+    });
+    let signed = () => {};
+    const signing = new Promise<void>(resolve => {
+      signed = resolve;
+    });
+    const { result, order, verdicts } = await walk(
+      {
+        early: stepId => (stepId === 'macos_package' ? hosted : Promise.resolve({ ok: true })),
+        execute: async stepId => {
+          if (stepId === 'macos_package') {
+            // The step is already waiting for the build when the build answers...
+            proven({ ok: true });
+            // ...and is still signing when the owner is told.
+            await signing;
+          }
+          return { ok: true };
+        }
+      },
+      { onVerdict: signed }
+    );
+    expect(result.ok).toBe(true);
+    expect(verdicts).toHaveLength(1);
+    expect(verdicts[0]).toMatchObject({ stepId: 'windows_smoke', early: ['macos_package'] });
+    const verdict = order.indexOf('windows_smoke:unattended_ready');
+    expect(order.indexOf('macos_package:started')).toBeLessThan(verdict);
+    expect(verdict).toBeLessThan(order.indexOf('macos_package:completed'));
+  });
+
+  it('with no word from the hosted build, gives the verdict after the Mac step, and only once', async () => {
+    // A watcher that broke, one that could not tell, one that was kept in, one
+    // that said nothing, and a run that has no watcher at all: none is a yes.
+    for (const early of [
+      async () => {
+        throw new Error('the watcher itself crashed');
+      },
+      async () => ({ ok: true, inconclusive: true }),
+      async () => ({ ok: true, skipped: true }),
+      async () => null,
+      undefined
+    ]) {
+      const { result, order, verdicts } = await walk(early ? { early } : {});
+      expect(result.ok).toBe(true);
+      expect(verdicts).toHaveLength(1);
+      expect(verdicts[0]).toMatchObject({ stepId: 'macos_package', early: [] });
+      expect(verdicts[0].checks).toEqual(
+        expect.arrayContaining(['beta_verify', 'windows_smoke', 'macos_package'])
+      );
+      expect(order.indexOf('macos_package:unattended_ready')).toBe(
+        order.indexOf('macos_package:completed') + 1
+      );
+    }
+  });
+
+  it('gives no verdict on a hosted Mac build that went red', async () => {
+    const { result, order, verdicts } = await walk({
+      early: async stepId =>
+        stepId === 'macos_package'
+          ? {
+              ok: false,
+              error: { code: 'GATE_FAILED', subject: 'macOS workflow run 9 ended failure' }
+            }
+          : { ok: true }
+    });
+    expect(result).toMatchObject({ ok: false, failedStep: 'macos_package', early: true });
+    expect(verdicts).toEqual([]);
+    expect(order).toContain('macos_package:early_failed');
+  });
+
+  it('says it again to a walk resumed between Windows and the Mac step, and never after both', async () => {
+    const through = (stepId: (typeof STEP_IDS)[number]) =>
+      STEP_IDS.slice(0, STEP_IDS.indexOf(stepId) + 1);
+    // Stopped while signing, repaired, resumed: the hosted build is adopted and
+    // is as proven as it was, and the owner may go as before.
+    const between = await walk(
+      { early: async () => ({ ok: true }) },
+      { completed: through('windows_smoke') }
+    );
+    expect(between.result.ok).toBe(true);
+    expect(between.verdicts).toHaveLength(1);
+    expect(between.verdicts[0]).toMatchObject({
+      stepId: 'windows_smoke',
+      early: ['macos_package']
+    });
+    expect(between.order.indexOf('windows_smoke:unattended_ready')).toBeLessThan(
+      between.order.indexOf('macos_package:completed')
+    );
+    // Beyond the Mac step there is nothing left for this walk to see.
+    const beyond = await walk(
+      { early: async () => ({ ok: true }) },
+      { completed: through('macos_package') }
+    );
+    expect(beyond.result.ok).toBe(true);
+    expect(beyond.verdicts).toEqual([]);
   });
 
   itRequiring(
