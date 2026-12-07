@@ -427,3 +427,32 @@ describe('the updater decision, at the edges', () => {
     }
   });
 });
+
+describe('the hourly channel question', () => {
+  it('marks an answer production never gave as unverified, and a real answer as not', async () => {
+    const { checkChannelProduction } = await import('../scripts/lib/release/channel-preflight.mjs');
+    const binding = { previewSiteOrigin: 'https://next.example', siteOrigin: 'https://example' };
+    const production = { version: '1.8.1', outputDigest: 'a'.repeat(64) };
+    const silent = await checkChannelProduction({
+      root: '/nowhere',
+      binding,
+      statusImpl: async () => ({ state: { production }, live: { production: null } })
+    });
+    expect(silent).toMatchObject({ attention: true, unverified: true });
+    const broken = await checkChannelProduction({
+      root: '/nowhere',
+      binding,
+      statusImpl: async () => {
+        throw new Error('CHANNEL_STATE_INVALID');
+      }
+    });
+    expect(broken).toMatchObject({ unverified: true });
+    const drifted = await checkChannelProduction({
+      root: '/nowhere',
+      binding,
+      statusImpl: async () => ({ state: { production }, live: { production: false } })
+    });
+    expect(drifted.attention).toBe(true);
+    expect(drifted).not.toHaveProperty('unverified');
+  });
+});

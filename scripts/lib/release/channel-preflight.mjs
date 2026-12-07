@@ -14,7 +14,8 @@
  *   whether the updater ships is decided at start (native-updates-plan.mjs).
  *
  * Each check returns the preflight shape; `attention: true` marks a check the
- * runner also journals as `attention_needed` (format of relspeed/runner).
+ * runner also journals as `attention_needed` (format of relspeed/runner), and
+ * `unverified: true` one that could not ask production at all.
  */
 
 const pass = (id, message, detail) => ({ id, ok: true, severity: 'info', message, fix: null, detail });
@@ -41,33 +42,42 @@ export async function checkChannelProduction({ root, binding = null, statusImpl 
     status ??= (await import('../release-channel/operations.mjs')).status;
     resolved ??= (await import('./bindings.mjs')).activeBinding();
   } catch (error) {
-    return refuse(
-      'channel-production',
-      'Не вдалося прочитати канал релізу: не зібрано packages/shared.',
-      'npm run build -w @video-compressor/shared',
-      { error: error instanceof Error ? error.message : String(error) }
-    );
+    return {
+      ...refuse(
+        'channel-production',
+        'Не вдалося прочитати канал релізу: не зібрано packages/shared.',
+        'npm run build -w @video-compressor/shared',
+        { error: error instanceof Error ? error.message : String(error) }
+      ),
+      unverified: true
+    };
   }
   if (!resolved?.previewSiteOrigin) return pass('channel-production', 'Ціль без каналу next: перевірка не потрібна.');
   let result;
   try {
     result = await status({ root, binding: resolved });
   } catch (error) {
-    return attention(
-      'channel-production',
-      'Не вдалося перевірити, що прод віддає записану версію каналу.',
-      'Запусти npm run release:channel -- status і подивись, що відповідає прод.',
-      { error: error instanceof Error ? error.message : String(error) }
-    );
+    return {
+      ...attention(
+        'channel-production',
+        'Не вдалося перевірити, що прод віддає записану версію каналу.',
+        'Запусти npm run release:channel -- status і подивись, що відповідає прод.',
+        { error: error instanceof Error ? error.message : String(error) }
+      ),
+      unverified: true
+    };
   }
   const production = result.state?.production ?? null;
   if (!production) return pass('channel-production', 'Канал ще не має записаного проду.');
   if (result.live.production === null)
-    return attention(
-      'channel-production',
-      `${resolved.siteOrigin} не відповів; збіг проду з каналом не перевірено.`,
-      'Перевір мережу; перед promote: npm run release:channel -- status.'
-    );
+    return {
+      ...attention(
+        'channel-production',
+        `${resolved.siteOrigin} не відповів; збіг проду з каналом не перевірено.`,
+        'Перевір мережу; перед promote: npm run release:channel -- status.'
+      ),
+      unverified: true
+    };
   if (result.live.production === false)
     return attention(
       'channel-production',

@@ -16,7 +16,43 @@ import { runnerRoot } from './lib/release/store.mjs';
  * step looks, so a commit checked here is not checked again by the release.
  *
  * Usage: node scripts/release-preflight.mjs [--sha <commit>] [--no-gates] [--no-unattended] [--json]
+ *        node scripts/release-preflight.mjs --only=channel --json
+ *
+ * `--only=channel` is the release monitor's hourly question, "does production
+ * still serve what the channel recorded?": read-only, at most 30 s, exactly one
+ * JSON object {id, ok, severity, attention, message, fix} on stdout. Exit 0 for
+ * any answer, attention included; 2 when production could not be asked.
  */
+
+const CHANNEL_TIMEOUT_MS = 30_000;
+
+async function channelOnly(cwd) {
+  const { checkChannelProduction } = await import('./lib/release/channel-preflight.mjs');
+  let timer;
+  const timeout = new Promise(resolve => {
+    timer = setTimeout(
+      () =>
+        resolve({
+          id: 'channel-production',
+          ok: true,
+          severity: 'warning',
+          attention: true,
+          unverified: true,
+          message: `Прод не відповів за ${CHANNEL_TIMEOUT_MS / 1000} с; збіг із каналом не перевірено.`,
+          fix: 'Перевір мережу; перед promote: npm run release:channel -- status.'
+        }),
+      CHANNEL_TIMEOUT_MS
+    );
+    timer.unref();
+  });
+  const check = await Promise.race([checkChannelProduction({ root: cwd }), timeout]);
+  clearTimeout(timer);
+  const { id, ok, severity, message, fix } = check;
+  process.stdout.write(
+    `${JSON.stringify({ id, ok, severity, attention: check.attention === true, message, fix: fix ?? null })}\n`
+  );
+  return check.unverified ? 2 : 0;
+}
 
 function argument(argv, name) {
   const index = argv.indexOf(`--${name}`);
@@ -25,6 +61,14 @@ function argument(argv, name) {
 
 async function main(argv) {
   const cwd = process.cwd();
+  const only = argv.find(arg => arg.startsWith('--only='))?.slice('--only='.length);
+  if (only !== undefined) {
+    if (only !== 'channel') {
+      process.stderr.write(`--only знає лише channel, не ${only}\n`);
+      return 2;
+    }
+    return channelOnly(cwd);
+  }
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
   const sourceSha = argument(argv, 'sha') ?? head;
   const json = argv.includes('--json');
