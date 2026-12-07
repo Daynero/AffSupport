@@ -7,8 +7,11 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RECOVERY_BUDGET } from '@video-compressor/shared';
 import {
+  CLAIM_AFTER_WORK_MS,
+  CLAIM_MIN_GAP_MS,
   REJECTED_REASK_MS,
   TeamRecoveryWorker,
+  claimDelayAfterWorkMs,
   recoveryEndpoint,
   type RecoveryWorkerOptions
 } from '../apps/agent/src/team-bridge/recovery-worker';
@@ -1079,6 +1082,128 @@ describe('background recovery worker', () => {
       request_id: expect.any(String),
       delegation_id: expect.any(String)
     });
+  });
+  /*
+   * A Launch of five catalogs over one video is five jobs. The 30 s between claims is the pace
+   * of an empty queue; kept after every job as well, it was two of the Launch's minutes spent
+   * on nothing (the owner's journal, 2026-12-06: 30.6 s from each `settled` to the next
+   * `accepted`, against 4–5 s of FFmpeg per variation).
+   */
+  it('asks for the next job as soon as one is done, and returns to the idle pace on an empty answer', async () => {
+    const f = await fixture();
+    let queued = 2;
+    const claims: number[] = [];
+    const finish: (() => void)[] = [];
+    f.process.process.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          finish.push(() =>
+            resolve({ operationId: OP, state: 'succeeded', materialId: JOB, reused: false })
+          );
+        })
+    );
+    const settled: number[] = [];
+    f.fetcher.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.action !== 'claim') {
+        if (body.action === 'settle') settled.push(Date.now());
+        return new Response(JSON.stringify({ ok: true, value: { pending: false } }));
+      }
+      claims.push(Date.now());
+      const value = queued-- > 0 ? brokerClaim() : { job: null, operationCredential: null };
+      return new Response(JSON.stringify({ ok: true, value }));
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    // Twenty seconds of work on the first job.
+    await vi.advanceTimersByTimeAsync(20_000);
+    finish[0]!();
+    await f.worker.idle();
+    expect(claims).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(CLAIM_AFTER_WORK_MS - 1);
+    await f.worker.idle();
+    expect(claims).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    // The second job is asked for half a second after the first was reported done, not thirty.
+    // (Not an exact number: the claim is written to disk first, and `waitFor` moves the fake
+    // clock while that real write is under way.)
+    expect(settled).toHaveLength(1);
+    expect(claims[1]! - settled[0]!).toBeGreaterThanOrEqual(CLAIM_AFTER_WORK_MS);
+    expect(claims[1]! - settled[0]!).toBeLessThan(CLAIM_AFTER_WORK_MS + 1000);
+    await vi.advanceTimersByTimeAsync(20_000);
+    finish[1]!();
+    await f.worker.idle();
+    await vi.advanceTimersByTimeAsync(CLAIM_AFTER_WORK_MS);
+    await f.worker.idle();
+    // The queue is empty now: that answer is followed at the idle pace again.
+    expect(claims).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs - 1);
+    await f.worker.idle();
+    expect(claims).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1);
+    await f.worker.idle();
+    expect(claims).toHaveLength(4);
+  });
+  it('never claims faster than the server budget for one computer, however quickly a job ends', async () => {
+    const f = await fixture();
+    const claims: number[] = [];
+    f.process.process.mockResolvedValue({
+      operationId: OP,
+      state: 'succeeded',
+      materialId: JOB,
+      reused: false
+    });
+    f.fetcher.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.action === 'claim') claims.push(Date.now());
+      const value = body.action === 'claim' ? brokerClaim() : { pending: false };
+      return new Response(JSON.stringify({ ok: true, value }));
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    for (let step = 0; step < 6; step += 1) {
+      await vi.advanceTimersByTimeAsync(CLAIM_MIN_GAP_MS);
+      await f.worker.idle();
+    }
+    // Jobs that end the instant they begin: one claim per gap, twelve a minute at the most.
+    expect(claims.length).toBeGreaterThan(1);
+    expect(claims.length).toBeLessThanOrEqual(7);
+    for (let index = 1; index < claims.length; index += 1)
+      expect(claims[index]! - claims[index - 1]!).toBeGreaterThanOrEqual(CLAIM_MIN_GAP_MS);
+    expect(CLAIM_MIN_GAP_MS * RECOVERY_BUDGET.installationClaimsPerMinute).toBeGreaterThanOrEqual(
+      60_000
+    );
+    // The arithmetic itself: half a second after real work, the rest of the gap after none,
+    // and never longer than the idle pace.
+    expect(claimDelayAfterWorkMs(20_000)).toBe(CLAIM_AFTER_WORK_MS);
+    expect(claimDelayAfterWorkMs(0)).toBe(CLAIM_MIN_GAP_MS);
+    expect(claimDelayAfterWorkMs(CLAIM_MIN_GAP_MS - 100)).toBe(CLAIM_AFTER_WORK_MS);
+    expect(claimDelayAfterWorkMs(-60_000)).toBe(CLAIM_MIN_GAP_MS);
+  });
+  it('keeps the idle pace after a job that could not begin, so a failing queue is not run in a burst', async () => {
+    const f = await fixture();
+    const claims: number[] = [];
+    f.process.process.mockRejectedValue(new Error('RESTITCH_SCREEN_FETCH_FAILED'));
+    f.fetcher.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.action === 'claim') claims.push(Date.now());
+      const value =
+        body.action === 'claim' ? brokerClaim() : { settled: true, executionAllowed: true };
+      return new Response(JSON.stringify({ ok: true, value }));
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(claims).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs - 1);
+    await f.worker.idle();
+    expect(claims).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await f.worker.idle();
+    expect(claims).toHaveLength(2);
   });
   it('samples empty claims at most once per five minutes without credentials', async () => {
     const f = await fixture();
