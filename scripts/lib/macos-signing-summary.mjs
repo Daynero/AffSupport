@@ -138,6 +138,41 @@ export function parseSigningSummary(input) {
   };
 }
 
+/**
+ * Joins two signings of one app into the summary of the second.
+ *
+ * A hosted build signs the app ad-hoc, and the release machine signs over it
+ * with the Developer ID. Each signing wrote a summary: the first from the pinned
+ * upstream bytes to the ad-hoc ones, the second from what it was handed to what
+ * ships. The summary a release keeps must still run from the upstream bytes to
+ * the shipped ones -- that is what the trust gate holds the embedded updater to
+ * -- so the two are joined, and joined only if they meet: every file the second
+ * signing received must be, byte for byte, a file the first one left.
+ *
+ * @param {NonNullable<ReturnType<typeof parseSigningSummary>['value']>} built the hosted, ad-hoc signing
+ * @param {NonNullable<ReturnType<typeof parseSigningSummary>['value']>} finished the release machine's
+ */
+export function chainSigningSummaries(built, finished) {
+  if (built.identity !== 'adhoc') throw new Error('SIGNING_CHAIN_BUILT_NOT_ADHOC');
+  if (finished.identity !== 'developer-id')
+    throw new Error('SIGNING_CHAIN_FINISHED_NOT_DEVELOPER_ID');
+  if (
+    !built.files.length ||
+    built.files.length !== finished.files.length ||
+    built.nestedBundles !== finished.nestedBundles
+  )
+    throw new Error('SIGNING_CHAIN_FILES_MISMATCH');
+  const left = new Map(built.files.map(file => [file.path, file]));
+  const files = finished.files.map(file => {
+    const earlier = left.get(file.path);
+    if (!earlier || earlier.profile !== file.profile)
+      throw new Error(`SIGNING_CHAIN_FILES_MISMATCH: ${file.path}`);
+    if (earlier.after !== file.before) throw new Error(`SIGNING_CHAIN_BROKEN: ${file.path}`);
+    return { ...file, before: earlier.before };
+  });
+  return { ...finished, files };
+}
+
 /** `signing.json` beside a package; a missing file is a distinct, expected outcome. */
 export async function readSigningSummary(file) {
   let raw;
