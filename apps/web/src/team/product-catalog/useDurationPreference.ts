@@ -31,16 +31,14 @@ export function withRememberedDuration<T extends LaunchDraft>(
   remembered: RestitchDurationValue | null
 ): T {
   if (!remembered || !draft.catalog) return draft;
-  const { finalDurationRangeSeconds: _range, ...rest } = draft.catalog;
-  return {
-    ...draft,
-    catalog: {
-      ...rest,
-      finalDurationMode: remembered.finalDurationMode,
-      customFinalDurationSeconds: remembered.customFinalDurationSeconds ?? null,
-      ...(remembered.finalDurationRangeSeconds
-        ? { finalDurationRangeSeconds: remembered.finalDurationRangeSeconds }
-        : {})
-    }
+  const catalog = {
+    ...draft.catalog,
+    finalDurationMode: remembered.finalDurationMode,
+    customFinalDurationSeconds: remembered.customFinalDurationSeconds ?? null
   };
+  // An exact time carries no range; a stale one from the draft must not outlive it.
+  if (remembered.finalDurationRangeSeconds)
+    catalog.finalDurationRangeSeconds = remembered.finalDurationRangeSeconds;
+  else delete catalog.finalDurationRangeSeconds;
+  return { ...draft, catalog };
 }
