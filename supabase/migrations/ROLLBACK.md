@@ -4863,3 +4863,12 @@ from 180 s to 90 s in place. Undo before drive-ops goes back to a version withou
 `interval '180 seconds'` back in `public.service_claim_quick_catalog_rows` (pg_get_functiondef,
 the one `lease_until = clock_timestamp() + interval '90 seconds'`), then drop the renewal
 function. drive-ops may stay: it reads the missing function as «nothing to renew».
+
+## 20261230340000 — every 10 s, due catalog work nothing is doing is woken
+
+Adds `private.recovery_safety_net()` and the pg_cron job `soty-recovery-safety-net`
+(`'10 seconds'`): it calls `private.invoke_catalog_updater_worker()` for catalog update rounds
+that came due, `service_wake_quick_catalogs()` and `private.wake_launch_recovery()`. Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-recovery-safety-net'`, then
+`drop function private.recovery_safety_net()`. The per-minute `wishly-catalog-updater` stays
+the fallback, as before; nothing else depends on the function.

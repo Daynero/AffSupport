@@ -41,6 +41,9 @@ beforeAll(async () => {
   await db.root(
     "create or replace function private.wake_quick_catalog_drain() returns void language sql security definer set search_path='' as $$ insert into public.test_wakes values ('quick') $$"
   );
+  await db.root(
+    "create or replace function private.invoke_catalog_updater_worker() returns bigint language sql security definer set search_path='' as $$ insert into public.test_wakes values ('updater'); select 1::bigint $$"
+  );
 }, 240_000);
 afterAll(async () => {
   await db?.close();
@@ -50,7 +53,7 @@ beforeEach(async () => {
   await db.root("update private.quick_catalog_rows set state='ready'");
 });
 
-const wakes = async (route: 'launch' | 'quick') =>
+const wakes = async (route: 'launch' | 'quick' | 'updater') =>
   Number(
     (
       await db.root<{ n: string }>('select count(*) n from public.test_wakes where route=$1', [
@@ -412,4 +415,182 @@ it('a quick row is leased for 90 s and renewed only by its owner while the lease
     [attempt]
   );
   expect(await renew(owner)).toBe(false);
+});
+
+/** A generation row alone (no launch, revision or catalog): the listing is stubbed. */
+async function bareGeneration(state: string, extra = '') {
+  const id = crypto.randomUUID();
+  await db.root('set session_replication_role = replica');
+  try {
+    await db.root(
+      `insert into public.team_launch_generations(id,team_id,launch_id,revision_id,actor_id,request_key,request_digest,input_version,state${extra ? ',lease_expires_at' : ''}) values($1,$2,gen_random_uuid(),gen_random_uuid(),$3,$4,repeat('d',64),'1',$5${extra ? `,${extra}` : ''})`,
+      [id, team, OWNER, `launch-request:${id}`, state]
+    );
+  } finally {
+    await db.root('set session_replication_role = origin');
+  }
+  return id;
+}
+
+/** Pipeline map #6: a lost wake cost up to the per-minute cron's 60 s. */
+it('every 10 s wakes only due work that waited and that nothing is doing', async () => {
+  const net = async () =>
+    (await db.root<{ woke: string }>('select private.recovery_safety_net() woke'))[0]!.woke;
+  const listing = async (generation: string | null) =>
+    db.root(
+      `create or replace function public.service_list_launch_catalog_recovery(p_limit integer default 3) returns jsonb language sql stable set search_path='' as $$ select ${generation ? `jsonb_build_array(jsonb_build_object('generationId', '${generation}'::uuid))` : `'[]'::jsonb`} $$`
+    );
+  await db.root('delete from private.quick_catalog_wakes');
+  await listing(null);
+  expect(await net()).toBe('');
+
+  // Quick: due 1 s ago — a running drain's poll takes it.
+  const attempt = await batch([100]);
+  const dueFor = (seconds: number) =>
+    db.root(
+      `update private.quick_catalog_rows set next_attempt_at=clock_timestamp()-interval '${seconds} seconds' where attempt_id=$1`,
+      [attempt]
+    );
+  await dueFor(1);
+  expect(await net()).toBe('');
+  // Due 6 s, but another row runs: its drain takes this one as a lane frees, or hands it on.
+  await dueFor(6);
+  const busy = await batch([100]);
+  await db.root(
+    "update private.quick_catalog_rows set state='running',lease_owner=gen_random_uuid(),lease_until=clock_timestamp()+interval '60 seconds' where attempt_id=$1",
+    [busy]
+  );
+  expect(await net()).toBe('');
+  // Nothing runs: nobody else will.
+  await db.root(
+    "update private.quick_catalog_rows set state='ready',lease_owner=null,lease_until=null where attempt_id=$1",
+    [busy]
+  );
+  expect(await net()).toBe('quick');
+  expect(await wakes('quick')).toBe(1);
+  await db.root("update private.quick_catalog_rows set state='ready' where attempt_id=$1", [
+    attempt
+  ]);
+
+  // Launch: the oldest due generation waited 12 s.
+  const generation = await bareGeneration('accepted');
+  await listing(generation);
+  const waited = (interval: string) =>
+    db.root(
+      `update public.team_launch_generations set next_attempt_at=clock_timestamp()-interval '${interval}' where id=$1`,
+      [generation]
+    );
+  await waited('12 seconds');
+  expect(await net()).toBe('launch');
+  expect(await wakes('launch')).toBe(1);
+  // Due 3 s: the pass that made it due is still on its way.
+  await waited('3 seconds');
+  expect(await net()).toBe('');
+  // Due 20 min: not a lost wake but one the route cannot move; the minute cron keeps it.
+  await waited('20 minutes');
+  expect(await net()).toBe('');
+  // Six generations at work: they hand on what they leave.
+  await waited('12 seconds');
+  const running: string[] = [];
+  for (let i = 0; i < 6; i++)
+    running.push(await bareGeneration('running', "clock_timestamp()+interval '60 seconds'"));
+  expect(await net()).toBe('');
+  expect(await wakes('launch')).toBe(1);
+  await db.root('delete from public.team_launch_generations where id = any($1::uuid[])', [
+    [...running, generation]
+  ]);
+  await listing(null);
+});
+
+it('every 10 s starts the catalog update rounds that came due, not at the next minute', async () => {
+  const net = async () =>
+    (await db.root<{ woke: string }>('select private.recovery_safety_net() woke'))[0]!.woke;
+  // A Launch catalog due for 12 s, which the launch branch alone would wake.
+  const generation = await bareGeneration('accepted');
+  await db.root(
+    "update public.team_launch_generations set next_attempt_at=clock_timestamp()-interval '12 seconds' where id=$1",
+    [generation]
+  );
+  await db.root(
+    `create or replace function public.service_list_launch_catalog_recovery(p_limit integer default 3) returns jsonb language sql stable set search_path='' as $$ select jsonb_build_array(jsonb_build_object('generationId', '${generation}'::uuid)) $$`
+  );
+  const items: string[] = [];
+  const item = async (columns: string, values: string) => {
+    const id = crypto.randomUUID();
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root(
+        `insert into public.team_catalog_updater_items(catalog_material_id,team_id,${columns}) values($1,$2,${values})`,
+        [id, team]
+      );
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
+    items.push(id);
+    return id;
+  };
+  expect(await net()).toBe('launch');
+  await db.root('delete from public.test_wakes');
+
+  // A schedule that came due 2 s ago: only an updater tick opens its round.
+  const scheduled = await item(
+    'update_interval,next_run_at',
+    "'1h',clock_timestamp()-interval '2 seconds'"
+  );
+  expect(await net()).toBe('updater');
+  // The updater's invoker sends the recovery route itself when that is due: no second wake.
+  expect(await wakes('launch')).toBe(0);
+  // Due for an hour: not a lost wake; the minute's tick keeps it.
+  await db.root(
+    "update public.team_catalog_updater_items set next_run_at=clock_timestamp()-interval '1 hour' where catalog_material_id=$1",
+    [scheduled]
+  );
+  expect(await net()).toBe('launch');
+
+  // An open round due 1 s: the tick that made it due is on it. Due 6 s and free: nobody is.
+  const round = await item(
+    'round_due_at,next_attempt_at',
+    "clock_timestamp(),clock_timestamp()-interval '1 second'"
+  );
+  expect(await net()).toBe('launch');
+  await db.root(
+    "update public.team_catalog_updater_items set next_attempt_at=clock_timestamp()-interval '6 seconds' where catalog_material_id=$1",
+    [round]
+  );
+  expect(await net()).toBe('updater');
+  // Its video is being re-stitched: the landed copy wakes the updater, not the 10 s net.
+  await db.root('set session_replication_role = replica');
+  await db.root(
+    "insert into private.catalog_restitch_jobs(catalog_material_id,team_id,state) values($1,$2,'queued')",
+    [round, team]
+  );
+  await db.root('set session_replication_role = origin');
+  expect(await net()).toBe('launch');
+  await db.root('delete from private.catalog_restitch_jobs where catalog_material_id=$1', [round]);
+  // Leased: its tick has it.
+  await db.root(
+    "update public.team_catalog_updater_items set lease_owner='w',lease_expires_at=clock_timestamp()+interval '60 seconds' where catalog_material_id=$1",
+    [round]
+  );
+  expect(await net()).toBe('launch');
+  // Free again, but twelve rounds hold a lease: the claim would give nothing.
+  await db.root(
+    'update public.team_catalog_updater_items set lease_owner=null,lease_expires_at=null where catalog_material_id=$1',
+    [round]
+  );
+  for (let i = 0; i < 12; i++)
+    await item(
+      'round_due_at,next_attempt_at,lease_owner,lease_expires_at',
+      "clock_timestamp(),clock_timestamp(),'w',clock_timestamp()+interval '60 seconds'"
+    );
+  expect(await net()).toBe('launch');
+  expect(await wakes('updater')).toBe(2);
+  await db.root('delete from public.team_launch_generations where id=$1', [generation]);
+  await db.root(
+    'delete from public.team_catalog_updater_items where catalog_material_id = any($1::uuid[])',
+    [items]
+  );
+  await db.root(
+    "create or replace function public.service_list_launch_catalog_recovery(p_limit integer default 3) returns jsonb language sql stable set search_path='' as $$ select '[]'::jsonb $$"
+  );
 });
