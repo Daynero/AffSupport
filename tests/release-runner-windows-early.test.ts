@@ -1010,6 +1010,11 @@ describe('the hosted workflow builds beside the validation and seals after it', 
       expect(step(name)).toContain('continue-on-error: true');
       expect(step(name)).toContain('path: ~/apt-archives');
     }
+    // Four jobs saving one key at once is three warnings; the first job saves.
+    expect(step('Keep the media test packages for the next run')).toContain(
+      "if: matrix.shards == '1,2' && steps.media.outputs.key != ''"
+    );
+    expect(suite).toMatch(/\n {8}shards: \['1,2', /u);
     const install = step('Install media test dependencies');
     expect(install).toContain('-o Dir::Cache::Archives="$archives"');
     // The install that always worked is still there when the kept files are no use.
