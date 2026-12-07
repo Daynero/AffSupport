@@ -40,6 +40,16 @@ import { catalogFeedKey, CATALOG_FEED_ID } from '../_shared/catalog-feed.ts';
 
 const PERMIT = createCatalogVideoR2Permit();
 /**
+ * perf/r2-copy-busy (2026-12-08): claims this isolate turned away while its copy held the permit.
+ * Each was a wake for a copy waiting; a busy answer wakes nobody, so the copy waited for another
+ * chain's kick or the 30 s cron (beta, launch with three copies: busy at 40.3, 44.5, 49.1 x3,
+ * 62.2 s; two copies idle 5.7 and 4.9 s while one ran alone). On release the isolate kicks them
+ * again, beside its own chain, at most TURNED_AWAY_WAKES: with the copy it ran, four, the copies
+ * in flight at once (20261230370000, perf/catalog-big 20261230210000).
+ */
+let turnedAway = 0;
+const TURNED_AWAY_WAKES = 3;
+/**
  * perf/r2-copy-cpu (2026-12-07): bytes one invocation may move (read from the source, upload,
  * read back) before it stops taking parts and yields to the next invocation.
  *
@@ -411,7 +421,10 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 
 export async function runCatalogVideoR2Worker(deps: CatalogVideoR2WorkerDeps): Promise<unknown> {
   const release = PERMIT.acquire();
-  if (!release) return { busy: true, retryAfterSeconds: 5 };
+  if (!release) {
+    if (deps.route === 'claim') turnedAway += 1;
+    return { busy: true, retryAfterSeconds: 5 };
+  }
   const abort = new AbortController();
   const now = deps.now ?? Date.now;
   const startedAt = now();
@@ -433,7 +446,12 @@ export async function runCatalogVideoR2Worker(deps: CatalogVideoR2WorkerDeps): P
     release();
     // After the permit is free, so the next invocation is not turned away as busy.
     // Best effort: the cron still claims anything a lost chain leaves behind.
-    if (chained && deps.chainNext) void deps.chainNext().catch(() => undefined);
+    // The claims turned away meanwhile are kicked again even after an idle claim: a copy may
+    // have been planned since, and a kick without due work sends no request.
+    const wakes = (chained ? 1 : 0) + Math.min(turnedAway, TURNED_AWAY_WAKES);
+    turnedAway = 0;
+    if (deps.chainNext)
+      for (let i = 0; i < wakes; i += 1) void deps.chainNext().catch(() => undefined);
   }
 }
 

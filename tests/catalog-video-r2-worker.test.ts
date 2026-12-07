@@ -432,6 +432,61 @@ describe('catalog video R2 worker', () => {
     expect(idle).not.toHaveBeenCalled();
   });
 
+  it('kicks again the claims it turned away as busy, beside its own chain, up to four (perf/r2-copy-busy)', async () => {
+    const h = harness({ sourceMd5: 'match' });
+    type Service = typeof h.deps.service;
+    // The isolate holds its permit until its claim is answered.
+    const gated = (service: Service) => {
+      let open!: () => void;
+      const gate = new Promise<void>(resolve => (open = resolve));
+      return {
+        open,
+        service: {
+          rpc: async (name: string, args: Record<string, unknown>) => {
+            if (name === 'service_catalog_video_r2_claim') await gate;
+            return service.rpc(name, args);
+          }
+        } as Service
+      };
+    };
+    const nothing = { rpc: async () => ({ data: null, error: null }) } as unknown as Service;
+    const busy = (route: 'claim' | 'sweep' = 'claim') =>
+      runCatalogVideoR2Worker({ ...h.deps, route, chainNext: vi.fn(async () => undefined) });
+    const BUSY = { busy: true, retryAfterSeconds: 5 };
+
+    // A copy runs; two claims and a sweep land on its isolate meanwhile.
+    const copying = gated(h.deps.service);
+    const chainNext = vi.fn(async () => undefined);
+    const running = runCatalogVideoR2Worker({ ...h.deps, service: copying.service, chainNext });
+    expect([await busy(), await busy(), await busy('sweep')]).toEqual([BUSY, BUSY, BUSY]);
+    copying.open();
+    expect(await running).toMatchObject({ outcome: 'ready' });
+    // Its own chain and the two claims; the sweep has its cron.
+    expect(chainNext).toHaveBeenCalledTimes(3);
+
+    // An idle claim still hands on what it turned away, never more than three.
+    const waiting = gated(nothing);
+    const idle = vi.fn(async () => undefined);
+    const idleRun = runCatalogVideoR2Worker({
+      ...h.deps,
+      service: waiting.service,
+      chainNext: idle
+    });
+    for (let i = 0; i < 5; i += 1) expect(await busy()).toEqual(BUSY);
+    waiting.open();
+    expect(await idleRun).toEqual({ idle: true });
+    expect(idle).toHaveBeenCalledTimes(3);
+
+    // What was handed on is not handed on again.
+    const after = vi.fn(async () => undefined);
+    expect(
+      await runCatalogVideoR2Worker({ ...h.deps, service: nothing, chainNext: after })
+    ).toEqual({
+      idle: true
+    });
+    expect(after).not.toHaveBeenCalled();
+  });
+
   it('copies a video in parts, verifies it, promotes it and marks it ready with the full hash', async () => {
     const h = harness({ sourceMd5: 'match' });
     const result = await runCatalogVideoR2Worker(h.deps);
