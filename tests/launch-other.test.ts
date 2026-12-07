@@ -181,7 +181,9 @@ it('accepts a configured non-restitch catalog for hosted execution without publi
   expect(ready).toHaveBeenCalledTimes(1);
   expect(d.serviceSpy.mock.calls.map(([name]) => name)).toEqual([
     'service_launch_sources',
-    'service_accept_launch_generation'
+    'service_accept_launch_generation',
+    // The catalog's name is read once accepted; this fixture has no reservation to name.
+    'service_launch_catalog_name'
   ]);
 });
 
@@ -205,6 +207,8 @@ it('accepts configured restitch work without starting local or provider work on 
   expect(result).toMatchObject({ state: 'accepted' });
   expect(d.serviceSpy.mock.calls.map(([name]) => name)).toEqual([
     'service_launch_sources',
-    'service_accept_launch_generation'
+    'service_accept_launch_generation',
+    // The catalog's name is read once accepted; this fixture has no reservation to name.
+    'service_launch_catalog_name'
   ]);
 });

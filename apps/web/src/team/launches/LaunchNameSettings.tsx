@@ -109,6 +109,24 @@ const defaultCatalogBlocks: LaunchNameBlock<CatalogNameField>[] = [
   { kind: 'text', text: '_catalog' }
 ];
 
+/**
+ * Whether a number of the catalog template stands right against another value (production
+ * 2026-12-07): with the variation moved before its «_v», «+1» and «2» read «+12» and «_v» was
+ * left without a number. The names still render as the template says; the editor says so.
+ */
+export function catalogNumbersRunTogether(
+  blocks: readonly LaunchNameBlock<CatalogNameField>[]
+): boolean {
+  const numeric = (block: LaunchNameBlock<CatalogNameField> | undefined) =>
+    block?.kind === 'field' && (block.field === 'variant' || block.field === 'ordinal');
+  return blocks.some(
+    (block, index) =>
+      block.kind === 'field' &&
+      blocks[index + 1]?.kind === 'field' &&
+      (numeric(block) || numeric(blocks[index + 1]))
+  );
+}
+
 /*
  * Pointer only. dnd-kit's keyboard sensor starts a drag on Space/Enter and swallows the click,
  * so a keyboard user could never open a block's inspector. From the keyboard a block moves with
@@ -938,6 +956,11 @@ export function LaunchNameSettings({
                 // the same and the owner could no longer tell them apart (079 UI review).
                 <Alert color="warning" live="status" className="mb-3">
                   {t('launchNameCatalogWithoutCreative')}
+                </Alert>
+              )}
+              {catalogNumbersRunTogether(catalog ?? defaultCatalogBlocks) && (
+                <Alert color="warning" live="status" className="mb-3">
+                  {t('launchNameCatalogNumbersRunTogether')}
                 </Alert>
               )}
               <TemplateEditor

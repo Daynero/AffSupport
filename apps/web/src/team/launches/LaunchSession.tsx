@@ -57,6 +57,7 @@ import { LaunchGenerationProgress } from './LaunchGenerationProgress';
 import { useLaunchProgressScroll } from './useLaunchProgressScroll';
 import { isLaunchCatalogReady, readLaunchPreparation, LaunchPreparationError } from './preparation';
 import { useLaunchDraft } from './useLaunchDraft';
+import { usePreviewCopies } from './usePreviewCopies';
 import {
   useDurationPreference,
   withRememberedDuration
@@ -164,10 +165,7 @@ export function LaunchSession({
   const latestProgressDetail = useRef(detail);
   latestProgressDetail.current = detail;
   const generationClick = useRef(false);
-  const [previewCopies, setPreviewCopies] = useState<{
-    flowId: string;
-    values: Record<string, string>;
-  } | null>(null);
+  const [previewCopies, setPreviewCopies] = usePreviewCopies(teamId, detail?.id);
   const rememberPreviewCopy = (field: string, value: string) => {
     const flowId = previewCopies?.flowId ?? detail?.generation?.requestKey;
     if (!flowId) return;
@@ -1945,6 +1943,7 @@ export function LaunchSession({
             config={draft.config}
             sources={draft.sources}
             catalogName={previewCatalogName}
+            copies={previewCopies?.values}
             onCopied={rememberPreviewCopy}
             onCopyOutcome={reportPreviewCopy}
             showNotes={false}
@@ -1960,6 +1959,7 @@ export function LaunchSession({
             config={draft.config}
             sources={draft.sources}
             catalogName={previewCatalogName}
+            copies={previewCopies?.values}
             onCopied={rememberPreviewCopy}
             onCopyOutcome={reportPreviewCopy}
           />

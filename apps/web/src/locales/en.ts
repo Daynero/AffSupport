@@ -700,6 +700,8 @@ export const en = {
   launchNameCampaign: 'Campaign name',
   launchNameCatalogWithoutCreative:
     'Without the «Creative» block, catalogs of different videos get the same name.',
+  launchNameCatalogNumbersRunTogether:
+    'A number stands right against another block, so the values run together: «+1» and «2» read «+12». Put text between them, such as «_v».',
   launchNameCatalog: 'Catalog name',
   launchNameExample: 'Name preview',
   launchNameMarker: 'Catalog marker',

@@ -4839,3 +4839,13 @@ first (nothing then opens an overwrite run), re-create the four replaced functio
 20261226250000 (finalize), then drop the five new functions. Nothing stored changes shape: a
 material that was overwritten keeps its new object, and an old object already queued for purge
 stays queued — do not re-point a material at it.
+
+## 20261231300000 — the catalog name shown during a launch is the name the catalog gets
+
+Adds the nullable column `private.launch_catalog_name_reservations.name`,
+`private.launch_frozen_catalog_name`, `public.service_launch_catalog_name` and
+`public.service_freeze_launch_catalog_name`, and patches `public.get_launch` at one seam: the
+stored name first, and no early name for a generation with a frozen catalog template and nothing
+stored. Undo: deploy the drive-ops function without `launch-catalog-name.ts` first, then put the
+seam back (`    if reserved is null and generation is not null then` alone, as 20261221100000
+wrote it), drop the three functions and the column. Catalogs already made keep their names.

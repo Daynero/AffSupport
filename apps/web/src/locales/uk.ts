@@ -696,6 +696,8 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameCampaign: 'Назва кампанії',
   launchNameCatalogWithoutCreative:
     'Без блоку «Креатив» каталоги з різних відео матимуть однакову назву.',
+  launchNameCatalogNumbersRunTogether:
+    'Номер стоїть упритул до іншого блоку, і числа злипаються: «+1» і «2» дають «+12». Поставте між ними текст, наприклад «_v».',
   launchNameCatalog: 'Назва каталогу',
   launchNameExample: 'Так виглядатиме назва',
   launchNameMarker: 'Позначка каталогу',
