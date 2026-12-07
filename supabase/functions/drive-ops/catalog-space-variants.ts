@@ -197,6 +197,10 @@ export function spaceCatalogVideoAuthority(input: {
             ? 'preparing'
             : 'ready';
       if (state !== 'ready') {
+        // A set of this storage is `unknown` for one reason: a variation is out of its three
+        // runs (space_catalog_variant_progress). Said in so many words, so whoever waits for
+        // the creation can stop waiting: nothing will make that variation.
+        const failed = state === 'unknown' ? { variantsFailed: true as const } : {};
         // T102: a Drive set answers a later link with the catalog at once and its cells filled
         // when the set is ready; an R2 creation waits for its variations either way.
         if (scheduled)
@@ -206,11 +210,13 @@ export function spaceCatalogVideoAuthority(input: {
             videoSetId: sets[0]!.setId,
             requestedCount: count,
             registeredCount: registered,
-            state
+            state,
+            ...failed
           });
         return {
           state,
           registeredCount: registered,
+          ...failed,
           ...(sets.length > 1 && failedOrdinal !== undefined ? { failedOrdinal } : {})
         };
       }
