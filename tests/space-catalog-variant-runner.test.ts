@@ -197,6 +197,43 @@ describe('handing an R2 catalog’s variations to the agent', () => {
     expect(away.deps.run).not.toHaveBeenCalled();
   });
 
+  it('leaves the run open when Soty goes away with it, and is handed the same run again', async () => {
+    // perf-bench, 2026-12-07: the agent was killed and started again while a batch was being
+    // made. Each run in its hands was closed as failed and the next one opened against an agent
+    // that was still down: three runs a variation, gone in nine seconds, and nothing left to
+    // make the catalogs with.
+    let soty: 'gone' | 'restarted' | 'answers' = 'gone';
+    const f = deps({
+      process: vi.fn(async request => {
+        // No answer at all; then an answer that this page was paired before the restart.
+        if (soty === 'gone') throw new Error('CONNECTION_FAILED');
+        if (soty === 'restarted') throw new Error('PAIRING_REQUIRED');
+        return { operationId: request.operationId, state: 'succeeded', materialId: 'out' } as never;
+      })
+    });
+    for (const state of ['gone', 'restarted'] as const) {
+      soty = state;
+      expect(await runSpaceCatalogVariants(input(), f.deps)).toEqual({
+        kind: 'stopped',
+        code: SPACE_VARIANTS_UNREACHABLE
+      });
+    }
+    // Two passes, and each asked for one run — the first variation's, which the server keeps
+    // open. Nothing was closed: the variation has all its runs left.
+    expect(f.deps.cancel).not.toHaveBeenCalled();
+    expect(vi.mocked(f.deps.run).mock.calls.map(([asked]) => asked.index)).toEqual([0, 0]);
+    soty = 'answers';
+    expect(await runSpaceCatalogVariants(input(), f.deps)).toEqual({ kind: 'done' });
+    expect(vi.mocked(f.deps.process).mock.calls.map(([request]) => request.operationId)).toEqual([
+      op(0),
+      op(0),
+      op(0),
+      op(1),
+      op(2)
+    ]);
+    expect(f.deps.cancel).not.toHaveBeenCalled();
+  });
+
   it('asks an agent that did not answer again before it gives the pass up', async () => {
     // Measured on the stand: one look failed as five catalogs began, and they sat for 20 s.
     let looks = 0;
@@ -431,6 +468,20 @@ describe('handing several variations to the agent at once', () => {
     expect(agent.peakAsks()).toBe(1);
   });
 
+  it('closes none of the runs Soty held when it went away, and opens no other', async () => {
+    const agent = heldAgent();
+    const done = runSpaceVariantSets(pass([{ setId: A, count: 5 }]), agent.deps);
+    await agent.settle();
+    expect(agent.held.size).toBe(SPACE_VARIANTS_TOGETHER);
+    // The agent is killed: every run in its hands loses its connection at the same moment.
+    for (const drop of [...agent.held.values()]) drop(new Error('CONNECTION_FAILED'));
+    expect(await done).toEqual({ kind: 'stopped', code: SPACE_VARIANTS_UNREACHABLE });
+    expect(agent.deps.cancel).not.toHaveBeenCalled();
+    // The three it held and not a fourth: none of the lanes went on to the next variation.
+    expect(agent.order).toEqual([`${A}#0`, `${A}#1`, `${A}#2`]);
+    expect(agent.deps.run).toHaveBeenCalledTimes(SPACE_VARIANTS_TOGETHER);
+  });
+
   it('gives an agent from before the capability one variation at a time', async () => {
     const agent = heldAgent({
       agent: vi.fn(async () => ({ restitch: 'yes' as const, together: false }))
@@ -566,6 +617,40 @@ describe('the page’s runner of passes', () => {
     expect(agent.peak()).toBe(3);
   });
 
+  it('gives a free lane the sets that join the list, without waiting for another lane', async () => {
+    // perf-bench, 2026-12-07 (five catalogs of one video): the server admitted the rows a few
+    // seconds apart. The pass began with two sets; three more joined 0.3 s later, and their
+    // variations started twelve seconds on, when the first one ended — a lane idle all the time.
+    const D = '05797000-0000-4000-8000-00000000000d';
+    const E = '05797000-0000-4000-8000-00000000000e';
+    const agent = heldAgent();
+    const one = (setId: string) => ({ setId, count: 1 });
+    const page = mount(agent, [one(A), one(B)]);
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`, `${B}#0`]);
+    page.hook.rerender({ active: true, sets: [one(A), one(B), one(C), one(D), one(E)] });
+    await page.settle();
+    // The third lane takes one at once, and no more than the three lanes are ever with Soty.
+    expect([...agent.held.keys()]).toEqual([`${A}#0`, `${B}#0`, `${C}#0`]);
+    // The same pass: it was not left and begun again to see the change.
+    expect(agent.deps.agent).toHaveBeenCalledTimes(1);
+    await act(async () => agent.held.get(`${A}#0`)!());
+    page.hook.rerender({ active: true, sets: [one(B), one(C), one(D), one(E)] });
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${B}#0`, `${C}#0`, `${D}#0`]);
+    await act(async () => {
+      for (const release of [...agent.held.values()]) release();
+    });
+    await page.settle();
+    await act(async () => {
+      for (const release of [...agent.held.values()]) release();
+    });
+    await page.settle();
+    expect(agent.order).toEqual([`${A}#0`, `${B}#0`, `${C}#0`, `${D}#0`, `${E}#0`]);
+    expect(agent.peak()).toBe(SPACE_VARIANTS_TOGETHER);
+    expect(agent.deps.agent).toHaveBeenCalledTimes(1);
+  });
+
   it('starts the next pass at once for a list that changed after the last one ended', async () => {
     const agent = heldAgent();
     const page = mount(agent, [{ setId: A, count: 1 }]);
@@ -599,6 +684,69 @@ describe('the page’s runner of passes', () => {
     await act(() => vi.advanceTimersByTimeAsync(1));
     await page.settle();
     expect(agent.deps.agent).toHaveBeenCalledTimes(3 * looksPerPass);
+  });
+
+  it('hands the same runs over again two seconds after Soty went away, and closes none', async () => {
+    vi.useFakeTimers();
+    const agent = heldAgent();
+    const page = mount(agent, [{ setId: A, count: 2 }]);
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`, `${A}#1`]);
+    await act(async () => {
+      for (const drop of [...agent.held.values()]) drop(new Error('CONNECTION_FAILED'));
+    });
+    await page.settle();
+    // Said as an agent that is not there is said: quietly, with the next look two seconds away.
+    expect(page.onStopped).toHaveBeenLastCalledWith(SPACE_VARIANTS_UNREACHABLE);
+    expect(agent.held.size).toBe(0);
+    // And the screen is told the page waits for the computer, for as long as it does.
+    expect(page.hook.result.current).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(1999));
+    expect(agent.held.size).toBe(0);
+    expect(page.hook.result.current).toBe(true);
+    // Soty is back by then (it was a restart): the runs it lost are the runs it gets.
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`, `${A}#1`]);
+    // It answered, so nothing is waited for: the runs are with it, long before they are made.
+    expect(page.hook.result.current).toBe(false);
+    await act(async () => {
+      for (const release of [...agent.held.values()]) release();
+    });
+    await page.settle();
+    expect(agent.order).toEqual([`${A}#0`, `${A}#1`, `${A}#0`, `${A}#1`]);
+    expect(agent.deps.cancel).not.toHaveBeenCalled();
+  });
+
+  it('says the page waits for Soty until a pass reaches it, and forgets it with the creation', async () => {
+    vi.useFakeTimers();
+    let there = false;
+    const agent = heldAgent({
+      agent: vi.fn(async () =>
+        there
+          ? { restitch: 'yes' as const, together: true }
+          : { restitch: 'unreachable' as const, together: false }
+      )
+    });
+    const page = mount(agent, [{ setId: A, count: 1 }]);
+    // Before the first pass has its answer nothing is known, and nothing is said.
+    expect(page.hook.result.current).toBe(false);
+    await page.settle();
+    // Soty is not running on this computer: the screen is to say it waits, not «0 of 1».
+    expect(page.hook.result.current).toBe(true);
+    expect(agent.held.size).toBe(0);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    await page.settle();
+    expect(page.hook.result.current).toBe(true);
+    // The creation is closed: what was learned about Soty is not carried to the next one.
+    page.hook.rerender({ active: false, sets: [{ setId: A, count: 1 }] });
+    expect(page.hook.result.current).toBe(false);
+    there = true;
+    page.hook.rerender({ active: true, sets: [{ setId: A, count: 1 }] });
+    expect(page.hook.result.current).toBe(false);
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`]);
+    expect(page.hook.result.current).toBe(false);
   });
 
   it('opens no run after the creation is no longer shown, and lets the ones in flight end', async () => {

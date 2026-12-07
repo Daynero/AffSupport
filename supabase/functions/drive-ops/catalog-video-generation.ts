@@ -109,6 +109,12 @@ export interface CatalogVideoPreparingResult {
   videoSets?: CatalogVideoSetRef[];
   /** 062: the first segment whose set cannot be proven (its video stopped the catalog). */
   failedOrdinal?: number;
+  /**
+   * An R2 space only: a variation of the set used its three runs, so nothing will ever make
+   * the set whole — the creation is not waited for any longer. A Drive set never says this:
+   * its `unknown` is "cannot be proven yet", and settling may still turn it.
+   */
+  variantsFailed?: true;
 }
 export class CatalogVideoPreparationPending extends Error {
   constructor(readonly result: CatalogVideoPreparingResult) {
@@ -355,6 +361,8 @@ export interface CatalogInitialVideoAuthority {
         executor?: CatalogVideoForegroundProgressExecutor;
         /** 062: the first segment whose set holds an unprovable variation. */
         failedOrdinal?: number;
+        /** An R2 space: a variation is out of runs (`CatalogVideoPreparingResult`). */
+        variantsFailed?: true;
       }
   >;
   /** Trusted post-creation readback registers the initial blank/delivered target.
@@ -424,6 +432,9 @@ export async function prepareCatalogInitialVideo(
       ...(planSetRefs(plan) ? { videoSets: planSetRefs(plan)! } : {}),
       ...('failedOrdinal' in result && typeof result.failedOrdinal === 'number'
         ? { failedOrdinal: result.failedOrdinal }
+        : {}),
+      ...('variantsFailed' in result && result.variantsFailed === true
+        ? { variantsFailed: true as const }
         : {})
     });
   if (

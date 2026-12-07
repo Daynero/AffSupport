@@ -191,6 +191,51 @@ it('waits for re-stitched variations without spending a claim, and reports their
   });
 });
 
+it('ends a row whose variation is out of runs, and still waits for a set not proven yet', async () => {
+  const settled = async (outcome: Record<string, unknown>) => {
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+      calls.push([name, args]);
+      return {
+        data:
+          name === 'service_claim_quick_catalog_rows'
+            ? [
+                {
+                  actorId,
+                  attemptId: attemptKey,
+                  ordinal: 1,
+                  request: { ...request, idempotencyKey: `product-catalog:${attemptKey}` }
+                }
+              ]
+            : true,
+        error: null
+      };
+    });
+    const result = await runQuickCatalogRows({ rpc }, async () => ({
+      outcome: 'preparing_video',
+      catalogIntentId: attemptKey,
+      videoSetId: attemptKey,
+      requestedCount: 1,
+      registeredCount: 0,
+      ...outcome
+    }));
+    return {
+      open: result.rows[0]!.open,
+      settle: calls.find(([name]) => name === 'service_settle_quick_catalog_row')![1]
+    };
+  };
+  // An R2 set says so itself: a variation used its three runs. The row used to come back
+  // every fifteen seconds for ever — «re-stitching: 0 of 1» (perf-bench, 2026-12-07).
+  const failed = await settled({ state: 'unknown', variantsFailed: true });
+  expect(failed.open).toBe(false);
+  expect(failed.settle).toMatchObject({ p_code: 'PROCESS_FAILED', p_retry: false });
+  expect(failed.settle).not.toHaveProperty('p_yield');
+  // A Drive set's `unknown` is "cannot be proven yet": waited for, as it always was.
+  const unproven = await settled({ state: 'unknown' });
+  expect(unproven.open).toBe(true);
+  expect(unproven.settle).toMatchObject({ p_code: null, p_yield: true });
+});
+
 it('claims as many rows at a time as it is asked for', async () => {
   const rpc = vi.fn(async (name: string) => ({
     data: name === 'service_claim_quick_catalog_rows' ? [] : true,
