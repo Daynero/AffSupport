@@ -92,14 +92,24 @@ describe('the settings of the last sent batch', () => {
 
   it('come back for the same space and person', () => {
     rememberQuickCatalogSettings('team', 'actor', defaults, settings);
-    expect(readQuickCatalogSettings('team', 'actor', defaults)).toMatchObject(settings);
-    expect(readQuickCatalogSettings('team', 'someone', defaults)).toBeNull();
+    expect(readQuickCatalogSettings('team', 'actor', defaults)).toEqual(settings);
+    expect(readQuickCatalogSettings('team', 'someone', defaults)).toEqual({});
   });
 
-  it('give way when the space changes its own defaults', () => {
+  it('keep only what was set by hand, so the rest follows the space', () => {
+    rememberQuickCatalogSettings('team', 'actor', defaults, { productCount: 2000 });
+    expect(readQuickCatalogSettings('team', 'actor', defaults)).toEqual({ productCount: 2000 });
+    rememberQuickCatalogSettings('team', 'actor', defaults, {});
+    expect(readQuickCatalogSettings('team', 'actor', defaults)).toEqual({});
+  });
+
+  it('give way when the lead changes the space defaults afterwards', () => {
     rememberQuickCatalogSettings('team', 'actor', defaults, settings);
-    expect(
-      readQuickCatalogSettings('team', 'actor', { ...defaults, productCount: 300 })
-    ).toBeNull();
+    for (const changed of [
+      { ...defaults, productCount: 300 },
+      { ...defaults, restitchEnabled: true },
+      { ...defaults, finalDurationMode: 'custom' as const, customFinalDurationSeconds: 600 }
+    ])
+      expect(readQuickCatalogSettings('team', 'actor', changed)).toEqual({});
   });
 });

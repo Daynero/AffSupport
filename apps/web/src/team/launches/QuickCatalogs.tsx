@@ -54,7 +54,11 @@ import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
 import { QuickCatalogTimer } from './QuickCatalogTimer';
 import { useGenerateShortcut } from './useGenerateShortcut';
-import { readQuickCatalogSettings, rememberQuickCatalogSettings } from './quickCatalogMemory';
+import {
+  readQuickCatalogSettings,
+  rememberQuickCatalogSettings,
+  type QuickCatalogSettings
+} from './quickCatalogMemory';
 import { clampedCountText } from '../product-catalog/limits';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 
@@ -342,8 +346,10 @@ export function QuickCatalogs({
   /** A Drive space's catalogs hold 400, an R2 space's 2 500; the field never goes past it. */
   const countMax = useProductCountMax(teamId);
   const [remembered] = useState(() => readQuickCatalogSettings(teamId, actorId, defaults));
+  /** The batch settings the person set themselves; only these are remembered. */
+  const chosen = useRef<QuickCatalogSettings>({ ...remembered });
   const defaultCount = Math.min(
-    remembered?.productCount ?? defaults?.productCount ?? 100,
+    remembered.productCount ?? defaults?.productCount ?? 100,
     countMax.max
   );
   /** «Скільки товарів», one for every row of the batch (owner, 2026-12-05). */
@@ -378,13 +384,13 @@ export function QuickCatalogs({
     ...rows.filter(restitchApplies).map(row => draftCreatives(row.config).length)
   );
   const [restitch, setRestitch] = useState(
-    remembered?.restitch ?? defaults?.restitchEnabled ?? false
+    remembered.restitch ?? defaults?.restitchEnabled ?? false
   );
   // 077: who would re-stitch, known before Start instead of from the rows after it.
   const agentLock = useAgentLock();
   const executor = useRestitchExecutor(teamId, restitch);
   const [variationCount, setVariationCount] = useState(
-    remembered?.variationCount ?? defaults?.videoVariationCount ?? 1
+    remembered.variationCount ?? defaults?.videoVariationCount ?? 1
   );
   // A selection brought from Explorer is a new batch: the remembered one stays in the list.
   const [attempt, setAttemptState] = useState<string | null>(
@@ -418,7 +424,7 @@ export function QuickCatalogs({
   const [checked, setChecked] = useState(false);
   const [duration, setDuration] = useState<RestitchDurationValue>(
     () =>
-      remembered?.duration ?? {
+      remembered.duration ?? {
         finalDurationMode: defaults?.finalDurationMode ?? 'random-30-40',
         customFinalDurationSeconds: defaults?.customFinalDurationSeconds ?? 2700,
         ...(defaults?.finalDurationRangeSeconds
@@ -613,12 +619,7 @@ export function QuickCatalogs({
         };
       });
       frozen.current = { key: crypto.randomUUID(), rows: requestRows };
-      rememberQuickCatalogSettings(teamId, actorId, defaults, {
-        productCount,
-        restitch,
-        variationCount,
-        duration
-      });
+      rememberQuickCatalogSettings(teamId, actorId, defaults, chosen.current);
       setSentNames({
         key: frozen.current.key,
         names: rows.flatMap((row, index) => (filled(row) ? [previewNames[index] ?? null] : []))
@@ -1324,16 +1325,21 @@ export function QuickCatalogs({
                     value={countText}
                     invalid={!countValid || batchTooLarge}
                     disabled={busy}
-                    onChange={event =>
-                      setCountText(clampedCountText(event.currentTarget.value, countMax.max))
-                    }
+                    onChange={event => {
+                      const text = clampedCountText(event.currentTarget.value, countMax.max);
+                      setCountText(text);
+                      if (Number(text) >= 1) chosen.current.productCount = Number(text);
+                    }}
                   />
                 </FormField>
                 <div className="quick-catalog-settings-restitch">
                   <Checkbox
                     label={t('quickCatalogRestitch')}
                     checked={restitch}
-                    onChange={setRestitch}
+                    onChange={value => {
+                      setRestitch(value);
+                      chosen.current.restitch = value;
+                    }}
                   />
                   {restitch && (
                     <label className="flex items-center gap-2 text-caption">
@@ -1351,8 +1357,10 @@ export function QuickCatalogs({
                             Number.isSafeInteger(value) &&
                             value >= minVariations &&
                             value <= variationLimit
-                          )
+                          ) {
                             setVariationCount(value);
+                            chosen.current.variationCount = value;
+                          }
                         }}
                       />
                       <span className="text-ink-muted">
@@ -1383,7 +1391,10 @@ export function QuickCatalogs({
               {restitch && (
                 <LaunchRestitchDurationField
                   value={duration}
-                  onChange={setDuration}
+                  onChange={value => {
+                    setDuration(value);
+                    chosen.current.duration = value;
+                  }}
                   disabled={busy}
                 />
               )}

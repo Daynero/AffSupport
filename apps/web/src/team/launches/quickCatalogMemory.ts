@@ -2,17 +2,18 @@ import type { LaunchDraft } from '@video-compressor/shared';
 import type { RestitchDurationValue } from '../../components/ui/index';
 
 /**
- * What the last sent batch was made with: a buyer makes the same batch many times a day, and
- * the form came back with the space's defaults every time, to be typed again.
+ * What the person set for a batch themselves: a buyer makes the same batch many times a day,
+ * and the form came back with the space's defaults every time, to be typed again.
  *
- * Kept per space and person, and only while the space's own defaults are the ones it was
- * chosen over: a lead who changes them is not overridden by an old habit.
+ * Only the fields they changed are kept — an untouched one goes on following the space — and
+ * only while the space's own defaults are the ones they were chosen over: a lead who changes
+ * them is not overridden by an old habit.
  */
 export interface QuickCatalogSettings {
-  productCount: number;
-  restitch: boolean;
-  variationCount: number;
-  duration: RestitchDurationValue;
+  productCount?: number;
+  restitch?: boolean;
+  variationCount?: number;
+  duration?: RestitchDurationValue;
 }
 
 const keyOf = (teamId: string, actorId: string) =>
@@ -35,22 +36,21 @@ export function readQuickCatalogSettings(
   teamId: string,
   actorId: string,
   defaults: LaunchDraft['catalog']
-): QuickCatalogSettings | null {
+): QuickCatalogSettings {
   try {
     const stored = JSON.parse(localStorage.getItem(keyOf(teamId, actorId)) ?? 'null') as
       (QuickCatalogSettings & { mark?: string }) | null;
-    if (
-      !stored ||
-      stored.mark !== markOf(defaults) ||
-      !positive(stored.productCount) ||
-      typeof stored.restitch !== 'boolean' ||
-      !positive(stored.variationCount) ||
-      typeof stored.duration?.finalDurationMode !== 'string'
-    )
-      return null;
-    return stored;
+    if (!stored || stored.mark !== markOf(defaults)) return {};
+    return {
+      ...(positive(stored.productCount) ? { productCount: stored.productCount } : {}),
+      ...(typeof stored.restitch === 'boolean' ? { restitch: stored.restitch } : {}),
+      ...(positive(stored.variationCount) ? { variationCount: stored.variationCount } : {}),
+      ...(typeof stored.duration?.finalDurationMode === 'string'
+        ? { duration: stored.duration }
+        : {})
+    };
   } catch {
-    return null;
+    return {};
   }
 }
 
@@ -61,10 +61,12 @@ export function rememberQuickCatalogSettings(
   settings: QuickCatalogSettings
 ): void {
   try {
-    localStorage.setItem(
-      keyOf(teamId, actorId),
-      JSON.stringify({ ...settings, mark: markOf(defaults) })
-    );
+    if (!Object.keys(settings).length) localStorage.removeItem(keyOf(teamId, actorId));
+    else
+      localStorage.setItem(
+        keyOf(teamId, actorId),
+        JSON.stringify({ ...settings, mark: markOf(defaults) })
+      );
   } catch {
     // Not remembered: the next batch starts from the space's defaults.
   }
