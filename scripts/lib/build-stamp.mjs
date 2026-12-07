@@ -63,7 +63,9 @@ export async function buildOutputDigest(root) {
       count += 1;
       const content = createHash('sha256');
       for await (const chunk of createReadStream(file)) content.update(chunk);
-      digest.update(`${path.relative(root, file).split(path.sep).join('/')}\0${content.digest('hex')}\n`);
+      digest.update(
+        `${path.relative(root, file).split(path.sep).join('/')}\0${content.digest('hex')}\n`
+      );
     }
     digest.update(`${output}\0${count}\n`);
   }
@@ -121,6 +123,8 @@ export async function verifyBuildStamp(root, file = path.join(root, BUILD_STAMP_
   if (stamp.sourceSha !== head(root))
     throw new Error('PACKAGE_BUILD_STAMP_MISMATCH: the build was made from another commit');
   if (stamp.outputsDigest !== (await buildOutputDigest(root)))
-    throw new Error('PACKAGE_BUILD_STAMP_MISMATCH: the build outputs changed after they were checked');
+    throw new Error(
+      'PACKAGE_BUILD_STAMP_MISMATCH: the build outputs changed after they were checked'
+    );
   return stamp;
 }

@@ -46,7 +46,9 @@ else if (process.env.SOTY_PACKAGE_BUILD_STAMP) {
   try {
     checked = (await verifyBuildStamp(process.cwd(), process.env.SOTY_PACKAGE_BUILD_STAMP)).gates;
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : 'PACKAGE_BUILD_STAMP_INVALID'}\n`);
+    process.stderr.write(
+      `${error instanceof Error ? error.message : 'PACKAGE_BUILD_STAMP_INVALID'}\n`
+    );
     process.exit(1);
   }
 }
