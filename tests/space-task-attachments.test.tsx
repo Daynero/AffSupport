@@ -250,7 +250,7 @@ describe('the Drive link', () => {
     expect(screen.queryByRole('menuitem', { name: 'Copy link' })).toBeNull();
   });
 
-  it('is offered on a Drive attachment, as before', async () => {
+  it('is offered on a Drive attachment, in its menu', async () => {
     const client = tileClient();
     render(
       wrap(
@@ -258,7 +258,9 @@ describe('the Drive link', () => {
         <TaskAttachmentTile teamId={DRIVE_TEAM} attachment={attachment} client={client} />
       )
     );
-    expect(await screen.findByRole('button', { name: 'Copy link' })).toBeTruthy();
+    // The card's second place is «Швидкий запуск» (bug 1.8.1); the link waits behind «…».
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^Actions for/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Copy link' })).toBeTruthy();
   });
 
   it('CopyDriveLinkButton renders nothing in an R2 space and the button in a Drive space', () => {

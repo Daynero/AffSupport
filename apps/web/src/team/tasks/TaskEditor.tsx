@@ -44,6 +44,8 @@ import {
   type TaskAttachmentPickerClient
 } from './TaskAttachmentPicker';
 import { TaskAttachmentTile, type TaskAttachmentPreviewClient } from './TaskAttachmentTile';
+import { SelectionLaunch } from '../explorer/SelectionLaunch';
+import type { SelectedMaterial } from '../explorer/ExplorerSelection';
 import { useTeam } from '../TeamContext';
 import { buildTeamRoute } from '../routes';
 import { navigateTo } from '../../lib/navigation';
@@ -260,7 +262,7 @@ export function TaskEditor({
 }) {
   const { t } = useI18n();
   const { push, update } = useToasts();
-  const { can, revision } = useTeam();
+  const { can, revision, activeTeam } = useTeam();
   /**
    * A re-stitched download of an attached video, from this editor. The same
    * delivery the explorer runs — one at a time, the folder remembered per
@@ -700,6 +702,27 @@ export function TaskEditor({
      same shape, so nothing moves when the real ones replace them. */
   const pendingTiles = holdAttachments ? task.attachmentCount : 0;
   const shownCount = holdAttachments ? task.attachmentCount : attachmentCount;
+  /* The task's videos (or its pictures, when it has no video) as one launch, quick or detailed —
+     the explorer selection's own «Створити запуск» (bug 1.8.1: a task's materials could not be
+     launched). One file is launched from its own tile; this is for several. */
+  const launchable = useMemo<SelectedMaterial[]>(
+    () =>
+      persistedAttachments
+        .filter(
+          item =>
+            !item.id.startsWith('draft:') &&
+            item.availability === 'ready' &&
+            (item.category === 'video' || item.category === 'image')
+        )
+        .map(item => ({
+          id: item.materialId,
+          teamId,
+          name: item.name,
+          kind: item.kind ?? 'file',
+          category: item.category
+        })),
+    [persistedAttachments, teamId]
+  );
   /* Paths only where they tell files apart: on a task whose files all share one folder the
      same line under every tile says nothing. */
   const pathsDiffer =
@@ -1618,7 +1641,17 @@ export function TaskEditor({
                   </div>
                   {/* A zero says nothing the empty grid does not (024). */}
                   {shownCount > 0 && (
-                    <Badge size="sm">{t('teamTaskAttachmentsCount', { count: shownCount })}</Badge>
+                    <div className="team-task-attachments-acts">
+                      {!holdAttachments && launchable.length > 1 && (
+                        <SelectionLaunch
+                          items={launchable}
+                          permissions={activeTeam?.permissions ?? null}
+                        />
+                      )}
+                      <Badge size="sm">
+                        {t('teamTaskAttachmentsCount', { count: shownCount })}
+                      </Badge>
+                    </div>
                   )}
                 </div>
 

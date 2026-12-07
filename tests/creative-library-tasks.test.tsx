@@ -453,7 +453,9 @@ describe('Creative Library task workflows', () => {
     expect(new TextDecoder().decode(clean)).not.toContain('GPS');
     fetchMock.mockRestore();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    // The card's second place is «Швидкий запуск» (bug 1.8.1); the link waits behind «…».
+    fireEvent.click(screen.getByRole('button', { name: /^Actions for / }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
     await waitFor(() =>
       expect(api.shareLibraryMaterial).toHaveBeenCalledWith(
         expect.objectContaining({
