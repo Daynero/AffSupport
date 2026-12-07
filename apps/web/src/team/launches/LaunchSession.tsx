@@ -790,7 +790,7 @@ export function LaunchSession({
     if (inputAuthority.current.mounted) onChange(next);
   };
   // 057 T119: an R2 Launch's variations are handed to this computer's Soty while it is open.
-  useSpaceLaunchVariants({
+  const sotyAway = useSpaceLaunchVariants({
     teamId,
     generation: detail?.generation,
     onMade: () => {
@@ -1926,6 +1926,7 @@ export function LaunchSession({
           creativeAliases={draft.config.creatives?.map(creative => creative.alias)}
           teamId={teamId}
           space={Boolean(feedSpace)}
+          sotyAway={sotyAway}
           method={draft.config.method ?? 'other'}
           restitchEnabled={draft.config.catalog?.restitchEnabled === true}
           pendingStage={

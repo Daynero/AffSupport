@@ -1215,3 +1215,47 @@ it('keeps a non-catalog interruption a stop: nothing on the server picks it up a
   );
   expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
 });
+
+it('says an R2 Launch’s videos wait for the computer the moment the open page finds no Soty', () => {
+  // perf-bench, 2026-12-07: with the agent gone the page tries again every few seconds, and
+  // the progress went on reading «re-stitching» as if somebody were doing it.
+  const props = {
+    generation: {
+      ...generation,
+      state: 'accepted',
+      stage: 'restitch_preparing',
+      videoGeneration: {
+        setId: '47000000-0000-4000-8000-000000000001',
+        requestedCount: 4,
+        registeredCount: 1,
+        state: 'preparing' as const
+      }
+    } as LaunchGeneration,
+    teamId: 'r2-team',
+    onCancel: vi.fn(),
+    restitchEnabled: true,
+    disabled: false
+  };
+  Object.assign(workspace, { teams: [] });
+  const waits = 'Open Soty on your computer — we carry on by ourselves.';
+  const view = render(<LaunchGenerationProgress {...props} space />);
+  expect(screen.queryByText(waits)).toBeNull();
+  expect(screen.queryByText('Waiting for your computer')).toBeNull();
+
+  view.rerender(<LaunchGenerationProgress {...props} space sotyAway />);
+  expect(screen.getByText(waits)).toBeTruthy();
+  expect(screen.getAllByText('Waiting for your computer').length).toBeGreaterThan(0);
+
+  // Soty answered a pass: the videos are being made again.
+  view.rerender(<LaunchGenerationProgress {...props} space />);
+  expect(screen.queryByText(waits)).toBeNull();
+
+  // Nothing left to make: there is nothing to wait for, whatever the page last learned.
+  const made = {
+    ...props.generation,
+    videoGeneration: { ...props.generation.videoGeneration!, registeredCount: 4 }
+  } as LaunchGeneration;
+  view.rerender(<LaunchGenerationProgress {...props} generation={made} space sotyAway />);
+  expect(screen.queryByText(waits)).toBeNull();
+  delete (workspace as Record<string, unknown>).teams;
+});
