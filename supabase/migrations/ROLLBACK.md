@@ -4834,8 +4834,23 @@ its lease, then calls the unchanged v1) and replaces the whitelist in
 `feed_commit`, `finish`). Undo: drop the v2 function and put back the previous whitelist from
 20261207123000; an Edge Function of this branch must go back first, because it calls v2 for an R2
 creation. A creation frozen by this branch keeps only product ids in its `sheetRows` checkpoint
-(`sheetRowsForm: 'ids'`, cells of type `id`); an older function resuming one fails it cleanly on
-the unknown cell type, and the user creates the catalog again.
+(`sheetRowsForm: 'ids'`, cells of type `id`).
+
+Rolling the Edge Function back while such a creation is in flight:
+
+- Who is affected: only R2 creations that froze their rows under this branch and had not linked
+  their feed yet (a creation takes seconds, so the window is the minutes around the deploy). A
+  linked creation is finished and untouched; Drive creations never freeze ids.
+- What the user sees: the older function resuming it refuses the frozen cells
+  (`rememberSheetRows` accepts only `number`/`string`/`decimal`) with `INVALID_RESPONSE`; the
+  catalog dialog (or the Launch's catalog step) shows the creation as failed with the generic
+  "unexpected response" message. No feed is linked, no catalog appears, nothing half-written is
+  left in the space (the feed object written before the failure is unreferenced and swept with
+  the operation).
+- How to treat it: create the catalog again (a new request is a new creation with its own
+  intent). To find the affected ones: `select id, team_id, state from
+  private.catalog_generation_intents where checkpoint->>'sheetRowsForm' = 'ids' and state not in
+  ('registered','canceled')`. Do not edit their checkpoints by hand.
 
 ## 20261230210000 — R2 video copies: a started copy resumes first, four at once
 
