@@ -108,10 +108,20 @@ public enum Wording {
     }
   }
 
-  public static func stepDetail(_ stepId: String, remote: Bool) -> String? {
+  public static func stepDetail(_ stepId: String, remote: Bool, substep: String? = nil, laned: Bool = false) -> String? {
     switch stepId {
     case "windows_smoke", "publish": return remote ? "Windows збирається на GitHub" : "Запускаю збірку Windows на GitHub"
-    case "macos_package": return remote ? "Mac збирається на GitHub" : "Збірка, підпис і перевірка в Apple"
+    case "macos_package":
+      if remote { return "Mac збирається на GitHub" }
+      let arch = substep.map { $0.hasSuffix("x64") ? " Intel" : $0.hasSuffix("arm64") ? " ARM" : "" } ?? ""
+      switch substep.map({ String($0.prefix { $0 != "-" }) }) {
+      case "download": return "Забираю збірку\(arch) з GitHub"
+      case "notarize": return "Apple перевіряє збірку\(arch)"
+      case "sign", "seal", "archive", "native": return "Підписую збірку\(arch)"
+      case "package": return "Збираю DMG\(arch)"
+      case "verify": return "Перевіряю збірку\(arch)"
+      default: return laned ? "Підпис і перевірка в Apple" : "Збірка, підпис і перевірка в Apple"
+      }
     case "candidate_gate": return "Формат, типи й тести коду"
     case "deploy": return "Новий сайт іде на next"
     default: return nil
