@@ -94,7 +94,10 @@ if (command === 'stop') {
         // Already gone.
       }
     }
-    await new Promise(resolve => setTimeout(resolve, 3000));
+    // BENCH_AGENT_DOWN_MS: how long the agent stays dead before it is started again.
+    await new Promise(resolve =>
+      setTimeout(resolve, Number(process.env.BENCH_AGENT_DOWN_MS ?? 3000))
+    );
     const agent = run('agent', ['apps/agent/dist/index.js'], root);
     writeFileSync(record, JSON.stringify({ ...running, pids: [agent, running.pids[1]] }));
     process.stdout.write(`agent ${agent} restarted\n`);
