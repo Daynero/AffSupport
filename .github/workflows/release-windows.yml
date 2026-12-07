@@ -156,8 +156,11 @@ jobs:
             echo "key=apt-media-ubuntu-24.04-$digest" >> "$GITHUB_OUTPUT"
           fi
 
+      # The four jobs download the same files and would save them under the same
+      # key at the same moment: one is let in and the other three are told the
+      # key is taken, as a warning on a green run. So one job saves.
       - name: Keep the media test packages for the next run
-        if: steps.media.outputs.key != '' && steps.media-cache.outputs.cache-matched-key != steps.media.outputs.key
+        if: matrix.shards == '1,2' && steps.media.outputs.key != '' && steps.media-cache.outputs.cache-matched-key != steps.media.outputs.key
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
