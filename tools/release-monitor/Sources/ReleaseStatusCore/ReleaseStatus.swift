@@ -209,9 +209,12 @@ public enum StatusDeriver {
     for event in events where event.type == "step_started" {
       if let id = event.stepId, let load = event.load.flatMap(MacLoad.init(rawValue:)) { declaredNow[id] = load }
     }
+    // A Mac built wholly on GitHub gives the verdict when its step ends. A Mac
+    // whose GitHub build feeds a local signing gives it once both the Windows
+    // check and that build are done: the signing comes after the verdict.
     var verdictAfter: String? =
-      givesVerdict
-      ? (cloudSteps.union(lanedSteps).contains("macos_package") ? "macos_package" : StepCatalog.verdictAfter) : nil
+      givesVerdict ? (cloudSteps.contains("macos_package") ? "macos_package" : StepCatalog.verdictAfter) : nil
+    let verdictWaitsForMacLane = givesVerdict && lanedSteps.contains("macos_package") && !cloudSteps.contains("macos_package")
     var verdictEvent: (index: Int, event: JournalEvent)?
     var lastAttention: (index: Int, event: JournalEvent)?
     var lastResumeIndex = -1
@@ -404,6 +407,13 @@ public enum StatusDeriver {
       } else {
         remaining += expected
       }
+    }
+
+    if verdictWaitsForMacLane, verdictAfter == StepCatalog.verdictAfter, let started = earlyRemoteAt["macos_package"] {
+      let laneLeft =
+        remoteDone.contains("macos_package")
+        ? 0 : max(60, model.expectedSeconds("macos_package") - now.timeIntervalSince(started))
+      untilVerdict = max(untilVerdict ?? 0, laneLeft)
     }
 
     let heartbeat = files.heartbeat
