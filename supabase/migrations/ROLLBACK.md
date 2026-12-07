@@ -4879,3 +4879,13 @@ claim holding the material lock): /Volumes/LaCie/DevData/Soty/perf-team/catalog-
 Replaces the whitelist in `private.catalog_generation_timings_v1` with two more stage names
 (`pass`, `idle`). Undo: put back the whitelist from 20261230200000. The Edge Function writes
 `checkpoint.performanceAt` (epoch ms) beside `performance`; nothing reads it but the next pass.
+
+## 20261230250000 — finished creations' large parts are pruned in small batches
+
+Adds `private.prune_catalog_intent_parts(integer)` and the cron job
+`soty-catalog-intent-parts-retention` (every 10 minutes, 200 parts at most). Undo:
+`select cron.unschedule('soty-catalog-intent-parts-retention'); drop function
+private.prune_catalog_intent_parts(integer);`. Parts already deleted are not restored; the
+migration's header lists who could still read which part and why none does when it is deleted.
+It stops the table's growth; it does not shrink its files (that would take a VACUUM FULL, an
+exclusive lock — not run).
