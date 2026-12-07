@@ -12,11 +12,30 @@ root="$target_root"; app="$root/Soty.app"; dmg_name=$(node scripts/release-meta.
 [[ ! -e "$dmg" ]] || { print -u2 "$dmg already exists. Published build identities are immutable; bump PRODUCT_VERSION and BUILD_NUMBER."; exit 1; }
 volume_name="Soty"; [[ "$arch" == x64 ]] && volume_name="Soty-x64"
 [[ ! -e "/Volumes/$volume_name" ]] || { print -u2 "The target DMG volume is already mounted. Eject it before packaging."; exit 1; }
+# Said as it goes, so the log's own clock stands beside each part: on a hosted
+# Intel Mac this script took five and a half minutes and nothing said where.
+phase() { print -u2 "package-dmg: $1"; }
 node scripts/verify-macos-payload.mjs "$app" --arch="$arch"
+phase "staging the app"
 stage="$root/dmg-stage"; rw="$root/Soty-rw.dmg"; rm -rf "$stage"; rm -f "$rw"; mkdir -p "$stage/.background"
 cp -R "$app" "$stage/"; ln -s /Applications "$stage/Applications"
+phase "drawing the background"
 swiftc packaging/DmgBackground.swift -o "$root/DmgBackground" -framework AppKit; "$root/DmgBackground" "$stage/.background/background.png" "$PWD/apps/web/public/soty-header-logo-light.svg"
-hdiutil create -quiet -srcfolder "$stage" -volname "$volume_name" -fs HFS+ -format UDRW "$rw"
+# A hosted Mac scans a volume the moment it appears, and for a few seconds hdiutil is
+# told the disk is busy. Being told so says nothing about the image: ask again, a
+# little later each time, and only then call it a failure. hdiutil is silent here
+# (-quiet), so the last refusal is named for whoever reads the log.
+hdiutil_patiently() {
+  local attempt
+  for attempt in {1..6}; do
+    hdiutil "$@" && return 0
+    (( attempt == 6 )) || sleep $(( attempt * 2 ))
+  done
+  print -u2 "DMG_HDIUTIL_FAILED: hdiutil $1 did not succeed in 6 attempts"
+  return 1
+}
+phase "creating the writable image"
+hdiutil_patiently create -quiet -ov -srcfolder "$stage" -volname "$volume_name" -fs HFS+ -format UDRW "$rw"
 device=$(hdiutil attach -readwrite -noverify -noautoopen "$rw" | awk '/Apple_HFS/{print $1; exit}')
 mount="/Volumes/$volume_name"
 # Disk Arbitration reports the device before Finder has registered the mounted
@@ -26,12 +45,14 @@ for _ in {1..40}; do
   sleep 0.25
 done
 [[ -d "$mount" ]] || { print -u2 "DMG volume did not mount at $mount"; hdiutil detach -quiet "$device" || true; exit 1; }
+phase "mounted; waiting for Finder to see the disk"
 # Finder registers the volume later still; the layout script fails with -1728 if it asks
 # first. Wait until Finder itself can see the disk.
 for _ in {1..60}; do
   osascript -e "tell application \"Finder\" to exists disk \"$volume_name\"" 2>/dev/null | grep -q true && break
   sleep 0.5
 done
+phase "laying out the window"
 osascript <<APPLESCRIPT
 tell application "Finder"
   tell disk "$volume_name"
@@ -53,7 +74,8 @@ tell application "Finder"
   end tell
 end tell
 APPLESCRIPT
-sync; hdiutil detach -quiet "$device"; hdiutil convert -quiet "$rw" -format UDZO -imagekey zlib-level=9 -o "$dmg"; rm -rf "$stage"; rm -f "$rw"
+phase "detaching and compressing"
+sync; hdiutil_patiently detach -quiet "$device"; hdiutil convert -quiet "$rw" -format UDZO -imagekey zlib-level=9 -o "$dmg"; rm -rf "$stage"; rm -f "$rw"
 # 048 FR-004 (T011): with a Developer ID the image is signed, notarized and stapled on
 # its own, after the app inside it was; ad-hoc needs the owner's explicit pre-048 policy
 # and leaves the image unsigned, as every release up to 1.4.x shipped. The digest is
@@ -73,6 +95,9 @@ else
     notary_args=(--keychain-profile "$SOTY_NOTARY_KEYCHAIN_PROFILE" --wait --timeout "${SOTY_NOTARY_TIMEOUT:-30m}")
     log_args=(--keychain-profile "$SOTY_NOTARY_KEYCHAIN_PROFILE")
     if [[ -n "${SOTY_SIGNING_KEYCHAIN:-}" ]]; then notary_args+=(--keychain "$SOTY_SIGNING_KEYCHAIN"); log_args+=(--keychain "$SOTY_SIGNING_KEYCHAIN"); fi
+    # For whoever times the release (step-adapter.mjs `substep`): from here this
+    # Mac only waits for Apple.
+    print -u2 -- "SOTY_SUBSTEP notarize-dmg cloud low"
     submission=$(xcrun notarytool submit "$dmg" "${notary_args[@]}" 2>&1) || { print -u2 -- "$submission"; print -u2 "NOTARIZE_FAILED: $dmg submission did not complete"; exit 1; }
     if ! print -r -- "$submission" | grep -Eq '^\s*status: Accepted\s*$'; then
       print -u2 -- "$submission"
@@ -80,6 +105,7 @@ else
       [[ -z "$submission_id" ]] || xcrun notarytool log "$submission_id" "${log_args[@]}" >&2 || true
       print -u2 "NOTARIZE_FAILED: $dmg status is not Accepted"; exit 1
     fi
+    print -u2 -- "SOTY_SUBSTEP seal-dmg mac low"
     xcrun stapler staple "$dmg" >/dev/null 2>&1 || { print -u2 "STAPLE_FAILED: $dmg"; exit 1; }
     xcrun stapler validate "$dmg" >/dev/null 2>&1 || { print -u2 "STAPLE_FAILED: validate $dmg"; exit 1; }
     spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg" 2>/dev/null || { print -u2 "GATEKEEPER_REJECTED: $dmg"; exit 1; }

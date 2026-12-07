@@ -1,0 +1,295 @@
+name: Release macOS
+run-name: macOS ${{ inputs.release_id }} build-only
+
+# The two Mac apps of a release, built on GitHub's Macs instead of the owner's
+# laptop.
+#
+# It runs the scripts the release machine runs -- package-mac.sh, sign-mac-app.sh
+# -- with the same approved inputs, and it publishes nothing: what it leaves
+# behind is two artifacts and a proof. The release runner starts it as the
+# release starts and collects the apps when its `macos_package` step comes.
+#
+# As the runner asks for it (`trust=adhoc`) this build is given no secret. It
+# compiles and assembles the app and signs it ad-hoc, so the bytes are whole and
+# can be named. The Developer ID signature, the notarization and the disk image
+# are made on the release machine, over exactly these bytes
+# (scripts/finish-mac-package.sh, scripts/lib/release/step-adapter.mjs).
+#
+# `trust=developer-id` signs, notarizes and makes the image here instead, with an
+# identity held in the `release` environment. The runner does not ask for it and
+# it has never been proven with a real identity; it stays for a day the owner
+# decides to keep the identity in GitHub (scripts/release-cloud-secrets.sh).
+#
+# Dispatch only. There is no `push`, no `pull_request` and no
+# `pull_request_target`: nothing a fork can send starts this workflow, and a
+# fork's pull request never sees an environment's secrets in any case.
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: 'Exact immutable source commit SHA'
+        required: true
+        type: string
+      release_id:
+        description: 'Release correlation identifier'
+        required: true
+        type: string
+      trust:
+        description: 'adhoc builds the app only and uses no secret: the release machine signs it. developer-id signs, notarizes and images it here with the release environment'
+        type: choice
+        options:
+          - adhoc
+          - developer-id
+        default: adhoc
+      native_updates:
+        description: 'The updater policy compiled into the app'
+        type: choice
+        options:
+          - disabled
+          - deferred
+        default: disabled
+
+# Nothing here writes to the repository: no tag, no release, no asset.
+permissions:
+  contents: read
+
+# One build per release. A second dispatch for the same release waits for the
+# first rather than racing it; another release is not held up at all.
+concurrency:
+  group: release-macos-build-${{ inputs.release_id }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: package (${{ matrix.arch }})
+    strategy:
+      # The other target's result is still worth having when one fails.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    # Two waits for Apple, twenty minutes each at the outside, and the build.
+    timeout-minutes: 75
+    # The signing secrets live in this environment and nowhere else, and the
+    # environment admits only the branches its policy names. An ad-hoc build
+    # asks for no environment, so it can be run before any secret exists.
+    environment: ${{ inputs.trust == 'developer-id' && 'release' || '' }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACOS_RUNNER_LABEL: ${{ matrix.runner }}
+      EXPECTED_SHA: ${{ inputs.source_sha }}
+      RELEASE_ID: ${{ inputs.release_id }}
+      TRUST: ${{ inputs.trust }}
+      NATIVE_UPDATES: ${{ inputs.native_updates }}
+    steps:
+      - name: Refuse malformed inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::source_sha must be a full commit SHA"; exit 1; }
+          [[ "$RELEASE_ID" =~ ^[A-Za-z0-9._:-]{1,120}$ ]] || { echo "::error::release_id has characters a release id never has"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+
+      - name: Assert the source
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The package ships `web/dist`, so this is a production web build and
+      # needs everything one needs -- the same two committed files and the same
+      # two repository variables the Windows build loads, for the same reasons
+      # (see release-windows.yml).
+      - name: Load and verify the production environment
+        shell: bash
+        env:
+          VITE_GOOGLE_PICKER_API_KEY: ${{ vars.VITE_GOOGLE_PICKER_API_KEY }}
+          VITE_GOOGLE_PROJECT_NUMBER: ${{ vars.VITE_GOOGLE_PROJECT_NUMBER }}
+        run: |
+          set -euo pipefail
+          for file in apps/web/.env.production config/production.env; do
+            while IFS= read -r line; do
+              case "$line" in
+                ''|'#'*) continue ;;
+              esac
+              echo "$line" >> "$GITHUB_ENV"
+              export "$line"
+            done < "$file"
+          done
+          for name in VITE_GOOGLE_PICKER_API_KEY VITE_GOOGLE_PROJECT_NUMBER; do
+            value="$(printenv "$name" || true)"
+            if [ -n "$value" ]; then
+              echo "$name=$value" >> "$GITHUB_ENV"
+            else
+              echo "::error::$name is not set. Add it as a repository variable (Settings > Secrets and variables > Actions > Variables); it is not a secret, but it does not belong in a public repository."
+              exit 1
+            fi
+          done
+          npm run build -w @video-compressor/shared
+          node scripts/verify-web-env.mjs
+
+      # The approved binaries are a release asset, not a build product: the
+      # exact files the release machine packages, checked against the content
+      # digest pinned in packaging/macos/cloud-inputs.json before anything
+      # reads them.
+      - name: Fetch and verify the approved runtime inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/macos-cloud-inputs.mjs fetch --arch="$ARCH" --dir="$RUNNER_TEMP/soty-inputs"
+
+      # Everything that reads the source and runs other people's code happens
+      # here, before a signing key is on this machine: the build and the gates
+      # that inspect it. It leaves a stamp, and the packagers below package
+      # exactly what was stamped (scripts/lib/build-stamp.mjs).
+      #
+      # The `production-cloud*` actions are `package:mac` without the two gates
+      # only the release machine can answer; the release runner asks those
+      # itself before it accepts what is built here (scripts/package-macos.mjs).
+      - name: Build and check
+        run: node scripts/package-macos.mjs production-cloud-prepare --arch="$ARCH"
+
+      - name: Create the signing keychain
+        if: ${{ inputs.trust == 'developer-id' }}
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY_P8: ${{ secrets.MACOS_NOTARY_KEY_P8 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: zsh scripts/macos-cloud-keychain.sh create
+
+      # Without a Developer ID the app is signed ad-hoc. That is said out loud
+      # here and recorded in the proof: such an app is never a release as it
+      # stands. The release machine signs over it, and is named as the signer
+      # so the app is configured as the signed build it becomes
+      # (scripts/configure-native-updates.mjs).
+      - name: Declare an ad-hoc package
+        if: ${{ inputs.trust != 'developer-id' }}
+        shell: bash
+        run: |
+          echo "SOTY_MACOS_TRUST_POLICY=adhoc-pre-048" >> "$GITHUB_ENV"
+          echo "SOTY_MACOS_FINAL_SIGNER=release-machine" >> "$GITHUB_ENV"
+
+      # The updater seed never comes here. With updates compiled in, the app is
+      # configured for them and the descriptor is left to the release machine,
+      # which signs it over the archive it downloads.
+      - name: Set the updater policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$NATIVE_UPDATES" in
+            disabled) echo "SOTY_NATIVE_UPDATES=disabled" >> "$GITHUB_ENV" ;;
+            deferred)
+              echo "SOTY_NATIVE_UPDATES=qualification-deferred-until-promote" >> "$GITHUB_ENV"
+              echo "SOTY_NATIVE_UPDATE_DESCRIPTOR=release-machine" >> "$GITHUB_ENV"
+              ;;
+            *) echo "::error::unknown updater policy"; exit 1 ;;
+          esac
+
+      - name: Package, sign and notarize the app
+        env:
+          SOTY_PACKAGE_BUILD_STAMP: release/.package-build.json
+          SOTY_NOTARY_TIMEOUT: 20m
+        run: node scripts/package-macos.mjs production-cloud --arch="$ARCH"
+
+      # Only a build that signs here makes the image: it must be signed and
+      # notarized too. An ad-hoc build stops at the app, and the release
+      # machine makes the image from the app it signed.
+      - name: Build, sign and notarize the disk image
+        if: ${{ inputs.trust == 'developer-id' }}
+        env:
+          SOTY_PACKAGE_BUILD_STAMP: release/.package-build.json
+          SOTY_NOTARY_TIMEOUT: 20m
+        run: node scripts/package-macos.mjs production-cloud-dmg --arch="$ARCH"
+
+      - name: Delete the signing keychain
+        if: ${{ always() && inputs.trust == 'developer-id' }}
+        run: zsh scripts/macos-cloud-keychain.sh destroy
+
+      # Not yet a proof: one target's record of what it made. `seal` turns the
+      # two records into `macos-release-evidence` once both exist.
+      - name: Record what was built
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(node scripts/lib/macos-target.mjs root production --arch="$ARCH")"
+          image="$(node scripts/release-meta.mjs "$([ "$ARCH" = x64 ] && echo intel-artifact-name || echo artifact-name)")"
+          node scripts/record-macos-release-evidence.mjs target \
+            --arch="$ARCH" --root="$root" --image="$image" \
+            --trust="$TRUST" --native-updates="$NATIVE_UPDATES" \
+            --package="$RUNNER_TEMP/soty-package" \
+            --record="$RUNNER_TEMP/soty-record/macos-$ARCH.json"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}-package
+          path: ${{ runner.temp }}/soty-package
+          # An archive and a disk image do not compress; do not spend minutes trying.
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload the record
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}-record
+          path: ${{ runner.temp }}/soty-record
+          retention-days: 7
+          if-no-files-found: error
+
+  # The run's verdict: both targets were built, signed as asked and recorded.
+  #
+  # Only here do the two records become `macos-release-evidence`, the artifact
+  # the release runner reads. A run in which one target failed leaves packages
+  # behind and no proof, and a package without a proof is never collected.
+  seal:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_SHA: ${{ inputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+
+      - name: Download the records
+        uses: actions/download-artifact@v4
+        with:
+          pattern: macos-*-record
+          merge-multiple: true
+          path: release/macos/records
+
+      - name: Bind the records to this run and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          node scripts/record-macos-release-evidence.mjs seal \
+            --records=release/macos/records --out=release/macos/release-evidence.json
+
+      - name: Upload macOS execution evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release-evidence
+          path: release/macos/release-evidence.json
+          retention-days: 30
+          if-no-files-found: error

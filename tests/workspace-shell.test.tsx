@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
@@ -84,9 +84,12 @@ describe('content-first workspace shell', () => {
       screen.getAllByRole('button', { name: /Media buyers/, hidden: true })[0] as HTMLButtonElement;
     await waitFor(() => expect(current().getAttribute('aria-expanded')).toBe('false'));
     expect(screen.queryByRole('link', { name: 'DreamTeam' })).toBeNull();
-    await user.click(current());
-    expect(screen.queryByRole('link', { name: 'DreamTeam' })).toBeNull();
     expect(current().disabled).toBe(true);
+    // Not `user.click`: under the dialog no pointer can reach the switcher, and a simulated one
+    // leaves React Aria holding a press on the disabled button. It clicks by itself 80 ms later,
+    // which — once Escape had re-enabled the button — opened or shut the menu on its own.
+    fireEvent.click(current());
+    expect(screen.queryByRole('link', { name: 'DreamTeam' })).toBeNull();
 
     await user.keyboard('{Escape}');
     await waitFor(() =>

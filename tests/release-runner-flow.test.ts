@@ -52,10 +52,12 @@ describe('release runner ordered sandbox flow', () => {
     expect(ran).toEqual(STEP_IDS);
     expect(admitted).toEqual(heavySteps());
     // Build, dependency, archive, stack and hash boundaries are all guarded.
-    // The two that run unadmitted cost this machine nothing: preflight reads,
-    // and backend_apply writes to a remote database.
+    // The three that run unadmitted cost this machine nothing: preflight reads,
+    // windows_smoke waits for a build on a hosted runner, and backend_apply
+    // writes to a remote database.
     expect(STEP_IDS.filter(id => !stepDefinition(id).heavy)).toEqual([
       'preflight',
+      'windows_smoke',
       'backend_apply'
     ]);
   });

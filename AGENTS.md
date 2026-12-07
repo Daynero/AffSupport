@@ -385,12 +385,52 @@ artifacts. On failure, fix and repeat the affected gate only.
   contained in `beta` with a clean packaged beta verification; when `main` has
   moved on to work that is not shipping, cut a `release/X.Y.Z` branch and put
   `beta` on it. Heavy local commands run one at a time via `nice -n 15`.
-- The runner dispatches Windows twice on its own -- `publish=false` to validate,
-  then `publish=true` to attach the `.exe` -- and adopts a run already under way
-  rather than starting a second. Never use `gh run watch` or rapid log polling.
+- The runner dispatches Windows once, on its own, the moment the release starts
+  (`publish=false`), and watches that run beside the local steps; it adopts a run
+  already under way rather than starting a second. `publish` attaches the
+  installer that run built and smoke-tested, after checking its bytes against
+  the run's own evidence -- there is no second workflow. The old publishing run
+  (`publish=true`) remains only as the fallback when no tested build can be
+  found, and `SOTY_RELEASE_WINDOWS_PUBLISH=workflow` forces it. Never use
+  `gh run watch` or rapid log polling.
+- A release has two phases. Everything that has ever failed for a knowable
+  reason runs first -- environment, gates, the hosted suite and Windows build,
+  the signing inputs, the packaged beta -- and ends with `unattended_ready` in
+  the journal; before that any stop is `attention_needed`. What follows
+  (`macos_package` onward) retries its own network and busy-resource failures
+  (`step_retry`), a bounded number of times, and only for steps that change
+  nothing outside this machine.
 - A failed step is resumed by running `start` again with the same intent: the
   journal says what is done and the kept worktree still holds the artifacts. A
   new `sourceSha` needs a new `runId`.
+- A fix outside the product's code is a resume of the same `runId`, not a new
+  release. The runner takes the code of its steps from the checkout it is run
+  from, not from the release commit, so a repaired runner script, environment,
+  key or dependency needs no new commit: fix it and run `start` again. A new
+  commit -- and with it a new run, a new hosted suite and a new Mac package --
+  is for a change to what ships or to what the suite checks, and for nothing
+  else. The source revision is compiled into the Mac package, so a package is
+  never carried from one commit to another.
+- The Mac apps are built on GitHub (`release-macos.yml`, arm64 and x64 side by
+  side), started with the release like the Windows build, and GitHub is given no
+  secret: the hosted build signs ad-hoc and makes no disk image. `macos_package`
+  collects the apps, checks their bytes against the run's proof, and finishes
+  them on this machine, where the Developer ID and the notary profile already
+  are: it signs over them, has Apple notarize them and staples the tickets
+  (`scripts/finish-mac-package.sh`), makes the disk images
+  (`scripts/package-dmg.sh`) and asks Gatekeeper. Only then are they where
+  `publish` looks, and the journal names both the built bytes and the shipped
+  ones (`macos_packaged`); in such a run `unattended_ready` comes after
+  `macos_package`. Signing on GitHub instead (`trust=developer-id`) is an
+  optional path the runner never asks for and no run has proved; the GitHub
+  Environment `release` holds no secret, and if it ever does they are set up by
+  the owner with `scripts/release-cloud-secrets.sh` -- never by an agent. The
+  release manifest key and the updater seed stay on the release machine and are
+  never given to GitHub: do not add them to a workflow.
+- `SOTY_RELEASE_MACOS_BUILD=local` also builds the Mac apps on this machine:
+  once for both targets (`npm run package:mac:prepare` leaves a stamp
+  the packagers verify), starting the Intel target while Apple notarizes the
+  ARM one; `SOTY_RELEASE_MACOS_SERIAL=1` restores one target after the other.
 - Keep the production entitlement private key out of CI. Sign `stable.json`
   from the exact published GitHub assets. A manifest-only commit needs fresh
   exact-SHA beta verification, never rebuilt binaries.

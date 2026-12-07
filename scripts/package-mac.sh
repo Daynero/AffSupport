@@ -70,8 +70,13 @@ node scripts/render-launcher.mjs packaging/Launcher.swift "$root/Launcher.genera
   "AGENT_ENTITLEMENT_PUBLIC_KEY=$AGENT_ENTITLEMENT_PUBLIC_KEY"
 zsh scripts/compile-native-launcher.sh "$root/Launcher.generated.swift" "$app/Contents/MacOS/SotyAgent" "$swift_target" "$app" "$arch"
 cp "$node_binary" "$app/Contents/Resources/runtime/node"
+# Stripped while it is still signed, and only then unsigned. The other order works
+# on this machine and not on a hosted runner: once macOS 15's codesign has removed a
+# signature, strip refuses the file ("link edit information does not fill the
+# __LINKEDIT segment"). A signed file is one strip handles everywhere -- it says the
+# signature is now invalid, which is the point: the chain below signs it afresh.
+/usr/bin/strip -x "$app/Contents/Resources/runtime/node" 2> >(grep -v 'will invalidate the code signature' >&2)
 codesign --remove-signature "$app/Contents/Resources/runtime/node" 2>/dev/null || true
-/usr/bin/strip -x "$app/Contents/Resources/runtime/node"
 cp "$FFMPEG_BINARY" "$app/Contents/Resources/runtime/bin/ffmpeg"; cp "$FFPROBE_BINARY" "$app/Contents/Resources/runtime/bin/ffprobe"
 cp "$WHISPER_BINARY" "$app/Contents/Resources/runtime/bin/whisper-cli"; chmod +x "$app/Contents/Resources/runtime/bin/whisper-cli"; cp "$WHISPER_VAD_MODEL" "$app/Contents/Resources/runtime/models/ggml-silero-v5.1.2.bin"
 [[ -n "$WHISPER_MODEL" ]] && cp "$WHISPER_MODEL" "$app/Contents/Resources/runtime/models/ggml-large-v3.bin" || print "WHISPER_MODEL not set — large-v3 will be downloaded on first use"
@@ -115,6 +120,11 @@ ditto -c -k --keepParent "$app" "$archive"; (cd "$root"; shasum -a 256 "${archiv
 
 # No update descriptor for a build whose updater the owner switched off: nothing
 # installed from it reads one, and stable.json must not advertise an unqualified path.
-if [[ "${SOTY_SIGNING_IDENTITY:--}" != "-" && "${SOTY_NATIVE_UPDATES:-}" != disabled ]]; then
+#
+# The hosted build (release-macos.yml) never holds the updater seed: it stays on the
+# release machine, which signs the descriptor over the archive it downloads
+# (step-adapter.mjs, `macos_package`). The switch names exactly that arrangement and
+# nothing else skips the descriptor.
+if [[ "${SOTY_SIGNING_IDENTITY:--}" != "-" && "${SOTY_NATIVE_UPDATES:-}" != disabled && "${SOTY_NATIVE_UPDATE_DESCRIPTOR:-}" != release-machine ]]; then
   node scripts/sign-native-update.mjs "$archive" "$app" "macos-$arch" stable
 fi
