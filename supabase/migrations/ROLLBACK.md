@@ -4825,3 +4825,17 @@ functions and the table. Pages without the lease keep preparing one video at a t
 (it was: while the acting member is a pilot). Undo: put back
 `private.is_storage_r2_pilot_user(coalesce(auth.uid(), team.owner_id))` in the pilot branch.
 Also forces RLS on `public.team_catalog_sheet_pins` (undo: `no force row level security`).
+
+## 20261231100000 — «Перезаписати оригінал» in an R2 space
+
+Adds `public.service_bind_space_process_source` and four private functions
+(`space_upload_replacement`, `space_replacement_refusal`, `space_replace_material_object`,
+`space_replacement_credit`), and replaces `public.service_space_process_source` (one more key,
+`parentFolderId`), `public.service_admit_space_upload`, `public.service_complete_space_upload` and
+`public.service_finalize_space_process_output` with bodies whose non-overwrite branch is the
+previous one verbatim. Undo: deploy the space-storage function that refuses `versionOfMaterialId`
+first (nothing then opens an overwrite run), re-create the four replaced functions from
+20261226190000 (process source), 20261226150000 (admit), 20261226350000 (complete) and
+20261226250000 (finalize), then drop the five new functions. Nothing stored changes shape: a
+material that was overwritten keeps its new object, and an old object already queued for purge
+stays queued — do not re-point a material at it.

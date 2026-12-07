@@ -16,7 +16,8 @@ import type { AgentQueueItem } from './useAgentQueue';
  * compressor page (cached on the agent); here the person only decides the
  * embedding on/off, the name ending, and where the results land — beside the
  * originals, in a chosen Drive folder, overwriting the originals in place
- * (same file id, transcripts stay attached, only after a successful run), or
+ * (same file id, transcripts stay attached, only after a successful run — on
+ * Drive as a new revision, in Soty storage by swapping the file's bytes), or
  * on this computer only (B5: nothing is written to the space).
  */
 export interface CompressPlanItem {
@@ -163,13 +164,13 @@ export function TeamCompressorDialog({
     {
       value: 'overwrite',
       label: t('teamCompressOverwrite'),
-      // Soty storage keeps no versions of a file yet, so the server refuses a replacement
-      // (owner, 2026-12-04: two red toasts and nothing compressed). Said here, before Start.
-      disabled: r2,
-      description: r2
-        ? t('teamCompressOverwriteR2')
-        : mode === 'overwrite'
-          ? t('teamCompressOverwriteHint')
+      // Soty storage replaces the file in place too (owner, 2026-12-07; 20261231100000): same
+      // file, so tasks and catalogs keep it. Unlike Drive it keeps no older version, and says so.
+      description:
+        mode === 'overwrite'
+          ? r2
+            ? t('teamCompressOverwriteR2')
+            : t('teamCompressOverwriteHint')
           : undefined
     }
   ];

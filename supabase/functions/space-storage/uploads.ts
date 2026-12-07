@@ -462,6 +462,20 @@ async function openMultipart(facts: SessionFacts, contentType: string, deps: Upl
     await deps.bucket.abortMultipart(facts.objectKey, opened, signal).catch(() => undefined);
 }
 
+/**
+ * Why a closed upload was rejected, as the caller is told: the checksum, an overwrite whose source
+ * moved on (20261231100000), or else simply that the session is over.
+ */
+const TOLD_REJECTIONS = [
+  'CHECKSUM_MISMATCH',
+  'SOURCE_CHANGED',
+  'CATALOG_PUBLICATION_PENDING'
+] as const;
+
+function rejectionCode(code: string): (typeof TOLD_REJECTIONS)[number] | 'UPLOAD_EXPIRED' {
+  return TOLD_REJECTIONS.find(told => told === code) ?? 'UPLOAD_EXPIRED';
+}
+
 /** The session of an upload for its uploader, or the closed reason it has none. */
 async function loadSession(
   uploadId: string,
@@ -477,8 +491,7 @@ async function loadSession(
     })
   );
   if (answer.kind === 'expired') return refuse('UPLOAD_EXPIRED');
-  if (answer.kind === 'rejected')
-    return refuse(answer.code === 'CHECKSUM_MISMATCH' ? 'CHECKSUM_MISMATCH' : 'UPLOAD_EXPIRED');
+  if (answer.kind === 'rejected') return refuse(rejectionCode(answer.code));
   if (answer.kind !== 'session' || answer.facts.uploadId !== uploadId)
     return refuse('INVALID_RESPONSE');
   return answer.facts;
@@ -629,6 +642,10 @@ export async function completeUpload(
           ...(md5 ? { md5 } : {})
         }
       });
+      // An overwrite whose source moved on is rejected by the commit itself, which replaced
+      // nothing; its bytes are already queued for deletion.
+      if (isRecord(value) && value.kind === 'rejected')
+        return refuse(rejectionCode(typeof value.code === 'string' ? value.code : ''));
       const parsed = parseSpaceMaterialSnapshot(value);
       if (!parsed.ok) return refuse('INVALID_RESPONSE');
       return parsed.value;
