@@ -283,6 +283,16 @@ describe('smoke harness covers the gates the release depends on', () => {
     }
   });
 
+  it('starts the host again after installing over it', () => {
+    // The installer kills the host. Without a restart the next check killed a process
+    // that was gone — seen only when the version was already published.
+    const upgrade = smoke.slice(
+      smoke.indexOf("check('update-over-install'"),
+      smoke.indexOf("check('kill-host-stops-agent'")
+    );
+    expect(upgrade).toContain('startHost()');
+  });
+
   it('orphans the agent instead of killing it, so the watchdog is what is tested', () => {
     // `taskkill /T` takes the whole tree, so the agent dies because taskkill
     // killed it — the gate passed no matter what the watchdog did, and for a
