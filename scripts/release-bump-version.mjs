@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,9 +19,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
  * text would not survive the round trip is refused rather than reformatted.
  *
  * Usage: node scripts/release-bump-version.mjs <version> [--build <n>] [--check]
- *   --build  the build number; default: the current one plus one
- *   --check  report what would change, write nothing
+ *          [--stable --summary-uk <text> --summary-en <text>]
+ *   --build   the build number; default: the current one plus one
+ *   --check   report what would change, write nothing
+ *   --stable  also prepare stable.json the way every "release: prepare" commit
+ *             did by hand, and sign it (scripts/sign-release-manifest.mjs, the
+ *             local release-manifest key): the candidate gate wants a manifest
+ *             of the new version signed with that key. The summary is the
+ *             one-line "what is new" users see; the old one describes the old
+ *             release, so it is required, not carried over.
  */
+
+export const STABLE_MANIFEST = 'apps/web/public/.well-known/wishly/stable.json';
+const ZERO_SHA256 = '0'.repeat(64);
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -138,8 +149,48 @@ export function bumpFiles(files, { from, to, build = null }) {
   return { files: next, changes };
 }
 
+/**
+ * stable.json for a prepared release: the new version and build, today's date,
+ * the new summary, each artifact at its new address with a zero digest (the
+ * `manifest` step records the real one), no update descriptors (that step adds
+ * them when the updater ships) and no signature (the signer writes it).
+ *
+ * @param {string} text the current stable.json
+ * @param {{from: string, to: string, build: string, publishedAt: string, summary?: {uk: string, en: string} | null}} options
+ * @returns {string}
+ */
+export function prepareStable(text, { from, to, build, publishedAt, summary = null }) {
+  const manifest = JSON.parse(text);
+  if (manifest.version !== from && manifest.version !== to)
+    throw new Error(
+      `BUMP_KEY_UNEXPECTED: ${STABLE_MANIFEST} version is ${manifest.version}, not ${from}`
+    );
+  if (manifest.version !== to && !summary)
+    throw new Error(
+      'BUMP_SUMMARY_REQUIRED: --summary-uk and --summary-en describe the new release'
+    );
+  manifest.version = to;
+  manifest.buildNumber = build;
+  manifest.buildId = `${to}+${build}`;
+  manifest.publishedAt = publishedAt;
+  if (summary) manifest.summary = { uk: summary.uk, en: summary.en };
+  for (const artifact of Object.values(manifest.artifacts ?? {})) {
+    artifact.url = String(artifact.url).replaceAll(`v${from}`, `v${to}`);
+    artifact.sha256 = ZERO_SHA256;
+  }
+  delete manifest.nativeUpdates;
+  delete manifest.signature;
+  return `${JSON.stringify(manifest, null, 2)}\n`;
+}
+
+function option(argv, name) {
+  const index = argv.indexOf(`--${name}`);
+  return index >= 0 ? (argv[index + 1] ?? null) : null;
+}
+
 function main(argv) {
-  const to = argv.find(value => !value.startsWith('--'));
+  const valued = new Set(['--build', '--summary-uk', '--summary-en']);
+  const to = argv.find((value, index) => !value.startsWith('--') && !valued.has(argv[index - 1]));
   const buildIndex = argv.indexOf('--build');
   const build = buildIndex >= 0 ? argv[buildIndex + 1] : null;
   const check = argv.includes('--check');
@@ -155,6 +206,24 @@ function main(argv) {
     names.map(file => [file, readFileSync(path.join(root, file), 'utf8')])
   );
   const result = bumpFiles(files, { from, to, build });
+  // stable.json is prepared before anything is written, so a missing summary
+  // refuses the whole bump instead of leaving half of it behind.
+  const stable = argv.includes('--stable');
+  let prepared = null;
+  let builtNumber = null;
+  if (stable) {
+    const uk = option(argv, 'summary-uk');
+    const en = option(argv, 'summary-en');
+    builtNumber =
+      result.files[RELEASE_SOURCE].match(/^export const BUILD_NUMBER = '(\d+)';$/mu)?.[1] ?? null;
+    prepared = prepareStable(readFileSync(path.join(root, STABLE_MANIFEST), 'utf8'), {
+      from,
+      to,
+      build: /** @type {string} */ (builtNumber),
+      publishedAt: `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`,
+      summary: uk && en ? { uk, en } : null
+    });
+  }
   for (const line of result.changes)
     process.stdout.write(`${check ? 'would change' : 'changed'} ${line}\n`);
   if (!check)
@@ -162,6 +231,23 @@ function main(argv) {
       if (result.files[file] !== files[file])
         writeFileSync(path.join(root, file), result.files[file]);
   if (!result.changes.length) process.stdout.write(`already at ${to}\n`);
+  if (prepared) {
+    process.stdout.write(
+      `${check ? 'would prepare' : 'prepared'} ${STABLE_MANIFEST} for ${to}+${builtNumber}\n`
+    );
+    if (!check) {
+      writeFileSync(path.join(root, STABLE_MANIFEST), prepared);
+      // The signer completes the artifact set and signs with the local key.
+      execFileSync(process.execPath, ['scripts/sign-release-manifest.mjs'], {
+        cwd: root,
+        stdio: 'inherit'
+      });
+    }
+    if (!readFileSync(path.join(root, 'RELEASE_NOTES.md'), 'utf8').includes(`# v${to}\n`))
+      process.stderr.write(
+        `RELEASE_NOTES.md has no "# v${to}" section yet; the intent's notes digest reads it.\n`
+      );
+  }
   return 0;
 }
 

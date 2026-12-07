@@ -565,3 +565,65 @@ describe('the Mac build on GitHub, asked at start', () => {
     expect(checks).toEqual([expect.objectContaining({ id: 'macos-build', ok: false })]);
   });
 });
+
+describe('preparing stable.json with the bump', () => {
+  const current = `${JSON.stringify(
+    {
+      schemaVersion: 1,
+      channel: 'stable',
+      version: '1.8.1',
+      buildNumber: '110',
+      buildId: '1.8.1+110',
+      publishedAt: '2026-12-06T00:00:00.000Z',
+      summary: { uk: 'старе', en: 'old' },
+      artifacts: {
+        'macos-arm64': {
+          url: 'https://github.com/o/r/releases/download/v1.8.1/Soty-v1.8.1-macOS-arm64.dmg',
+          sha256: 'a'.repeat(64)
+        }
+      },
+      signature: 'sig',
+      nativeUpdates: { 'macos-arm64': {} }
+    },
+    null,
+    2
+  )}\n`;
+
+  it('moves version, build, date and addresses, and drops what later steps write', async () => {
+    const { prepareStable } = await import('../scripts/release-bump-version.mjs');
+    const next = JSON.parse(
+      prepareStable(current, {
+        from: '1.8.1',
+        to: '1.8.2',
+        build: '111',
+        publishedAt: '2026-12-08T00:00:00.000Z',
+        summary: { uk: 'нове', en: 'new' }
+      })
+    );
+    expect(next).toMatchObject({
+      version: '1.8.2',
+      buildNumber: '111',
+      buildId: '1.8.2+111',
+      publishedAt: '2026-12-08T00:00:00.000Z',
+      summary: { uk: 'нове', en: 'new' }
+    });
+    expect(next.artifacts['macos-arm64']).toEqual({
+      url: 'https://github.com/o/r/releases/download/v1.8.2/Soty-v1.8.2-macOS-arm64.dmg',
+      sha256: '0'.repeat(64)
+    });
+    expect(next).not.toHaveProperty('signature');
+    expect(next).not.toHaveProperty('nativeUpdates');
+  });
+
+  it('refuses to carry the old summary into a new version, or a manifest of another one', async () => {
+    const { prepareStable } = await import('../scripts/release-bump-version.mjs');
+    const base = {
+      from: '1.8.1',
+      to: '1.8.2',
+      build: '111',
+      publishedAt: '2026-12-08T00:00:00.000Z'
+    };
+    expect(() => prepareStable(current, base)).toThrow('BUMP_SUMMARY_REQUIRED');
+    expect(() => prepareStable(current, { ...base, from: '1.7.0' })).toThrow('BUMP_KEY_UNEXPECTED');
+  });
+});
