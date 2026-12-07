@@ -4838,6 +4838,22 @@ unstarted_requeues=8 where unstarted_requeues>8`. Nothing stored
 needs to go back: a requeued variant is an ordinary queued one.
 
 
+## 20261230620000 — a scheduled round no longer waits hours for a sleeping computer
+
+Adds `private.catalog_variant_round_snapshots.video_deferred_at`, the function
+`private.defer_catalog_round_videos(integer)` and the cron job `soty-catalog-round-video-deadline`
+(every minute): a scheduled variant round with no variant heartbeat for 3 minutes after its first
+10 (or 45 minutes whatever moves), or one never adopted for want of a computer, has its request
+and sets cancelled and its regular write released with `video_deferred_at`. Patches at one seam
+each: `public.service_complete_catalog_update` (a deferred round ends `partial` with
+`round_due_at=null`), `public.service_list_catalog_variant_rounds` (`and not s.regular_released`)
+and `public.service_adopt_catalog_variant_round` (`snap.regular_released or` → WRONG_STATE).
+Undo: `select cron.unschedule('soty-catalog-round-video-deadline')`; drop the function; remove the
+block from `if r.video_deferred_at is not null then` to its `end if;` in the complete function and
+the two added conditions, and re-create the three functions. The column may stay (nothing reads it
+then). Rounds already ended `partial` stay as they are: their catalog was updated, their video is
+the previous one.
+
 ## 20261230610000 / 20261230630000 — the screens say when videos wait for a computer
 
 Add `private.video_sets_computer(uuid,uuid[])` and `private.catalog_executor_seen_at(uuid,uuid,uuid)`,
@@ -4847,3 +4863,13 @@ two partial indexes on `private.catalog_video_sets` (`catalog_video_sets_unfinis
 (`generation.computer`) and `private.quick_catalog_receipt` (each row's `computer`). All advisory.
 Undo: re-create the three functions without the blocks marked `perf-pickup`, then drop the two
 helper functions and the two indexes. Nothing stored changes.
+
+## 20261230640000 — the deferred video catches up when the computer is back
+
+Adds `private.catalog_variant_round_snapshots.catchup_of`, the BEFORE INSERT trigger
+`catalog_round_video_catchup` on `public.team_catalog_update_attempts` (a no-op unless the
+transaction-local setting `soty.catalog_video_catchup` is `on`), the function
+`private.open_catalog_video_catchups(integer)` and the cron job `soty-catalog-round-video-catchup`
+(every minute). Undo: `select cron.unschedule('soty-catalog-round-video-catchup')`; drop the
+trigger and the two functions. The column may stay. A catch-up round already open finishes as an
+ordinary scheduled round.
