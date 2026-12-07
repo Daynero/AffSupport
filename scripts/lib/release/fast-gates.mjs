@@ -300,7 +300,10 @@ export async function runFastGates({
         '--project=unit',
         ...contracts,
         '--pool=forks',
-        '--poolOptions.forks.singleFork=true'
+        '--poolOptions.forks.singleFork=true',
+        // A guard against a hang, not a budget: the tree scanners read the
+        // whole checkout inside a test and take 8-10 s on a cold USB disk.
+        '--testTimeout=60000'
       ],
       { cwd, env, timeoutMs: 10 * 60_000 }
     );
