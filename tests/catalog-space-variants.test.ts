@@ -268,6 +268,40 @@ describe('the video authority of an R2 space', () => {
     expect(f.calls.filter(([name]) => name === 'service_catalog_video_r2_kick')).toHaveLength(1);
   });
 
+  it('says a set with a variation out of runs will not be made, now or published later', async () => {
+    // `unknown` is what the progress of a set says when a variation used its three runs.
+    const f = authorityRpc({ state: 'unknown', registered: 2 });
+    const a = authority(f.rpc, { setId: null });
+    await expect(a.prepare({ intentId: INTENT, plan: plan() })).resolves.toEqual({
+      state: 'unknown',
+      registeredCount: 2,
+      variantsFailed: true
+    });
+    // What reaches whoever waits for the creation (a quick catalog's row ends on it).
+    await expect(prepareCatalogInitialVideo(a, INTENT, plan())).rejects.toMatchObject({
+      result: { outcome: 'preparing_video', state: 'unknown', variantsFailed: true }
+    });
+    const later = plan();
+    later.preferences.videoPublication = {
+      mode: 'scheduled',
+      localDateTime: '2026-12-01T10:00',
+      timeZone: 'Europe/Kyiv',
+      resolvedOffset: '+02:00',
+      dueAt: '2026-12-01T08:00:00.000Z'
+    };
+    await expect(prepareCatalogInitialVideo(a, INTENT, later)).rejects.toMatchObject({
+      result: { outcome: 'preparing_video', state: 'unknown', variantsFailed: true }
+    });
+    // A set that is only not ready yet says nothing of the kind.
+    const waiting = authorityRpc({ registered: 2 });
+    await expect(
+      prepareCatalogInitialVideo(authority(waiting.rpc, { setId: null }), INTENT, plan())
+    ).rejects.toMatchObject({ result: { state: 'preparing' } });
+    await expect(
+      prepareCatalogInitialVideo(authority(waiting.rpc, { setId: null }), INTENT, plan())
+    ).rejects.not.toHaveProperty('result.variantsFailed');
+  });
+
   it('refuses an incomplete output list and a publication mode it does not know', async () => {
     const short = authorityRpc({ state: 'ready', outputs: [{ index: 0, materialId: output(0) }] });
     await expect(
