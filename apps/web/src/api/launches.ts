@@ -490,6 +490,8 @@ export const launchApi = {
     const config = parseLaunchDraft(data.config);
     const subConfig = parseLaunchSubConfig(data.subConfig);
     if (!config || !subConfig) throw new TeamApiError('INVALID_RESPONSE', false);
+    // A link an older profile kept is not read (owner, 2026-12-07).
+    delete config.originalUrl;
     return { config, subConfig, version: data.version };
   },
   async setDefaults(

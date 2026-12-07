@@ -5435,7 +5435,6 @@ export const en = {
   assistantFieldNotes: 'Notes',
   assistantAccountCreated: 'Account {name} created · ad accounts {agents}',
   assistantAccountCreatedEmpty: 'Account {name} is ready, but no ad account was added.',
-  assistantProfileUrl: 'Link',
   assistantProfileBuyer: 'Buyer',
   assistantProfileDate: 'Date',
   assistantReleaseTitle: 'Free ad accounts: {count}',

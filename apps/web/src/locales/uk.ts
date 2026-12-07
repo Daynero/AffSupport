@@ -5403,7 +5403,6 @@ export const uk: Record<keyof typeof en, string> = {
   assistantFieldNotes: 'Замітки',
   assistantAccountCreated: 'Створено акаунт {name} · РК {agents}',
   assistantAccountCreatedEmpty: 'Акаунт {name} готовий, але РК не додано.',
-  assistantProfileUrl: 'Посилання',
   assistantProfileBuyer: 'Баєр',
   assistantProfileDate: 'Дата',
   assistantReleaseTitle: 'Звільнити РК: {count}',

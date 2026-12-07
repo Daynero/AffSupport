@@ -1315,14 +1315,14 @@ async function proposeDefaults(
     if (!isLaunchDefaultPath(change.field) || change.op !== 'set') continue;
     let path: string = change.field;
     let value: unknown = change.value;
-    // A buyer by name and a pasted link are resolved exactly as on a draft: the profile stores the
-    // buyer's id and the link itself, never «goor» or ⟦url:1⟧.
+    // A buyer by name is resolved exactly as on a draft: the profile stores the buyer's id, never
+    // «goor». A link is never part of a profile (isLaunchDefaultPath).
     if (!path.startsWith('catalog.') && !path.startsWith('subConfig.')) {
       const problems: Array<{ field: string; written: string; code: string }> = [];
       const applied = applyChanges(structuredClone(stored), [change], resolution, deps, problems);
       const resolved = readLaunchPath(applied as never, path as LaunchDefaultPath);
       if (problems.length || resolved === undefined || resolved === change.value) {
-        if (change.field === 'buyerId' || change.field === 'originalUrl') continue;
+        if (change.field === 'buyerId') continue;
       }
       if (resolved !== undefined) value = resolved;
     }

@@ -1108,7 +1108,7 @@ describe('064 assistant — what the 19 November batch taught', () => {
     expect(JSON.stringify(draft!.draft)).toContain(id(61));
   });
 
-  it('stores a buyer and a pasted link in offer defaults as an id and the link itself', async () => {
+  it('stores a buyer in offer defaults as an id, and never the pasted link', async () => {
     const world = space();
     const reply = await world.send(
       'збережи для прокапс баєра goor і посилання https://shop.example/p?x=1 як дефолт',
@@ -1127,14 +1127,9 @@ describe('064 assistant — what the 19 November batch taught', () => {
     );
     const card = firstCard(reply);
     expect(card.kind).toBe('profile');
-    expect(card.payload.values).toMatchObject({
-      buyerId: id(201),
-      originalUrl: 'https://shop.example/p?x=1'
-    });
-    expect(card.payload.changes).toEqual([
-      { field: 'buyerId', from: null, to: '"goor"' },
-      { field: 'originalUrl', from: null, to: '"https://shop.example/p?x=1"' }
-    ]);
+    expect(card.payload.values).toMatchObject({ buyerId: id(201) });
+    expect(card.payload.values).not.toHaveProperty('originalUrl');
+    expect(card.payload.changes).toEqual([{ field: 'buyerId', from: null, to: '"goor"' }]);
   });
 
   it('puts «any free» ad account into a shown draft that lacks one', async () => {
