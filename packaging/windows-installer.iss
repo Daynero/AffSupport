@@ -144,6 +144,8 @@ begin
   Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -NonInteractive -Command "' + Script + '"', '',
     SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 3);
+  // The one trace that the wait ran at all: the Windows smoke reads it.
+  Log('Install folder wait ended with ' + IntToStr(ResultCode));
 end;
 
 // An upgrade must not replace files under a running host — and must never
