@@ -513,19 +513,21 @@ describe('the Mac build on GitHub, asked at start', () => {
       calls.push(args);
       return { stdout: JSON.stringify([{ name: 'MACOS_CERTIFICATE_P12' }]), stderr: '' };
     };
-    const missing = await checkCloudSecrets({
-      cwd: '/repo',
-      env: {},
-      run: run as never,
-      required: ['MACOS_CERTIFICATE_P12', 'NOTARY_API_KEY']
+    const missing = await checkCloudSecrets({ cwd: '/repo', env: {}, run: run as never });
+    expect(missing).toMatchObject({ ok: false, id: 'cloud-secrets' });
+    expect(missing).toMatchObject({
+      detail: { missing: expect.arrayContaining(['MACOS_CERTIFICATE_PASSWORD']) }
     });
-    expect(missing).toMatchObject({ ok: false, detail: { missing: ['NOTARY_API_KEY'] } });
+    expect(missing).not.toMatchObject({
+      detail: { missing: expect.arrayContaining(['MACOS_CERTIFICATE_P12']) }
+    });
+    expect(missing.fix).toContain('SOTY_RELEASE_MACOS_BUILD=local');
     expect(calls[0]).toEqual(['secret', 'list', '--env', 'release', '--json', 'name']);
     const all = await checkCloudSecrets({
       cwd: '/repo',
       env: {},
       run: run as never,
-      required: ['MACOS_CERTIFICATE_P12']
+      missingOf: () => []
     });
     expect(all.ok).toBe(true);
     const absent = await checkCloudSecrets({
@@ -533,8 +535,7 @@ describe('the Mac build on GitHub, asked at start', () => {
       env: {},
       run: (async () => {
         throw Object.assign(new Error('failed'), { stderr: 'HTTP 404: Not Found' });
-      }) as never,
-      required: ['X']
+      }) as never
     });
     expect(absent).toMatchObject({ ok: false, id: 'cloud-secrets' });
   });
@@ -554,9 +555,13 @@ describe('the Mac build on GitHub, asked at start', () => {
     ).toBe(false);
   });
 
-  it('builds on GitHub unless told local', async () => {
-    const { macosBuildMode } = await import('../scripts/lib/release/cloud-preflight.mjs');
-    expect(macosBuildMode({})).toBe('github');
-    expect(macosBuildMode({ SOTY_RELEASE_MACOS_BUILD: 'local' })).toBe('local');
+  it('asks the Keychain only when the Mac is built here, and refuses an unknown mode', async () => {
+    const { inspectUnattended } = await import('../scripts/lib/release/unattended.mjs');
+    const checks = await inspectUnattended({
+      cwd: '/nowhere',
+      roots: [],
+      env: { SOTY_RELEASE_MACOS_BUILD: 'locl' }
+    });
+    expect(checks).toEqual([expect.objectContaining({ id: 'macos-build', ok: false })]);
   });
 });

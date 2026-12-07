@@ -456,3 +456,28 @@ describe('the hourly channel question', () => {
     expect(drifted).not.toHaveProperty('unverified');
   });
 });
+
+describe('the updater decision meets the Mac build path', () => {
+  it('refuses an updater qualified at packaging when the Mac is built on GitHub', async () => {
+    const { nativeUpdatesReady } = await import('../scripts/lib/release/preflight-env.mjs');
+    const plan = await import('../scripts/lib/release/native-updates-plan.mjs');
+    const decision = { policy: 'enabled', record: '/r.json', reason: 'record' };
+    const cloud = await nativeUpdatesReady({
+      cwd: '/nowhere',
+      sourceSha: 'b'.repeat(40),
+      env: {},
+      decision,
+      plan
+    });
+    expect(cloud).toMatchObject({ ok: false, id: 'native-updates' });
+    expect(cloud.fix).toContain('SOTY_RELEASE_MACOS_BUILD=local');
+    const off = await nativeUpdatesReady({
+      cwd: '/nowhere',
+      sourceSha: 'b'.repeat(40),
+      env: {},
+      decision: { policy: 'disabled', record: null, reason: 'not-planned' },
+      plan
+    });
+    expect(off).toMatchObject({ ok: true, id: 'native-updates' });
+  });
+});

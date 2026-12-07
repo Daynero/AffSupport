@@ -1,5 +1,10 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import {
+  MACOS_CLOUD_ENVIRONMENT,
+  MACOS_CLOUD_WORKFLOW,
+  missingCloudSecrets
+} from './macos-cloud.mjs';
 
 const exec = promisify(execFile);
 
@@ -15,26 +20,14 @@ const exec = promisify(execFile);
  * ones were. Values are never read: `gh secret list` returns names only.
  *
  * `SOTY_RELEASE_MACOS_BUILD=local` keeps the local build, and with it the
- * Keychain and codesign checks (unattended.mjs); anything else is the cloud.
+ * Keychain and codesign checks (unattended.mjs). The names -- workflow,
+ * environment, secrets, the switch -- live in macos-cloud.mjs (relspeed/runner),
+ * so the workflow, its runner step and this preflight agree on them.
  */
-
-export const RELEASE_ENVIRONMENT = 'release';
-/** The workflow that builds and signs the Mac packages (relspeed/runner owns it). */
-export const MACOS_WORKFLOW = 'release-macos.yml';
-/**
- * Secrets the Mac workflow reads from the `release` environment. One list, so
- * the workflow's own check and this preflight cannot disagree about it.
- */
-export const MACOS_CLOUD_SECRETS = Object.freeze([]);
 
 const pass = (id, message, detail) => ({ id, ok: true, severity: 'info', message, fix: null, detail });
 const warn = (id, message, fix, detail) => ({ id, ok: true, severity: 'warning', message, fix, detail });
 const refuse = (id, message, fix, detail) => ({ id, ok: false, severity: 'error', message, fix, detail });
-
-/** @returns {'github' | 'local'} */
-export function macosBuildMode(env = process.env) {
-  return env.SOTY_RELEASE_MACOS_BUILD === 'local' ? 'local' : 'github';
-}
 
 function nonInteractive(env) {
   return { ...env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1' };
@@ -46,14 +39,14 @@ function failure(error) {
 }
 
 /**
- * @param {{cwd: string, env?: NodeJS.ProcessEnv, run?: typeof exec, required?: readonly string[], environment?: string}} options
+ * @param {{cwd: string, env?: NodeJS.ProcessEnv, run?: typeof exec, missingOf?: (present: Iterable<string>) => string[], environment?: string}} options
  */
 export async function checkCloudSecrets({
   cwd,
   env = process.env,
   run = exec,
-  required = MACOS_CLOUD_SECRETS,
-  environment = RELEASE_ENVIRONMENT
+  missingOf = missingCloudSecrets,
+  environment = MACOS_CLOUD_ENVIRONMENT
 }) {
   const gh = env.SOTY_RELEASE_GH || 'gh';
   let names;
@@ -70,7 +63,7 @@ export async function checkCloudSecrets({
       return refuse(
         'cloud-secrets',
         `У репозиторії немає GitHub Environment «${environment}»: Mac-збірка в хмарі не стартує.`,
-        `Створи Environment «${environment}» у Settings → Environments і додай секрети Mac-збірки.`,
+        `Створи Environment «${environment}» у Settings → Environments і додай секрети Mac-збірки. Або збирай Mac локально: SOTY_RELEASE_MACOS_BUILD=local.`,
         { error: detail }
       );
     return warn(
@@ -80,15 +73,15 @@ export async function checkCloudSecrets({
       { error: detail }
     );
   }
-  const missing = required.filter(name => !names.has(name));
+  const missing = missingOf(names);
   if (missing.length)
     return refuse(
       'cloud-secrets',
       `В Environment «${environment}» бракує секретів для Mac-збірки: ${missing.join(', ')}.`,
-      `Додай їх: gh secret set <ім'я> --env ${environment} (значення — з головної копії, не з git).`,
+      `Додай їх: gh secret set <ім'я> --env ${environment} (значення — з головної копії, не з git). Або збирай Mac локально: SOTY_RELEASE_MACOS_BUILD=local.`,
       { missing }
     );
-  return pass('cloud-secrets', `Усі ${required.length} секрети Mac-збірки є в Environment «${environment}».`);
+  return pass('cloud-secrets', `Секрети Mac-збірки є в Environment «${environment}».`);
 }
 
 /**
@@ -97,7 +90,12 @@ export async function checkCloudSecrets({
  *
  * @param {{cwd: string, env?: NodeJS.ProcessEnv, run?: typeof exec, workflow?: string}} options
  */
-export async function checkCloudWorkflow({ cwd, env = process.env, run = exec, workflow = MACOS_WORKFLOW }) {
+export async function checkCloudWorkflow({
+  cwd,
+  env = process.env,
+  run = exec,
+  workflow = MACOS_CLOUD_WORKFLOW
+}) {
   const gh = env.SOTY_RELEASE_GH || 'gh';
   let workflows;
   try {

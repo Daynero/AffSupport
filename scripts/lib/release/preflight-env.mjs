@@ -468,20 +468,67 @@ export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerR
             env,
             directories: plan.qualificationDirectories(runnerRoot)
           }));
-    const overriding = plan.overlaysSettingNativeUpdates(cwd);
-    checks.push(
-      await timed('native-updates', () =>
-        overriding.length
-          ? refuse(
-              'native-updates',
-              `${overriding.join(', ')} задає SOTY_NATIVE_UPDATES*: кроки релізу побачили б його замість рішення старту.`,
-              'Прибери змінну з цього файла: автооновлення вирішує старт релізу (intent.nativeUpdates або запис кваліфікації).'
-            )
-          : plan.nativeUpdatesCheck(nativeUpdates, { sourceSha })
-      )
-    );
+    const decision = nativeUpdates;
+    checks.push(await timed('native-updates', () => nativeUpdatesReady({ cwd, sourceSha, env, decision, plan })));
   }
   return { ok: checks.every(check => check.ok), checks, nativeUpdates };
+}
+
+/**
+ * The updater decision, and whether this machine and the build path can carry it out.
+ *
+ * - A tracked env overlay that sets the variable would beat the decision unseen.
+ * - The Mac build on GitHub supports an updater that is off or deferred to
+ *   promote; one qualified at packaging needs the record where it packages.
+ * - Whenever the updater ships, its seed is needed here in both build modes:
+ *   the descriptor and the manifest are signed on this Mac after the bytes come
+ *   back, never on GitHub.
+ *
+ * @param {{cwd: string, sourceSha: string, env: NodeJS.ProcessEnv, decision: any, plan: any}} options
+ */
+export async function nativeUpdatesReady({ cwd, sourceSha, env, decision, plan }) {
+  const overriding = plan.overlaysSettingNativeUpdates(cwd);
+  if (overriding.length)
+    return refuse(
+      'native-updates',
+      `${overriding.join(', ')} задає SOTY_NATIVE_UPDATES*: кроки релізу побачили б його замість рішення старту.`,
+      'Прибери змінну з цього файла: автооновлення вирішує старт релізу (intent.nativeUpdates або запис кваліфікації).'
+    );
+  const cloud = await import('./macos-cloud.mjs');
+  if (
+    env.SOTY_RELEASE_MACOS_BUILD !== 'local' &&
+    !cloud.MACOS_CLOUD_NATIVE_UPDATE_POLICIES.includes(decision.policy)
+  )
+    return refuse(
+      'native-updates',
+      'Mac-збірка на GitHub не пакує з уже кваліфікованим автооновленням: запис кваліфікації потрібен там, де пакують.',
+      'SOTY_RELEASE_MACOS_BUILD=local для цього релізу, або прибери запис кваліфікації — тоді реліз піде без автооновлення.'
+    );
+  if (decision.policy !== 'disabled') {
+    const { nativeUpdateInputsPreflight } = await import('../native-update-inputs.mjs');
+    try {
+      await nativeUpdateInputsPreflight(cwd, sourceSha, plan.applyNativeUpdates({ ...env }, decision), {
+        publishesToNext: true
+      });
+    } catch (error) {
+      const code = (error instanceof Error ? error.message : String(error)).split(':')[0];
+      const fixes = {
+        NATIVE_UPDATE_KEY_REQUIRED:
+          'Поклади seed оновлювача: ~/Library/Application Support/Soty/signing/updater-stable.seed (звичайний файл, права 0600).',
+        NATIVE_UPDATE_KEY_INVALID: 'Файл seed оновлювача пошкоджено: потрібні 32 байти в base64.',
+        NATIVE_UPDATE_KEY_PIN_MISMATCH:
+          'Seed не відповідає ключу в config/native-updates.json: це не той ключ оновлювача.'
+      };
+      return refuse(
+        'native-updates',
+        `Автооновлення macOS не можна підписати на цьому Mac (${code}).`,
+        /** @type {Record<string, string>} */ (fixes)[code] ??
+          'Або вимкни автооновлення для цього релізу: SOTY_NATIVE_UPDATES=disabled.',
+        { error: code }
+      );
+    }
+  }
+  return plan.nativeUpdatesCheck(decision, { sourceSha });
 }
 
 /** The first failing check, as the one sentence to show. */

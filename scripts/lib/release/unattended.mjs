@@ -228,7 +228,22 @@ export async function inspectUnattended({ cwd, roots, env = process.env }) {
   // The Mac packages are built on GitHub unless SOTY_RELEASE_MACOS_BUILD=local:
   // the Keychain and codesign questions belong to a local build only.
   const cloud = await import('./cloud-preflight.mjs');
-  const local = cloud.macosBuildMode(env) === 'local';
+  const { macosBuildMode } = await import('./macos-cloud.mjs');
+  let local;
+  try {
+    local = macosBuildMode(env) === 'local';
+  } catch {
+    return [
+      {
+        ...refuse(
+          'macos-build',
+          `SOTY_RELEASE_MACOS_BUILD=${env.SOTY_RELEASE_MACOS_BUILD}: невідомий спосіб Mac-збірки.`,
+          'github (за замовчуванням) або local.'
+        ),
+        durationMs: 0
+      }
+    ];
+  }
   // Independent and mostly network-bound: asked together.
   const checks = await Promise.all([
     timed(() => checkPower()),
