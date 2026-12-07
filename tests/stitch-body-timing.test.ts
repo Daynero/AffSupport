@@ -3,6 +3,8 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import type { SourceProfile, StitchPlan } from '@video-compressor/shared';
 import {
+  copiedSoundFit,
+  partTrackGapSeconds,
   preparedBodyNeedsRecovery,
   PreparedBodyCache
 } from '../apps/agent/src/stitcher/body-cache';
@@ -148,4 +150,84 @@ it('triggers recovery strictly but accepts a re-encoded body within the body tol
   expect(preparedBodyNeedsRecovery(quantised, profile, body, false)).toBe(false);
   const shifted = { ...measured, videoTrackSeconds: 9.95, audioTrackSeconds: 9.6 };
   expect(preparedBodyNeedsRecovery(shifted, profile, body, false)).toBe(true);
+});
+
+/*
+ * Two creatives of the owner's own space, measured 2026-12-07 on the copied tail of each. The
+ * picture's end is a presentation time, counted from the file's origin; the sound's length is
+ * not. Read raw, each copy was charged its own B-frame delay as drift and its whole picture
+ * was re-encoded (18 s and 73 s on an M1) for a gap the joined body never had.
+ */
+const tr36 = { ...profile, frameRate: 60, audioSampleRate: 48000 };
+const tr36Tail: MeasuredOutput = {
+  ...measured,
+  durationSeconds: 97.938,
+  startTimeSeconds: 0.012,
+  concatDurationSeconds: 97.983008,
+  frameCount: 5875,
+  videoTrackSeconds: 97.983008,
+  audioTrackSeconds: 97.938
+};
+const tr36Range = { bodyStartSeconds: 3.23737, bodyEndSeconds: 101.154037 };
+const es1 = { ...profile, frameRate: 30, audioSampleRate: 48000 };
+const es1Tail: MeasuredOutput = {
+  ...measured,
+  durationSeconds: 552.621333,
+  startTimeSeconds: 0.045,
+  concatDurationSeconds: 552.699349,
+  frameCount: 16578,
+  videoTrackSeconds: 552.699349,
+  audioTrackSeconds: 552.621333
+};
+const es1Range = { bodyStartSeconds: 1.299674, bodyEndSeconds: 553.899675 };
+
+it('reads a copied part from its own origin, as the join does, before calling it drift', () => {
+  // Raw, both are over their tolerance (38 ms and 54.7 ms)…
+  expect(tr36Tail.videoTrackSeconds - tr36Tail.audioTrackSeconds).toBeCloseTo(0.045, 3);
+  expect(es1Tail.videoTrackSeconds - es1Tail.audioTrackSeconds).toBeCloseTo(0.078, 3);
+  // …and from the origin the join removes, both are the 33 ms they really are.
+  expect(partTrackGapSeconds(tr36Tail)).toBeCloseTo(0.033, 3);
+  expect(partTrackGapSeconds(es1Tail)).toBeCloseTo(0.033, 3);
+  expect(preparedBodyNeedsRecovery(tr36Tail, tr36, tr36Range)).toBe(false);
+  expect(preparedBodyNeedsRecovery(es1Tail, es1, es1Range)).toBe(false);
+  expect(copiedSoundFit(tr36Tail, tr36, tr36Range)).toBeNull();
+});
+
+it('keeps the strict boundary where it was once the origin is taken off', () => {
+  const tolerance = toleranceSeconds(tr36);
+  const at = (gap: number): MeasuredOutput => ({
+    ...tr36Tail,
+    audioTrackSeconds: tr36Tail.videoTrackSeconds - tr36Tail.startTimeSeconds - gap
+  });
+  expect(preparedBodyNeedsRecovery(at(tolerance - 0.000001), tr36, tr36Range)).toBe(false);
+  expect(preparedBodyNeedsRecovery(at(tolerance + 0.000001), tr36, tr36Range)).toBe(true);
+  expect(preparedBodyNeedsRecovery(at(-tolerance - 0.000001), tr36, tr36Range)).toBe(true);
+});
+
+it('fits the sound only in the band between the join tolerance and the body tolerance', () => {
+  const at = (gap: number): MeasuredOutput => ({
+    ...tr36Tail,
+    audioTrackSeconds: tr36Tail.videoTrackSeconds - tr36Tail.startTimeSeconds - gap
+  });
+  // Three pictures past the cut at 60 fps: over the join's 38 ms, well inside a quarter second.
+  expect(copiedSoundFit(at(0.05), tr36, tr36Range)).toBeCloseTo(0.05, 6);
+  // The sound is the longer one: the fit is a cut, by the same number.
+  expect(copiedSoundFit(at(-0.1), tr36, tr36Range)).toBeCloseTo(-0.1, 6);
+  // Within the join's tolerance there is nothing to fit.
+  expect(copiedSoundFit(at(0.03), tr36, tr36Range)).toBeNull();
+  // A sound seconds away from its picture is a broken copy, not a short one.
+  expect(copiedSoundFit(at(0.3), tr36, tr36Range)).toBeNull();
+  expect(copiedSoundFit(at(-3), tr36, tr36Range)).toBeNull();
+  // A picture of the wrong length is never mended through its sound.
+  expect(
+    copiedSoundFit(
+      { ...at(0.05), videoTrackSeconds: 90, audioTrackSeconds: 89.95 },
+      tr36,
+      tr36Range
+    )
+  ).toBeNull();
+  // No sound, nothing measured, or a sound track that went missing: not a fit either.
+  expect(copiedSoundFit(at(0.05), { ...tr36, hasAudio: false }, tr36Range)).toBeNull();
+  expect(copiedSoundFit(null, tr36, tr36Range)).toBeNull();
+  expect(copiedSoundFit({ ...at(0.05), audioCodec: null }, tr36, tr36Range)).toBeNull();
 });

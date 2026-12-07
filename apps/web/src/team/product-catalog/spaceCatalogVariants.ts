@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RESTITCH_CONTRACT_VERSION, type TeamAgentProcessRequest } from '@video-compressor/shared';
-import { agentCanRunSpaceVariants, startTeamAgentProcess } from '../../api/client';
+import { spaceVariantAgent, startTeamAgentProcess, type SpaceVariantAgent } from '../../api/client';
 import { rememberSpaceRun } from '../../api/space-operations';
 import { spaceStorageApi, type SpaceCatalogVariantRun } from '../../api/space-storage';
 import { teamApi } from '../../api/team';
@@ -21,6 +21,11 @@ import { prepareRestitchScreens } from '../restitch/screens';
  * agent finishes the rest in the background (T107); a variation it holds answers `background`
  * here, and the page waits for it instead of making it a second time.
  *
+ * "One at a time" was the whole cost of a batch: five catalogs of one video were five runs end
+ * to end, each waiting for the one before it to finish uploading. An agent that keeps its runs
+ * apart (`teamRestitchParallel`) is handed a few together — it reads the video once for all of
+ * them and prepares its body once — and an older one keeps getting them one after another.
+ *
  * T119: a Launch's page runs the same passes over each of its sets (one per video), so an R2
  * Launch runs on the member's open Soty in the foreground as a Drive one does. A computer whose
  * Soty is not reachable stops a pass quietly (AGENT_UNREACHABLE): background work may be making
@@ -29,22 +34,35 @@ import { prepareRestitchScreens } from '../restitch/screens';
 
 export interface SpaceCatalogVariantsDeps {
   run: typeof spaceStorageApi.runCatalogVariant;
-  canRestitch: () => Promise<'yes' | 'too-old' | 'unreachable'>;
+  /** What Soty on this computer can do now, and whether it takes several runs at once. */
+  agent: () => Promise<SpaceVariantAgent>;
   prepareScreens: typeof prepareRestitchScreens;
   ensureImages: typeof ensureRestitchImages;
   process: (request: TeamAgentProcessRequest) => ReturnType<typeof startTeamAgentProcess>;
   cancel: (teamId: string, operationId: string) => Promise<unknown>;
   remember: (operationId: string) => void;
+  /** The wait between two looks at an agent that did not answer. */
+  pause: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
 const defaultDeps: SpaceCatalogVariantsDeps = {
   run: input => spaceStorageApi.runCatalogVariant(input),
-  canRestitch: () => agentCanRunSpaceVariants(),
+  agent: () => spaceVariantAgent(),
   prepareScreens: (teamId, defaults) => prepareRestitchScreens(teamId, defaults),
   ensureImages: (teamId, defaults) => ensureRestitchImages(teamId, defaults),
   process: request => startTeamAgentProcess(request),
   cancel: (teamId, operationId) => teamApi.cancelOperation(teamId, operationId),
-  remember: rememberSpaceRun
+  remember: rememberSpaceRun,
+  pause: (ms, signal) =>
+    new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      signal.addEventListener('abort', done, { once: true });
+    })
 };
 
 export type SpaceCatalogVariantsOutcome =
@@ -111,8 +129,110 @@ async function makeOne(
   if (finished.state !== 'succeeded' || !finished.materialId) throw new Error('PROCESS_FAILED');
 }
 
+/**
+ * How many variations are with the agent at once, when it takes more than one.
+ *
+ * Measured on five catalogs of one 42 MB video over a 100/50 Mbit line: one at a time 89.7 s,
+ * two 79.0 s, three 70.1 s. The agent's own part of a variation whose body is already prepared
+ * is about five seconds of stream copies; what the runs share is the uplink, so each lane more
+ * buys less, and a fourth would mostly make every upload slower. Three it is.
+ */
+export const SPACE_VARIANTS_TOGETHER = 3;
+
+/**
+ * The waits before an agent that did not answer is asked again within the same pass.
+ *
+ * One missed answer used to cost the whole pass and the twenty seconds before the next one —
+ * measured on the stand: one look failed as a batch of five catalogs began, and they sat for
+ * 20 s before their first variation started. An agent that is merely late answers a second or
+ * two later; one that is not running costs three seconds per pass, and the passes back off.
+ */
+export const SPACE_VARIANTS_REACH_RETRY_MS: readonly number[] = [1000, 2000];
+
+async function reachAgent(
+  deps: SpaceCatalogVariantsDeps,
+  signal: AbortSignal
+): Promise<SpaceVariantAgent> {
+  let agent = await deps.agent();
+  for (const wait of SPACE_VARIANTS_REACH_RETRY_MS) {
+    if (agent.restitch !== 'unreachable' || signal.aborted) break;
+    await deps.pause(wait, signal);
+    if (signal.aborted) break;
+    agent = await deps.agent();
+  }
+  return agent;
+}
+
+type VariationResult = 'made' | 'registered' | 'waiting' | 'ended' | { stopped: string };
+
+/** What the lanes of one pass share. */
+interface Pass {
+  teamId: string;
+  signal: AbortSignal;
+  deps: SpaceCatalogVariantsDeps;
+  onMade?: () => void;
+  /** No new run is opened once the pass stopped or the page left. */
+  halted(): boolean;
+  /** One question to the server at a time: see `runSpaceVariantSets`. */
+  ask<T>(work: () => Promise<T>): Promise<T>;
+  /** Runs of this pass the agent is making now. */
+  making(): number;
+  /** Settles when one of them ends, either way. */
+  oneEnded(): Promise<void>;
+  made<T>(work: () => Promise<T>): Promise<T>;
+}
+
+/** One variation: as many runs as the server allows; it says when there are no more. */
+async function makeVariation(pass: Pass, setId: string, index: number): Promise<VariationResult> {
+  const { deps } = pass;
+  for (;;) {
+    let answer: SpaceCatalogVariantRun | null;
+    try {
+      answer = await pass.ask(async () =>
+        pass.halted()
+          ? null
+          : deps.run({
+              teamId: pass.teamId,
+              setId,
+              index,
+              toolContractVersion: RESTITCH_CONTRACT_VERSION
+            })
+      );
+    } catch (error) {
+      const code = codeOf(error);
+      // The name is held by a run of this very pass (a server that does not step over held
+      // names yet): it is free, or a file the plan counts, as soon as that run ends.
+      if (code === 'NAME_CONFLICT' && pass.making() > 0) {
+        await pass.oneEnded();
+        continue;
+      }
+      return { stopped: code };
+    }
+    if (answer === null) return 'waiting';
+    if (answer.state !== 'run') {
+      if (answer.state === 'registered') return 'registered';
+      // The member's agent is making it in the background (T107): look again later.
+      if (answer.state === 'background') return 'waiting';
+      return 'ended';
+    }
+    const run = answer;
+    try {
+      await pass.made(() => makeOne(pass.teamId, run, deps));
+      pass.onMade?.();
+      return 'made';
+    } catch (error) {
+      const code = codeOf(error);
+      // The agent is already making this one (a page before this one handed it over).
+      if (code === 'WRONG_STATE') return 'waiting';
+      if (STOPPING.has(code)) return { stopped: code };
+      // This run failed on this computer: it is closed, and the server opens the next one.
+      await deps.cancel(pass.teamId, run.operationId).catch(() => undefined);
+    }
+  }
+}
+
 /** One pass over the set's variations, in order; each is made at most once per pass and try. */
-export async function runSpaceCatalogVariants(
+export function runSpaceCatalogVariants(
   input: {
     teamId: string;
     setId: string;
@@ -123,57 +243,38 @@ export async function runSpaceCatalogVariants(
   },
   deps: SpaceCatalogVariantsDeps = defaultDeps
 ): Promise<SpaceCatalogVariantsOutcome> {
-  const capability = await deps.canRestitch();
-  if (capability === 'unreachable') return { kind: 'stopped', code: SPACE_VARIANTS_UNREACHABLE };
-  if (capability !== 'yes') return { kind: 'stopped', code: 'AGENT_UPDATE_REQUIRED' };
-  let waiting = false;
-  for (let index = 0; index < input.count; index++) {
-    // Each variation gets as many runs as the server allows; it says when there are no more.
-    for (;;) {
-      if (input.signal.aborted) return { kind: 'waiting' };
-      let answer: SpaceCatalogVariantRun;
-      try {
-        answer = await deps.run({
-          teamId: input.teamId,
-          setId: input.setId,
-          index,
-          toolContractVersion: RESTITCH_CONTRACT_VERSION
-        });
-      } catch (error) {
-        return { kind: 'stopped', code: codeOf(error) };
-      }
-      if (answer.state !== 'run') {
-        if (answer.state === 'registered') break;
-        // The member's agent is making it in the background (T107): look again later.
-        if (answer.state === 'background') {
-          waiting = true;
-          break;
-        }
-        return { kind: 'ended' };
-      }
-      const run = answer;
-      try {
-        await makeOne(input.teamId, run, deps);
-        input.onMade?.();
-        break;
-      } catch (error) {
-        const code = codeOf(error);
-        // The agent is already making this one (a page before this one handed it over).
-        if (code === 'WRONG_STATE') {
-          waiting = true;
-          break;
-        }
-        if (STOPPING.has(code)) return { kind: 'stopped', code };
-        // This run failed on this computer: it is closed, and the server opens the next one.
-        await deps.cancel(input.teamId, run.operationId).catch(() => undefined);
-      }
-    }
-  }
-  return waiting ? { kind: 'waiting' } : { kind: 'done' };
+  return runSpaceVariantSets(
+    {
+      teamId: input.teamId,
+      sets: [{ setId: input.setId, count: input.count }],
+      signal: input.signal,
+      ...(input.onMade ? { onMade: input.onMade } : {})
+    },
+    deps
+  );
 }
 
 /** How long a pass that found work elsewhere, or stopped, waits before it looks again. */
 export const SPACE_VARIANTS_RETRY_MS = 20_000;
+
+/** The first wait after a pass that found no agent; each such pass in a row doubles it. */
+export const SPACE_VARIANTS_UNREACHABLE_RETRY_MS = 2000;
+
+/**
+ * How long to wait before the next pass. `unreachableInARow` counts the passes, this one
+ * included, that ended without an answer from Soty: 2 s, 4 s, 8 s, 16 s, then the usual 20 s.
+ */
+export function spaceVariantsRetryMs(
+  outcome: SpaceCatalogVariantsOutcome,
+  unreachableInARow: number
+): number {
+  if (outcome.kind !== 'stopped' || outcome.code !== SPACE_VARIANTS_UNREACHABLE)
+    return SPACE_VARIANTS_RETRY_MS;
+  return Math.min(
+    SPACE_VARIANTS_RETRY_MS,
+    SPACE_VARIANTS_UNREACHABLE_RETRY_MS * 2 ** Math.max(0, unreachableInARow - 1)
+  );
+}
 
 /** One set of variations to make: the dialog's one, or one per video of a Launch (T119). */
 export interface SpaceVariantSetWork {
@@ -181,41 +282,143 @@ export interface SpaceVariantSetWork {
   count: number;
 }
 
-/** Passes over the sets in order; the first that stops (or is aborted) decides the outcome. */
+/**
+ * One pass over the sets: every variation in order, set by set, a few at a time when the agent
+ * takes them so. The first that stops (or an abort) decides the outcome; a set that ended is
+ * left, and the others go on.
+ *
+ * Set by set and not round-robin on purpose: the variations of one set are of one video, so
+ * the lanes share its download and its prepared body instead of starting three videos at once.
+ *
+ * The server is asked for one run at a time even when three are being made. Opening a run
+ * makes the space's «Restitched» folder on first use and reserves the output's name, and two
+ * first asks at once would each find no folder and make one.
+ *
+ * `sets` may be a function: the page's list changes while a pass runs (a set that is made
+ * leaves it, a new video joins), and a lane that is free takes the next variation of the list
+ * as it is then. That is what keeps the number of runs with the agent bounded — the pass is
+ * never started again beside itself to pick up a change.
+ */
 export async function runSpaceVariantSets(
   input: {
     teamId: string;
-    sets: readonly SpaceVariantSetWork[];
+    sets: readonly SpaceVariantSetWork[] | (() => readonly SpaceVariantSetWork[]);
     signal: AbortSignal;
     onMade?: () => void;
   },
   deps: SpaceCatalogVariantsDeps = defaultDeps
 ): Promise<SpaceCatalogVariantsOutcome> {
-  let waiting = false;
-  let ended = false;
-  for (const set of input.sets) {
-    const outcome = await runSpaceCatalogVariants(
-      {
-        teamId: input.teamId,
-        setId: set.setId,
-        count: set.count,
-        signal: input.signal,
-        ...(input.onMade ? { onMade: input.onMade } : {})
-      },
-      deps
-    );
-    if (outcome.kind === 'stopped') return outcome;
-    if (outcome.kind === 'waiting') waiting = true;
-    if (outcome.kind === 'ended') ended = true;
-    if (input.signal.aborted) return { kind: 'waiting' };
-  }
-  return waiting ? { kind: 'waiting' } : ended ? { kind: 'ended' } : { kind: 'done' };
+  const agent = await reachAgent(deps, input.signal);
+  if (agent.restitch === 'unreachable')
+    return { kind: 'stopped', code: SPACE_VARIANTS_UNREACHABLE };
+  if (agent.restitch !== 'yes') return { kind: 'stopped', code: 'AGENT_UPDATE_REQUIRED' };
+
+  const listed =
+    typeof input.sets === 'function'
+      ? input.sets
+      : () => input.sets as readonly SpaceVariantSetWork[];
+  /** Every set this pass met, with how many of its variations a lane has taken. */
+  const seen = new Map<string, { taken: number; waiting: boolean; ended: boolean }>();
+  const take = (): {
+    setId: string;
+    index: number;
+    set: { waiting: boolean; ended: boolean };
+  } | null => {
+    for (const work of listed()) {
+      let set = seen.get(work.setId);
+      if (!set) seen.set(work.setId, (set = { taken: 0, waiting: false, ended: false }));
+      if (set.ended || set.taken >= work.count) continue;
+      return { setId: work.setId, index: set.taken++, set };
+    }
+    return null;
+  };
+  const halt: { code: string | null } = { code: null };
+  let asking: Promise<unknown> = Promise.resolve();
+  let making = 0;
+  let ended = deferred();
+  const pass: Pass = {
+    teamId: input.teamId,
+    signal: input.signal,
+    deps,
+    ...(input.onMade ? { onMade: input.onMade } : {}),
+    halted: () => halt.code !== null || input.signal.aborted,
+    ask: work => {
+      const answer = asking.then(work);
+      asking = answer.catch(() => undefined);
+      return answer;
+    },
+    making: () => making,
+    oneEnded: () => ended.promise,
+    made: async work => {
+      making += 1;
+      try {
+        return await work();
+      } finally {
+        making -= 1;
+        const done = ended;
+        ended = deferred();
+        done.resolve();
+      }
+    }
+  };
+  /** Lanes with a variation in hand, and what settles each time one of them is free again. */
+  let working = 0;
+  let turned = deferred();
+  const lane = async () => {
+    while (!pass.halted()) {
+      const item = take();
+      if (!item) {
+        // Nothing to take now, but the list may have grown by the time another lane is free.
+        if (working === 0) return;
+        await turned.promise;
+        continue;
+      }
+      working += 1;
+      let result: VariationResult;
+      try {
+        result = await makeVariation(pass, item.setId, item.index);
+      } finally {
+        working -= 1;
+        const done = turned;
+        turned = deferred();
+        done.resolve();
+      }
+      if (result === 'waiting') item.set.waiting = true;
+      else if (result === 'ended') item.set.ended = true;
+      else if (typeof result === 'object') halt.code ??= result.stopped;
+    }
+  };
+  await Promise.all(Array.from({ length: agent.together ? SPACE_VARIANTS_TOGETHER : 1 }, lane));
+
+  if (halt.code !== null) return { kind: 'stopped', code: halt.code };
+  if (input.signal.aborted) return { kind: 'waiting' };
+  const sets = [...seen.values()];
+  // A set that ended says so even when one of its variations is being made elsewhere.
+  if (sets.some(set => set.waiting && !set.ended)) return { kind: 'waiting' };
+  return sets.some(set => set.ended) ? { kind: 'ended' } : { kind: 'done' };
+}
+
+const listKey = (sets: readonly SpaceVariantSetWork[]) =>
+  sets.map(set => `${set.setId}:${set.count}`).join(',');
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = () => {};
+  const promise = new Promise<void>(done => (resolve = done));
+  return { promise, resolve };
 }
 
 /**
  * Runs passes while the page shows an R2 creation whose variations are not all made — the
- * catalog dialog's set, or each set of a Launch (T119). A pass never starts twice for the same
- * sets at once; leaving stops new hand-overs (a run already with the agent goes on).
+ * catalog dialog's set, or each set of a Launch (T119). Leaving stops new hand-overs (a run
+ * already with the agent goes on).
+ *
+ * One pass at a time, and a change of the list never starts a second one. It used to: every set
+ * that finished changed the list, the pass was left and a new one began while the old one's run
+ * was still with the agent — which answered "already making it", and the new pass waited twenty
+ * seconds on that. With several runs handed over at once each such restart would also have
+ * added its own three. The running pass reads the list as it is each time a lane is free; a
+ * new one starts only when none runs — at once when the list changed, after the wait when the
+ * last one found work elsewhere or stopped.
  */
 export function useSpaceCatalogVariantRunner(input: {
   active: boolean;
@@ -223,38 +426,79 @@ export function useSpaceCatalogVariantRunner(input: {
   sets: readonly SpaceVariantSetWork[];
   onMade(): void;
   onStopped(code: string): void;
+  /** Tests only: the pass's collaborators. */
+  deps?: SpaceCatalogVariantsDeps;
 }): void {
-  const running = useRef<string | null>(null);
+  const running = useRef(false);
+  const unreachable = useRef(0);
   const [tick, setTick] = useState(0);
   const latest = useRef(input);
   latest.current = input;
   const { active, teamId } = input;
-  const key = input.sets.map(set => `${set.setId}:${set.count}`).join(',');
+  const key = listKey(input.sets);
+
+  // Leaving (the creation is no longer shown, another space, the page closes) ends the session:
+  // its pass opens no more runs, and its pending look is dropped.
+  const session = useRef<{
+    controller: AbortController;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
   useEffect(() => {
-    if (!active || !key || running.current === key) return;
-    const controller = new AbortController();
-    running.current = key;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    void runSpaceVariantSets({
-      teamId,
-      sets: latest.current.sets,
-      signal: controller.signal,
-      onMade: () => latest.current.onMade()
-    })
+    if (!active) return;
+    const own = {
+      controller: new AbortController(),
+      timer: null as ReturnType<typeof setTimeout> | null
+    };
+    session.current = own;
+    return () => {
+      own.controller.abort();
+      if (own.timer) clearTimeout(own.timer);
+      if (session.current === own) session.current = null;
+    };
+  }, [active, teamId]);
+
+  useEffect(() => {
+    const own = session.current;
+    if (!active || !key || !own || running.current) return;
+    running.current = true;
+    if (own.timer) clearTimeout(own.timer);
+    own.timer = null;
+    // The list as the pass last read it: a change it never saw starts the next pass at once.
+    let read = key;
+    void runSpaceVariantSets(
+      {
+        teamId,
+        sets: () => {
+          if (session.current !== own) return [];
+          read = listKey(latest.current.sets);
+          return latest.current.sets;
+        },
+        signal: own.controller.signal,
+        onMade: () => latest.current.onMade()
+      },
+      latest.current.deps
+    )
       .then(outcome => {
-        if (controller.signal.aborted) return;
+        if (own.controller.signal.aborted) return;
         latest.current.onMade();
         if (outcome.kind === 'stopped') latest.current.onStopped(outcome.code);
+        unreachable.current =
+          outcome.kind === 'stopped' && outcome.code === SPACE_VARIANTS_UNREACHABLE
+            ? unreachable.current + 1
+            : 0;
         if (outcome.kind === 'waiting' || outcome.kind === 'stopped')
-          timer = setTimeout(() => setTick(value => value + 1), SPACE_VARIANTS_RETRY_MS);
+          own.timer = setTimeout(
+            () => setTick(value => value + 1),
+            spaceVariantsRetryMs(outcome, unreachable.current)
+          );
       })
       .finally(() => {
-        if (running.current === key) running.current = null;
+        running.current = false;
+        // A session that began while this pass was ending its runs starts its own now; so does
+        // a list that changed after the last lane looked.
+        const now = session.current;
+        if (now && (now !== own || listKey(latest.current.sets) !== read))
+          setTick(value => value + 1);
       });
-    return () => {
-      controller.abort();
-      if (timer) clearTimeout(timer);
-      if (running.current === key) running.current = null;
-    };
   }, [active, teamId, key, tick]);
 }

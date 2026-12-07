@@ -58,6 +58,28 @@ interface RecoveryEnrollment {
   renewalDelegationId?: string;
   persistence?: Promise<void>;
 }
+/**
+ * How soon the next claim follows a job that was just done.
+ *
+ * It used to be the idle pace (`claimMs`, 30 s), which is the right wait for an empty queue and
+ * the wrong one for a full one: a Launch of five catalogs over one video is five jobs, and two
+ * of its minutes went on nothing between them (the owner's own journal, 2026-12-06: 4–5 s of
+ * FFmpeg per variation, 30.6 s from each `settled` to the next `accepted`). A queue that just
+ * handed out work is asked again at once; the first empty answer returns to the idle pace.
+ */
+export const CLAIM_AFTER_WORK_MS = 500;
+/**
+ * …but never sooner after the claim before it than the server's own budget for one computer
+ * (`installationClaimsPerMinute`) spaces them: a job that ends the instant it began must not
+ * turn the short wait above into a loop of claims the server would have to refuse.
+ */
+export const CLAIM_MIN_GAP_MS = Math.ceil(60_000 / RECOVERY_BUDGET.installationClaimsPerMinute);
+
+/** The wait before the next claim, `sinceClaimMs` after the claim whose job was just done. */
+export function claimDelayAfterWorkMs(sinceClaimMs: number): number {
+  const spaced = CLAIM_MIN_GAP_MS - Math.max(0, sinceClaimMs);
+  return Math.min(RECOVERY_BUDGET.claimMs, Math.max(CLAIM_AFTER_WORK_MS, spaced));
+}
 class RecoveryRequestError extends Error {
   constructor(
     code: string,
@@ -1596,6 +1618,7 @@ export class TeamRecoveryWorker {
       if (saved?.stage !== 'claiming' && saved?.stage !== 'accepted') requestId = randomUUID();
       await this.#checkpoint(r, requestId, null, 'claiming');
       if (!(await this.#checkIdentity(r))) return;
+      const claimedAt = Date.now();
       const value =
         secrets.active ??
         (await this.#call(r.endpoint, 'claim', secrets.claim, {
@@ -1723,7 +1746,13 @@ export class TeamRecoveryWorker {
       this.#serverRetryNotBefore.delete(r.delegationId);
       await this.#checkpoint(r, requestId, active.request.operationId, 'settled');
       this.#failures.delete(r.delegationId);
-      this.#schedule(r, RECOVERY_BUDGET.claimMs);
+      // Work that was done is followed by the next piece at once; work that could not even
+      // begin (a picture that would not load) keeps the idle pace, so a queue of jobs that
+      // all fail the same way is not run through in a burst.
+      this.#schedule(
+        r,
+        active.failureCode ? RECOVERY_BUDGET.claimMs : claimDelayAfterWorkMs(Date.now() - claimedAt)
+      );
     } catch (error) {
       if (this.#closed || !this.#registrations.includes(r)) return;
       if (!this.#isCurrent(r)) {

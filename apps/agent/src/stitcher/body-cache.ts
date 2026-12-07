@@ -30,6 +30,7 @@ import {
   concatListContents
 } from '../ffmpeg/stitch-presets.js';
 import { audioShapeDisagreements, measureAudioShape } from './audio-shape.js';
+import { heavyEncodeTurn } from './heavy-encode.js';
 import { runTool, toolSucceeded } from './run.js';
 import { measureOutput, toleranceSeconds, type MeasuredOutput } from './verify.js';
 
@@ -258,6 +259,9 @@ export class PreparedBodyCache {
   }
 }
 
+/** Fits of a copied part's sound tried before the picture is re-encoded after all. */
+const COPIED_SOUND_FITS = 2;
+
 async function buildBody(
   workDir: string,
   options: PrepareOptions
@@ -266,25 +270,69 @@ async function buildBody(
 > {
   const { plan, profile } = options;
   const run = { signal: options.signal, onChild: options.onChild };
-
-  if (plan.headReencodeUntilSeconds === null) {
-    const output = path.join(workDir, 'body.mp4');
-    const remux = await runTool(
+  /** The range from `startSeconds` to the body's end, its picture copied. */
+  const copy = (output: string, startSeconds: number, audioSeconds: number | null) =>
+    runTool(
       ffmpegPath,
       buildBodyRemuxArgs({
         input: profile.path,
         output,
-        startSeconds: plan.bodyStartSeconds,
+        startSeconds,
         endSeconds: plan.bodyEndSeconds,
         videoTimescale: profile.videoTimescale,
         frameRate: profile.frameRate,
-        audioBitrateKbps: profile.audioBitrateKbps
+        audioBitrateKbps: profile.audioBitrateKbps,
+        audioSeconds
       }),
       run
     );
+  /*
+   * The copied part's sound, and how often it has been refitted.
+   *
+   * A copy that fails the track check by a few hundredths of a second (see `copiedSoundFit`)
+   * is copied again with its sound made to end where its picture ends, instead of having its
+   * whole picture re-encoded. The check that refused it is the check the refitted copy has to
+   * pass; one that still fails goes to the whole-body recovery exactly as before.
+   */
+  const sound = { seconds: 0, fits: 0 };
+  const settle = async (
+    judged: string,
+    range: Pick<StitchPlan, 'bodyStartSeconds' | 'bodyEndSeconds'>,
+    at: 'body' | 'tail' | 'joined',
+    rebuild: (soundSeconds: number) => Promise<string | null>
+  ): Promise<'keep' | 'recover' | { error: string }> => {
+    for (;;) {
+      const measured = await measureOutput(judged, { signal: options.signal });
+      const gap = copiedSoundFit(measured, profile, range);
+      if (gap === null)
+        return preparedBodyNeedsRecovery(measured, profile, range) ? 'recover' : 'keep';
+      if (sound.fits >= COPIED_SOUND_FITS || !(profile.frameRate > 0)) return 'recover';
+      sound.fits += 1;
+      sound.seconds += gap;
+      diagnostics.record('stitcher', 'body_sound_fitted', {
+        at,
+        gapMs: Math.round(gap * 1000),
+        attempt: sound.fits,
+        ...(options.runId ? { runId: options.runId } : {})
+      });
+      const failure = await rebuild(sound.seconds);
+      // A fit that could not be made is not a body that could not be made: a cancelled run
+      // ends here, anything else goes on to the recovery this replaced.
+      if (failure) return failure === 'STITCH_CANCELLED' ? { error: failure } : 'recover';
+    }
+  };
+
+  if (plan.headReencodeUntilSeconds === null) {
+    const output = path.join(workDir, 'body.mp4');
+    const remux = await copy(output, plan.bodyStartSeconds, null);
     if (!toolSucceeded(remux)) return { ok: false, error: failureOf(remux, 'BODY_REMUX') };
-    if (await bodyNeedsRecovery(output, profile, plan, options.signal))
-      return reencodeWholeBody(workDir, options, 'track_timing');
+    sound.seconds = plan.bodyEndSeconds - plan.bodyStartSeconds;
+    const settled = await settle(output, plan, 'body', async seconds => {
+      const again = await copy(output, plan.bodyStartSeconds, seconds);
+      return toolSucceeded(again) ? null : failureOf(again, 'BODY_REMUX');
+    });
+    if (typeof settled === 'object') return { ok: false, error: settled.error };
+    if (settled === 'recover') return reencodeWholeBody(workDir, options, 'track_timing');
     return { ok: true, value: { path: output, headWasReencoded: false } };
   }
 
@@ -312,20 +360,13 @@ async function buildBody(
   }
 
   const tailPath = path.join(workDir, 'tail.mp4');
-  const tail = await runTool(
-    ffmpegPath,
-    buildBodyRemuxArgs({
-      input: profile.path,
-      output: tailPath,
-      startSeconds: headEnd,
-      endSeconds: plan.bodyEndSeconds,
-      videoTimescale: profile.videoTimescale,
-      frameRate: profile.frameRate,
-      audioBitrateKbps: profile.audioBitrateKbps
-    }),
-    run
-  );
-  if (!toolSucceeded(tail)) return { ok: false, error: failureOf(tail, 'BODY_TAIL') };
+  const copyTail = async (seconds: number | null): Promise<string | null> => {
+    const tail = await copy(tailPath, headEnd, seconds);
+    return toolSucceeded(tail) ? null : failureOf(tail, 'BODY_TAIL');
+  };
+  const tailFailure = await copyTail(null);
+  if (tailFailure) return { ok: false, error: tailFailure };
+  sound.seconds = plan.bodyEndSeconds - headEnd;
 
   // The same check the finished film gets, for the same reason: these two halves are copied
   // into one track with one sample description, and a rebuilt head that disagreed with the
@@ -346,18 +387,14 @@ async function buildBody(
   // A stream copy can carry packets from before the seek point. On some MP4 edit lists
   // FFmpeg then shifts the audio several seconds after the picture. Both parts can still
   // say AAC-LC, so compare their actual track lengths before joining them.
-  if (
-    await bodyNeedsRecovery(
-      tailPath,
-      profile,
-      {
-        ...plan,
-        bodyStartSeconds: headEnd
-      },
-      options.signal
-    )
-  )
-    return reencodeWholeBody(workDir, options, 'track_timing');
+  const tailSettled = await settle(
+    tailPath,
+    { ...plan, bodyStartSeconds: headEnd },
+    'tail',
+    copyTail
+  );
+  if (typeof tailSettled === 'object') return { ok: false, error: tailSettled.error };
+  if (tailSettled === 'recover') return reencodeWholeBody(workDir, options, 'track_timing');
 
   const listPath = path.join(workDir, 'body.txt');
   const headConcatSeconds = await concatSegmentDuration(headPath);
@@ -368,10 +405,21 @@ async function buildBody(
     'utf8'
   );
   const output = path.join(workDir, 'body.mp4');
-  const joined = await runTool(ffmpegPath, buildConcatArgs({ listPath, output }), run);
-  if (!toolSucceeded(joined)) return { ok: false, error: failureOf(joined, 'BODY_JOIN') };
-  if (await bodyNeedsRecovery(output, profile, plan, options.signal))
-    return reencodeWholeBody(workDir, options, 'track_timing');
+  const join = async (): Promise<string | null> => {
+    const joined = await runTool(ffmpegPath, buildConcatArgs({ listPath, output }), run);
+    return toolSucceeded(joined) ? null : failureOf(joined, 'BODY_JOIN');
+  };
+  const joinFailure = await join();
+  if (joinFailure) return { ok: false, error: joinFailure };
+  // The tail is the body's last sound, so a joined body is refitted through it.
+  const settled = await settle(
+    output,
+    plan,
+    'joined',
+    async seconds => (await copyTail(seconds)) ?? (await join())
+  );
+  if (typeof settled === 'object') return { ok: false, error: settled.error };
+  if (settled === 'recover') return reencodeWholeBody(workDir, options, 'track_timing');
   return { ok: true, value: { path: output, headWasReencoded: true } };
 }
 
@@ -383,6 +431,23 @@ async function bodyNeedsRecovery(
   strict = true
 ): Promise<boolean> {
   return preparedBodyNeedsRecovery(await measureOutput(output, { signal }), profile, plan, strict);
+}
+
+/**
+ * How far a part's picture outlasts its sound once the part is joined (negative: the sound is
+ * the longer one).
+ *
+ * Both ends are read from the part's own origin, because that is where the join reads them:
+ * the concat demuxer takes the file's start time off every timestamp. The picture's end is a
+ * presentation time and carries that origin; the sound's length does not. A copied part
+ * begins one B-frame delay in (33–66 ms), so comparing the two raw numbers charged every
+ * copy with that delay as if it were drift — and the creatives whose last picture also
+ * trails the cut by a frame or two went over the tolerance and had their whole body
+ * re-encoded for a gap the finished film never had (TR 36: 45 ms measured, 33 ms real,
+ * against 38 ms allowed; 18 s of encoding. ES 1: 78 ms measured, 33 ms real, 73 s).
+ */
+export function partTrackGapSeconds(measured: MeasuredOutput): number {
+  return measured.videoTrackSeconds - measured.startTimeSeconds - measured.audioTrackSeconds;
 }
 
 /** A copied body with more A/V drift than the final strict join accepts is re-encoded.
@@ -404,9 +469,32 @@ export function preparedBodyNeedsRecovery(
   if (!profile.hasAudio) return false;
   return (
     measured.audioCodec === null ||
-    Math.abs(measured.videoTrackSeconds - measured.audioTrackSeconds) >
-      (strict ? toleranceSeconds(profile) : bodyTolerance)
+    Math.abs(partTrackGapSeconds(measured)) > (strict ? toleranceSeconds(profile) : bodyTolerance)
   );
+}
+
+/**
+ * How far a copied part's sound has to move for its tracks to agree, in seconds (positive: the
+ * sound is short); null when there is nothing to fit — the tracks agree, or the copy is wrong
+ * in a way no sound can mend.
+ *
+ * The band between the join's tolerance (one AAC frame and one picture) and the body's own
+ * (a quarter of a second) is packet arithmetic, not a defect of the copy: the picture is cut
+ * by counting packets, and the last one counted can be a picture shown up to three frames
+ * past the cut — 50 ms at 60 fps, 100 ms at 30 fps, against a tolerance of 38 and 55 ms —
+ * while the sound stops at the cut. Until 2026-11 a copy in this band was simply accepted;
+ * since then its whole picture was re-encoded. A picture of the wrong length, a missing sound
+ * track or a sound shifted by more than that band is still the whole-body recovery's.
+ */
+export function copiedSoundFit(
+  measured: MeasuredOutput | null,
+  profile: SourceProfile,
+  plan: Pick<StitchPlan, 'bodyStartSeconds' | 'bodyEndSeconds'>
+): number | null {
+  if (!measured || !profile.hasAudio) return null;
+  if (!preparedBodyNeedsRecovery(measured, profile, plan, true)) return null;
+  if (preparedBodyNeedsRecovery(measured, profile, plan, false)) return null;
+  return partTrackGapSeconds(measured);
 }
 
 async function reencodeWholeBody(
@@ -420,19 +508,30 @@ async function reencodeWholeBody(
   const output = path.join(workDir, 'body-recovered.mp4');
   const props = { reason, ...(options.runId ? { runId: options.runId } : {}) };
   diagnostics.record('stitcher', 'body_recovery_started', props);
-  const result = await runTool(
-    ffmpegPath,
-    buildHeadReencodeArgs({
-      input: profile.path,
-      output,
-      startSeconds: plan.bodyStartSeconds,
-      endSeconds: plan.bodyEndSeconds,
-      profile,
-      threads: options.threads,
-      padAudio: profile.hasAudio
-    }),
-    { signal: options.signal, onChild: options.onChild }
+  const result = await heavyEncodeTurn(options.signal, () =>
+    runTool(
+      ffmpegPath,
+      buildHeadReencodeArgs({
+        input: profile.path,
+        output,
+        startSeconds: plan.bodyStartSeconds,
+        endSeconds: plan.bodyEndSeconds,
+        profile,
+        threads: options.threads,
+        padAudio: profile.hasAudio
+      }),
+      { signal: options.signal, onChild: options.onChild }
+    )
   );
+  if (result === null) {
+    // Cancelled while another run's whole-body encode had the turn: nothing was started.
+    diagnostics.record('stitcher', 'body_recovery_failed', {
+      ...props,
+      stage: 'encode',
+      cancelled: true
+    });
+    return { ok: false, error: 'STITCH_CANCELLED' };
+  }
   if (!toolSucceeded(result)) {
     diagnostics.record('stitcher', 'body_recovery_failed', {
       ...props,
