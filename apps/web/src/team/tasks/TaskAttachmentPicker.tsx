@@ -58,6 +58,8 @@ export interface TaskAttachmentPickerClient {
     teamId: string,
     request: { query: string; page: number; pageSize: number }
   ) => Promise<{ items: CatalogMaterialItem[]; total: number }>;
+  /** Ids of the videos re-stitching itself made; optional, a client without it hides nothing. */
+  listRestitchOutputs?: (teamId: string) => Promise<Set<string>>;
   attachTaskMaterials(input: {
     teamId: string;
     taskId: string;
@@ -150,7 +152,8 @@ export function TaskAttachmentPicker({
   title,
   confirmLabel,
   single = false,
-  unavailableWith
+  unavailableWith,
+  hideRestitchOutputs = false
 }: {
   teamId: string;
   client?: TaskAttachmentPickerClient;
@@ -179,6 +182,11 @@ export function TaskAttachmentPicker({
     material: TeamMaterialSummary,
     chosen: TaskAttachmentCandidate[]
   ) => string | null;
+  /**
+   * Leave out what re-stitching made — its «Restitched» folder and every video the server
+   * knows as a re-stitch output: those are results, not creatives to choose from.
+   */
+  hideRestitchOutputs?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -213,12 +221,30 @@ export function TaskAttachmentPicker({
       : connectionState === 'root_missing'
         ? ({ title: 'teamStorageChipRootMissing', body: 'teamStorageBodyRootMissing' } as const)
         : null;
+  const [restitchOutputs, setRestitchOutputs] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    if (!open || !hideRestitchOutputs || !client.listRestitchOutputs) return;
+    let active = true;
+    client
+      .listRestitchOutputs(teamId)
+      .then(ids => {
+        if (active) setRestitchOutputs(ids);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [client, hideRestitchOutputs, open, teamId]);
   const shown = useMemo(
     () =>
-      (found ? found : materials).filter(
-        material => material.kind === 'folder' || !accept || accept(material)
-      ),
-    [accept, found, materials]
+      (found ? found : materials).filter(material => {
+        if (hideRestitchOutputs) {
+          if (material.kind === 'folder' && material.name === 'Restitched') return false;
+          if (restitchOutputs.has(material.id)) return false;
+        }
+        return material.kind === 'folder' || !accept || accept(material);
+      }),
+    [accept, found, hideRestitchOutputs, materials, restitchOutputs]
   );
   /*
    * List or tiles, as in the explorer (owner, 2026-12-04): a creative is looked for by its
