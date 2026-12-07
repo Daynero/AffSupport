@@ -99,7 +99,7 @@ const NON_INTERRUPTIBLE = new Set(['publish', 'manifest', 'backend_apply', 'depl
  * The step itself is unchanged: it adopts the run already under way, exactly as
  * it adopts one on a resume.
  */
-const EARLY_REMOTE = new Set(['windows_smoke']);
+const EARLY_REMOTE = new Set(['windows_smoke', 'macos_package']);
 
 /**
  * Where the attended half of a release ends.
@@ -176,7 +176,7 @@ export const STEP_DEFINITIONS = Object.freeze(
       dependencies: index === 0 ? [] : [STEP_IDS[index - 1]],
       resourceClass,
       heavy: resourceClass !== 'light',
-      timeoutMs: ['windows_smoke', 'publish'].includes(id)
+      timeoutMs: ['windows_smoke', 'macos_package', 'publish'].includes(id)
         ? Math.max(timeoutFor(resourceClass), WORKFLOW_TIMEOUT_MS + 60_000)
         : timeoutFor(resourceClass),
       interruption: NON_INTERRUPTIBLE.has(id) ? 'reconcile' : 'terminate',
@@ -189,6 +189,24 @@ export const STEP_DEFINITIONS = Object.freeze(
     });
   })
 );
+
+/**
+ * Which phase a step belongs to when the attended phase ends at `boundary`.
+ *
+ * The registry's own `phase` is for the default boundary. A run whose Mac
+ * packages are built on GitHub waits for them too before it may be left, so its
+ * boundary is one step later; whoever reports on such a run asks here.
+ *
+ * @param {string} stepId
+ * @param {string} [boundary]
+ * @returns {1 | 2}
+ */
+export function phaseOf(stepId, boundary = ATTENDED_UNTIL) {
+  const index = STEP_IDS.indexOf(/** @type {any} */ (stepId));
+  const last = STEP_IDS.indexOf(/** @type {any} */ (boundary));
+  if (index < 0 || last < 0) throw new Error(`Unknown release step: ${index < 0 ? stepId : boundary}`);
+  return index <= last ? 1 : 2;
+}
 
 export function stepDefinition(stepId) {
   const step = STEP_DEFINITIONS.find(candidate => candidate.id === stepId);

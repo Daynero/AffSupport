@@ -109,3 +109,93 @@ export const MACOS_CLOUD_EVIDENCE_ARTIFACT = 'macos-release-evidence';
  * release in that state packages locally.
  */
 export const MACOS_CLOUD_NATIVE_UPDATE_POLICIES = Object.freeze(['disabled', 'deferred']);
+
+/** The artifact of one target's record, read by `seal` and by nobody else. */
+export const macosCloudRecordArtifact = arch => `macos-${arch}-record`;
+
+const DIGEST = /^[a-f0-9]{64}$/u;
+const sealedFile = file =>
+  typeof file?.name === 'string' &&
+  /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/u.test(file.name) &&
+  DIGEST.test(file.sha256 ?? '') &&
+  Number.isSafeInteger(file.bytes) &&
+  file.bytes > 0;
+
+/**
+ * Checks the proof a hosted Mac build left, and returns it normalized.
+ *
+ * The proof is worth something only bound to the commit, to the run it came
+ * from, and to the trust and update policy that were asked for: a green run of
+ * another commit, or an ad-hoc build offered where a Developer ID one was
+ * requested, is somebody else's evidence however well formed. The same check
+ * is made where the proof is written (`seal`) and where it is read (the release
+ * runner), so the two cannot disagree about what a proof is.
+ *
+ * @param {any} proof
+ * @param {{sourceSha: string, workflowRunId: string, trust: string, nativeUpdates: string, names?: Record<string, string>}} binding
+ */
+export function validateMacosCloudEvidence(proof, binding) {
+  const targets = MACOS_CLOUD_TARGETS.map(arch => `macos-${arch}`);
+  const signedAsAsked = signing =>
+    binding.trust === 'developer-id'
+      ? signing?.identity === 'developer-id' &&
+        signing.notarized === true &&
+        signing.stapled === true &&
+        /^[A-Z0-9]{10}$/u.test(signing.teamId ?? '')
+      : signing?.identity === 'adhoc' && signing.notarized === false;
+  if (
+    proof?.schemaVersion !== 1 ||
+    !/^[a-f0-9]{40}$/u.test(binding.sourceSha ?? '') ||
+    !/^\d{1,32}$/u.test(binding.workflowRunId ?? '') ||
+    !['developer-id', 'adhoc'].includes(binding.trust) ||
+    !MACOS_CLOUD_NATIVE_UPDATE_POLICIES.includes(binding.nativeUpdates) ||
+    proof.sourceSha !== binding.sourceSha ||
+    proof.workflowRunId !== binding.workflowRunId ||
+    proof.trust !== binding.trust ||
+    proof.nativeUpdates !== binding.nativeUpdates ||
+    proof.validation !== 'passed' ||
+    Number.isNaN(Date.parse(proof.sealedAt ?? '')) ||
+    !proof.targets ||
+    Object.keys(proof.targets).sort().join() !== [...targets].sort().join() ||
+    targets.some(target => {
+      const made = proof.targets[target];
+      return (
+        !sealedFile(made?.image) ||
+        !sealedFile(made.archive) ||
+        !made.image.name.endsWith('.dmg') ||
+        made.archive.name !== made.image.name.replace(/\.dmg$/u, '.zip') ||
+        (binding.names && made.image.name !== binding.names[target]) ||
+        !signedAsAsked(made.signing)
+      );
+    })
+  )
+    throw new Error('MACOS_RELEASE_EVIDENCE_UNPROVEN');
+  return {
+    schemaVersion: 1,
+    sourceSha: proof.sourceSha,
+    workflowRunId: proof.workflowRunId,
+    trust: proof.trust,
+    nativeUpdates: proof.nativeUpdates,
+    validation: 'passed',
+    sealedAt: proof.sealedAt,
+    targets: Object.fromEntries(
+      targets.map(target => {
+        const made = proof.targets[target];
+        const file = ({ name, sha256, bytes }) => ({ name, sha256, bytes });
+        return [
+          target,
+          {
+            image: file(made.image),
+            archive: file(made.archive),
+            signing: {
+              identity: made.signing.identity,
+              teamId: made.signing.teamId ?? null,
+              notarized: made.signing.notarized,
+              stapled: made.signing.stapled === true
+            }
+          }
+        ];
+      })
+    )
+  };
+}

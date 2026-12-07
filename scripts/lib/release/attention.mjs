@@ -1,4 +1,4 @@
-import { stepDefinition } from './steps.mjs';
+import { phaseOf } from './steps.mjs';
 
 /**
  * What a stopped release says to the person it stopped for.
@@ -59,6 +59,12 @@ const KNOWN = Object.freeze([
     action: 'Витягни диск Soty у Finder і запусти реліз знову.'
   },
   {
+    code: 'MACOS_CI_FAILED',
+    test: /macOS workflow run \d+ ended|MACOS_CLOUD_|MACOS_RELEASE_EVIDENCE_|MACOS_EVIDENCE_/u,
+    reason: 'Збірка для Mac на GitHub не пройшла.',
+    action: 'Відкрий прогін на GitHub, виправ причину і запусти реліз знову.'
+  },
+  {
     code: 'WINDOWS_CI_FAILED',
     test: /Windows workflow run \d+ ended|watch-github-run\.mjs/iu,
     reason: 'Перевірка на GitHub не пройшла.',
@@ -96,24 +102,26 @@ const KNOWN = Object.freeze([
   },
   {
     code: 'NETWORK',
-    test: /could not resolve host|unable to access|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|network is unreachable|i\/o timeout|TLS handshake|could not list release-windows\.yml runs/iu,
+    test: /could not resolve host|unable to access|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|network is unreachable|i\/o timeout|TLS handshake|could not list release-(?:windows|macos)\.yml runs/iu,
     reason: "Немає зв'язку з мережею або з GitHub.",
     action: 'Перевір інтернет і запусти реліз знову.'
   }
 ]);
 
 /**
- * @param {{stepId?: string | null, error?: {code?: string, subject?: string} | null}} failure
+ * @param {{stepId?: string | null, error?: {code?: string, subject?: string} | null, attendedUntil?: string}} failure
+ *   `attendedUntil` is where this run's attended phase ends, when it is not the
+ *   registry's default (see `phaseOf`).
  * @returns {{code: string, reason: string, action: string, stepId: string | null, phase: 1 | 2}}
  */
-export function attentionFor({ stepId = null, error = null }) {
+export function attentionFor({ stepId = null, error = null, attendedUntil = undefined }) {
   const code = String(error?.code ?? 'GATE_FAILED');
   // The code leads, so a rule may match on it or on the tool's words.
   const text = `${code} ${error?.subject ?? ''}`;
   const known = KNOWN.find(candidate => candidate.test.test(text));
   let phase = /** @type {1 | 2} */ (1);
   try {
-    if (stepId) phase = stepDefinition(stepId).phase;
+    if (stepId) phase = phaseOf(stepId, attendedUntil);
   } catch {
     /* An unknown step is reported as the attended phase: the cautious reading. */
   }

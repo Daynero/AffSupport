@@ -7,7 +7,7 @@ import { processIdentity } from './target-ownership.mjs';
  * @param {string[]} argv
  * @param {{cwd: string, env?: Record<string, string>, timeoutMs?: number,
  *   onOutput?: (text: string) => void, managedTree?: boolean,
- *   onRaw?: (text: string) => void,
+ *   onRaw?: ((text: string) => void) | null,
  *   onSpawn?: (identity: {pid: number|null, processGroupId: number|null, startedAt: number, leaseId: string|null, startMarker: string|null, bootId: string|null}) => void|Promise<void>,
  *   lease?: {leaseId: string} | null,
  *   admission?: {request: () => Promise<{ok: boolean, lease?: {leaseId: string}, reason?: string}>, release?: (lease: {leaseId: string}) => Promise<void>} | null}} options
@@ -69,7 +69,7 @@ function privateGroupPresent(pid) {
 }
 
 /** Opt-in POSIX supervision. The legacy runner's process semantics above stay unchanged. */
-function executeManagedTree(argv, { cwd, env, timeoutMs, admission, admittedLease, redactor, output, push, onSpawn, raw = () => {} }) {
+function executeManagedTree(argv, { cwd, env, timeoutMs, admission, admittedLease, redactor, output, push, onSpawn, raw = /** @type {(chunk: unknown) => void} */ (() => {}) }) {
   if (process.platform === 'win32') return Promise.resolve({
     ok: false, code: 'MANAGED_TREE_UNSUPPORTED', timedOut: false, output, identity: null,
     cleanupConfirmed: true, interrupted: null

@@ -88,12 +88,15 @@ async function performStep({ stepId, run, journal, adapter, snapshot }) {
   // to start the next one.
   if ((await loadSnapshot(run.runId).catch(() => null))?.state === 'cancelled')
     return { ok: false, error: { code: 'RELEASE_CANCELLED', subject: 'the run was cancelled' } };
+  // The registry says where a step's work happens; a run may know better (the
+  // Mac packages are built on GitHub unless the run was told to build here).
+  const placement = adapter.placement?.(stepId) ?? step;
   await journal.append('step_started', {
     stepId,
     resourceClass: step.resourceClass,
     // For whoever is watching: is this the Mac working, or the cloud.
-    where: step.where,
-    load: step.load
+    where: placement.where,
+    load: placement.load
   });
   const active = await persist(
     startStep({ ...snapshot.current, waitReason: null, nextCheckAt: null }, stepId)
@@ -162,7 +165,12 @@ async function handOffFailure({ directory, runId, sourceSha, failedStep, error, 
 /**
  * @param {{
  *   runId: string,
- *   adapter: {execute: (stepId: string, run: unknown) => Promise<{ok: boolean, error?: unknown}>},
+ *   adapter: {
+ *     execute: (stepId: string, run: unknown) => Promise<{ok: boolean, error?: unknown}>,
+ *     early?: (stepId: string, run: unknown, options: {signal: AbortSignal}) => Promise<any>,
+ *     attendedUntil?: () => string,
+ *     placement?: (stepId: string) => {where: string, load: string} | null
+ *   },
  *   backendPlan?: {changes: readonly unknown[]} | null,
  *   admission?: {withAdmission: (stepId: string, run: () => Promise<any>) => Promise<any>, setWaitReporter?: (reporter: (event: any) => Promise<void>) => void} | null,
  *   directory?: string,
@@ -241,6 +249,9 @@ export async function runWorker({
     snapshot.current = (await persist(waiting)).run;
   });
 
+  // Where this run's attended phase ends: the registry's boundary, or one step
+  // later when the Mac packages are built on GitHub and are waited for too.
+  const attendedUntil = adapter.attendedUntil?.();
   try {
     const result = await executeReleaseFlow({
       run: { runId, sourceSha: recovered.sourceSha, targetKind: recovered.targetKind ?? 'sandbox' },
@@ -248,12 +259,13 @@ export async function runWorker({
       admission,
       completed: recovered.completedSteps ?? [],
       retry,
+      ...(attendedUntil ? { attendedUntil } : {}),
       adapter: {
         execute: (stepId, run) => performStep({ stepId, run, journal, adapter, snapshot }),
         // Remote work that can start with the run (the hosted Windows build).
         // An adapter without one -- a sandbox rehearsal -- simply has none.
         ...(typeof adapter.early === 'function'
-          ? { early: (stepId, run, options) => adapter.early(stepId, run, options) }
+          ? { early: async (stepId, run, options) => adapter.early?.(stepId, run, options) }
           : {})
       },
       async onStep(event) {
@@ -284,7 +296,11 @@ export async function runWorker({
           });
           await journal.append(
             'attention_needed',
-            attentionFor({ stepId: event.stepId, error: /** @type {any} */ (error) })
+            attentionFor({
+              stepId: event.stepId,
+              error: /** @type {any} */ (error),
+              attendedUntil
+            })
           );
           return;
         }
@@ -323,7 +339,11 @@ export async function runWorker({
       if (!('early' in result && result.early))
         await journal.append(
           'attention_needed',
-          attentionFor({ stepId: result.failedStep, error: /** @type {any} */ (result.error) })
+          attentionFor({
+            stepId: result.failedStep,
+            error: /** @type {any} */ (result.error),
+            attendedUntil
+          })
         );
       await handOffFailure({
         directory,

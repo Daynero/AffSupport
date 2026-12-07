@@ -198,7 +198,13 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     version,
     sourceSha,
     cwd: root,
-    env: { PATH: `${bin}:${process.env.PATH}`, SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048' },
+    // These tests are about Windows and about the Mac packages built here; the
+    // hosted Mac build has its own (release-runner-macos-cloud.test.ts).
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048',
+      SOTY_RELEASE_MACOS_BUILD: 'local'
+    },
     binding,
     journal,
     allowRemote: true,
@@ -317,7 +323,10 @@ describe('the Windows build is started with the release', () => {
         }
       ];
       const { adapter, calls } = await fixture({ script: [red] });
-      const early = await adapter.early('windows_smoke', {}, {});
+      const early = (await adapter.early('windows_smoke', {}, {})) as {
+        ok: boolean;
+        error: { code: string; subject: string };
+      };
       expect(early).toMatchObject({
         ok: false,
         error: {
@@ -821,6 +830,7 @@ describe('a Mac package that stopped halfway is finished, not started again', ()
         env: {
           PATH: `${made.bin}:${previousPath ?? ''}`,
           SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048',
+          SOTY_RELEASE_MACOS_BUILD: 'local',
           SOTY_RELEASE_MACOS_SERIAL: '1'
         },
         binding,
@@ -993,7 +1003,8 @@ describe('what a signed release needs at its end is asked at its beginning', () 
         version,
         sourceSha,
         cwd: made.root,
-        env: { PATH: `${made.bin}:${previousPath ?? ''}` },
+        // The identity is looked for here only when the Mac packages are built here.
+        env: { PATH: `${made.bin}:${previousPath ?? ''}`, SOTY_RELEASE_MACOS_BUILD: 'local' },
         binding,
         allowRemote: false
       });
