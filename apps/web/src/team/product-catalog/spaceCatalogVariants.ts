@@ -317,6 +317,12 @@ export interface SpaceVariantSetWork {
  * leaves it, a new video joins), and a lane that is free takes the next variation of the list
  * as it is then. That is what keeps the number of runs with the agent bounded — the pass is
  * never started again beside itself to pick up a change.
+ *
+ * `changed` tells a lane with nothing to take that the list is no longer what it read. Without
+ * it such a lane looked again only when another lane was free: the server admits the rows of a
+ * batch a few seconds apart, so a pass that began with two sets made those two, and the three
+ * that joined 0.3 s later waited twelve seconds for the first to end with a lane idle all the
+ * while (perf-bench, 2026-12-07, five catalogs of one video).
  */
 export async function runSpaceVariantSets(
   input: {
@@ -324,12 +330,17 @@ export async function runSpaceVariantSets(
     sets: readonly SpaceVariantSetWork[] | (() => readonly SpaceVariantSetWork[]);
     signal: AbortSignal;
     onMade?: () => void;
+    /** Soty answered this pass: whatever follows, the page is not waiting for a computer. */
+    onReached?: () => void;
+    /** Settles when the list `sets` reads has changed since this was asked. */
+    changed?: () => Promise<void>;
   },
   deps: SpaceCatalogVariantsDeps = defaultDeps
 ): Promise<SpaceCatalogVariantsOutcome> {
   const agent = await reachAgent(deps, input.signal);
   if (agent.restitch === 'unreachable')
     return { kind: 'stopped', code: SPACE_VARIANTS_UNREACHABLE };
+  input.onReached?.();
   if (agent.restitch !== 'yes') return { kind: 'stopped', code: 'AGENT_UPDATE_REQUIRED' };
 
   const listed =
@@ -387,9 +398,10 @@ export async function runSpaceVariantSets(
     while (!pass.halted()) {
       const item = take();
       if (!item) {
-        // Nothing to take now, but the list may have grown by the time another lane is free.
+        // Nothing to take now, but the list may grow: it is read again when it changes, and
+        // when another lane is free (a set whose run failed gives its variation back).
         if (working === 0) return;
-        await turned.promise;
+        await Promise.race([turned.promise, ...(input.changed ? [input.changed()] : [])]);
         continue;
       }
       working += 1;
@@ -438,6 +450,12 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
  * added its own three. The running pass reads the list as it is each time a lane is free; a
  * new one starts only when none runs — at once when the list changed, after the wait when the
  * last one found work elsewhere or stopped.
+ *
+ * Answers whether the page is waiting for Soty: the last pass ended without an answer from it
+ * (it is not running, or went away with runs in its hands) and no pass has reached it since.
+ * The passes go on by themselves, 2 s, 4 s… apart; the answer is for the screen, which must say
+ * that it waits for the person's computer instead of counting «0 of 1» as if work were being
+ * done (owner, 2026-12-07).
  */
 export function useSpaceCatalogVariantRunner(input: {
   active: boolean;
@@ -447,14 +465,22 @@ export function useSpaceCatalogVariantRunner(input: {
   onStopped(code: string): void;
   /** Tests only: the pass's collaborators. */
   deps?: SpaceCatalogVariantsDeps;
-}): void {
+}): boolean {
   const running = useRef(false);
   const unreachable = useRef(0);
   const [tick, setTick] = useState(0);
+  const [away, setAway] = useState(false);
   const latest = useRef(input);
   latest.current = input;
   const { active, teamId } = input;
   const key = listKey(input.sets);
+  // A lane of the running pass that found nothing to take is told when the list changes.
+  const listChanged = useRef(deferred());
+  useEffect(() => {
+    const before = listChanged.current;
+    listChanged.current = deferred();
+    before.resolve();
+  }, [key]);
 
   // Leaving (the creation is no longer shown, another space, the page closes) ends the session:
   // its pass opens no more runs, and its pending look is dropped.
@@ -473,6 +499,8 @@ export function useSpaceCatalogVariantRunner(input: {
       own.controller.abort();
       if (own.timer) clearTimeout(own.timer);
       if (session.current === own) session.current = null;
+      // What the last session learned about Soty says nothing of the next one.
+      setAway(false);
     };
   }, [active, teamId]);
 
@@ -493,7 +521,11 @@ export function useSpaceCatalogVariantRunner(input: {
           return latest.current.sets;
         },
         signal: own.controller.signal,
-        onMade: () => latest.current.onMade()
+        onMade: () => latest.current.onMade(),
+        onReached: () => {
+          if (!own.controller.signal.aborted) setAway(false);
+        },
+        changed: () => listChanged.current.promise
       },
       latest.current.deps
     )
@@ -501,10 +533,10 @@ export function useSpaceCatalogVariantRunner(input: {
         if (own.controller.signal.aborted) return;
         latest.current.onMade();
         if (outcome.kind === 'stopped') latest.current.onStopped(outcome.code);
-        unreachable.current =
-          outcome.kind === 'stopped' && outcome.code === SPACE_VARIANTS_UNREACHABLE
-            ? unreachable.current + 1
-            : 0;
+        const unanswered =
+          outcome.kind === 'stopped' && outcome.code === SPACE_VARIANTS_UNREACHABLE;
+        unreachable.current = unanswered ? unreachable.current + 1 : 0;
+        if (unanswered) setAway(true);
         if (outcome.kind === 'waiting' || outcome.kind === 'stopped')
           own.timer = setTimeout(
             () => setTick(value => value + 1),
@@ -520,4 +552,5 @@ export function useSpaceCatalogVariantRunner(input: {
           setTick(value => value + 1);
       });
   }, [active, teamId, key, tick]);
+  return active && away;
 }
