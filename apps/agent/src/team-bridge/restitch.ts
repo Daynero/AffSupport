@@ -260,10 +260,17 @@ export function createRestitchDelegate(
   const bodies = deps.bodies ?? new PreparedBodyCache();
   const pipeline = deps.pipeline ?? runStitchPipeline;
   const compatibility = deps.compatibility ?? new HevcCompatibility();
-  let discovery: RestitchDelegateDiscovery | null = null;
+  let lastDiscovery: RestitchDelegateDiscovery | null = null;
 
   const delegate = async (input: TeamProcessDelegateInput) => {
-    discovery = null;
+    /*
+     * Each run's own, never the delegate's. Two runs do overlap — a page and the background
+     * worker, or several variations at once — and with one shared slot a run could hand back
+     * what another run found about a different video: the server would then store those edges
+     * as this video's preparation record, and every later re-stitch would cut it there.
+     */
+    let discovery: RestitchDelegateDiscovery | null = null;
+    lastDiscovery = null;
     const options = parseRestitchOptions(input.options);
     if (!options) throw new Error('INVALID_INPUT');
     // 071: Soty's standard pictures stand in for the slots `builtin` names. The server's
@@ -317,6 +324,7 @@ export function createRestitchDelegate(
         detectedEndSeconds: looked.detected.endSeconds,
         profile: originalProfile
       };
+      lastDiscovery = discovery;
     }
     input.onProgress(compatible ? 72 : 40);
 
@@ -527,7 +535,7 @@ export function createRestitchDelegate(
     };
   };
 
-  return Object.assign(delegate, { lastDiscovery: () => discovery });
+  return Object.assign(delegate, { lastDiscovery: () => lastDiscovery });
 }
 
 /**

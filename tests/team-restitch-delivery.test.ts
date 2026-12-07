@@ -262,6 +262,55 @@ describe('a re-stitched delivery', () => {
     });
   });
 
+  it('hands each of two overlapping runs its own findings, never the other run’s', async () => {
+    // Two videos, looked at by the same delegate while the first run is still joining: a page
+    // and the background worker, or two variations at once. What a run found is the record the
+    // server stores as that video's edges, so it must never be the other video's.
+    const first = await source('first.mp4');
+    const second = await source('second.mp4');
+    detectStitching
+      .mockResolvedValueOnce({ startSeconds: 0.1, endSeconds: 10, adjustedByUser: false })
+      .mockResolvedValueOnce({ startSeconds: 0.2, endSeconds: 20, adjustedByUser: false });
+    let release = () => {};
+    const held = new Promise<void>(resolve => (release = resolve));
+    let entered = () => {};
+    const joining = new Promise<void>(resolve => (entered = resolve));
+    staging.mockImplementationOnce(async context => {
+      entered();
+      await held;
+      const staged = path.join(context.workDir, 'first-result.mp4');
+      await writeFile(staged, 'stitched');
+      return { ok: true as const, stagedPath: staged, verification: null as never };
+    });
+    const delegate = createRestitchDelegate({
+      embedding: () => library,
+      imagePathFor: async () => path.join(workspace, 'photo.png'),
+      pipeline: staging as never
+    });
+    const start = (input: string, operationId: string, checksum: string) =>
+      delegate({
+        operationId,
+        workspace,
+        sourceFile: input,
+        sourceSizeBytes: 1_000,
+        sourceVersion: '7',
+        sourceChecksum: checksum,
+        options: { defaults, prepared: null },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        pausable: () => {}
+      });
+    const slow = start(first, 'op-first', 'a'.repeat(32));
+    await joining;
+    const quick = await start(second, 'op-second', 'b'.repeat(32));
+    release();
+    expect((await slow).discovered).toMatchObject({
+      detectedEndSeconds: 10,
+      profile: { path: first }
+    });
+    expect(quick.discovered).toMatchObject({ detectedEndSeconds: 20, profile: { path: second } });
+  });
+
   it('reuses verified content inspection across workspaces without reusing their file paths', async () => {
     const first = await source('first-copy.mp4');
     const second = await source('second-copy.mp4');

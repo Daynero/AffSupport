@@ -46,7 +46,15 @@ interface Upload {
   contentId: string;
 }
 
-function fakeWorld(options: { tool?: string; childNames?: string[]; category?: string } = {}) {
+function fakeWorld(
+  options: {
+    tool?: string;
+    childNames?: string[];
+    category?: string;
+    /** Names held by runs still being made: reserved, and not files of the folder yet. */
+    heldNameKeys?: string[];
+  } = {}
+) {
   const state = {
     operation: {
       state: 'running' as 'running' | 'succeeded' | 'failed',
@@ -120,6 +128,9 @@ function fakeWorld(options: { tool?: string; childNames?: string[]; category?: s
           childNames: options.childNames ?? ['Clip.mp4']
         };
       case 'service_start_team_operation':
+        // The reservation index refuses a name another live run holds (20260829120000).
+        if (options.heldNameKeys?.includes(String(args.p_reserved_name_key)))
+          throw { code: '23505', message: 'NAME_CONFLICT' };
         return [{ operation_id: OPERATION, state: 'pending', reused: false }];
       case 'service_set_team_operation_intent':
         return true;
@@ -376,6 +387,57 @@ describe('space-storage /process/start (057 T035)', () => {
       p_version_of_material: null,
       p_tool: 'compressor'
     });
+  });
+
+  it('steps over a name a run in progress holds, as it does over a file', async () => {
+    // Two variations of one video handed over together: the first holds «Clip-compressed.mp4»
+    // and a second one «Clip-compressed (2).mp4», and neither is a file of the folder yet.
+    const world = fakeWorld({ heldNameKeys: ['clip-compressed.mp4', 'clip-compressed (2).mp4'] });
+    const started = await startSpaceProcess(
+      parseProcessStartCommand(startBody),
+      await deps(world.rpc, null)
+    );
+    expect(started.operationId).toBe(OPERATION);
+    const asked = world.rpc.mock.calls
+      .filter(call => call[0] === 'service_start_team_operation')
+      .map(call => call[1].p_reserved_name_key);
+    expect(asked).toEqual([
+      'clip-compressed.mp4',
+      'clip-compressed (2).mp4',
+      'clip-compressed (3).mp4'
+    ]);
+    const intent = world.rpc.mock.calls.find(
+      call => call[0] === 'service_set_team_operation_intent'
+    )!;
+    expect(intent[1]).toMatchObject({ p_expected_name: 'Clip-compressed (3).mp4' });
+  });
+
+  it('still refuses a held name when the caller asked not to keep both', async () => {
+    const world = fakeWorld({ heldNameKeys: ['clip-compressed.mp4'] });
+    await expect(
+      startSpaceProcess(
+        parseProcessStartCommand({ ...startBody, conflictMode: 'cancel' }),
+        await deps(world.rpc, null)
+      )
+    ).rejects.toMatchObject({ code: 'NAME_CONFLICT' });
+    expect(
+      world.rpc.mock.calls.filter(call => call[0] === 'service_start_team_operation')
+    ).toHaveLength(1);
+  });
+
+  it('gives up on a folder where every name it tries is held', async () => {
+    const held = [
+      'clip-compressed.mp4',
+      ...Array.from({ length: 20 }, (_, index) => `clip-compressed (${index + 2}).mp4`)
+    ];
+    const world = fakeWorld({ heldNameKeys: held });
+    await expect(
+      startSpaceProcess(parseProcessStartCommand(startBody), await deps(world.rpc, null))
+    ).rejects.toMatchObject({ code: 'NAME_CONFLICT' });
+    // The first ask and eight more: a refusal is never retried without end.
+    expect(
+      world.rpc.mock.calls.filter(call => call[0] === 'service_start_team_operation')
+    ).toHaveLength(9);
   });
 
   it('refuses what an R2 space cannot do yet, before anything is opened', async () => {

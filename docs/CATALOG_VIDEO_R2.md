@@ -134,8 +134,12 @@ current permissions; the worker route accepts only the named secret.
   end and random part boundaries match Drive; when the whole file fit into one invocation the full
   MD5 is compared with Drive's `md5Checksum` (`full_hash_verified`). When it did not, the limit of
   proof is explicit in diagnostics, never hidden.
-- perf/catalog-big (2026-12-07): up to three 16 MiB parts are copied at once (a 64 MiB part goes
-  alone). When one invocation uploaded every part, the copy is proven without reading it back:
+- perf/r2-copy-cpu (2026-12-07): an invocation moves at most 48 MiB (a part uploaded counts twice,
+  a part read back once; always at least one part) and yields; the Edge runtime kills a worker at
+  2 s of CPU, and moving bytes, not hashing, is most of a copy's CPU. MD5 is an unrolled block
+  (~50 ms per 16 MiB part).
+- perf/catalog-big (2026-12-07): one copy per isolate, up to two parts side by side within that
+  byte budget (a 64 MiB part goes alone). When one invocation uploaded every part, the copy is proven without reading it back:
   each part's ETag must be the MD5 of the bytes sent, the completed upload's ETag must be the MD5
   of those part MD5s with the part count, and the source MD5 (or a space object's part MD5s) is
   taken from the bytes read for the upload. The database receives the same per-part proof as

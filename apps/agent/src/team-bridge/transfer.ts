@@ -125,6 +125,39 @@ export interface TeamTransferClientOptions {
   space?: SpaceR2Transfer;
 }
 
+export interface CachedSpaceTransferOptions {
+  /** Files of a Soty space this computer already holds, by content id. */
+  sourceCache: Pick<TeamSourceCache, 'placeContent' | 'keepContent'>;
+  fetchImpl?: typeof fetch;
+  rangeFetchImpl?: SpaceRangeFetch;
+  temporaryRoot?: string;
+}
+
+/**
+ * The transfer for work that reads the same video of a Soty space more than once: the tools
+ * (the process bridge) and the look-ahead that inspects a video.
+ *
+ * Its R2 half shares the content cache. Every re-stitched variation of a catalog is its own
+ * run over the same video, and 93 % of the sets production made in two weeks read a source
+ * another set had just read: without the cache each of them downloaded the whole video again,
+ * and each finished output was downloaded back for its poster (the derivative bridge looks in
+ * this same cache for it). The Drive half is left exactly as it was.
+ */
+export function createCachedSpaceTransfer(options: CachedSpaceTransferOptions): TeamTransferClient {
+  const shared = {
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.temporaryRoot ? { temporaryRoot: options.temporaryRoot } : {})
+  };
+  return new TeamTransferClient({
+    ...shared,
+    space: new SpaceR2Transfer({
+      ...shared,
+      ...(options.rangeFetchImpl ? { rangeFetchImpl: options.rangeFetchImpl } : {}),
+      sourceCache: options.sourceCache
+    })
+  });
+}
+
 export class TeamTransferClient {
   readonly #fetch: typeof fetch;
   readonly #temporaryRoot: string;

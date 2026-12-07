@@ -188,7 +188,7 @@ function harness(
     state?: string;
     uploadId?: string | null;
     budgetMs?: number;
-    cpuBudgetMs?: number;
+    moveBudgetBytes?: number;
     msPerRead?: number;
     nosniff?: boolean;
     driveChanges?: number;
@@ -381,7 +381,8 @@ function harness(
     driveFor,
     ...(options.space && !options.space.noBucket ? { spaceFor } : {}),
     budgetMs: options.budgetMs ?? 60_000,
-    ...(options.cpuBudgetMs !== undefined ? { cpuBudgetMs: options.cpuBudgetMs } : {}),
+    // Whole copies in one invocation unless a test bounds it (the real bound is 48 MiB).
+    moveBudgetBytes: options.moveBudgetBytes ?? Number.MAX_SAFE_INTEGER,
     random: () => 0.5,
     now: () => clock
   };
@@ -937,13 +938,12 @@ describe('catalog video resumable integrity acceptance', () => {
     }
   );
 
-  it('yields once its CPU budget is spent instead of hashing on into the runtime limit', async () => {
+  it('yields once it has moved its share of bytes instead of running into the CPU limit', async () => {
     // perf/catalog-big: the Edge runtime kills a worker at 2 s of CPU, before it can yield.
-    const h = harness({ cpuBudgetMs: 0 });
+    const h = harness({ moveBudgetBytes: 0 });
     const result = await runCatalogVideoR2Worker(h.deps);
-    expect(result).toMatchObject({ outcome: 'yielded', totalParts: 4 });
-    // The two lanes' first parts were already under way when the budget tripped.
-    expect((result as { partsDone: number }).partsDone).toBe(2);
+    // Always one part forward; the second lane finds the budget taken and stops.
+    expect(result).toMatchObject({ outcome: 'yielded', partsDone: 1, totalParts: 4 });
     expect(h.trace.some(([name]) => name === 'service_catalog_video_r2_yield')).toBe(true);
   });
 
