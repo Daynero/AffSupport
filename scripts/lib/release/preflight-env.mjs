@@ -410,7 +410,7 @@ export function checkReleaseMode({ runId, env = process.env }) {
  *   Supabase, power).
  * @returns {Promise<{ok: boolean, checks: Check[]}>}
  */
-export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerRoot, env = process.env, fetch = true, onEvent = () => {}, unattended = false }) {
+export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerRoot, env = process.env, fetch = true, onEvent = () => {}, unattended = false, intent = null, resumedWithoutDecision = false }) {
   const timed = async (id, run) => {
     const started = Date.now();
     let check;
@@ -437,6 +437,7 @@ export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerR
   ].filter(
     (directory, index, all) => all.indexOf(directory) === index
   );
+  let nativeUpdates = null;
   const source = await timed('source', () => checkSource({ cwd, sourceSha }));
   const checks = [source];
   if (source.ok) {
@@ -456,17 +457,31 @@ export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerR
     // What promote, after next, would otherwise discover an hour and a half in.
     const channel = await import('./channel-preflight.mjs');
     checks.push(await timed('channel-production', () => channel.checkChannelProduction({ root: cwd })));
+    // Whether the macOS updater ships is decided now, said now (native-updates-plan.mjs).
+    const plan = await import('./native-updates-plan.mjs');
+    nativeUpdates =
+      plan.readFrozenNativeUpdates(path.join(runnerRoot, runId)) ??
+      (resumedWithoutDecision
+        ? plan.legacyNativeUpdates(env)
+        : await plan.resolveNativeUpdates({
+            intent: intent ?? { sourceSha },
+            env,
+            directories: plan.qualificationDirectories(runnerRoot)
+          }));
+    const overriding = plan.overlaysSettingNativeUpdates(cwd);
     checks.push(
-      await timed('promote-qualification', () =>
-        channel.checkPromoteQualification({
-          sourceSha,
-          env,
-          directories: channel.qualificationDirectories(runnerRoot)
-        })
+      await timed('native-updates', () =>
+        overriding.length
+          ? refuse(
+              'native-updates',
+              `${overriding.join(', ')} задає SOTY_NATIVE_UPDATES*: кроки релізу побачили б його замість рішення старту.`,
+              'Прибери змінну з цього файла: автооновлення вирішує старт релізу (intent.nativeUpdates або запис кваліфікації).'
+            )
+          : plan.nativeUpdatesCheck(nativeUpdates, { sourceSha })
       )
     );
   }
-  return { ok: checks.every(check => check.ok), checks };
+  return { ok: checks.every(check => check.ok), checks, nativeUpdates };
 }
 
 /** The first failing check, as the one sentence to show. */

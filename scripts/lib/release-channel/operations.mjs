@@ -117,9 +117,10 @@ export async function channelContext(options) {
  * @param {string} directory archived bundle
  * @param {string | null} file qualification record path
  * @param {string} [publicKeySpki]
+ * @param {string[]} [search] directories to look in when no file is named
  * @returns {Promise<{sourceSha: string, recordSha256: string} | null>}
  */
-export async function nativeUpdatePromotionGate(directory, file, publicKeySpki) {
+export async function nativeUpdatePromotionGate(directory, file, publicKeySpki, search = []) {
   const manifest = verifiedManifest(await readWebFile(directory, MANIFEST_PATH), publicKeySpki);
   const descriptors = Object.values(manifest.nativeUpdates ?? {});
   if (descriptors.length === 0) return null;
@@ -130,6 +131,12 @@ export async function nativeUpdatePromotionGate(directory, file, publicKeySpki) 
       'native update descriptors name different source revisions'
     );
   const [sourceSha] = sources;
+  // A run that shipped the updater with a record froze it beside the runner;
+  // promote finds it there, so nobody has to remember the flag.
+  if (!file && search.length) {
+    const { findQualificationRecord } = await import('../release/native-updates-plan.mjs');
+    file = await findQualificationRecord(search, sourceSha, readNativeUpdateQualification);
+  }
   if (!file)
     throw new ChannelError(
       'CHANNEL_NATIVE_UPDATE_QUALIFICATION_REQUIRED',
@@ -451,7 +458,8 @@ export async function promote(options, { confirm = false } = {}) {
     const nativeUpdates = await nativeUpdatePromotionGate(
       candidateDirectory,
       ctx.nativeUpdateQualification,
-      ctx.publicKeySpki
+      ctx.publicKeySpki,
+      [path.join(path.dirname(ctx.dir), 'native-update-qualification')]
     );
     const plan = {
       from: state.production,

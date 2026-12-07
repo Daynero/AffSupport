@@ -320,6 +320,9 @@ async function main(argv) {
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
     }
+    // Begun before start froze the updater decision: a run that exists and was
+    // not merely refused by the environment preflight (which freezes nothing).
+    const legacyRun = Boolean(previous) && previous.lastError?.code !== 'PREFLIGHT_REFUSED';
     if (
       previous &&
       (previous.sourceSha !== intent.sourceSha ||
@@ -393,6 +396,8 @@ async function main(argv) {
         runId: intent.runId,
         runnerRoot: runnerRoot(),
         unattended: true,
+        intent,
+        resumedWithoutDecision: legacyRun,
         // Anything preflight changes on the machine is recorded, with what.
         onEvent: async ({ type, ...payload }) => {
           await journal.append(type ?? 'preflight_effect', payload);
@@ -422,6 +427,18 @@ async function main(argv) {
           phase: 1
         });
       const refusal = firstRefusal(report);
+      if (!refusal && report.nativeUpdates) {
+        // Frozen before the worker starts: every step, and every resume, sees one answer.
+        const { freezeNativeUpdates } = await import('./lib/release/native-updates-plan.mjs');
+        const decision = freezeNativeUpdates(directory, report.nativeUpdates, {
+          sourceSha: intent.sourceSha
+        });
+        await journal.append('native_updates', {
+          policy: decision.policy,
+          reason: decision.reason,
+          record: decision.record
+        });
+      }
       if (refusal) {
         // No worker is driving this run (a live one was adopted above), so
         // blocked is simply true; a cancelled run stays cancelled.
@@ -469,6 +486,24 @@ async function main(argv) {
     await import('./lib/release/task-store.mjs').then(({ atomicRecord }) =>
       atomicRecord(path.join(directory, 'worker-ready.json'), { runId: intent.runId, ready: false })
     );
+    // Runs without the environment preflight (sandbox, dry run) decide the
+    // updater here, from the intent the worker never sees; a frozen answer stands.
+    {
+      const plan = await import('./lib/release/native-updates-plan.mjs');
+      // A run begun before there was a frozen answer keeps what its env said
+      // rather than changing course halfway (see legacyRun).
+      if (!plan.readFrozenNativeUpdates(directory))
+        plan.freezeNativeUpdates(
+          directory,
+          legacyRun
+            ? plan.legacyNativeUpdates()
+            : await plan.resolveNativeUpdates({
+                intent,
+                directories: plan.qualificationDirectories(runnerRoot())
+              }),
+          { sourceSha: intent.sourceSha }
+        );
+    }
     // A new attempt starts with no stale last word or heartbeat from the
     // previous worker: their appearance is how `start` knows this one's fate.
     await rm(path.join(directory, WORKER_EXIT), { force: true });

@@ -289,46 +289,139 @@ describe('the channel, before promote needs it', () => {
     expect(matching).toMatchObject({ ok: true, severity: 'info' });
     expect(matching.attention).toBeUndefined();
   });
+});
 
-  it('asks for the updater qualification only when it is deferred and not lying ready', async () => {
-    const { checkPromoteQualification } =
-      await import('../scripts/lib/release/channel-preflight.mjs');
-    const directory = await mkdtemp(join(tmpdir(), 'preflight-qualification-'));
+describe('the macOS updater, decided at start (after 1.8.1)', () => {
+  const sha = 'b'.repeat(40);
+  const read = async (file: string, wanted: string) => {
+    const value = JSON.parse(await readFile(file, 'utf8'));
+    if (value.sourceSha !== wanted) throw new Error('NATIVE_UPDATE_QUALIFICATION_REQUIRED');
+    return value;
+  };
+
+  it('ships without the updater unless a record exists or the intent plans one', async () => {
+    const plan = await import('../scripts/lib/release/native-updates-plan.mjs');
+    const directory = await mkdtemp(join(tmpdir(), 'preflight-native-'));
     try {
-      const sha = 'b'.repeat(40);
-      const deferred = { SOTY_NATIVE_UPDATES: 'qualification-deferred-until-promote' };
-      const read = async (file: string, wanted: string) => {
-        const value = JSON.parse(await readFile(file, 'utf8'));
-        if (value.sourceSha !== wanted) throw new Error('NATIVE_UPDATE_QUALIFICATION_REQUIRED');
-        return value;
-      };
-      expect(
-        await checkPromoteQualification({ sourceSha: sha, env: {}, directories: [directory], read })
-      ).toMatchObject({ ok: true, severity: 'info' });
-      const missing = await checkPromoteQualification({
-        sourceSha: sha,
-        env: deferred,
-        directories: [directory],
+      const deferredEnv = { SOTY_NATIVE_UPDATES: 'qualification-deferred-until-promote' };
+      const directories = [join(directory, 'native-update-qualification')];
+      // The env's deferral alone is what stopped 1.8.1: it no longer turns the updater on.
+      const unplanned = await plan.resolveNativeUpdates({
+        intent: { sourceSha: sha },
+        env: deferredEnv,
+        directories,
         read
       });
-      expect(missing).toMatchObject({ ok: true, attention: true });
-      expect(missing.fix).toContain('--native-update-qualification');
+      expect(unplanned).toEqual({ policy: 'disabled', record: null, reason: 'not-planned' });
+      expect(plan.nativeUpdatesCheck(unplanned, { sourceSha: sha })).toMatchObject({
+        severity: 'info',
+        ok: true
+      });
+
+      const planned = await plan.resolveNativeUpdates({
+        intent: { sourceSha: sha, nativeUpdates: 'qualify' },
+        env: deferredEnv,
+        directories,
+        read
+      });
+      expect(planned.policy).toBe('deferred');
+      expect(plan.nativeUpdatesCheck(planned, { sourceSha: sha })).toMatchObject({
+        attention: true
+      });
+
+      await mkdir(directories[0]);
       await writeFile(
-        join(directory, 'other-qualification.json'),
+        join(directories[0], 'other-qualification.json'),
         JSON.stringify({ sourceSha: 'c'.repeat(40) })
       );
       await writeFile(
-        join(directory, 'native-update-qualification.json'),
+        join(directories[0], 'native-update-qualification.json'),
         JSON.stringify({ sourceSha: sha })
       );
-      const found = await checkPromoteQualification({
-        sourceSha: sha,
-        env: deferred,
-        directories: [directory],
+      const recorded = await plan.resolveNativeUpdates({
+        intent: { sourceSha: sha },
+        env: {},
+        directories,
         read
       });
-      expect(found).toMatchObject({ ok: true, severity: 'info' });
-      expect(found.attention).toBeUndefined();
+      expect(recorded).toMatchObject({ policy: 'enabled', reason: 'record' });
+      expect(plan.nativeUpdatesCheck(recorded, { sourceSha: sha }).fix).toBeNull();
+
+      // The owner's off switch wins over a record.
+      expect(
+        (
+          await plan.resolveNativeUpdates({
+            intent: { sourceSha: sha },
+            env: { SOTY_NATIVE_UPDATES: 'disabled' },
+            directories,
+            read
+          })
+        ).policy
+      ).toBe('disabled');
+    } finally {
+      await removeTemporaryDirectory(directory);
+    }
+  });
+
+  it('freezes the first answer and hands every step the matching env', async () => {
+    const plan = await import('../scripts/lib/release/native-updates-plan.mjs');
+    const directory = await mkdtemp(join(tmpdir(), 'preflight-native-frozen-'));
+    try {
+      const first = plan.freezeNativeUpdates(
+        directory,
+        { policy: 'disabled', record: null, reason: 'not-planned' },
+        { sourceSha: sha }
+      );
+      const second = plan.freezeNativeUpdates(
+        directory,
+        { policy: 'enabled', record: '/r.json', reason: 'record' },
+        { sourceSha: sha }
+      );
+      expect(second.policy).toBe('disabled');
+      expect(first.policy).toBe('disabled');
+      expect(plan.readFrozenNativeUpdates(directory)?.policy).toBe('disabled');
+
+      const env: Record<string, string> = {
+        SOTY_NATIVE_UPDATES: 'qualification-deferred-until-promote',
+        SOTY_NATIVE_UPDATE_QUALIFICATION: '/stale.json'
+      };
+      plan.applyNativeUpdates(env, first);
+      expect(env).toEqual({ SOTY_NATIVE_UPDATES: 'disabled' });
+      plan.applyNativeUpdates(env, { policy: 'enabled', record: '/r.json', reason: 'record' });
+      expect(env).toEqual({ SOTY_NATIVE_UPDATE_QUALIFICATION: '/r.json' });
+      plan.applyNativeUpdates(env, { policy: 'deferred', record: null, reason: 'intent-qualify' });
+      expect(env).toEqual({ SOTY_NATIVE_UPDATES: 'qualification-deferred-until-promote' });
+    } finally {
+      await removeTemporaryDirectory(directory);
+    }
+  });
+});
+
+describe('the updater decision, at the edges', () => {
+  it('keeps what the env said for a run begun before decisions were frozen', async () => {
+    const plan = await import('../scripts/lib/release/native-updates-plan.mjs');
+    expect(
+      plan.legacyNativeUpdates({ SOTY_NATIVE_UPDATES: 'qualification-deferred-until-promote' })
+    ).toMatchObject({
+      policy: 'deferred',
+      reason: 'legacy-env'
+    });
+    expect(plan.legacyNativeUpdates({ SOTY_NATIVE_UPDATES: 'disabled' }).policy).toBe('disabled');
+    expect(plan.legacyNativeUpdates({}).policy).toBe('enabled');
+  });
+
+  it('notices a tracked env overlay that would beat the decision', async () => {
+    const plan = await import('../scripts/lib/release/native-updates-plan.mjs');
+    const directory = await mkdtemp(join(tmpdir(), 'preflight-native-overlay-'));
+    try {
+      await mkdir(join(directory, 'config'));
+      await writeFile(join(directory, 'config/production.env'), 'VITE_X=1\n');
+      expect(plan.overlaysSettingNativeUpdates(directory)).toEqual([]);
+      await writeFile(
+        join(directory, 'config/production.env'),
+        'VITE_X=1\nSOTY_NATIVE_UPDATES=disabled\n'
+      );
+      expect(plan.overlaysSettingNativeUpdates(directory)).toEqual(['config/production.env']);
     } finally {
       await removeTemporaryDirectory(directory);
     }

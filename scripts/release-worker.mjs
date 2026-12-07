@@ -446,6 +446,25 @@ if (invokedDirectly) {
      * `origin/beta` itself before it compares, so that is the honest default.
      */
     process.env.BETA_BRANCH ||= 'origin/beta';
+    /**
+     * Whether the macOS updater ships, as start decided it (native-updates-plan.mjs):
+     * every step inherits the answer, so packaging, the manifest and promote agree.
+     */
+    {
+      const plan = await import('./lib/release/native-updates-plan.mjs');
+      const decision =
+        plan.readFrozenNativeUpdates(runDirectory(runId)) ??
+        // Only a run begun before start froze decisions gets here: keep its env's word.
+        plan.freezeNativeUpdates(runDirectory(runId), plan.legacyNativeUpdates(), {
+          sourceSha: snapshot.sourceSha
+        });
+      plan.applyNativeUpdates(process.env, decision);
+      await journal.append('native_updates', {
+        policy: decision.policy,
+        reason: decision.reason,
+        record: decision.record
+      });
+    }
     try {
       const identity = {
         journal,
