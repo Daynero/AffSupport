@@ -4845,8 +4845,7 @@ Rolling the Edge Function back while such a creation is in flight:
   (`rememberSheetRows` accepts only `number`/`string`/`decimal`) with `INVALID_RESPONSE`; the
   catalog dialog (or the Launch's catalog step) shows the creation as failed with the generic
   "unexpected response" message. No feed is linked, no catalog appears, nothing half-written is
-  left in the space (the feed object written before the failure is unreferenced and swept with
-  the operation).
+  visible in the space (a feed object written before the failure is linked to no catalog).
 - How to treat it: create the catalog again (a new request is a new creation with its own
   intent). To find the affected ones: `select id, team_id, state from
   private.catalog_generation_intents where checkpoint->>'sheetRowsForm' = 'ids' and state not in
