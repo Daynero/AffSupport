@@ -23,6 +23,12 @@ export interface CatalogManagerRuntime {
   roundNextAttemptAt?: string | null;
   /** A worker holds the round right now. */
   roundWorkerLive?: boolean;
+  /**
+   * When the computer holding this row's unfinished videos last talked to the server (a claim or
+   * probe of its background work, or a variant beat); null when nothing waits or it never showed
+   * (migration 20261230610000).
+   */
+  executorSeenAt?: string | null;
   driveConnection?: CatalogDriveConnectionInfo | null;
 }
 
@@ -57,6 +63,7 @@ export function parseCatalogManagerRuntime(row: Record<string, unknown>): Catalo
     workHeartbeatAt: date(row.work_heartbeat_at),
     roundNextAttemptAt: date(row.round_next_attempt_at),
     roundWorkerLive: row.round_worker_live === true,
+    executorSeenAt: date(row.executor_seen_at),
     driveConnection: connectionFrom(row.drive_connection)
   };
 }

@@ -3,6 +3,7 @@ import type { CatalogRegistryRow } from '../apps/web/src/api/team';
 import { parseCatalogManagerRuntime } from '../apps/web/src/api/catalog-manager-runtime';
 import {
   LIVE_WINDOW_MS,
+  catalogComputerSilent,
   catalogDriveStanding,
   catalogRowActivity,
   catalogVideosAutoStopped,
@@ -233,6 +234,29 @@ describe('catalogRowActivity', () => {
   });
 });
 
+describe('catalogComputerSilent', () => {
+  it('a round waiting for its video says so once the computer making it is silent', () => {
+    const waiting = { updateStage: 'waiting_video' } as const;
+    expect(
+      catalogComputerSilent(round({ ...waiting, executorSeenAt: ago(30 * 60_000) }), NOW)
+    ).toBe(true);
+    // Seen within the window, never seen (another state says why), or an older server: no.
+    expect(catalogComputerSilent(round({ ...waiting, executorSeenAt: ago(60_000) }), NOW)).toBe(
+      false
+    );
+    expect(catalogComputerSilent(round({ ...waiting, executorSeenAt: null }), NOW)).toBe(false);
+    expect(catalogComputerSilent(round(waiting), NOW)).toBe(false);
+    // Not waiting for a video, or no round at all.
+    expect(
+      catalogComputerSilent(
+        round({ updateStage: 'refreshing', executorSeenAt: ago(30 * 60_000) }),
+        NOW
+      )
+    ).toBe(false);
+    expect(catalogComputerSilent(row({ executorSeenAt: ago(30 * 60_000) }), NOW)).toBe(false);
+  });
+});
+
 describe('catalogDriveStanding', () => {
   it('a catalog of a folder the space no longer uses is not a «reconnect Drive» case', () => {
     expect(
@@ -280,6 +304,7 @@ describe('parseCatalogManagerRuntime', () => {
       workHeartbeatAt: null,
       roundNextAttemptAt: '2026-11-25T12:01:00Z',
       roundWorkerLive: false,
+      executorSeenAt: null,
       driveConnection: { state: 'detached', folderName: 'Old' }
     });
     expect(

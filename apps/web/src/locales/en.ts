@@ -3276,6 +3276,7 @@ export const en = {
     'Catalogs skipped because they are updating now: {count}. Their settings can change once the update ends.',
   catalogNextTryAt: 'next try at {time}',
   catalogWorkQueued: 'waiting its turn',
+  catalogComputerSilent: 'waiting for your computer — open Soty and it carries on',
   catalogOtherFolderRow: 'In a previous Drive folder',
   catalogOtherFolderRunHint:
     'Not updated: the catalog is in «{folder}», a folder the space no longer uses',
