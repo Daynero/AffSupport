@@ -76,6 +76,11 @@ export function CatalogCreationVideoFields({
             onChange={event =>
               change({ variationCount: event.target.value.replace(/[^\d]/gu, '').slice(0, 3) })
             }
+            // Empty while typing, so «1» can be erased before «3»; leaving the field empty
+            // returns the least a launch accepts (1, or one per video).
+            onBlur={() => {
+              if (value.variationCount === '') change({ variationCount: String(minimum) });
+            }}
           />
           {/* Under the field, where its error would be: inside the label it ran on into the
               field's name — «Варіації відео Варіації роздаються…» (next, 2026-11-21). */}

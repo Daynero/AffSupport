@@ -340,6 +340,8 @@ export function QuickCatalogs({
   const agentLock = useAgentLock();
   const executor = useRestitchExecutor(teamId, restitch);
   const [variationCount, setVariationCount] = useState(defaults?.videoVariationCount ?? 1);
+  /** What is being typed in the field; null when it is not being edited (it shows the count). */
+  const [variationText, setVariationText] = useState<string | null>(null);
   // A selection brought from Explorer is a new batch: the remembered one stays in the list.
   const [attempt, setAttemptState] = useState<string | null>(
     () => openAttempt ?? (seed ? null : localStorage.getItem(storageKey))
@@ -1278,15 +1280,25 @@ export function QuickCatalogs({
                         aria-label={t('quickCatalogVariations')}
                         min={minVariations}
                         max={variationLimit}
-                        value={Math.max(variationCount, minVariations)}
+                        value={variationText ?? Math.max(variationCount, minVariations)}
                         onChange={event => {
-                          const value = event.currentTarget.valueAsNumber;
+                          // Typing may pass through an empty field: «1» must be erasable before
+                          // «3» is typed. The count only follows values that are valid.
+                          const text = event.currentTarget.value;
+                          setVariationText(text);
+                          const value = Number(text);
                           if (
+                            text !== '' &&
                             Number.isSafeInteger(value) &&
                             value >= minVariations &&
                             value <= variationLimit
                           )
                             setVariationCount(value);
+                        }}
+                        onBlur={() => {
+                          // Left empty: back to the least there can be (1, or one per video).
+                          if (variationText === '') setVariationCount(minVariations);
+                          setVariationText(null);
                         }}
                       />
                       <span className="text-ink-muted">
