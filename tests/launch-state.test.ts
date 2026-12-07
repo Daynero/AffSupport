@@ -1662,14 +1662,26 @@ it('dispatches transient catalog recovery to the authenticated endpoint and avoi
     ]);
     return { state: 'running' };
   });
-  expect(await runLaunchCatalogRecovery(service, execute)).toEqual({ completed: 0, pending: 1 });
+  expect(await runLaunchCatalogRecovery(service, execute)).toEqual({
+    completed: 0,
+    pending: 1,
+    unfinished: false
+  });
   expect(execute).toHaveBeenCalledWith(team, accepted.id, ACTOR);
-  expect(await runLaunchCatalogRecovery(service, execute)).toEqual({ completed: 0, pending: 0 });
+  expect(await runLaunchCatalogRecovery(service, execute)).toEqual({
+    completed: 0,
+    pending: 0,
+    unfinished: false
+  });
   await db.root(
     "update public.team_launch_generations set state='failed',safe_error_code='SOURCE_CHANGED',lease_expires_at=null,next_attempt_at=now() where id=$1",
     [accepted.id]
   );
-  expect(await runLaunchCatalogRecovery(service, execute)).toEqual({ completed: 0, pending: 0 });
+  expect(await runLaunchCatalogRecovery(service, execute)).toEqual({
+    completed: 0,
+    pending: 0,
+    unfinished: false
+  });
 });
 
 it('freezes Launch restitch settings and replays the same preparation without another draw', async () => {
