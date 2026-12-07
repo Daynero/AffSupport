@@ -53,6 +53,7 @@ import { navigateTo } from '../../lib/navigation';
 import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
 import { QuickCatalogTimer } from './QuickCatalogTimer';
+import { useDurationPreference } from '../product-catalog/useDurationPreference';
 import { clampedCountText } from '../product-catalog/limits';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 
@@ -372,13 +373,18 @@ export function QuickCatalogs({
   const [missing, setMissing] = useState(false);
   /** Set by the first refused «Згенерувати»: from then on a row says what it still lacks. */
   const [checked, setChecked] = useState(false);
-  const [duration, setDuration] = useState<RestitchDurationValue>(() => ({
-    finalDurationMode: defaults?.finalDurationMode ?? 'random-30-40',
-    customFinalDurationSeconds: defaults?.customFinalDurationSeconds ?? 2700,
-    ...(defaults?.finalDurationRangeSeconds
-      ? { finalDurationRangeSeconds: defaults.finalDurationRangeSeconds }
-      : {})
-  }));
+  /** What the user chose last wins over the space's defaults, in every launch and dialog. */
+  const rememberedDuration = useDurationPreference(teamId);
+  const [duration, setDuration] = useState<RestitchDurationValue>(
+    () =>
+      rememberedDuration.read() ?? {
+        finalDurationMode: defaults?.finalDurationMode ?? 'random-30-40',
+        customFinalDurationSeconds: defaults?.customFinalDurationSeconds ?? 2700,
+        ...(defaults?.finalDurationRangeSeconds
+          ? { finalDurationRangeSeconds: defaults.finalDurationRangeSeconds }
+          : {})
+      }
+  );
   const [copiedAll, setCopiedAll] = useState<'copied' | 'failed' | null>(null);
   const [copiedRow, setCopiedRow] = useState<{
     ordinal: number;
@@ -1329,7 +1335,10 @@ export function QuickCatalogs({
               {restitch && (
                 <LaunchRestitchDurationField
                   value={duration}
-                  onChange={setDuration}
+                  onChange={value => {
+                    setDuration(value);
+                    rememberedDuration.save(value);
+                  }}
                   disabled={busy}
                 />
               )}

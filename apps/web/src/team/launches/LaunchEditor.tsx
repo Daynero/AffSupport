@@ -48,6 +48,10 @@ import { LaunchBudgetPreview } from './LaunchBudgetPreview';
 import { LaunchDateField } from './LaunchDateField';
 import { launchPixel } from './launchPixel';
 import { newLaunchCatalogConfig } from './launchCatalogDefaults';
+import {
+  useDurationPreference,
+  withRememberedDuration
+} from '../product-catalog/useDurationPreference';
 import { useRestitchExecutor } from './useRestitchExecutor';
 import { CatalogVideoR2Toggle } from '../product-catalog/CatalogVideoR2Toggle';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
@@ -115,6 +119,8 @@ export function LaunchEditor({
   // A Drive space's catalogs hold 400, an R2 space's 2 500 (owner, 2026-12-05): the field
   // never goes past it.
   const countMax = useProductCountMax(teamId);
+  /** The stitch duration the user chose last; a new catalog config starts from it. */
+  const rememberedDuration = useDurationPreference(teamId);
   const executor = useRestitchExecutor(
     teamId,
     config.method === 'catalog' && Boolean(config.catalog?.restitchEnabled) && !disabled
@@ -540,7 +546,12 @@ export function LaunchEditor({
                           }
                         : {}),
                       ...(method === 'catalog' && !config.catalog
-                        ? { catalog: newLaunchCatalogConfig() }
+                        ? {
+                            catalog: withRememberedDuration(
+                              { catalog: newLaunchCatalogConfig() },
+                              rememberedDuration.read()
+                            ).catalog
+                          }
                         : {})
                     });
                   }
@@ -1059,9 +1070,10 @@ export function LaunchEditor({
                               ? t('launchesDurationInvalid')
                               : undefined
                           }
-                          onChange={duration =>
-                            changed({ catalog: { ...config.catalog!, ...duration } })
-                          }
+                          onChange={duration => {
+                            rememberedDuration.save(duration);
+                            changed({ catalog: { ...config.catalog!, ...duration } });
+                          }}
                         />
                       </Collapse>
                     )}

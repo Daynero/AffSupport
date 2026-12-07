@@ -57,6 +57,10 @@ import { LaunchGenerationProgress } from './LaunchGenerationProgress';
 import { useLaunchProgressScroll } from './useLaunchProgressScroll';
 import { isLaunchCatalogReady, readLaunchPreparation, LaunchPreparationError } from './preparation';
 import { useLaunchDraft } from './useLaunchDraft';
+import {
+  useDurationPreference,
+  withRememberedDuration
+} from '../product-catalog/useDurationPreference';
 import { newLaunchDraft } from './launchDraftDefaults';
 import { withSeedCreatives, type LaunchSeedCreatives } from './launchSeed';
 import { mergeLaunchOverrides, useLaunchOverrides } from './useLaunchOverrides';
@@ -156,6 +160,7 @@ export function LaunchSession({
   const toasts = useOptionalToasts();
   const draft = useLaunchDraft(detail, initialSeed);
   const progressScroll = useLaunchProgressScroll();
+  const rememberedDuration = useDurationPreference(teamId);
   const latestProgressDetail = useRef(detail);
   latestProgressDetail.current = detail;
   const generationClick = useRef(false);
@@ -430,6 +435,7 @@ export function LaunchSession({
     config: draft.config,
     workspace: defaults,
     existing: detail !== null,
+    shape: values => withRememberedDuration(values, rememberedDuration.read()),
     disabled: !editable || inputLocked || historical || Boolean(defaultsConflict),
     buyers,
     onApply: next => draft.setConfig(next)
@@ -520,7 +526,10 @@ export function LaunchSession({
     if (initial.current) return;
     initial.current = true;
     if (!detail && defaults) {
-      const blank = applyLaunchDefaultValues(newLaunchDraft(), resolvedLaunchDefaults(defaults));
+      const blank = withRememberedDuration(
+        applyLaunchDefaultValues(newLaunchDraft(), resolvedLaunchDefaults(defaults)),
+        rememberedDuration.read()
+      );
       if (blank.buyerId && !buyers.some(buyer => buyer.id === blank.buyerId)) {
         delete blank.buyerId;
         setError(t('launchesDefaultBuyerMissing'));
