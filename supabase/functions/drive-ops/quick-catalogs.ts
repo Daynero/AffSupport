@@ -8,6 +8,7 @@ import { isLaunchUuid } from '../../../packages/shared/dist/team/launches.js';
 import { QUICK_CATALOG_BATCH_PRODUCTS_MAX } from '../../../packages/shared/dist/team/catalog-video-set.js';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
+import { keepLease } from '../_shared/lease-keeper.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
 import { isRecord } from '../_shared/validation.ts';
 import { CatalogStepYield } from './creative-image-pool.ts';
@@ -52,6 +53,35 @@ async function rpc(service: ServiceRpcClient, name: string, args: Record<string,
  * before, without room, instead of failing every claim.
  */
 let claimTakesRoom = true;
+
+/**
+ * False once the database said it has no lease renewal for quick rows (PGRST202: before
+ * 20261230330000). Its leases are then 180 s and were never renewed: nothing to do.
+ */
+let renewsQuickRows = true;
+
+/**
+ * Renews the lease of a row this invocation is making (20261230330000): true while it still
+ * holds it, false once it does not. Rows are leased for 90 s; a dead invocation's row is free
+ * again within that, instead of the 180 s it was never renewed for.
+ */
+async function renewQuickCatalogRow(
+  service: ServiceRpcClient,
+  owner: string,
+  attemptId: string,
+  ordinal: number
+): Promise<boolean> {
+  if (!renewsQuickRows) return true;
+  const { data, error } = await service.rpc('service_renew_quick_catalog_row', {
+    p_owner: owner,
+    p_attempt: attemptId,
+    p_ordinal: ordinal
+  });
+  if (!error) return data === true;
+  if (error.code !== 'PGRST202') throw rpcFailure(error);
+  renewsQuickRows = false;
+  return true;
+}
 
 async function claimQuickCatalogRows(
   service: ServiceRpcClient,
@@ -156,7 +186,10 @@ export async function runQuickCatalogRows(
   slot?: QuickCatalogClaimSlot
 ) {
   const owner = crypto.randomUUID();
+  /** When the claim was sent: no later than the time its lease was granted. */
+  let claimSentAt = Date.now();
   const answer = await (slot?.turn ?? (<T>(claim: () => Promise<T>) => claim()))(async () => {
+    claimSentAt = Date.now();
     const reply = await claimQuickCatalogRows(
       service,
       {
@@ -210,9 +243,18 @@ export async function runQuickCatalogRows(
       let releaseIntent = false;
       let outcome: unknown;
       let videoProgress: { done: number; total: number } | null = null;
+      const attemptId = row.attemptId;
+      const ordinal = Number(row.ordinal);
+      // Held while it is made: a lost renewal is only told, since the creation's own lease
+      // keeps a second invocation from making the same catalog, and the settle refuses a row
+      // this owner no longer holds.
+      const lease = keepLease({
+        since: claimSentAt,
+        renew: () => renewQuickCatalogRow(service, owner, attemptId, ordinal),
+        onLost: () => console.warn('[quick catalogs] row lease lost', attemptId, ordinal)
+      });
       try {
         const { nameSnapshot, ...request } = row.request;
-        const ordinal = Number(row.ordinal);
         if (
           nameSnapshot === undefined ||
           (isRecord(nameSnapshot) && nameSnapshot.catalog === null)
@@ -266,6 +308,8 @@ export async function runQuickCatalogRows(
           code = failure.code;
           retry = failure.retryable || QUICK_CATALOG_TRANSIENT.has(failure.code);
         }
+      } finally {
+        await lease.stop();
       }
       // Still to finish: it stopped to wait (copies, variations) or failed in a way worth a retry.
       const open = !canceledCode(code) && (yielded || (code !== null && retry));

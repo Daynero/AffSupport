@@ -606,6 +606,48 @@ it('a row too big for what the invocation holds wakes another invocation', async
   expect(fanOut).toHaveBeenCalledTimes(1);
 });
 
+it('renews the lease of a row while it is made, and stops when the row is done', async () => {
+  vi.useFakeTimers();
+  try {
+    const key = `product-catalog:${attemptKey}`;
+    const names: string[] = [];
+    const rpc = vi.fn(async (name: string) => {
+      names.push(name);
+      return {
+        data:
+          name === 'service_claim_quick_catalog_rows'
+            ? [
+                {
+                  actorId,
+                  attemptId: attemptKey,
+                  ordinal: 1,
+                  request: { ...request, idempotencyKey: key }
+                }
+              ]
+            : true,
+        error: null
+      };
+    });
+    let finish = () => undefined as void;
+    const execute = vi.fn(
+      () =>
+        new Promise(resolve => {
+          finish = () => resolve(undefined);
+        })
+    );
+    const renewals = () => names.filter(name => name === 'service_renew_quick_catalog_row').length;
+    const run = runQuickCatalogRows({ rpc }, execute);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(renewals()).toBe(2);
+    finish();
+    await run;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(renewals()).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('claims without room from a database that does not have it yet, and asks once', async () => {
   const calls: Record<string, unknown>[] = [];
   const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => {

@@ -6,6 +6,7 @@ import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db
  * - 20261230300000: a recovery pass that stops with Launch catalogs left wakes the next one; a
  *   Launch just accepted wakes the route (production: the executor started p50 31 s after
  *   acceptance, the per-minute cron's wait).
+ * - 20261230330000: a quick row's lease is 90 s and renewed by its owner while it is made.
  * - 20261230320000: in an R2 space the last registered variation of a creation wakes the quick
  *   row (or creation) waiting for it; a creation registered by another pass wakes its quick row;
  *   a row that yields after a variation landed during its pass is due again at once.
@@ -370,4 +371,45 @@ it('a fan-out wakes the quick drain at most once a second, apart from the hand-o
   );
   await db.root('select public.service_wake_quick_catalogs(true, 9)');
   expect(await wakes('quick')).toBe(7);
+});
+
+/** Pipeline map #12: a dead invocation held its quick row (and its budget) for 180 s. */
+it('a quick row is leased for 90 s and renewed only by its owner while the lease lives', async () => {
+  const attempt = await batch([100]);
+  const owner = crypto.randomUUID();
+  await db.root('select public.service_claim_quick_catalog_rows($1,1,$2,10000,null)', [
+    owner,
+    attempt
+  ]);
+  const seconds = async () =>
+    Number(
+      (
+        await db.root<{ s: string }>(
+          'select round(extract(epoch from lease_until - clock_timestamp())) s from private.quick_catalog_rows where attempt_id=$1',
+          [attempt]
+        )
+      )[0]!.s
+    );
+  expect(await seconds()).toBeGreaterThan(85);
+  expect(await seconds()).toBeLessThanOrEqual(90);
+  const renew = async (who: string) =>
+    (
+      await db.root<{ ok: boolean }>('select public.service_renew_quick_catalog_row($1,$2,1) ok', [
+        who,
+        attempt
+      ])
+    )[0]!.ok;
+  await db.root(
+    "update private.quick_catalog_rows set lease_until=clock_timestamp()+interval '5 seconds' where attempt_id=$1",
+    [attempt]
+  );
+  expect(await renew(crypto.randomUUID())).toBe(false);
+  expect(await renew(owner)).toBe(true);
+  expect(await seconds()).toBeGreaterThan(85);
+  // Lapsed: someone else may hold it by now.
+  await db.root(
+    "update private.quick_catalog_rows set lease_until=clock_timestamp()-interval '1 second' where attempt_id=$1",
+    [attempt]
+  );
+  expect(await renew(owner)).toBe(false);
 });

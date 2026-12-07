@@ -4855,3 +4855,11 @@ functions, and the variant-registered branch of `public.service_settle_quick_cat
 inserted removed (from its `-- 20261230320000:` comment to the `);` closing that `exists`; the
 body is otherwise 20261227500000's). Without them a waiting row is due again on its own 15 s
 retry, as before; nothing stored changes.
+
+## 20261230330000 — a quick row's lease is renewed and lasts 90 s
+
+Adds `public.service_renew_quick_catalog_row(uuid, uuid, integer)` and turns the claim's lease
+from 180 s to 90 s in place. Undo before drive-ops goes back to a version without renewal: put
+`interval '180 seconds'` back in `public.service_claim_quick_catalog_rows` (pg_get_functiondef,
+the one `lease_until = clock_timestamp() + interval '90 seconds'`), then drop the renewal
+function. drive-ops may stay: it reads the missing function as «nothing to renew».
