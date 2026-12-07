@@ -19,7 +19,9 @@ import { prepareRestitchScreens } from '../restitch/screens';
  * outlives the page: a reloaded page hands the same run over again, and an agent already doing
  * it says so (WRONG_STATE) instead of starting twice. With the page closed, the member's delegated
  * agent finishes the rest in the background (T107); a variation it holds answers `background`
- * here, and the page waits for it instead of making it a second time.
+ * here, and the page waits for it instead of making it a second time. An agent that went away
+ * with a run in its hands is waited for the same way: the run is not closed, and is handed over
+ * again when Soty answers (`UNANSWERED`).
  *
  * "One at a time" was the whole cost of a batch: five catalogs of one video were five runs end
  * to end, each waiting for the one before it to finish uploading. An agent that keeps its runs
@@ -100,6 +102,20 @@ const STOPPING = new Set([
   'PERMISSION_DENIED',
   'STORAGE_QUOTA_EXCEEDED'
 ]);
+
+/**
+ * Codes that say Soty gave no verdict on the run it was handed: it went away with the run in
+ * its hands (quit, crashed, restarted for an update), it came back and does not know this page
+ * yet, or it did not answer in time. Nothing failed that a next run would do better.
+ *
+ * Such a run used to be closed like one that failed, and the next one opened at once — against
+ * an agent that was still down. A restart of a few seconds spent all three runs of every
+ * variation in hand, after which the creation could never finish (perf-bench, 2026-12-07: five
+ * catalogs of one video, the agent killed and started again, fifteen runs canceled in nine
+ * seconds). The run is the server's to close, not this pass's: it stays open, and the pass that
+ * finds Soty again is handed the same run.
+ */
+const UNANSWERED = new Set(['CONNECTION_FAILED', 'PAIRING_REQUIRED', 'TIMEOUT']);
 
 async function makeOne(
   teamId: string,
@@ -225,6 +241,9 @@ async function makeVariation(pass: Pass, setId: string, index: number): Promise<
       // The agent is already making this one (a page before this one handed it over).
       if (code === 'WRONG_STATE') return 'waiting';
       if (STOPPING.has(code)) return { stopped: code };
+      // Soty is gone, not the run: the pass stops as for an agent that does not answer, and
+      // the run waits for it, open.
+      if (UNANSWERED.has(code)) return { stopped: SPACE_VARIANTS_UNREACHABLE };
       // This run failed on this computer: it is closed, and the server opens the next one.
       await deps.cancel(pass.teamId, run.operationId).catch(() => undefined);
     }

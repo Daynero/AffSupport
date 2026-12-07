@@ -414,7 +414,13 @@ describe('the video authority of a Launch of several R2 videos', () => {
     const [first, second] = plan.segments!;
     const rpc = authorityRpc({ [second!.setId!]: 'unknown' });
     const result = await authority(rpc, { setId: null }).prepare({ intentId: INTENT, plan });
-    expect(result).toEqual({ state: 'unknown', registeredCount: 0, failedOrdinal: 1 });
+    // `unknown` in an R2 space is a variation out of its runs, and the answer says so.
+    expect(result).toEqual({
+      state: 'unknown',
+      registeredCount: 0,
+      failedOrdinal: 1,
+      variantsFailed: true
+    });
     expect(rpc.mock.calls.map(([, parameters]) => [parameters.p_set, parameters.p_source])).toEqual(
       [
         [first!.setId, FIRST],
