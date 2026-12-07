@@ -677,3 +677,33 @@ it('in an R2 space hands the rows still re-stitching to this computer’s Soty',
     sets: [{ setId: 'c0790000-0000-4000-8000-000000000101', count: 2 }]
   });
 });
+
+it('says whether a closed quick form had sent anything, so Explorer can take the user back', async () => {
+  const onClose = vi.fn();
+  render(
+    <QuickCatalogs
+      teamId={TEAM}
+      actorId={ACTOR}
+      defaults={undefined}
+      canRename={false}
+      onClose={onClose}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(onClose).toHaveBeenCalledExactlyOnceWith({ unsent: true });
+  onClose.mockClear();
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue({ id: KEY, attemptKey: KEY, canceled: false, rows: [] });
+  cleanup();
+  render(
+    <QuickCatalogs
+      teamId={TEAM}
+      actorId={ACTOR}
+      defaults={undefined}
+      canRename={false}
+      onClose={onClose}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+  expect(onClose).toHaveBeenCalledExactlyOnceWith({ unsent: false });
+});

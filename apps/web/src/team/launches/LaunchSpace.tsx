@@ -1340,10 +1340,15 @@ function LaunchSpaceContent({
           onNameTemplate={() => setShowNameSettings('catalog')}
           templateRevision={nameTemplateRevision}
           canRename={can('edit')}
-          onClose={() => {
+          onClose={({ unsent }) => {
+            // Opened by Explorer's «Швидкий запуск» and closed before sending: back where the
+            // user came from. A sent batch, or a form opened here, stays on the list.
+            const returnTo =
+              unsent && showQuickCatalogs === true ? quickSeed?.seed.returnTo : undefined;
             setShowQuickCatalogs(false);
             setQuickSeed(null);
             setQuickListEpoch(value => value + 1);
+            if (returnTo) navigateTo(returnTo);
           }}
         />
       )}

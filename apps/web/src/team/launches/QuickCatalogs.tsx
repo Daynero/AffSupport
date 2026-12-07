@@ -299,7 +299,8 @@ export function QuickCatalogs({
   actorId: string;
   defaults: LaunchDraft['catalog'];
   canRename: boolean;
-  onClose: () => void;
+  /** `unsent`: closed before anything was sent, so the form leaves nothing behind. */
+  onClose: (result: { unsent: boolean }) => void;
 }) {
   const { t, language } = useI18n();
   /** A Drive space's catalogs hold 400, an R2 space's 2 500; the field never goes past it. */
@@ -636,6 +637,7 @@ export function QuickCatalogs({
     }
   }
 
+  const closeWindow = () => onClose({ unsent: attempt === null });
   /** Forget the attempt and return to the (still filled) form. */
   function discardAttempt() {
     // A batch opened from the list is not the one this browser remembers.
@@ -767,7 +769,7 @@ export function QuickCatalogs({
       }
       className="launch-name-modal quick-catalogs-modal"
       size="xl"
-      onClose={onClose}
+      onClose={closeWindow}
       // Videos brought from Explorer, a typed link, a batch being sent: a click beside the
       // window closed it and all of that was gone (owner, 2026-12-05).
       closeOnBackdrop={!busy && !(attempt === null && rows.some(filled))}
@@ -802,14 +804,14 @@ export function QuickCatalogs({
                 variant="ghost"
                 onClick={() => {
                   cancelAttempt();
-                  onClose();
+                  closeWindow();
                 }}
               >
                 {readyCount > 0 ? t('quickCatalogCancelAll', { count: readyCount }) : t('cancel')}
               </Button>
             )}
             {/* Done too: links copied, the way out is plain, not only «another batch». */}
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={closeWindow}>
               {t('quickCatalogClose')}
             </Button>
             {terminal && (
@@ -826,7 +828,7 @@ export function QuickCatalogs({
                 {t('quickCatalogNameTemplate')}
               </Button>
             )}
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={closeWindow}>
               {t('cancel')}
             </Button>
             <Button
