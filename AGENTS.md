@@ -403,6 +403,18 @@ artifacts. On failure, fix and repeat the affected gate only.
 - A failed step is resumed by running `start` again with the same intent: the
   journal says what is done and the kept worktree still holds the artifacts. A
   new `sourceSha` needs a new `runId`.
+- A fix outside the product's code is a resume of the same `runId`, not a new
+  release. The runner takes the code of its steps from the checkout it is run
+  from, not from the release commit, so a repaired runner script, environment,
+  key or dependency needs no new commit: fix it and run `start` again. A new
+  commit -- and with it a new run, a new hosted suite and a new Mac package --
+  is for a change to what ships or to what the suite checks, and for nothing
+  else. The source revision is compiled into the Mac package, so a package is
+  never carried from one commit to another.
+- `macos_package` builds once for both targets (`npm run package:mac:prepare`
+  leaves a stamp the packagers verify) and starts the Intel target while Apple
+  notarizes the ARM one; `SOTY_RELEASE_MACOS_SERIAL=1` restores one target
+  after the other.
 - Keep the production entitlement private key out of CI. Sign `stable.json`
   from the exact published GitHub assets. A manifest-only commit needs fresh
   exact-SHA beta verification, never rebuilt binaries.

@@ -35,6 +35,7 @@ import { readJournal } from './journal.mjs';
 import { releaseNotesForVersion } from './notes.mjs';
 import { withLegacyBackendWriter, legacyBackendWriterAdapter } from '../mini-db-writer-lock.mjs';
 import { failedWorkflowStep, watchWorkflow } from './github-watch.mjs';
+import { BUILD_STAMP_FILE, verifyBuildStamp } from '../build-stamp.mjs';
 
 const exec = promisify(execFile);
 
@@ -743,11 +744,16 @@ export async function createStepAdapter({
    * @template T
    * @param {string} stepId
    * @param {string} substepId
-   * @param {{where?: 'mac' | 'cloud', load?: 'high' | 'medium' | 'low', suffix?: string}} placement
+   * @param {{where?: 'mac' | 'cloud', load?: 'high' | 'medium' | 'low', suffix?: string, onPart?: (part: {substepId: string, where: string, load: string}) => void}} placement
    * @param {(onRaw: (text: string) => void) => Promise<T>} work
    * @returns {Promise<T>}
    */
-  const substep = async (stepId, substepId, { where = 'mac', load = 'high', suffix = '' }, work) => {
+  const substep = async (
+    stepId,
+    substepId,
+    { where = 'mac', load = 'high', suffix = '', onPart = null },
+    work
+  ) => {
     let current = { substepId, where, load, started: Date.now() };
     const note = (type, payload) => journal?.append(type, payload).catch(() => {});
     const open = part =>
@@ -786,6 +792,11 @@ export async function createStepAdapter({
           started: Date.now()
         };
         void open(current);
+        try {
+          onPart?.(current);
+        } catch {
+          /* Whoever listens for a part never fails the command that announced it. */
+        }
       }
     };
     await open(current);
@@ -1292,12 +1303,65 @@ export async function createStepAdapter({
         const recorded = readFileSync(`${file}.sha256`, 'utf8').trim().split(/\s+/u)[0];
         return recorded === (await sha256File(file));
       };
+      const targets = [];
       for (const arch of ['arm64', 'x64']) {
         const image = path.join(cwd, arch === 'x64' ? intelDmg : dmg);
         const archive = image.replace(/\.dmg$/u, '.zip');
-        const packageEnv = targetEnv(arch);
         const archiveSealed = await sealed(archive);
         if (archiveSealed && (await sealed(image))) continue;
+        targets.push({ arch, image, archive, archiveSealed });
+      }
+      if (!targets.length) return { ok: true };
+
+      /**
+       * One build, checked once, for both targets.
+       *
+       * Each target's `package:mac` built the web, the shared package and the
+       * agent and ran the gates that read them -- the same bundle twice, the
+       * same questions four times. `package:mac:prepare` does that once and
+       * leaves a stamp naming the commit and a digest of what it built; the
+       * packagers are handed the stamp, prove it still describes the tree, and
+       * skip what it covers (scripts/lib/build-stamp.mjs).
+       *
+       * Only a stamp this attempt just wrote is used. One left by an earlier
+       * attempt may predate whatever was repaired in between.
+       *
+       * `SOTY_RELEASE_MACOS_SERIAL=1` is the way back to one target after the
+       * other, each building for itself.
+       */
+      const serial = childEnv.SOTY_RELEASE_MACOS_SERIAL === '1';
+      let stampFile = null;
+      if (!serial && targets.some(target => !target.archiveSealed)) {
+        const prepared = await substep('macos_package', 'mac-build', {}, () =>
+          // The ARM environment, as the first build always had; nothing the
+          // build or its gates run reads the variables that differ per target.
+          run('macos_package', npm('package:mac:prepare'), {
+            cwd,
+            env: targetEnv('arm64'),
+            admission
+          })
+        );
+        if (!prepared.ok) return prepared;
+        const candidate = path.join(cwd, BUILD_STAMP_FILE);
+        // No stamp, or one that does not verify, is not a failure: the packagers
+        // then build for themselves, one after the other, exactly as before.
+        if (await verifyBuildStamp(cwd, candidate).then(
+          () => true,
+          () => false
+        ))
+          stampFile = candidate;
+      }
+
+      /** @param {{arch: string, image: string, archive: string, archiveSealed: boolean}} target @param {() => void} [onCloudWait] */
+      const packageTarget = async ({ arch, image, archive, archiveSealed }, onCloudWait) => {
+        /** @type {NodeJS.ProcessEnv} */
+        const packageEnv = {
+          ...targetEnv(arch),
+          ...(stampFile ? { SOTY_PACKAGE_BUILD_STAMP: stampFile } : {})
+        };
+        const onPart = part => {
+          if (part.where === 'cloud') onCloudWait?.();
+        };
         /**
          * The two halves are retried separately, because they fail separately.
          *
@@ -1315,7 +1379,7 @@ export async function createStepAdapter({
           const built = await substep(
             'macos_package',
             `package-mac-${arch}`,
-            { suffix: `-${arch}` },
+            { suffix: `-${arch}`, onPart },
             onRaw =>
               run('macos_package', npm('package:mac', '--', `--arch=${arch}`), {
                 cwd,
@@ -1345,18 +1409,18 @@ export async function createStepAdapter({
               `native-update-${arch}`,
               { load: 'low' },
               () =>
-              run(
-                'macos_package',
-                [
-                  process.execPath,
-                  'scripts/sign-native-update.mjs',
-                  archive,
-                  app,
-                  `macos-${arch}`,
-                  'stable'
-                ],
-                { cwd, env: packageEnv, admission }
-              )
+                run(
+                  'macos_package',
+                  [
+                    process.execPath,
+                    'scripts/sign-native-update.mjs',
+                    archive,
+                    app,
+                    `macos-${arch}`,
+                    'stable'
+                  ],
+                  { cwd, env: packageEnv, admission }
+                )
             );
             if (!described.ok) return described;
           }
@@ -1375,10 +1439,10 @@ export async function createStepAdapter({
               reason: 'unfinished disk image from an interrupted attempt'
             });
         }
-        const imaged = await substep(
+        return substep(
           'macos_package',
           `package-dmg-${arch}`,
-          { suffix: `-${arch}` },
+          { suffix: `-${arch}`, onPart },
           onRaw =>
             run('macos_package', npm('package:dmg', '--', `--arch=${arch}`), {
               cwd,
@@ -1387,9 +1451,50 @@ export async function createStepAdapter({
               onRaw
             })
         );
-        if (!imaged.ok) return imaged;
+      };
+
+      /**
+       * The second target is built while Apple looks at the first.
+       *
+       * Eleven of the thirty-six minutes this step took were four waits for the
+       * notary, during which the Mac did nothing. The second target starts when
+       * the first reaches its first such wait, so its compiling and copying
+       * happen inside time that was already being spent.
+       *
+       * Only with the stamp: without it each target rebuilds the bundle the
+       * other is packaging from. And only once the first has got as far as
+       * Apple -- a target that fails before that fails the step alone, as it
+       * always did.
+       */
+      if (!stampFile || targets.length < 2) {
+        for (const target of targets) {
+          const packaged = await packageTarget(target);
+          if (!packaged.ok) return packaged;
+        }
+        return { ok: true };
       }
-      return { ok: true };
+      const [first, second] = targets;
+      let reachedApple = () => {};
+      const waiting = new Promise(resolve => {
+        reachedApple = () => resolve(undefined);
+      });
+      /** @type {{ok: boolean, error?: unknown} | null} */
+      let firstResult = null;
+      const leading = packageTarget(first, reachedApple)
+        .catch(error => fail('GATE_FAILED', messageOf(error)))
+        .then(result => {
+          firstResult = result;
+          reachedApple();
+          return result;
+        });
+      await waiting;
+      if (firstResult && !firstResult.ok) return firstResult;
+      const following = await packageTarget(second).catch(error =>
+        fail('GATE_FAILED', messageOf(error))
+      );
+      const led = await leading;
+      if (!led.ok) return led;
+      return following.ok ? { ok: true } : following;
     },
 
     // Usually there is nothing left to wait for: the run was started when the

@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { releaseArtifactName } from '../packages/shared/src/release';
 import { createJournal, readJournal } from '../scripts/lib/release/journal.mjs';
 import { createStepAdapter } from '../scripts/lib/release/step-adapter.mjs';
+import { BUILD_STAMP_FILE, verifyBuildStamp } from '../scripts/lib/build-stamp.mjs';
 import { macosPaths } from '../scripts/lib/macos-target.mjs';
 import { itRequiring, requirePlatform } from './support/requires.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
@@ -27,6 +30,7 @@ const runId = 'run';
 const releaseId = `${runId}:${version}`;
 const windowsAsset = releaseArtifactName('windows-x64', version);
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+const buildStampModule = pathToFileURL(resolve('scripts/lib/build-stamp.mjs')).href;
 
 type View = { status: string; conclusion: string | null; jobs?: unknown[]; url?: string };
 type GhState = {
@@ -144,10 +148,32 @@ async function project(initial: Partial<GhState> = {}) {
     join(bin, 'git'),
     `#!/bin/sh\necho "git $*" >> ${log}\nif [ "$1" = rev-parse ]; then echo ${sourceSha}; fi\nexit 0\n`
   );
-  // `package:mac` announces its wait for Apple the way the signing chain does.
+  // `package:mac` announces its wait for Apple the way the signing chain does,
+  // and `package:mac:prepare` leaves the real stamp when the test asks for one.
   await writeFile(
     join(bin, 'npm'),
-    `#!/bin/sh\necho "npm $*" >> ${log}\ncase "$*" in *package:mac*) echo "SOTY_SUBSTEP notarize-app cloud low" >&2; sleep 0.2; echo "SOTY_SUBSTEP seal-app mac medium" >&2;; esac\nexit 0\n`
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const a = process.argv.slice(2);
+const stamped = process.env.SOTY_PACKAGE_BUILD_STAMP ? ' [stamp]' : '';
+fs.appendFileSync(${JSON.stringify(log)}, 'npm ' + a.join(' ') + stamped + '\\n');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+(async () => {
+  if (a[1] === 'package:mac:prepare' && fs.existsSync(${JSON.stringify(join(root, 'stamp-enabled'))})) {
+    const { writeBuildStamp } = await import(${JSON.stringify(buildStampModule)});
+    await writeBuildStamp(process.cwd(), { gates: ['npm run build'] });
+  }
+  if (a[1] === 'package:mac') {
+    if (fs.existsSync(${JSON.stringify(join(root, 'fail-'))} + a[3])) {
+      process.stderr.write('SIGN_FAILED: the fixture was told to fail\\n');
+      process.exit(1);
+    }
+    process.stderr.write('SOTY_SUBSTEP notarize-app cloud low\\n');
+    await sleep(500);
+    process.stderr.write('SOTY_SUBSTEP seal-app mac medium\\n');
+  }
+})();
+`
   );
   for (const name of ['gh', 'git', 'npm']) await chmod(join(bin, name), 0o755);
   for (const script of ['watch-github-run.mjs', 'sign-native-update.mjs'])
@@ -608,6 +634,13 @@ describe('a Mac package that stopped halfway is finished, not started again', ()
         join(arm.root, releaseArtifactName('macos-arm64', version)).replace(/\.dmg$/u, '.zip'),
         'arm archive'
       );
+      // Intel is finished, so nothing here has a reason to build.
+      const intelImage = join(
+        macosPaths(made.root, 'production', 'x64').root,
+        releaseArtifactName('macos-x64', version)
+      );
+      await seal(intelImage.replace(/\.dmg$/u, '.zip'), 'intel archive');
+      await seal(intelImage, 'intel image');
       const result = await made.adapter.execute('macos_package');
       expect(result).toMatchObject({ ok: false, error: { code: 'GATE_FAILED' } });
       expect(result.error.subject).toContain('MACOS_PACKAGE_INCOMPLETE');
@@ -625,7 +658,9 @@ describe('a Mac package that stopped halfway is finished, not started again', ()
       const parts = (await made.events())
         .filter(event => event.type === 'substep_started')
         .map(event => `${event.payload.substepId} ${event.payload.where} ${event.payload.load}`);
+      // No stamp came back from the shared build, so the targets go one after the other.
       expect(parts).toEqual([
+        'mac-build mac high',
         'package-mac-arm64 mac high',
         'notarize-app-arm64 cloud low',
         'seal-app-arm64 mac medium',
@@ -645,8 +680,197 @@ describe('a Mac package that stopped halfway is finished, not started again', ()
         expect(typeof event.payload.durationMs).toBe('number');
         expect(['mac', 'cloud']).toContain(event.payload.where);
       }
+      // Without a stamp nobody is told to skip a build.
+      expect((await made.calls()).some(call => call.endsWith('[stamp]'))).toBe(false);
     },
     30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'builds once for both targets and starts the second while Apple has the first',
+    async () => {
+      const made = await fixture();
+      await writeFile(join(made.root, 'stamp-enabled'), '');
+      expect(await made.adapter.execute('macos_package')).toMatchObject({ ok: true });
+      const npm = (await made.calls()).filter(call => call.startsWith('npm '));
+      // One build, and every packager told it may rely on it.
+      expect(npm[0]).toBe('npm run package:mac:prepare');
+      expect(npm.filter(call => call.includes('package:mac:prepare'))).toHaveLength(1);
+      expect(npm.slice(1).every(call => call.endsWith('[stamp]'))).toBe(true);
+      // Intel starts inside ARM's wait for the notary, not after ARM's image.
+      expect(npm.indexOf('npm run package:mac -- --arch=x64 [stamp]')).toBeGreaterThan(
+        npm.indexOf('npm run package:mac -- --arch=arm64 [stamp]')
+      );
+      expect(npm.indexOf('npm run package:mac -- --arch=x64 [stamp]')).toBeLessThan(
+        npm.indexOf('npm run package:dmg -- --arch=arm64 [stamp]')
+      );
+      expect(npm).toContain('npm run package:dmg -- --arch=x64 [stamp]');
+      const started = (await made.events())
+        .filter(event => event.type === 'substep_started')
+        .map(event => event.payload.substepId);
+      expect(started.indexOf('package-mac-x64')).toBe(started.indexOf('notarize-app-arm64') + 1);
+      // Whatever overlapped, each part that opened also closed.
+      const closed = (await made.events())
+        .filter(event => event.type === 'substep_completed')
+        .map(event => event.payload.substepId);
+      expect([...closed].sort()).toEqual([...started].sort());
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'does not start the second target when the first fails before reaching Apple',
+    async () => {
+      const made = await fixture();
+      await writeFile(join(made.root, 'stamp-enabled'), '');
+      await writeFile(join(made.root, 'fail---arch=arm64'), '');
+      const result = await made.adapter.execute('macos_package');
+      expect(result).toMatchObject({ ok: false, error: { code: 'GATE_FAILED' } });
+      expect(result.error.subject).toContain('SIGN_FAILED');
+      expect((await made.calls()).some(call => call.includes('--arch=x64'))).toBe(false);
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'goes back to one target after the other, each building for itself, when told to',
+    async () => {
+      const made = await fixture();
+      await writeFile(join(made.root, 'stamp-enabled'), '');
+      const adapter = await createStepAdapter({
+        runId,
+        version,
+        sourceSha,
+        cwd: made.root,
+        env: {
+          PATH: `${made.bin}:${previousPath ?? ''}`,
+          SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048',
+          SOTY_RELEASE_MACOS_SERIAL: '1'
+        },
+        binding,
+        allowRemote: false
+      });
+      expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
+      expect((await made.calls()).filter(call => call.startsWith('npm '))).toEqual([
+        'npm run package:mac -- --arch=arm64',
+        'npm run package:dmg -- --arch=arm64',
+        'npm run package:mac -- --arch=x64',
+        'npm run package:dmg -- --arch=x64'
+      ]);
+    },
+    30_000
+  );
+});
+
+describe('one build serves both targets only with proof it is the build that was checked', () => {
+  const wrapper = resolve('scripts/package-macos.mjs');
+  const node = (root: string, args: string[], env: Record<string, string> = {}) =>
+    spawnSync(process.execPath, [wrapper, ...args], {
+      cwd: root,
+      env: { ...process.env, ...env },
+      encoding: 'utf8'
+    });
+  async function packaging() {
+    const made = await fixture();
+    for (const name of ['zsh'])
+      await writeFile(
+        join(made.bin, name),
+        `#!/bin/sh\necho "${name} $*" >> ${join(made.root, 'calls.log')}\nexit 0\n`
+      ).then(() => chmod(join(made.bin, name), 0o755));
+    for (const script of ['verify-release.mjs', 'verify-beta-promotion.mjs'])
+      await writeFile(
+        join(made.root, 'scripts', script),
+        `import { appendFileSync } from 'node:fs';\n` +
+          `appendFileSync(${JSON.stringify(join(made.root, 'calls.log'))}, 'node ${script} ' + process.argv.slice(2).join(' ') + '\\n');\n`
+      );
+    await mkdir(join(made.root, 'apps/web/dist'), { recursive: true });
+    await writeFile(join(made.root, 'apps/web/dist/index.html'), '<html>built</html>');
+    // The stamp asks git which commit this is; that is not packaging work.
+    const calls = async () => (await made.calls()).filter(call => !call.startsWith('git '));
+    return { ...made, calls };
+  }
+  const prelude = [
+    'npm run build',
+    'node verify-release.mjs --mode=candidate',
+    'npm run verify:team-production',
+    'node verify-beta-promotion.mjs '
+  ];
+
+  itRequiring(
+    posixReleaseHost,
+    'stamps what it built and checked, and a packager holding the stamp only packages',
+    async () => {
+      const made = await packaging();
+      const stamp = join(made.root, BUILD_STAMP_FILE);
+      expect(node(made.root, ['production-prepare']).status).toBe(0);
+      expect(await made.calls()).toEqual(prelude);
+      const written = await verifyBuildStamp(made.root, stamp);
+      expect(written).toMatchObject({ schemaVersion: 1, sourceSha });
+      expect(written.gates).toEqual([
+        'npm run build',
+        'node scripts/verify-release.mjs --mode=candidate',
+        'npm run verify:team-production',
+        'node scripts/verify-beta-promotion.mjs'
+      ]);
+
+      const packaged = node(made.root, ['production', '--arch=x64'], {
+        SOTY_PACKAGE_BUILD_STAMP: stamp
+      });
+      expect(packaged.status).toBe(0);
+      // Nothing was built or asked again; only the packager ran.
+      expect((await made.calls()).slice(prelude.length)).toEqual([
+        'zsh scripts/package-mac.sh --arch=x64'
+      ]);
+      const imaged = node(made.root, ['production-dmg'], { SOTY_PACKAGE_BUILD_STAMP: stamp });
+      expect(imaged.status).toBe(0);
+      expect((await made.calls()).at(-1)).toBe('zsh scripts/package-dmg.sh --arch=arm64');
+    },
+    60_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'refuses a build that changed after it was checked, and never rebuilds over it',
+    async () => {
+      const made = await packaging();
+      const stamp = join(made.root, BUILD_STAMP_FILE);
+      expect(node(made.root, ['production-prepare']).status).toBe(0);
+      // Somebody else built into the same directory -- a beta bundle, say.
+      await writeFile(join(made.root, 'apps/web/dist/index.html'), '<html>beta</html>');
+      const before = (await made.calls()).length;
+      const refused = node(made.root, ['production', '--arch=arm64'], {
+        SOTY_PACKAGE_BUILD_STAMP: stamp
+      });
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain('PACKAGE_BUILD_STAMP_MISMATCH');
+      expect((await made.calls()).length).toBe(before);
+      await expect(verifyBuildStamp(made.root, stamp)).rejects.toThrow(
+        'PACKAGE_BUILD_STAMP_MISMATCH'
+      );
+      // A new file is a change too, and a stamp that is not there is not a stamp.
+      await writeFile(join(made.root, 'apps/web/dist/index.html'), '<html>built</html>');
+      await expect(verifyBuildStamp(made.root, stamp)).resolves.toBeTruthy();
+      await writeFile(join(made.root, 'apps/web/dist/extra.js'), '');
+      await expect(verifyBuildStamp(made.root, stamp)).rejects.toThrow('MISMATCH');
+      await expect(verifyBuildStamp(made.root, join(made.root, 'absent.json'))).rejects.toThrow(
+        'PACKAGE_BUILD_STAMP_UNREADABLE'
+      );
+    },
+    60_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'builds and checks for itself, as it always did, when handed no stamp',
+    async () => {
+      const made = await packaging();
+      expect(node(made.root, ['production', '--arch=arm64']).status).toBe(0);
+      expect(await made.calls()).toEqual([...prelude, 'zsh scripts/package-mac.sh --arch=arm64']);
+    },
+    60_000
   );
 });
 
