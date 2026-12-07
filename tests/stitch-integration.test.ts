@@ -10,6 +10,7 @@ import {
 } from '../apps/agent/src/server/diagnostics-log.js';
 import { createRestitchDelegate } from '../apps/agent/src/team-bridge/restitch.js';
 import { PreparedBodyCache } from '../apps/agent/src/stitcher/body-cache.js';
+import { topLevelLayout } from '../apps/agent/src/stitcher/body-first.js';
 import { runStitchPipeline } from '../apps/agent/src/stitcher/pipeline.js';
 import { detectStitching } from '../apps/agent/src/stitcher/plan.js';
 import { probeSource } from '../apps/agent/src/stitcher/probe.js';
@@ -137,7 +138,11 @@ async function pixelAt(file: string, seconds: number): Promise<string> {
   return Buffer.from(result.stdout, 'binary').toString('hex');
 }
 
-async function stitch(source: string, screens = SCREENS) {
+async function stitch(
+  source: string,
+  screens = SCREENS,
+  extra: { bodyFirst?: { minLeadingBytes: number } } = {}
+) {
   const probed = await probeSource(source);
   expect(probed.ok).toBe(true);
   if (!probed.ok) throw new Error(probed.error);
@@ -161,7 +166,8 @@ async function stitch(source: string, screens = SCREENS) {
     onChild: () => {},
     onStage: () => {},
     imagePathFor: async () => photo,
-    bodies: new PreparedBodyCache({ root: directory })
+    bodies: new PreparedBodyCache({ root: directory }),
+    ...extra
   });
   return { produced, plan: planned.value, detected, profile: probed.value };
 }
@@ -699,6 +705,48 @@ describeRequiring(ffmpegBinaries, 'stitching a real creative', () => {
     for (const field of ['r_frame_rate', 'avg_frame_rate', 'nb_frames'])
       expect(await videoFact(produced.stagedPath, field)).toBe(await videoFact(alone, field));
   }, 120_000);
+
+  it('lays the body first when asked, as the same media the join made', async () => {
+    const plain = await stitch(legacy);
+    const first = await stitch(legacy, SCREENS, { bodyFirst: { minLeadingBytes: 1024 } });
+    if (!plain.produced.ok) throw new Error(plain.produced.error);
+    if (!first.produced.ok) throw new Error(first.produced.error);
+    expect(await topLevelLayout(plain.produced.stagedPath)).toEqual([
+      'ftyp',
+      'moov',
+      'free',
+      'mdat'
+    ]);
+    expect(await topLevelLayout(first.produced.stagedPath)).toEqual([
+      'ftyp',
+      'mdat',
+      'mdat',
+      'moov'
+    ]);
+    // The two runs encode the same screens from the same plan, so their results are the same
+    // packets; only where they lie differs.
+    for (const track of ['v:0', 'a:0'])
+      expect(await packetTable(first.produced.stagedPath, track)).toBe(
+        await packetTable(plain.produced.stagedPath, track)
+      );
+    expect(await frameHashes(first.produced.stagedPath)).toEqual(
+      await frameHashes(plain.produced.stagedPath)
+    );
+    // And the pipeline's own verification holds for the file that ships.
+    const measured = await measureSegment(first.produced.stagedPath);
+    expect(measured?.frameCount).toBe(first.produced.verification.frameCount);
+    // A body too small to fill a part is left alone: the gain is the only reason to move it.
+    const small = await stitch(legacy, SCREENS, {
+      bodyFirst: { minLeadingBytes: 16 * 1024 * 1024 }
+    });
+    if (!small.produced.ok) throw new Error(small.produced.error);
+    expect(await topLevelLayout(small.produced.stagedPath)).toEqual([
+      'ftyp',
+      'moov',
+      'free',
+      'mdat'
+    ]);
+  }, 180_000);
 
   it('finds a long screen held on a detailed photograph', async () => {
     const probed = { ok: true as const, value: unwrap(await probeSource(photoTail)) };

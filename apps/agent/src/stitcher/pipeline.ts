@@ -9,7 +9,7 @@
  */
 
 import path from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { rename, writeFile } from 'node:fs/promises';
 import type { ChildProcess } from 'node:child_process';
 import type {
   SourceProfile,
@@ -23,6 +23,7 @@ import { ffmpegPath } from '../ffmpeg/tools.js';
 import { buildConcatArgs, concatListContents, GROUPED_SAMPLES } from '../ffmpeg/stitch-presets.js';
 import { audioShapeDisagreements, measureAudioShape } from './audio-shape.js';
 import { PreparedBodyCache } from './body-cache.js';
+import { writeBodyFirst } from './body-first.js';
 import { buildScreenSegment } from './segments.js';
 import { ensureSilenceBank } from './silence.js';
 import { runTool, toolSucceeded } from './run.js';
@@ -65,6 +66,13 @@ export interface PipelineContext {
   bodies: PreparedBodyCache;
   /** The source's verified content identity, so equal bytes share one prepared body. */
   sourceIdentity?: string | null;
+  /**
+   * Lay the result out with the body's bytes first (body-first.ts), when that leaves at least
+   * `minLeadingBytes` at the head of the file the same for every variation of the source.
+   * Only for a result that is uploaded to a storage that can copy those bytes; absent, the
+   * file stays as the join wrote it, index first.
+   */
+  bodyFirst?: { minLeadingBytes: number } | null;
 }
 
 export type PipelineResult =
@@ -405,6 +413,31 @@ export const runStitchPipeline: StitchPipeline = async context => {
     // A missing file is the next step's to report (it is what installs the output).
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
       return { ok: false, error: 'STITCH_JOIN_FAILED' };
+  }
+  if (context.bodyFirst) {
+    // After the verification and the cleaning, so what is rearranged is exactly what was
+    // measured; the rearranging proves for itself that every sample came through.
+    const startedAt = performance.now();
+    const rearranged = path.join(workDir, 'result-body-first.mp4');
+    const laid = await writeBodyFirst({
+      joined: staged,
+      output: rearranged,
+      segments,
+      bodyIndex: segments.indexOf(body.value.path),
+      minLeadingBytes: context.bodyFirst.minLeadingBytes,
+      signal: context.signal
+    });
+    if (!laid.ok && laid.reason === 'cancelled') return { ok: false, error: 'STITCH_CANCELLED' };
+    // A refusal costs nothing but the gain: the joined file is the result, as it always was.
+    if (laid.ok) await rename(rearranged, staged);
+    diagnostics.record('stitcher', 'result_body_first', {
+      ...identity,
+      applied: laid.ok,
+      ...(laid.ok
+        ? { leadingMiB: Math.floor(laid.leadingBytes / (1024 * 1024)) }
+        : { reason: laid.reason }),
+      durationBucket: durationBucket(performance.now() - startedAt)
+    });
   }
   completedPhase();
   return { ok: true, stagedPath: staged, verification };

@@ -35,6 +35,7 @@ import {
   type StitchUnsupportedReason,
   type TeamRestitchDefaults,
   RESTITCH_DETECTOR_VERSION,
+  SPACE_STORAGE_LIMITS,
   STITCH_ERROR_CODES
 } from '@video-compressor/shared';
 import { hevcRestitchSource } from '@video-compressor/shared';
@@ -86,7 +87,16 @@ export interface RestitchDelegateDeps {
   pipeline?: StitchPipeline;
   threads?: () => number | null;
   compatibility?: Pick<HevcCompatibility, 'prepare'>;
+  /**
+   * Whether a result that goes up to an R2 space is laid out with the body's bytes first, so
+   * the storage can copy them from another variation (stitcher/body-first.ts). Off unless a
+   * caller says otherwise, and never said for a result that goes to somebody's disk.
+   */
+  bodyFirst?: () => boolean;
 }
+
+/** An R2 space names a file by its content id; Drive names a version some other way. */
+const SPACE_CONTENT_ID = /^[a-f0-9]{64}$/u;
 
 /**
  * What the run found, when it had to look.
@@ -494,6 +504,12 @@ export function createRestitchDelegate(
           compatible ? 75 + Math.round(fraction * 15) : 45 + Math.round(fraction * 45)
         ),
       sourceIdentity,
+      // Only where it can pay: a source of an R2 space means the result goes up to one, in
+      // parts of this size, and a part is copied whole or not at all.
+      bodyFirst:
+        deps.bodyFirst?.() && SPACE_CONTENT_ID.test(input.sourceVersion ?? '')
+          ? { minLeadingBytes: SPACE_STORAGE_LIMITS.defaultPartBytes }
+          : null,
       imagePathFor: async id =>
         id === automaticFrameId && automaticFramePath
           ? automaticFramePath

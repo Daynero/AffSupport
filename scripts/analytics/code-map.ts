@@ -659,6 +659,11 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     check:
       'A copied body ended gapMs apart from its sound and was copied again with the sound fitted; at names the part. A body_recovery_started after it means the fit did not pass and the picture was re-encoded.'
   },
+  'stitcher:result_body_first': {
+    files: [AGENT_STITCH_PIPELINE],
+    check:
+      'Only on a computer with SOTY_RESTITCH_BODY_FIRST=1 and an R2 source. applied=false keeps the joined file, index first; reason says why (small: the body is under one upload part).'
+  },
   'stitcher:pipeline_stage_started': {
     files: [AGENT_STITCH_PIPELINE, AGENT_STITCH_SILENCE, AGENT_STITCH_BODY],
     check:
