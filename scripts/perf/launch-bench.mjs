@@ -373,7 +373,8 @@ select coalesce(jsonb_agg(e), '[]') from (
     from public.team_operations o, t
    where o.team_id = t.team and o.created_at >= t.since
   union all
-  select 'copy', left(c.id::text, 8), c.state, null, null
+  select 'copy', left(c.id::text, 8), c.state, null,
+         jsonb_build_object('invocation', c.fence, 'held', c.lease_owner is not null)
     from private.catalog_video_r2_copies c, t
    where c.team_id = t.team and c.created_at >= t.since
   union all
@@ -422,6 +423,28 @@ async function trashInPage({ teamId, ids }) {
         failed += 1;
       });
   return failed;
+}
+
+/** Per copy: when each state began, how many worker invocations it took and where it yielded. */
+function copyLines(events) {
+  const copies = new Map();
+  for (const one of events.filter(event => event.kind === 'copy')) {
+    const copy = copies.get(one.id) ?? { first: {}, invocations: 0, yields: [], held: false };
+    copy.first[one.state] ??= one.at;
+    copy.invocations = Math.max(copy.invocations, one.extra?.invocation ?? 0);
+    if (copy.held && !one.extra?.held && one.state !== 'ready')
+      copy.yields.push(`${one.state}@${one.at.toFixed(1)}`);
+    copy.held = Boolean(one.extra?.held);
+    copies.set(one.id, copy);
+  }
+  const at = value => (value == null ? '—' : value.toFixed(1));
+  const span = (from, to) => (from == null || to == null ? '—' : (to - from).toFixed(1));
+  return [...copies].map(
+    ([id, { first, invocations, yields }]) =>
+      `${id}  planned ${at(first.planned)}  uploading ${at(first.uploading)}  verifying ${at(first.verifying)}  ready ${at(first.ready)}` +
+      `  | upload ${span(first.uploading, first.verifying)} s, verify ${span(first.verifying, first.ready)} s` +
+      `  | invocations ${invocations}, yields ${yields.join(' ') || 'none'}`
+  );
 }
 
 /** The agent's object transfers during the run (see agent-fetch-log.mjs). */
@@ -522,6 +545,7 @@ function report(option, result, calls, events, detail) {
     lines.push(
       `${seconds(one.from)} → ${one.to == null ? '      —' : seconds(one.to)}  ${one.state} (attempts ${one.attempts})`
     );
+  lines.push('', '## R2 copy timeline (400 ms poll)', ...copyLines(events));
   lines.push('', '## Catalog intents (created → last write)');
   for (const one of detail.intents)
     lines.push(
