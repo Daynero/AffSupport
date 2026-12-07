@@ -4889,3 +4889,10 @@ private.prune_catalog_intent_parts(integer);`. Parts already deleted are not res
 migration's header lists who could still read which part and why none does when it is deleted.
 It stops the table's growth; it does not shrink its files (that would take a VACUUM FULL, an
 exclusive lock — not run).
+
+## 20261230260000 — the quick catalog receipt names a running row's stage
+
+Adds `private.quick_catalog_row_stage(uuid, uuid, uuid)` and patches `private.quick_catalog_receipt`
+in place with one field, `stage`, beside `state`. Undo: patch the receipt back (remove the two
+lines of the `'stage'` entry from its live body, keeping any other branch's fields) and drop the
+helper. Read-only; no data changes. The page treats a missing `stage` as before.
