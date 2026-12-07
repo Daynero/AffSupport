@@ -177,6 +177,7 @@ function harness(
     state?: string;
     uploadId?: string | null;
     budgetMs?: number;
+    moveBudgetBytes?: number;
     msPerRead?: number;
     nosniff?: boolean;
     driveChanges?: number;
@@ -366,6 +367,8 @@ function harness(
     driveFor,
     ...(options.space && !options.space.noBucket ? { spaceFor } : {}),
     budgetMs: options.budgetMs ?? 60_000,
+    // Whole copies in one invocation unless a test bounds it (the real bound is 48 MiB).
+    moveBudgetBytes: options.moveBudgetBytes ?? Number.MAX_SAFE_INTEGER,
     random: () => 0.5,
     now: () => clock
   };
@@ -827,6 +830,15 @@ describe('catalog video resumable integrity acceptance', () => {
       } else expect(memory.value?.finalMd5).toBe(md5Hex(h.source));
     }
   );
+
+  it('yields once it has moved its share of bytes instead of running into the CPU limit', async () => {
+    // perf/r2-copy-cpu: the Edge runtime kills a worker at 2 s of CPU, before it can yield.
+    const h = harness({ moveBudgetBytes: 0 });
+    const result = await runCatalogVideoR2Worker(h.deps);
+    // Always one part forward, then the budget stops it.
+    expect(result).toMatchObject({ outcome: 'yielded', partsDone: 1, totalParts: 4 });
+    expect(h.trace.some(([name]) => name === 'service_catalog_video_r2_yield')).toBe(true);
+  });
 
   it('completes a staged copy even when Drive disappears before final verification', async () => {
     const first = harness({ budgetMs: 12050, msPerRead: 20 });

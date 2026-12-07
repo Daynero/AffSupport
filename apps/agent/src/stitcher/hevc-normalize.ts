@@ -5,6 +5,7 @@ import { type SourceProfile } from '@video-compressor/shared';
 import { ffmpegPath, ffprobePath } from '../ffmpeg/tools.js';
 import { activeThreadBudget, scaled } from '../power/spawn.js';
 import { diagnostics, durationBucket } from '../server/diagnostics-log.js';
+import { heavyEncodeTurn } from './heavy-encode.js';
 import { probeSource } from './probe.js';
 import { runTool, toolSucceeded } from './run.js';
 import { hdrFilter, writeHdrLuts, type HdrPrimaries, type HdrTransfer } from './hevc-color.js';
@@ -97,15 +98,21 @@ export class HevcCompatibility {
           diagnostics.record('stitcher', 'hevc_normalization_stage', { ...props(), stage });
           if (stage === 'converting' || stage === 'verifying') input.onStage?.(stage);
         },
-        produce: (directory, source, signal, progress, verifying) =>
-          convert(
-            directory,
-            source,
-            signal,
-            input.threads ?? activeThreadBudget(),
-            progress,
-            verifying
-          )
+        produce: async (directory, source, signal, progress, verifying) => {
+          // Its own time limit starts with its turn, not with the wait for it.
+          const made = await heavyEncodeTurn(signal, () =>
+            convert(
+              directory,
+              source,
+              signal,
+              input.threads ?? activeThreadBudget(),
+              progress,
+              verifying
+            )
+          );
+          if (made === null) throw new Error('PROCESS_CANCELED');
+          return made;
+        }
       });
       diagnostics.record('stitcher', 'hevc_normalization_completed', {
         ...props(),

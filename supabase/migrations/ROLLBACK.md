@@ -4826,6 +4826,80 @@ functions and the table. Pages without the lease keep preparing one video at a t
 `private.is_storage_r2_pilot_user(coalesce(auth.uid(), team.owner_id))` in the pilot branch.
 Also forces RLS on `public.team_catalog_sheet_pins` (undo: `no force row level security`).
 
+## 20261230300000 — a bulk launch's catalogs go on pass after pass
+
+Adds `private.recovery_route_wakes` and `public.service_wake_launch_recovery(boolean, boolean)`.
+Undo after 20261230310000's undo (its fan-out throttle keeps a row in the table):
+`drop function public.service_wake_launch_recovery(boolean, boolean)`, then
+`drop table private.recovery_route_wakes`. An Edge Function that still calls the wake reads the
+missing function as «not woken» and the per-minute cron picks the rest up, as before.
+
+**`private.wake_launch_recovery()` is the base function of 20261226920000: do NOT drop or
+replace it.** This migration and the ones after it only call it, as 20261226920000's ready-video
+wake and 20261229110000's quick hand-off do. Without it every such wake fails and a Launch waits
+for the per-minute pass (beta, 2026-12-07: 45 and 57 s between stages, the safety net failing
+with «function private.wake_launch_recovery() does not exist»).
+
+## 20261230310000 — quick catalogs in several invocations, woken on their own route
+
+Replaces `public.service_claim_quick_catalog_rows` (adds `p_room`) and
+`public.service_wake_quick_catalogs` (adds `p_fan_out`, `p_invocations`; wakes `/drive-ops/quick-catalogs/drain`
+instead of the recovery route), adds `private.wake_quick_catalog_drain()`. Undo after
+20261230320000's undo (its triggers call the new wake): drop the 5-argument claim and the
+`(boolean, integer)` wake, re-create both from 20261229110000 (4-argument claim, no-argument wake), drop
+`private.wake_quick_catalog_drain()`, `delete from private.recovery_route_wakes where route =
+'quick-fan-out'`. drive-ops may stay: a claim with `p_room` answered PGRST202 is sent again
+without it, and a fan-out wake that fails reads as «not woken».
+
+## 20261230320000 — a registered variation wakes the catalog waiting for it
+
+Adds `private.wake_space_variant_waiters(uuid)`, the triggers
+`space_variant_registered_wakes_waiters` on `private.space_catalog_variants` and
+`catalog_registered_wakes_quick_row` on `private.catalog_generation_intents` with their two
+functions, and the variant-registered branch of `public.service_settle_quick_catalog_row`
+(`copy_turned_ready`). Undo: drop both triggers and the three functions, then re-create
+`public.service_settle_quick_catalog_row` from `pg_get_functiondef` with the block this migration
+inserted removed (from its `-- 20261230320000:` comment to the `);` closing that `exists`; the
+body is otherwise 20261227500000's). Without them a waiting row is due again on its own 15 s
+retry, as before; nothing stored changes.
+
+## 20261230330000 — a quick row's lease is renewed and lasts 90 s
+
+Adds `public.service_renew_quick_catalog_row(uuid, uuid, integer)` and turns the claim's lease
+from 180 s to 90 s in place. Undo before drive-ops goes back to a version without renewal: put
+`interval '180 seconds'` back in `public.service_claim_quick_catalog_rows` (pg_get_functiondef,
+the one `lease_until = clock_timestamp() + interval '90 seconds'`), then drop the renewal
+function. drive-ops may stay: it reads the missing function as «nothing to renew».
+
+## 20261230340000 — every 10 s, due catalog work nothing is doing is woken
+
+Adds `private.recovery_safety_net()` and the pg_cron job `soty-recovery-safety-net`
+(`'10 seconds'`): it calls `private.invoke_catalog_updater_worker()` for catalog update rounds
+that came due, `service_wake_quick_catalogs()` and `private.wake_launch_recovery()`. Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-recovery-safety-net'`, then
+`drop function private.recovery_safety_net()`. The per-minute `wishly-catalog-updater` stays
+the fallback, as before; nothing else depends on the function. The functions it calls are not
+its own and stay (`private.wake_launch_recovery()` is 20261226920000's).
+
+## 20261230350000 — a copy turning ready wakes the route of what waits for it
+
+Replaces the body of `private.catalog_video_r2_ready_wakes_waiters()` (same trigger, same
+signature). Undo: run the `create or replace function private.catalog_video_r2_ready_wakes_waiters()`
+of `20261226620000_catalog_copy_wake_spares_backoff.sql` again: the gates it opens are the same,
+and its wake is `private.invoke_catalog_updater_worker()` for every copy. Nothing else depends on
+the new body; it calls `service_wake_quick_catalogs(boolean, integer)` (20261230310000) and
+`service_wake_launch_recovery` (20261230300000), so undo this before either of those.
+
+## 20261230360000 — a copy turning ready wakes the Launch that waits for it
+
+Replaces the body of `private.catalog_video_r2_ready_wakes_waiters()` again (same trigger, same
+signature): `accepted` generations are opened too (a Launch waiting for its videos parks as
+`accepted`/`catalog_planning`), the Launch route is also woken for one already due and free, and
+the route's 2 s throttle is read before the recovery listing. Undo: run the
+`create or replace function private.catalog_video_r2_ready_wakes_waiters()` of
+`20261230350000_copy_ready_wakes_its_route.sql` again; a Launch waiting for a copy then waits for
+the 10 s safety net (about 20 s on beta).
+
 ## 20261230600000 — a computer that went to sleep no longer spends a variant's retries
 
 Patches `private.retry_failed_catalog_video_variant` at one seam: before the abandoned run is

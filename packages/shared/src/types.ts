@@ -75,6 +75,7 @@ export {
   spaceStorageAgentSupported,
   teamPosterFrameSupported,
   teamProcessPauseSupported,
+  teamRestitchParallelSupported,
   toolContractCompatible,
   MIN_POWER_CONTRACT,
   SPACE_STORAGE_AGENT_CONTRACT,

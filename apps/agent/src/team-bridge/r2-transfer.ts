@@ -108,6 +108,13 @@ export class SpaceR2Transfer {
   readonly #sourceCache: Pick<TeamSourceCache, 'placeContent' | 'keepContent'> | null;
   readonly #threadBudget: () => number | null;
   readonly #retryDelayMs: number;
+  /**
+   * Sources being read from R2 right now, by content. Variations of one video handed over
+   * together each asked for it at the same moment, found the cache empty and read it whole —
+   * three reads of the same 42 MB in a pool of three (measured). The later ones wait for the
+   * first and are placed from the cache it fills; if that read fails they read for themselves.
+   */
+  readonly #reading = new Map<string, Promise<void>>();
 
   constructor(options: SpaceTransferOptions = {}) {
     this.#fetch = options.fetchImpl ?? fetch;
@@ -146,22 +153,43 @@ export class SpaceR2Transfer {
         await rm(workspace, { recursive: true, force: true });
       };
     })();
+    const reading = `${source.contentId}:${source.bytes}`;
+    let finished = () => {};
     try {
       if (this.#sourceCache) {
         const held = path.join(workspace, 'source-held.bin');
-        if (await this.#sourceCache.placeContent(source.contentId, source.bytes, held, signal)) {
-          request.onProgress?.(source.bytes, source.bytes);
-          // The held copy's MD5 for delegates that key on it; read once from disk.
-          const facts = await spaceContentOfFile(held, source.bytes, signal);
-          return {
-            workspace,
-            file: held,
-            sizeBytes: source.bytes,
-            sourceVersion: source.contentId,
-            sourceChecksum: facts.md5,
-            cleanup
-          };
+        for (;;) {
+          const placed = await this.#sourceCache.placeContent(
+            source.contentId,
+            source.bytes,
+            held,
+            signal
+          );
+          if (placed) {
+            request.onProgress?.(source.bytes, source.bytes);
+            return {
+              workspace,
+              file: held,
+              sizeBytes: source.bytes,
+              sourceVersion: source.contentId,
+              // The MD5 delegates key on, from the same read that verified the held copy.
+              sourceChecksum: placed.md5,
+              cleanup
+            };
+          }
+          const other = this.#reading.get(reading);
+          if (!other) break;
+          await settledOrAborted(other, signal);
+          throwIfAborted(signal);
         }
+        // No await between the look above and this: exactly one run becomes the reader.
+        const mine = new Promise<void>(resolve => (finished = resolve));
+        this.#reading.set(reading, mine);
+        const release = finished;
+        finished = () => {
+          if (this.#reading.get(reading) === mine) this.#reading.delete(reading);
+          release();
+        };
       }
 
       const file = path.join(workspace, 'source.bin');
@@ -244,6 +272,8 @@ export class SpaceR2Transfer {
     } catch (error) {
       await cleanup().catch(() => undefined);
       throw error;
+    } finally {
+      finished();
     }
   }
 
@@ -755,6 +785,22 @@ function mapped(error: unknown): unknown {
 
 function throwIfAborted(signal: AbortSignal) {
   if (signal.aborted) throw signal.reason ?? new Error('PROCESS_CANCELED');
+}
+
+/** Resolves when `work` has ended either way, or at once when the run is aborted. */
+function settledOrAborted(work: Promise<void>, signal: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const stop = () => resolve();
+    signal.addEventListener('abort', stop, { once: true });
+    void work.finally(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    });
+  });
 }
 
 async function pause(ms: number, signal: AbortSignal): Promise<void> {

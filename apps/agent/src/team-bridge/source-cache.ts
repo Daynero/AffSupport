@@ -122,32 +122,37 @@ export class TeamSourceCache {
     return path.join(this.#directory, `space-${contentId}-${sizeBytes}.bin`);
   }
 
-  /** As `place`, verified by recomputing the content id of the placed copy. */
+  /**
+   * As `place`, verified by recomputing the content id of the placed copy; null when there is
+   * none. The one read that proves the copy also yields its MD5, and it is handed back: the
+   * transfer names the source by it, and reading a held video a second time for a number this
+   * pass already had cost every variation of a catalog a full pass over its source.
+   */
   async placeContent(
     contentId: string,
     sizeBytes: number,
     destination: string,
     signal: AbortSignal
-  ): Promise<boolean> {
+  ): Promise<{ md5: string } | null> {
     if (!validContentId(contentId) || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1)
-      return false;
+      return null;
     const held = this.contentPathFor(contentId, sizeBytes);
     try {
       const stats = await stat(held);
-      if (!stats.isFile() || stats.size !== sizeBytes) return false;
+      if (!stats.isFile() || stats.size !== sizeBytes) return null;
       await placeFile(held, destination);
       signal.throwIfAborted();
-      if ((await spaceContentOfFile(destination, sizeBytes, signal)).contentId !== contentId)
-        throw new Error('CHECKSUM_MISMATCH');
+      const facts = await spaceContentOfFile(destination, sizeBytes, signal);
+      if (facts.contentId !== contentId) throw new Error('CHECKSUM_MISMATCH');
       const now = new Date();
       await utimes(held, now, now).catch(() => undefined);
-      return true;
+      return { md5: facts.md5 };
     } catch (error) {
       await rm(destination, { force: true }).catch(() => undefined);
       if (error instanceof Error && error.message === 'CHECKSUM_MISMATCH')
         await rm(held, { force: true }).catch(() => undefined);
       if (signal.aborted) throw signal.reason ?? new Error('PROCESS_CANCELED');
-      return false;
+      return null;
     }
   }
 

@@ -87,7 +87,7 @@ import { TeamPosterBridge } from './team-bridge/poster.js';
 import { SpaceDerivativeBridge } from './team-bridge/r2-derivatives.js';
 import { CreativeLibraryProcessBridge } from './team-bridge/library.js';
 import { fetchSourceRange } from './team-bridge/r2-transfer.js';
-import { TeamTransferClient } from './team-bridge/transfer.js';
+import { createCachedSpaceTransfer, TeamTransferClient } from './team-bridge/transfer.js';
 import { TeamSourceCache } from './team-bridge/source-cache.js';
 import { defaultQualityForInstalledModels, whisperAvailable } from './whisper/tools.js';
 import { sweepAbandonedTempDirectories } from './whisper/transcriber.js';
@@ -585,6 +585,13 @@ const teamTransfer = new TeamTransferClient();
  */
 const teamSourceCache = new TeamSourceCache();
 /*
+ * R2: the tools and the look-ahead read a video this computer holds from disk, and a tool's
+ * output stays where the poster job looks for it (see `createCachedSpaceTransfer`). Pictures
+ * and downloads keep `teamTransfer`: a downloaded file is handed to the person, and what they
+ * do to it afterwards must never be the cache's copy.
+ */
+const teamCachedTransfer = createCachedSpaceTransfer({ sourceCache: teamSourceCache });
+/*
  * 015 — the delegate a re-stitched download runs.
  *
  * Kept beside the others rather than inside `createTeamProcessDelegates`, because it needs
@@ -620,7 +627,7 @@ const teamDelegates = {
   restitch: restitchDelegate
 };
 const teamProcessBridge = new TeamProcessBridge({
-  transfer: teamTransfer,
+  transfer: teamCachedTransfer,
   delegates: teamDelegates,
   events: teamOperationEvents
 });
@@ -808,7 +815,7 @@ const teamDownloadBridge = new TeamDownloadBridge({
  * what it finds is read back over its own route, because the event channel carries no content.
  */
 const teamRestitchPrepareBridge = new RestitchPrepareBridge({
-  transfer: teamTransfer,
+  transfer: teamCachedTransfer,
   events: teamOperationEvents
 });
 const nativeRestitchController = hasCapability('team-background-recovery-actor-bound')

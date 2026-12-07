@@ -81,6 +81,12 @@ const OUTPUT_TICKET_USES = 240;
 /** Uses of the read ticket: the first files URL and a fresh one each time its grant lapses. */
 const SOURCE_TICKET_USES = 64;
 const NAME_RESERVATION_MS = 30 * 60 * 1000;
+/**
+ * How many names held by runs in progress a "keep both" start steps over before it gives up.
+ * A page hands the agent three variations at a time and the background agent one more; eight
+ * leaves room for two pages of one space doing it at once.
+ */
+const HELD_NAME_RETRIES = 8;
 
 export interface ProcessDeps {
   /** The signed-in member for `/process/start`; null on the agent's ticketed routes. */
@@ -347,34 +353,61 @@ export async function openSpaceProcess(
   if (!facts.category || !tool.categories.some(category => category === facts.category))
     return refuse('INVALID_INPUT');
   if (facts.sizeBytes > AGENT_INTAKE_MAX_BYTES) return refuse('TOO_LARGE');
-  const plan = buildUploadConflictPlan(
-    {
-      teamId: command.teamId,
-      destinationFolderId: facts.destinationFolderId,
-      name: command.outputName,
-      mimeType: tool.outputMimeType,
-      sizeBytes: 0,
-      conflictMode: command.conflictMode,
-      replaceMaterialId: null,
-      versionOfMaterialId: null,
-      idempotencyKey: command.idempotencyKey
-    },
-    facts.childNames.map(name => ({ materialId: '', name }))
-  );
-  const started = firstRow(
-    await call(deps.rpc, 'service_start_team_operation', {
-      p_team: command.teamId,
-      p_actor: actorId,
-      p_kind: 'process',
-      p_idempotency_key: command.idempotencyKey,
-      p_request_nonce: `request:${command.idempotencyKey}`,
-      p_source_material: command.materialId,
-      p_destination_folder: facts.destinationFolderId,
-      p_reserved_name_key: plan.reservationKey,
-      p_reservation_expires_at: new Date(Date.now() + NAME_RESERVATION_MS).toISOString(),
-      p_bytes_total: facts.sizeBytes
-    })
-  );
+  const planName = (existing: { materialId: string; name: string }[]) =>
+    buildUploadConflictPlan(
+      {
+        teamId: command.teamId,
+        destinationFolderId: facts.destinationFolderId,
+        name: command.outputName,
+        mimeType: tool.outputMimeType,
+        sizeBytes: 0,
+        conflictMode: command.conflictMode,
+        replaceMaterialId: null,
+        versionOfMaterialId: null,
+        idempotencyKey: command.idempotencyKey
+      },
+      existing
+    );
+  /*
+   * The folder's files are not the only names taken: a run still being made holds its output
+   * name too, and it is not a file until it finishes. Variations of one video handed to the
+   * agent together all ask for the same name («clip restitched 1.mp4» for the first of each
+   * catalog), and every one after the first was refused NAME_CONFLICT. "Keep both" already says
+   * what to do with a taken name, so the refused name is counted as taken and the plan is drawn
+   * again — a number is added, exactly as for a file that is already there.
+   */
+  const taken = facts.childNames.map(name => ({ materialId: '', name }));
+  let plan = planName(taken);
+  let started: Record<string, unknown> | null;
+  for (let refused = 0; ; refused += 1) {
+    try {
+      started = firstRow(
+        await call(deps.rpc, 'service_start_team_operation', {
+          p_team: command.teamId,
+          p_actor: actorId,
+          p_kind: 'process',
+          p_idempotency_key: command.idempotencyKey,
+          p_request_nonce: `request:${command.idempotencyKey}`,
+          p_source_material: command.materialId,
+          p_destination_folder: facts.destinationFolderId,
+          p_reserved_name_key: plan.reservationKey,
+          p_reservation_expires_at: new Date(Date.now() + NAME_RESERVATION_MS).toISOString(),
+          p_bytes_total: facts.sizeBytes
+        })
+      );
+      break;
+    } catch (cause) {
+      if (
+        command.conflictMode !== 'keep_both' ||
+        refused >= HELD_NAME_RETRIES ||
+        !(cause instanceof TeamFunctionError) ||
+        cause.code !== 'NAME_CONFLICT'
+      )
+        throw cause;
+      taken.push({ materialId: '', name: plan.name });
+      plan = planName(taken);
+    }
+  }
   const operationId = started && text(started, 'operation_id');
   if (!started || !operationId || !isSpaceUuid(operationId)) return refuse('INVALID_RESPONSE');
   const opened: OpenedSpaceProcess = {
