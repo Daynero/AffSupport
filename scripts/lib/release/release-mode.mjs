@@ -101,8 +101,10 @@ export function activeReleaseMode(env = process.env, isAlive = processExists) {
  * and a rehearsal, a sandbox or a test never puts a card in front of them.
  *
  * @param {{runId: string, runDirectory: string, sourceSha?: string, version?: string | null, state?: string, runnerRoot: string, targetKind?: string, dryRun?: boolean}} run
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {{scratchRoots?: readonly string[]}} [options]
  */
-export function writeCurrentRelease(run, env = process.env) {
+export function writeCurrentRelease(run, env = process.env, { scratchRoots = SCRATCH_ROOTS } = {}) {
   const startedAt = new Date().toISOString();
   atomicWrite(path.join(run.runnerRoot, 'current-release.json'), {
     schemaVersion: 1,
@@ -114,7 +116,7 @@ export function writeCurrentRelease(run, env = process.env) {
     startedAt
   });
   const global = globalPointerFile(env);
-  if (!global || !globalPointerApplies(run)) return;
+  if (!global || !globalPointerApplies(run, scratchRoots)) return;
   try {
     atomicWrite(global, {
       schemaVersion: 1,
@@ -127,6 +129,15 @@ export function writeCurrentRelease(run, env = process.env) {
   }
 }
 
+/** Temporary directories: a runner root under one is a rehearsal. */
+export const SCRATCH_ROOTS = Object.freeze([
+  tmpdir(),
+  '/tmp',
+  '/private/tmp',
+  '/var/folders',
+  '/private/var/folders'
+]);
+
 /** How long a finished release stays on the owner's FocusBar. */
 export const CURRENT_RELEASE_LINGER_MS = 30 * 60_000;
 
@@ -136,12 +147,13 @@ export const CURRENT_RELEASE_LINGER_MS = 30 * 60_000;
  * simulation outside vitest puts its runs.
  *
  * @param {{targetKind?: string, dryRun?: boolean, runnerRoot?: string}} run
+ * @param {readonly string[]} [scratchRoots]
  */
-export function globalPointerApplies(run) {
+export function globalPointerApplies(run, scratchRoots = SCRATCH_ROOTS) {
   if (run.targetKind !== 'production' || run.dryRun === true) return false;
   if (!run.runnerRoot) return true;
   const root = path.resolve(run.runnerRoot);
-  return ![tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders'].some(
+  return !scratchRoots.some(
     scratch => root === path.resolve(scratch) || root.startsWith(`${path.resolve(scratch)}${path.sep}`)
   );
 }

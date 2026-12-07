@@ -153,14 +153,18 @@ describe('release mode', () => {
     const directory = await mkdtemp(join(tmpdir(), 'liveness-pointer-'));
     try {
       const global = join(directory, 'global.json');
+      // A real production release; the test's temporary root stands in for
+      // release/automation, so no directory counts as scratch here.
       writeCurrentRelease(
         {
           runId: 'run',
           runDirectory: join(directory, 'run'),
           runnerRoot: directory,
-          state: 'queued'
+          state: 'queued',
+          targetKind: 'production'
         },
-        { SOTY_RELEASE_CURRENT_FILE: global }
+        { SOTY_RELEASE_CURRENT_FILE: global },
+        { scratchRoots: [] }
       );
       expect(
         JSON.parse(await readFile(join(directory, 'current-release.json'), 'utf8'))
@@ -173,8 +177,14 @@ describe('release mode', () => {
         runId: 'run'
       });
       writeCurrentRelease(
-        { runId: 'other', runDirectory: directory, runnerRoot: directory },
-        { VITEST: 'true' }
+        {
+          runId: 'other',
+          runDirectory: directory,
+          runnerRoot: directory,
+          targetKind: 'production'
+        },
+        { VITEST: 'true' },
+        { scratchRoots: [] }
       );
       expect(existsSync(global)).toBe(true);
       expect(JSON.parse(await readFile(global, 'utf8')).runId).toBe('run');
