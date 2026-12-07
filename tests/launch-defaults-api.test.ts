@@ -39,7 +39,8 @@ it('routes scopes to distinct RPCs and sends only reusable values, including man
     p_config: { budgetMode: 'manual', budgets: [10, 25, 30], minBudget: 10 },
     p_sub_config: config.subConfig
   });
-  expect(args.p_config.originalUrl).toBe('SYNTHETIC_PRIVATE_URL');
+  // The link is typed for every launch: never saved with an offer or the space.
+  expect(args.p_config).not.toHaveProperty('originalUrl');
   expect(args.p_config.launchDate).toBe(config.launchDate);
   expect(args.p_config.timezone).toBe(config.timezone);
   for (const key of ['offerId', 'agentRowId', 'materialId', 'creativeAlias', 'subConfig'])
@@ -76,4 +77,18 @@ it('distinguishes a missing profile from failed or malformed reads', async () =>
     version: '1'
   });
   expect(rpc).toHaveBeenLastCalledWith('get_launch_defaults', { p_team: 'team' });
+});
+
+it('does not read back a link an older profile kept', async () => {
+  const config = launchConfig();
+  rpc.mockResolvedValue({
+    data: {
+      version: '3',
+      config: { age: 40, originalUrl: 'https://old.example/offer' },
+      subConfig: config.subConfig
+    },
+    error: null
+  });
+  const profile = await launchApi.defaults('team', 'offer');
+  expect(profile?.config).toEqual({ age: 40 });
 });
