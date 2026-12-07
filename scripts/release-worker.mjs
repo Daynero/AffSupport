@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { getPriority, loadavg, setPriority } from 'node:os';
 import path from 'node:path';
@@ -13,11 +14,16 @@ import { startLeaseServer, leaseSocketPath } from './lib/release/lease-server.mj
 import { boundedDiagnostic, diagnosticFingerprint } from './lib/release/diagnostics.mjs';
 import { enqueueHandoff } from './lib/release/handoff.mjs';
 import { processIdentity } from './lib/release/target-ownership.mjs';
-import { loadSnapshot, runDirectory, saveSnapshot } from './lib/release/store.mjs';
+import { loadSnapshot, runDirectory, saveSnapshot, snapshotPath } from './lib/release/store.mjs';
 import { activeBinding } from './lib/release/bindings.mjs';
 import { createWorkerAdmission, installedProbeFrom } from './lib/release/worker-admission.mjs';
 import { currentSubstep, writeWorkerExit } from './lib/release/worker-health.mjs';
-import { enterReleaseMode, leaveReleaseMode } from './lib/release/release-mode.mjs';
+import {
+  enterReleaseMode,
+  leaveReleaseMode,
+  readCurrentRelease,
+  settleCurrentRelease
+} from './lib/release/release-mode.mjs';
 import { keepAwake } from './lib/release/unattended.mjs';
 import {
   adoptWorktree,
@@ -378,7 +384,17 @@ if (invokedDirectly) {
       } catch {
         // A missing /tmp record is already the state we want.
       }
+      // The owner's FocusBar pointer goes with the driver, unless it finished.
+      let state = null;
+      try {
+        state = JSON.parse(readFileSync(snapshotPath(runId), 'utf8')).state ?? null;
+      } catch {
+        // No snapshot: not completed.
+      }
+      settleCurrentRelease({ runId, state });
     };
+    // An earlier release's lingering card is gone by the time this one runs.
+    readCurrentRelease();
     process.once('exit', leaveRecord);
     const crash = error => {
       exitReason = `worker crashed: ${messageOf(error)}`;

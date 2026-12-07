@@ -627,3 +627,64 @@ describe('preparing stable.json with the bump', () => {
     expect(() => prepareStable(current, { ...base, from: '1.7.0' })).toThrow('BUMP_KEY_UNEXPECTED');
   });
 });
+
+describe("the owner's FocusBar pointer", () => {
+  async function pointer() {
+    const dir = await mkdtemp(join(tmpdir(), 'soty-pointer-'));
+    const file = join(dir, 'release-current.json');
+    return { dir, file, env: { SOTY_RELEASE_CURRENT_FILE: file } as NodeJS.ProcessEnv };
+  }
+  const realRoot = '/Users/someone/AffSupport/release/automation';
+
+  it('is written only for a real production release, never a sandbox, dry run or rehearsal', async () => {
+    const { globalPointerApplies } = await import('../scripts/lib/release/release-mode.mjs');
+    expect(globalPointerApplies({ targetKind: 'production', runnerRoot: realRoot })).toBe(true);
+    expect(globalPointerApplies({ targetKind: 'sandbox', runnerRoot: realRoot })).toBe(false);
+    expect(
+      globalPointerApplies({ targetKind: 'production', dryRun: true, runnerRoot: realRoot })
+    ).toBe(false);
+    expect(
+      globalPointerApplies({ targetKind: 'production', runnerRoot: join(tmpdir(), 'rehearsal') })
+    ).toBe(false);
+    expect(
+      globalPointerApplies({ targetKind: 'production', runnerRoot: '/private/tmp/claude/x' })
+    ).toBe(false);
+  });
+
+  it('a rehearsal writes the runner pointer but not the global one', async () => {
+    const { writeCurrentRelease } = await import('../scripts/lib/release/release-mode.mjs');
+    const { dir, file, env } = await pointer();
+    writeCurrentRelease(
+      { runId: 'r1', runDirectory: join(dir, 'r1'), runnerRoot: dir, targetKind: 'production' },
+      env
+    );
+    expect(existsSync(join(dir, 'current-release.json'))).toBe(true);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it('goes with a worker that did not complete, and lingers 30 minutes after one that did', async () => {
+    const { settleCurrentRelease, readCurrentRelease, CURRENT_RELEASE_LINGER_MS } =
+      await import('../scripts/lib/release/release-mode.mjs');
+    const { file, env } = await pointer();
+    const write = (runId: string) =>
+      writeFile(file, JSON.stringify({ schemaVersion: 1, runId, runDirectory: `/runs/${runId}` }));
+
+    await write('other');
+    expect(settleCurrentRelease({ runId: 'mine', state: 'failed' }, env)).toBe('untouched');
+    expect(existsSync(file)).toBe(true);
+
+    await write('mine');
+    expect(settleCurrentRelease({ runId: 'mine', state: 'paused' }, env)).toBe('removed');
+    expect(existsSync(file)).toBe(false);
+
+    await write('mine');
+    const now = Date.parse('2026-12-07T20:00:00Z');
+    expect(settleCurrentRelease({ runId: 'mine', state: 'completed' }, env, now)).toBe('expiring');
+    expect(readCurrentRelease(env, now + CURRENT_RELEASE_LINGER_MS - 1)).toMatchObject({
+      runId: 'mine',
+      state: 'completed'
+    });
+    expect(readCurrentRelease(env, now + CURRENT_RELEASE_LINGER_MS)).toBeNull();
+    expect(existsSync(file)).toBe(false);
+  });
+});

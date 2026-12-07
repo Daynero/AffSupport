@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { processExists } from './supervisor.mjs';
 
@@ -96,7 +96,11 @@ export function activeReleaseMode(env = process.env, isAlive = processExists) {
  * fixed file under Application Support so it needs no knowledge of which
  * checkout the runner was started from.
  *
- * @param {{runId: string, runDirectory: string, sourceSha?: string, version?: string | null, state?: string, runnerRoot: string}} run
+ * The global one is the owner's: whatever it names shows up in the FocusBar.
+ * So only a real release writes it -- a production target, not a dry run --
+ * and a rehearsal, a sandbox or a test never puts a card in front of them.
+ *
+ * @param {{runId: string, runDirectory: string, sourceSha?: string, version?: string | null, state?: string, runnerRoot: string, targetKind?: string, dryRun?: boolean}} run
  */
 export function writeCurrentRelease(run, env = process.env) {
   const startedAt = new Date().toISOString();
@@ -110,7 +114,7 @@ export function writeCurrentRelease(run, env = process.env) {
     startedAt
   });
   const global = globalPointerFile(env);
-  if (!global) return;
+  if (!global || !globalPointerApplies(run)) return;
   try {
     atomicWrite(global, {
       schemaVersion: 1,
@@ -121,4 +125,72 @@ export function writeCurrentRelease(run, env = process.env) {
   } catch {
     // A pointer for a monitor is a convenience; it never blocks a release.
   }
+}
+
+/** How long a finished release stays on the owner's FocusBar. */
+export const CURRENT_RELEASE_LINGER_MS = 30 * 60_000;
+
+/**
+ * A real release: a production target, not a dry run, and not a rehearsal --
+ * one whose runner root is a temporary directory, which is where every test and
+ * simulation outside vitest puts its runs.
+ *
+ * @param {{targetKind?: string, dryRun?: boolean, runnerRoot?: string}} run
+ */
+export function globalPointerApplies(run) {
+  if (run.targetKind !== 'production' || run.dryRun === true) return false;
+  if (!run.runnerRoot) return true;
+  const root = path.resolve(run.runnerRoot);
+  return ![tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders'].some(
+    scratch => root === path.resolve(scratch) || root.startsWith(`${path.resolve(scratch)}${path.sep}`)
+  );
+}
+
+/**
+ * The worker is leaving: the owner's pointer must not outlive what it names.
+ *
+ * Only a pointer naming this run is touched. A run that did not complete is
+ * removed at once -- a card for a driver that is gone is the stale card the
+ * FocusBar must not show. A completed one stays for {@link CURRENT_RELEASE_LINGER_MS}
+ * with `expiresAt`, so the owner sees it finished; {@link readCurrentRelease}
+ * and the next start remove it after that.
+ *
+ * @param {{runId: string, state?: string | null}} run
+ * @returns {'removed' | 'expiring' | 'untouched'}
+ */
+export function settleCurrentRelease(run, env = process.env, now = Date.now()) {
+  const global = globalPointerFile(env);
+  if (!global) return 'untouched';
+  const record = readRecord(global);
+  if (record?.runId !== run.runId) return 'untouched';
+  try {
+    if (run.state !== 'completed') {
+      rmSync(global, { force: true });
+      return 'removed';
+    }
+    atomicWrite(global, {
+      ...record,
+      state: 'completed',
+      expiresAt: new Date(now + CURRENT_RELEASE_LINGER_MS).toISOString()
+    });
+    return 'expiring';
+  } catch {
+    return 'untouched';
+  }
+}
+
+/**
+ * The owner's pointer as a reader should see it: null when absent or expired,
+ * and an expired one is removed on the way.
+ */
+export function readCurrentRelease(env = process.env, now = Date.now()) {
+  const global = globalPointerFile(env);
+  if (!global) return null;
+  const record = readRecord(global);
+  if (!record) return null;
+  if (record.expiresAt && Date.parse(record.expiresAt) <= now) {
+    rmSync(global, { force: true });
+    return null;
+  }
+  return record;
 }

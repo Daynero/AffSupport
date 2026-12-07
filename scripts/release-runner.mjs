@@ -543,7 +543,9 @@ async function main(argv) {
           runnerRoot: runnerRoot(),
           sourceSha: intent.sourceSha,
           version: 'version' in intent ? intent.version : null,
-          state: queued.state
+          state: queued.state,
+          targetKind: intent.targetKind,
+          dryRun: process.env.SOTY_RELEASE_DRY_RUN === '1'
         })
       )
       .catch(() => {});
