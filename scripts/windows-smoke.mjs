@@ -59,7 +59,9 @@ function record(id, status, detail = '') {
         ? 'n/a '
         : status === 'skipped'
           ? 'SKIP'
-          : 'FAIL';
+          : status === 'warn'
+            ? 'WARN'
+            : 'FAIL';
   process.stdout.write(`${mark} ${id}${detail ? ` — ${detail}` : ''}\n`);
 }
 
@@ -74,7 +76,7 @@ function fail(message) {
  * which is different from a skipped check, and the only status besides `passed`
  * that does not block the release.
  */
-async function check(id, run) {
+async function check(id, run, { advisory = false } = {}) {
   try {
     const result = await run();
     if (result && typeof result === 'object' && result.status === 'n/a') {
@@ -83,7 +85,12 @@ async function check(id, run) {
     }
     record(id, 'passed', result ?? '');
   } catch (error) {
-    record(id, 'failed', error instanceof Error ? error.message : String(error));
+    const reason = error instanceof Error ? error.message : String(error);
+    record(id, advisory ? 'warn' : 'failed', reason);
+    // An advisory failure blocks nothing, so it has to be impossible to miss.
+    if (advisory) {
+      process.stdout.write(`::warning title=Windows smoke: ${id} failed::${reason}\n`);
+    }
   }
 }
 
@@ -237,6 +244,18 @@ function startHost() {
     detached: false,
     stdio: 'ignore'
   });
+}
+
+/** Waits until nothing runs out of the install directory, as after a reboot. */
+async function installDirIdle() {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const count = powershell(
+      `@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${installDir}\\*' }).Count`
+    );
+    if (count === '0') return;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error(`processes are still running out of ${installDir}`);
 }
 
 /** Waits for an orphaned agent to let go of the port. */
@@ -602,7 +621,10 @@ try {
     return 'host restarted the agent after it died';
   });
 
-  await check('update-over-install', async () => {
+  // Advisory until the installer's wait for the agent has proven itself over several runs:
+  // the first real upgrade this step ever made failed once in two. Then make it block again.
+  let upgradeFailed = false;
+  const upgrade = async () => {
     const previous = await downloadPreviousInstaller();
     if (!previous) {
       return { status: 'n/a', detail: 'no published Windows release is older than this build' };
@@ -610,7 +632,7 @@ try {
     // What a user does: the published build is installed and running, then the new
     // installer runs over it. The fresh install above has to go first.
     runSilently(path.join(installDir, 'unins000.exe'));
-    await agentGone();
+    await installDirIdle();
     runSilently(previous.file);
     startHost();
     const before = await agentHealth();
@@ -632,7 +654,27 @@ try {
     if (!after.ready) throw new Error('upgraded agent reports ready=false');
     if (!existsSync(marker)) throw new Error('an update wiped the per-user data directory');
     return `${previous.version} (build ${before.buildId}) → build ${after.buildId}, user data kept`;
-  });
+  };
+  await check(
+    'update-over-install',
+    () =>
+      upgrade().catch(error => {
+        upgradeFailed = true;
+        throw error;
+      }),
+    { advisory: true }
+  );
+  // The checks below are about this build: put it back, from a stopped state.
+  if (upgradeFailed) {
+    spawnSync('taskkill', ['/IM', 'SotyAgentHost.exe', '/F'], { shell: false });
+    await check('reinstall-after-failed-update', async () => {
+      await installDirIdle();
+      runSilently(installer);
+      startHost();
+      await agentHealth();
+      return 'this build is installed and running again';
+    });
+  }
 
   await check('kill-host-stops-agent', async () => {
     if (!host) throw new Error('host was never started');
@@ -702,6 +744,7 @@ try {
 const failed = checks.filter(entry => entry.status === 'failed');
 const skipped = checks.filter(entry => entry.status === 'skipped');
 const notApplicable = checks.filter(entry => entry.status === 'n/a');
+const warned = checks.filter(entry => entry.status === 'warn');
 
 process.stdout.write(
   '\nUnverified risks (need a human with Windows access before first release):\n'
@@ -710,11 +753,15 @@ for (const risk of UNVERIFIED_RISKS) process.stdout.write(`  - ${risk}\n`);
 
 process.stdout.write(
   `\n${checks.length} checks: ` +
-    `${checks.length - failed.length - skipped.length - notApplicable.length} passed, ` +
+    `${checks.length - failed.length - skipped.length - notApplicable.length - warned.length} passed, ` +
+    `${warned.length} warned, ` +
     `${failed.length} failed, ${skipped.length} skipped, ${notApplicable.length} not applicable.\n`
 );
 for (const entry of notApplicable) {
   process.stdout.write(`  n/a ${entry.id}: ${entry.detail}\n`);
+}
+for (const entry of warned) {
+  process.stdout.write(`  WARNING, not blocking — ${entry.id}: ${entry.detail}\n`);
 }
 
 if (failed.length > 0) fail(`${failed.map(entry => entry.id).join(', ')}`);

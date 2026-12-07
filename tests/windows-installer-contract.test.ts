@@ -162,6 +162,16 @@ describe('installer upgrade path', () => {
     expect(busyGuard).toBeLessThan(kill);
   });
 
+  it('waits for everything running out of the install folder before replacing files', () => {
+    const prepare = installer.slice(installer.indexOf('function PrepareToInstall'));
+    const kill = prepare.indexOf('taskkill');
+    expect(prepare.indexOf('InstallFolderStillHeld()')).toBeGreaterThan(kill);
+    // By folder, never by process tree: the host opens the browser, so a person's
+    // browser -- and an installer started from it -- can be its children.
+    expect(installer).toContain('$_.ExecutablePath.StartsWith($folder');
+    expect(installer).not.toMatch(/taskkill[^'\n]*\/T\b/u);
+  });
+
   it('registers autostart per-user and removes it on uninstall', () => {
     expect(installer).toContain('Root: HKCU; Subkey: "Software');
     expect(installer).toContain('CurrentVersion\\Run"');
@@ -288,7 +298,7 @@ describe('smoke harness covers the gates the release depends on', () => {
     // For a version not yet published the step used to find nothing and say n/a: no
     // release ever installed over an older one.
     const upgrade = smoke.slice(
-      smoke.indexOf("check('update-over-install'"),
+      smoke.indexOf('const upgrade = async'),
       smoke.indexOf("check('kill-host-stops-agent'")
     );
     expect(upgrade).toContain('downloadPreviousInstaller()');
@@ -299,6 +309,12 @@ describe('smoke harness covers the gates the release depends on', () => {
     // The installer kills the host; the checks after this one need a live one.
     expect(upgrade.slice(over)).toContain('startHost()');
     expect(upgrade.slice(over)).toContain('after.buildId !== meta.buildId');
+  });
+
+  it('lets only the upgrade warn instead of blocking, and loudly', () => {
+    expect(smoke.match(/advisory: true/gu)).toHaveLength(1);
+    expect(smoke).toContain('::warning title=Windows smoke: ${id} failed::');
+    expect(smoke).toContain("check('reinstall-after-failed-update'");
   });
 
   it('upgrades from the newest release older than this build', () => {
