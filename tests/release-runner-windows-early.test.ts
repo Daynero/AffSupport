@@ -989,6 +989,41 @@ describe('the hosted workflow builds beside the validation and seals after it', 
       /group: \$\{\{ inputs\.publish && 'release-windows-publish' \|\| format\(/u
     );
   });
+
+  it('keeps the media packages between runs without letting the cache cost a run', async () => {
+    const workflow = await readFile('.github/workflows/release-windows.yml', 'utf8');
+    const suite = workflow.slice(
+      workflow.indexOf('\n  validate-suite:\n'),
+      workflow.indexOf('\n  build:\n')
+    );
+    const step = (name: string) => {
+      const from = suite.indexOf(`      - name: ${name}\n`);
+      expect(from, name).toBeGreaterThan(-1);
+      const next = suite.indexOf('\n      - ', from + 1);
+      return suite.slice(from, next === -1 ? undefined : next);
+    };
+    // One slow mirror made one job of four the length of the whole run.
+    for (const name of [
+      'Restore the media test packages',
+      'Keep the media test packages for the next run'
+    ]) {
+      expect(step(name)).toContain('continue-on-error: true');
+      expect(step(name)).toContain('path: ~/apt-archives');
+    }
+    const install = step('Install media test dependencies');
+    expect(install).toContain('-o Dir::Cache::Archives="$archives"');
+    // The install that always worked is still there when the kept files are no use.
+    expect(install).toMatch(
+      /\|\|\n\s+sudo apt-get install --yes --no-install-recommends ffmpeg libarchive-tools\n/u
+    );
+    // A test that needed its retry is named on the run's page, green or red.
+    const flaky = step('Name the tests that passed only on retry');
+    expect(flaky).toContain('if: always()');
+    expect(flaky).toContain("grep ' FLAKY ' verification-progress.log");
+    expect(suite.indexOf('      - name: Verify\n')).toBeLessThan(
+      suite.indexOf('      - name: Name the tests that passed only on retry\n')
+    );
+  });
 });
 
 describe('what a signed release needs at its end is asked at its beginning', () => {
