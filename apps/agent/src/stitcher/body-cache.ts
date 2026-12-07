@@ -30,6 +30,7 @@ import {
   concatListContents
 } from '../ffmpeg/stitch-presets.js';
 import { audioShapeDisagreements, measureAudioShape } from './audio-shape.js';
+import { heavyEncodeTurn } from './heavy-encode.js';
 import { runTool, toolSucceeded } from './run.js';
 import { measureOutput, toleranceSeconds, type MeasuredOutput } from './verify.js';
 
@@ -507,19 +508,30 @@ async function reencodeWholeBody(
   const output = path.join(workDir, 'body-recovered.mp4');
   const props = { reason, ...(options.runId ? { runId: options.runId } : {}) };
   diagnostics.record('stitcher', 'body_recovery_started', props);
-  const result = await runTool(
-    ffmpegPath,
-    buildHeadReencodeArgs({
-      input: profile.path,
-      output,
-      startSeconds: plan.bodyStartSeconds,
-      endSeconds: plan.bodyEndSeconds,
-      profile,
-      threads: options.threads,
-      padAudio: profile.hasAudio
-    }),
-    { signal: options.signal, onChild: options.onChild }
+  const result = await heavyEncodeTurn(options.signal, () =>
+    runTool(
+      ffmpegPath,
+      buildHeadReencodeArgs({
+        input: profile.path,
+        output,
+        startSeconds: plan.bodyStartSeconds,
+        endSeconds: plan.bodyEndSeconds,
+        profile,
+        threads: options.threads,
+        padAudio: profile.hasAudio
+      }),
+      { signal: options.signal, onChild: options.onChild }
+    )
   );
+  if (result === null) {
+    // Cancelled while another run's whole-body encode had the turn: nothing was started.
+    diagnostics.record('stitcher', 'body_recovery_failed', {
+      ...props,
+      stage: 'encode',
+      cancelled: true
+    });
+    return { ok: false, error: 'STITCH_CANCELLED' };
+  }
   if (!toolSucceeded(result)) {
     diagnostics.record('stitcher', 'body_recovery_failed', {
       ...props,
