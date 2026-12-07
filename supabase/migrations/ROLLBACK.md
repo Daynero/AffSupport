@@ -4873,3 +4873,13 @@ transaction-local setting `soty.catalog_video_catchup` is `on`), the function
 (every minute). Undo: `select cron.unschedule('soty-catalog-round-video-catchup')`; drop the
 trigger and the two functions. The column may stay. A catch-up round already open finishes as an
 ordinary scheduled round.
+
+## 20261230650000 — a re-stitch job whose lease keeps lapsing waits before it is taken again
+
+Adds `private.catalog_restitch_jobs.lease_lapses`, the BEFORE UPDATE trigger
+`catalog_restitch_lease_lapses` (counts a lapsed lease taken over under a new token, resets when the
+job leaves 'leased'), the function `private.catalog_restitch_lapse_pause(smallint)`, and patches
+`public.service_claim_restitch_job` at one seam: a lapsed lease is claimable after
+`catalog_restitch_lapse_pause(lease_lapses)` (0, then 1, 2, 4 … 30 minutes). Undo: re-create the
+claim with `and (job.state='queued' or job.lease_expires_at <= clock_timestamp())`, then drop the
+trigger and the two functions. The column may stay.
