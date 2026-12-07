@@ -153,6 +153,15 @@ jobs:
       - name: Build and check
         run: node scripts/package-macos.mjs production-cloud-prepare --arch="$ARCH"
 
+      # TEST-ONLY (relspeed/test-mac, do not merge): what `--mode=candidate`
+      # would have looked at in a real release. Printed, never fatal.
+      - name: Report the worktree state (test only)
+        shell: bash
+        run: |
+          echo "--- git status --porcelain --untracked-files=all (candidate mode requires this to be empty)"
+          git status --porcelain --untracked-files=all | head -50 || true
+          echo "--- end"
+
       - name: Create the signing keychain
         if: ${{ inputs.trust == 'developer-id' }}
         env:
@@ -205,6 +214,15 @@ jobs:
       - name: Delete the signing keychain
         if: ${{ always() && inputs.trust == 'developer-id' }}
         run: zsh scripts/macos-cloud-keychain.sh destroy
+
+      # TEST-ONLY (relspeed/test-mac, do not merge): what the packagers left.
+      - name: Report what is on disk (test only)
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          ls -la release release/x64 2>/dev/null || true
+          sw_vers || true
+          xcodebuild -version || true
 
       # Not yet a proof: one target's record of what it made. `seal` turns the
       # two records into `macos-release-evidence` once both exist.

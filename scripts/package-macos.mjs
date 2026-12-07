@@ -13,13 +13,19 @@ const commands = {
     ['zsh', ['scripts/verify-dev-package.sh']]
   ],
   'production-dmg': [
-    ['node', ['scripts/verify-release.mjs', '--mode=candidate']],
+    // TEST-ONLY (relspeed/test-mac, do not merge): `contract` instead of `candidate`.
+    // v1.8.1 is published, so `candidate` would refuse to build it again, and a new
+    // version needs a manifest signed with the release key, which no test touches.
+    ['node', ['scripts/verify-release.mjs', '--mode=contract']],
     ['npm', ['run', 'verify:team-production']],
     ['zsh', ['scripts/package-dmg.sh']]
   ],
   production: [
     ['npm', ['run', 'build']],
-    ['node', ['scripts/verify-release.mjs', '--mode=candidate']],
+    // TEST-ONLY (relspeed/test-mac, do not merge): `contract` instead of `candidate`.
+    // v1.8.1 is published, so `candidate` would refuse to build it again, and a new
+    // version needs a manifest signed with the release key, which no test touches.
+    ['node', ['scripts/verify-release.mjs', '--mode=contract']],
     ['npm', ['run', 'verify:team-production']],
     ['node', ['scripts/verify-beta-promotion.mjs']],
     ['zsh', ['scripts/package-mac.sh']]
