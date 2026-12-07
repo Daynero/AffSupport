@@ -411,6 +411,16 @@ async function main(argv) {
         sourceSha: intent.sourceSha,
         report
       });
+      // A check that passes but needs a person later says so in the format the
+      // monitor already shows for stops (relspeed/runner `attention_needed`).
+      for (const check of report.checks.filter(item => item.attention))
+        await journal.append('attention_needed', {
+          code: check.id,
+          reason: check.message,
+          action: check.fix,
+          stepId: 'preflight',
+          phase: 1
+        });
       const refusal = firstRefusal(report);
       if (refusal) {
         // No worker is driving this run (a live one was adopted above), so

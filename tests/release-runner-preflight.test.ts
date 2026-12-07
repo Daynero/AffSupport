@@ -267,3 +267,70 @@ describe('release preflight: CI fast gates', () => {
     }
   });
 });
+
+describe('the channel, before promote needs it', () => {
+  const binding = { previewSiteOrigin: 'https://next.example', siteOrigin: 'https://example' };
+  const recorded = { version: '1.7.2', outputDigest: 'a'.repeat(64) };
+
+  it('says production drifted from the channel as attention, with what to do', async () => {
+    const { checkChannelProduction } = await import('../scripts/lib/release/channel-preflight.mjs');
+    const drifted = await checkChannelProduction({
+      root: '/nowhere',
+      binding,
+      statusImpl: async () => ({ state: { production: recorded }, live: { production: false } })
+    });
+    expect(drifted).toMatchObject({ ok: true, attention: true, severity: 'warning' });
+    expect(drifted.fix).toContain('adopt-live');
+    const matching = await checkChannelProduction({
+      root: '/nowhere',
+      binding,
+      statusImpl: async () => ({ state: { production: recorded }, live: { production: true } })
+    });
+    expect(matching).toMatchObject({ ok: true, severity: 'info' });
+    expect(matching.attention).toBeUndefined();
+  });
+
+  it('asks for the updater qualification only when it is deferred and not lying ready', async () => {
+    const { checkPromoteQualification } =
+      await import('../scripts/lib/release/channel-preflight.mjs');
+    const directory = await mkdtemp(join(tmpdir(), 'preflight-qualification-'));
+    try {
+      const sha = 'b'.repeat(40);
+      const deferred = { SOTY_NATIVE_UPDATES: 'qualification-deferred-until-promote' };
+      const read = async (file: string, wanted: string) => {
+        const value = JSON.parse(await readFile(file, 'utf8'));
+        if (value.sourceSha !== wanted) throw new Error('NATIVE_UPDATE_QUALIFICATION_REQUIRED');
+        return value;
+      };
+      expect(
+        await checkPromoteQualification({ sourceSha: sha, env: {}, directories: [directory], read })
+      ).toMatchObject({ ok: true, severity: 'info' });
+      const missing = await checkPromoteQualification({
+        sourceSha: sha,
+        env: deferred,
+        directories: [directory],
+        read
+      });
+      expect(missing).toMatchObject({ ok: true, attention: true });
+      expect(missing.fix).toContain('--native-update-qualification');
+      await writeFile(
+        join(directory, 'other-qualification.json'),
+        JSON.stringify({ sourceSha: 'c'.repeat(40) })
+      );
+      await writeFile(
+        join(directory, 'native-update-qualification.json'),
+        JSON.stringify({ sourceSha: sha })
+      );
+      const found = await checkPromoteQualification({
+        sourceSha: sha,
+        env: deferred,
+        directories: [directory],
+        read
+      });
+      expect(found).toMatchObject({ ok: true, severity: 'info' });
+      expect(found.attention).toBeUndefined();
+    } finally {
+      await removeTemporaryDirectory(directory);
+    }
+  });
+});

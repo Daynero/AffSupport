@@ -453,6 +453,18 @@ export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerR
     const { inspectUnattended } = await import('./unattended.mjs');
     const roots = [cwd, await mainCheckout(cwd).catch(() => null)].filter(Boolean);
     checks.push(...(await inspectUnattended({ cwd, roots, env })));
+    // What promote, after next, would otherwise discover an hour and a half in.
+    const channel = await import('./channel-preflight.mjs');
+    checks.push(await timed('channel-production', () => channel.checkChannelProduction({ root: cwd })));
+    checks.push(
+      await timed('promote-qualification', () =>
+        channel.checkPromoteQualification({
+          sourceSha,
+          env,
+          directories: channel.qualificationDirectories(runnerRoot)
+        })
+      )
+    );
   }
   return { ok: checks.every(check => check.ok), checks };
 }
