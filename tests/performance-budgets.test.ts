@@ -51,6 +51,8 @@ const LAUNCH_ROOT_CEILING = 21_000;
 // Same day, same branch: pasting several links, the Generate shortcut, the catalog check warmed
 // before it, the batch's remembered choices and the «waiting for your computer» state. Launch
 // graph 90 358 -> 92 123 B against the same base; no new dependency.
+// Remove at the next re-baseline of the launch graph: fold it into LAUNCH_EXCLUSIVE_CEILING,
+// or drop it as soon as the graph fits under the ceiling without it.
 const PERF_LAUNCH_UX_ALLOWANCE = 1_800;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.

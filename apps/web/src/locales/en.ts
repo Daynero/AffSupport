@@ -773,10 +773,9 @@ export const en = {
   quickCatalogAdd: 'Add row',
   quickCatalogSplit: 'One per creative',
   computerWaitTitle: 'Waiting for your computer',
-  computerWaiting:
-    'The videos are waiting for your computer: open Soty on it. The work goes on by itself.',
+  computerWaiting: 'Open Soty on your computer — we carry on by ourselves.',
   computerSilent:
-    'Your computer has not answered for over 30 minutes. Open Soty on it — nothing made is lost, and the work goes on.',
+    'Your computer has not answered for over 30 minutes. Open Soty on it — nothing made is lost, and we carry on by ourselves.',
   computerWaitRow: 'Waiting for your computer · video {done} of {total}',
   quickCatalogPasteHint: 'Paste several links at once: one catalog for each.',
   quickCatalogSplitHint: 'Each creative becomes its own catalog with the same link',
