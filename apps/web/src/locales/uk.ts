@@ -767,6 +767,12 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogRemove: 'Прибрати',
   quickCatalogAdd: 'Додати рядок',
   quickCatalogSplit: 'Розбити по креативах',
+  computerWaitTitle: 'Чекає ваш комп’ютер',
+  computerWaiting:
+    'Відео чекають ваш комп’ютер: відкрийте на ньому Soty. Робота продовжиться сама.',
+  computerSilent:
+    'Комп’ютер не відповідає понад 30 хвилин. Відкрийте на ньому Soty — зроблене не пропаде, і робота продовжиться.',
+  computerWaitRow: 'Чекає ваш комп’ютер · відео {done} з {total}',
   quickCatalogPasteHint: 'Вставте кілька посилань одразу — на кожне буде свій каталог.',
   quickCatalogSplitHint: 'Кожен креатив — окремий каталог із тим самим посиланням',
   quickCatalogRestitch: 'Перезашити',

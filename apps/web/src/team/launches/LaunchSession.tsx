@@ -77,6 +77,8 @@ import { LaunchAssignmentControls } from './LaunchAssignmentControls';
 import { applyProfileValues, profileValues } from './profileValues';
 
 export { preloadLaunchEditor } from './DeferredLaunchEditor';
+// Opened from the board, but loaded with this chunk (see DeferredQuickCatalogs).
+export { QuickCatalogs } from './QuickCatalogs';
 
 /** The editor label of each field a parse or preview refusal can name. */
 const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {

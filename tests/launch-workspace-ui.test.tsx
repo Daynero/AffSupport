@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { LaunchSpace } from '../apps/web/src/team/launches/LaunchSpace';
 import { teamApi } from '../apps/web/src/api/team';
 import { emptyTeamRouteQuery } from '../apps/web/src/team/routes';
@@ -274,6 +274,11 @@ function resetSeams() {
   seams.list.mockReset().mockResolvedValue({ items: [], nextCursor: null });
   seams.metadata.mockReset();
 }
+// The editor is a lazy chunk. Import it once up front, so that no test spends
+// its one-second wait on a cold module transform.
+beforeAll(async () => {
+  await import('../apps/web/src/team/launches/LaunchSession');
+}, 120_000);
 beforeEach(resetSeams);
 afterEach(() => {
   cleanup();
@@ -346,7 +351,8 @@ it('orders launch date shortcuts after the calendar and filters the server list 
   await waitFor(() =>
     expect(seams.list).toHaveBeenLastCalledWith(TEAM, { sort: 'created', search: '' })
   );
-});
+  // The first render of the file, through seven round trips: over 5 s on a loaded machine.
+}, 30_000);
 it('closes a clean new draft without an unsaved-change prompt', async () => {
   const { buildTeamRoute } = await import('../apps/web/src/team/routes');
   seams.edit = true;

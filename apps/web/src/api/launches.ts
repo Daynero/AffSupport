@@ -355,6 +355,14 @@ export const launchApi = {
     throwRpc(error);
     const parsed = parseLaunchDetail(withoutBareVariationCount(data));
     if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
+    // The computer a re-stitch waits for, read as sent (computerWait.ts).
+    if (
+      parsed.generation &&
+      isRecord(data) &&
+      isRecord(data.generation) &&
+      data.generation.computer
+    )
+      Object.assign(parsed.generation, { computer: data.generation.computer });
     // The server read is the truth. A local agent that is down, restarting or
     // still refusing the set (the server hands a dead predecessor's variant over
     // only after its silence) must not turn this read into «Статус не

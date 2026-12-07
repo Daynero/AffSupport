@@ -17,6 +17,8 @@ interface QuickCatalogRowReceipt {
    * (as a Launch's `spaceSets`); absent from older servers and on settled rows.
    */
   videoSets?: QuickCatalogVideoSet[] | null;
+  /** The computer the row waits for (computerWait.ts reads it); absent from older servers. */
+  computer?: unknown;
 }
 export interface QuickCatalogVideoSet {
   setId: string;

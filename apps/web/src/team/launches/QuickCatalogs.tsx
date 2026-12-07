@@ -54,6 +54,9 @@ import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
 import { QuickCatalogTimer } from './QuickCatalogTimer';
 import { useGenerateShortcut } from './useGenerateShortcut';
+import { CANCEL_WAKE, cancelPrefix } from './quickCatalogCancel';
+import { mergeComputerPresence, parseComputerPresence, useComputerWait } from './computerWait';
+import { CatalogFixButton } from '../catalogFixActions';
 import {
   readQuickCatalogSettings,
   rememberQuickCatalogSettings,
@@ -137,8 +140,6 @@ export function spreadLinks(rows: readonly Row[], rowId: string, links: readonly
   next.splice(end, 0, ...added);
   return next;
 }
-
-const CANCEL_WAKE = 'soty:quick-catalog-cancel';
 
 const filled = (row: Row) => Boolean(row.sourceLink.trim() || draftCreatives(row.config).length);
 /** What keeps a started row from generating; a fully empty row is simply skipped. */
@@ -264,9 +265,6 @@ function keepReached(reached: Map<string, number>) {
   }
 }
 
-const cancelPrefix = (teamId: string, actorId: string) =>
-  `soty.quick-catalog-cancel.${teamId}.${actorId}.`;
-
 /**
  * A refusal the server will repeat word for word: retrying it only burns requests.
  * `INVALID_RESPONSE` is left out on purpose — the request may have landed and only its
@@ -274,48 +272,6 @@ const cancelPrefix = (teamId: string, actorId: string) =>
  */
 function isFinalRefusal(cause: unknown): boolean {
   return cause instanceof TeamApiError && !cause.retryable && cause.code !== 'INVALID_RESPONSE';
-}
-
-export function useQuickCatalogCancellation(teamId: string, actorId: string | null) {
-  useEffect(() => {
-    if (!actorId) return;
-    const prefix = cancelPrefix(teamId, actorId);
-    let disposed = false;
-    let active = false;
-    const flush = async () => {
-      if (active || disposed) return;
-      active = true;
-      try {
-        const keys = Object.keys(localStorage)
-          .filter(key => key.startsWith(prefix))
-          .slice(0, 10);
-        for (const key of keys) {
-          if (disposed) break;
-          try {
-            await quickCatalogApi.cancel(teamId, actorId, key.slice(prefix.length));
-            localStorage.removeItem(key);
-          } catch (cause) {
-            // A refusal (no permission, a finished attempt) is final: retrying it every two
-            // seconds forever helps nobody. Anything else is retried after reconnect.
-            if (cause instanceof TeamApiError && !cause.retryable) localStorage.removeItem(key);
-          }
-        }
-      } finally {
-        active = false;
-      }
-    };
-    void flush();
-    const wake = () => void flush();
-    window.addEventListener(CANCEL_WAKE, wake);
-    window.addEventListener('online', wake);
-    const interval = window.setInterval(wake, 2000);
-    return () => {
-      disposed = true;
-      window.removeEventListener(CANCEL_WAKE, wake);
-      window.removeEventListener('online', wake);
-      window.clearInterval(interval);
-    };
-  }, [teamId, actorId]);
 }
 
 export function QuickCatalogs({
@@ -509,6 +465,16 @@ export function QuickCatalogs({
     r2Space && receipt && !terminal && variantsRefused !== attempt
       ? quickCatalogVariantSets(receipt.rows, rowState)
       : [];
+  const presence = mergeComputerPresence(receipt?.rows ?? []);
+  const awaitsComputer = variantSets.length > 0 || presence !== null;
+  const computerWait = useComputerWait({
+    teamId,
+    pending: awaitsComputer,
+    made: awaitsComputer
+      ? JSON.stringify(receipt?.rows.map(row => row.videoSets?.map(set => set.registeredCount)))
+      : '',
+    presence
+  });
   useSpaceCatalogVariantRunner({
     active: variantSets.length > 0,
     teamId,
@@ -907,6 +873,15 @@ export function QuickCatalogs({
         )}
         {attempt ? (
           <>
+            {computerWait && (
+              <Alert
+                color="warning"
+                live="status"
+                action={<CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />}
+              >
+                {t(computerWait === 'silent' ? 'computerSilent' : 'computerWaiting')}
+              </Alert>
+            )}
             {receipt ? (
               <ol className="quick-catalog-list" aria-live="polite">
                 {receipt.rows.map(row => {
@@ -917,8 +892,19 @@ export function QuickCatalogs({
                   const reached = rowReached.current;
                   const rowKey = `${receipt.attemptKey}:${row.ordinal}`;
                   const raw = quickRowProgress(row, state);
+                  // Its videos wait for the computer: the fill stands still and says so.
+                  const waitsComputer = Boolean(
+                    raw &&
+                    computerWait &&
+                    (parseComputerPresence(row.computer) ||
+                      row.videoSets?.some(set => set.registeredCount < set.requestedCount))
+                  );
                   const progress = raw
-                    ? { ...raw, value: Math.max(raw.value, reached.get(rowKey) ?? 0) }
+                    ? {
+                        ...raw,
+                        ...(waitsComputer ? { motion: 'waiting' as const } : {}),
+                        value: Math.max(raw.value, reached.get(rowKey) ?? 0)
+                      }
                     : null;
                   if (progress && progress.value !== reached.get(rowKey)) {
                     reached.set(rowKey, progress.value);
@@ -939,7 +925,7 @@ export function QuickCatalogs({
                       className="quick-catalog-result"
                       data-state={state}
                       data-work-motion={progress?.motion}
-                      aria-busy={progress ? true : undefined}
+                      aria-busy={progress && !waitsComputer ? true : undefined}
                       style={
                         progress
                           ? ({ '--catalog-row-progress': progress.value } as CSSProperties)
@@ -1043,16 +1029,24 @@ export function QuickCatalogs({
                         ) : state === 'ready' ? null : (
                           <span className="quick-catalog-result-status">
                             {/* All variations ready: what is left is the catalog itself. */}
-                            {row.videoProgress && row.videoProgress.done < row.videoProgress.total
-                              ? t('quickCatalogRestitching', {
+                            {waitsComputer && row.videoProgress
+                              ? t('computerWaitRow', {
                                   done: row.videoProgress.done,
                                   total: row.videoProgress.total
                                 })
-                              : t(
-                                  state === 'pending' && !movedOn
-                                    ? 'quickCatalogQueued'
-                                    : 'quickCatalogPending'
-                                )}
+                              : waitsComputer
+                                ? t('computerWaitTitle')
+                                : row.videoProgress &&
+                                    row.videoProgress.done < row.videoProgress.total
+                                  ? t('quickCatalogRestitching', {
+                                      done: row.videoProgress.done,
+                                      total: row.videoProgress.total
+                                    })
+                                  : t(
+                                      state === 'pending' && !movedOn
+                                        ? 'quickCatalogQueued'
+                                        : 'quickCatalogPending'
+                                    )}
                           </span>
                         )}
                       </div>

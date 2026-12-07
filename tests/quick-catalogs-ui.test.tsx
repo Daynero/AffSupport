@@ -69,8 +69,10 @@ vi.mock('../apps/web/src/team/product-catalog/spaceCatalogVariants', async impor
   };
 });
 
-const { QuickCatalogs, useQuickCatalogCancellation, quickRowProgress } =
+const { QuickCatalogs, quickRowProgress } =
   await import('../apps/web/src/team/launches/QuickCatalogs');
+const { useQuickCatalogCancellation } =
+  await import('../apps/web/src/team/launches/quickCatalogCancel');
 const { QuickCatalogList } = await import('../apps/web/src/team/launches/QuickCatalogList');
 const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
 
