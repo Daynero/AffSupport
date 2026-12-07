@@ -4878,7 +4878,7 @@ export const en = {
   spaceStorageErrorShareLimit: 'This link has reached its download limit.',
   spaceStorageErrorUnavailable: 'Soty storage is not answering right now. Try again in a minute.',
   spaceStorageErrorUnreachable:
-    'The file did not reach Soty storage: the connection from this computer kept failing. Check the internet, VPN or antivirus and try again.',
+    'The browser cannot reach Soty storage. Turn off the VPN or blocker, or start Soty, and try again.',
   tariffContactAdmin: 'Write to the administrator',
   tariffContactChoose: 'Where to write',
   tariffContactTelegram: 'Telegram',

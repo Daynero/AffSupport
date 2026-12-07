@@ -146,11 +146,33 @@ function harness(parts: number, options: { admit?: SpaceAdmitResult } = {}) {
     journal: memorySpaceUploadJournal(),
     derivatives: null,
     online: async () => undefined,
-    sleep: async () => undefined,
-    actor: () => ACTOR
+    sleep: vi.fn(async () => undefined),
+    actor: () => ACTOR,
+    agent: null
   };
   return { api, fetch, hash, deps, calls, failing, md5s, peak: () => peak };
 }
+
+/** This computer's Soty as the upload sees it: here or not, and what R2 answers it. */
+function fakeAgent(
+  run: ReturnType<typeof harness>,
+  options: { ready?: boolean; reachesR2?: boolean } = {}
+) {
+  const agent: NonNullable<SpaceUploadDeps['agent']> = {
+    ready: vi.fn(async () => options.ready ?? true),
+    put: vi.fn(async ({ url }: { url: string }) => {
+      if (options.reachesR2 === false) return null;
+      const part = Number(new URL(url).searchParams.get('partNumber'));
+      run.calls.push(`agent put ${part}`);
+      return { status: 200, etag: `"${run.md5s[part - 1]}"` };
+    })
+  };
+  run.deps.agent = agent;
+  return agent;
+}
+
+const sleeps = (run: ReturnType<typeof harness>) =>
+  (run.deps.sleep as ReturnType<typeof vi.fn>).mock.calls.map(call => call[0] as number);
 
 const t = (key: TranslationKey) => uk[key];
 
@@ -219,6 +241,102 @@ describe('a part R2 never answers', () => {
     );
     expect(failure).toMatchObject({ code: 'STORAGE_UNAVAILABLE', retryable: true });
     expect(teamErrorMessageFor(failure, t)).toBe(uk.spaceStorageErrorUnavailable);
+  });
+});
+
+describe('the browser cannot reach R2 (2026-12-07)', () => {
+  // A VPN, a blocker or Safari cuts the page off R2 while this computer's Soty is fine: the file
+  // goes up through Soty, once, instead of failing after a minute of retries.
+  it('with Soty here, every part goes through Soty after one quick retry, and completes', async () => {
+    const run = harness(3);
+    for (const part of [1, 2, 3]) run.failing.add(part);
+    const agent = fakeAgent(run);
+    const result = await uploadFileToSpace(input(source(3)), run.deps);
+    expect(result).toMatchObject({ materialId: MATERIAL, reused: false });
+    expect(run.calls.filter(call => call.startsWith('agent put')).sort()).toEqual([
+      'agent put 1',
+      'agent put 2',
+      'agent put 3'
+    ]);
+    expect(run.calls.at(-1)).toBe('complete 3');
+    expect(run.calls).not.toContain('abort');
+    // The quick probe: one wait of a second, not the minute-long ladder.
+    expect(sleeps(run).every(ms => ms === 1_000)).toBe(true);
+    expect(agent.ready).toHaveBeenCalled();
+    // The same signed URL and its Content-MD5, nothing else.
+    expect(agent.put).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: expect.stringContaining('.r2.cloudflarestorage.com/'),
+        contentMd5: expect.any(String),
+        body: expect.any(Blob)
+      })
+    );
+  });
+
+  it('a link that drops mid-upload takes the whole ladder first, then moves to Soty once', async () => {
+    const run = harness(2);
+    run.failing.add(2);
+    const agent = fakeAgent(run);
+    await uploadFileToSpace(input(source(2)), run.deps);
+    expect(run.calls).toContain('put 1');
+    expect(run.calls).toContain('agent put 2');
+    expect(run.calls).not.toContain('agent put 1');
+    expect(sleeps(run)).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000]);
+    expect(agent.put).toHaveBeenCalledTimes(1);
+  });
+
+  it('without Soty, the person reads what to do, and the empty session is closed', async () => {
+    const run = harness(2);
+    run.failing.add(1);
+    run.failing.add(2);
+    const agent = fakeAgent(run, { ready: false });
+    const failure = await uploadFileToSpace(input(source(2)), run.deps).catch(
+      (error: unknown) => error
+    );
+    expect(failure).toMatchObject({ code: 'STORAGE_UNREACHABLE', retryable: true });
+    expect(agent.ready).toHaveBeenCalled();
+    expect(agent.put).not.toHaveBeenCalled();
+    const message = teamErrorMessageFor(failure, t);
+    expect(message).toBe(uk.spaceStorageErrorUnreachable);
+    expect(message).toContain('VPN');
+    expect(message).toContain('запустіть Soty');
+    // R2 holds nothing of it: the session is aborted, not left open.
+    expect(run.calls).toContain('abort');
+  });
+
+  it('a page that knows no Soty at all says the same', async () => {
+    const run = harness(1);
+    run.failing.add(1);
+    await expect(uploadFileToSpace(input(source(1)), run.deps)).rejects.toMatchObject({
+      code: 'STORAGE_UNREACHABLE'
+    });
+    expect(run.calls).toContain('abort');
+  });
+
+  it('a Soty cut off R2 too ends in the same sentence after its own retries', async () => {
+    const run = harness(1);
+    run.failing.add(1);
+    const agent = fakeAgent(run, { reachesR2: false });
+    await expect(uploadFileToSpace(input(source(1)), run.deps)).rejects.toMatchObject({
+      code: 'STORAGE_UNREACHABLE'
+    });
+    expect(agent.put).toHaveBeenCalledTimes(7);
+    expect(run.calls).toContain('abort');
+  });
+
+  it('an R2 that answers 503 stays «not answering» and never asks Soty', async () => {
+    const run = harness(1);
+    const agent = fakeAgent(run);
+    (run.deps.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+      async () => new Response(null, { status: 503 })
+    );
+    await expect(uploadFileToSpace(input(source(1)), run.deps)).rejects.toMatchObject({
+      code: 'STORAGE_UNAVAILABLE',
+      retryable: true
+    });
+    expect(agent.ready).not.toHaveBeenCalled();
+    expect(agent.put).not.toHaveBeenCalled();
+    expect(run.calls).not.toContain('abort');
   });
 });
 

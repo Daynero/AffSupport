@@ -16,6 +16,7 @@ import type {
 } from '@video-compressor/shared';
 import { rememberSpaceMaterials, spaceStorageApi } from '../../api/space-storage';
 import { TeamApiError } from '../../api/team';
+import { relaySpacePart, spacePartRelayReady } from '../../api/client';
 import {
   privateCacheActor,
   privateCacheActorEpoch,
@@ -54,11 +55,24 @@ export type { SpaceUploadSource } from './spaceHash';
  *
  * Cancel closes the multipart. A refusal that cannot change (the content does not match, the
  * session is over) forgets the journal; anything else keeps it for the next attempt.
+ *
+ * When the browser cannot reach R2 at all (a VPN, a blocker, Safari) and this computer's Soty is
+ * here, the parts go through Soty instead — once, for the rest of the upload (`PartRoute`).
  */
 
 const PART_URL_MARGIN_MS = 30_000;
 /** Waits between attempts of one part while the network is away (then it waits for `online`). */
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
+/**
+ * Network failures of one part, with R2 never having answered this upload, after which the parts
+ * move to this computer's Soty: the first attempt and the one a second later. What cuts a
+ * browser off R2 — a VPN, a blocker, Safari, a refused origin — fails at once and every time,
+ * so a second failure a second apart already says it, and switching then costs ~1.5 s instead
+ * of the minute the whole ladder takes. A network that is merely away is waited for (`online`)
+ * before each try, and a link that drops mid-upload has had answers, so neither switches here:
+ * they take the whole ladder, and only at its end ask Soty.
+ */
+const QUICK_SWITCH_AFTER_FAILURES = 1;
 
 export interface SpaceUploadInput {
   teamId: string;
@@ -94,6 +108,21 @@ export interface SpaceUploadDeps {
   online: (signal?: AbortSignal) => Promise<void>;
   sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   actor: () => string | null;
+  /** This computer's Soty, for the parts the browser cannot get to R2; null where none is. */
+  agent: SpacePartAgent | null;
+}
+
+/** What the upload needs of the local Soty to send a part for it (`api/client`). */
+export interface SpacePartAgent {
+  /** Soty is here, paired, and carries parts. Never throws. */
+  ready: () => Promise<boolean>;
+  /** R2's answer to the part Soty sent, or null when R2 never answered Soty either. */
+  put: (input: {
+    url: string;
+    contentMd5: string;
+    body: Blob;
+    signal?: AbortSignal;
+  }) => Promise<{ status: number; etag: string | null } | null>;
 }
 
 function waitOnline(signal?: AbortSignal): Promise<void> {
@@ -152,7 +181,8 @@ export function defaultSpaceUploadDeps(): SpaceUploadDeps {
     parallelParts: SPACE_STORAGE_LIMITS.browserParallelParts,
     online: waitOnline,
     sleep,
-    actor: privateCacheActor
+    actor: privateCacheActor,
+    agent: { ready: spacePartRelayReady, put: relaySpacePart }
   };
 }
 
@@ -162,7 +192,10 @@ class RestartFresh extends Error {}
  * The browser never got an answer from R2 for a part: every attempt failed before a response
  * (offline, a VPN or antivirus cutting the connection, or CORS refusing this page's origin).
  * That is not «storage is not answering» — the same storage answered the site at that moment —
- * so it carries its own code and sentence. Retryable: the journal is kept for the next attempt.
+ * so it carries its own code and sentence. Thrown only when this computer's Soty could not take
+ * the parts over either (not here, not paired, too old, or cut off R2 itself); the sentence says
+ * what to do — turn the VPN or blocker off, or start Soty. Retryable: when R2 already holds parts
+ * the journal is kept for the next attempt, and when it holds none the session is closed.
  *
  * 2026-12-07, prod 1.8.1: the Soty window (`http://127.0.0.1:43120`) was not among the bucket's
  * CORS origins, every PUT failed this way, and a Windows user read «Сховище Soty зараз не
@@ -175,6 +208,39 @@ export class SpaceStorageUnreachable extends Error {
     super('STORAGE_UNREACHABLE');
     this.name = 'SpaceStorageUnreachable';
   }
+}
+
+/**
+ * How this upload's parts reach R2, one for all of them (2026-12-07). The browser first. When it
+ * cannot reach R2 at all and this computer's Soty is here, every part still to send goes through
+ * Soty — the bytes to the same URLs the server signed for this member's session, which the
+ * browser then completes as always. The switch happens once; nothing goes back.
+ */
+interface PartRoute {
+  via: 'browser' | 'agent';
+  /** R2 answered this attempt at least once, whatever the status: the way to it works. */
+  answered: boolean;
+  /** The one «is Soty here» in flight, shared by the parts that failed together. */
+  asking: Promise<boolean> | null;
+}
+
+/** Moves the upload onto Soty if it is here; true when the parts now go through it. */
+function switchToAgent(route: PartRoute, deps: SpaceUploadDeps): Promise<boolean> {
+  if (route.via === 'agent') return Promise.resolve(true);
+  const agent = deps.agent;
+  if (!agent) return Promise.resolve(false);
+  route.asking ??= agent.ready().then(
+    ready => {
+      route.asking = null;
+      if (ready) route.via = 'agent';
+      return ready;
+    },
+    () => {
+      route.asking = null;
+      return false;
+    }
+  );
+  return route.asking;
 }
 
 /** Aborted when the caller's signal is (`AbortSignal.any`, which an older Safari lacks). */
@@ -302,6 +368,7 @@ async function attempt(
       : Promise.resolve();
 
   let completing = false;
+  const route: PartRoute = { via: 'browser', answered: false, asking: null };
   try {
     let sent = Object.keys(entry.etags).reduce(
       (sum, part) => sum + spacePartRange(total, Number(part)).bytes,
@@ -368,6 +435,7 @@ async function attempt(
               resumed: resumed !== null,
               signal: partSignal
             },
+            route,
             deps
           );
           entry.etags[partNumber] = etag;
@@ -408,6 +476,12 @@ async function attempt(
       await deps.api.abortUpload(teamId, uploadId).catch(() => undefined);
       await forget();
       throw spaceCanceled(signal);
+    }
+    if (failure instanceof SpaceStorageUnreachable && Object.keys(entry.etags).length === 0) {
+      // R2 holds nothing of this upload: the session is closed, not left open for nobody.
+      await deps.api.abortUpload(teamId, uploadId).catch(() => undefined);
+      await forget();
+      throw failure;
     }
     const final =
       failure instanceof TeamApiError &&
@@ -477,7 +551,9 @@ async function stagePictures(
 /**
  * One part to its signed URL. A URL R2 refused (400/403: expired, or signed wrong) is re-signed
  * once; a second refusal of a part whose MD5 came from the journal means the file changed since,
- * and the upload starts again. A network failure waits and tries again, the network first.
+ * and the upload starts again. A network failure waits and tries again, the network first; one
+ * the browser cannot get past moves the upload onto this computer's Soty (`PartRoute`), and only
+ * when Soty is not here either, or cannot reach R2 itself, is it STORAGE_UNREACHABLE.
  */
 async function putPart(
   input: {
@@ -488,43 +564,63 @@ async function putPart(
     resign: () => Promise<string>;
     resumed: boolean;
   },
+  route: PartRoute,
   deps: SpaceUploadDeps
 ): Promise<string> {
   const contentMd5 = spaceMd5HexToBase64(input.md5);
   if (!contentMd5) throw new TeamApiError('INVALID_INPUT', false);
   let url = input.url;
   let resigned = false;
+  let via = route.via;
   for (let failures = 0; ;) {
-    let response: Response;
+    // Another part moved the upload onto Soty: this one follows, with the whole ladder again.
+    if (via !== route.via) {
+      via = route.via;
+      failures = 0;
+    }
+    let answer: { status: number; etag: string | null } | null;
     try {
-      response = await deps.fetch(url, {
-        method: 'PUT',
-        headers: { 'Content-MD5': contentMd5 },
-        body: await input.body(),
-        cache: 'no-store',
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
-        ...(input.signal ? { signal: input.signal } : {})
-      });
+      answer =
+        via === 'agent' && deps.agent
+          ? await deps.agent.put({
+              url,
+              contentMd5,
+              body: await input.body(),
+              ...(input.signal ? { signal: input.signal } : {})
+            })
+          : await browserPut(url, contentMd5, await input.body(), deps, input.signal);
     } catch {
       if (input.signal?.aborted) throw spaceCanceled(input.signal);
+      answer = null;
+    }
+    if (answer === null) {
+      // Nothing came back from R2: the network, or a VPN or blocker between it and this side.
+      // Another part has meanwhile moved the upload onto Soty: follow it at once.
+      if (via !== route.via) continue;
       const delay = RETRY_DELAYS_MS[failures];
+      const cutOff = !route.answered && failures >= QUICK_SWITCH_AFTER_FAILURES;
+      if (
+        via === 'browser' &&
+        (cutOff || delay === undefined) &&
+        (await switchToAgent(route, deps))
+      )
+        continue;
       if (delay === undefined) throw new SpaceStorageUnreachable();
       failures += 1;
       await deps.online(input.signal);
       await deps.sleep(delay, input.signal);
       continue;
     }
-    if (response.ok) {
-      const reported = response.headers.get('ETag');
+    route.answered = true;
+    const { status } = answer;
+    if (status >= 200 && status < 300) {
       // R2 checked the bytes against Content-MD5, so its ETag is that MD5. A missing header
       // (not exposed to the page) is read as that; a different one is not trusted.
-      const etag = reported === null ? input.md5 : normalizePartEtag(reported);
+      const etag = answer.etag === null ? input.md5 : normalizePartEtag(answer.etag);
       if (etag !== input.md5) throw new TeamApiError('CHECKSUM_MISMATCH', false);
       return etag;
     }
-    if (response.status === 400 || response.status === 403) {
+    if (status === 400 || status === 403) {
       if (!resigned) {
         resigned = true;
         url = await input.resign();
@@ -533,7 +629,7 @@ async function putPart(
       if (input.resumed) throw new RestartFresh();
       throw new TeamApiError('STORAGE_UNAVAILABLE', false);
     }
-    if (response.status >= 500 || response.status === 429 || response.status === 408) {
+    if (status >= 500 || status === 429 || status === 408) {
       const delay = RETRY_DELAYS_MS[failures];
       if (delay === undefined) throw new TeamApiError('STORAGE_UNAVAILABLE', true);
       failures += 1;
@@ -542,6 +638,29 @@ async function putPart(
     }
     throw new TeamApiError('STORAGE_UNAVAILABLE', false);
   }
+}
+
+/** The part from this page straight to R2: R2's status and ETag, or a throw when none came. */
+async function browserPut(
+  url: string,
+  contentMd5: string,
+  body: Blob,
+  deps: SpaceUploadDeps,
+  signal?: AbortSignal
+): Promise<{ status: number; etag: string | null }> {
+  const response = await deps.fetch(url, {
+    method: 'PUT',
+    headers: { 'Content-MD5': contentMd5 },
+    body,
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    ...(signal ? { signal } : {})
+  });
+  const answer = { status: response.status, etag: response.headers.get('ETag') };
+  await response.body?.cancel().catch(() => undefined);
+  return answer;
 }
 
 /** Complete is idempotent on the server, so a lost answer is asked again, a few times. */

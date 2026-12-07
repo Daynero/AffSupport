@@ -4849,7 +4849,7 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageErrorShareLimit: 'Посилання вичерпало ліміт скачувань.',
   spaceStorageErrorUnavailable: 'Сховище Soty зараз не відповідає. Спробуйте ще раз за хвилину.',
   spaceStorageErrorUnreachable:
-    'Файл не дійшов до сховища Soty: зʼєднання з цього компʼютера обривалося. Перевірте інтернет, VPN чи антивірус і спробуйте ще раз.',
+    'Браузер не може дістатися сховища Soty. Вимкніть VPN чи блокувальник або запустіть Soty і спробуйте ще раз.',
   tariffContactAdmin: 'Написати адміністратору',
   tariffContactChoose: 'Куди написати',
   tariffContactTelegram: 'Telegram',
