@@ -540,6 +540,10 @@ export function firstRefusal(report) {
  * `<runDir>/preflight.json`, the format the monitor reads: on failure it shows
  * the first error's `message` as is and `fix` under details.
  */
+/**
+ * @param {string} directory
+ * @param {{runId: string, sourceSha: string, report: {checks: object[]}, gates?: {checks: object[]} | null}} options
+ */
 export async function writePreflightReport(directory, { runId, sourceSha, report, gates = null }) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const target = path.join(directory, 'preflight.json');

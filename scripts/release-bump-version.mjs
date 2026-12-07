@@ -50,7 +50,7 @@ const VERSION = /^\d+\.\d+\.\d+$/u;
  */
 /** @returns {Array<[string, string[]]>} */
 export function namedKeys() {
-  return [
+  return /** @type {Array<[string, string[]]>} */ ([
     ['package.json', ['version']],
     ...VERSIONED_WORKSPACES.map(workspace => [`${workspace}/package.json`, ['version']]),
     ...SHARED_DEPENDENTS.map(workspace => [
@@ -67,7 +67,7 @@ export function namedKeys() {
       'package-lock.json',
       ['packages', workspace, 'dependencies', SHARED_PACKAGE]
     ])
-  ];
+  ]);
 }
 
 function serialize(value) {

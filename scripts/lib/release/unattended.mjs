@@ -234,14 +234,14 @@ export async function inspectUnattended({ cwd, roots, env = process.env }) {
     local = macosBuildMode(env) === 'local';
   } catch {
     return [
-      {
+      /** @type {Check} */ ({
         ...refuse(
           'macos-build',
           `SOTY_RELEASE_MACOS_BUILD=${env.SOTY_RELEASE_MACOS_BUILD}: невідомий спосіб Mac-збірки.`,
           'github (за замовчуванням) або local.'
         ),
         durationMs: 0
-      }
+      })
     ];
   }
   // Independent and mostly network-bound: asked together.
