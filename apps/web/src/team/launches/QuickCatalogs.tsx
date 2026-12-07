@@ -486,10 +486,10 @@ export function QuickCatalogs({
       if (!QUIET_VARIANT_STOPS.has(code)) setError({ code });
     }
   });
-  // This page's own passes found no Soty on this computer, or lost it with runs in its hands:
-  // known at once, a minute or two before the server's word on the computer, and whether or
-  // not background work exists. The rows say they wait instead of counting «0 of 1» (owner,
-  // 2026-12-07), until a pass reaches Soty again.
+  // This page's own passes have found no Soty on this computer for five seconds, or lost it
+  // with runs in its hands for as long: known a minute or two before the server's word on the
+  // computer, and whether or not background work exists. The rows say they wait instead of
+  // counting «0 of 1» (owner, 2026-12-07), until a pass reaches Soty again.
   const computerWait = sotyAway ? (quietWait ?? 'waiting') : quietWait;
 
   useEffect(() => {

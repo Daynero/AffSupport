@@ -686,7 +686,7 @@ it('in an R2 space hands the rows still re-stitching to this computer’s Soty',
   });
 });
 
-it('says a row waits for the computer the moment this page finds no Soty, not «0 of 1»', async () => {
+it('says a row waits for the computer when this page’s passes find no Soty, not «0 of 1»', async () => {
   // perf-bench, 2026-12-07: the agent was killed while a batch was being made, and every row
   // went on reading «Re-stitching videos: 0 of 1» as if somebody were re-stitching them.
   rememberSpaceBackend(TEAM, 'r2');

@@ -66,8 +66,9 @@ export function LaunchGenerationProgress({
   space?: boolean;
   /**
    * The open page's passes found no Soty on this computer, or lost it with runs in its hands
-   * (useSpaceCatalogVariantRunner). Known at once, before the server has any word on the
-   * computer: the videos are said to wait for it instead of being counted as if they were made.
+   * (useSpaceCatalogVariantRunner), for five seconds by now. Known before the server has any
+   * word on the computer: the videos are said to wait for it instead of being counted as if
+   * they were made.
    */
   sotyAway?: boolean;
   /** 062: creatives in order, to name the video whose restitch failed. */

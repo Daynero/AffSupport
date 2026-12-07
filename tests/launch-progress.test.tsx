@@ -1216,7 +1216,7 @@ it('keeps a non-catalog interruption a stop: nothing on the server picks it up a
   expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
 });
 
-it('says an R2 Launch’s videos wait for the computer the moment the open page finds no Soty', () => {
+it('says an R2 Launch’s videos wait for the computer when the open page’s passes find no Soty', () => {
   // perf-bench, 2026-12-07: with the agent gone the page tries again every few seconds, and
   // the progress went on reading «re-stitching» as if somebody were doing it.
   const props = {
