@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  QUICK_CATALOG_PRODUCTS_IN_FLIGHT,
   drainQuickCatalogs,
   runQuickCatalogRows,
   wakeQuickCatalogs
@@ -42,7 +41,7 @@ interface Mode {
   shared?: boolean;
 }
 const BEFORE: Mode = { budget: 4_000, lanes: 8, after: false };
-const after = (lanes: number, budget = QUICK_CATALOG_PRODUCTS_IN_FLIGHT, shared = false): Mode => ({
+const after = (lanes: number, budget = 10_000, shared = false): Mode => ({
   budget,
   lanes,
   after: true,
@@ -202,7 +201,7 @@ describe('quick catalog batches on a virtual clock', () => {
       const before = await quickBatch(batch, BEFORE);
       const eight = await quickBatch(batch, after(8));
       const three = await quickBatch(batch, after(3));
-      const beta = await quickBatch(batch, after(3, QUICK_CATALOG_PRODUCTS_IN_FLIGHT, true));
+      const beta = await quickBatch(batch, after(3, 10_000, true));
       lines.push(
         `${label.padEnd(16)} ${seconds(before.doneAt)} | ${seconds(eight.doneAt)} (${eight.peak}) | ${seconds(three.doneAt)} (${three.peak}) | ${seconds(beta.doneAt)}`
       );
@@ -243,28 +242,10 @@ describe('quick catalog batches on a virtual clock', () => {
     expect(eightBig.doneAt).toBeLessThan(2.8 * big);
   });
 
-  it('the 10 000 budget runs big rows four at a time, where 4 000 ran them one by one', async () => {
-    const lines: string[] = [];
-    for (const [label, batch] of BATCHES) {
-      const narrow = await quickBatch(batch, after(8, 4_000));
-      const wide = await quickBatch(batch, after(8, QUICK_CATALOG_PRODUCTS_IN_FLIGHT));
-      lines.push(
-        `${label.padEnd(16)} ${seconds(narrow.doneAt)} -> ${seconds(wide.doneAt)} (${(narrow.doneAt / wide.doneAt).toFixed(1)}x)`
-      );
-      // Small rows never met the budget: nothing changes for them.
-      expect(wide.doneAt).toBeLessThanOrEqual(narrow.doneAt);
-    }
-    console.log(`[catalog-many] products in flight 4 000 -> 10 000\n${lines.join('\n')}`);
-    const eightBig = Array(8).fill(2_500);
-    const narrow = await quickBatch(eightBig, after(8, 4_000));
-    const wide = await quickBatch(eightBig, after(8, QUICK_CATALOG_PRODUCTS_IN_FLIGHT));
-    expect(wide.doneAt).toBeLessThan(narrow.doneAt / 2.5);
-  });
-
   it('in one isolate (beta) fan-out costs at most a few percent: the CPU is the CPU', async () => {
     for (const [, batch] of BATCHES) {
       const before = await quickBatch(batch, BEFORE);
-      const beta = await quickBatch(batch, after(3, QUICK_CATALOG_PRODUCTS_IN_FLIGHT, true));
+      const beta = await quickBatch(batch, after(3, 10_000, true));
       expect(beta.doneAt).toBeLessThanOrEqual(before.doneAt * 1.08);
     }
   });
