@@ -39,6 +39,39 @@ import {
 import { catalogFeedKey, CATALOG_FEED_ID } from '../_shared/catalog-feed.ts';
 
 const PERMIT = createCatalogVideoR2Permit();
+/**
+ * perf/r2-copy-cpu (2026-12-07): CPU an invocation may spend on bytes (hashing) before it stops
+ * taking parts and yields to the next invocation. The Edge runtime stops a worker at 1 s of CPU
+ * (soft) and kills it at 2 s (hard), beta and prod alike; a killed copy cannot yield and waits
+ * out its 90 s lease. Hashing is nearly all of a copy's CPU: since the unrolled MD5 (md5.ts)
+ * ~50 ms of MD5 and ~15 ms of SHA-256 per 16 MiB part on an M-series Mac, more on a slower host.
+ */
+const CPU_BUDGET_MS = 600;
+export function cpuMeter(limitMs = CPU_BUDGET_MS) {
+  let spent = 0;
+  return {
+    time<T>(work: () => T): T {
+      const started = performance.now();
+      try {
+        return work();
+      } finally {
+        spent += performance.now() - started;
+      }
+    },
+    async timeAsync<T>(work: () => Promise<T>): Promise<T> {
+      const started = performance.now();
+      try {
+        return await work();
+      } finally {
+        spent += performance.now() - started;
+      }
+    },
+    /** Never before the first hashed part: an invocation always moves its copy forward. */
+    get over() {
+      return spent > 0 && spent >= limitMs;
+    }
+  };
+}
 /** Stop taking new parts this far before the invocation deadline. */
 const PART_MARGIN_MS = 12_000;
 const PROBE_BYTES = 64 * 1024;
@@ -74,6 +107,8 @@ export interface CatalogVideoR2WorkerDeps {
   spaceFor?(teamId: string, signal: AbortSignal): Promise<CatalogVideoSpaceSource>;
   /** Overridable for tests; the real budget is the edge invocation limit. */
   budgetMs?: number;
+  /** perf/r2-copy-cpu: CPU (hashing) one invocation may spend before it yields; tests only. */
+  cpuBudgetMs?: number;
   /**
    * 079 US6: start the next claim as soon as this one is done. Without it the next
    * planned copy waited for the 30-second cron, so a launch with several new videos
@@ -425,6 +460,7 @@ async function copyOne(
   if (raw === null) return { idle: true };
   const claim = claimOf(raw);
   const params = { p_copy: claim.copyId, p_worker: worker, p_fence: claim.fence };
+  const cpu = cpuMeter(deps.cpuBudgetMs);
   const lease = keepLease({
     renew: () => rpc('service_catalog_video_r2_renew', params),
     onLost: () => abort.abort(),
@@ -525,7 +561,7 @@ async function copyOne(
         }
         for (let n = 1; n <= totalParts; n += 1) {
           if (claim.parts.has(n)) continue;
-          if (now() - startedAt > budget - PART_MARGIN_MS) {
+          if (now() - startedAt > budget - PART_MARGIN_MS || cpu.over) {
             await rpc('service_catalog_video_r2_yield', params);
             return { outcome: 'yielded', partsDone: claim.parts.size, totalParts };
           }
@@ -537,7 +573,7 @@ async function copyOne(
             start,
             await metadataPatches()
           );
-          const sha256 = await sha256Hex(bytes);
+          const sha256 = await cpu.timeAsync(() => sha256Hex(bytes));
           const uploaded = await deps.r2.uploadPart(key, uploadId, n, bytes, sha256, signal);
           const verifiedBy = uploaded.verifiedBy ?? 'readback';
           await rpc('service_catalog_video_r2_part', {
@@ -625,7 +661,7 @@ async function copyOne(
     for (let n = checked + 1; n <= totalParts; n += 1) {
       const part = claim.parts.get(n);
       if (!part) throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
-      if (now() - startedAt > budget - PART_MARGIN_MS) {
+      if (now() - startedAt > budget - PART_MARGIN_MS || cpu.over) {
         await rpc('service_catalog_video_r2_yield', params);
         return { outcome: 'yielded', stage: 'verifying', partsChecked: n - 1, totalParts };
       }
@@ -636,7 +672,7 @@ async function copyOne(
         signal,
         staged
       );
-      if ((await sha256Hex(bytes)) !== part.sha256)
+      if ((await cpu.timeAsync(() => sha256Hex(bytes))) !== part.sha256)
         throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
       const view = await sourceView(
         bytes,
@@ -644,8 +680,10 @@ async function copyOne(
         await patchesFor(n === 1 ? bytes : null),
         (start, end) => getDrive().then(reader => readRange(reader, claim, start, end, signal))
       );
-      if (byParts) partDigests.push(md5Hex(view));
-      else md5.update(view);
+      cpu.time(() => {
+        if (byParts) partDigests.push(md5Hex(view));
+        else md5.update(view);
+      });
       offset += part.sizeBytes;
       const digest =
         n !== totalParts
