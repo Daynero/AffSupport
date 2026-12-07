@@ -113,6 +113,8 @@ export function createResourceAdmission(
   const samples = [];
   return {
     sample(value) { samples.push(value); if (samples.length > 7) samples.shift(); },
+    /** The newest reading, for a caller that decides on one (exclusive mode). */
+    latest() { return samples.at(-1) ?? null; },
     /**
      * @param {object} request
      * @param {{overrideWindow?: boolean}} [options] skip the stable-window

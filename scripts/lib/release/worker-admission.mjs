@@ -36,6 +36,9 @@ export async function installedProbeFrom(env = process.env, root = process.cwd()
   }
 }
 
+/** How often a reading the gate already took is handed to `onSample`. */
+export const SAMPLE_RECORD_INTERVAL_MS = 30_000;
+
 /** How long a heavy step waits for a calm machine before it goes anyway. */
 export const DEFAULT_MAX_WAIT_MS = 20 * 60_000;
 
@@ -63,6 +66,32 @@ export function boundedWait(decision, waitedMs, maxWaitMs) {
   return 'override';
 }
 
+/**
+ * The exclusive (night) verdict on the newest reading.
+ *
+ * The owner's rule for a release left overnight: it gets the machine. Other
+ * sessions stand behind the release-mode record and their load is not a reason
+ * to wait; the only refusals left are the two that would break the step itself
+ * -- `critical` memory pressure, and a disk too small for what the step writes.
+ *
+ * @param {{pressure?: string, diskFreeBytes?: number} | null} latest
+ * @param {{diskReserveBytes: number}} profile
+ * @param {{diskBytes?: number} | null | undefined} classProfile
+ * @returns {'wait' | 'go' | 'fail'}
+ */
+export function exclusiveVerdict(latest, profile, classProfile) {
+  if (!latest) return 'wait';
+  if (latest.pressure === 'critical') return 'wait';
+  const needed = profile.diskReserveBytes + (classProfile?.diskBytes ?? 0);
+  if (Number.isFinite(latest.diskFreeBytes) && /** @type {number} */ (latest.diskFreeBytes) < needed) return 'fail';
+  return 'go';
+}
+
+/** Exclusive unless the installation says otherwise: the owner's rule for a night run. */
+export function exclusiveFromEnvironment(env = process.env) {
+  return env.SOTY_RELEASE_EXCLUSIVE !== '0';
+}
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms).unref?.());
 
 /**
@@ -73,8 +102,12 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms).unref?.());
  *   probe?: {executable: string, digest: string} | null,
  *   reservationsDirectory?: string,
  *   onWait?: (event: {stepId: string, reason: string, code?: string | null, detail?: string | null, waitedMs: number, nextCheckAt: number}) => void | Promise<void>,
- *   maxWaitMs?: number
+ *   maxWaitMs?: number,
+ *   exclusive?: boolean,
+ *   onSample?: (reading: Record<string, unknown>) => void | Promise<void>
  * }} options
+ *   `onSample` receives one of the gate's own readings every
+ *   {@link SAMPLE_RECORD_INTERVAL_MS}: the load timeline costs no extra probe.
  */
 export async function createWorkerAdmission({
   runId,
@@ -83,8 +116,11 @@ export async function createWorkerAdmission({
   volumePath = '/',
   reservationsDirectory = 'release/automation',
   onWait = () => {},
-  maxWaitMs = Number(process.env.SOTY_RELEASE_MAX_RESOURCE_WAIT_MS) || DEFAULT_MAX_WAIT_MS
+  maxWaitMs = Number(process.env.SOTY_RELEASE_MAX_RESOURCE_WAIT_MS) || DEFAULT_MAX_WAIT_MS,
+  exclusive = exclusiveFromEnvironment(),
+  onSample = () => {}
 }) {
+  let lastRecorded = 0;
   let report = onWait;
   if (!probe) {
     return {
@@ -142,7 +178,13 @@ export async function createWorkerAdmission({
   const pump = (async () => {
     while (running) {
       try {
-        scheduler.sample(await sampler.sample());
+        const reading = await sampler.sample();
+        scheduler.sample(reading);
+        if (Date.now() - lastRecorded >= SAMPLE_RECORD_INTERVAL_MS) {
+          lastRecorded = Date.now();
+          // A timeline for the monitor; never a reason to stop sampling.
+          Promise.resolve(onSample(reading)).catch(() => {});
+        }
         standing = await readResidentReservations(reservationsDirectory);
         sampleFailures = 0;
       } catch (error) {
@@ -186,6 +228,30 @@ export async function createWorkerAdmission({
         if (decision.ok) {
           lease = decision;
           break;
+        }
+        if (exclusive) {
+          const latest = scheduler.latest();
+          const verdict = exclusiveVerdict(latest, profile, profile.classes?.[resourceClass]);
+          if (verdict === 'fail')
+            throw new Error(
+              `RESOURCE_DISK_INSUFFICIENT: disk ${((latest?.diskFreeBytes ?? 0) / 1024 ** 3).toFixed(2)} GiB free — free disk space, then resume the run`
+            );
+          if (verdict === 'go') {
+            const forced = scheduler.request({ runId, resourceClass }, { overrideWindow: true });
+            if (forced.ok) {
+              // Said once per step, so the journal shows the run took the machine.
+              await report({
+                stepId,
+                reason: 'RESOURCE_WAIT_OVERRIDDEN',
+                code: 'EXCLUSIVE',
+                detail: `exclusive release mode; the gate said: ${decision.detail ?? decision.code ?? decision.reason}`,
+                waitedMs: Date.now() - startedWaiting,
+                nextCheckAt: Date.now()
+              });
+              lease = forced;
+              break;
+            }
+          }
         }
         // The wait has a bound; see boundedWait.
         const waited = Date.now() - startedWaiting;

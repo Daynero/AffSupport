@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,19 @@ import {
   releaseModeFile,
   writeCurrentRelease
 } from '../scripts/lib/release/release-mode.mjs';
-import { boundedWait } from '../scripts/lib/release/worker-admission.mjs';
+import {
+  boundedWait,
+  exclusiveFromEnvironment,
+  exclusiveVerdict
+} from '../scripts/lib/release/worker-admission.mjs';
+import {
+  checkGitHub,
+  checkPower,
+  checkSigning,
+  checkSupabase,
+  keepAwake
+} from '../scripts/lib/release/unattended.mjs';
+import { checkDmgVolumes } from '../scripts/lib/release/preflight-env.mjs';
 import { admission } from '../scripts/lib/release/resources.mjs';
 import { bumpFiles } from '../scripts/release-bump-version.mjs';
 import { itRequiring, requirePlatform } from './support/requires.js';
@@ -278,5 +290,161 @@ describe('the version bump', () => {
     const tabbed = files('1.8.0');
     tabbed['package.json'] = JSON.stringify({ name: 'root', version: '1.8.0' }, null, '\t');
     expect(() => bumpFiles(tabbed, { from: '1.8.0', to: '1.8.1' })).toThrow(/BUMP_FORMAT_UNKNOWN/u);
+  });
+});
+
+describe('a night run asks for nothing', () => {
+  it('takes the machine in exclusive mode, except for critical pressure or short disk', () => {
+    const profile = { diskReserveBytes: 5 * 1024 ** 3 };
+    const classProfile = { diskBytes: 1024 ** 3 };
+    expect(exclusiveVerdict(null, profile, classProfile)).toBe('wait');
+    expect(exclusiveVerdict({ pressure: 'warn', diskFreeBytes: 50e9 }, profile, classProfile)).toBe(
+      'go'
+    );
+    expect(
+      exclusiveVerdict({ pressure: 'critical', diskFreeBytes: 50e9 }, profile, classProfile)
+    ).toBe('wait');
+    expect(
+      exclusiveVerdict({ pressure: 'normal', diskFreeBytes: 2e9 }, profile, classProfile)
+    ).toBe('fail');
+    expect(exclusiveFromEnvironment({})).toBe(true);
+    expect(exclusiveFromEnvironment({ SOTY_RELEASE_EXCLUSIVE: '0' })).toBe(false);
+  });
+
+  it('turns a Keychain dialog into a refusal with the click that fixes it', async () => {
+    const env = { SOTY_SIGNING_IDENTITY: 'Developer ID Application: X (ABCDEFGHIJ)' };
+    const trust = async () => ({ checked: true });
+    const hung = async () => {
+      throw Object.assign(new Error('timed out'), { killed: true });
+    };
+    const refused = await checkSigning({ env, run: hung, trust });
+    expect(refused).toMatchObject({ ok: false, id: 'signing' });
+    expect(refused.fix).toContain('Always Allow');
+    expect(await checkSigning({ env, run: async () => ({ stdout: '' }), trust })).toMatchObject({
+      ok: true
+    });
+    const expired = async () => {
+      throw new Error('MACOS_TRUST_NOTARY_PROFILE_INVALID: soty');
+    };
+    expect(await checkSigning({ env, run: hung, trust: expired })).toMatchObject({
+      ok: false,
+      fix: expect.stringContaining('notarytool store-credentials')
+    });
+  });
+
+  it('names gh, Supabase and power problems without blocking on a flaky network', async () => {
+    const failing = async () => {
+      throw new Error('not logged in');
+    };
+    expect(await checkGitHub({ env: {}, run: failing })).toMatchObject({ ok: false });
+    expect(
+      await checkPower({ run: async () => ({ stdout: "Now drawing from 'Battery Power'" }) })
+    ).toMatchObject({
+      ok: true,
+      severity: 'warning'
+    });
+    const directory = await mkdtemp(join(tmpdir(), 'liveness-supabase-'));
+    try {
+      await mkdir(join(directory, 'config/keys'), { recursive: true });
+      await writeFile(
+        join(directory, 'config/keys/supabase-release-cli.env'),
+        'SUPABASE_ACCESS_TOKEN=sbp_x\n'
+      );
+      const answer = (status: number) => async () => new Response('[]', { status });
+      expect(await checkSupabase({ roots: [directory], fetchImpl: answer(401) })).toMatchObject({
+        ok: false
+      });
+      expect(await checkSupabase({ roots: [directory], fetchImpl: answer(200) })).toMatchObject({
+        ok: true
+      });
+      expect(
+        await checkSupabase({
+          roots: [directory],
+          fetchImpl: async () => {
+            throw new Error('offline');
+          }
+        })
+      ).toMatchObject({ ok: true, severity: 'warning' });
+    } finally {
+      await removeTemporaryDirectory(directory);
+    }
+    // Tests never keep the machine awake.
+    expect(keepAwake(process.pid, { env: { VITEST: 'true' }, platform: 'darwin' })).toBeNull();
+  });
+
+  it("detaches only the build's own scratch DMG, and only when nothing is packaging", async () => {
+    const scratch = {
+      imagePath: '/x/release/macos/production/arm64/Soty-rw.dmg',
+      mountPoints: ['/Volumes/Soty'],
+      devices: ['/dev/disk9', '/dev/disk9s1']
+    };
+    const installer = {
+      imagePath: '/Users/o/Downloads/Soty-1.8.1.dmg',
+      mountPoints: ['/Volumes/Soty-x64'],
+      devices: ['/dev/disk8']
+    };
+    const detached: string[] = [];
+    const detach = (device: string) => {
+      detached.push(device);
+      return true;
+    };
+    const env = { SOTY_RELEASE_MODE_FILE: join(tmpdir(), `absent-${process.pid}.json`) };
+    const cleaned = await checkDmgVolumes({
+      runId: 'run',
+      env,
+      images: () => [scratch],
+      packaging: () => false,
+      detach
+    });
+    expect(cleaned).toMatchObject({ ok: true });
+    expect(detached).toEqual(['/dev/disk9']);
+
+    detached.length = 0;
+    const busy = await checkDmgVolumes({
+      runId: 'run',
+      env,
+      images: () => [scratch],
+      packaging: () => true,
+      detach
+    });
+    expect(busy).toMatchObject({ ok: false });
+    expect(detached).toEqual([]);
+
+    const foreign = await checkDmgVolumes({
+      runId: 'run',
+      env,
+      images: () => [installer],
+      packaging: () => false,
+      detach
+    });
+    expect(foreign).toMatchObject({ ok: false, fix: expect.stringContaining('hdiutil detach') });
+    expect(detached).toEqual([]);
+  });
+});
+
+describe('the load timeline', () => {
+  it('records a gate reading under the names the monitor reads', async () => {
+    const { resourceSample } = await import('../scripts/release-worker.mjs');
+    const line = resourceSample(
+      {
+        observedAt: '2026-12-07T23:10:30.000Z',
+        cpuPercent: 71.6,
+        pressure: 'warn',
+        availableBytes: 3e9,
+        swapGrowthBytes: 0,
+        diskFreeBytes: 4e11,
+        thermal: 'nominal'
+      },
+      { currentStep: 'macos_package', state: 'running' }
+    );
+    expect(line).toMatchObject({
+      schemaVersion: 1,
+      sampledAt: '2026-12-07T23:10:30.000Z',
+      stepId: 'macos_package',
+      cpuPercent: 72,
+      memoryPressure: 'warn',
+      availableRamBytes: 3e9
+    });
+    expect(typeof line.load1).toBe('number');
   });
 });

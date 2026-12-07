@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { loadavg } from 'node:os';
 import path from 'node:path';
 import { createJournal, recoverJournal } from './lib/release/journal.mjs';
 import { recoverState } from './lib/release/recovery.mjs';
@@ -17,6 +18,7 @@ import { activeBinding } from './lib/release/bindings.mjs';
 import { createWorkerAdmission, installedProbeFrom } from './lib/release/worker-admission.mjs';
 import { writeWorkerExit } from './lib/release/worker-health.mjs';
 import { enterReleaseMode, leaveReleaseMode } from './lib/release/release-mode.mjs';
+import { keepAwake } from './lib/release/unattended.mjs';
 import {
   adoptWorktree,
   createOwnedWorktree,
@@ -45,6 +47,29 @@ export async function writeReady(readyFile, runId) {
   const temporary = `${readyFile}.${process.pid}.tmp`;
   await writeFile(temporary, JSON.stringify(workerReady(runId)), { mode: 0o600 });
   await rename(temporary, readyFile);
+}
+
+/**
+ * One line of `<runDir>/resources.ndjson` (format agreed with the monitor).
+ *
+ * @param {Record<string, any>} reading a probe sample as the gate took it
+ * @param {Record<string, any> | null} snapshot the run as it stands
+ */
+export function resourceSample(reading, snapshot) {
+  return {
+    schemaVersion: 1,
+    sampledAt: reading.observedAt ?? new Date().toISOString(),
+    stepId: snapshot?.currentStep ?? null,
+    substepId: snapshot?.currentSubstep ?? null,
+    state: snapshot?.state ?? null,
+    load1: Number(loadavg()[0].toFixed(2)),
+    cpuPercent: typeof reading.cpuPercent === 'number' ? Math.round(reading.cpuPercent) : null,
+    memoryPressure: reading.pressure ?? null,
+    availableRamBytes: reading.availableBytes ?? null,
+    swapGrowthBytes: reading.swapGrowthBytes ?? null,
+    diskFreeBytes: reading.diskFreeBytes ?? null,
+    thermal: reading.thermal ?? null
+  };
 }
 
 export function workerReady(runId) {
@@ -333,6 +358,8 @@ if (invokedDirectly) {
         process.exit(128 + (signal === 'SIGTERM' ? 15 : signal === 'SIGINT' ? 2 : 1));
       });
     }
+    // A night run must not sleep halfway; caffeinate ends with this process.
+    const awake = keepAwake(process.pid);
     // Every other session's heavy work waits on this record while it exists.
     try {
       enterReleaseMode({ runId, phase: 'starting' });
@@ -441,6 +468,8 @@ if (invokedDirectly) {
         // with where it came from: a key copied in is a fact somebody may need.
         onProvision: entry => journal.append('worktree_provisioned', entry).then(() => {})
       });
+      if (awake)
+        await journal.append('keep_awake', { caffeinatePid: awake.pid, watching: process.pid });
       process.stdout.write(
         `release-worker ${'adopted' in worktree ? 'resuming in' : 'building in'} ${worktree.directory} ` +
           `at ${worktree.sourceSha.slice(0, 12)} ` +
@@ -492,7 +521,18 @@ if (invokedDirectly) {
         profile,
         probe: await installedProbeFrom(),
         volumePath: worktree?.directory ?? process.cwd(),
-        onWait: () => {}
+        onWait: () => {},
+        // The load timeline the monitor learns each step's real profile from.
+        // Its own file, beside the journal: a sample every thirty seconds would
+        // otherwise grow the journal's hash chain for no recovery purpose.
+        onSample: async reading => {
+          const current = await loadSnapshot(runId).catch(() => null);
+          await appendFile(
+            path.join(runDirectory(runId), 'resources.ndjson'),
+            `${JSON.stringify(resourceSample(reading, current))}\n`,
+            { mode: 0o600 }
+          );
+        }
       });
       try {
         const result = await runWorker({ runId, backendPlan, adapter, admission, journal });

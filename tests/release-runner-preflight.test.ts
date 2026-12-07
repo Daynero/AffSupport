@@ -81,7 +81,7 @@ describe('release preflight: the machine', () => {
     const directory = await mkdtemp(join(tmpdir(), 'preflight-beta-'));
     try {
       const record = (ownerRunId: string, ownerPid: number) =>
-        JSON.stringify({ schemaVersion: 1, stackStarted: true, ownerRunId, ownerPid });
+        JSON.stringify({ schemaVersion: 1, stackStarted: true, runId: ownerRunId, ownerPid });
       await writeFile(join(directory, 'beta-service.json'), record('other-run', process.pid));
       expect(foreignBetaServices([directory], 'this-run')).toHaveLength(1);
       expect(foreignBetaServices([directory], 'other-run')).toHaveLength(0);

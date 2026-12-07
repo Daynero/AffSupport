@@ -64,9 +64,14 @@ const READY_TIMEOUT_MS = Number(process.env.SOTY_RELEASE_READY_TIMEOUT_MS) || 10
  * build. Every death on 06.12 happened in there, minutes after "accepted". So
  * `start` answers when the worker has reached its loop (its first heartbeat),
  * or has died -- with its own sentence -- or when this bound runs out, in which
- * case the run is accepted and still provisioning.
+ * case the run is accepted and still provisioning (`status` follows it).
+ *
+ * The bound fits inside the callers' own: a two-minute shell tool call, and the
+ * release controller's sixty-second `exec`, which passes a shorter one. The
+ * machine checks before the spawn already catch what used to kill the worker
+ * here; this catches what nobody predicted.
  */
-const START_WATCH_MS = Number(process.env.SOTY_RELEASE_START_WATCH_MS ?? 240_000);
+const START_WATCH_MS = Number(process.env.SOTY_RELEASE_START_WATCH_MS ?? 90_000);
 
 /**
  * Resolves with the worker's health if it dies before its first heartbeat,
@@ -246,7 +251,8 @@ async function main(argv) {
               cwd: process.cwd(),
               sourceSha: intent.sourceSha,
               runId: intent.runId,
-              runnerRoot: runnerRoot()
+              runnerRoot: runnerRoot(),
+              unattended: true
             })
           )
         : null;
@@ -379,11 +385,26 @@ async function main(argv) {
     if (environmentPreflightApplies(intent)) {
       const { inspectReleaseEnvironment, firstRefusal, writePreflightReport } =
         await import('./lib/release/preflight-env.mjs');
+      const { createJournal } = await import('./lib/release/journal.mjs');
+      const journal = await createJournal(directory, intent.runId);
       const report = await inspectReleaseEnvironment({
         cwd: process.cwd(),
         sourceSha: intent.sourceSha,
         runId: intent.runId,
-        runnerRoot: runnerRoot()
+        runnerRoot: runnerRoot(),
+        unattended: true,
+        // Anything preflight changes on the machine is recorded, with what.
+        onEvent: async ({ type, ...payload }) => {
+          await journal.append(type ?? 'preflight_effect', payload);
+        }
+      });
+      await journal.append('preflight_environment', {
+        ok: report.ok,
+        checks: report.checks.map(check => ({
+          id: check.id,
+          ok: check.ok,
+          severity: check.severity
+        }))
       });
       await writePreflightReport(directory, {
         runId: intent.runId,
@@ -517,7 +538,13 @@ async function main(argv) {
         data: {
           ...statusProjection(queued),
           accepted: true,
-          worker: { pid: worker.pid, acknowledgedAt: ready.acknowledgedAt, logFile }
+          worker: {
+            pid: worker.pid,
+            acknowledgedAt: ready.acknowledgedAt,
+            logFile,
+            // Still building its checkout when `start` stopped watching.
+            provisioning: !existsSync(path.join(directory, 'worker-heartbeat.json'))
+          }
         }
       })
     );

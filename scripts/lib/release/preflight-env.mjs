@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statfsSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -219,8 +219,10 @@ export function foreignBetaServices(directories, runId, isAlive = processExists)
         if (!record?.stackStarted) continue;
         const pids = [record.ownerPid, record.agentPid, record.webPid].filter(Number.isInteger);
         if (!pids.some(pid => isAlive(pid))) continue;
-        if (record.ownerRunId && record.ownerRunId === runId) continue;
-        foreign.push({ file: path.join(directory, name), ownerRunId: record.ownerRunId ?? null, pids });
+        // beta-up records the release that started it as `runId`.
+        const owner = record.runId ?? record.ownerRunId ?? null;
+        if (owner && owner === runId) continue;
+        foreign.push({ file: path.join(directory, name), ownerRunId: owner, pids });
       } catch {
         // Unreadable records are the beta stop path's problem, not a verdict here.
       }
@@ -246,7 +248,9 @@ export async function checkBetaPorts({ runId, directories, ports = BETA_PORTS })
     try {
       return readdirSync(directory)
         .filter(name => name.endsWith('beta-service.json'))
-        .some(name => JSON.parse(readFileSync(path.join(directory, name), 'utf8'))?.ownerRunId === runId);
+        .some(name => (record => (record?.runId ?? record?.ownerRunId) === runId)(
+              JSON.parse(readFileSync(path.join(directory, name), 'utf8'))
+            ));
     } catch {
       return false;
     }
@@ -289,7 +293,7 @@ export function checkDisk({ workDirectory, minWork = MIN_WORK_DISK_BYTES, minSys
     return refuse(
       'disk',
       `Мало місця для збірки: ${gib(work)} вільно в ${workDirectory}, треба ${gib(minWork)}.`,
-      workDirectory === tmpdir() && !process.env.TMPDIR?.startsWith('/Volumes/')
+      !workDirectory.startsWith('/Volumes/')
         ? 'Збірка йде в TMPDIR. Вистав TMPDIR на зовнішній диск (як у release-runner.env) або звільни місце.'
         : 'Звільни місце: старі soty-release-worktree-* і DMG попередніх релізів.',
       { workDirectory, work, system }
@@ -302,6 +306,86 @@ export function checkDisk({ workDirectory, minWork = MIN_WORK_DISK_BYTES, minSys
       { workDirectory, work, system }
     );
   return pass('disk', `Місця достатньо: ${gib(work)} для збірки, ${gib(system)} на системному.`, { work, system });
+}
+
+/** The volumes `package-dmg.sh` mounts, by architecture. */
+export const SOTY_DMG_VOLUMES = Object.freeze(['/Volumes/Soty', '/Volumes/Soty-x64']);
+/** The scratch image `package-dmg.sh` builds and mounts read-write. */
+export const SOTY_SCRATCH_IMAGE = 'Soty-rw.dmg';
+
+/** Mounted disk images: `[{imagePath, mountPoints, devices}]`. */
+export function mountedImages() {
+  const plist = spawnSync('hdiutil', ['info', '-plist'], { encoding: 'utf8', timeout: 10_000 });
+  if (plist.status !== 0) return [];
+  const json = spawnSync('plutil', ['-convert', 'json', '-o', '-', '-'], {
+    input: plist.stdout,
+    encoding: 'utf8',
+    timeout: 10_000
+  });
+  if (json.status !== 0) return [];
+  return (JSON.parse(json.stdout).images ?? []).map(image => {
+    const entities = image['system-entities'] ?? [];
+    return {
+      imagePath: image['image-path'] ?? '',
+      mountPoints: entities.map(entity => entity['mount-point']).filter(Boolean),
+      devices: entities.map(entity => entity['dev-entry']).filter(Boolean)
+    };
+  });
+}
+
+/** A live `package-dmg.sh`, by program rather than by any shell mentioning it. */
+export function dmgPackagingRunning() {
+  return spawnSync('pgrep', ['-f', '^([^ ]*/)?zsh [^ ]*package-dmg\\.sh'], { encoding: 'utf8' }).status === 0;
+}
+
+/**
+ * A Soty volume left mounted by a packaging run that died.
+ *
+ * `package-dmg.sh` refuses to start while `/Volumes/Soty` exists, and a failed
+ * run leaves its read-write scratch image attached; the retry then calls
+ * `package:mac`, which refuses because the zip already exists. Eight release
+ * attempts stopped there (timings.md). The scratch image is detached here, and
+ * only it: the volume name must be Soty's, the image must be the build's own
+ * `Soty-rw.dmg`, no packaging may be running, and no other live release may hold
+ * the machine. A Soty volume from any other image -- an installer somebody
+ * opened -- is named, not touched.
+ *
+ * @param {{runId: string, env?: NodeJS.ProcessEnv, images?: () => Array<{imagePath: string, mountPoints: string[], devices: string[]}>, packaging?: () => boolean, detach?: (device: string) => boolean, onDetach?: (entry: object) => void | Promise<void>}} options
+ */
+export async function checkDmgVolumes({
+  runId,
+  env = process.env,
+  images = mountedImages,
+  packaging = dmgPackagingRunning,
+  detach = device => spawnSync('hdiutil', ['detach', device], { timeout: 60_000 }).status === 0,
+  onDetach = () => {}
+}) {
+  const soty = images().filter(image => image.mountPoints.some(point => SOTY_DMG_VOLUMES.includes(point)));
+  if (!soty.length) return pass('dmg-volumes', 'Томи Soty-DMG не змонтовані.');
+  const other = activeReleaseMode(env);
+  const busy = packaging() || (other !== null && other.runId !== runId);
+  const detached = [];
+  if (!busy) {
+    for (const image of soty) {
+      if (path.basename(image.imagePath) !== SOTY_SCRATCH_IMAGE) continue;
+      const device = image.devices.find(entry => /^\/dev\/disk\d+$/u.test(entry)) ?? image.devices[0];
+      if (!device || !detach(device)) continue;
+      const entry = { imagePath: image.imagePath, mountPoints: image.mountPoints, device };
+      detached.push(entry);
+      await onDetach({ type: 'dmg_detached', ...entry });
+    }
+  }
+  const left = soty.filter(image => !detached.some(entry => entry.imagePath === image.imagePath));
+  if (left.length) {
+    const points = left.flatMap(image => image.mountPoints);
+    return refuse(
+      'dmg-volumes',
+      `Змонтовано том ${points.join(', ')}, тож пакування DMG не стартує.`,
+      busy ? 'Зараз іде пакування або інший реліз; дочекайся його кінця.' : `Відмонтуй вручну: hdiutil detach ${points.join(' ')}.`,
+      { left, detached }
+    );
+  }
+  return pass('dmg-volumes', `Відмонтовано залишений збіркою том ${detached.flatMap(entry => entry.mountPoints).join(', ')}.`, { detached });
 }
 
 export function checkReleaseMode({ runId, env = process.env }) {
@@ -319,10 +403,14 @@ export function checkReleaseMode({ runId, env = process.env }) {
 /**
  * Every environment check, in the order a person would fix them.
  *
- * @param {{cwd: string, sourceSha: string, runId: string, runnerRoot: string, env?: NodeJS.ProcessEnv, fetch?: boolean}} options
+ * @param {{cwd: string, sourceSha: string, runId: string, runnerRoot: string, env?: NodeJS.ProcessEnv, fetch?: boolean, onEvent?: (entry: object) => void | Promise<void>}} options
+ *   `onEvent` hears every change preflight makes to the machine (today: a
+ *   detached scratch DMG), so the caller can journal it. `unattended` adds
+ *   the checks a night run needs (signing without a dialog, gh, Cloudflare,
+ *   Supabase, power).
  * @returns {Promise<{ok: boolean, checks: Check[]}>}
  */
-export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerRoot, env = process.env, fetch = true }) {
+export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerRoot, env = process.env, fetch = true, onEvent = () => {}, unattended = false }) {
   const timed = async (id, run) => {
     const started = Date.now();
     let check;
@@ -333,7 +421,20 @@ export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerR
     }
     return { ...check, durationMs: Date.now() - started };
   };
-  const directories = [runnerRoot, path.join(cwd, 'release/automation')].filter(
+  // beta-up writes its record in the checkout it runs in: for a release, the
+  // run's own worktree, named in the run directory.
+  const releaseWorktree = (() => {
+    try {
+      return JSON.parse(readFileSync(path.join(runnerRoot, runId, 'worktree.json'), 'utf8')).directory;
+    } catch {
+      return null;
+    }
+  })();
+  const directories = [
+    runnerRoot,
+    path.join(cwd, 'release/automation'),
+    ...(releaseWorktree ? [path.join(releaseWorktree, 'release/automation')] : [])
+  ].filter(
     (directory, index, all) => all.indexOf(directory) === index
   );
   const source = await timed('source', () => checkSource({ cwd, sourceSha }));
@@ -346,6 +447,13 @@ export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerR
   checks.push(await timed('beta-ports', () => checkBetaPorts({ runId, directories })));
   checks.push(await timed('disk', () => checkDisk({ workDirectory: env.TMPDIR || tmpdir() })));
   checks.push(await timed('release-mode', () => checkReleaseMode({ runId, env })));
+  checks.push(await timed('dmg-volumes', () => checkDmgVolumes({ runId, env, onDetach: onEvent })));
+  // What a night run would otherwise stop and ask a person for (unattended.mjs).
+  if (unattended) {
+    const { inspectUnattended } = await import('./unattended.mjs');
+    const roots = [cwd, await mainCheckout(cwd).catch(() => null)].filter(Boolean);
+    checks.push(...(await inspectUnattended({ cwd, roots, env })));
+  }
   return { ok: checks.every(check => check.ok), checks };
 }
 

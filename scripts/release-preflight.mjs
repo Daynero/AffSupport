@@ -15,7 +15,7 @@ import { runnerRoot } from './lib/release/store.mjs';
  * gate result is cached per commit in the same place the runner's preflight
  * step looks, so a commit checked here is not checked again by the release.
  *
- * Usage: node scripts/release-preflight.mjs [--sha <commit>] [--no-gates] [--json]
+ * Usage: node scripts/release-preflight.mjs [--sha <commit>] [--no-gates] [--no-unattended] [--json]
  */
 
 function argument(argv, name) {
@@ -32,7 +32,8 @@ async function main(argv) {
     cwd,
     sourceSha,
     runId: 'preflight',
-    runnerRoot: runnerRoot()
+    runnerRoot: runnerRoot(),
+    unattended: !argv.includes('--no-unattended')
   });
   const checks = [...environment.checks];
   let gates = null;
