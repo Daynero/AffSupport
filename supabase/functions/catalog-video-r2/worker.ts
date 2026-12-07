@@ -40,12 +40,45 @@ import {
 import { catalogFeedKey, CATALOG_FEED_ID } from '../_shared/catalog-feed.ts';
 
 /*
- * perf/catalog-big: two copies at once per isolate (one before), so a copy's verification no
- * longer waits behind another copy's upload. Their part buffers share one budget: three 16 MiB
- * parts, the memory one copy already used for its parts side by side.
+ * perf/catalog-big: one copy per isolate. Two copies in one isolate (e67e83cc) ran past the
+ * Edge runtime's CPU limit (1 s soft, 2 s hard per worker, beta and prod alike): the worker was
+ * killed before it could yield and the copy waited out its 90 s lease. Copies run side by side
+ * across isolates instead (the early chain below, at most four in flight).
  */
-const PERMIT = createCatalogVideoR2Permit(2);
-const PART_MEMORY = createByteBudget(3 * CATALOG_VIDEO_R2_LIMITS.defaultPartBytes);
+const PERMIT = createCatalogVideoR2Permit(1);
+const PART_MEMORY = createByteBudget(2 * CATALOG_VIDEO_R2_LIMITS.defaultPartBytes);
+/**
+ * perf/catalog-big: CPU an invocation may spend on bytes (hashing) before it stops taking parts
+ * and yields to the next invocation. Hashing is nearly all of a copy's CPU: ~50 ms of MD5 and
+ * ~15 ms of SHA-256 per 16 MiB part on an M-series Mac, more on a slower host. With two parts
+ * still in flight when it trips, an invocation stays well under the 2 s hard limit.
+ */
+const CPU_BUDGET_MS = 600;
+export function cpuMeter(limitMs = CPU_BUDGET_MS) {
+  let spent = 0;
+  return {
+    time<T>(work: () => T): T {
+      const started = performance.now();
+      try {
+        return work();
+      } finally {
+        spent += performance.now() - started;
+      }
+    },
+    async timeAsync<T>(work: () => Promise<T>): Promise<T> {
+      const started = performance.now();
+      try {
+        return await work();
+      } finally {
+        spent += performance.now() - started;
+      }
+    },
+    /** Never before the first hashed part: an invocation always moves its copy forward. */
+    get over() {
+      return spent > 0 && spent >= limitMs;
+    }
+  };
+}
 /** Stop taking new parts this far before the invocation deadline. */
 const PART_MARGIN_MS = 12_000;
 const PROBE_BYTES = 64 * 1024;
@@ -81,6 +114,8 @@ export interface CatalogVideoR2WorkerDeps {
   spaceFor?(teamId: string, signal: AbortSignal): Promise<CatalogVideoSpaceSource>;
   /** Overridable for tests; the real budget is the edge invocation limit. */
   budgetMs?: number;
+  /** perf/catalog-big: CPU (hashing) one invocation may spend before it yields; tests only. */
+  cpuBudgetMs?: number;
   /**
    * 079 US6: start the next claim as soon as this one is done. Without it the next
    * planned copy waited for the 30-second cron, so a launch with several new videos
@@ -384,10 +419,10 @@ async function partsDigest(
 }
 
 /**
- * perf/catalog-big: parts copied side by side in one invocation. Three 16 MiB parts in flight
- * keep well inside an Edge isolate's memory; a 64 MiB part goes alone.
+ * perf/catalog-big: parts copied side by side in one invocation. Two 16 MiB parts in flight
+ * overlap one part's network wait with the other's hashing; a 64 MiB part goes alone.
  */
-const PART_CONCURRENCY = 3;
+const PART_CONCURRENCY = 2;
 function partConcurrency(partBytes: number): number {
   return partBytes <= CATALOG_VIDEO_R2_LIMITS.defaultPartBytes ? PART_CONCURRENCY : 1;
 }
@@ -547,6 +582,7 @@ async function copyOne(
   if (deps.chainNext) void deps.chainNext().catch(() => undefined);
   const claim = claimOf(raw);
   const params = { p_copy: claim.copyId, p_worker: worker, p_fence: claim.fence };
+  const cpu = cpuMeter(deps.cpuBudgetMs);
   const lease = keepLease({
     renew: () => rpc('service_catalog_video_r2_renew', params),
     onLost: () => abort.abort(),
@@ -661,12 +697,12 @@ async function copyOne(
           const partStarted = now();
           const raw = await readRange(await getDrive(), claim, start, end, signal);
           const bytes = applyMediaMetadataPatchesToWindow(raw, start, await metadataPatches());
-          const sha256 = await sha256Hex(bytes);
+          const sha256 = await cpu.timeAsync(() => sha256Hex(bytes));
           const uploaded = await deps.r2.uploadPart(key, uploadId!, n, bytes, sha256, signal);
           const verifiedBy = uploaded.verifiedBy ?? 'readback';
           // perf/catalog-big: the source bytes are in hand now; hashing them here is what lets
           // the proof below skip reading the whole staged object back.
-          seen.add(n, raw, bytes, uploaded.etag);
+          cpu.time(() => seen.add(n, raw, bytes, uploaded.etag));
           await rpc('service_catalog_video_r2_part', {
             ...params,
             p_part: n,
@@ -686,7 +722,7 @@ async function copyOne(
         const outOfTime = await inParallel(
           todo,
           partConcurrency(claim.partBytes),
-          () => now() - startedAt > budget - PART_MARGIN_MS,
+          () => now() - startedAt > budget - PART_MARGIN_MS || cpu.over,
           uploadOne
         );
         if (outOfTime) {
@@ -793,7 +829,7 @@ async function copyOne(
     for (let n = fromUpload ? totalParts + 1 : checked + 1; n <= totalParts; n += 1) {
       const part = claim.parts.get(n);
       if (!part) throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
-      if (now() - startedAt > budget - PART_MARGIN_MS) {
+      if (now() - startedAt > budget - PART_MARGIN_MS || cpu.over) {
         await rpc('service_catalog_video_r2_yield', params);
         return { outcome: 'yielded', stage: 'verifying', partsChecked: n - 1, totalParts };
       }
@@ -805,7 +841,7 @@ async function copyOne(
           signal,
           staged
         );
-        if ((await sha256Hex(bytes)) !== part.sha256)
+        if ((await cpu.timeAsync(() => sha256Hex(bytes))) !== part.sha256)
           throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
         const view = await sourceView(
           bytes,
@@ -813,8 +849,10 @@ async function copyOne(
           await patchesFor(n === 1 ? bytes : null),
           (start, end) => getDrive().then(reader => readRange(reader, claim, start, end, signal))
         );
-        if (byParts) partDigests.push(md5Hex(view));
-        else md5.update(view);
+        cpu.time(() => {
+          if (byParts) partDigests.push(md5Hex(view));
+          else md5.update(view);
+        });
       });
       offset += part.sizeBytes;
       const digest =
