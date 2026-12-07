@@ -617,6 +617,40 @@ describe('the page’s runner of passes', () => {
     expect(agent.peak()).toBe(3);
   });
 
+  it('gives a free lane the sets that join the list, without waiting for another lane', async () => {
+    // perf-bench, 2026-12-07 (five catalogs of one video): the server admitted the rows a few
+    // seconds apart. The pass began with two sets; three more joined 0.3 s later, and their
+    // variations started twelve seconds on, when the first one ended — a lane idle all the time.
+    const D = '05797000-0000-4000-8000-00000000000d';
+    const E = '05797000-0000-4000-8000-00000000000e';
+    const agent = heldAgent();
+    const one = (setId: string) => ({ setId, count: 1 });
+    const page = mount(agent, [one(A), one(B)]);
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`, `${B}#0`]);
+    page.hook.rerender({ active: true, sets: [one(A), one(B), one(C), one(D), one(E)] });
+    await page.settle();
+    // The third lane takes one at once, and no more than the three lanes are ever with Soty.
+    expect([...agent.held.keys()]).toEqual([`${A}#0`, `${B}#0`, `${C}#0`]);
+    // The same pass: it was not left and begun again to see the change.
+    expect(agent.deps.agent).toHaveBeenCalledTimes(1);
+    await act(async () => agent.held.get(`${A}#0`)!());
+    page.hook.rerender({ active: true, sets: [one(B), one(C), one(D), one(E)] });
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${B}#0`, `${C}#0`, `${D}#0`]);
+    await act(async () => {
+      for (const release of [...agent.held.values()]) release();
+    });
+    await page.settle();
+    await act(async () => {
+      for (const release of [...agent.held.values()]) release();
+    });
+    await page.settle();
+    expect(agent.order).toEqual([`${A}#0`, `${B}#0`, `${C}#0`, `${D}#0`, `${E}#0`]);
+    expect(agent.peak()).toBe(SPACE_VARIANTS_TOGETHER);
+    expect(agent.deps.agent).toHaveBeenCalledTimes(1);
+  });
+
   it('starts the next pass at once for a list that changed after the last one ended', async () => {
     const agent = heldAgent();
     const page = mount(agent, [{ setId: A, count: 1 }]);
