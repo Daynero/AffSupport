@@ -45,7 +45,7 @@ import {
 import { launchPublicationTimePassed } from './launchPublicationTiming';
 import './quick-catalogs.css';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField';
-import { quickCatalogCountKey, useI18n } from '../../i18n';
+import { quickCatalogCountKey, useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessage, teamErrorMessageFor } from '../errors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { spaceRouteFor } from '../SpaceSettingsLink';
@@ -190,6 +190,45 @@ export function quickCatalogName(
 
 type ReceiptRow = QuickCatalogReceipt['rows'][number];
 
+/** The row's variations: as reported, or counted from its sets before the first report. */
+function rowVideos(row: Pick<ReceiptRow, 'videoProgress' | 'videoSets'>) {
+  const sets = row.videoSets ?? [];
+  return (
+    row.videoProgress ??
+    (sets.length
+      ? {
+          done: sets.reduce(
+            (sum, set) => sum + Math.min(set.registeredCount, set.requestedCount),
+            0
+          ),
+          total: sets.reduce((sum, set) => sum + set.requestedCount, 0)
+        }
+      : null)
+  );
+}
+
+/** What a working row says: the computer it waits for, else the server's own stage. */
+export function quickRowStatus(
+  row: Pick<ReceiptRow, 'videoProgress' | 'videoSets' | 'stage'>,
+  state: string,
+  waitsComputer: boolean,
+  movedOn: boolean
+): { key: TranslationKey; count?: { done: number; total: number } } {
+  const reported = row.videoProgress;
+  if (waitsComputer)
+    return reported ? { key: 'computerWaitRow', count: reported } : { key: 'computerWaitTitle' };
+  const video = row.stage === 'restitching' ? rowVideos(row) : reported;
+  const unfinished = video && video.done < video.total ? video : null;
+  if (row.stage === 'copying')
+    return unfinished
+      ? { key: 'quickCatalogCopyingOf', count: unfinished }
+      : { key: 'quickCatalogCopying' };
+  if (unfinished) return { key: 'quickCatalogRestitching', count: unfinished };
+  // All variations ready: what is left is the catalog itself.
+  if (row.stage === 'registering') return { key: 'quickCatalogRegistering' };
+  return { key: state === 'pending' && !movedOn ? 'quickCatalogQueued' : 'quickCatalogPending' };
+}
+
 /**
  * How far a row of a sent batch has come, for the green fill behind it — the catalog manager's
  * re-stitch fill (CatalogProgressRow), so the two read the same (owner, 2026-12-05). Stage-based:
@@ -204,18 +243,7 @@ export function quickRowProgress(
   // A row that re-stitches is measured by its videos from the start: before its first pass
   // reported them it read «running» at 0.6 — half a bar for minutes — and then fell to a sliver
   // once «0 of 1» came (owner, 2026-12-05). The receipt names its sets from admission.
-  const sets = row.videoSets ?? [];
-  const video =
-    row.videoProgress ??
-    (sets.length
-      ? {
-          done: sets.reduce(
-            (sum, set) => sum + Math.min(set.registeredCount, set.requestedCount),
-            0
-          ),
-          total: sets.reduce((sum, set) => sum + set.requestedCount, 0)
-        }
-      : null);
+  const video = rowVideos(row);
   if (video && video.done < video.total)
     return { value: 0.08 + 0.72 * (video.done / video.total), motion: 'live' };
   if (state === 'pending') return { value: 0.04, motion: 'waiting' };
@@ -911,6 +939,7 @@ export function QuickCatalogs({
                     keepReached(reached);
                   }
                   const movedOn = (reached.get(rowKey) ?? 0) > 0.04;
+                  const status = quickRowStatus(row, state, waitsComputer, movedOn);
                   const editingName = rename !== null && rename.id === row.catalogId;
                   const name =
                     state === 'ready'
@@ -1028,25 +1057,7 @@ export function QuickCatalogs({
                           <Badge>{t('quickCatalogCanceled')}</Badge>
                         ) : state === 'ready' ? null : (
                           <span className="quick-catalog-result-status">
-                            {/* All variations ready: what is left is the catalog itself. */}
-                            {waitsComputer && row.videoProgress
-                              ? t('computerWaitRow', {
-                                  done: row.videoProgress.done,
-                                  total: row.videoProgress.total
-                                })
-                              : waitsComputer
-                                ? t('computerWaitTitle')
-                                : row.videoProgress &&
-                                    row.videoProgress.done < row.videoProgress.total
-                                  ? t('quickCatalogRestitching', {
-                                      done: row.videoProgress.done,
-                                      total: row.videoProgress.total
-                                    })
-                                  : t(
-                                      state === 'pending' && !movedOn
-                                        ? 'quickCatalogQueued'
-                                        : 'quickCatalogPending'
-                                    )}
+                            {t(status.key, status.count)}
                           </span>
                         )}
                       </div>
