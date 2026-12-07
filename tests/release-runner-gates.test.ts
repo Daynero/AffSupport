@@ -47,7 +47,9 @@ describe('candidate and final gates', () => {
   });
 });
 
-describe('phase-scoped release validation', () => {
+// Several of these spawn a fresh Node process on the release script, and its first
+// read of that script's imports from a cold USB disk alone has taken seven seconds.
+describe('phase-scoped release validation', { timeout: 30_000 }, () => {
   const run = (args: string[], env: Record<string, string> = {}) =>
     spawnSync(process.execPath, ['scripts/verify-release.mjs', ...args], {
       cwd: process.cwd(),

@@ -38,9 +38,17 @@ const temp = mkdtempSync(path.join(tmpdir(), 'soty-unit-suite-'));
 const blobs = path.join(temp, 'blobs');
 mkdirSync(blobs);
 
-/** `label` buffers the child's output so overlapping shards do not interleave. */
+/**
+ * `label` buffers the child's output so overlapping shards do not interleave.
+ *
+ * @param {string[]} args
+ * @param {Record<string, string>} [env]
+ * @param {string | null} [label]
+ * @returns {Promise<number>}
+ */
 function run(args, env = {}, label = null) {
   return new Promise((resolve, reject) => {
+    /** @type {NodeJS.ProcessEnv} */
     const childEnv = {
       ...process.env,
       // One worker is already enforced; also bound each Node process so a

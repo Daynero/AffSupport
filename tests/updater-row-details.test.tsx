@@ -83,18 +83,18 @@ describe('deleting a catalog from its row', () => {
     const names = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
     expect(names.some(name => name.startsWith('Move to trash'))).toBe(false);
     await user.click(screen.getByRole('menuitem', { name: /^Delete for good/ }));
-    const question = await screen
-      .findByRole('alertdialog')
-      .catch(() => screen.findByText('Delete the catalog for good?'));
-    expect(question).toBeTruthy();
+    // The confirm is a `dialog` here, never an `alertdialog` (ui/patterns): waiting for the
+    // other role first spent the whole query timeout, and with it the test's own.
+    expect(
+      await screen.findByRole('dialog', { name: 'Delete the catalog for good?' })
+    ).toBeTruthy();
     const body = document.body.textContent ?? '';
     expect(body).toContain('The catalog “TR 7 catalog” and its ad videos are deleted for good.');
     expect(body).toContain('The original video stays in the space.');
     expect(body).not.toMatch(/has its video in R2/u);
     expect(signals).not.toHaveBeenCalled();
     expect(trash).not.toHaveBeenCalled();
-    // The first test of the file pays the menu's cold load; on a loaded Windows runner that is >5 s.
-  }, 20_000);
+  });
 
   it('a Drive space keeps «Move to trash»', async () => {
     localStorage.setItem('language', 'en');

@@ -19,6 +19,7 @@ import { adminAuthStub } from './support/auth-stub.js';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { makeClient, makeTeam } from './team-space-fixtures';
+import './support/preload-workspace';
 
 const user = {
   id: '11111111-1111-4111-8111-111111111111',
