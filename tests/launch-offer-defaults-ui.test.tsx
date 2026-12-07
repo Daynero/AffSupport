@@ -3,7 +3,7 @@ import { StrictMode, useState } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LaunchDraft } from '@video-compressor/shared';
-import { launchDefaultValues } from '../packages/shared/src/team/launches/defaults';
+import { profileValues } from '../apps/web/src/team/launches/profileValues';
 import { newLaunchDraft } from '../apps/web/src/team/launches/launchDraftDefaults';
 import {
   resolvedLaunchDefaults,
@@ -270,7 +270,7 @@ it('drops an archived buyer with visible warning while preserving a manual budge
 });
 it('keeps the defaults payload free of one-off fields and retains complete budget settings', () => {
   expect(
-    launchDefaultValues({
+    profileValues({
       ...newLaunchDraft(),
       offerId: 'A',
       originalUrl: 'PRIVATE',
@@ -281,7 +281,7 @@ it('keeps the defaults payload free of one-off fields and retains complete budge
       budgets: [10, 20, 30]
     })
   ).toMatchObject({ budgetMode: 'manual', budgets: [10, 20, 30] });
-  const payload = launchDefaultValues({
+  const payload = profileValues({
     ...newLaunchDraft(),
     offerId: 'A',
     originalUrl: 'PRIVATE',
@@ -339,7 +339,7 @@ it('restores a saved minimum age and all form values after a new draft chooses t
   };
   // Saved before the link left the profile: it is not applied over the launch's own.
   api.defaults.mockResolvedValue({
-    config: { ...launchDefaultValues(values), originalUrl: values.originalUrl },
+    config: { ...profileValues(values), originalUrl: values.originalUrl },
     subConfig: values.subConfig,
     version: '2'
   });
@@ -362,7 +362,7 @@ it('restores a saved minimum age and all form values after a new draft chooses t
   act(() => result.current.setConfig(old => ({ ...old, offerId: 'B' })));
   await waitFor(() => expect(result.current.defaults.proposal?.offerId).toBe('B'));
   act(() => result.current.defaults.apply());
-  expect(launchDefaultValues(result.current.config)).toEqual(launchDefaultValues(values));
+  expect(profileValues(result.current.config)).toEqual(profileValues(values));
   expect(result.current.config).toMatchObject({
     offerId: 'B',
     agentRowId: 'current-rk',

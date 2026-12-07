@@ -897,6 +897,10 @@ function dateList(action: AssistantAction, deps: EngineDeps): Array<string | nul
   });
 }
 
+/** A launch's link is typed every time: never saved with an offer, whatever shared lists. */
+const isProfilePath = (value: unknown): value is LaunchDefaultPath =>
+  value !== 'originalUrl' && isLaunchDefaultPath(value);
+
 async function profiles(
   deps: EngineDeps,
   offerId: string | null
@@ -914,6 +918,8 @@ async function profiles(
       typeof data.version !== 'string'
     )
       throw new EngineRefusal('UNAVAILABLE');
+    // A link an older profile kept is not read (owner, 2026-12-07).
+    delete data.config.originalUrl;
     return data as unknown as LaunchDefaultsProfile;
   };
   const offer = offerId
@@ -1154,7 +1160,7 @@ async function createDrafts(
     const profileConfig = (profile.offer ?? profile.workspace)?.config ?? {};
     for (const change of action.fields) {
       const field = launchField(change.field);
-      if (!field || !field.profile || !isLaunchDefaultPath(change.field)) continue;
+      if (!field || !field.profile || !isProfilePath(change.field)) continue;
       const before = readLaunchPath(profileConfig as never, change.field as LaunchDefaultPath);
       if (
         before !== undefined &&
@@ -1312,11 +1318,11 @@ async function proposeDefaults(
   const values: Record<string, unknown> = {};
   const changes: Array<{ field: string; from: string | null; to: string }> = [];
   for (const change of action.fields) {
-    if (!isLaunchDefaultPath(change.field) || change.op !== 'set') continue;
+    if (!isProfilePath(change.field) || change.op !== 'set') continue;
     let path: string = change.field;
     let value: unknown = change.value;
     // A buyer by name is resolved exactly as on a draft: the profile stores the buyer's id, never
-    // «goor». A link is never part of a profile (isLaunchDefaultPath).
+    // «goor». A link is never part of a profile (isProfilePath).
     if (!path.startsWith('catalog.') && !path.startsWith('subConfig.')) {
       const problems: Array<{ field: string; written: string; code: string }> = [];
       const applied = applyChanges(structuredClone(stored), [change], resolution, deps, problems);
@@ -1499,12 +1505,12 @@ export async function executePlan(
         const drafted = plan.actions.find(
           other => other.type === 'create_drafts' && other.offer === action.offer
         );
-        const own = action.fields.filter(change => isLaunchDefaultPath(change.field));
+        const own = action.fields.filter(change => isProfilePath(change.field));
         const effective =
           drafted && own.length === 0
             ? {
                 ...action,
-                fields: drafted.fields.filter(change => isLaunchDefaultPath(change.field)),
+                fields: drafted.fields.filter(change => isProfilePath(change.field)),
                 notesFrom: action.notesFrom ?? drafted.notesFrom ?? null,
                 notesLanguage: action.notesLanguage ?? drafted.notesLanguage ?? null
               }

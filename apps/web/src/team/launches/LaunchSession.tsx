@@ -10,8 +10,6 @@ import { launchDeleteLocked } from './launchPresentation.js';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy, History as HistoryIcon, Trash2, X } from 'lucide-react';
 import {
-  applyLaunchDefaultValues,
-  launchDefaultValues,
   launchInputsLocked,
   launchPreview,
   launchRevisionImpact,
@@ -76,6 +74,7 @@ import { useGenerateShortcut } from './useGenerateShortcut';
 import { useLaunchAutosave } from './useLaunchAutosave';
 import { useExitAfterUpload } from './useExitAfterUpload';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
+import { applyProfileValues, profileValues } from './profileValues';
 
 export { preloadLaunchEditor } from './DeferredLaunchEditor';
 
@@ -528,7 +527,7 @@ export function LaunchSession({
     if (initial.current) return;
     initial.current = true;
     if (!detail && defaults) {
-      const blank = applyLaunchDefaultValues(newLaunchDraft(), resolvedLaunchDefaults(defaults));
+      const blank = applyProfileValues(newLaunchDraft(), resolvedLaunchDefaults(defaults));
       if (blank.buyerId && !buyers.some(buyer => buyer.id === blank.buyerId)) {
         delete blank.buyerId;
         setError(t('launchesDefaultBuyerMissing'));
@@ -1520,7 +1519,7 @@ export function LaunchSession({
                   : t('launchesAutosave')));
   /* Which saved profile the form matches right now: the buttons say so for as
      long as it is true, not only in a message that the next edit clears. */
-  const currentDefaultValues = launchDefaultValues(draft.config);
+  const currentDefaultValues = profileValues(draft.config);
   const savedScopes = {
     offer: Boolean(
       draft.config.offerId &&
@@ -1528,15 +1527,12 @@ export function LaunchSession({
       offerDefaults.profile &&
       launchValuesEqual(
         currentDefaultValues,
-        launchDefaultValues(resolvedLaunchDefaults(offerDefaults.profile))
+        profileValues(resolvedLaunchDefaults(offerDefaults.profile))
       )
     ),
     workspace: Boolean(
       generalProfile &&
-      launchValuesEqual(
-        currentDefaultValues,
-        launchDefaultValues(resolvedLaunchDefaults(generalProfile))
-      )
+      launchValuesEqual(currentDefaultValues, profileValues(resolvedLaunchDefaults(generalProfile)))
     )
   };
   const saveDefaultsDisabled = (scope: 'offer' | 'workspace') =>
@@ -1560,7 +1556,7 @@ export function LaunchSession({
       if (
         !pending ||
         pending[4] !== offerId ||
-        !launchValuesEqual(launchDefaultValues(pending[3]), launchDefaultValues(config))
+        !launchValuesEqual(profileValues(pending[3]), profileValues(config))
       )
         defaultsIntent.current = [teamId, version, crypto.randomUUID(), config, offerId];
       const intended = defaultsIntent.current!;

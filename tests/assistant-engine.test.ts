@@ -1108,6 +1108,21 @@ describe('064 assistant — what the 19 November batch taught', () => {
     expect(JSON.stringify(draft!.draft)).toContain(id(61));
   });
 
+  it('does not put a link an older offer profile kept into a new draft', async () => {
+    const world = space();
+    world.setProfile({ ...world.profile(), originalUrl: 'https://old.example/offer' });
+    await world.send(
+      '1 запуск ProCaps на G2',
+      model({
+        reply: 'ok',
+        actions: [action({ offer: 'ProCaps', accounts: ['G2'], count: 1, base: 'offer_defaults' })]
+      })
+    );
+    const [launch] = [...world.launches.values()];
+    expect(launch!.draft).toMatchObject({ maxBudget: 40 });
+    expect(launch!.draft).not.toHaveProperty('originalUrl');
+  });
+
   it('stores a buyer in offer defaults as an id, and never the pasted link', async () => {
     const world = space();
     const reply = await world.send(

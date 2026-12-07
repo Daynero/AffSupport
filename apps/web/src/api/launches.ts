@@ -8,7 +8,6 @@ import {
   type CampaignNameField,
   type CatalogNameField,
   type LaunchNameBlock,
-  launchDefaultValues,
   parseLaunchDetail,
   parseLaunchSummary,
   parseLaunchSources,
@@ -33,6 +32,7 @@ import { privateCacheActor } from '../team/private-cache-scope';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import type { Json } from '../lib/database.types';
 import { TeamApiError, invokeTeamFunction, throwRpc } from './team';
+import { profileValues } from '../team/launches/profileValues';
 function isJson(value: unknown): value is Json {
   return (
     value === null ||
@@ -501,7 +501,7 @@ export const launchApi = {
     config: LaunchDraft,
     offerId?: string
   ) {
-    const { subConfig, ...allowed } = launchDefaultValues(config);
+    const { subConfig, ...allowed } = profileValues(config);
     const args = {
       p_team: teamId,
       p_expected_version: version,

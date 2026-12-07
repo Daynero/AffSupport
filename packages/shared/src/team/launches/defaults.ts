@@ -1,11 +1,6 @@
 import type { LaunchDraft } from '../launches.js';
 
-/**
- * The same reusable field boundary for saving and applying either profile.
- *
- * The link is not one of them (owner, 2026-12-07): it is typed for every launch. A profile
- * saved earlier may still hold one in the database; it is neither read nor written again.
- */
+/** The same reusable field boundary for saving and applying either profile. */
 export const LAUNCH_DEFAULT_FIELDS = [
   'buyerId',
   'campaignCount',
@@ -22,6 +17,7 @@ export const LAUNCH_DEFAULT_FIELDS = [
   'subConfig',
   'launchDate',
   'timezone',
+  'originalUrl',
   'notes'
 ] as const;
 export function launchDefaultValues(config: LaunchDraft): LaunchDraft {
