@@ -4825,3 +4825,25 @@ functions and the table. Pages without the lease keep preparing one video at a t
 (it was: while the acting member is a pilot). Undo: put back
 `private.is_storage_r2_pilot_user(coalesce(auth.uid(), team.owner_id))` in the pilot branch.
 Also forces RLS on `public.team_catalog_sheet_pins` (undo: `no force row level security`).
+
+## 20261230600000 — a computer that went to sleep no longer spends a variant's retries
+
+Patches `private.retry_failed_catalog_video_variant` at one seam: before the abandoned run is
+failed, a run silent from the start (progress 0, no byte moved, no upload, no heartbeat later than
+two minutes after its admission) is requeued under a new request id with `unstarted_requeues+1`
+(bounded at 24; the column's check is widened from 8 to 24) and the answer `requeued`, instead of
+a retry. Undo: remove the block marked `sleep_requeue` (from its comment to its `end if;`) and
+re-create the function; to narrow the check back, first `update private.catalog_video_variants set
+unstarted_requeues=8 where unstarted_requeues>8`. Nothing stored
+needs to go back: a requeued variant is an ordinary queued one.
+
+
+## 20261230610000 / 20261230630000 — the screens say when videos wait for a computer
+
+Add `private.video_sets_computer(uuid,uuid[])` and `private.catalog_executor_seen_at(uuid,uuid,uuid)`,
+two partial indexes on `private.catalog_video_sets` (`catalog_video_sets_unfinished_catalog_idx`,
+`catalog_video_sets_unfinished_executor_idx`), and patch at one seam each:
+`private.catalog_manager_runtime` (`executor_seen_at`), `public.get_launch`
+(`generation.computer`) and `private.quick_catalog_receipt` (each row's `computer`). All advisory.
+Undo: re-create the three functions without the blocks marked `perf-pickup`, then drop the two
+helper functions and the two indexes. Nothing stored changes.
