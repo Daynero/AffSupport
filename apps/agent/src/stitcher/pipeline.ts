@@ -20,7 +20,7 @@ import type {
   StitchVerification
 } from '@video-compressor/shared';
 import { ffmpegPath } from '../ffmpeg/tools.js';
-import { buildConcatArgs, concatListContents } from '../ffmpeg/stitch-presets.js';
+import { buildConcatArgs, concatListContents, GROUPED_SAMPLES } from '../ffmpeg/stitch-presets.js';
 import { audioShapeDisagreements, measureAudioShape } from './audio-shape.js';
 import { PreparedBodyCache } from './body-cache.js';
 import { buildScreenSegment } from './segments.js';
@@ -326,6 +326,7 @@ export const runStitchPipeline: StitchPipeline = async context => {
         '0',
         '-c',
         'copy',
+        ...GROUPED_SAMPLES,
         '-movflags',
         '+faststart',
         '-progress',
@@ -364,7 +365,7 @@ export const runStitchPipeline: StitchPipeline = async context => {
     );
     const joined = await runTool(
       ffmpegPath,
-      buildConcatArgs({ listPath, output: staged, progress: true }),
+      buildConcatArgs({ listPath, output: staged, progress: true, groupSamples: true }),
       joinRun
     );
     if (!toolSucceeded(joined)) return { ok: false, error: failureOf(joined, 'STITCH_JOIN') };

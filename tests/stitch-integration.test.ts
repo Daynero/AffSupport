@@ -664,6 +664,42 @@ describeRequiring(ffmpegBinaries, 'stitching a real creative', () => {
     expect(shared.length).toBeGreaterThan(100);
   }, 120_000);
 
+  it('writes a second of each track to a chunk, and every packet stays the one it was', async () => {
+    const { produced } = await stitch(legacy);
+    if (!produced.ok) throw new Error(produced.error);
+    // The same file as the muxer lays it out left to itself: the tracks alternate sample by
+    // sample, and every such run is a chunk with its own rows in the index.
+    const alone = path.join(directory, 'ungrouped.mp4');
+    await ffmpeg([
+      '-y',
+      '-i',
+      produced.stagedPath,
+      '-map',
+      '0',
+      '-c',
+      'copy',
+      '-movflags',
+      '+faststart',
+      alone
+    ]);
+    const grouped = await indexCounts(produced.stagedPath);
+    const ungrouped = await indexCounts(alone);
+    expect(grouped.samples).toBe(ungrouped.samples);
+    expect(grouped.samples).toBeGreaterThan(100);
+    expect(grouped.chunks).toBeLessThan(ungrouped.chunks / 3);
+    expect((await stat(produced.stagedPath)).size).toBeLessThan((await stat(alone)).size);
+    // Only where the samples lie in the file changed: every packet of either track has the
+    // timestamps, the length, the size and the key-frame mark it had, and the same bytes.
+    for (const track of ['v:0', 'a:0']) {
+      const before = await packetTable(alone, track);
+      expect(before.split('\n').length).toBeGreaterThan(50);
+      expect(await packetTable(produced.stagedPath, track)).toBe(before);
+    }
+    expect(await frameHashes(produced.stagedPath)).toEqual(await frameHashes(alone));
+    for (const field of ['r_frame_rate', 'avg_frame_rate', 'nb_frames'])
+      expect(await videoFact(produced.stagedPath, field)).toBe(await videoFact(alone, field));
+  }, 120_000);
+
   it('finds a long screen held on a detailed photograph', async () => {
     const probed = { ok: true as const, value: unwrap(await probeSource(photoTail)) };
     const detected = await detectStitching(probed.value);
@@ -902,6 +938,60 @@ describeRequiring(ffmpegBinaries, 'stitching a real creative', () => {
       .split('\n')
       .filter(line => line && !line.startsWith('#'))
       .map(line => line.trim().split(/\s+/).pop() ?? '');
+  }
+
+  /** Chunks and samples of an MP4, counted in its own index (`stco`/`co64`, `stsz`). */
+  async function indexCounts(file: string): Promise<{ chunks: number; samples: number }> {
+    const bytes = await readFile(file);
+    const counts = { chunks: 0, samples: 0 };
+    const containers = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl']);
+    const walk = (start: number, end: number): void => {
+      for (let at = start; at + 8 <= end;) {
+        const size = bytes.readUInt32BE(at);
+        const kind = bytes.toString('latin1', at + 4, at + 8);
+        // The media data closes the file, with a size that may not fit this field.
+        if (size < 8 || kind === 'mdat') return;
+        if (containers.has(kind)) walk(at + 8, at + size);
+        else if (kind === 'stco' || kind === 'co64') counts.chunks += bytes.readUInt32BE(at + 12);
+        else if (kind === 'stsz') counts.samples += bytes.readUInt32BE(at + 16);
+        at += size;
+      }
+    };
+    walk(0, bytes.length);
+    return counts;
+  }
+
+  /** Every packet of one track as the demuxer reads it: timestamps, length, size, flags. */
+  async function packetTable(file: string, track: string): Promise<string> {
+    const result = await runTool('ffprobe', [
+      '-v',
+      'error',
+      '-select_streams',
+      track,
+      '-show_entries',
+      'packet=pts,dts,duration,size,flags',
+      '-of',
+      'csv',
+      file
+    ]);
+    expect(result.code, result.stderr).toBe(0);
+    return result.stdout.trim();
+  }
+
+  async function videoFact(file: string, field: string): Promise<string> {
+    const result = await runTool('ffprobe', [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      `stream=${field}`,
+      '-of',
+      'default=noprint_wrappers=1:nokey=1',
+      file
+    ]);
+    expect(result.code, result.stderr).toBe(0);
+    return result.stdout.trim();
   }
 
   /**
