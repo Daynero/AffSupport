@@ -643,9 +643,11 @@ export async function createStepAdapter({
        *
        * Windows CI runs them too, an hour and a half later; a formatting slip
        * found there cost 1.8.1 a full restart. Cached per commit, so a resume
-       * pays nothing. `SOTY_RELEASE_FAST_GATES=0` skips them for a rehearsal.
+       * pays nothing. They run when `SOTY_RELEASE_FAST_GATES=1`, which the
+       * worker sets for a production target; a sandbox, a rehearsal (`=0`) or
+       * an adapter driven by a test does not run the repository's gates.
        */
-      if (childEnv.SOTY_RELEASE_FAST_GATES !== '0') {
+      if (/** @type {NodeJS.ProcessEnv} */ (childEnv).SOTY_RELEASE_FAST_GATES === '1') {
         const gates = await runFastGates({
           cwd,
           sourceSha,

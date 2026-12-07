@@ -51,7 +51,7 @@ export const MIN_WORK_DISK_BYTES = 20 * GIB;
 export const MIN_SYSTEM_DISK_BYTES = 5 * GIB;
 
 /**
- * @typedef {{id: string, ok: boolean, severity: 'error' | 'warning' | 'info', message: string, fix: string | null, durationMs: number, detail?: unknown}} Check
+ * @typedef {{id: string, ok: boolean, severity: 'error' | 'warning' | 'info', message: string, fix: string | null, durationMs: number, detail?: any, attention?: boolean, unverified?: boolean}} Check
  */
 
 function pass(id, message, detail) {
@@ -403,12 +403,12 @@ export function checkReleaseMode({ runId, env = process.env }) {
 /**
  * Every environment check, in the order a person would fix them.
  *
- * @param {{cwd: string, sourceSha: string, runId: string, runnerRoot: string, env?: NodeJS.ProcessEnv, fetch?: boolean, onEvent?: (entry: object) => void | Promise<void>}} options
+ * @param {{cwd: string, sourceSha: string, runId: string, runnerRoot: string, env?: NodeJS.ProcessEnv, fetch?: boolean, onEvent?: (entry: any) => void | Promise<void>, unattended?: boolean, intent?: any, resumedWithoutDecision?: boolean}} options
  *   `onEvent` hears every change preflight makes to the machine (today: a
  *   detached scratch DMG), so the caller can journal it. `unattended` adds
  *   the checks a night run needs (signing without a dialog, gh, Cloudflare,
  *   Supabase, power).
- * @returns {Promise<{ok: boolean, checks: Check[]}>}
+ * @returns {Promise<{ok: boolean, checks: Check[], nativeUpdates: {policy: string, record: string | null, reason: string} | null}>}
  */
 export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerRoot, env = process.env, fetch = true, onEvent = () => {}, unattended = false, intent = null, resumedWithoutDecision = false }) {
   const timed = async (id, run) => {
@@ -452,7 +452,7 @@ export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerR
   // What a night run would otherwise stop and ask a person for (unattended.mjs).
   if (unattended) {
     const { inspectUnattended } = await import('./unattended.mjs');
-    const roots = [cwd, await mainCheckout(cwd).catch(() => null)].filter(Boolean);
+    const roots = /** @type {string[]} */ ([cwd, await mainCheckout(cwd).catch(() => null)].filter(Boolean));
     checks.push(...(await inspectUnattended({ cwd, roots, env })));
     // What promote, after next, would otherwise discover an hour and a half in.
     const channel = await import('./channel-preflight.mjs');

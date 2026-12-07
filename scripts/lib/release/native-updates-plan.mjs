@@ -68,7 +68,7 @@ export async function findQualificationRecord(directories, sourceSha, read) {
  *   intent: {sourceSha: string, nativeUpdates?: 'qualify' | 'off'},
  *   env?: NodeJS.ProcessEnv,
  *   directories: string[],
- *   read?: (file: string, sha: string) => Promise<unknown>
+ *   read?: ((file: string, sha: string) => Promise<unknown>) | null
  * }} options
  * @returns {Promise<{policy: 'enabled' | 'deferred' | 'disabled', record: string | null, reason: string}>}
  */
@@ -156,7 +156,13 @@ export function readFrozenNativeUpdates(runDirectory) {
   }
 }
 
-/** Writes the decision unless one is frozen already; returns the one in force. */
+/**
+ * Writes the decision unless one is frozen already; returns the one in force.
+ *
+ * @param {string} runDirectory
+ * @param {{policy: string, record: string | null, reason: string}} decision
+ * @param {{sourceSha?: string, now?: Date}} [options]
+ */
 export function freezeNativeUpdates(runDirectory, decision, { sourceSha, now = new Date() } = {}) {
   const frozen = readFrozenNativeUpdates(runDirectory);
   if (frozen) return frozen;

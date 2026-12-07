@@ -317,16 +317,18 @@ describe('a night run asks for nothing', () => {
     const hung = async () => {
       throw Object.assign(new Error('timed out'), { killed: true });
     };
-    const refused = await checkSigning({ env, run: hung, trust });
+    const refused = await checkSigning({ env, run: hung as never, trust });
     expect(refused).toMatchObject({ ok: false, id: 'signing' });
     expect(refused.fix).toContain('Always Allow');
-    expect(await checkSigning({ env, run: async () => ({ stdout: '' }), trust })).toMatchObject({
+    expect(
+      await checkSigning({ env, run: (async () => ({ stdout: '' })) as never, trust })
+    ).toMatchObject({
       ok: true
     });
     const expired = async () => {
       throw new Error('MACOS_TRUST_NOTARY_PROFILE_INVALID: soty');
     };
-    expect(await checkSigning({ env, run: hung, trust: expired })).toMatchObject({
+    expect(await checkSigning({ env, run: hung as never, trust: expired })).toMatchObject({
       ok: false,
       fix: expect.stringContaining('notarytool store-credentials')
     });
@@ -336,9 +338,11 @@ describe('a night run asks for nothing', () => {
     const failing = async () => {
       throw new Error('not logged in');
     };
-    expect(await checkGitHub({ env: {}, run: failing })).toMatchObject({ ok: false });
+    expect(await checkGitHub({ env: {}, run: failing as never })).toMatchObject({ ok: false });
     expect(
-      await checkPower({ run: async () => ({ stdout: "Now drawing from 'Battery Power'" }) })
+      await checkPower({
+        run: (async () => ({ stdout: "Now drawing from 'Battery Power'" })) as never
+      })
     ).toMatchObject({
       ok: true,
       severity: 'warning'
@@ -496,5 +500,63 @@ describe('the substep now', () => {
     } finally {
       await removeTemporaryDirectory(directory);
     }
+  });
+});
+
+describe('the Mac build on GitHub, asked at start', () => {
+  const answer = (stdout: string) => async () => ({ stdout, stderr: '' });
+
+  it('names the secrets missing from the release environment, never their values', async () => {
+    const { checkCloudSecrets } = await import('../scripts/lib/release/cloud-preflight.mjs');
+    const calls: string[][] = [];
+    const run = async (_file: string, args: string[]) => {
+      calls.push(args);
+      return { stdout: JSON.stringify([{ name: 'MACOS_CERTIFICATE_P12' }]), stderr: '' };
+    };
+    const missing = await checkCloudSecrets({
+      cwd: '/repo',
+      env: {},
+      run: run as never,
+      required: ['MACOS_CERTIFICATE_P12', 'NOTARY_API_KEY']
+    });
+    expect(missing).toMatchObject({ ok: false, detail: { missing: ['NOTARY_API_KEY'] } });
+    expect(calls[0]).toEqual(['secret', 'list', '--env', 'release', '--json', 'name']);
+    const all = await checkCloudSecrets({
+      cwd: '/repo',
+      env: {},
+      run: run as never,
+      required: ['MACOS_CERTIFICATE_P12']
+    });
+    expect(all.ok).toBe(true);
+    const absent = await checkCloudSecrets({
+      cwd: '/repo',
+      env: {},
+      run: (async () => {
+        throw Object.assign(new Error('failed'), { stderr: 'HTTP 404: Not Found' });
+      }) as never,
+      required: ['X']
+    });
+    expect(absent).toMatchObject({ ok: false, id: 'cloud-secrets' });
+  });
+
+  it('refuses a workflow GitHub does not know or has disabled', async () => {
+    const { checkCloudWorkflow } = await import('../scripts/lib/release/cloud-preflight.mjs');
+    const list = (state: string) =>
+      answer(JSON.stringify([{ path: '.github/workflows/release-macos.yml', state }]));
+    expect(
+      (await checkCloudWorkflow({ cwd: '/repo', env: {}, run: list('active') as never })).ok
+    ).toBe(true);
+    expect(
+      await checkCloudWorkflow({ cwd: '/repo', env: {}, run: list('disabled_manually') as never })
+    ).toMatchObject({ ok: false, fix: 'gh workflow enable release-macos.yml' });
+    expect(
+      (await checkCloudWorkflow({ cwd: '/repo', env: {}, run: answer('[]') as never })).ok
+    ).toBe(false);
+  });
+
+  it('builds on GitHub unless told local', async () => {
+    const { macosBuildMode } = await import('../scripts/lib/release/cloud-preflight.mjs');
+    expect(macosBuildMode({})).toBe('github');
+    expect(macosBuildMode({ SOTY_RELEASE_MACOS_BUILD: 'local' })).toBe('local');
   });
 });

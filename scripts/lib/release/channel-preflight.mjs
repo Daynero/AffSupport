@@ -33,7 +33,7 @@ const attention = (id, message, fix, detail) => ({
 /**
  * Production serves what the channel says it serves.
  *
- * @param {{root: string, binding?: object | null, statusImpl?: (options: object) => Promise<{state: any, live: {production: boolean | null}}>}} options
+ * @param {{root: string, binding?: any, statusImpl?: ((options: object) => Promise<{state: any, live: {production: boolean | null}}>) | null}} options
  */
 export async function checkChannelProduction({ root, binding = null, statusImpl = null }) {
   let status = statusImpl;

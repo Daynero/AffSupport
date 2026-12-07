@@ -446,6 +446,9 @@ if (invokedDirectly) {
      * `origin/beta` itself before it compares, so that is the honest default.
      */
     process.env.BETA_BRANCH ||= 'origin/beta';
+    // CI's fast gates in the preflight step: on for a production release, off
+    // for a sandbox; an explicit SOTY_RELEASE_FAST_GATES=0 is a rehearsal.
+    process.env.SOTY_RELEASE_FAST_GATES ??= snapshot.targetKind === 'production' ? '1' : '0';
     /**
      * Whether the macOS updater ships, as start decided it (native-updates-plan.mjs):
      * every step inherits the answer, so packaging, the manifest and promote agree.

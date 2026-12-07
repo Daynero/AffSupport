@@ -35,7 +35,11 @@ import { readWebFile } from '../../release-web-meta.mjs';
 export const WRANGLER = 'wrangler@4.112.0';
 export const PRODUCTION_BRANCH = 'main';
 
-/** The default uploader: the pinned wrangler, no shell, output to the terminal. */
+/**
+ * The default uploader: the pinned wrangler, no shell, output to the terminal.
+ *
+ * @param {{directory: string, project: string, branch: string, commitHash?: string | null, cwd?: string}} upload
+ */
 export function wranglerUpload({ directory, project, branch, commitHash = null, cwd = undefined }) {
   return spawnSync(
     'npx',
@@ -312,6 +316,7 @@ export async function publishWeb(options, build) {
     if (!quick) throw error;
   }
   const at = ctx.now();
+  /** @type {any} a BuildRecord, or a quick one that never enters the state */
   const record = described && {
     ...described,
     sourceSha: build.sourceSha,

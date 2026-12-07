@@ -31,6 +31,7 @@ export function startSupervisedWorker({ workerPath, cwd, env, args = [], logFile
       stdio: ['ignore', output, output]
     });
     /** @type {{code: number | null, signal: string | null} | null} */
+    /** @type {{code: number | null, signal: string | null, error?: string} | null} */
     let exit = null;
     // libuv reaps the child either way; this only remembers how it ended, so a
     // worker that dies before acknowledging is reported at once and not after

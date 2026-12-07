@@ -21,6 +21,10 @@ const exec = promisify(execFile);
  * it runs at `start`: if macOS shows a dialog, the owner is there to choose
  * "Always Allow" and the night run never sees it.
  *
+ * With the Mac build on GitHub (owner, 2026-12-07) the signing questions move
+ * there too (cloud-preflight.mjs); they are asked here only for
+ * `SOTY_RELEASE_MACOS_BUILD=local`.
+ *
  * Plus two things that are not prompts but end a night run as surely: sleep
  * (the worker holds `caffeinate`, see {@link keepAwake}) and a battery.
  */
@@ -60,6 +64,9 @@ export async function checkPower({ run = exec } = {}) {
  * is signed with it, under a timeout: a Keychain dialog waiting for a click is
  * a timeout here, not a frozen package step at night.
  */
+/**
+ * @param {{env?: NodeJS.ProcessEnv, run?: typeof exec, timeoutMs?: number, trust?: ((env: NodeJS.ProcessEnv) => Promise<unknown>) | null}} [options]
+ */
 export async function checkSigning({ env = process.env, run = exec, timeoutMs = 60_000, trust = null } = {}) {
   /**
    * Loaded here, not at the top: the trust module reads the shared package's
@@ -89,7 +96,7 @@ export async function checkSigning({ env = process.env, run = exec, timeoutMs = 
   }
   if (policy === 'adhoc-pre-048') return pass('signing', 'Підпис Developer ID вимкнено політикою (adhoc).');
   try {
-    await trustPreflight(env);
+    await /** @type {(env: NodeJS.ProcessEnv) => Promise<unknown>} */ (trustPreflight)(env);
   } catch (error) {
     const code = (error instanceof Error ? error.message : String(error)).split(':')[0];
     const fixes = {
@@ -182,7 +189,11 @@ export async function checkCloudflare({ env = process.env, run = exec, cwd = pro
   }
 }
 
-/** Supabase: the release CLI token, asked of the Management API. */
+/**
+ * Supabase: the release CLI token, asked of the Management API.
+ *
+ * @param {{roots?: string[], fetchImpl?: typeof fetch}} [options]
+ */
 export async function checkSupabase({ roots, fetchImpl = fetch } = {}) {
   const file = (roots ?? []).map(root => path.join(root, 'config/keys/supabase-release-cli.env')).find(existsSync);
   if (!file)
@@ -214,14 +225,19 @@ export async function inspectUnattended({ cwd, roots, env = process.env }) {
     const started = Date.now();
     return { ...(await run()), durationMs: Date.now() - started };
   };
+  // The Mac packages are built on GitHub unless SOTY_RELEASE_MACOS_BUILD=local:
+  // the Keychain and codesign questions belong to a local build only.
+  const cloud = await import('./cloud-preflight.mjs');
+  const local = cloud.macosBuildMode(env) === 'local';
   // Independent and mostly network-bound: asked together.
-  return Promise.all([
+  const checks = await Promise.all([
     timed(() => checkPower()),
-    timed(() => checkSigning({ env })),
+    ...(local ? [timed(() => checkSigning({ env }))] : []),
     timed(() => checkGitHub({ env })),
     timed(() => checkCloudflare({ env, cwd })),
     timed(() => checkSupabase({ roots }))
   ]);
+  return local ? checks : [...checks, ...(await cloud.inspectCloudBuild({ cwd, env }))];
 }
 
 /**

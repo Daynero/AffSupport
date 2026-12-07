@@ -287,7 +287,7 @@ describe('the channel, before promote needs it', () => {
       statusImpl: async () => ({ state: { production: recorded }, live: { production: true } })
     });
     expect(matching).toMatchObject({ ok: true, severity: 'info' });
-    expect(matching.attention).toBeUndefined();
+    expect(matching).not.toHaveProperty('attention');
   });
 });
 
@@ -452,7 +452,7 @@ describe('the hourly channel question', () => {
       binding,
       statusImpl: async () => ({ state: { production }, live: { production: false } })
     });
-    expect(drifted.attention).toBe(true);
+    expect(drifted).toMatchObject({ attention: true });
     expect(drifted).not.toHaveProperty('unverified');
   });
 });

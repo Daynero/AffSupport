@@ -37,6 +37,7 @@ const VERSION = /^\d+\.\d+\.\d+$/u;
  * Every key the bump touches, as [file, path] pairs, where path is a list of
  * JSON keys. The lockfile's `""` entry is the root package.
  */
+/** @returns {Array<[string, string[]]>} */
 export function namedKeys() {
   return [
     ['package.json', ['version']],
@@ -72,6 +73,7 @@ function serialize(value) {
 export function bumpFiles(files, { from, to, build = null }) {
   if (!VERSION.test(from) || !VERSION.test(to))
     throw new Error(`BUMP_VERSION_INVALID: ${from} -> ${to}`);
+  /** @type {Record<string, any>} */
   const parsed = {};
   const changes = [];
   for (const [file, keyPath] of namedKeys()) {
@@ -89,7 +91,7 @@ export function bumpFiles(files, { from, to, build = null }) {
       if (!holder || typeof holder !== 'object')
         throw new Error(`BUMP_KEY_MISSING: ${file} ${keyPath.join('.')}`);
     }
-    const last = keyPath.at(-1);
+    const last = /** @type {string} */ (keyPath.at(-1));
     if (holder[last] === to) continue;
     if (holder[last] !== from)
       throw new Error(

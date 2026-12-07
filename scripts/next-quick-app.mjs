@@ -50,6 +50,7 @@ const git = (args, cwd = root) =>
  * the bundle and writes it to history -- never as a promotable candidate, so
  * promote stays closed until a full release, as before.
  */
+/** @param {string} title @param {{binding: any, directory: string, sourceSha: string, commitHash: string, cwd?: string}} build */
 async function publishOnNext(title, { binding, directory, sourceSha, commitHash, cwd }) {
   process.stdout.write(`\n→ ${title}\n`);
   const { publishWeb } = await import('./lib/release-channel/operations.mjs');

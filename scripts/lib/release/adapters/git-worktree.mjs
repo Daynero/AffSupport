@@ -308,8 +308,10 @@ export async function provisionWorktree({ cwd, directory, sources = null, onProv
       dependencyRoot = donor;
     }
   }
-  const privateRoots = (sources ?? [cwd, await mainCheckout(cwd).catch(() => null)]).filter(
-    (root, index, all) => root && all.indexOf(root) === index
+  const privateRoots = /** @type {string[]} */ (
+    (sources ?? [cwd, await mainCheckout(cwd).catch(() => null)]).filter(
+      (root, index, all) => root && all.indexOf(root) === index
+    )
   );
   const provisioned = [];
   for (const relative of CLONED_PATHS) {
