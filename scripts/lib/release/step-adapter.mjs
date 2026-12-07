@@ -550,6 +550,29 @@ const WORKFLOW_INFRASTRUCTURE_STEP =
   /^(?:set up job|(?:run )?actions\/(?:checkout|setup-node|cache|download-artifact|upload-artifact)|install dependencies|install media test dependencies|restore the compiled ffmpeg|set up msys2|download the (?:windows build record|installer|records)|fetch and verify the approved runtime inputs|upload the (?:package|record)|complete job)/iu;
 
 /**
+ * Whether a run is red only because GitHub never found a machine for a job.
+ *
+ * A job that waits a quarter of an hour for a hosted runner is cancelled by
+ * GitHub, and the run is called a failure. Such a job has no steps: nothing of
+ * the release was ever run in it. (Hosted Mac run 47926674248: the Intel job
+ * was green in seven minutes, the ARM one was never taken; asked again, it was
+ * taken in three seconds.) That is the runner's reason, not the source's --
+ * unless some other job failed for real, in which case the unstarted one was
+ * only swept away with it.
+ *
+ * @param {{jobs?: Array<{conclusion?: string | null, steps?: unknown[]}>} | null | undefined} run
+ */
+export function neverGivenARunner(run) {
+  const unsuccessful = (run?.jobs ?? []).filter(
+    job => Boolean(job.conclusion) && !['success', 'skipped', 'neutral'].includes(String(job.conclusion))
+  );
+  return (
+    unsuccessful.length > 0 &&
+    unsuccessful.every(job => job.conclusion === 'cancelled' && !(job.steps ?? []).length)
+  );
+}
+
+/**
  * Watches the Windows run from the moment the release starts.
  *
  * This is the early half of `windows_smoke`: it starts (or adopts) the
@@ -669,12 +692,15 @@ async function watchEarlyRun({
     await closeLane(false);
     const where = failedWorkflowStep(watched.run);
     const url = watched.run.url ?? started.url ?? null;
+    const unstarted = neverGivenARunner(watched.run);
     const subject =
       `${label} workflow run ${started.id} ended ${watched.run.conclusion ?? 'without success'}` +
       (where ? ` at ${where.job}${where.step ? ` › ${where.step}` : ''}` : '') +
+      (unstarted ? ' (GitHub cancelled it before any runner took it)' : '') +
       (url ? ` — ${url}` : '');
     const infrastructure =
       watched.run.conclusion === 'cancelled' ||
+      unstarted ||
       Boolean(where?.step && WORKFLOW_INFRASTRUCTURE_STEP.test(where.step));
     if (dispatch === 1 && infrastructure) {
       // Once, and said out loud. A failed run is not adopted, so asking again
