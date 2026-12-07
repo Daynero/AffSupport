@@ -4829,9 +4829,16 @@ Also forces RLS on `public.team_catalog_sheet_pins` (undo: `no force row level s
 ## 20261230300000 — a bulk launch's catalogs go on pass after pass
 
 Adds `private.recovery_route_wakes` and `public.service_wake_launch_recovery(boolean, boolean)`.
-Undo after 20261230310000's undo (its fan-out throttle keeps a row in the table): drop the
-function, then the table. An Edge Function that still calls the wake reads the missing function
-as «not woken» and the per-minute cron picks the rest up, as before.
+Undo after 20261230310000's undo (its fan-out throttle keeps a row in the table):
+`drop function public.service_wake_launch_recovery(boolean, boolean)`, then
+`drop table private.recovery_route_wakes`. An Edge Function that still calls the wake reads the
+missing function as «not woken» and the per-minute cron picks the rest up, as before.
+
+**`private.wake_launch_recovery()` is the base function of 20261226920000: do NOT drop or
+replace it.** This migration and the ones after it only call it, as 20261226920000's ready-video
+wake and 20261229110000's quick hand-off do. Without it every such wake fails and a Launch waits
+for the per-minute pass (beta, 2026-12-07: 45 and 57 s between stages, the safety net failing
+with «function private.wake_launch_recovery() does not exist»).
 
 ## 20261230310000 — quick catalogs in several invocations, woken on their own route
 
@@ -4871,7 +4878,8 @@ Adds `private.recovery_safety_net()` and the pg_cron job `soty-recovery-safety-n
 that came due, `service_wake_quick_catalogs()` and `private.wake_launch_recovery()`. Undo:
 `select cron.unschedule(jobid) from cron.job where jobname = 'soty-recovery-safety-net'`, then
 `drop function private.recovery_safety_net()`. The per-minute `wishly-catalog-updater` stays
-the fallback, as before; nothing else depends on the function.
+the fallback, as before; nothing else depends on the function. The functions it calls are not
+its own and stay (`private.wake_launch_recovery()` is 20261226920000's).
 
 ## 20261230350000 — a copy turning ready wakes the route of what waits for it
 
