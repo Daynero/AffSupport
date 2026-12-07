@@ -9,6 +9,7 @@
  *   quick-10      10 quick rows of 100 products at once, no re-stitch
  *   big-2000      1 catalog of 2000 products, no re-stitch
  *   launch        one full launch: save, generate, re-stitch (3 variations), catalog
+ *   cleanup       --since <ISO time>: trash what an interrupted run left behind
  *
  * The product's own web modules are called inside a headless Chromium on the beta's Vite,
  * so the "click" runs the same code the buttons run, including the browser-driven
@@ -40,7 +41,8 @@ const SCENARIOS = {
   'same-video-5': { rows: 5, products: 100, variations: 1, restitch: true },
   'quick-10': { rows: 10, products: 100, variations: 1, restitch: false },
   'big-2000': { rows: 1, products: 2000, variations: 1, restitch: false },
-  launch: { rows: 1, products: 100, variations: 3, restitch: true }
+  launch: { rows: 1, products: 100, variations: 3, restitch: true },
+  cleanup: {}
 };
 
 function options(argv) {
@@ -67,7 +69,8 @@ function options(argv) {
     runs: Number(value('--runs') ?? 1),
     videos: (value('--videos') ?? DEFAULT_VIDEO).split(','),
     label: value('--label') ?? 'base',
-    keep: rest.includes('--keep')
+    keep: rest.includes('--keep'),
+    since: value('--since')
   };
 }
 
@@ -621,7 +624,17 @@ function quickRows(option, stamp) {
 async function once(option, database, run) {
   const signedIn = await session();
   const { browser, page } = await openPage(signedIn);
+  const trashSince = async since => {
+    const ids = await database.json(madeSql(since));
+    const failed = await page.evaluate(trashInPage, { teamId: TEAM, ids });
+    process.stdout.write(`cleanup: ${ids.length - failed} of ${ids.length} files to the trash\n`);
+  };
   try {
+    if (option.name === 'cleanup') {
+      if (!option.since) throw new Error('cleanup needs --since <ISO time>.');
+      await trashSince(option.since);
+      return;
+    }
     // The modules load before the click: Vite's transform time is not the product's.
     await page.evaluate(async () => {
       await import('/src/api/quick-catalogs.ts');
@@ -691,11 +704,7 @@ async function once(option, database, run) {
     writeFileSync(`${stem}.txt`, text);
     writeFileSync(`${stem}.json`, JSON.stringify({ ...result, calls, events, detail }, null, 1));
     process.stdout.write(`${text}\nsaved ${stem}.txt\n`);
-    if (!option.keep) {
-      const ids = await database.json(madeSql(since));
-      const failed = await page.evaluate(trashInPage, { teamId: TEAM, ids });
-      process.stdout.write(`cleanup: ${ids.length - failed} of ${ids.length} files to the trash\n`);
-    }
+    if (!option.keep) await trashSince(since);
   } finally {
     await browser.close();
   }

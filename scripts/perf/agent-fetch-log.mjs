@@ -3,6 +3,9 @@
  * count how often a source was downloaded. The query string is never written — it is a signature.
  */
 import { appendFileSync } from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import { syncBuiltinESMExports } from 'node:module';
 
 const file = process.env.BENCH_FETCH_LOG;
 const original = globalThis.fetch;
@@ -27,4 +30,32 @@ if (file && original) {
     }
     return response;
   };
+}
+
+// Source ranges are read with `http(s).get`, not `fetch` (see fetchSourceRange).
+if (file) {
+  for (const library of [http, https]) {
+    const get = library.get;
+    library.get = (...args) => {
+      const request = get.apply(library, args);
+      const address = args[0] instanceof URL ? args[0] : null;
+      const range = args[1]?.headers?.range ?? null;
+      if (address && range)
+        request.once('response', response =>
+          appendFileSync(
+            file,
+            `${JSON.stringify({
+              at: Date.now(),
+              method: 'GET',
+              path: address.pathname,
+              range,
+              status: response.statusCode,
+              bytes: Number(response.headers['content-length']) || null
+            })}\n`
+          )
+        );
+      return request;
+    };
+  }
+  syncBuiltinESMExports();
 }

@@ -4,6 +4,7 @@
  *
  *   node scripts/perf/beta-apps.mjs start [worktree]   (default: this one)
  *   node scripts/perf/beta-apps.mjs stop
+ *   node scripts/perf/beta-apps.mjs restart-agent       (the web stays up; the agent is killed)
  *
  * The worktree needs `.env.beta`, installed dependencies and built shared + agent.
  * Edge functions and migrations belong to the stack, not to this script.
@@ -29,12 +30,24 @@ function stop() {
   rmSync(record);
 }
 
+function children(parent) {
+  try {
+    return execFileSync('pgrep', ['-P', String(parent)], { encoding: 'utf8' })
+      .split('\n')
+      .filter(Boolean)
+      .map(Number);
+  } catch {
+    return [];
+  }
+}
+
 const [command, worktree = process.cwd()] = process.argv.slice(2);
 if (command === 'stop') {
   stop();
-} else if (command === 'start') {
-  stop();
-  const root = path.resolve(worktree);
+} else if (command === 'start' || command === 'restart-agent') {
+  const running = command === 'restart-agent' ? JSON.parse(readFileSync(record, 'utf8')) : null;
+  if (!running) stop();
+  const root = running?.root ?? path.resolve(worktree);
   const profile = Object.fromEntries(
     readFileSync(path.join(root, '.env.beta'), 'utf8')
       .split('\n')
@@ -72,6 +85,21 @@ if (command === 'stop') {
     child.unref();
     return child.pid;
   };
+  if (running) {
+    // SIGKILL, with its ffmpeg children: a crash or a power cut, not a polite quit.
+    for (const pid of [...children(running.pids[0]), running.pids[0]]) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // Already gone.
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const agent = run('agent', ['apps/agent/dist/index.js'], root);
+    writeFileSync(record, JSON.stringify({ ...running, pids: [agent, running.pids[1]] }));
+    process.stdout.write(`agent ${agent} restarted\n`);
+    process.exit(0);
+  }
   const pids = [
     run('agent', ['apps/agent/dist/index.js'], root),
     run(
@@ -92,6 +120,6 @@ if (command === 'stop') {
   writeFileSync(record, JSON.stringify({ root, revision, pids }));
   process.stdout.write(`agent ${pids[0]}, web ${pids[1]} from ${root} @ ${revision.slice(0, 8)}\n`);
 } else {
-  process.stderr.write('start [worktree] | stop\n');
+  process.stderr.write('start [worktree] | stop | restart-agent\n');
   process.exit(2);
 }
