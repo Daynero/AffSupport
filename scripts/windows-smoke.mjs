@@ -230,6 +230,14 @@ async function agentHealth({ retries = 60, delayMs = 1000 } = {}) {
   throw new Error(`agent did not become reachable on 127.0.0.1:${AGENT_PORT}`);
 }
 
+function startHost() {
+  host = spawn(path.join(installDir, 'SotyAgentHost.exe'), [], {
+    shell: false,
+    detached: false,
+    stdio: 'ignore'
+  });
+}
+
 // ---- run -------------------------------------------------------------------
 
 if (process.platform !== 'win32') {
@@ -276,11 +284,7 @@ try {
   });
 
   await check('host-starts-agent', async () => {
-    host = spawn(path.join(installDir, 'SotyAgentHost.exe'), [], {
-      shell: false,
-      detached: false,
-      stdio: 'ignore'
-    });
+    startHost();
     const health = await agentHealth();
     if (health.buildId !== meta.buildId) {
       throw new Error(`agent reports build ${health.buildId}, expected ${meta.buildId}`);
@@ -553,6 +557,14 @@ try {
     await writeFile(marker, JSON.stringify({ seeded: true }));
     execFileSync(installer, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { shell: false });
     if (!existsSync(marker)) throw new Error('an update wiped the per-user data directory');
+    // The installer kills the tray host and a silent run does not start it again. Wait for the
+    // orphaned agent to let go of the port, then start the upgraded host for the checks below.
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      if (!(await fetch(`${ORIGIN}/health`).catch(() => null))) break;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    startHost();
+    await agentHealth();
     return 'queue, settings and pairing survived the upgrade';
   });
 
