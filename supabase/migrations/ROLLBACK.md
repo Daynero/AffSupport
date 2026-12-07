@@ -4847,9 +4847,12 @@ Rolling the Edge Function back while such a creation is in flight:
   "unexpected response" message. No feed is linked, no catalog appears, nothing half-written is
   visible in the space (a feed object written before the failure is linked to no catalog).
 - How to treat it: create the catalog again (a new request is a new creation with its own
-  intent). To find the affected ones: `select id, team_id, state from
-  private.catalog_generation_intents where checkpoint->>'sheetRowsForm' = 'ids' and state not in
-  ('registered','canceled')`. Do not edit their checkpoints by hand.
+  intent). Do not edit their checkpoints by hand. To find the affected ones:
+
+  ```sql
+  select id, team_id, state from private.catalog_generation_intents
+  where checkpoint->>'sheetRowsForm' = 'ids' and state not in ('registered','canceled');
+  ```
 
 ## 20261230210000 — R2 video copies: a started copy resumes first, four at once
 
