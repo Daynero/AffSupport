@@ -310,3 +310,87 @@ describe('a big catalog of an R2 space (perf/catalog-big)', () => {
     );
   });
 });
+
+describe('the timings receipt of a creation run in passes (perf/catalog-big)', () => {
+  it('adds an earlier pass of the same attempt and the wait between them', async () => {
+    const f = setup();
+    const memory = memoryStore();
+    memory.saved.performance = {
+      attempt: 1,
+      steps: { checkpoint: { calls: 4, total_ms: 9000 }, pass: { calls: 1, total_ms: 0 } }
+    };
+    memory.saved.performanceAt = Date.now() - 120_000;
+    await createDurableProductCatalog(
+      f.deps,
+      memory.store,
+      async () => noDriveForSpace(),
+      request,
+      ACTOR
+    );
+    const steps = (
+      memory.saved.performance as { steps: Record<string, { calls: number; total_ms: number }> }
+    ).steps;
+    expect(steps.pass!.calls).toBe(2);
+    expect(steps.checkpoint!.calls).toBeGreaterThan(4);
+    expect(steps.checkpoint!.total_ms).toBeGreaterThanOrEqual(9000);
+    expect(steps.idle!.total_ms).toBeGreaterThanOrEqual(119_000);
+    expect(typeof memory.saved.performanceAt).toBe('number');
+  });
+
+  it('starts a new attempt from an empty receipt', async () => {
+    const f = setup();
+    const memory = memoryStore();
+    memory.saved.performance = {
+      attempt: 7,
+      steps: { checkpoint: { calls: 40, total_ms: 90000 } }
+    };
+    await createDurableProductCatalog(
+      f.deps,
+      memory.store,
+      async () => noDriveForSpace(),
+      request,
+      ACTOR
+    );
+    const steps = (memory.saved.performance as { steps: Record<string, { calls: number }> }).steps;
+    expect(steps.checkpoint!.calls).toBeLessThan(40);
+    expect(steps.pass!.calls).toBe(1);
+  });
+});
+
+describe('a failed pass whose interruption cannot be written (perf/catalog-big)', () => {
+  it('gives its lease back with the yield instead of holding it for 180 s', async () => {
+    const f = setup({ failLinkOnce: true });
+    const memory = memoryStore();
+    const yieldLease = vi.fn(async () => undefined);
+    const checkpoint = memory.store.checkpoint.bind(memory.store);
+    const store: CatalogIntentStore = {
+      ...memory.store,
+      yieldLease,
+      async checkpoint(intent, owner, state, patch, operationId, result) {
+        if (state === 'interrupted') throw new Error('statement timeout');
+        return checkpoint(intent, owner, state, patch, operationId, result);
+      }
+    };
+    await expect(
+      createDurableProductCatalog(f.deps, store, async () => noDriveForSpace(), request, ACTOR)
+    ).rejects.toBeTruthy();
+    expect(yieldLease).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not yield when the interruption is recorded (it gave the lease back itself)', async () => {
+    const f = setup({ failLinkOnce: true });
+    const memory = memoryStore();
+    const yieldLease = vi.fn(async () => undefined);
+    await expect(
+      createDurableProductCatalog(
+        f.deps,
+        { ...memory.store, yieldLease },
+        async () => noDriveForSpace(),
+        request,
+        ACTOR
+      )
+    ).rejects.toBeTruthy();
+    expect(memory.patches.some(p => p.state === 'interrupted')).toBe(true);
+    expect(yieldLease).not.toHaveBeenCalled();
+  });
+});

@@ -29,7 +29,11 @@ export const CATALOG_TIMING_STAGES = [
   'begin',
   'feed_put',
   'feed_commit',
-  'finish'
+  'finish',
+  // perf/catalog-big: passes of one attempt add up; `pass` counts them, `idle` is the time the
+  // creation waited between them (a yield, a lost lease, a wake that came late).
+  'pass',
+  'idle'
 ] as const;
 export type CatalogTimingStage = (typeof CATALOG_TIMING_STAGES)[number];
 export interface CatalogTimingSnapshot {
@@ -58,6 +62,23 @@ export function catalogTimings(attempt: number, now: () => number = () => perfor
         calls: Math.min(10000, prior.calls + 1),
         total_ms: Math.min(86400000, prior.total_ms + Math.max(0, Math.round(ms)))
       };
+    },
+    /** The steps an earlier pass of the same attempt recorded, added to this pass's. */
+    seed(prior: unknown) {
+      if (typeof prior !== 'object' || prior === null) return;
+      const { attempt: priorAttempt, steps: priorSteps } = prior as Record<string, unknown>;
+      if (priorAttempt !== attempt || typeof priorSteps !== 'object' || priorSteps === null) return;
+      for (const stage of CATALOG_TIMING_STAGES) {
+        const metric = (priorSteps as Record<string, unknown>)[stage];
+        if (typeof metric !== 'object' || metric === null) continue;
+        const { calls, total_ms: total } = metric as Record<string, unknown>;
+        if (!Number.isSafeInteger(calls) || !Number.isSafeInteger(total)) continue;
+        const own = steps[stage] ?? { calls: 0, total_ms: 0 };
+        steps[stage] = {
+          calls: Math.min(10000, own.calls + Math.max(0, calls as number)),
+          total_ms: Math.min(86400000, own.total_ms + Math.max(0, total as number))
+        };
+      }
     },
     snapshot(currentAttempt = attempt): CatalogTimingSnapshot {
       return structuredClone({ attempt: currentAttempt, steps });

@@ -159,6 +159,27 @@ const INTENT_STEP_ANSWERS = new Set([
   'WRONG_STATE'
 ]);
 /**
+ * perf/catalog-big: a failed pass records `interrupted`, which also gives its lease back. When
+ * that write fails too (prod 2026-12-05: eight 2 500-product creations at once, the database
+ * answering in tens of seconds), the lease stood for its full 180 s and the next pass — the
+ * dialog's resume, the recovery lane — was answered GROUP_RECONCILING until it ran out. The pass
+ * now hands the lease back with the one-row yield instead; the state stays as it was, so the
+ * next pass resumes it as it would after the lease ran out. A Launch's step has no `yieldLease`:
+ * its lease is the Launch's, handed on by service_yield_launch_generation.
+ */
+async function interruptOrRelease(
+  store: CatalogIntentStore,
+  intent: CatalogIntent,
+  owner: string,
+  patch: Record<string, unknown>
+): Promise<void> {
+  const recorded = await store.checkpoint(intent, owner, 'interrupted', patch).then(
+    () => true,
+    () => false
+  );
+  if (!recorded) await store.yieldLease?.(intent, owner).catch(() => undefined);
+}
+/**
  * What an intent's database step refused with, for the caller.
  *
  * GROUP_RECONCILING means "another executor holds this creation": the database says it in those
@@ -622,17 +643,25 @@ export async function createDurableProductCatalog(
         return error.result;
       }
       const failure = launchFailure(error);
-      await store
-        .checkpoint(intent, owner, 'interrupted', {
-          videoPreparationPending: false,
-          safeErrorCode: TEAM_ERROR_CODES.includes(failure.code) ? failure.code : 'UNKNOWN'
-        })
-        .catch(() => undefined);
+      await interruptOrRelease(store, intent, owner, {
+        videoPreparationPending: false,
+        safeErrorCode: TEAM_ERROR_CODES.includes(failure.code) ? failure.code : 'UNKNOWN'
+      });
       throw failure;
     }
   }
   const timings = catalogTimings(intent.attempt);
+  /*
+   * perf/catalog-big: a creation that yields (an R2 copy, the picture pool) or loses its lease
+   * runs in several passes. Each pass used to start its receipt empty and overwrite the last one,
+   * so a 5-minute creation showed 20 s of steps. The receipt now adds up the attempt's passes and
+   * the time it waited between them.
+   */
+  timings.seed(intent.checkpoint.performance);
   timings.record('begin', beginMs);
+  timings.record('pass', 0);
+  if (typeof intent.checkpoint.performanceAt === 'number')
+    timings.record('idle', Math.max(0, Date.now() - intent.checkpoint.performanceAt - beginMs));
   const checkpoint = store.checkpoint.bind(store);
   /** When this pass last wrote its intent (lease renewed to 180 s), on the monotonic clock. */
   let lastWriteAt: number | null = null;
@@ -645,7 +674,7 @@ export async function createDurableProductCatalog(
           leaseOwner,
           state,
           Object.keys(patch).length || state === 'registered' || state === 'interrupted'
-            ? { ...patch, performance: timings.snapshot(intent.attempt) }
+            ? { ...patch, performance: timings.snapshot(intent.attempt), performanceAt: Date.now() }
             : patch,
           operationId,
           result
@@ -1320,11 +1349,9 @@ export async function createDurableProductCatalog(
         initialVideoPlan !== undefined && typeof intent.checkpoint.materialId === 'string'
       )
       .catch(() => undefined);
-    await store
-      .checkpoint(intent, owner, 'interrupted', {
-        safeErrorCode: TEAM_ERROR_CODES.includes(failure.code) ? failure.code : 'UNKNOWN'
-      })
-      .catch(() => undefined);
+    await interruptOrRelease(store, intent, owner, {
+      safeErrorCode: TEAM_ERROR_CODES.includes(failure.code) ? failure.code : 'UNKNOWN'
+    });
     // The standalone form uses these closed reasons to explain how to repair
     // its input. Keep only the known enum, never arbitrary provider details.
     if (

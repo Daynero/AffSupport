@@ -4873,3 +4873,9 @@ Replaces `private.guard_task_cleanup_reference()` with the same body behind an e
 the body from 20261205122000 (`create or replace`, same signature; trigger bindings unchanged). No
 data changes. Race check against the old body (same outcome in all six interleavings, including a
 claim holding the material lock): /Volumes/LaCie/DevData/Soty/perf-team/catalog-big/fence-race/.
+
+## 20261230240000 — the creation timings receipt adds up its passes
+
+Replaces the whitelist in `private.catalog_generation_timings_v1` with two more stage names
+(`pass`, `idle`). Undo: put back the whitelist from 20261230200000. The Edge Function writes
+`checkpoint.performanceAt` (epoch ms) beside `performance`; nothing reads it but the next pass.

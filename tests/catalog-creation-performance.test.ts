@@ -269,7 +269,7 @@ describe('canonical catalog performance SQL', () => {
     });
     // perf/catalog-big (20261230200000) adds the stages that were not measured.
     const whitelist = readFileSync(
-      'supabase/migrations/20261230200000_catalog_big_link_rows_from_intent.sql',
+      'supabase/migrations/20261230240000_catalog_timings_passes.sql',
       'utf8'
     ).match(
       /create or replace function private\.catalog_generation_timings_v1\([\s\S]*?\n\$\$;/u
