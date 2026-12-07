@@ -59,6 +59,8 @@ export interface RestitchTimelineLabels {
   /** Each handle's name: the shortest and the longest length. */
   sliderLow: string;
   sliderHigh: string;
+  /** What a reader who cannot see the shimmer hears while the settings load. */
+  loading?: string;
   valueText: (duration: FinalDuration, handle: FinalHandle) => string;
   unit: string;
 }
@@ -72,6 +74,12 @@ export interface RestitchTimelineProps {
   onToggle: (part: RestitchTimelineEnd, enabled: boolean) => void;
   /** Read-only: the clips still open their panels, the handle does not move. */
   disabled?: boolean;
+  /**
+   * The settings are still being read (owner 2026-12-07): the strip keeps its exact shape, the
+   * clips and their lengths shimmer, and nothing that would be a guess — a picture, a switch, a
+   * length, a handle — is drawn until the real values arrive.
+   */
+  loading?: boolean;
   labels: RestitchTimelineLabels;
 }
 
@@ -108,6 +116,7 @@ export function RestitchTimeline({
   onDurationChange,
   onToggle,
   disabled = false,
+  loading = false,
   labels
 }: RestitchTimelineProps) {
   const track = useRef<HTMLDivElement>(null);
@@ -198,6 +207,8 @@ export function RestitchTimeline({
       <span className="restitch-timeline-toggle-knob" aria-hidden="true" />
     </button>
   );
+
+  if (loading) return <RestitchTimelineLoading labels={labels} />;
 
   return (
     <div
@@ -332,6 +343,59 @@ export function RestitchTimeline({
             ))}
           </span>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The strip before its values are known: the same grid, clips and caption lines, so nothing
+ * moves when the space's own settings replace it — only shimmer where a value will be.
+ */
+function RestitchTimelineLoading({ labels }: { labels: RestitchTimelineLabels }) {
+  return (
+    <div
+      className="restitch-timeline is-loading"
+      role="status"
+      aria-busy="true"
+      aria-label={labels.loading}
+    >
+      <div className="restitch-timeline-strip" aria-hidden="true">
+        <div className="restitch-timeline-clip is-start">
+          <span className="ui-skeleton restitch-timeline-shimmer" />
+        </div>
+        <div className="restitch-timeline-clip is-video">
+          <Play size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+        </div>
+        <span className="restitch-timeline-break" />
+        <div className="restitch-timeline-track">
+          <span className="ui-skeleton restitch-timeline-shimmer" />
+        </div>
+      </div>
+      <div className="restitch-timeline-captions" aria-hidden="true">
+        <span className="restitch-timeline-caption is-start">
+          <strong>{labels.start}</strong>
+          <span className="ui-skeleton restitch-timeline-caption-shimmer">&nbsp;</span>
+        </span>
+        <span className="restitch-timeline-caption is-video">
+          <strong>{labels.video}</strong>
+          <span>{labels.videoLength}</span>
+        </span>
+        <span className="restitch-timeline-caption is-end">
+          <strong>{labels.end}</strong>
+          <span className="ui-skeleton restitch-timeline-caption-shimmer">&nbsp;</span>
+        </span>
+        <span className="restitch-timeline-ruler">
+          {FINAL_TICKS.map(tick => (
+            <span
+              key={tick}
+              className={tick % 30 === 0 ? 'is-major' : 'is-minor'}
+              style={{ '--tick': tick / FINAL_MAX_MINUTES } as CSSProperties}
+            >
+              {tick === FINAL_MAX_MINUTES ? `${tick} ${labels.unit}` : tick}
+            </span>
+          ))}
+        </span>
       </div>
     </div>
   );

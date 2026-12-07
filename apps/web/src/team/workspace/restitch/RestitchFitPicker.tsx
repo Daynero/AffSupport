@@ -19,9 +19,13 @@ export function RestitchFitPicker({
   disabled,
   onChange
 }: {
-  value: ImageFitMode;
-  /** The picture the frames show: the space's own first one, or Soty's. */
-  picture: string;
+  /** Null while the space's settings are still being read: no choice is shown as made. */
+  value: ImageFitMode | null;
+  /**
+   * The picture the frames show: the space's own first one, or Soty's; null while it is not
+   * known yet, when the frames stay empty rather than show a picture that is not the space's.
+   */
+  picture: string | null;
   disabled: boolean;
   onChange: (fit: ImageFitMode) => void;
 }) {
@@ -43,7 +47,7 @@ export function RestitchFitPicker({
           label: t(LABELS[fit]),
           icon: (
             <span className="team-restitch-fit-frame" data-fit={fit}>
-              <img src={picture} alt="" />
+              {picture && <img src={picture} alt="" />}
             </span>
           )
         }))}
