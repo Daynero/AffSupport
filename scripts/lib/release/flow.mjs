@@ -40,7 +40,9 @@ import {
  * And one thing is said at a fixed point: when the last step of the attended
  * phase completes in this walk, the flow reports `unattended_ready` with the
  * steps that vouch for it. A resumed walk that starts beyond that point says
- * nothing -- the verdict was given by the walk that earned it.
+ * nothing -- the verdict was given by the walk that earned it. Where that
+ * phase ends is the registry's `ATTENDED_UNTIL` unless the caller names a later
+ * step: a run that builds its Mac packages on GitHub waits for those as well.
  *
  * @param {{
  *   run: unknown,
@@ -55,7 +57,8 @@ import {
  *   retry?: {
  *     next: (failure: {stepId: string, error: any, attempt: number}) => {reason: string, delayMs: number, maxAttempts: number} | null,
  *     sleep: (ms: number) => Promise<void>
- *   } | null
+ *   } | null,
+ *   attendedUntil?: string
  * }} options
  */
 export async function executeReleaseFlow({
@@ -65,7 +68,8 @@ export async function executeReleaseFlow({
   backendPlan = null,
   completed: alreadyCompleted = [],
   onStep = () => {},
-  retry = null
+  retry = null,
+  attendedUntil = ATTENDED_UNTIL
 }) {
   const completed = [...alreadyCompleted];
   const backendDeclared = Boolean(backendPlan?.changes?.length);
@@ -174,11 +178,11 @@ export async function executeReleaseFlow({
         };
       completed.push(stepId);
       await onStep({ stepId, phase: 'completed' });
-      if (stepId === ATTENDED_UNTIL)
+      if (stepId === attendedUntil)
         await onStep({
           stepId,
           phase: 'unattended_ready',
-          checks: STEP_IDS.slice(0, STEP_IDS.indexOf(ATTENDED_UNTIL) + 1).filter(
+          checks: STEP_IDS.slice(0, STEP_IDS.indexOf(attendedUntil) + 1).filter(
             id => completed.includes(id) && !notDeclared.has(id)
           )
         });

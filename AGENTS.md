@@ -411,10 +411,19 @@ artifacts. On failure, fix and repeat the affected gate only.
   is for a change to what ships or to what the suite checks, and for nothing
   else. The source revision is compiled into the Mac package, so a package is
   never carried from one commit to another.
-- `macos_package` builds once for both targets (`npm run package:mac:prepare`
-  leaves a stamp the packagers verify) and starts the Intel target while Apple
-  notarizes the ARM one; `SOTY_RELEASE_MACOS_SERIAL=1` restores one target
-  after the other.
+- The Mac packages are built on GitHub (`release-macos.yml`, arm64 and x64 side
+  by side), started with the release like the Windows build. `macos_package`
+  collects them, checks their bytes against the run's proof and their
+  signatures against Gatekeeper, and only then are they where `publish` looks;
+  in such a run `unattended_ready` comes after `macos_package`. The signing
+  secrets live in the GitHub Environment `release` and are set up by the owner
+  with `scripts/release-cloud-secrets.sh` -- never by an agent. The release
+  manifest key and the updater seed stay on the release machine and are never
+  given to GitHub: do not add them to a workflow.
+- `SOTY_RELEASE_MACOS_BUILD=local` builds the Mac packages on this machine
+  instead: once for both targets (`npm run package:mac:prepare` leaves a stamp
+  the packagers verify), starting the Intel target while Apple notarizes the
+  ARM one; `SOTY_RELEASE_MACOS_SERIAL=1` restores one target after the other.
 - Keep the production entitlement private key out of CI. Sign `stable.json`
   from the exact published GitHub assets. A manifest-only commit needs fresh
   exact-SHA beta verification, never rebuilt binaries.

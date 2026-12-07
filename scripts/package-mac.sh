@@ -115,6 +115,11 @@ ditto -c -k --keepParent "$app" "$archive"; (cd "$root"; shasum -a 256 "${archiv
 
 # No update descriptor for a build whose updater the owner switched off: nothing
 # installed from it reads one, and stable.json must not advertise an unqualified path.
-if [[ "${SOTY_SIGNING_IDENTITY:--}" != "-" && "${SOTY_NATIVE_UPDATES:-}" != disabled ]]; then
+#
+# The hosted build (release-macos.yml) never holds the updater seed: it stays on the
+# release machine, which signs the descriptor over the archive it downloads
+# (step-adapter.mjs, `macos_package`). The switch names exactly that arrangement and
+# nothing else skips the descriptor.
+if [[ "${SOTY_SIGNING_IDENTITY:--}" != "-" && "${SOTY_NATIVE_UPDATES:-}" != disabled && "${SOTY_NATIVE_UPDATE_DESCRIPTOR:-}" != release-machine ]]; then
   node scripts/sign-native-update.mjs "$archive" "$app" "macos-$arch" stable
 fi
