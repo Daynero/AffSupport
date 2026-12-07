@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 // @ts-nocheck
 import { globalImageFixture } from './fixtures/catalog-global.js';
+import { ScheduleSim } from './support/schedule-sim';
 import { describe, expect, it, vi } from 'vitest';
 import yauzl from 'yauzl';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors.js';
@@ -382,11 +383,13 @@ describe('a tick', () => {
       continued: false
     });
 
-    // The queue ran dry inside the budget: nothing is left for a follow-up tick.
+    // The queue ran dry inside the budget: nothing is left for a follow-up tick. Its full
+    // first claim did start a neighbour (perf/catalog-many), which the invoker does not send
+    // when no round is due; the tick's end asks for no second one.
     const drained = setup({ batches: [full(), []] });
     drained.deps.dispatchNext = vi.fn(async () => true);
     expect((await runCatalogUpdaterTick(drained.deps, { budgetMs: 8000 })).backlog).toBe(false);
-    expect(drained.deps.dispatchNext).not.toHaveBeenCalled();
+    expect(drained.deps.dispatchNext).toHaveBeenCalledOnce();
 
     // A short last claim means the queue had no more to give at that moment.
     const short = setup({ batches: [[claimedRow('a')]], clockStepMs: 9000 });
@@ -403,6 +406,103 @@ describe('a tick', () => {
       }
     });
     expect((await runCatalogUpdaterTick(refused.deps, { budgetMs: 8000 })).backlog).toBe(false);
+  });
+
+  it('starts a neighbour tick as soon as a claim fills every place, not after the slowest', async () => {
+    // perf/catalog-many (2026-12-07): rounds due together went in waves of three.
+    const full = () => [claimedRow('a'), claimedRow('b'), claimedRow('c')];
+    const cut = setup({ batches: [full(), [claimedRow('d')], []] });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => (release = resolve));
+    const complete = cut.deps.complete;
+    cut.deps.complete = vi.fn(async (id: string) => {
+      await held;
+      return complete(id);
+    });
+    cut.deps.dispatchNext = vi.fn(async () => true);
+    const tick = runCatalogUpdaterTick(cut.deps, { budgetMs: 8000 });
+    await vi.waitFor(() => expect(cut.deps.dispatchNext).toHaveBeenCalledOnce());
+    expect(cut.deps.complete).toHaveBeenCalledTimes(3);
+    release();
+    expect(await tick).toMatchObject({ updated: 4, continued: true, backlog: false });
+    expect(cut.deps.dispatchNext).toHaveBeenCalledOnce();
+
+    // Not after a failure: a neighbour would meet the same.
+    const refused = setup({ batches: [[{ catalog_material_id: 'x' }], full()] });
+    refused.deps.dispatchNext = vi.fn(async () => true);
+    await runCatalogUpdaterTick(refused.deps, { budgetMs: 8000 });
+    expect(refused.deps.dispatchNext).not.toHaveBeenCalled();
+
+    // A claim that gave fewer than asked: nothing else is due.
+    const few = setup({ batches: [[claimedRow('a'), claimedRow('b')], []] });
+    few.deps.dispatchNext = vi.fn(async () => true);
+    await runCatalogUpdaterTick(few.deps, { budgetMs: 8000 });
+    expect(few.deps.dispatchNext).not.toHaveBeenCalled();
+  });
+
+  it('runs R2 rounds due together side by side, about as long as one (model)', async () => {
+    // The real tick on a virtual clock, with feed (R2) catalogs whose write takes 6–20 s; a
+    // dispatched tick starts 0.8 s later (pg_net and the function's start); the claim leases
+    // at most 12 rounds at once. «Before» is the tick of 2026-12-06, which handed on only at
+    // its end, when its budget ran out on a full claim (summary.backlog).
+    const model = async (early: boolean, durations: number[]) => {
+      const sim = new ScheduleSim();
+      const queue = durations.map((ms, index) => ({ id: `r${index}`, ms }));
+      const leased = new Set<string>();
+      const finished = new Map<string, number>();
+      const startTick = () => {
+        const cut = setup({ batches: [] });
+        const ms = new Map<string, number>();
+        cut.deps.now = () => sim.now;
+        cut.deps.claim = vi.fn(async (limit: number) =>
+          queue.splice(0, Math.min(limit, Math.max(0, 12 - leased.size))).map(round => {
+            leased.add(round.id);
+            ms.set(round.id, round.ms);
+            return claimedRow(round.id, {
+              drive_file_id: null,
+              credential_id: null,
+              feed_id: 'c'.repeat(32),
+              feed_revision: 4
+            });
+          })
+        );
+        cut.deps.feeds = {
+          prepareNonVideoUpdate: vi.fn(),
+          write: vi.fn(async (item: { catalogId: string }) => sim.sleep(ms.get(item.catalogId)!)),
+          verify: vi.fn(async () => undefined)
+        };
+        cut.deps.complete = vi.fn(async (id: string) => {
+          leased.delete(id);
+          finished.set(id, sim.now);
+          return true;
+        });
+        cut.deps.dispatchNext = vi.fn(async () => {
+          if (early) sim.later(800, startTick);
+          return true;
+        });
+        void runCatalogUpdaterTick(cut.deps, { budgetMs: 8000 }).then(summary => {
+          if (!early && summary.backlog) sim.later(800, startTick);
+        });
+      };
+      sim.later(0, startTick);
+      return sim.run(() => finished.size === durations.length, 600_000);
+    };
+    const mixed = [20, 6, 9, 15, 7, 12, 18, 8, 10, 14, 6, 11].map(seconds => seconds * 1000);
+    const before = await model(false, mixed);
+    const after = await model(true, mixed);
+    const longest = Math.max(...mixed);
+    console.info(`[model] 12 R2 rounds of 6–20 s: before ${before} ms, after ${after} ms`);
+    // Before: three at a time, places idle between the waves.
+    expect(before).toBeGreaterThan(2.5 * longest);
+    // After: the longest round plus the hops of the neighbours that took the rest.
+    expect(after).toBeLessThan(longest + 4_000);
+
+    // Production's R2 rounds (2026-11-23 – 12-07): about 2 s of work each. Twenty at once.
+    const short = Array.from({ length: 20 }, () => 2_000);
+    const shortBefore = await model(false, short);
+    const shortAfter = await model(true, short);
+    console.info(`[model] 20 R2 rounds of 2 s: before ${shortBefore} ms, after ${shortAfter} ms`);
+    expect(shortAfter).toBeLessThan(shortBefore / 2);
   });
 
   it('reads the sheet’s version beside the picture checks, and names failures in their old order', async () => {

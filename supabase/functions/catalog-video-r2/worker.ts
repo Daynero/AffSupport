@@ -43,7 +43,7 @@ import { catalogFeedKey, CATALOG_FEED_ID } from '../_shared/catalog-feed.ts';
  * perf/catalog-big: one copy per isolate. Two copies in one isolate (e67e83cc) ran past the
  * Edge runtime's CPU limit (1 s soft, 2 s hard per worker, beta and prod alike): the worker was
  * killed before it could yield and the copy waited out its 90 s lease. Copies run side by side
- * across isolates instead (the early chain below, at most four in flight).
+ * across isolates instead (the kick starts them, at most four in flight).
  */
 const PERMIT = createCatalogVideoR2Permit(1);
 const PART_MEMORY = createByteBudget(2 * CATALOG_VIDEO_R2_LIMITS.defaultPartBytes);
@@ -568,13 +568,8 @@ async function copyOne(
   const claimedAt = Date.now();
   const raw = await rpc('service_catalog_video_r2_claim', { p_worker: worker });
   if (raw === null) return { idle: true };
-  /*
-   * perf/catalog-big: one more invocation for the next copy, now rather than after this one. It
-   * claims a copy waiting behind this one or finds none (the claim allows four in flight) and
-   * stops; an invocation that lands on this busy isolate is refused and the chain at the end, or
-   * the cron, picks the copy up as before.
-   */
-  if (deps.chainNext) void deps.chainNext().catch(() => undefined);
+  // Copies side by side are started by the kick itself (perf/catalog-many 20261230370000: up to
+  // four invocations for the free copies); this invocation chains only at its end, as before.
   const claim = claimOf(raw);
   const params = { p_copy: claim.copyId, p_worker: worker, p_fence: claim.fence };
   const work = moveMeter(deps.moveBudgetBytes);

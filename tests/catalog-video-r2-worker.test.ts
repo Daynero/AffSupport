@@ -434,8 +434,7 @@ describe('catalog video R2 worker', () => {
     expect(await runCatalogVideoR2Worker({ ...h.deps, chainNext })).toMatchObject({
       outcome: 'ready'
     });
-    // perf/catalog-big: once right after the claim, for the copy behind this one, and once after.
-    expect(chainNext).toHaveBeenCalledTimes(2);
+    expect(chainNext).toHaveBeenCalledTimes(1);
     const idle = vi.fn(async () => undefined);
     expect(
       await runCatalogVideoR2Worker({
