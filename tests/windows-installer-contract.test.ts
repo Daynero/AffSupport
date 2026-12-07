@@ -303,9 +303,17 @@ describe('smoke harness covers the gates the release depends on', () => {
     );
     expect(upgrade).toContain('downloadPreviousInstaller()');
     const old = upgrade.indexOf('runSilently(previous.file)');
-    const over = upgrade.indexOf('runSilently(installer)');
+    const over = upgrade.indexOf('runSilently(installer))');
     expect(old).toBeGreaterThan(-1);
     expect(over).toBeGreaterThan(old);
+    // The control installs the old build twice more: the team's test dispatches only.
+    expect(upgrade.indexOf('isTestDispatch()')).toBeLessThan(upgrade.indexOf('control:'));
+    expect(upgrade.indexOf('isTestDispatch()')).toBeGreaterThan(-1);
+    expect(smoke).toContain("startsWith('relspeed-test')");
+    // Held on purpose, so the wait is exercised every run rather than when a race is lost.
+    expect(upgrade).toContain('holdInstallFolder()');
+    expect(upgrade).toContain('Install folder wait ended with 0');
+    expect(installer).toContain("Log('Install folder wait ended with '");
     // The installer kills the host; the checks after this one need a live one.
     expect(upgrade.slice(over)).toContain('startHost()');
     expect(upgrade.slice(over)).toContain('after.buildId !== meta.buildId');

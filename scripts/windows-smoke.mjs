@@ -258,13 +258,24 @@ async function installDirIdle() {
   throw new Error(`processes are still running out of ${installDir}`);
 }
 
-/** Waits for an orphaned agent to let go of the port. */
-async function agentGone() {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    if (!(await fetch(`${ORIGIN}/health`).catch(() => null))) return;
-    await new Promise(resolve => setTimeout(resolve, 500));
-  }
-  throw new Error(`an agent still answers on 127.0.0.1:${AGENT_PORT}`);
+/**
+ * A process of the app's own that does not leave by itself: the agent as it is for a moment
+ * after its host dies, held there so that an upgrade has to deal with it every time.
+ */
+function holdInstallFolder() {
+  const node = path.join(installDir, 'runtime', 'node.exe');
+  spawn(node, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' }).unref();
+}
+
+/**
+ * A dispatch of the release team's own, told by its release id. The control run below is for
+ * those only: it costs a release a minute and answers nothing a release asks.
+ */
+function isTestDispatch() {
+  const event = process.env.GITHUB_EVENT_PATH;
+  if (!event || !existsSync(event)) return false;
+  const { inputs } = JSON.parse(readFileSync(event, 'utf8'));
+  return String(inputs?.release_id ?? '').startsWith('relspeed-test');
 }
 
 /**
@@ -272,12 +283,13 @@ async function agentGone() {
  * «Command failed» alone does not say which file or which rule stopped it.
  *
  * @param {string} setup
+ * @returns {string} Inno's log of a run that succeeded
  */
 function runSilently(setup) {
   const log = path.join(workDir, `setup-${Date.now()}.log`);
   const flags = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', `/LOG=${log}`];
   const { status, error } = spawnSync(setup, flags, { shell: false });
-  if (status === 0) return;
+  if (status === 0) return existsSync(log) ? readFileSync(log, 'utf8') : '';
   const tail = existsSync(log)
     ? readFileSync(log, 'utf8').split(/\r?\n/u).slice(-60).join('\n')
     : 'no installer log';
@@ -643,9 +655,36 @@ try {
     const marker = path.join(supportDir, 'smoke-marker.json');
     await writeFile(marker, JSON.stringify({ seeded: true }));
 
+    if (isTestDispatch()) {
+      // Control, and only a report: the published installer has no wait of its own, so what it
+      // does with a held folder says whether that is what once broke an upgrade.
+      holdInstallFolder();
+      let control = 'succeeded';
+      try {
+        runSilently(previous.file);
+      } catch (error) {
+        control = error instanceof Error ? error.message : String(error);
+      }
+      process.stdout.write(`control: ${previous.version} over a held folder — ${control}\n`);
+      spawnSync('taskkill', ['/IM', 'SotyAgentHost.exe', '/F'], { shell: false });
+      powershell(
+        `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${installDir}\\*' } |` +
+          ' ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'
+      );
+      await installDirIdle();
+      runSilently(previous.file);
+      startHost();
+      await agentHealth();
+    }
+
     // The installer kills the running tray host and a silent run does not start it again.
-    runSilently(installer);
-    await agentGone();
+    holdInstallFolder();
+    const wait = /Install folder wait ended with \d+/u.exec(runSilently(installer))?.[0];
+    if (wait !== 'Install folder wait ended with 0') {
+      throw new Error(`the installer's wait for the folder: ${wait ?? 'did not run'}`);
+    }
+    // Nothing is started by a silent install, so this also proves the held process is gone.
+    await installDirIdle();
     startHost();
     const after = await agentHealth();
     if (after.buildId !== meta.buildId) {
