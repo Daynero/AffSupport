@@ -4911,3 +4911,12 @@ private.invoke_catalog_video_r2_worker(p_route); end $$;` (20261207193000's body
 `delete from private.recovery_route_wakes where route = 'copy-fan-out'`. The copies of one
 pass then run one at a time again. `private.invoke_catalog_video_r2_worker(text)` is
 20261207193000's and stays.
+
+## 20261230380000 — a failed wake of the quick-catalog drain is said in the log
+
+Replaces the body of `private.wake_quick_catalog_drain()` (same signature and grants): its
+`exception when others` raises a warning with SQLSTATE and text instead of `null`, and a sync URL
+that does not end in `/catalog-updater` is a warning too. Undo: run the
+`create function private.wake_quick_catalog_drain()` of
+`20261230310000_quick_catalog_drain_route.sql` again as `create or replace`. Nothing else
+changes; the callers never see either version fail.
