@@ -1740,7 +1740,14 @@ export async function createStepAdapter({
             file,
             '--platform',
             platform,
-            ...(platform.startsWith('macos-') && existsSync(path.join(cwd, `${file.replace(/\.dmg$/u, '.zip')}.native-update.json`)) ? ['--native-update', `${file.replace(/\.dmg$/u, '.zip')}.native-update.json`] : [])
+            // Never under a disabled policy, whatever is lying beside the archive:
+            // a descriptor signed into the manifest is an update offered to every
+            // installed app, and promotion then demands its qualification.
+            ...(platform.startsWith('macos-') &&
+            !nativeUpdatesDisabled(trustEnv) &&
+            existsSync(path.join(cwd, `${file.replace(/\.dmg$/u, '.zip')}.native-update.json`))
+              ? ['--native-update', `${file.replace(/\.dmg$/u, '.zip')}.native-update.json`]
+              : [])
           ],
           { cwd, env: childEnv, admission }
         );

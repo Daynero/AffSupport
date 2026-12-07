@@ -176,7 +176,12 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 `
   );
   for (const name of ['gh', 'git', 'npm']) await chmod(join(bin, name), 0o755);
-  for (const script of ['watch-github-run.mjs', 'sign-native-update.mjs'])
+  for (const script of [
+    'watch-github-run.mjs',
+    'sign-native-update.mjs',
+    'sign-release-manifest.mjs',
+    'verify-published-release.mjs'
+  ])
     await writeFile(
       join(root, 'scripts', script),
       `import { appendFileSync } from 'node:fs';\n` +
@@ -585,6 +590,74 @@ describe('publishing attaches the installer that was tested', () => {
       ).toMatchObject({ reason: expect.stringContaining('no longer carries') });
     },
     30_000
+  );
+});
+
+describe('an update is offered to installed apps only when the policy allows it', () => {
+  const armName = releaseArtifactName('macos-arm64', version);
+  const intelName = releaseArtifactName('macos-x64', version);
+  async function published(env: Record<string, string>) {
+    const made = await fixture({
+      runs: [
+        {
+          databaseId: 555,
+          headSha: 'f'.repeat(40),
+          createdAt: new Date().toISOString(),
+          status: 'completed',
+          conclusion: 'success',
+          displayTitle: `Windows ${releaseId} build-only`,
+          url: 'https://example.test/runs/555'
+        }
+      ],
+      evidence: { '555': proof('555', 'installer bytes') },
+      installer: { '555': 'installer bytes' },
+      published: { [windowsAsset]: 'installer bytes' }
+    });
+    // Both Mac targets, each with an update descriptor beside its archive.
+    for (const file of [
+      join(macosPaths(made.root, 'production', 'arm64').root, armName),
+      join(macosPaths(made.root, 'production', 'x64').root, intelName)
+    ]) {
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, `fixture ${file}`);
+      await writeFile(`${file.replace(/\.dmg$/u, '.zip')}.native-update.json`, '{}');
+    }
+    const journal = await createJournal(join(made.root, 'journal'), runId);
+    const adapter = await createStepAdapter({
+      runId,
+      version,
+      sourceSha,
+      cwd: made.root,
+      env: {
+        PATH: `${made.bin}:${previousPath ?? ''}`,
+        SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048',
+        ...env
+      },
+      binding,
+      journal,
+      allowRemote: true
+    });
+    expect(await adapter.execute('publish')).toMatchObject({ ok: true });
+    // The manifest is signed; what follows the signing is not this test's business.
+    await Promise.resolve(adapter.execute('manifest')).catch(() => null);
+    return (await made.calls()).filter(call => call.startsWith('node sign-release-manifest.mjs'));
+  }
+
+  itRequiring(
+    posixReleaseHost,
+    'signs the descriptors into the manifest, and leaves them out when updates are disabled',
+    async () => {
+      const offered = await published({});
+      expect(offered).toHaveLength(3);
+      expect(offered.filter(call => call.includes('--native-update'))).toHaveLength(2);
+      expect(offered.find(call => call.includes('windows-x64'))).not.toContain('--native-update');
+
+      // The owner's word, with the descriptors of an earlier attempt still lying there.
+      const withheld = await published({ SOTY_NATIVE_UPDATES: 'disabled' });
+      expect(withheld).toHaveLength(3);
+      expect(withheld.some(call => call.includes('--native-update'))).toBe(false);
+    },
+    60_000
   );
 });
 
