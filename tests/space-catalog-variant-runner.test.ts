@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  SPACE_VARIANTS_AWAY_PATIENCE_MS,
   SPACE_VARIANTS_REACH_RETRY_MS,
   SPACE_VARIANTS_RETRY_MS,
   SPACE_VARIANTS_TOGETHER,
@@ -699,16 +700,19 @@ describe('the page’s runner of passes', () => {
     // Said as an agent that is not there is said: quietly, with the next look two seconds away.
     expect(page.onStopped).toHaveBeenLastCalledWith(SPACE_VARIANTS_UNREACHABLE);
     expect(agent.held.size).toBe(0);
-    // And the screen is told the page waits for the computer, for as long as it does.
-    expect(page.hook.result.current).toBe(true);
+    // The screen is told nothing yet: an agent that restarts is back before it would matter.
+    expect(page.hook.result.current).toBe(false);
     await act(() => vi.advanceTimersByTimeAsync(1999));
     expect(agent.held.size).toBe(0);
-    expect(page.hook.result.current).toBe(true);
+    expect(page.hook.result.current).toBe(false);
     // Soty is back by then (it was a restart): the runs it lost are the runs it gets.
     await act(() => vi.advanceTimersByTimeAsync(1));
     await page.settle();
     expect([...agent.held.keys()]).toEqual([`${A}#0`, `${A}#1`]);
-    // It answered, so nothing is waited for: the runs are with it, long before they are made.
+    // It answered within the five seconds: the screen never said it waited, and will not say
+    // it later for that restart either.
+    expect(page.hook.result.current).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(SPACE_VARIANTS_AWAY_PATIENCE_MS));
     expect(page.hook.result.current).toBe(false);
     await act(async () => {
       for (const release of [...agent.held.values()]) release();
@@ -732,10 +736,18 @@ describe('the page’s runner of passes', () => {
     // Before the first pass has its answer nothing is known, and nothing is said.
     expect(page.hook.result.current).toBe(false);
     await page.settle();
-    // Soty is not running on this computer: the screen is to say it waits, not «0 of 1».
-    expect(page.hook.result.current).toBe(true);
+    // Soty is not running on this computer. For five seconds that may still be a restart.
+    expect(page.hook.result.current).toBe(false);
     expect(agent.held.size).toBe(0);
     await act(() => vi.advanceTimersByTimeAsync(2000));
+    await page.settle();
+    expect(page.hook.result.current).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(SPACE_VARIANTS_AWAY_PATIENCE_MS - 2001));
+    expect(page.hook.result.current).toBe(false);
+    // Five seconds without it: the screen is to say it waits, not «0 of 1».
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(page.hook.result.current).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     await page.settle();
     expect(page.hook.result.current).toBe(true);
     // The creation is closed: what was learned about Soty is not carried to the next one.
@@ -744,6 +756,100 @@ describe('the page’s runner of passes', () => {
     there = true;
     page.hook.rerender({ active: true, sets: [{ setId: A, count: 1 }] });
     expect(page.hook.result.current).toBe(false);
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`]);
+    expect(page.hook.result.current).toBe(false);
+  });
+
+  it('says nothing for an agent that is back when the pass asks at the fifth second', async () => {
+    // The real pauses: a pass that finds no Soty asks again 1 s and 2 s later, and the next
+    // pass begins 2 s after it. So the second pass asks for the last time five seconds after
+    // Soty went — exactly when the page would start saying that it waits. Read off the clock,
+    // an agent that had restarted by then made the note come and go within the second.
+    vi.useFakeTimers();
+    let there = true;
+    const agent = heldAgent({
+      agent: vi.fn(async () =>
+        there
+          ? { restitch: 'yes' as const, together: true }
+          : { restitch: 'unreachable' as const, together: false }
+      ),
+      pause: vi.fn((ms: number) => new Promise<undefined>(done => setTimeout(done, ms)))
+    });
+    const page = mount(agent, [{ setId: A, count: 1 }]);
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`]);
+    there = false;
+    await act(async () => agent.held.get(`${A}#0`)!(new Error('CONNECTION_FAILED')));
+    await page.settle();
+    expect(page.onStopped).toHaveBeenLastCalledWith(SPACE_VARIANTS_UNREACHABLE);
+    // 2 s: the second pass begins, and asks. (A step of its own: the pass begins when the
+    // act that fired its timer is over.)
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    await page.settle();
+    // 3 s: it asks again. Soty starts a second later.
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(3);
+    expect(agent.held.size).toBe(0);
+    there = true;
+    // 4 999 ms: the pass is waiting to ask for the last time.
+    await act(() => vi.advanceTimersByTimeAsync(999));
+    expect(agent.deps.agent).toHaveBeenCalledTimes(3);
+    expect(page.hook.result.current).toBe(false);
+    // 5 000 ms: the clock says five seconds, and the pass's last question is on its way.
+    // Nothing is rendered on the clock's word…
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(page.hook.result.current).toBe(false);
+    // …the pass answers for itself: Soty is there, and the run it lost is the run it gets.
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`]);
+    expect(page.hook.result.current).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(page.hook.result.current).toBe(false);
+  });
+
+  it('says the page waits when the pass that asks at the fifth second finds no Soty either', async () => {
+    vi.useFakeTimers();
+    let there = true;
+    const agent = heldAgent({
+      agent: vi.fn(async () =>
+        there
+          ? { restitch: 'yes' as const, together: true }
+          : { restitch: 'unreachable' as const, together: false }
+      ),
+      pause: vi.fn((ms: number) => new Promise<undefined>(done => setTimeout(done, ms)))
+    });
+    const page = mount(agent, [{ setId: A, count: 1 }]);
+    await page.settle();
+    there = false;
+    await act(async () => agent.held.get(`${A}#0`)!(new Error('CONNECTION_FAILED')));
+    await page.settle();
+    const away = { kind: 'stopped', code: SPACE_VARIANTS_UNREACHABLE } as const;
+    // 2 s: the second pass begins; it asks at 2 s, 3 s and 5 s.
+    await act(() => vi.advanceTimersByTimeAsync(spaceVariantsRetryMs(away, 1)));
+    await page.settle();
+    await act(() => vi.advanceTimersByTimeAsync(2999));
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(3);
+    expect(page.hook.result.current).toBe(false);
+    // 5 000 ms: its last question is not answered either, and with that the page waits.
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(4);
+    expect(page.hook.result.current).toBe(true);
+    // It stays said while the passes go on…
+    await act(() => vi.advanceTimersByTimeAsync(spaceVariantsRetryMs(away, 2)));
+    await page.settle();
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(7);
+    expect(page.hook.result.current).toBe(true);
+    // …and goes the moment one of them reaches Soty.
+    there = true;
+    await act(() => vi.advanceTimersByTimeAsync(spaceVariantsRetryMs(away, 3)));
     await page.settle();
     expect([...agent.held.keys()]).toEqual([`${A}#0`]);
     expect(page.hook.result.current).toBe(false);

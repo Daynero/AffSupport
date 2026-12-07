@@ -280,6 +280,22 @@ export const SPACE_VARIANTS_RETRY_MS = 20_000;
 export const SPACE_VARIANTS_UNREACHABLE_RETRY_MS = 2000;
 
 /**
+ * How long the passes must have found no Soty before the page says it waits for it. An agent
+ * that restarts — an update, a crash and a start — is back sooner, and a note that came and
+ * went within a second or two read as a fault: an ordinary restart shows nothing, and the note
+ * goes the moment a pass reaches Soty (owner, 2026-12-07).
+ */
+export const SPACE_VARIANTS_AWAY_PATIENCE_MS = 5000;
+
+/** Since when the passes have found no Soty, and the look at the clock when that is long enough. */
+type SotyLost = { since: number; timer: ReturnType<typeof setTimeout> | null };
+
+function forgetSotyLost(lost: { current: SotyLost | null }): void {
+  if (lost.current?.timer) clearTimeout(lost.current.timer);
+  lost.current = null;
+}
+
+/**
  * How long to wait before the next pass. `unreachableInARow` counts the passes, this one
  * included, that ended without an answer from Soty: 2 s, 4 s, 8 s, 16 s, then the usual 20 s.
  */
@@ -451,11 +467,11 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
  * new one starts only when none runs — at once when the list changed, after the wait when the
  * last one found work elsewhere or stopped.
  *
- * Answers whether the page is waiting for Soty: the last pass ended without an answer from it
- * (it is not running, or went away with runs in its hands) and no pass has reached it since.
- * The passes go on by themselves, 2 s, 4 s… apart; the answer is for the screen, which must say
- * that it waits for the person's computer instead of counting «0 of 1» as if work were being
- * done (owner, 2026-12-07).
+ * Answers whether the page is waiting for Soty: a pass ended without an answer from it (it is
+ * not running, or went away with runs in its hands), no pass has reached it since, and that has
+ * lasted SPACE_VARIANTS_AWAY_PATIENCE_MS. The passes go on by themselves, 2 s, 4 s… apart; the
+ * answer is for the screen, which must say that it waits for the person's computer instead of
+ * counting «0 of 1» as if work were being done (owner, 2026-12-07).
  */
 export function useSpaceCatalogVariantRunner(input: {
   active: boolean;
@@ -470,6 +486,7 @@ export function useSpaceCatalogVariantRunner(input: {
   const unreachable = useRef(0);
   const [tick, setTick] = useState(0);
   const [away, setAway] = useState(false);
+  const lost = useRef<SotyLost | null>(null);
   const latest = useRef(input);
   latest.current = input;
   const { active, teamId } = input;
@@ -500,6 +517,7 @@ export function useSpaceCatalogVariantRunner(input: {
       if (own.timer) clearTimeout(own.timer);
       if (session.current === own) session.current = null;
       // What the last session learned about Soty says nothing of the next one.
+      forgetSotyLost(lost);
       setAway(false);
     };
   }, [active, teamId]);
@@ -523,7 +541,9 @@ export function useSpaceCatalogVariantRunner(input: {
         signal: own.controller.signal,
         onMade: () => latest.current.onMade(),
         onReached: () => {
-          if (!own.controller.signal.aborted) setAway(false);
+          if (own.controller.signal.aborted) return;
+          forgetSotyLost(lost);
+          setAway(false);
         },
         changed: () => listChanged.current.promise
       },
@@ -536,7 +556,21 @@ export function useSpaceCatalogVariantRunner(input: {
         const unanswered =
           outcome.kind === 'stopped' && outcome.code === SPACE_VARIANTS_UNREACHABLE;
         unreachable.current = unanswered ? unreachable.current + 1 : 0;
-        if (unanswered) setAway(true);
+        if (unanswered) {
+          // The page says it waits once Soty has not been found for the patience — and says it
+          // on a pass's answer, never on the clock while a pass is asking. The look at the clock
+          // falls just where the second pass asks for the last time (2 s + 1 s + 2 s): on the
+          // clock alone, an agent back by then made the note come and go within the second.
+          const now = Date.now();
+          const since = (lost.current ??= { since: now, timer: null });
+          const left = since.since + SPACE_VARIANTS_AWAY_PATIENCE_MS - now;
+          if (left <= 0) setAway(true);
+          else
+            since.timer ??= setTimeout(() => {
+              since.timer = null;
+              if (lost.current === since && !running.current) setAway(true);
+            }, left);
+        }
         if (outcome.kind === 'waiting' || outcome.kind === 'stopped')
           own.timer = setTimeout(
             () => setTick(value => value + 1),
