@@ -220,6 +220,12 @@ export interface RecoveryWorkerOptions {
    * not wait out its own poll (a set claimed in a dark wake has seconds before the next sleep).
    */
   onWorkStarted?: () => void;
+  /**
+   * True while this computer is in a dark wake (power/dark-wake.ts): nothing new is claimed then,
+   * because the system sleeps again within seconds and the run would be abandoned on the server.
+   * Absent, or failing, means awake.
+   */
+  darkWake?: () => Promise<boolean>;
 }
 /** One persisted claim per delegation; all media runs through the existing bridge/governor. */
 /** How long a credential the server refused waits before the worker asks the server again. */
@@ -235,6 +241,13 @@ export const PROBE_GAP_MS = 61_000;
  * worked through without this computer doing nothing else for long.
  */
 export const SPACE_DERIVATIVES_PER_IDLE_CLAIM = 5;
+/**
+ * How soon a tick that met a dark wake looks again. Timers stand still while the Mac sleeps, so
+ * this fires within seconds of the full wake; inside the dark wake it is a cheap `ioreg` read.
+ */
+export const DARK_WAKE_RECHECK_MS = 5_000;
+/** One journal line per dark-wake spell per delegation, not one per recheck. */
+const DARK_WAKE_RECORD_GAP_MS = 600_000;
 /**
  * Drive refused this video's output for a reason no retry of the same work changes: the storage
  * is full, the connection needs renewing (072). The variant was already closed with that code;
@@ -279,6 +292,7 @@ export class TeamRecoveryWorker {
   #setupRequired = false;
   #installation: string = randomUUID();
   #emptyClaimRecordedAt = new Map<string, number>();
+  #darkWakeRecordedAt = new Map<string, number>();
   #failures = new Map<string, { count: number; since: number }>();
   /**
    * Waits for Soty's own server, per delegation: how many times in a row it did not answer,
@@ -772,6 +786,25 @@ export class TeamRecoveryWorker {
       r.actorId === this.options.currentActorId?.()
     );
   }
+  async #inDarkWake(r: RecoveryRegistration): Promise<boolean> {
+    const reading = this.options.darkWake;
+    const dark = reading
+      ? await reading().then(
+          value => value === true,
+          () => false
+        )
+      : false;
+    if (!dark) return false;
+    const last = this.#darkWakeRecordedAt.get(r.delegationId);
+    if (last === undefined || this.#now() - last >= DARK_WAKE_RECORD_GAP_MS) {
+      this.#darkWakeRecordedAt.set(r.delegationId, this.#now());
+      this.options.record?.('recovery_dark_wake', {
+        team_id: r.teamId,
+        delegation_id: r.delegationId
+      });
+    }
+    return true;
+  }
   #recordRetirement(r: RecoveryRegistration, stage: RecoveryRetirementStage) {
     if (this.#retirementStages.get(r.delegationId) === stage) return;
     this.#retirementStages.set(r.delegationId, stage);
@@ -854,6 +887,7 @@ export class TeamRecoveryWorker {
       await this.#secrets.delete(r.account);
       this.#registrations = this.#registrations.filter(row => row !== r);
       this.#emptyClaimRecordedAt.delete(r.delegationId);
+      this.#darkWakeRecordedAt.delete(r.delegationId);
       this.#episodes.delete(r.delegationId);
       this.#retryNotBefore.delete(r.delegationId);
       this.#serverRetryNotBefore.delete(r.delegationId);
@@ -1465,6 +1499,14 @@ export class TeamRecoveryWorker {
       }
       if (this.options.process.busy()) {
         this.#schedule(r, RECOVERY_BUDGET.claimMs);
+        return;
+      }
+      // Production 2026-12-03..12-07: a sleeping Mac claimed a set in every dark wake and slept
+      // before the run moved; 307 runs were abandoned that way. Nothing new starts until the full
+      // wake. Work already claimed above was settled; the rotation waits too (a lost rotation
+      // reply is the costliest request to lose mid-sleep).
+      if (await this.#inDarkWake(r)) {
+        this.#schedule(r, DARK_WAKE_RECHECK_MS);
         return;
       }
       await this.#rotate(r, secrets);
