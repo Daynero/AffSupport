@@ -4883,3 +4883,22 @@ job leaves 'leased'), the function `private.catalog_restitch_lapse_pause(smallin
 `catalog_restitch_lapse_pause(lease_lapses)` (0, then 1, 2, 4 … 30 minutes). Undo: re-create the
 claim with `and (job.state='queued' or job.lease_expires_at <= clock_timestamp())`, then drop the
 trigger and the two functions. The column may stay.
+
+## 20261230660000 — manual and retry rounds stop waiting for a computer too
+
+Re-creates `private.defer_catalog_round_videos` (manual/retry: 30 minutes with no variant beat, or 2
+hours; scheduled unchanged) and patches `private.claim_catalog_updater_items` at one seam (marked
+`-- 20261230660000`): a legacy round of any trigger takes the video it has after 30 minutes when no
+copy runs, and after 2 hours regardless. Undo: re-apply the function from 20261230620000, and
+re-create the claim with `or (coalesce(attempt.trigger_kind, 'unknown') not in ('manual', 'retry')`
+in place of the two patched lines.
+
+## 20261230670000 — launch and quick-catalog videos stop after a week without their computer
+
+Adds `private.agent_silence_launch_stops`, `private.agent_silence_quick_stops`, the function
+`private.stop_silent_launch_videos(integer)` and the cron job `soty-launch-videos-silent-week`, and
+patches `public.get_launch` (`generation.stoppedFor`) and `private.quick_catalog_receipt`
+(`stoppedFor` on a row) at one seam each, after the 20261230630000 seams. Undo:
+`select cron.unschedule('soty-launch-videos-silent-week')`; re-create the two functions without the
+`stoppedFor` blocks (or re-apply 20261230630000 over their 20261230620000-era definitions); drop the
+function and the two tables. Generations and rows already stopped stay cancelled.

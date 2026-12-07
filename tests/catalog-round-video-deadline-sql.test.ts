@@ -376,3 +376,95 @@ it('leaves ordinary rounds as they were', async () => {
   expect(first.profile_snapshot.videoCatchup).toBeUndefined();
   expect(first.profile_snapshot.refreshTexts).toBe(true);
 });
+
+/**
+ * 20261230660000: a manual or retry round gets the same «Відео попереднє», with longer limits — 30
+ * minutes with no sign of the computer working, or 2 hours whatever moves. Applied here, after the
+ * tests above that pin 620000's own limits.
+ */
+const MANUAL = '20261230660000_catalog_manual_round_video_deadline.sql';
+/**
+ * The computer admitted the round's set and one variant beats now. Adoption alone makes no set, so
+ * the test writes one (run under replica role: the set's references are not the point here).
+ */
+const beat = async (attempt: string) => {
+  const hex = 'a'.repeat(64);
+  const set = (
+    await db.root<{ id: string }>(
+      `insert into private.catalog_video_sets(id,team_id,actor_id,catalog_material_id,update_attempt_id,
+         source_material_id,source_version,settings_snapshot,settings_digest,requested_count,product_count,
+         recipe_revision,assignment_seed,assignment_version,state)
+       select gen_random_uuid(),q.team_id,q.actor_id,q.catalog_material_id,q.attempt_id,
+         coalesce(q.source_material_id,q.catalog_material_id),'1','{}'::jsonb,$2,2,2,1,$2,1,'preparing'
+         from private.catalog_updater_variant_requests q where q.attempt_id=$1 returning id`,
+      [attempt, hex]
+    )
+  )[0]!.id;
+  await db.root(
+    'update private.catalog_updater_variant_requests set set_id=$2 where attempt_id=$1',
+    [attempt, set]
+  );
+  await db.root(
+    `insert into private.catalog_video_variants(video_set_id,team_id,video_variant_index,request_id,state,heartbeat_at)
+     select id,team_id,0,gen_random_uuid(),'working',clock_timestamp() from private.catalog_video_sets where id=$1`,
+    [set]
+  );
+};
+
+it('releases a manual round after 30 minutes with no sign of the computer, not before', async () => {
+  await db.db.exec(readFileSync('supabase/migrations/' + MANUAL, 'utf8'));
+  const early = await scheduledRound({ minutesAgo: 20, trigger: 'manual' });
+  await adopt(early.catalog, early.attempt);
+  const late = await scheduledRound({ minutesAgo: 31, trigger: 'retry' });
+  await adopt(late.catalog, late.attempt);
+  await traced('defer', defer);
+  expect(await state(early.catalog, early.attempt)).toMatchObject({ released: false });
+  expect(await state(late.catalog, late.attempt)).toMatchObject({
+    released: true,
+    deferred: true,
+    canceled: true
+  });
+});
+
+it('lets a manual round whose computer works run to 2 hours, then releases it', async () => {
+  const working = await scheduledRound({ minutesAgo: 90, trigger: 'manual' });
+  await adopt(working.catalog, working.attempt);
+  await db.root('set session_replication_role = replica');
+  try {
+    await beat(working.attempt);
+  } finally {
+    await db.root('set session_replication_role = origin');
+  }
+  await defer();
+  expect(await state(working.catalog, working.attempt)).toMatchObject({ released: false });
+  await db.root('set session_replication_role = replica');
+  try {
+    await db.root(
+      "update public.team_catalog_update_attempts set started_at=clock_timestamp()-interval '121 minutes' where attempt_id=$1",
+      [working.attempt]
+    );
+  } finally {
+    await db.root('set session_replication_role = origin');
+  }
+  await defer();
+  expect(await state(working.catalog, working.attempt)).toMatchObject({
+    released: true,
+    deferred: true
+  });
+});
+
+it('keeps the schedule at 10 minutes after the manual limits, and applies twice unchanged', async () => {
+  const scheduled = await scheduledRound({ minutesAgo: 11 });
+  await adopt(scheduled.catalog, scheduled.attempt);
+  await defer();
+  expect(await state(scheduled.catalog, scheduled.attempt)).toMatchObject({ released: true });
+  const definition = () =>
+    db
+      .root<{ d: string }>(
+        "select md5(pg_get_functiondef('private.claim_catalog_updater_items(text,integer,integer)'::regprocedure)||pg_get_functiondef('private.defer_catalog_round_videos(integer)'::regprocedure)) d"
+      )
+      .then(rows => rows[0]!.d);
+  const before = await definition();
+  await db.db.exec(readFileSync('supabase/migrations/' + MANUAL, 'utf8'));
+  expect(await definition()).toBe(before);
+});

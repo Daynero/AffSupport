@@ -18,7 +18,9 @@ const owner = 'c8200000-0000-4000-8000-000000000001',
   hash = Buffer.alloc(32, 0xae);
 beforeAll(async () => {
   // Through the presence helper too (20261230610000/630000), tested at the end of this file.
-  db = await createTeamTestDb({ throughMigration: '20261230630000_launch_computer_presence.sql' });
+  db = await createTeamTestDb({
+    throughMigration: '20261230670000_launch_videos_silent_week_stop.sql'
+  });
   await createUser(db, { id: owner, email: 'variant-sleep@example.invalid' });
   await db.root('insert into public.admin_users(user_id)values($1)', [owner]);
   team = (await db.asUser<{ id: string }>(owner, "select id from public.create_team('Sleep')"))[0]!
@@ -93,10 +95,10 @@ const operation = async (op: string) =>
   )[0]!;
 
 /** A creation set with one variant whose run the server admitted and the computer recorded. */
-async function fixture(options: { dispatched?: boolean } = {}) {
+async function fixture(options: { dispatched?: boolean; key?: string } = {}) {
   const set = crypto.randomUUID(),
     request = crypto.randomUUID(),
-    key = 'sleep:' + set;
+    key = options.key ?? 'sleep:' + set;
   const intent = (
     await db.root<{ v: { id: string } }>(
       'select public.service_begin_catalog_intent($1,$2,$3,$4,$5,$6)v',
@@ -386,4 +388,104 @@ it('reports no sighting for a computer without background work and nothing movin
     ]);
     await retire(f.set);
   }
+});
+
+/**
+ * 20261230670000: a launch or quick catalog whose videos wait for a computer silent for a week
+ * stops, and says why. Up to then it waits (the computer continues on waking).
+ */
+const STOP = '20261230670000_launch_videos_silent_week_stop.sql';
+const stop = async () =>
+  (await db.root<{ v: number }>('select private.stop_silent_launch_videos(5)v'))[0]!.v;
+/** The computer was last seen `days` ago: its background work and every variant beat. */
+async function silentFor(days: number) {
+  await db.root(
+    'update private.team_recovery_delegations set last_claim_at=clock_timestamp()-make_interval(days=>$2),last_probe_at=null where id=$1',
+    [delegation, days]
+  );
+  await db.root(
+    'update private.catalog_video_variants v set heartbeat_at=clock_timestamp()-make_interval(days=>$2) from private.catalog_video_sets s where s.id=v.video_set_id and s.team_id=$1',
+    [team, days]
+  );
+}
+
+it('stops a quick catalog row after a week without its computer, not after six days', async () => {
+  const attempt = (
+    await db.root<{ id: string }>(
+      "insert into private.quick_catalog_attempts(team_id,actor_id,attempt_key,created_at)values($1,$2,gen_random_uuid(),clock_timestamp()-interval '8 days')returning id",
+      [team, owner]
+    )
+  )[0]!.id;
+  const child = crypto.randomUUID();
+  await db.root(
+    "insert into private.quick_catalog_rows(attempt_id,team_id,ordinal,child_key,request,state)values($1,$2,1,$3,'{}','pending')",
+    [attempt, team, child]
+  );
+  const f = await fixture({ key: 'product-catalog:' + child });
+  await silentFor(6);
+  expect(await stop()).toBe(0);
+  await silentFor(8);
+  expect(await stop()).toBe(1);
+  const row = (
+    await db.root<{ state: string; canceled: boolean }>(
+      'select state,canceled_at is not null canceled from private.quick_catalog_rows where attempt_id=$1',
+      [attempt]
+    )
+  )[0]!;
+  expect(row).toEqual({ state: 'canceled', canceled: true });
+  const receipt = (
+    await db.root<{ v: { rows: { stoppedFor: unknown }[] } }>(
+      'select private.quick_catalog_receipt($1)v',
+      [attempt]
+    )
+  )[0]!.v;
+  expect(receipt.rows[0]!.stoppedFor).toMatchObject({ code: 'AGENT_STALLED', silentDays: 7 });
+  expect(await stop()).toBe(0); // once
+  await retire(f.set);
+});
+
+it('stops a launch generation after a week without its computer, and keeps the reason', async () => {
+  const launch = crypto.randomUUID(),
+    generation = crypto.randomUUID();
+  await db.root('set session_replication_role = replica');
+  try {
+    await db.root('insert into public.team_launches(id,team_id,created_by)values($1,$2,$3)', [
+      launch,
+      team,
+      owner
+    ]);
+    await db.root(
+      "insert into public.team_launch_generations(id,team_id,launch_id,revision_id,actor_id,request_key,request_digest,input_version,state,created_at)values($1,$2,$3,gen_random_uuid(),$4,'silent-week-'||$1::text,'d','1','running',clock_timestamp()-interval '8 days')",
+      [generation, team, launch, owner]
+    );
+  } finally {
+    await db.root('set session_replication_role = origin');
+  }
+  const f = await fixture({ key: 'launch:' + generation + ':catalog' });
+  await silentFor(6);
+  expect(await stop()).toBe(0);
+  await silentFor(8);
+  expect(await stop()).toBe(1);
+  const g = (
+    await db.root<{ state: string; code: string | null }>(
+      'select g.state,x.code from public.team_launch_generations g left join private.agent_silence_launch_stops x on x.generation_id=g.id where g.id=$1',
+      [generation]
+    )
+  )[0]!;
+  expect(g).toEqual({ state: 'canceled', code: 'AGENT_STALLED' });
+  expect(await stop()).toBe(0);
+  await retire(f.set);
+});
+
+it('applies the week stop twice without changing get_launch or the receipt again', async () => {
+  const definition = () =>
+    db
+      .root<{ d: string }>(
+        "select md5(pg_get_functiondef('public.get_launch(uuid,uuid,uuid)'::regprocedure)||pg_get_functiondef('private.quick_catalog_receipt(uuid)'::regprocedure)) d"
+      )
+      .then(rows => rows[0]!.d);
+  const before = await definition();
+  expect(before).toBeTruthy();
+  await db.db.exec(readFileSync('supabase/migrations/' + STOP, 'utf8'));
+  expect(await definition()).toBe(before);
 });

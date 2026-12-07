@@ -222,3 +222,64 @@ it('applies twice without changing the claim again', async () => {
   )[0]!.d;
   expect(after).toBe(before);
 });
+
+/**
+ * 20261230660000: a manual round of the legacy model (one spare per catalog) waited for its copy
+ * with no limit of its own. It now takes the video it has after 30 minutes when no copy is running,
+ * and after 2 hours even when one is.
+ */
+it('a manual legacy round takes the video it has: 30 minutes without a copy, 2 hours with one', async () => {
+  await db.db.exec(
+    readFileSync(
+      'supabase/migrations/20261230660000_catalog_manual_round_video_deadline.sql',
+      'utf8'
+    )
+  );
+  const due = async (catalog: string, minutes: number) => {
+    const at = new Date(Date.now() - minutes * 60_000).toISOString();
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root(
+        `update public.team_catalog_update_attempts a set round_due_at=$2 from public.team_catalog_updater_items i
+          where i.catalog_material_id=$1 and a.catalog_material_id=$1 and a.round_due_at=i.round_due_at`,
+        [catalog, at]
+      );
+      await db.root(
+        'update public.team_catalog_updater_items set round_due_at=$2 where catalog_material_id=$1',
+        [catalog, at]
+      );
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
+  };
+  const taken = async (catalog: string) =>
+    (
+      await db.root<{ catalog_material_id: string }>(
+        'select catalog_material_id from public.service_claim_catalog_updater_items($1,10,60)',
+        ['worker-m']
+      )
+    ).some(row => row.catalog_material_id === catalog);
+
+  const copying = await catalogWithJob();
+  await db.asUser(OWNER, 'select public.run_team_catalog_update_now($1,$2)', [team, [copying]]);
+  const kind = await db.root<{ trigger_kind: string }>(
+    "select trigger_kind from public.team_catalog_update_attempts where catalog_material_id=$1 and result='running'",
+    [copying]
+  );
+  expect(kind).toEqual([{ trigger_kind: 'manual' }]);
+  expect((await claim())?.jobId).toBe(copying); // a copy runs under a live lease
+  await due(copying, 31);
+  expect(await taken(copying)).toBe(false);
+  await due(copying, 121);
+  expect(await taken(copying)).toBe(true);
+  await park(copying);
+
+  const idle = await catalogWithJob();
+  await db.asUser(OWNER, 'select public.run_team_catalog_update_now($1,$2)', [team, [idle]]);
+  expect((await claim())?.jobId).toBe(idle);
+  await lapsed(idle, 1); // the computer went to sleep: no copy is running
+  await due(idle, 20);
+  expect(await taken(idle)).toBe(false);
+  await due(idle, 31);
+  expect(await taken(idle)).toBe(true);
+});
