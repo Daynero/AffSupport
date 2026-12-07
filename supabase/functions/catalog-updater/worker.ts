@@ -333,7 +333,12 @@ export interface CatalogUpdaterDeps {
     updateCount: number,
     swappedCopy: string | null,
     /** What the sheet became (024 US22): its product count and the rows behind it. */
-    became?: { productCount: number; snapshot: Record<string, unknown> }
+    became?: { productCount: number; snapshot: Record<string, unknown> },
+    /**
+     * perf/catalog-big: the marker of this round's write. The database then completes from the
+     * snapshot the round's begin stored, and `became` is not sent again.
+     */
+    pendingMarker?: string
   ): Promise<boolean>;
   retry(catalogId: string, errorCode: string, nextAttemptAt: Date): Promise<boolean>;
   unknown(catalogId: string, errorCode: string): Promise<boolean>;
@@ -931,6 +936,17 @@ async function updateOne(
 ): Promise<void> {
   const nextCount = item.updateCount + 1;
   let writeStarted = false;
+  /*
+   * perf/catalog-big: the round's stage is shown to the person, not a step's precondition (its
+   * answer was always ignored). Stages go out in order, one after another, while the round goes
+   * on; the round waits for them before it writes, completes or fails, so a stage never lands on
+   * a round that has moved past it.
+   */
+  let stages: Promise<unknown> = Promise.resolve();
+  const stage = (name: CatalogUpdateStage) => {
+    stages = stages.then(() => deps.progress(item.catalogId, name).catch(() => false));
+  };
+  const stagesShown = () => stages;
   try {
     // 057: a feed is Soty's own file; no Drive client, no Sheets budget, no Drive version.
     const feeds = item.feed ? deps.feeds : undefined;
@@ -977,7 +993,7 @@ async function updateOne(
     )
       throw new TeamFunctionError('PROCESS_RESULT_UNCERTAIN');
     let spare = item.spare;
-    await deps.progress(item.catalogId, 'preparing').catch(() => false);
+    stage('preparing');
     const drive = feeds ? null : await deps.driveFor(item.credentialId);
     // A feed links only published pictures; a legacy Drive picture has nothing to share it with.
     const shareImages: ShareImages = drive
@@ -1007,7 +1023,7 @@ async function updateOne(
       ? await currentProductIds(deps, item, keeping.ids, nonVideo, feeds)
       : null;
     if (keeping && !keptIds) deps.log('[catalog-updater] ids to keep unknown', item.catalogId);
-    await deps.progress(item.catalogId, 'refreshing').catch(() => false);
+    stage('refreshing');
     let rows: ProductCatalogRowValues[] | undefined;
     let textsChanged = false;
     if (content) {
@@ -1084,7 +1100,7 @@ async function updateOne(
         videoR2 = await deps.resolveVideoLink?.(item.catalogId, null).catch(() => null);
     }
     const swappedCopy = nonVideo ? null : (spare?.materialId ?? null);
-    await deps.progress(item.catalogId, 'building').catch(() => false);
+    stage('building');
     // Added rows belong to the last creative; growth is offered only to a single creative.
     if (layout && layout.creatives.length > 1 && count !== layout.rowCreatives.length)
       throw new TeamFunctionError('MULTI_CREATIVE_UNSUPPORTED', { retryable: false });
@@ -1124,7 +1140,7 @@ async function updateOne(
       nonVideo || feeds
         ? null
         : await buildXlsx({ sheetName: PRODUCT_CATALOG_SHEET_NAME, rows: builtRows });
-    await deps.progress(item.catalogId, 'uploading').catch(() => false);
+    stage('uploading');
     const first = rows?.[0];
     const became: { productCount: number; snapshot: Record<string, unknown> } = first
       ? {
@@ -1179,6 +1195,7 @@ async function updateOne(
     if (rowsChecked.status === 'rejected') throw rowsChecked.reason;
     if (usesChecked.status === 'rejected') throw usesChecked.reason;
     const marker = crypto.randomUUID();
+    await stagesShown();
     if (
       !(await deps.beginWrite(item.catalogId, {
         marker,
@@ -1193,11 +1210,11 @@ async function updateOne(
     writeStarted = true;
     if (nonVideo) {
       await nonVideo.write(builtRows, marker);
-      await deps.progress(item.catalogId, 'verifying').catch(() => false);
+      stage('verifying');
       await nonVideo.verify(marker);
     } else if (feeds) {
       await feeds.write(item, builtRows, marker);
-      await deps.progress(item.catalogId, 'verifying').catch(() => false);
+      stage('verifying');
       await feeds.verify(item, marker);
     } else if (drive) {
       await drive.updateConvertedFile({
@@ -1208,7 +1225,7 @@ async function updateOne(
         bytes: bytes!,
         appProperties: { ...(before.appProperties ?? {}), sotyCatalogAttempt: marker }
       });
-      await deps.progress(item.catalogId, 'verifying').catch(() => false);
+      stage('verifying');
       const delivered = await drive.getFile(item.driveFileId, item.resourceKey);
       if (
         delivered.id !== item.driveFileId ||
@@ -1233,10 +1250,14 @@ async function updateOne(
         productsAdded: count > item.productCount
       })
       .catch(() => false);
-    await deps.progress(item.catalogId, 'finalizing').catch(() => false);
+    stage('finalizing');
     if (item.teamId && item.imageAttemptId)
       await deps.finalizeImageUses?.(item.teamId, item.imageAttemptId, true);
-    if (await deps.complete(item.catalogId, nextCount, swappedCopy, became)) {
+    await stagesShown();
+    const completed = nonVideo
+      ? await deps.complete(item.catalogId, nextCount, swappedCopy, became)
+      : await deps.complete(item.catalogId, nextCount, swappedCopy, became, marker);
+    if (completed) {
       if (!nonVideo && videoR2)
         await deps
           .confirmVideoLink?.(
@@ -1260,6 +1281,7 @@ async function updateOne(
       summary.skipped += 1;
     }
   } catch (error) {
+    await stagesShown();
     if (item.teamId && item.imageAttemptId)
       await deps
         .finalizeImageUses?.(item.teamId, item.imageAttemptId, false)

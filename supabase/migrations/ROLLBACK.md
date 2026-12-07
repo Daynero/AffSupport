@@ -4857,3 +4857,11 @@ Replaces `public.service_catalog_video_r2_claim` (a started copy ordered before 
 begun; no claim while four copies hold live leases) and `public.service_catalog_video_r2_yield`
 (`next_attempt_at` back to the copy's creation, never later than now). Undo: put back both bodies
 from 20261226210000 and 20261207193000. No data changes; an older worker works with either.
+
+## 20261230220000 — a catalog update completes from the snapshot its begin stored
+
+Adds `public.service_complete_catalog_update_v2(p_item, p_worker, p_update_count, p_swapped_copy,
+p_marker)`, which reads the product count and settings snapshot of the round's pending write from
+`private.catalog_update_reconciliations` (by catalog and marker) and calls the unchanged v1. Undo:
+drop the function. The Edge Function of this branch falls back to v1 with the snapshot when v2
+is missing (PostgREST PGRST202), so it may stay; no data changes.

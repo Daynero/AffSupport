@@ -225,7 +225,11 @@ export function createCatalogFeedUpdater(deps: {
     },
 
     async verify(item, marker) {
-      const held = await deps.store.readFeed(catalogFeedKey(feedOf(item).feedId), deps.signal);
+      const key = catalogFeedKey(feedOf(item).feedId);
+      // perf/catalog-big: the marker is a header; the 1.8 MB body of a 2 500-row feed is not read.
+      const held = deps.store.headFeed
+        ? await deps.store.headFeed(key, deps.signal)
+        : await deps.store.readFeed(key, deps.signal);
       if (!held || held.marker !== marker)
         throw new TeamFunctionError('DELIVERY_UNAVAILABLE', { retryable: true });
     }

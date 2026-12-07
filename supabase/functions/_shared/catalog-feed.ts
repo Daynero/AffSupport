@@ -132,6 +132,14 @@ export interface CatalogFeedStore {
     key: string,
     signal: AbortSignal
   ): Promise<{ bytes: Uint8Array; etag: string; marker: string | null } | null>;
+  /**
+   * perf/catalog-big: the feed's ETag and marker without its bytes (an update verifies its write
+   * by the marker alone). Optional: a store without it is read whole, as before.
+   */
+  headFeed?(
+    key: string,
+    signal: AbortSignal
+  ): Promise<{ etag: string; marker: string | null } | null>;
   removeFeed(key: string, signal: AbortSignal): Promise<void>;
   purgeUrls(urls: readonly string[], signal: AbortSignal): Promise<boolean>;
 }

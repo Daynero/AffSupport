@@ -546,6 +546,21 @@ export class CatalogVideoR2 {
     };
   }
 
+  async headFeed(
+    key: string,
+    signal: AbortSignal
+  ): Promise<{ etag: string; marker: string | null } | null> {
+    const signed = await this.signer.sign(new Request(this.feedEndpoint(key), { method: 'HEAD' }));
+    const response = await this.send(signed, signal);
+    await response.body?.cancel();
+    if (response.status === 404) return null;
+    if (!response.ok) providerFailure(response.status);
+    return {
+      etag: response.headers.get('etag') ?? '',
+      marker: response.headers.get(CATALOG_FEED_MARKER_HEADER) || null
+    };
+  }
+
   /** Deletes a feed (its catalog is gone) and purges its address; a missing one is gone already. */
   async removeFeed(key: string, signal: AbortSignal): Promise<void> {
     const signed = await this.signer.sign(

@@ -229,7 +229,10 @@ describe('a tick', () => {
       'a',
       1,
       null,
-      expect.objectContaining({ snapshot: expect.objectContaining({ randomLinkVariation: false }) })
+      expect.objectContaining({
+        snapshot: expect.objectContaining({ randomLinkVariation: false })
+      }),
+      expect.any(String)
     );
     const snapshot = { ...claimedRow('b').settings_snapshot, randomLinkVariation: false };
     expect(
@@ -249,7 +252,39 @@ describe('a tick', () => {
     expect(Object.keys(deps)).not.toContain('recordSheetAutos');
     const strings = await zipEntry(written[0]!.bytes, 'xl/sharedStrings.xml');
     expect(strings).toContain('in stock');
-    expect(deps.complete).toHaveBeenCalledWith('a', 1, null, expect.anything());
+    expect(deps.complete).toHaveBeenCalledWith('a', 1, null, expect.anything(), expect.any(String));
+  });
+
+  it('shows its stages in order without waiting on them, and never after it writes or completes', async () => {
+    const { deps } = setup({ batches: [[claimedRow('a')]] });
+    const events: string[] = [];
+    vi.mocked(deps.progress).mockImplementation(async (_id, stage) => {
+      await new Promise(resolve => setTimeout(resolve, 3));
+      events.push(`stage ${stage}`);
+      return true;
+    });
+    const begin = deps.beginWrite;
+    deps.beginWrite = vi.fn(async (...args: Parameters<typeof begin>) => {
+      events.push('begin');
+      return begin(...args);
+    });
+    const complete = deps.complete;
+    deps.complete = vi.fn(async (...args: Parameters<typeof complete>) => {
+      events.push('complete');
+      return complete(...args);
+    });
+    await runCatalogUpdaterTick(deps, { budgetMs: 8000 });
+    const stages = events.filter(e => e.startsWith('stage ')).map(e => e.slice(6));
+    expect(stages).toEqual([
+      'preparing',
+      'refreshing',
+      'building',
+      'uploading',
+      'verifying',
+      'finalizing'
+    ]);
+    expect(events.indexOf('begin')).toBeGreaterThan(events.indexOf('stage uploading'));
+    expect(events.indexOf('complete')).toBe(events.length - 1);
   });
 
   it('writes each claimed sheet once with its IDs one update on', async () => {
@@ -272,13 +307,15 @@ describe('a tick', () => {
       'a',
       1,
       null,
-      expect.objectContaining({ productCount: 3 })
+      expect.objectContaining({ productCount: 3 }),
+      expect.any(String)
     );
     expect(deps.complete).toHaveBeenCalledWith(
       'b',
       3,
       null,
-      expect.objectContaining({ productCount: 3 })
+      expect.objectContaining({ productCount: 3 }),
+      expect.any(String)
     );
   });
 
@@ -435,8 +472,14 @@ describe('re-stitched copies', () => {
       'https://drive.google.com/file/d/inuse/view'
     );
     expect(await strings(byFile['drive-c']!)).toContain('file/d/video/view');
-    expect(deps.complete).toHaveBeenCalledWith('a', 1, 'spare-a', expect.anything());
-    expect(deps.complete).toHaveBeenCalledWith('b', 1, null, expect.anything());
+    expect(deps.complete).toHaveBeenCalledWith(
+      'a',
+      1,
+      'spare-a',
+      expect.anything(),
+      expect.any(String)
+    );
+    expect(deps.complete).toHaveBeenCalledWith('b', 1, null, expect.anything(), expect.any(String));
   });
 
   it('ignores a spare without a link', () => {

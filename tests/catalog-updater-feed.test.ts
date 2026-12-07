@@ -47,6 +47,7 @@ const signer = { sign: async (request: Request) => request };
 
 function bucket() {
   const objects = new Map<string, { bytes: Uint8Array; marker: string | null; etag: string }>();
+  const calls: string[] = [];
   let n = 0;
   const fetcher: typeof fetch = async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
@@ -54,6 +55,7 @@ function bucket() {
     if (url.host === 'api.cloudflare.com')
       return new Response(JSON.stringify({ success: true }), { status: 200 });
     const key = url.pathname.split('/').slice(2).join('/');
+    calls.push(`${request.method} ${key}`);
     if (request.method === 'PUT') {
       objects.set(key, {
         bytes: new Uint8Array(await request.arrayBuffer()),
@@ -69,7 +71,7 @@ function bucket() {
       headers: { etag: held.etag, 'x-amz-meta-soty-feed-attempt': held.marker ?? '' }
     });
   };
-  return { r2: new CatalogVideoR2(config, signer, fetcher), objects };
+  return { r2: new CatalogVideoR2(config, signer, fetcher), objects, calls };
 }
 
 const PUBLISHED = 'https://catalog-videos-dev.test/v/' + 'd'.repeat(32) + '.mp4';
@@ -236,7 +238,17 @@ describe('an update of a feed catalog', () => {
       p_bytes: f.store.objects.get(KEY)!.bytes.byteLength,
       p_expected_revision: 4
     });
-    expect(f.deps.complete).toHaveBeenCalledWith('feed-catalog', 1, null, expect.anything());
+    // perf/catalog-big: completes by the marker of its own write, and verifies it by a HEAD.
+    expect(f.deps.complete).toHaveBeenCalledWith(
+      'feed-catalog',
+      1,
+      null,
+      expect.anything(),
+      marker
+    );
+    const afterPut = f.store.calls.slice(f.store.calls.lastIndexOf(`PUT ${KEY}`) + 1);
+    expect(afterPut).toContain(`HEAD ${KEY}`);
+    expect(afterPut).not.toContain(`GET ${KEY}`);
   });
 
   it('a non-video round keeps the published links the feed holds, and writes the feed', async () => {
@@ -388,8 +400,9 @@ describe('an update of a feed catalog', () => {
 
   it('a readback with another marker is an unknown result, never a success', async () => {
     const f = setup();
-    const original = f.store.r2.readFeed.bind(f.store.r2);
-    f.store.r2.readFeed = async (key, signal) => {
+    // perf/catalog-big: the verify reads the marker by a HEAD.
+    const original = f.store.r2.headFeed.bind(f.store.r2);
+    f.store.r2.headFeed = async (key, signal) => {
       const held = await original(key, signal);
       return held && { ...held, marker: 'someone-else' };
     };

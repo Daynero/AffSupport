@@ -584,16 +584,33 @@ Deno.serve(async request => {
               p_worker: workerId,
               p_changes: changes
             })) === true,
-          complete: async (catalogId, updateCount, swappedCopy, became) =>
-            (await rpcValue(service, 'service_complete_catalog_update', {
-              p_item: catalogId,
-              p_worker: workerId,
-              p_update_count: updateCount,
-              p_swapped_copy: swappedCopy,
-              ...(became
-                ? { p_product_count: became.productCount, p_settings_snapshot: became.snapshot }
-                : {})
-            })) === true,
+          complete: async (catalogId, updateCount, swappedCopy, became, pendingMarker) => {
+            if (pendingMarker) {
+              // perf/catalog-big: the snapshot is the one this round's begin stored.
+              const { data, error } = await service.rpc('service_complete_catalog_update_v2', {
+                p_item: catalogId,
+                p_worker: workerId,
+                p_update_count: updateCount,
+                p_swapped_copy: swappedCopy,
+                p_marker: pendingMarker
+              });
+              if (!error) return data === true;
+              // A database without v2 yet completes as before.
+              if (error.code !== 'PGRST202')
+                throw catalogUpdaterRpcError('service_complete_catalog_update_v2', error);
+            }
+            return (
+              (await rpcValue(service, 'service_complete_catalog_update', {
+                p_item: catalogId,
+                p_worker: workerId,
+                p_update_count: updateCount,
+                p_swapped_copy: swappedCopy,
+                ...(became
+                  ? { p_product_count: became.productCount, p_settings_snapshot: became.snapshot }
+                  : {})
+              })) === true
+            );
+          },
           claimOrphans: async (limit, leaseSeconds) => {
             const rows = await rpcValue(service, 'service_claim_orphan_cleanups', {
               p_worker: workerId,
