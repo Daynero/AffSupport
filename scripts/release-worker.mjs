@@ -16,7 +16,7 @@ import { processIdentity } from './lib/release/target-ownership.mjs';
 import { loadSnapshot, runDirectory, saveSnapshot } from './lib/release/store.mjs';
 import { activeBinding } from './lib/release/bindings.mjs';
 import { createWorkerAdmission, installedProbeFrom } from './lib/release/worker-admission.mjs';
-import { writeWorkerExit } from './lib/release/worker-health.mjs';
+import { currentSubstep, writeWorkerExit } from './lib/release/worker-health.mjs';
 import { enterReleaseMode, leaveReleaseMode } from './lib/release/release-mode.mjs';
 import { keepAwake } from './lib/release/unattended.mjs';
 import {
@@ -54,13 +54,14 @@ export async function writeReady(readyFile, runId) {
  *
  * @param {Record<string, any>} reading a probe sample as the gate took it
  * @param {Record<string, any> | null} snapshot the run as it stands
+ * @param {{substepId: string} | null} [substep] from the journal's tail
  */
-export function resourceSample(reading, snapshot) {
+export function resourceSample(reading, snapshot, substep = null) {
   return {
     schemaVersion: 1,
     sampledAt: reading.observedAt ?? new Date().toISOString(),
     stepId: snapshot?.currentStep ?? null,
-    substepId: snapshot?.currentSubstep ?? null,
+    substepId: substep?.substepId ?? null,
     state: snapshot?.state ?? null,
     load1: Number(loadavg()[0].toFixed(2)),
     cpuPercent: typeof reading.cpuPercent === 'number' ? Math.round(reading.cpuPercent) : null,
@@ -565,9 +566,10 @@ if (invokedDirectly) {
         // otherwise grow the journal's hash chain for no recovery purpose.
         onSample: async reading => {
           const current = await loadSnapshot(runId).catch(() => null);
+          const substep = currentSubstep(journal.journalPath);
           await appendFile(
             path.join(runDirectory(runId), 'resources.ndjson'),
-            `${JSON.stringify(resourceSample(reading, current))}\n`,
+            `${JSON.stringify(resourceSample(reading, current, substep))}\n`,
             { mode: 0o600 }
           );
         }

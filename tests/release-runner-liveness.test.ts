@@ -470,3 +470,31 @@ describe('release priority', () => {
     });
   });
 });
+
+describe('the substep now', () => {
+  it('is the newest unpaired substep_started in the journal tail', async () => {
+    const { currentSubstep } = await import('../scripts/lib/release/worker-health.mjs');
+    const directory = await mkdtemp(join(tmpdir(), 'liveness-substep-'));
+    try {
+      const journal = join(directory, 'journal.ndjson');
+      const line = (type: string, payload: object) => `${JSON.stringify({ type, payload })}\n`;
+      await writeFile(
+        journal,
+        line('step_started', { stepId: 'macos_package' }) +
+          line('substep_started', { stepId: 'macos_package', substepId: 'arm64' }) +
+          line('substep_completed', { stepId: 'macos_package', substepId: 'arm64' }) +
+          line('substep_started', { stepId: 'macos_package', substepId: 'x64' })
+      );
+      expect(currentSubstep(journal)).toEqual({ stepId: 'macos_package', substepId: 'x64' });
+      await writeFile(
+        journal,
+        line('substep_started', { stepId: 'macos_package', substepId: 'x64' }) +
+          line('step_completed', { stepId: 'macos_package' })
+      );
+      expect(currentSubstep(journal)).toBeNull();
+      expect(currentSubstep(join(directory, 'absent.ndjson'))).toBeNull();
+    } finally {
+      await removeTemporaryDirectory(directory);
+    }
+  });
+});

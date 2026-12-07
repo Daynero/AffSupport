@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { logTail, processExists } from './supervisor.mjs';
 
@@ -141,4 +141,50 @@ export function workerHealth(
           : `no heartbeat for ${Math.round(heartbeatAgeMs / 1000)} s`)
     };
   return { ...base, verdict: 'alive', alive: true, reason: null };
+}
+
+/**
+ * The substep running now, read from the tail of the journal.
+ *
+ * Substeps are journal events only (`substep_started` / `substep_completed`,
+ * relspeed/runner); the snapshot does not carry them. The newest unpaired
+ * start in the last 64 KiB is the answer -- enough for any run, and a fixed
+ * cost every thirty seconds however long the journal grows.
+ *
+ * @param {string} journalPath
+ * @returns {{stepId: string | null, substepId: string} | null}
+ */
+export function currentSubstep(journalPath, tailBytes = 64 * 1024) {
+  let text;
+  try {
+    const size = statSync(journalPath).size;
+    const descriptor = openSync(journalPath, 'r');
+    try {
+      const length = Math.min(size, tailBytes);
+      const buffer = Buffer.alloc(length);
+      readSync(descriptor, buffer, 0, length, size - length);
+      text = buffer.toString('utf8');
+    } finally {
+      closeSync(descriptor);
+    }
+  } catch {
+    return null;
+  }
+  const finished = new Set();
+  const lines = text.split('\n');
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    let event;
+    try {
+      event = JSON.parse(lines[index]);
+    } catch {
+      continue; // the first line of a tail is usually cut
+    }
+    const payload = event?.payload ?? {};
+    const key = `${payload.stepId ?? ''}:${payload.substepId ?? ''}`;
+    if (event?.type === 'substep_completed') finished.add(key);
+    else if (event?.type === 'substep_started' && !finished.has(key))
+      return { stepId: payload.stepId ?? null, substepId: String(payload.substepId) };
+    else if (event?.type === 'step_completed' || event?.type === 'step_failed') return null;
+  }
+  return null;
 }
