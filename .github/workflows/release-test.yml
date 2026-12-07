@@ -99,7 +99,7 @@ jobs:
           [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::source_sha must be a full commit SHA"; exit 1; }
           [[ "$RELEASE_ID" =~ ^[A-Za-z0-9._:-]{1,120}$ ]] || { echo "::error::release_id has characters a release id never has"; exit 1; }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_sha }}
 
@@ -107,7 +107,7 @@ jobs:
         shell: bash
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -262,7 +262,7 @@ jobs:
             --record="$RUNNER_TEMP/soty-record/macos-$ARCH.json"
 
       - name: Upload the package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: macos-${{ matrix.arch }}-package
           path: ${{ runner.temp }}/soty-package
@@ -272,7 +272,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload the record
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: macos-${{ matrix.arch }}-record
           path: ${{ runner.temp }}/soty-record
@@ -291,12 +291,12 @@ jobs:
     env:
       EXPECTED_SHA: ${{ inputs.source_sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_sha }}
 
       - name: Download the records
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: macos-*-record
           merge-multiple: true
@@ -311,7 +311,7 @@ jobs:
             --records=release/macos/records --out=release/macos/release-evidence.json
 
       - name: Upload macOS execution evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: macos-release-evidence
           path: release/macos/release-evidence.json
