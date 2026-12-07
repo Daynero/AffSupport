@@ -837,7 +837,9 @@ upload parts straight to it on presigned URLs, and read through the `space-read`
 does not end in `-beta`, works only under `qualify/` and empties that prefix when it is done.
 The results are in `specs/057-r2-workspaces/evidence/qualification.md`.
 
-**Bucket, as code.** `config/space-storage/r2-cors.json` and `config/space-storage/r2-lifecycle.json`
+**Bucket, as code.** `config/space-storage/r2-cors.production.json` (bucket `soty-spaces-production`),
+`config/space-storage/r2-cors.json` (beta, bucket `soty-spaces-beta`: also the beta window `:43140` and
+Vite `:5173`) and `config/space-storage/r2-lifecycle.json`
 hold exactly what the bucket carries. They use the Cloudflare API format, which
 `wrangler r2 bucket {cors,lifecycle} set --file` also takes. Change the file first, then apply it
 as a whole and read it back:
@@ -848,7 +850,11 @@ npx --yes wrangler@4.112.0 r2 bucket cors set soty-spaces-beta --file ../../conf
 npx --yes wrangler@4.112.0 r2 bucket lifecycle set soty-spaces-beta --file ../../config/space-storage/r2-lifecycle.json --force
 npx --yes wrangler@4.112.0 r2 bucket cors list soty-spaces-beta
 npx --yes wrangler@4.112.0 r2 bucket lifecycle list soty-spaces-beta
+# production: its own file, never the beta one
+npx --yes wrangler@4.112.0 r2 bucket cors set soty-spaces-production --file ../../config/space-storage/r2-cors.production.json --force
 ```
+
+The production rule (site, next, and the Soty window on `:43120`) was applied on 2026-12-07.
 
 - CORS covers the web origins: `https://next.soty.pp.ua`, `https://soty.pp.ua`, the beta web on
   `localhost`/`127.0.0.1:5173`, and the Soty window — the web the installed agent serves on
