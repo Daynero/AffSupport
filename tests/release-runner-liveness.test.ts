@@ -664,3 +664,20 @@ describe("the owner's FocusBar pointer", () => {
     expect(existsSync(file)).toBe(false);
   });
 });
+
+describe('the verdict, remembered across a resume', () => {
+  it('reads from the journal whether the verdict was already said', async () => {
+    const { verdictInJournal } = await import('../scripts/release-worker.mjs');
+    const directory = await mkdtemp(join(tmpdir(), 'verdict-'));
+    const file = join(directory, 'journal.ndjson');
+    expect(await verdictInJournal(file)).toBe(false);
+    expect(await verdictInJournal(undefined)).toBe(false);
+    await writeFile(file, `${JSON.stringify({ type: 'step_completed', payload: {} })}\n`);
+    expect(await verdictInJournal(file)).toBe(false);
+    await writeFile(
+      file,
+      `${JSON.stringify({ schemaVersion: 1, type: 'unattended_ready', payload: { checks: [] } })}\n`
+    );
+    expect(await verdictInJournal(file)).toBe(true);
+  });
+});

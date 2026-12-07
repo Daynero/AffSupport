@@ -322,6 +322,9 @@ export async function runWorker({
   // Where this run's attended phase ends: the registry's boundary, or one step
   // later when the Mac packages are built on GitHub and are waited for too.
   const attendedUntil = adapter.attendedUntil?.();
+  // Once the verdict is said, a failure is one the person may have walked away
+  // from: attentionFor marks it phase 2. A resumed run reads it from its journal.
+  let verdictGiven = await verdictInJournal(journal.journalPath);
   try {
     const result = await executeReleaseFlow({
       run: { runId, sourceSha: recovered.sourceSha, targetKind: recovered.targetKind ?? 'sandbox' },
@@ -369,7 +372,8 @@ export async function runWorker({
             attentionFor({
               stepId: event.stepId,
               error: /** @type {any} */ (error),
-              attendedUntil
+              attendedUntil,
+              verdictGiven
             })
           );
           return;
@@ -377,8 +381,10 @@ export async function runWorker({
         if (event.phase === 'unattended_ready') {
           // The verdict the attended phase exists to give: everything that has
           // ever stopped a release for a knowable reason has now been run.
+          verdictGiven = true;
           await journal.append('unattended_ready', {
             checks: event.checks ?? [],
+            early: event.early ?? [],
             afterStepId: event.stepId
           });
           return;
@@ -412,7 +418,8 @@ export async function runWorker({
           attentionFor({
             stepId: result.failedStep,
             error: /** @type {any} */ (result.error),
-            attendedUntil
+            attendedUntil,
+            verdictGiven
           })
         );
       await handOffFailure({
@@ -438,6 +445,21 @@ export async function runWorker({
 
 // `process.argv[1]` is absent when this module is imported by an evaluated
 // script or a test harness; asking for its URL there would crash on import.
+/**
+ * Whether this run's journal already says the verdict. A substring test, not a
+ * parse: the journal is validated elsewhere, and the line is the worker's own.
+ *
+ * @param {string | undefined} journalPath
+ */
+export async function verdictInJournal(journalPath) {
+  if (!journalPath) return false;
+  try {
+    return (await readFile(journalPath, 'utf8')).includes('"type":"unattended_ready"');
+  } catch {
+    return false;
+  }
+}
+
 const invokedDirectly =
   Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
 
