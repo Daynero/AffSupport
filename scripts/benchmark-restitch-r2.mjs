@@ -18,6 +18,11 @@
  * reported as `claimIdleSeconds` beside the measured wall time. `--tools` lists every FFmpeg
  * and ffprobe run of the last variation with its time. `--keep-outputs <dir>` keeps every
  * uploaded file (the directory must exist), to compare the bytes of two variations.
+ *
+ * `--body-first` lays every result out with the body's bytes first, and `--part-copy` makes
+ * the storage offer `/process/output/copy`: a part whose bytes an earlier output holds at the
+ * same place is made there instead of uploaded. The time R2 takes to copy a part is not known
+ * to this stand; `--copy-ms` (400 by default, per part) stands in for it.
  */
 import childProcess from 'node:child_process';
 import { createServer } from 'node:http';
@@ -75,6 +80,13 @@ const wiring = String(options.wiring ?? 'current');
 const keepOutputs = typeof options['keep-outputs'] === 'string' ? options['keep-outputs'] : null;
 const PART = 16 * 1024 * 1024;
 const uploadNames = new Map();
+const bodyFirst = Boolean(options['body-first']);
+const partCopy = Boolean(options['part-copy']);
+const copyMs = Number(options['copy-ms'] ?? 400);
+/** Outputs the storage holds, by content id: their parts' MD5s, as R2 would have them. */
+const stored = new Map();
+/** Uploads in progress: what was declared, and the MD5 of every part that has arrived. */
+const sessions = new Map();
 const label = String(options.label ?? wiring);
 const endRange = String(options['end-range'] ?? '2820,3420')
   .split(',')
@@ -128,7 +140,14 @@ const pictures = (await readdir(screensDir))
   .map(name => path.join(screensDir, name));
 if (pictures.length === 0) throw new Error('no pictures in --screens');
 
-const counters = { edgeCalls: 0, sourceBytesServed: 0, outputBytesReceived: 0, uploads: 0 };
+const counters = {
+  edgeCalls: 0,
+  sourceBytesServed: 0,
+  outputBytesReceived: 0,
+  outputBytesCopied: 0,
+  partsCopied: 0,
+  uploads: 0
+};
 const uploads = new Map();
 
 function json(response, status, value) {
@@ -187,9 +206,9 @@ const server = createServer((request, response) => {
         hash.update(chunk);
         if (keepOutputs) kept.push(chunk);
       }
+      const [, , uploadId, partNumber] = url.pathname.split('/');
       if (keepOutputs) {
         // `--keep-outputs`: the uploaded file, put back together, to compare variations.
-        const [, , uploadId, partNumber] = url.pathname.split('/');
         const file = path.join(keepOutputs, `${uploadNames.get(uploadId) ?? uploadId}.mp4`);
         const handle = await open(file, existsSync(file) ? 'r+' : 'w+');
         try {
@@ -198,7 +217,9 @@ const server = createServer((request, response) => {
           await handle.close();
         }
       }
-      response.writeHead(200, { etag: `"${hash.digest('hex')}"`, 'content-length': 0 });
+      const etag = hash.digest('hex');
+      sessions.get(uploadId)?.parts.set(Number(partNumber), etag);
+      response.writeHead(200, { etag: `"${etag}"`, 'content-length': 0 });
       response.end();
       return;
     }
@@ -221,15 +242,54 @@ const server = createServer((request, response) => {
       const partBytes = PART;
       uploads.set(uploadId, body.bytes);
       uploadNames.set(uploadId, `output-${counters.uploads}`);
+      sessions.set(uploadId, { bytes: body.bytes, contentId: body.contentId, parts: new Map() });
       counters.uploads += 1;
       return json(response, 200, {
         ok: true,
         value: {
           kind: 'session',
           uploadId,
-          partCount: Math.max(1, Math.ceil(body.bytes / partBytes))
+          partCount: Math.max(1, Math.ceil(body.bytes / partBytes)),
+          ...(partCopy ? { partCopy: { version: 1, batch: 16 } } : {})
         }
       });
+    }
+    if (route === '/process/output/copy') {
+      const session = sessions.get(body.uploadId);
+      const parts = [];
+      for (const part of body.parts) {
+        // As R2 would answer: the part is the declared bytes only if the source holds them
+        // there. The stand knows its objects by their parts, so only whole parts can match.
+        const source = stored.get(part.source.contentId);
+        const bytes = Math.min(PART, session.bytes - (part.partNumber - 1) * PART);
+        const index = part.source.offset / PART;
+        const copied =
+          Boolean(source) &&
+          Number.isInteger(index) &&
+          source.partMd5s[index] === part.md5 &&
+          Math.min(PART, source.bytes - index * PART) === bytes;
+        if (copied) {
+          await sleep(copyMs);
+          session.parts.set(part.partNumber, part.md5);
+          counters.partsCopied += 1;
+          counters.outputBytesCopied += bytes;
+          if (keepOutputs) {
+            const from = await open(path.join(keepOutputs, `${source.name}.mp4`), 'r');
+            const file = path.join(keepOutputs, `${uploadNames.get(body.uploadId)}.mp4`);
+            const to = await open(file, existsSync(file) ? 'r+' : 'w+');
+            try {
+              const buffer = Buffer.alloc(bytes);
+              await from.read(buffer, 0, bytes, part.source.offset);
+              await to.write(buffer, 0, bytes, (part.partNumber - 1) * PART);
+            } finally {
+              await from.close();
+              await to.close();
+            }
+          }
+        }
+        parts.push({ partNumber: part.partNumber, copied });
+      }
+      return json(response, 200, { ok: true, value: { parts } });
     }
     if (route === '/process/output/parts')
       return json(response, 200, {
@@ -241,7 +301,14 @@ const server = createServer((request, response) => {
           }))
         }
       });
-    if (route === '/process/output/finalize')
+    if (route === '/process/output/finalize') {
+      const session = sessions.get(body.uploadId);
+      if (session)
+        stored.set(session.contentId, {
+          bytes: session.bytes,
+          name: uploadNames.get(body.uploadId),
+          partMd5s: [...session.parts.entries()].sort((a, b) => a[0] - b[0]).map(part => part[1])
+        });
       return json(response, 200, {
         ok: true,
         value: {
@@ -251,6 +318,7 @@ const server = createServer((request, response) => {
           reused: false
         }
       });
+    }
     return json(response, 404, { ok: false, error: { code: 'NOT_FOUND' } });
   })().catch(error => {
     response.destroy(error instanceof Error ? error : new Error(String(error)));
@@ -290,7 +358,8 @@ const restitch = createRestitchDelegate({
   screenCache: /** @type {any} */ (screenCache),
   bodies: new PreparedBodyCache({ root: work }),
   compatibility: new HevcCompatibility({ root: work }),
-  threads: () => null
+  threads: () => null,
+  bodyFirst: () => bodyFirst
 });
 
 const timings = new Map();
@@ -471,6 +540,9 @@ const summary = {
   edgeCalls: counters.edgeCalls,
   sourceMBDownloaded: Math.round(counters.sourceBytesServed / 1e5) / 10,
   outputMBUploaded: Math.round(counters.outputBytesReceived / 1e5) / 10,
+  outputMBCopied: Math.round(counters.outputBytesCopied / 1e5) / 10,
+  partsCopied: counters.partsCopied,
+  bodyFirst,
   claimIdleSeconds: (catalogs - 1) * CLAIM_IDLE_SECONDS,
   bodyRecoveries: recoveries,
   bodySoundFits: soundFits,
