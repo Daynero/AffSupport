@@ -4899,3 +4899,15 @@ the route's 2 s throttle is read before the recovery listing. Undo: run the
 `create or replace function private.catalog_video_r2_ready_wakes_waiters()` of
 `20261230350000_copy_ready_wakes_its_route.sql` again; a Launch waiting for a copy then waits for
 the 10 s safety net (about 20 s on beta).
+
+## 20261230370000 — a copy-worker kick starts each waiting copy, up to four in flight
+
+Replaces the body of `public.service_catalog_video_r2_kick(text)` (same signature and grants):
+`'claim'` invokes the worker once for each copy due and free, up to four with a live lease, more
+than once at most every 2 s (route `'copy-fan-out'` of `private.recovery_route_wakes`). Undo:
+`create or replace function public.service_catalog_video_r2_kick(p_route text default 'claim')
+returns void language plpgsql security definer set search_path='' as $$ begin perform
+private.invoke_catalog_video_r2_worker(p_route); end $$;` (20261207193000's body), then
+`delete from private.recovery_route_wakes where route = 'copy-fan-out'`. The copies of one
+pass then run one at a time again. `private.invoke_catalog_video_r2_worker(text)` is
+20261207193000's and stays.
