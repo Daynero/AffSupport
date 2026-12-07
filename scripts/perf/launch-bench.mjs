@@ -205,10 +205,19 @@ function recordNetwork(page, calls, clock) {
     const hit = INTERESTING.find(([pattern]) => pattern.test(request.url()));
     if (hit) open.set(request, { name: hit[1], from: clock() });
   });
-  const done = request => {
+  const done = async request => {
     const call = open.get(request);
-    if (call) calls.push({ ...call, to: clock() });
+    if (!call) return;
     open.delete(request);
+    const entry = { ...call, to: clock() };
+    calls.push(entry);
+    // A refusal's code is the finding (NAME_CONFLICT, WRONG_STATE); keep it by name only.
+    const response = await request.response().catch(() => null);
+    const body = await response?.text().catch(() => '');
+    const code = /"(?:code|error)"\s*:\s*"([A-Z_]{3,})"/.exec(body ?? '')?.[1];
+    if (!response) entry.name += ' (no answer)';
+    else if (code || response.status() >= 400)
+      entry.name += ` (${response.status()}${code ? ` ${code}` : ''})`;
   };
   page.on('requestfinished', done);
   page.on('requestfailed', done);
@@ -412,6 +421,38 @@ async function trashInPage({ teamId, ids }) {
   return failed;
 }
 
+/** The agent's object transfers during the run (see agent-fetch-log.mjs). */
+function transfers(from, to) {
+  let lines;
+  try {
+    lines = readFileSync(path.join(OUT, 'beta-agent-transfers.jsonl'), 'utf8').split('\n');
+  } catch {
+    return [];
+  }
+  return lines
+    .filter(Boolean)
+    .map(line => JSON.parse(line))
+    .filter(one => one.at >= from && one.at <= to);
+}
+
+/** Per object and direction: requests, bytes and how many started at the object's first byte. */
+function transferLines(list) {
+  const sum = new Map();
+  for (const one of list) {
+    const key = `${one.method} …${one.path.slice(-12)}`;
+    const at = sum.get(key) ?? { requests: 0, bytes: 0, fromStart: 0 };
+    sum.set(key, {
+      requests: at.requests + 1,
+      bytes: at.bytes + (one.bytes ?? 0),
+      fromStart: at.fromStart + (!one.range || one.range.startsWith('bytes=0-') ? 1 : 0)
+    });
+  }
+  return [...sum].map(
+    ([key, v]) =>
+      `${key}  requests ${v.requests}, from byte 0: ${v.fromStart}, ${(v.bytes / 1e6).toFixed(1)} MB`
+  );
+}
+
 /** Stretches of at least a second in which no call, operation or catalog step was running. */
 function idleGaps(spans, total) {
   const sorted = spans.filter(one => one.to > one.from).sort((a, b) => a.from - b.from);
@@ -472,6 +513,7 @@ function report(option, result, calls, events, detail) {
     lines.push(
       `${seconds(one.from)} → ${seconds(one.to)}  ${seconds(one.to - one.from)}  ${one.kind} ${one.state}`
     );
+  lines.push('', '## Agent object transfers', ...transferLines(result.transfers ?? []));
   lines.push('', '## R2 video copies');
   for (const one of detail.copies)
     lines.push(
@@ -640,7 +682,8 @@ async function once(option, database, run) {
       revision: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(),
       loadBefore,
       loadAfter: os.loadavg()[0].toFixed(1),
-      page: outcome
+      page: outcome,
+      transfers: transfers(started, Date.now())
     };
     const text = report(option, result, calls, events, detail);
     mkdirSync(OUT, { recursive: true });

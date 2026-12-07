@@ -56,11 +56,16 @@ if (command === 'stop') {
     AGENT_SOURCE_REVISION: revision,
     PUBLIC_SITE_ORIGIN: profile.VITE_SITE_URL
   };
+  const transfers = path.join(OUT, 'beta-agent-transfers.jsonl');
+  const preload = new URL('./agent-fetch-log.mjs', import.meta.url).pathname;
   const run = (name, args, cwd) => {
     const log = openSync(path.join(OUT, `beta-${name}.log`), 'w');
     const child = spawn(process.execPath, args, {
       cwd,
-      env: environment,
+      env:
+        name === 'agent'
+          ? { ...environment, NODE_OPTIONS: `--import ${preload}`, BENCH_FETCH_LOG: transfers }
+          : environment,
       detached: true,
       stdio: ['ignore', log, log]
     });
