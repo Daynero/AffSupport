@@ -118,10 +118,51 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The packages come from a mirror that is sometimes slow: one job of the
+      # four spent six minutes here on 63 MB while the other three spent half a
+      # minute, and that one job was the length of the whole run. The downloaded
+      # .deb files are kept between runs. apt checks each of them against the
+      # package index before it installs it, so a file that is stale or was
+      # altered is downloaded again rather than trusted.
+      #
+      # The cache is a convenience and may not cost a run: restoring and saving
+      # are allowed to fail, and an install that fails with the kept files is
+      # done once more the way it always was.
+      - name: Restore the media test packages
+        id: media-cache
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/apt-archives
+          key: apt-media-ubuntu-24.04
+          restore-keys: apt-media-ubuntu-24.04-
+
       - name: Install media test dependencies
+        id: media
         run: |
+          archives="$HOME/apt-archives"
+          mkdir -p "$archives/partial"
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends ffmpeg libarchive-tools
+          sudo apt-get install --yes --no-install-recommends \
+            -o Dir::Cache::Archives="$archives" -o APT::Keep-Downloaded-Packages=true \
+            ffmpeg libarchive-tools ||
+            sudo apt-get install --yes --no-install-recommends ffmpeg libarchive-tools
+          # What is kept is what this index still offers, readable by the cache.
+          # Nothing downloaded means nothing to keep, and no key to keep it under.
+          sudo apt-get autoclean --yes -o Dir::Cache::Archives="$archives" || true
+          sudo chown -R "$(id -u):$(id -g)" "$archives"
+          if ls "$archives"/*.deb > /dev/null 2>&1; then
+            digest=$(cd "$archives" && ls -- *.deb | sha256sum | cut -c1-16)
+            echo "key=apt-media-ubuntu-24.04-$digest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Keep the media test packages for the next run
+        if: steps.media.outputs.key != '' && steps.media-cache.outputs.cache-matched-key != steps.media.outputs.key
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/apt-archives
+          key: ${{ steps.media.outputs.key }}
 
       # The whole suite, not a list of fifteen files.
       #
@@ -135,6 +176,16 @@ jobs:
         env:
           SOTY_SUITE_SHARDS: ${{ matrix.shards }}
         run: node scripts/verify-all.mjs --form=fast --gates=suite
+
+      # A test that passed only on its second try leaves the job green, and the
+      # suite's own output is folded away, so nobody would see it. It is named
+      # on the run's page, where a green run is still looked at.
+      - name: Name the tests that passed only on retry
+        if: always()
+        run: |
+          [ -f verification-progress.log ] || exit 0
+          grep ' FLAKY ' verification-progress.log |
+            sed -E 's/^[^ ]+ FLAKY /::warning title=Passed only on retry::/' || true
 
   # Beside the validation, not after it.
   #
