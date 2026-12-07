@@ -595,9 +595,37 @@ it('every 10 s starts the catalog update rounds that came due, not at the next m
   );
 });
 
-/** 20261230350000: a copy turning ready wakes the route of what waits for it, once a second. */
-it('wakes the drain and the Launch route when a video copy turns ready, not the updater', async () => {
-  // Only this trigger is under test; the copy's other bookkeeping has its own tests.
+// One live copy per source version in a space: each copy here is of a video of its own.
+async function copy() {
+  const id = crypto.randomUUID();
+  const video = await material(`copied-${id}.mp4`);
+  await db.root('set session_replication_role = replica');
+  try {
+    await db.root(
+      "insert into private.catalog_video_r2_copies(id,team_id,source_material_id,source_version,size_bytes,part_bytes,state) values($1,$2,$3,$4,4000000,8388608,'verifying')",
+      [id, team, video, `v-${id}`]
+    );
+  } finally {
+    await db.root('set session_replication_role = origin');
+  }
+  return id;
+}
+const ready = (id: string) =>
+  db.root(
+    "update private.catalog_video_r2_copies set state='ready',ready_at=clock_timestamp() where id=$1",
+    [id]
+  );
+const listRecovery = (generation: string | null) =>
+  db.root(
+    `create or replace function public.service_list_launch_catalog_recovery(p_limit integer default 3) returns jsonb language sql stable set search_path='' as $$ select ${
+      generation
+        ? `jsonb_build_array(jsonb_build_object('generationId', '${generation}'::uuid))`
+        : "'[]'::jsonb"
+    } $$`
+  );
+
+/** Only the ready trigger is under test; the copy's other bookkeeping has its own tests. */
+async function onlyTheWakeTrigger(run: () => Promise<void>) {
   const others = [
     'catalog_video_r2_copy_became_ready',
     'space_storage_wake_for_catalog',
@@ -606,30 +634,27 @@ it('wakes the drain and the Launch route when a video copy turns ready, not the 
   ];
   for (const name of others)
     await db.root(`alter table private.catalog_video_r2_copies disable trigger ${name}`);
+  // Generations other tests left behind are not what these wait for.
+  await db.root('set session_replication_role = replica');
   try {
+    await db.root('delete from public.team_launch_generations where team_id=$1', [team]);
+  } finally {
+    await db.root('set session_replication_role = origin');
+  }
+  try {
+    await run();
+  } finally {
+    for (const name of others)
+      await db.root(`alter table private.catalog_video_r2_copies enable trigger ${name}`);
+  }
+}
+
+/** 20261230350000: a copy turning ready wakes the route of what waits for it, once a second. */
+it('wakes the drain and the Launch route when a video copy turns ready, not the updater', async () => {
+  await onlyTheWakeTrigger(async () => {
     await db.root(
       "delete from private.recovery_route_wakes where route in ('quick-fan-out','launch')"
     );
-    // One live copy per source version in a space: each copy here is of a video of its own.
-    const copy = async () => {
-      const id = crypto.randomUUID();
-      const video = await material(`copied-${id}.mp4`);
-      await db.root('set session_replication_role = replica');
-      try {
-        await db.root(
-          "insert into private.catalog_video_r2_copies(id,team_id,source_material_id,source_version,size_bytes,part_bytes,state) values($1,$2,$3,$4,4000000,8388608,'verifying')",
-          [id, team, video, `v-${id}`]
-        );
-      } finally {
-        await db.root('set session_replication_role = origin');
-      }
-      return id;
-    };
-    const ready = (id: string) =>
-      db.root(
-        "update private.catalog_video_r2_copies set state='ready',ready_at=clock_timestamp() where id=$1",
-        [id]
-      );
 
     // Nothing waits: nothing is woken.
     await ready(await copy());
@@ -648,9 +673,7 @@ it('wakes the drain and the Launch route when a video copy turns ready, not the 
       "update public.team_launch_generations set next_attempt_at=clock_timestamp()+interval '15 seconds' where id=$1",
       [generation]
     );
-    await db.root(
-      `create or replace function public.service_list_launch_catalog_recovery(p_limit integer default 3) returns jsonb language sql stable set search_path='' as $$ select jsonb_build_array(jsonb_build_object('generationId', '${generation}'::uuid)) $$`
-    );
+    await listRecovery(generation);
     await ready(await copy());
     const due = await db.root<{ quick: boolean; launch: boolean }>(
       'select (select bool_and(next_attempt_at<=clock_timestamp()) from private.quick_catalog_rows where attempt_id=$1) quick, (select next_attempt_at<=clock_timestamp() from public.team_launch_generations where id=$2) launch',
@@ -661,14 +684,16 @@ it('wakes the drain and the Launch route when a video copy turns ready, not the 
       1, 1, 0
     ]);
 
-    // Eight copies of one batch turning ready together: the drain at most once a second, not
-    // eight times (the bound follows how long this loop took, so a slow machine cannot fail it);
-    // the Launch route not again (nothing new opened).
+    // Eight copies of one batch turning ready together: the drain at most once a second and the
+    // Launch route (still due here, nothing takes it) at most once in 2 s, not eight times each
+    // (the bounds follow how long this loop took, so a slow machine cannot fail them).
     const started = Date.now();
     for (let i = 0; i < 8; i++) await ready(await copy());
     const seconds = (Date.now() - started) / 1000;
     expect((await wakes('quick')) - 1).toBeLessThanOrEqual(Math.min(8, Math.floor(seconds) + 1));
-    expect(await wakes('launch')).toBe(1);
+    expect((await wakes('launch')) - 1).toBeLessThanOrEqual(
+      Math.min(8, Math.floor(seconds / 2) + 1)
+    );
 
     // An update round of the space waiting (its spare's public copy): the updater, as before.
     const round = crypto.randomUUID();
@@ -685,11 +710,66 @@ it('wakes the drain and the Launch route when a video copy turns ready, not the 
       round
     ]);
     await db.root('delete from public.team_launch_generations where id=$1', [generation]);
-    await db.root(
-      "create or replace function public.service_list_launch_catalog_recovery(p_limit integer default 3) returns jsonb language sql stable set search_path='' as $$ select '[]'::jsonb $$"
-    );
-  } finally {
-    for (const name of others)
-      await db.root(`alter table private.catalog_video_r2_copies enable trigger ${name}`);
-  }
+    await listRecovery(null);
+  });
+});
+
+/**
+ * 20261230360000. perf-bench on beta (782664f3): copies ready at 177.7 and 206.4 s, Launch passes
+ * at 197.1 and 225.9 s. A Launch waiting for its videos parks through
+ * service_wait_launch_catalog_video as accepted/catalog_planning (+15 s), which 350000 never opened.
+ */
+it('a Launch parked accepted for its videos is made due and woken when its copy turns ready', async () => {
+  await onlyTheWakeTrigger(async () => {
+    await db.root("delete from private.recovery_route_wakes where route='launch'");
+    const waiting = await bareGeneration('accepted', 'clock_timestamp()');
+    // One in its back-off after a failure, one a pass holds: neither is the copy's to open.
+    const backingOff = await bareGeneration('interrupted', 'clock_timestamp()');
+    const held = await bareGeneration('running', "clock_timestamp()+interval '3 minutes'");
+    const all = [waiting, backingOff, held];
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root(
+        "update public.team_launch_generations set stage='catalog_planning',next_attempt_at=clock_timestamp()+interval '15 seconds' where id=any($1::uuid[])",
+        [all]
+      );
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
+    await listRecovery(waiting);
+    const due = async () =>
+      Object.fromEntries(
+        (
+          await db.root<{ id: string; due: boolean }>(
+            'select id,next_attempt_at<=clock_timestamp() due from public.team_launch_generations where id=any($1::uuid[])',
+            [all]
+          )
+        ).map(row => [row.id, row.due])
+      );
+
+    await ready(await copy());
+    expect(await due()).toEqual({ [waiting]: true, [backingOff]: false, [held]: false });
+    expect(await wakes('launch')).toBe(1);
+
+    // Due and free already (the wake was lost): the next copy wakes the route again once its
+    // 2 s have passed, and not before.
+    await db.root("delete from private.recovery_route_wakes where route='launch'");
+    await ready(await copy());
+    expect(await wakes('launch')).toBe(2);
+    const started = Date.now();
+    await ready(await copy());
+    if (Date.now() - started < 1_500) expect(await wakes('launch')).toBe(2);
+
+    // Nothing of the space waits: nothing is woken.
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root('delete from public.team_launch_generations where id=any($1::uuid[])', [all]);
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
+    await db.root("delete from private.recovery_route_wakes where route='launch'");
+    await ready(await copy());
+    expect(await wakes('launch')).toBe(2);
+    await listRecovery(null);
+  });
 });

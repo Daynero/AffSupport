@@ -4881,3 +4881,13 @@ of `20261226620000_catalog_copy_wake_spares_backoff.sql` again: the gates it ope
 and its wake is `private.invoke_catalog_updater_worker()` for every copy. Nothing else depends on
 the new body; it calls `service_wake_quick_catalogs(boolean, integer)` (20261230310000) and
 `service_wake_launch_recovery` (20261230300000), so undo this before either of those.
+
+## 20261230360000 — a copy turning ready wakes the Launch that waits for it
+
+Replaces the body of `private.catalog_video_r2_ready_wakes_waiters()` again (same trigger, same
+signature): `accepted` generations are opened too (a Launch waiting for its videos parks as
+`accepted`/`catalog_planning`), the Launch route is also woken for one already due and free, and
+the route's 2 s throttle is read before the recovery listing. Undo: run the
+`create or replace function private.catalog_video_r2_ready_wakes_waiters()` of
+`20261230350000_copy_ready_wakes_its_route.sql` again; a Launch waiting for a copy then waits for
+the 10 s safety net (about 20 s on beta).
