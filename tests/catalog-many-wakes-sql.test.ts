@@ -596,14 +596,14 @@ it('every 10 s starts the catalog update rounds that came due, not at the next m
 });
 
 // One live copy per source version in a space: each copy here is of a video of its own.
-async function copy() {
+async function copy(state: 'planned' | 'verifying' = 'verifying') {
   const id = crypto.randomUUID();
   const video = await material(`copied-${id}.mp4`);
   await db.root('set session_replication_role = replica');
   try {
     await db.root(
-      "insert into private.catalog_video_r2_copies(id,team_id,source_material_id,source_version,size_bytes,part_bytes,state) values($1,$2,$3,$4,4000000,8388608,'verifying')",
-      [id, team, video, `v-${id}`]
+      'insert into private.catalog_video_r2_copies(id,team_id,source_material_id,source_version,size_bytes,part_bytes,state) values($1,$2,$3,$4,4000000,8388608,$5)',
+      [id, team, video, `v-${id}`, state]
     );
   } finally {
     await db.root('set session_replication_role = origin');
@@ -772,4 +772,87 @@ it('a Launch parked accepted for its videos is made due and woken when its copy 
     expect(await wakes('launch')).toBe(2);
     await listRecovery(null);
   });
+});
+
+/**
+ * 20261230370000. perf-bench on beta (joint-d2850e0e): the pass that planned a launch's three
+ * copies kicked the worker once, and the copies ran one at a time (77 s of a 104.8 s launch).
+ */
+it('a copy-worker kick starts an invocation for each copy waiting, up to four in flight', async () => {
+  await db.root(
+    "create or replace function private.invoke_catalog_video_r2_worker(p_route text) returns bigint language sql security definer set search_path='' as $$ insert into public.test_wakes values ('copy-' || p_route); select 1::bigint $$"
+  );
+  const asRoot = async (sql: string, params: unknown[] = []) => {
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root(sql, params);
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
+  };
+  // Copies other tests left unfinished are not what this counts.
+  await asRoot(
+    "update private.catalog_video_r2_copies set state='failed' where state in ('planned','uploading','verifying')"
+  );
+  const kick = async (route = 'claim', throttled = false) => {
+    if (!throttled)
+      await db.root("delete from private.recovery_route_wakes where route='copy-fan-out'");
+    await db.root('delete from public.test_wakes');
+    await db.root('select public.service_catalog_video_r2_kick($1)', [route]);
+    return Number(
+      (
+        await db.root<{ n: string }>('select count(*) n from public.test_wakes where route=$1', [
+          `copy-${route}`
+        ])
+      )[0]!.n
+    );
+  };
+  const lease = (ids: string[]) =>
+    asRoot(
+      "update private.catalog_video_r2_copies set lease_owner='worker-under-test',lease_until=clock_timestamp()+interval '90 seconds' where id=any($1::uuid[])",
+      [ids]
+    );
+
+  // Nothing waits: one invocation, as before (it finds nothing and stops).
+  expect(await kick()).toBe(1);
+
+  // A launch planned three copies: three invocations, one for each.
+  const first = [await copy('planned'), await copy('planned'), await copy('planned')];
+  expect(await kick()).toBe(3);
+  // Within 2 s of that: one, as before, whoever kicks.
+  expect(await kick('claim', true)).toBe(1);
+
+  // Three of them taken, three more planned: one more, four in flight.
+  await lease(first);
+  const second = [await copy('planned'), await copy('planned'), await copy('planned')];
+  expect(await kick()).toBe(1);
+  // One taken copy yielded (its lease handed back): two may start.
+  await asRoot(
+    'update private.catalog_video_r2_copies set lease_owner=null,lease_until=null where id=$1',
+    [first[0]]
+  );
+  expect(await kick()).toBe(2);
+
+  // Four in flight: one (the claim's cap answers it), never zero.
+  await lease([first[0]!, second[0]!]);
+  expect(await kick()).toBe(1);
+
+  // A copy in its back-off is not waiting.
+  await asRoot(
+    "update private.catalog_video_r2_copies set next_attempt_at=clock_timestamp()+interval '1 minute',lease_owner=null,lease_until=null where id=any($1::uuid[])",
+    [[...first, ...second]]
+  );
+  expect(await kick()).toBe(1);
+
+  // The sweep is one invocation, as before.
+  await asRoot(
+    'update private.catalog_video_r2_copies set next_attempt_at=clock_timestamp() where id=any($1::uuid[])',
+    [[...first, ...second]]
+  );
+  expect(await kick('sweep')).toBe(1);
+
+  await asRoot(
+    "update private.catalog_video_r2_copies set state='failed' where id=any($1::uuid[])",
+    [[...first, ...second]]
+  );
 });
