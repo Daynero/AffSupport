@@ -31,6 +31,9 @@ import { uploadTeamFile } from '../apps/web/src/team/catalog/material-actions-cl
 import { setPrivateCacheScope } from '../apps/web/src/team/private-cache-scope';
 import { hashSpaceParts } from '../apps/web/src/team/storage/spaceHash';
 import { uploadFileToSpace, type SpaceUploadDeps } from '../apps/web/src/team/storage/spaceUpload';
+import { teamErrorMessageFor } from '../apps/web/src/team/errors';
+import { uk } from '../apps/web/src/locales/uk';
+import type { TranslationKey } from '../apps/web/src/i18n';
 import {
   indexedDbSpaceUploadJournal,
   memorySpaceUploadJournal
@@ -149,6 +152,8 @@ function harness(parts: number, options: { admit?: SpaceAdmitResult } = {}) {
   return { api, fetch, hash, deps, calls, failing, md5s, peak: () => peak };
 }
 
+const t = (key: TranslationKey) => uk[key];
+
 const input = (src: ReturnType<typeof source>, signal?: AbortSignal) => ({
   teamId: TEAM,
   parentMaterialId: ROOT,
@@ -188,14 +193,44 @@ describe('parts', () => {
   });
 });
 
+describe('a part R2 never answers', () => {
+  // 2026-12-07, prod 1.8.1: the Soty window's origin was not in the bucket's CORS, every PUT
+  // failed before an answer, and the person read «Сховище Soty зараз не відповідає. Спробуйте ще
+  // раз за хвилину.» — while the storage answered the site, and waiting changed nothing.
+  it('says the file did not reach the storage from this computer, and keeps the session', async () => {
+    const run = harness(2);
+    run.failing.add(1);
+    const failure = await uploadFileToSpace(input(source(2)), run.deps).catch(
+      (error: unknown) => error
+    );
+    expect(failure).toMatchObject({ code: 'STORAGE_UNREACHABLE', retryable: true });
+    expect(run.calls).not.toContain('abort');
+    expect(teamErrorMessageFor(failure, t)).toBe(uk.spaceStorageErrorUnreachable);
+    expect(teamErrorMessageFor(failure, t)).not.toBe(uk.spaceStorageErrorUnavailable);
+  });
+
+  it('a storage that answers 503 every time is still «not answering»', async () => {
+    const run = harness(1);
+    (run.deps.fetch as ReturnType<typeof vi.fn>).mockImplementation(
+      async () => new Response(null, { status: 503 })
+    );
+    const failure = await uploadFileToSpace(input(source(1)), run.deps).catch(
+      (error: unknown) => error
+    );
+    expect(failure).toMatchObject({ code: 'STORAGE_UNAVAILABLE', retryable: true });
+    expect(teamErrorMessageFor(failure, t)).toBe(uk.spaceStorageErrorUnavailable);
+  });
+});
+
 describe('resume', () => {
   it('after the network went away, a reload sends only the missing parts, without hashing again', async () => {
     const run = harness(6);
     run.failing.add(4);
     run.failing.add(6);
     const file = source(6);
+    // Never answered is «unreachable», not «storage is not answering» (2026-12-07).
     await expect(uploadFileToSpace(input(file), run.deps)).rejects.toMatchObject({
-      code: 'STORAGE_UNAVAILABLE',
+      code: 'STORAGE_UNREACHABLE',
       retryable: true
     });
     // The session stays open for the next attempt: nothing was aborted.

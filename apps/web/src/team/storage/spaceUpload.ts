@@ -158,6 +158,25 @@ export function defaultSpaceUploadDeps(): SpaceUploadDeps {
 
 class RestartFresh extends Error {}
 
+/**
+ * The browser never got an answer from R2 for a part: every attempt failed before a response
+ * (offline, a VPN or antivirus cutting the connection, or CORS refusing this page's origin).
+ * That is not «storage is not answering» — the same storage answered the site at that moment —
+ * so it carries its own code and sentence. Retryable: the journal is kept for the next attempt.
+ *
+ * 2026-12-07, prod 1.8.1: the Soty window (`http://127.0.0.1:43120`) was not among the bucket's
+ * CORS origins, every PUT failed this way, and a Windows user read «Сховище Soty зараз не
+ * відповідає» for each video while the site uploaded fine.
+ */
+export class SpaceStorageUnreachable extends Error {
+  readonly code = 'STORAGE_UNREACHABLE';
+  readonly retryable = true;
+  constructor() {
+    super('STORAGE_UNREACHABLE');
+    this.name = 'SpaceStorageUnreachable';
+  }
+}
+
 /** Aborted when the caller's signal is (`AbortSignal.any`, which an older Safari lacks). */
 function eitherSignal(signal: AbortSignal, halt: AbortController): AbortSignal {
   if (signal.aborted) halt.abort(signal.reason);
@@ -491,7 +510,7 @@ async function putPart(
     } catch {
       if (input.signal?.aborted) throw spaceCanceled(input.signal);
       const delay = RETRY_DELAYS_MS[failures];
-      if (delay === undefined) throw new TeamApiError('STORAGE_UNAVAILABLE', true);
+      if (delay === undefined) throw new SpaceStorageUnreachable();
       failures += 1;
       await deps.online(input.signal);
       await deps.sleep(delay, input.signal);

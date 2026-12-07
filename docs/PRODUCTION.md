@@ -850,8 +850,14 @@ npx --yes wrangler@4.112.0 r2 bucket cors list soty-spaces-beta
 npx --yes wrangler@4.112.0 r2 bucket lifecycle list soty-spaces-beta
 ```
 
-- CORS covers the four web origins: `https://next.soty.pp.ua`, `https://soty.pp.ua` and the beta
-  web on `localhost`/`127.0.0.1:5173`. It allows `GET`/`HEAD`/`PUT` with `Content-MD5` among the
+- CORS covers the web origins: `https://next.soty.pp.ua`, `https://soty.pp.ua`, the beta web on
+  `localhost`/`127.0.0.1:5173`, and the Soty window — the web the installed agent serves on
+  `127.0.0.1`/`localhost` port `43120` (beta agent: `43140`). The window calls the Edge Functions
+  from that origin (`_shared/cors.ts`), so a bucket without it admits an upload and then refuses
+  every part: on 2026-12-07 a Windows user in the window saw «Сховище Soty зараз не відповідає»
+  for each video. The same set, per environment, is `SPACE_ALLOWED_ORIGINS` of the files host
+  (`apps/catalog-image-delivery/wrangler.toml`); `tests/space-storage-cors-origins.test.ts` keeps
+  the three in step. The same file is applied to `soty-spaces-production`. It allows `GET`/`HEAD`/`PUT` with `Content-MD5` among the
   allowed headers, and it exposes `ETag`, because the browser reads each part's ETag from the
   PUT response.
 - Lifecycle aborts incomplete multipart uploads after 1 day (`abort-incomplete-multipart`). The

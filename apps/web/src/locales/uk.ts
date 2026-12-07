@@ -4843,6 +4843,8 @@ export const uk: Record<keyof typeof en, string> = {
   spaceStorageErrorShareExpired: 'Термін дії цього посилання минув.',
   spaceStorageErrorShareLimit: 'Посилання вичерпало ліміт скачувань.',
   spaceStorageErrorUnavailable: 'Сховище Soty зараз не відповідає. Спробуйте ще раз за хвилину.',
+  spaceStorageErrorUnreachable:
+    'Файл не дійшов до сховища Soty: зʼєднання з цього компʼютера обривалося. Перевірте інтернет, VPN чи антивірус і спробуйте ще раз.',
   tariffContactAdmin: 'Написати адміністратору',
   tariffContactChoose: 'Куди написати',
   tariffContactTelegram: 'Telegram',
