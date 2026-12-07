@@ -51,16 +51,22 @@ export function createCatalogFeedDocumentWriter(deps: {
   log(message: string, detail: string): void;
 }): CatalogDocumentWriter {
   return {
-    async write({ name, rows, authority, actorId }) {
+    async write({ name, rows, authority, actorId, measure }) {
+      const timed = measure ?? (<T>(_stage: string, run: () => Promise<T>) => run());
       const feedId = deps.newFeedId
         ? await deps.newFeedId(authority.operationId)
         : newCatalogFeedId();
       if (!CATALOG_FEED_ID.test(feedId)) throw new TeamFunctionError('INVALID_RESPONSE');
-      const written = await writeCatalogFeed(
-        deps.store,
-        { feedId, rows, marker: authority.operationId },
-        deps.signal,
-        deps.log
+      // The key is this operation's own and nobody has its address before the link: there is
+      // no cached copy to purge (writeCatalogFeed's `purge`).
+      const written = await timed('feed_put', () =>
+        writeCatalogFeed(
+          deps.store,
+          { feedId, rows, marker: authority.operationId },
+          deps.signal,
+          deps.log,
+          { purge: false }
+        )
       );
       const remove = async (why: string) => {
         try {
@@ -75,14 +81,16 @@ export function createCatalogFeedDocumentWriter(deps: {
       }
       let committed: { materialId: string };
       try {
-        committed = await deps.commit({
-          operationId: authority.operationId,
-          actorId,
-          name,
-          feedId,
-          feedUrl: written.url,
-          bytes: written.bytes
-        });
+        committed = await timed('feed_commit', () =>
+          deps.commit({
+            operationId: authority.operationId,
+            actorId,
+            name,
+            feedId,
+            feedUrl: written.url,
+            bytes: written.bytes
+          })
+        );
       } catch (error) {
         await remove('rolled back');
         throw error;

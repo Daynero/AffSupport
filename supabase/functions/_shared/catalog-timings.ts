@@ -24,7 +24,12 @@ export const CATALOG_TIMING_STAGES = [
   'catalog_finalize',
   'catalog_link',
   'image_finalize',
-  'checkpoint'
+  'checkpoint',
+  // perf/catalog-big (2026-12-07): the steps that were not measured.
+  'begin',
+  'feed_put',
+  'feed_commit',
+  'finish'
 ] as const;
 export type CatalogTimingStage = (typeof CATALOG_TIMING_STAGES)[number];
 export interface CatalogTimingSnapshot {
@@ -45,6 +50,14 @@ export function catalogTimings(attempt: number, now: () => number = () => perfor
           total_ms: Math.min(86400000, prior.total_ms + Math.max(0, Math.round(now() - start)))
         };
       }
+    },
+    /** A step measured before the timings existed (the intent's own begin). */
+    record(stage: CatalogTimingStage, ms: number) {
+      const prior = steps[stage] ?? { calls: 0, total_ms: 0 };
+      steps[stage] = {
+        calls: Math.min(10000, prior.calls + 1),
+        total_ms: Math.min(86400000, prior.total_ms + Math.max(0, Math.round(ms)))
+      };
     },
     snapshot(currentAttempt = attempt): CatalogTimingSnapshot {
       return structuredClone({ attempt: currentAttempt, steps });

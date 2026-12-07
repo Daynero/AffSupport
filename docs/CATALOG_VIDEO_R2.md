@@ -134,6 +134,13 @@ current permissions; the worker route accepts only the named secret.
   end and random part boundaries match Drive; when the whole file fit into one invocation the full
   MD5 is compared with Drive's `md5Checksum` (`full_hash_verified`). When it did not, the limit of
   proof is explicit in diagnostics, never hidden.
+- perf/catalog-big (2026-12-07): up to three 16 MiB parts are copied at once (a 64 MiB part goes
+  alone). When one invocation uploaded every part, the copy is proven without reading it back:
+  each part's ETag must be the MD5 of the bytes sent, the completed upload's ETag must be the MD5
+  of those part MD5s with the part count, and the source MD5 (or a space object's part MD5s) is
+  taken from the bytes read for the upload. The database receives the same per-part proof as
+  after a readback. Any part whose ETag disagrees, or a copy resumed across invocations, is read
+  back as before.
 - Source changed on Drive during the copy → `SOURCE_CHANGED`, the copy fails, the next update
   retries against the new version.
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { catalogDriveScope } from '../supabase/functions/_shared/catalog-drive-scope';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
@@ -266,6 +267,15 @@ describe('canonical catalog performance SQL', () => {
       attempt: 1,
       steps: { sheet_upload: { calls: 1, total_ms: 42 } }
     });
+    // perf/catalog-big (20261230200000) adds the stages that were not measured.
+    const whitelist = readFileSync(
+      'supabase/migrations/20261230200000_catalog_big_link_rows_from_intent.sql',
+      'utf8'
+    ).match(
+      /create or replace function private\.catalog_generation_timings_v1\([\s\S]*?\n\$\$;/u
+    )?.[0];
+    if (!whitelist) throw new Error('timings whitelist missing');
+    await db.root(whitelist);
     const steps = Object.fromEntries(
       CATALOG_TIMING_STAGES.map(stage => [stage, { calls: 1, total_ms: 7 }])
     );

@@ -274,6 +274,12 @@ export function assertSpaceCatalogRequest(request: CreateProductCatalogRequest):
     throw new TeamFunctionError('STORAGE_BACKEND_MISMATCH', { retryable: false });
 }
 
+function withoutRows(snapshot: Record<string, unknown>): Record<string, unknown> {
+  const rest = { ...snapshot };
+  delete rest.rows;
+  return rest;
+}
+
 export function spaceCatalogDeps(input: {
   rpc: SpaceCatalogRpc;
   feeds: CatalogFeedStore;
@@ -415,26 +421,51 @@ export function spaceCatalogDeps(input: {
       },
       log
     }),
-    async link({ teamId, videoId, companionId, replaces, record, publicationKey: deferredKey }) {
+    async link({
+      teamId,
+      videoId,
+      companionId,
+      replaces,
+      record,
+      publicationKey: deferredKey,
+      recipeIntent
+    }) {
       if (!actor) throw new TeamFunctionError('WRONG_STATE');
       const setId = input.variationSet?.() ?? null;
       const setIds = input.variationSets?.() ?? null;
       // The generator names the key of a deferred creation; a Launch's catalog step has no
       // other way to know it before its frozen request is read (T104).
       const publicationKey = input.publicationKey ?? deferredKey ?? null;
-      const value = await rpc('service_link_space_catalog_feed', {
-        p_team: teamId,
-        p_video: videoId,
-        p_companion: companionId,
-        p_replaces: replaces,
-        p_record: {
-          ...record,
-          ...(setId ? { spaceVariantSetId: setId } : {}),
-          ...(setIds?.length ? { spaceVariantSetIds: setIds } : {}),
-          ...(publicationKey ? { spacePublicationKey: publicationKey } : {})
-        },
-        p_actor: actor
-      });
+      const linked = {
+        ...record,
+        ...(setId ? { spaceVariantSetId: setId } : {}),
+        ...(setIds?.length ? { spaceVariantSetIds: setIds } : {}),
+        ...(publicationKey ? { spacePublicationKey: publicationKey } : {})
+      };
+      const snapshot = isRecord(record.settingsSnapshot) ? record.settingsSnapshot : null;
+      // perf/catalog-big: the rows are the creation's frozen recipe, already in the database
+      // beside its checkpoint; only the rest of the snapshot crosses the wire (3 MB at 2 500).
+      const value =
+        recipeIntent && snapshot && Array.isArray(snapshot.rows)
+          ? await rpc('service_link_space_catalog_feed_v2', {
+              p_team: teamId,
+              p_video: videoId,
+              p_companion: companionId,
+              p_replaces: replaces,
+              p_record: { ...linked, settingsSnapshot: withoutRows(snapshot) },
+              p_actor: actor,
+              p_intent: recipeIntent.id,
+              p_owner: recipeIntent.owner,
+              p_fence: recipeIntent.fence
+            })
+          : await rpc('service_link_space_catalog_feed', {
+              p_team: teamId,
+              p_video: videoId,
+              p_companion: companionId,
+              p_replaces: replaces,
+              p_record: linked,
+              p_actor: actor
+            });
       if (!isRecord(value)) throw new TeamFunctionError('INVALID_RESPONSE');
       if (value.linked === true) {
         const variant = Number(value.variant);

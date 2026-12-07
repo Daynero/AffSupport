@@ -4825,3 +4825,21 @@ functions and the table. Pages without the lease keep preparing one video at a t
 (it was: while the acting member is a pilot). Undo: put back
 `private.is_storage_r2_pilot_user(coalesce(auth.uid(), team.owner_id))` in the pilot branch.
 Also forces RLS on `public.team_catalog_sheet_pins` (undo: `no force row level security`).
+
+## 20261230200000 — a big R2 catalog links without its rows
+
+Adds `public.service_link_space_catalog_feed_v2` (reads the creation's frozen `rowRecipe` and checks
+its lease, then calls the unchanged v1) and replaces the whitelist in
+`private.catalog_generation_timings_v1` with four more stage names (`begin`, `feed_put`,
+`feed_commit`, `finish`). Undo: drop the v2 function and put back the previous whitelist from
+20261207123000; an Edge Function of this branch must go back first, because it calls v2 for an R2
+creation. A creation frozen by this branch keeps only product ids in its `sheetRows` checkpoint
+(`sheetRowsForm: 'ids'`, cells of type `id`); an older function resuming one fails it cleanly on
+the unknown cell type, and the user creates the catalog again.
+
+## 20261230210000 — R2 video copies: a started copy resumes first, four at once
+
+Replaces `public.service_catalog_video_r2_claim` (a started copy ordered before copies not yet
+begun; no claim while four copies hold live leases) and `public.service_catalog_video_r2_yield`
+(`next_attempt_at` back to the copy's creation, never later than now). Undo: put back both bodies
+from 20261226210000 and 20261207193000. No data changes; an older worker works with either.

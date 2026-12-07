@@ -441,6 +441,28 @@ async function confirmCreativeImageUses(
   if (ids.length > 0) await deps.confirmCreativeImageUses(catalogMaterialId, ids);
 }
 
+/**
+ * A feed's rows rebuilt on a resumed pass, with the product ids the first pass froze
+ * (`sheetRowsForm: 'ids'`). Everything else in a row is derived from the frozen recipe.
+ */
+export function withFrozenSheetIds(rows: XlsxCell[][], frozen: unknown): XlsxCell[][] {
+  if (!Array.isArray(frozen) || frozen.length !== rows.length)
+    throw new TeamFunctionError('INVALID_RESPONSE');
+  return rows.map((row, index) => {
+    const known = frozen[index];
+    const cell = Array.isArray(known) && known.length === 1 ? known[0] : null;
+    if (!isRecord(cell) || cell.t !== 'id' || typeof cell.v !== 'string' || row.length < 1)
+      throw new TeamFunctionError('INVALID_RESPONSE');
+    // The two header rows are the template's own: identical on every pass.
+    if (index < 2 && (row[0]!.t !== 'string' || row[0]!.v !== cell.v))
+      throw new TeamFunctionError('INVALID_RESPONSE');
+    return [{ t: 'string', v: cell.v }, ...row.slice(1)];
+  });
+}
+
+/** A lease written this recently still has nearly all of its 180 s (see `check`). */
+export const LEASE_FRESH_MS = 15_000;
+
 /** Decorates the existing generator; no second rows/template/XLSX implementation. */
 export async function createDurableProductCatalog(
   deps: ProductCatalogDeps,
@@ -464,7 +486,9 @@ export async function createDurableProductCatalog(
   if (acceptedVersion !== 1 && acceptedVersion !== 2)
     await deps.assertImageContract?.(request.teamId, request.catalogImageContractVersion);
   const owner = crypto.randomUUID();
+  const beganAt = performance.now();
   const intent = await store.begin({ ...request }, owner);
+  const beginMs = performance.now() - beganAt;
   const contentPolicy = intent.checkpoint.contentPolicyVersion;
   if (contentPolicy !== undefined && contentPolicy !== 1)
     throw new TeamFunctionError('INVALID_RESPONSE');
@@ -608,11 +632,14 @@ export async function createDurableProductCatalog(
     }
   }
   const timings = catalogTimings(intent.attempt);
+  timings.record('begin', beginMs);
   const checkpoint = store.checkpoint.bind(store);
+  /** When this pass last wrote its intent (lease renewed to 180 s), on the monotonic clock. */
+  let lastWriteAt: number | null = null;
   store = {
     ...store,
-    checkpoint: (current, leaseOwner, state, patch, operationId, result) =>
-      timings.measure('checkpoint', () =>
+    checkpoint: async (current, leaseOwner, state, patch, operationId, result) => {
+      await timings.measure('checkpoint', () =>
         checkpoint(
           current,
           leaseOwner,
@@ -623,7 +650,10 @@ export async function createDurableProductCatalog(
           operationId,
           result
         )
-      )
+      );
+      lastWriteAt =
+        state === 'interrupted' || state === 'cleanup_pending' ? null : performance.now();
+    }
   };
   deps = timeCatalogMethods(deps, timings, {
     assertImageContract: 'image_contract',
@@ -680,7 +710,24 @@ export async function createDurableProductCatalog(
         await resources;
       }
     };
-    const check = () => store.checkpoint(intent, owner, workingState(), {});
+    /*
+     * The heartbeat before a step that acts: proves the lease is still this pass's. perf/catalog-
+     * big: a write of this pass less than LEASE_FRESH_MS ago proved it already, with 180 s of
+     * lease from then, so the step goes on without another round trip. Only in an R2 space: its
+     * steps write the space's own objects, and its link checks lease and cancel itself, so a
+     * cancel is refused by the pass's next write. A Drive step acts on the user's Drive and keeps
+     * its heartbeat.
+     */
+    const freshLeaseSuffices = deps.documentWriter !== undefined;
+    const check = async () => {
+      if (
+        freshLeaseSuffices &&
+        lastWriteAt !== null &&
+        performance.now() - lastWriteAt < LEASE_FRESH_MS
+      )
+        return;
+      await store.checkpoint(intent, owner, workingState(), {});
+    };
     const recoverFile = async (
       parentId: string,
       credentialId: string
@@ -912,6 +959,8 @@ export async function createDurableProductCatalog(
         return rows;
       },
       async rememberSheetRows(rows) {
+        if (intent.checkpoint.sheetRows !== undefined && intent.checkpoint.sheetRowsForm === 'ids')
+          return withFrozenSheetIds(rows, intent.checkpoint.sheetRows);
         if (intent.checkpoint.sheetRows !== undefined) {
           if (!Array.isArray(intent.checkpoint.sheetRows))
             throw new TeamFunctionError('INVALID_RESPONSE');
@@ -929,6 +978,19 @@ export async function createDurableProductCatalog(
             known.push(cells);
           }
           return known;
+        }
+        // perf/catalog-big: an R2 feed is written whole on every pass, so only the random part
+        // of its rows is frozen — each row's first cell, the product id. The rest is rebuilt
+        // from the frozen recipe; SQL reads nothing else (`value->0->>'v'`). 3.8 MB → ~0.1 MB at
+        // 2 500 products. A Drive sheet keeps every cell: its initial publication reads them.
+        if (deps.documentWriter) {
+          await store.checkpoint(intent, owner, 'planned', {
+            // `t: 'id'` is no cell type an older function accepts: rolled back mid-creation, it
+            // fails the pass (INVALID_RESPONSE) instead of writing a one-column feed.
+            sheetRows: rows.map(row => [{ t: 'id', v: String(row[0]!.v) }]),
+            sheetRowsForm: 'ids'
+          });
+          return rows;
         }
         await store.checkpoint(intent, owner, 'planned', { sheetRows: rows });
         return rows;
@@ -1194,8 +1256,16 @@ export async function createDurableProductCatalog(
         return result;
       },
       async link(input) {
-        await check();
-        const linked = await deps.link(input);
+        // perf/catalog-big: an R2 space's link checks this creation's lease itself and reads
+        // its rows from the frozen recipe (`service_link_space_catalog_feed_v2`), so it needs
+        // no heartbeat before it. A Launch's lease is the Launch's too: it keeps its check.
+        const fromRecipe = deps.documentWriter !== undefined && !store.yieldable;
+        if (!fromRecipe) await check();
+        const linked = await deps.link(
+          fromRecipe
+            ? { ...input, recipeIntent: { id: intent.id, owner, fence: intent.fence } }
+            : input
+        );
         if (linked.linked)
           await store.checkpoint(intent, owner, workingState(), { linkCompleted: true });
         return linked;
@@ -1208,6 +1278,7 @@ export async function createDurableProductCatalog(
     const baseResult = await createProductCatalog(
       {
         ...measured,
+        measureDocument: (stage, run) => timings.measure(stage, run),
         buildWorkbook: rows =>
           timings.measure('xlsx_build', () =>
             buildXlsx({ sheetName: PRODUCT_CATALOG_SHEET_NAME, rows })
@@ -1219,17 +1290,19 @@ export async function createDurableProductCatalog(
     const result = initialVideoProgress
       ? { ...baseResult, videoGeneration: initialVideoProgress }
       : baseResult;
-    if (initialVideoPlan && deps.initialVideoAuthority)
-      await deps.initialVideoAuthority.registerCreated({
-        intentId: intent.id,
-        plan: initialVideoPlan,
-        catalogMaterialId: result.catalog.materialId
-      });
-    await deps.bindGlobalImageCatalog?.(request.teamId, intent.id, result.catalog.materialId);
-    await deps.finalizeImageUses?.(request.teamId, intent.id, true);
-    // 062 (R33): the catalog holds its R2 images from registration on, so a scheduled
-    // publication still finds its `c1/` object when it is due.
-    await confirmCreativeImageUses(deps, intent, result.catalog.materialId);
+    await timings.measure('finish', async () => {
+      if (initialVideoPlan && deps.initialVideoAuthority)
+        await deps.initialVideoAuthority.registerCreated({
+          intentId: intent.id,
+          plan: initialVideoPlan,
+          catalogMaterialId: result.catalog.materialId
+        });
+      await deps.bindGlobalImageCatalog?.(request.teamId, intent.id, result.catalog.materialId);
+      await deps.finalizeImageUses?.(request.teamId, intent.id, true);
+      // 062 (R33): the catalog holds its R2 images from registration on, so a scheduled
+      // publication still finds its `c1/` object when it is due.
+      await confirmCreativeImageUses(deps, intent, result.catalog.materialId);
+    });
     await store.checkpoint(intent, owner, 'registered', {}, undefined, result);
     return result;
   } catch (error) {

@@ -4,6 +4,7 @@ import {
   isCatalogVideoR2PartVerification
 } from '../../../packages/shared/dist/team/catalog-video-r2.js';
 import {
+  createByteBudget,
   createCatalogVideoR2Permit,
   videoR2Id,
   videoR2Integer,
@@ -38,7 +39,13 @@ import {
 } from '../_shared/r2-catalog-video.ts';
 import { catalogFeedKey, CATALOG_FEED_ID } from '../_shared/catalog-feed.ts';
 
-const PERMIT = createCatalogVideoR2Permit();
+/*
+ * perf/catalog-big: two copies at once per isolate (one before), so a copy's verification no
+ * longer waits behind another copy's upload. Their part buffers share one budget: three 16 MiB
+ * parts, the memory one copy already used for its parts side by side.
+ */
+const PERMIT = createCatalogVideoR2Permit(2);
+const PART_MEMORY = createByteBudget(3 * CATALOG_VIDEO_R2_LIMITS.defaultPartBytes);
 /** Stop taking new parts this far before the invocation deadline. */
 const PART_MARGIN_MS = 12_000;
 const PROBE_BYTES = 64 * 1024;
@@ -376,6 +383,114 @@ async function partsDigest(
   return md5Hex(raw);
 }
 
+/**
+ * perf/catalog-big: parts copied side by side in one invocation. Three 16 MiB parts in flight
+ * keep well inside an Edge isolate's memory; a 64 MiB part goes alone.
+ */
+const PART_CONCURRENCY = 3;
+function partConcurrency(partBytes: number): number {
+  return partBytes <= CATALOG_VIDEO_R2_LIMITS.defaultPartBytes ? PART_CONCURRENCY : 1;
+}
+
+/**
+ * Runs `run` over `items`, at most `lanes` at once, in order of start. A lane takes no new item
+ * once `outOfTime` says so; the first failure stops every lane from taking more and is thrown
+ * once all running items have settled. Returns true when items were left for lack of time.
+ */
+export async function inParallel<T>(
+  items: readonly T[],
+  lanes: number,
+  outOfTime: () => boolean,
+  run: (item: T) => Promise<void>
+): Promise<boolean> {
+  let next = 0;
+  let failed = false;
+  let failure: unknown = null;
+  const lane = async () => {
+    while (!failed && next < items.length) {
+      if (outOfTime()) return;
+      const item = items[next]!;
+      next += 1;
+      try {
+        await run(item);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          failure = error;
+        }
+        return;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(lanes, items.length)) }, lane));
+  if (failed) throw failure;
+  return next < items.length;
+}
+
+/**
+ * perf/catalog-big: what one invocation learned of the parts it uploaded, enough to prove the
+ * copy without reading it back (`proof`). A part's ETag is R2's MD5 of the bytes it received
+ * (`provider_checksum` is refused by R2, docs/CATALOG_VIDEO_R2.md), so a part whose ETag is the
+ * MD5 of what was sent arrived whole. Disabled for a copy resumed from an earlier invocation and
+ * poisoned by any part whose ETag says otherwise: the readback then proves the copy, as before.
+ */
+export function uploadDigests(totalParts: number, enabled: boolean, byParts: boolean) {
+  let usable = enabled;
+  const partEtags = new Map<number, string>();
+  const partDigests: string[] = new Array<string>(totalParts);
+  const md5 = new Md5();
+  const snapshots: unknown[] = [];
+  const waiting = new Map<number, Uint8Array>();
+  let hashedThrough = 0;
+  return {
+    add(part: number, source: Uint8Array, sent: Uint8Array, partEtag: string) {
+      if (!usable) return;
+      const etag = /^"?([0-9a-f]{32})"?$/iu.exec(partEtag)?.[1]?.toLowerCase();
+      // A part without metadata is sent as read: one MD5 serves both proofs.
+      const sentMd5 = md5Hex(sent);
+      if (!etag || etag !== sentMd5) {
+        usable = false;
+        waiting.clear();
+        return;
+      }
+      partEtags.set(part, etag);
+      if (byParts) {
+        partDigests[part - 1] = sent === source ? sentMd5 : md5Hex(source);
+        return;
+      }
+      // A whole-file MD5 is fed in order: a part that finished early waits for the one before.
+      waiting.set(part, source);
+      while (waiting.has(hashedThrough + 1)) {
+        hashedThrough += 1;
+        md5.update(waiting.get(hashedThrough)!);
+        waiting.delete(hashedThrough);
+        snapshots.push(md5.snapshot());
+      }
+    },
+    /** The upload's proof, or null when the readback must prove the copy instead. */
+    proof(
+      stagedEtag: string
+    ): { partDigests: string[]; md5: string | null; snapshots: unknown[] } | null {
+      if (!usable || partEtags.size !== totalParts) return null;
+      if (!byParts && hashedThrough !== totalParts) return null;
+      const raw = new Uint8Array(totalParts * 16);
+      for (let n = 1; n <= totalParts; n += 1) {
+        const hex = partEtags.get(n);
+        if (!hex) return null;
+        for (let i = 0; i < 16; i += 1)
+          raw[(n - 1) * 16 + i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      }
+      // R2's multipart ETag: MD5 over the binary part MD5s, then the part count.
+      if (stagedEtag.toLowerCase() !== `"${md5Hex(raw)}-${totalParts}"`) return null;
+      return {
+        partDigests: byParts ? [...partDigests] : [],
+        md5: byParts ? null : md5.digest(),
+        snapshots: byParts ? [] : [...snapshots]
+      };
+    }
+  };
+}
+
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.byteLength !== b.byteLength) return false;
   for (let i = 0; i < a.byteLength; i += 1) if (a[i] !== b[i]) return false;
@@ -423,6 +538,13 @@ async function copyOne(
   const claimedAt = Date.now();
   const raw = await rpc('service_catalog_video_r2_claim', { p_worker: worker });
   if (raw === null) return { idle: true };
+  /*
+   * perf/catalog-big: one more invocation for the next copy, now rather than after this one. It
+   * claims a copy waiting behind this one or finds none (the claim allows four in flight) and
+   * stops; an invocation that lands on this busy isolate is refused and the chain at the end, or
+   * the cron, picks the copy up as before.
+   */
+  if (deps.chainNext) void deps.chainNext().catch(() => undefined);
   const claim = claimOf(raw);
   const params = { p_copy: claim.copyId, p_worker: worker, p_fence: claim.fence };
   const lease = keepLease({
@@ -490,6 +612,11 @@ async function copyOne(
       sourceMd5 = expected;
     }
     const byParts = spaceProof?.mode === 'parts';
+    const seen = uploadDigests(
+      totalParts,
+      claim.parts.size === 0 && claim.state !== 'verifying',
+      byParts
+    );
     if (sourceMd5 === null) {
       const metadata = await (await getDrive()).getFile(claim.fileId, claim.resourceKey);
       if (metadata.trashed || metadata.id !== claim.fileId || metadata.size !== claim.sizeBytes)
@@ -523,23 +650,23 @@ async function copyOne(
           uploadId = await deps.r2.createMultipart(key, signal);
           await rpc('service_catalog_video_r2_begin_upload', { ...params, p_upload_id: uploadId });
         }
-        for (let n = 1; n <= totalParts; n += 1) {
-          if (claim.parts.has(n)) continue;
-          if (now() - startedAt > budget - PART_MARGIN_MS) {
-            await rpc('service_catalog_video_r2_yield', params);
-            return { outcome: 'yielded', partsDone: claim.parts.size, totalParts };
-          }
+        // The plan is read once, before parts run side by side.
+        if (claim.parts.size < totalParts) await metadataPatches();
+        const todo: number[] = [];
+        for (let n = 1; n <= totalParts; n += 1) if (!claim.parts.has(n)) todo.push(n);
+        const uploadOne = (n: number) => PART_MEMORY.run(claim.partBytes, () => uploadPart(n));
+        const uploadPart = async (n: number) => {
           const start = (n - 1) * claim.partBytes;
           const end = Math.min(claim.sizeBytes, n * claim.partBytes) - 1;
           const partStarted = now();
-          const bytes = applyMediaMetadataPatchesToWindow(
-            await readRange(await getDrive(), claim, start, end, signal),
-            start,
-            await metadataPatches()
-          );
+          const raw = await readRange(await getDrive(), claim, start, end, signal);
+          const bytes = applyMediaMetadataPatchesToWindow(raw, start, await metadataPatches());
           const sha256 = await sha256Hex(bytes);
-          const uploaded = await deps.r2.uploadPart(key, uploadId, n, bytes, sha256, signal);
+          const uploaded = await deps.r2.uploadPart(key, uploadId!, n, bytes, sha256, signal);
           const verifiedBy = uploaded.verifiedBy ?? 'readback';
+          // perf/catalog-big: the source bytes are in hand now; hashing them here is what lets
+          // the proof below skip reading the whole staged object back.
+          seen.add(n, raw, bytes, uploaded.etag);
           await rpc('service_catalog_video_r2_part', {
             ...params,
             p_part: n,
@@ -555,6 +682,16 @@ async function copyOne(
             etag: uploaded.etag,
             verifiedBy
           });
+        };
+        const outOfTime = await inParallel(
+          todo,
+          partConcurrency(claim.partBytes),
+          () => now() - startedAt > budget - PART_MARGIN_MS,
+          uploadOne
+        );
+        if (outOfTime) {
+          await rpc('service_catalog_video_r2_yield', params);
+          return { outcome: 'yielded', partsDone: claim.parts.size, totalParts };
         }
         if (uploadId)
           await deps.r2.completeMultipart(
@@ -611,6 +748,37 @@ async function copyOne(
      * fed to the hash as the source's own bytes, read back from Drive. Only an MP4/MOV needs
      * this; anything else was copied untouched and verifies without Drive, as before.
      */
+    /*
+     * perf/catalog-big: every part was uploaded by this invocation and R2's ETag for each one is
+     * the MD5 of the bytes sent, so the staged parts are exactly the bytes hashed here — and the
+     * ETag of the completed upload, MD5 over the parts' MD5s, proves it holds them in order. The
+     * source's MD5 was taken from the very bytes read for the upload. Nothing is read back; the
+     * database receives the same per-part proof it receives after a readback.
+     */
+    const fromUpload = checked === 0 ? seen.proof(staged.etag) : null;
+    if (fromUpload) {
+      let bytesSoFar = 0;
+      for (let n = 1; n <= totalParts; n += 1) {
+        bytesSoFar += claim.parts.get(n)!.sizeBytes;
+        const last = n === totalParts;
+        const digest = !last
+          ? null
+          : byParts
+            ? await partsDigest(fromUpload.partDigests, claim.sizeBytes, claim.fileId)
+            : fromUpload.md5;
+        if (last && digest !== sourceMd5) throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
+        await rpc('service_catalog_video_r2_verification_advance', {
+          ...proofParams,
+          p_previous_parts: n - 1,
+          p_hash_state: byParts
+            ? partDigestState(fromUpload.partDigests.slice(0, n), bytesSoFar)
+            : fromUpload.snapshots[n - 1],
+          p_final_md5: digest
+        });
+      }
+      offset = bytesSoFar;
+      if (byParts) partDigests = [...fromUpload.partDigests];
+    }
     let verifyPatches: readonly MediaMetadataPatch[] | null = null;
     const patchesFor = async (firstPart: Uint8Array | null) => {
       if (verifyPatches) return verifyPatches;
@@ -622,30 +790,32 @@ async function copyOne(
       verifyPatches = format === 'isobmff' || format === 'heif' ? await metadataPatches() : [];
       return verifyPatches;
     };
-    for (let n = checked + 1; n <= totalParts; n += 1) {
+    for (let n = fromUpload ? totalParts + 1 : checked + 1; n <= totalParts; n += 1) {
       const part = claim.parts.get(n);
       if (!part) throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
       if (now() - startedAt > budget - PART_MARGIN_MS) {
         await rpc('service_catalog_video_r2_yield', params);
         return { outcome: 'yielded', stage: 'verifying', partsChecked: n - 1, totalParts };
       }
-      const bytes = await deps.r2.readStagingRange(
-        key,
-        offset,
-        offset + part.sizeBytes - 1,
-        signal,
-        staged
-      );
-      if ((await sha256Hex(bytes)) !== part.sha256)
-        throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
-      const view = await sourceView(
-        bytes,
-        offset,
-        await patchesFor(n === 1 ? bytes : null),
-        (start, end) => getDrive().then(reader => readRange(reader, claim, start, end, signal))
-      );
-      if (byParts) partDigests.push(md5Hex(view));
-      else md5.update(view);
+      await PART_MEMORY.run(part.sizeBytes, async () => {
+        const bytes = await deps.r2.readStagingRange(
+          key,
+          offset,
+          offset + part.sizeBytes - 1,
+          signal,
+          staged
+        );
+        if ((await sha256Hex(bytes)) !== part.sha256)
+          throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
+        const view = await sourceView(
+          bytes,
+          offset,
+          await patchesFor(n === 1 ? bytes : null),
+          (start, end) => getDrive().then(reader => readRange(reader, claim, start, end, signal))
+        );
+        if (byParts) partDigests.push(md5Hex(view));
+        else md5.update(view);
+      });
       offset += part.sizeBytes;
       const digest =
         n !== totalParts
@@ -685,7 +855,7 @@ async function copyOne(
       (byParts
         ? partDigests.length !== totalParts ||
           (await partsDigest(partDigests, claim.sizeBytes, claim.fileId)) !== sourceMd5
-        : md5.digest() !== sourceMd5)
+        : (fromUpload ? fromUpload.md5 : md5.digest()) !== sourceMd5)
     )
       throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
     if (now() - startedAt > budget - PART_MARGIN_MS) {

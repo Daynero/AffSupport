@@ -150,7 +150,15 @@ export async function writeCatalogFeed(
   store: CatalogFeedStore,
   input: { feedId: string; rows: readonly (readonly XlsxCell[])[]; marker: string },
   signal: AbortSignal,
-  log: (message: string, detail: string) => void = () => undefined
+  log: (message: string, detail: string) => void = () => undefined,
+  options: {
+    /**
+     * False for a feed no one can have read yet: a catalog being created writes under its own
+     * operation's key, whose address nobody knows before the link, and the bucket's cache rule
+     * (`max-age=60`) bounds anything else. The awaited purge is a Cloudflare API round trip.
+     */
+    purge?: boolean;
+  } = {}
 ): Promise<WrittenCatalogFeed> {
   const key = catalogFeedKey(input.feedId);
   const marker = validCatalogFeedMarker(input.marker);
@@ -158,6 +166,8 @@ export async function writeCatalogFeed(
   // Nothing is removed first: until this PUT lands whole, the previous feed keeps serving.
   const { etag } = await store.putFeed(key, bytes, marker, signal);
   const url = store.feedUrl(key);
+  if (options.purge === false)
+    return { feedId: input.feedId, key, url, bytes: bytes.byteLength, etag, purged: false };
   const purged = await store.purgeUrls([url], signal).catch(() => false);
   if (!purged) log('[catalog-feed] purge failed', input.feedId);
   return { feedId: input.feedId, key, url, bytes: bytes.byteLength, etag, purged };

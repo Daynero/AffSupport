@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  inParallel,
   runCatalogVideoR2Worker,
   type CatalogVideoR2WorkerDeps,
   type CatalogVideoDriveReader
@@ -54,9 +55,14 @@ interface Store {
   uploads: Map<string, Map<number, Uint8Array>>;
   nosniff: boolean;
   mutateDriveAfterParts?: number;
+  /** R2's real ETags: a part's is its MD5, a completed upload's the MD5 of the part MD5s. */
+  realEtags?: boolean;
+  stagingEtag?: string | null;
 }
 
 function fakeR2(store: Store, calls: string[]) {
+  const etagOf = (bytes: Uint8Array, isPublic: boolean) =>
+    !isPublic && store.stagingEtag ? store.stagingEtag : '"' + md5Hex(bytes) + '"';
   const fetcher: typeof fetch = async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
     const url = new URL(request.url);
@@ -91,13 +97,15 @@ function fakeR2(store: Store, calls: string[]) {
     if (request.method === 'PUT' && url.searchParams.has('uploadId')) {
       const parts = store.uploads.get(url.searchParams.get('uploadId')!);
       if (!parts) return new Response(null, { status: 404 });
-      parts.set(
-        Number(url.searchParams.get('partNumber')),
-        new Uint8Array(await request.arrayBuffer())
-      );
+      const received = new Uint8Array(await request.arrayBuffer());
+      parts.set(Number(url.searchParams.get('partNumber')), received);
       return new Response(null, {
         status: 200,
-        headers: { etag: `"e${url.searchParams.get('partNumber')}"` }
+        headers: {
+          etag: store.realEtags
+            ? `"${md5Hex(received)}"`
+            : `"e${url.searchParams.get('partNumber')}"`
+        }
       });
     }
     if (request.method === 'POST' && url.searchParams.has('uploadId')) {
@@ -111,6 +119,9 @@ function fakeR2(store: Store, calls: string[]) {
         offset += b.byteLength;
       }
       store.staging = joined;
+      store.stagingEtag = store.realEtags
+        ? `"${md5Hex(Uint8Array.from(Buffer.concat(ordered.map(b => Buffer.from(md5Hex(b), 'hex')))))}-${ordered.length}"`
+        : null;
       store.uploads.delete(url.searchParams.get('uploadId')!);
       return new Response('<x><ETag>"f"</ETag></x>', { status: 200 });
     }
@@ -120,7 +131,7 @@ function fakeR2(store: Store, calls: string[]) {
       });
     if (request.method === 'PUT' && request.headers.has('x-amz-copy-source')) {
       if (!store.staging) return new Response(null, { status: 404 });
-      if (request.headers.get('x-amz-copy-source-if-match') !== '"' + md5Hex(store.staging) + '"')
+      if (request.headers.get('x-amz-copy-source-if-match') !== etagOf(store.staging, false))
         return new Response(null, { status: 412 });
       store.publicBytes = store.staging;
       return new Response('<x><ETag>"c"</ETag></x>', { status: 200 });
@@ -130,19 +141,19 @@ function fakeR2(store: Store, calls: string[]) {
       return bytes
         ? new Response(null, {
             status: 200,
-            headers: { 'content-length': String(bytes.byteLength), etag: '"' + md5Hex(bytes) + '"' }
+            headers: { 'content-length': String(bytes.byteLength), etag: etagOf(bytes, isPublic) }
           })
         : new Response(null, { status: 404 });
     if (request.method === 'GET') {
       if (!bytes) return new Response(null, { status: 404 });
       const [, s, e] = /^bytes=(\d+)-(\d+)$/u.exec(request.headers.get('range')!)!;
-      if (request.headers.get('if-match') !== '"' + md5Hex(bytes) + '"')
+      if (request.headers.get('if-match') !== etagOf(bytes, isPublic))
         return new Response(null, { status: 412 });
       return new Response(new Uint8Array(bytes.slice(Number(s), Number(e) + 1)), {
         status: 206,
         headers: {
           'content-range': `bytes ${s}-${e}/${bytes.length}`,
-          etag: '"' + md5Hex(bytes) + '"'
+          etag: etagOf(bytes, isPublic)
         }
       });
     }
@@ -190,6 +201,8 @@ function harness(
     source?: Uint8Array;
     /** 057: the source is a file of an R2 space with this ETag and content id. */
     space?: { etag: string; contentId: string; partBytes?: number; noBucket?: boolean };
+    /** R2's real ETags (perf/catalog-big): the upload proves the copy without a readback. */
+    realEtags?: boolean;
   } = {}
 ) {
   const size = options.source?.length ?? options.size ?? PART * 3 + 100;
@@ -199,7 +212,8 @@ function harness(
     staging: null,
     publicBytes: null,
     uploads: new Map(),
-    nosniff: options.nosniff ?? true
+    nosniff: options.nosniff ?? true,
+    realEtags: options.realEtags ?? false
   };
   const calls: string[] = [];
   const r2 = fakeR2(store, calls);
@@ -417,7 +431,8 @@ describe('catalog video R2 worker', () => {
     expect(await runCatalogVideoR2Worker({ ...h.deps, chainNext })).toMatchObject({
       outcome: 'ready'
     });
-    expect(chainNext).toHaveBeenCalledOnce();
+    // perf/catalog-big: once right after the claim, for the copy behind this one, and once after.
+    expect(chainNext).toHaveBeenCalledTimes(2);
     const idle = vi.fn(async () => undefined);
     expect(
       await runCatalogVideoR2Worker({
@@ -450,7 +465,7 @@ describe('catalog video R2 worker', () => {
     const partCalls = h.trace
       .filter(([name]) => name === 'service_catalog_video_r2_part')
       .map(([, p]) => p);
-    expect(partCalls.map(p => p.p_part)).toEqual([1, 2, 3, 4]);
+    expect(partCalls.map(p => p.p_part as number).sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
     expect(
       partCalls.every(p => p.p_verified_by === 'readback' && typeof p.p_sha256 === 'string')
     ).toBe(true);
@@ -492,8 +507,11 @@ describe('catalog video R2 worker', () => {
     expect(result).toEqual({ outcome: 'ready', fullHashVerified: true, parts: 4 });
     const parts = second.trace
       .filter(([name]) => name === 'service_catalog_video_r2_part')
-      .map(([, p]) => p.p_part);
-    expect(parts).toEqual([1, 2, 3, 4].filter(n => !done.some(d => d.partNumber === n)));
+      .map(([, p]) => p.p_part as number);
+    // Parts run side by side (perf/catalog-big): each missing part once, in any order.
+    expect(parts.sort((a, b) => a - b)).toEqual(
+      [1, 2, 3, 4].filter(n => !done.some(d => d.partNumber === n))
+    );
     expect(second.names()).not.toContain('begin_upload');
   });
 
@@ -649,7 +667,13 @@ describe('catalog video R2 worker', () => {
       outcome: 'retry',
       code: 'VIDEO_R2_UPLOAD_UNKNOWN'
     });
-    expect(h.names()).toEqual(['claim', 'begin_upload', 'release']);
+    // perf/catalog-big: the parts beside the refused one may finish; the refused one is never
+    // recorded, and the copy goes back for a retry.
+    expect(h.names().filter(name => name !== 'part')).toEqual(['claim', 'begin_upload', 'release']);
+    const failed = vi.mocked(h.deps.r2.uploadPart).mock.calls[0]![2];
+    expect(
+      h.trace.filter(([name]) => name === 'service_catalog_video_r2_part').map(([, p]) => p.p_part)
+    ).not.toContain(failed);
   });
 });
 
@@ -672,6 +696,89 @@ function placeTaggedMovie(): { movie: Uint8Array; tagAt: number } {
   movie.set(moov, ftyp.length + mdat.length);
   return { movie, tagAt: ftyp.length + mdat.length + 8 };
 }
+
+describe('catalog video R2 copy proven by its upload (perf/catalog-big)', () => {
+  const stagingReads = (calls: string[]) =>
+    calls.filter(c => c.startsWith('GET ') && c.includes('-staging/')).length;
+  const publicReads = (calls: string[]) =>
+    calls.filter(c => c.startsWith('GET videos.test')).length;
+
+  it('uploads parts side by side and proves the copy by R2’s ETags, reading back only the probes', async () => {
+    const h = harness({ sourceMd5: 'match', realEtags: true });
+    expect(await runCatalogVideoR2Worker(h.deps)).toEqual({
+      outcome: 'ready',
+      fullHashVerified: true,
+      parts: 4
+    });
+    expect(Buffer.from(h.store.publicBytes!).equals(Buffer.from(h.source))).toBe(true);
+    // Each probe reads the public copy and the staging object once; no part is read back.
+    expect(stagingReads(h.calls)).toBe(publicReads(h.calls));
+    const advances = h.trace.filter(
+      ([name]) => name === 'service_catalog_video_r2_verification_advance'
+    );
+    expect(advances.map(([, p]) => p.p_previous_parts)).toEqual([0, 1, 2, 3]);
+    expect(advances.at(-1)![1].p_final_md5).toBe(md5Hex(h.source));
+    expect(advances.slice(0, 3).every(([, p]) => p.p_final_md5 === null)).toBe(true);
+    expect(
+      h.trace
+        .filter(([name]) => name === 'service_catalog_video_r2_part')
+        .map(([, p]) => p.p_part)
+        .sort()
+    ).toEqual([1, 2, 3, 4]);
+  });
+
+  it('reads the copy back as before when a part’s ETag is not the MD5 of what was sent', async () => {
+    const h = harness({ sourceMd5: 'match', realEtags: true });
+    const upload = h.deps.r2.uploadPart.bind(h.deps.r2);
+    vi.spyOn(h.deps.r2, 'uploadPart').mockImplementation(async (...args) => {
+      const sent = await upload(...args);
+      return args[2] === 2 ? { ...sent, etag: '"' + 'f'.repeat(32) + '"' } : sent;
+    });
+    // The completed upload's ETag no longer matches either: the readback decides.
+    expect(await runCatalogVideoR2Worker(h.deps)).toMatchObject({ outcome: 'ready' });
+    expect(stagingReads(h.calls)).toBeGreaterThan(publicReads(h.calls));
+  });
+
+  it('refuses a source whose MD5 is not the claimed one without reading anything back', async () => {
+    const h = harness({ sourceMd5: 'mismatch', realEtags: true });
+    expect(await runCatalogVideoR2Worker(h.deps)).toEqual({
+      outcome: 'failed',
+      code: 'VIDEO_R2_CHECKSUM_MISMATCH'
+    });
+    expect(h.store.publicBytes).toBeNull();
+  });
+
+  it('runs at most three parts at once and stops taking parts when time runs out', async () => {
+    let running = 0;
+    let peak = 0;
+    const seen: number[] = [];
+    const left = await inParallel(
+      [1, 2, 3, 4, 5, 6, 7],
+      3,
+      () => seen.length >= 5,
+      async n => {
+        running += 1;
+        peak = Math.max(peak, running);
+        seen.push(n);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        running -= 1;
+      }
+    );
+    expect(peak).toBe(3);
+    expect(left).toBe(true);
+    expect(seen.length).toBeLessThan(7);
+    await expect(
+      inParallel(
+        [1, 2, 3],
+        2,
+        () => false,
+        async n => {
+          if (n === 1) throw new Error('first');
+        }
+      )
+    ).rejects.toThrow('first');
+  });
+});
 
 describe('catalog video R2 copies carry no metadata (073)', () => {
   it('blanks the movie’s user data in the public copy and still proves the Drive source', async () => {

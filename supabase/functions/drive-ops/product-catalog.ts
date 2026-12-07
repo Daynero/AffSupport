@@ -160,6 +160,8 @@ export interface ProductCatalogDeps {
    * exactly as before; an R2 space hands in its feed writer.
    */
   documentWriter?: CatalogDocumentWriter;
+  /** perf/catalog-big: times the document writer's own steps (the durable creation's timings). */
+  measureDocument?: <T>(stage: 'feed_put' | 'feed_commit', run: () => Promise<T>) => Promise<T>;
   /**
    * 057: the storage seam of an R2 space (`catalog-space-source.ts`). Absent for every Drive
    * space, which runs every line below as before. Present, the video is read from the space,
@@ -295,6 +297,12 @@ export interface ProductCatalogDeps {
      * key here, so its link registers the publication policy. Never set for a Drive space.
      */
     publicationKey?: string;
+    /**
+     * perf/catalog-big: the durable creation whose frozen row recipe is the snapshot's `rows`,
+     * and its lease. An R2 space's link then sends the snapshot without its rows and the
+     * database reads them beside the checkpoint (`service_link_space_catalog_feed_v2`).
+     */
+    recipeIntent?: { id: string; owner: string; fence: string };
   }): Promise<CatalogLinkOutcome>;
   log(message: string, detail: string): void;
 }
@@ -789,6 +797,8 @@ export interface CatalogDocumentWriter {
     rows: XlsxCell[][];
     authority: OperationAuthority;
     actorId: string;
+    /** Times the writer's own steps (catalog-timings.ts) when the creation measures itself. */
+    measure?: <T>(stage: 'feed_put' | 'feed_commit', run: () => Promise<T>) => Promise<T>;
   }): Promise<CatalogDocument>;
 }
 
@@ -1270,7 +1280,8 @@ export async function createProductCatalog(
       credentialId: video.credentialId,
       rows: sheetRows,
       authority,
-      actorId
+      actorId,
+      ...(deps.measureDocument ? { measure: deps.measureDocument } : {})
     });
     try {
       const sheetUrl = document.sheetUrl;

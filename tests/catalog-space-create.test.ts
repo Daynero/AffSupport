@@ -112,6 +112,7 @@ function setup(options: { link?: Record<string, unknown>; copyState?: string } =
       case 'service_commit_space_catalog_feed':
         return { materialId: FEED_ROW, reused: false };
       case 'service_link_space_catalog_feed':
+      case 'service_link_space_catalog_feed_v2':
         return options.link ?? { linked: true, retired: [], variant: 1 };
       default:
         throw new Error(`unexpected rpc ${name}`);
@@ -199,6 +200,35 @@ describe('a catalog of an R2 space', () => {
     expect(f.deps.startOperation).toHaveBeenCalledWith(
       expect.objectContaining({ destinationMaterialId: FOLDER, videoId: VIDEO })
     );
+    // perf/catalog-big: nobody knows a new feed's address before its link; nothing to purge.
+    expect(f.bucket.feeds.purgeUrls).not.toHaveBeenCalled();
+  });
+
+  it('links a durable creation without its rows: the database reads the frozen recipe', async () => {
+    const f = setup();
+    const link = f.deps.link;
+    const recipeIntent = {
+      id: '05743000-0000-4000-8000-000000000099',
+      owner: OPERATION,
+      fence: '7'
+    };
+    f.deps.link = input => link({ ...input, recipeIntent });
+    await createProductCatalog(f.deps, request(), ACTOR);
+    const [name, linked] = f.rpcCalls.at(-1)!;
+    expect(name).toBe('service_link_space_catalog_feed_v2');
+    expect(linked).toMatchObject({
+      p_team: TEAM,
+      p_video: VIDEO,
+      p_companion: FEED_ROW,
+      p_actor: ACTOR,
+      p_intent: recipeIntent.id,
+      p_owner: OPERATION,
+      p_fence: '7'
+    });
+    const record = linked.p_record as { settingsSnapshot: Record<string, unknown>; feedId: string };
+    expect(record.settingsSnapshot).not.toHaveProperty('rows');
+    expect(record.settingsSnapshot).toHaveProperty('title');
+    expect(record.feedId).toBe(await catalogFeedIdFor(OPERATION));
   });
 
   it('writes a resumed creation over the same feed: its id follows the operation', async () => {

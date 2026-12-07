@@ -55,20 +55,58 @@ export async function videoR2Rpc(
   return data;
 }
 
-/** Admission is shared by every request handled by this Deno isolate. */
-export function createCatalogVideoR2Permit() {
-  let held = false;
+/**
+ * Admission is shared by every request handled by this Deno isolate. perf/catalog-big: `slots`
+ * requests may hold it at once (one before), their part buffers bounded by the isolate's shared
+ * byte budget (`createByteBudget`).
+ */
+export function createCatalogVideoR2Permit(slots = 1) {
+  let held = 0;
   return {
     acquire(): (() => void) | null {
-      if (held) return null;
-      held = true;
+      if (held >= slots) return null;
+      held += 1;
       let released = false;
       return () => {
         if (!released) {
           released = true;
-          held = false;
+          held -= 1;
         }
       };
+    }
+  };
+}
+
+/**
+ * Bytes of part buffers one isolate holds at once, shared by the copies it runs side by side. A
+ * holder asks for its part's size; a part as large as the whole budget waits until it is alone.
+ */
+export function createByteBudget(total: number) {
+  let used = 0;
+  const waiting: Array<{ bytes: number; go: () => void }> = [];
+  const wake = () => {
+    while (waiting.length > 0 && (used === 0 || used + waiting[0]!.bytes <= total)) {
+      const next = waiting.shift()!;
+      used += next.bytes;
+      next.go();
+    }
+  };
+  return {
+    async run<T>(bytes: number, work: () => Promise<T>): Promise<T> {
+      const weight = Math.max(1, Math.min(bytes, total));
+      await new Promise<void>(go => {
+        waiting.push({ bytes: weight, go });
+        wake();
+      });
+      try {
+        return await work();
+      } finally {
+        used -= weight;
+        wake();
+      }
+    },
+    get used() {
+      return used;
     }
   };
 }
