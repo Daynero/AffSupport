@@ -248,9 +248,29 @@ async function agentGone() {
   throw new Error(`an agent still answers on 127.0.0.1:${AGENT_PORT}`);
 }
 
-/** @param {string} setup an installer or an uninstaller */
+/**
+ * Runs an installer or an uninstaller. On a refusal it prints the end of Inno's own log:
+ * «Command failed» alone does not say which file or which rule stopped it.
+ *
+ * @param {string} setup
+ */
 function runSilently(setup) {
-  execFileSync(setup, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { shell: false });
+  const log = path.join(workDir, `setup-${Date.now()}.log`);
+  const flags = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', `/LOG=${log}`];
+  const { status, error } = spawnSync(setup, flags, { shell: false });
+  if (status === 0) return;
+  const tail = existsSync(log)
+    ? readFileSync(log, 'utf8').split(/\r?\n/u).slice(-60).join('\n')
+    : 'no installer log';
+  // Who still runs out of the install directory: a file one of these holds cannot be replaced.
+  const running = powershell(
+    `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${installDir}*' } |` +
+      ' ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" }'
+  );
+  process.stdout.write(
+    `${path.basename(setup)} exited with ${status}:\n${tail}\nstill running:\n${running}\n`
+  );
+  throw new Error(`${path.basename(setup)} exited with ${status ?? error?.message}`);
 }
 
 /**
@@ -594,6 +614,7 @@ try {
     runSilently(previous.file);
     startHost();
     const before = await agentHealth();
+    process.stdout.write(`installed ${previous.version}: ${JSON.stringify(before)}\n`);
     if (before.buildId === meta.buildId) {
       throw new Error(`the ${previous.version} installer reports this build, ${before.buildId}`);
     }

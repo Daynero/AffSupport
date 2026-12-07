@@ -241,7 +241,9 @@ describe('release identity', () => {
     expect(rootPackage.scripts['package:dmg']).toBe(
       'node scripts/package-macos.mjs production-dmg'
     );
-    expect(wrapper.match(/verify:team-production/g)).toHaveLength(2);
+    // Listed as a command twice: the two actions a person runs on the release machine. The
+    // hosted actions filter it out and the release runner asks it instead.
+    expect(wrapper.match(/\['npm', \['run', 'verify:team-production'\]\]/g)).toHaveLength(2);
     expect(wrapper).toContain('scripts/verify-release.mjs');
     // beta packaging leaves its beta web bundle in dist. release:check must
     // rebuild the production bundle before verify-release scans it.
