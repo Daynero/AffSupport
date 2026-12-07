@@ -61,6 +61,13 @@ export interface MaterialActionHostInput {
    * good (20261227220000), so it is asked first, in those words, and nothing offers an undo.
    */
   spaceCatalog?: boolean;
+  /**
+   * This material is a catalog and this is its address: the Google sheet of a Drive space, the CSV
+   * feed of an R2 space. «Copy link» copies it instead of the file's own link — in the catalog
+   * manager the file's Soty link led to a preview of the feed, and on Drive opened the sheet's
+   * sharing dialog (production, 2026-12-07).
+   */
+  catalogAddress?: { url: string; feed: boolean };
 }
 
 export interface MaterialActionHostResult {
@@ -83,7 +90,8 @@ export function useMaterialActionHost({
   replaceMaterialId = null,
   onChanged,
   onTrashed,
-  spaceCatalog = false
+  spaceCatalog = false,
+  catalogAddress
 }: MaterialActionHostInput): MaterialActionHostResult {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -216,8 +224,26 @@ export function useMaterialActionHost({
     }
   };
 
+  /** A catalog's address, as the person means «the link»: what they paste into Meta. */
+  const copyCatalogAddress = async (address: NonNullable<typeof catalogAddress>) => {
+    try {
+      await navigator.clipboard.writeText(address.url);
+      push({
+        tone: 'success',
+        text: t(address.feed ? 'catalogFeedCopied' : 'productCatalogLinkCopied')
+      });
+    } catch {
+      push({ tone: 'error', text: t('teamToastLinkCopyFailed') });
+    }
+  };
+
   const handlers: ActionHandlers = {
-    copyLink: () => void (isR2Space(teamId) ? copySotyLink() : link.open('get_link')),
+    copyLink: () =>
+      void (catalogAddress
+        ? copyCatalogAddress(catalogAddress)
+        : isR2Space(teamId)
+          ? copySotyLink()
+          : link.open('get_link')),
     copyText: () => void copyText(),
     share: () => void link.open('share'),
     download: () => void actions.download(),
