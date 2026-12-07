@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RESTITCH_CONTRACT_VERSION, type TeamAgentProcessRequest } from '@video-compressor/shared';
+import { onAgentLinked } from '../../api/agent-link';
 import { spaceVariantAgent, startTeamAgentProcess, type SpaceVariantAgent } from '../../api/client';
 import { rememberSpaceRun } from '../../api/space-operations';
 import { spaceStorageApi, type SpaceCatalogVariantRun } from '../../api/space-storage';
@@ -114,8 +115,17 @@ const STOPPING = new Set([
  * catalogs of one video, the agent killed and started again, fifteen runs canceled in nine
  * seconds). The run is the server's to close, not this pass's: it stays open, and the pass that
  * finds Soty again is handed the same run.
+ *
+ * `ENTITLEMENT_REQUIRED` is the same answer a moment later: Soty has the page's new token and
+ * not yet its account check, which the page hands over next. A pass that asks in between is
+ * refused the route, not the run.
  */
-const UNANSWERED = new Set(['CONNECTION_FAILED', 'PAIRING_REQUIRED', 'TIMEOUT']);
+const UNANSWERED = new Set([
+  'CONNECTION_FAILED',
+  'PAIRING_REQUIRED',
+  'TIMEOUT',
+  'ENTITLEMENT_REQUIRED'
+]);
 
 async function makeOne(
   teamId: string,
@@ -161,7 +171,7 @@ export const SPACE_VARIANTS_TOGETHER = 3;
  * One missed answer used to cost the whole pass and the twenty seconds before the next one —
  * measured on the stand: one look failed as a batch of five catalogs began, and they sat for
  * 20 s before their first variation started. An agent that is merely late answers a second or
- * two later; one that is not running costs three seconds per pass, and the passes back off.
+ * two later; one that is not running costs three seconds per pass, a few seconds apart.
  */
 export const SPACE_VARIANTS_REACH_RETRY_MS: readonly number[] = [1000, 2000];
 
@@ -276,8 +286,17 @@ export function runSpaceCatalogVariants(
 /** How long a pass that found work elsewhere, or stopped, waits before it looks again. */
 export const SPACE_VARIANTS_RETRY_MS = 20_000;
 
-/** The first wait after a pass that found no agent; each such pass in a row doubles it. */
+/** The first wait after a pass that found no agent; each such pass in a row doubles it… */
 export const SPACE_VARIANTS_UNREACHABLE_RETRY_MS = 2000;
+
+/**
+ * …up to this. It used to grow to the usual twenty seconds, and with the three seconds a pass
+ * spends asking that was a look every twenty-three: Soty, started again, answered the page's
+ * old token with a 401 and waited that long to be asked a second time (perf-bench, 2026-12-07:
+ * the first run 34 s and 54 s after Soty started). A look is one request to this computer, and
+ * a refused one costs nothing, so the page keeps looking closely for as long as it waits.
+ */
+export const SPACE_VARIANTS_UNREACHABLE_RETRY_MAX_MS = 5000;
 
 /**
  * How long the passes must have found no Soty before the page says it waits for it. An agent
@@ -296,17 +315,30 @@ function forgetSotyLost(lost: { current: SotyLost | null }): void {
 }
 
 /**
+ * The wait after a pass that found no agent in a tab nobody is looking at. The close looks are
+ * for a person in front of the page — Soty restarting, or started because the page said it
+ * waits. A tab left in the background with no Soty would ask every five seconds for hours; it
+ * asks rarely instead, and at once when it is shown again (coordinator, 2026-12-08).
+ */
+export const SPACE_VARIANTS_HIDDEN_RETRY_MS = 30_000;
+
+const tabHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+/**
  * How long to wait before the next pass. `unreachableInARow` counts the passes, this one
- * included, that ended without an answer from Soty: 2 s, 4 s, 8 s, 16 s, then the usual 20 s.
+ * included, that ended without an answer from Soty: 2 s, 4 s, then 5 s each time — or 30 s
+ * each time while the tab is `hidden`.
  */
 export function spaceVariantsRetryMs(
   outcome: SpaceCatalogVariantsOutcome,
-  unreachableInARow: number
+  unreachableInARow: number,
+  hidden = false
 ): number {
   if (outcome.kind !== 'stopped' || outcome.code !== SPACE_VARIANTS_UNREACHABLE)
     return SPACE_VARIANTS_RETRY_MS;
+  if (hidden) return SPACE_VARIANTS_HIDDEN_RETRY_MS;
   return Math.min(
-    SPACE_VARIANTS_RETRY_MS,
+    SPACE_VARIANTS_UNREACHABLE_RETRY_MAX_MS,
     SPACE_VARIANTS_UNREACHABLE_RETRY_MS * 2 ** Math.max(0, unreachableInARow - 1)
   );
 }
@@ -522,6 +554,40 @@ export function useSpaceCatalogVariantRunner(input: {
     };
   }, [active, teamId]);
 
+  // The page is linked to Soty again — it restarted, and the page has its new token and has
+  // passed its account check. The look that was waiting its turn is taken now: the passes are
+  // a few seconds apart, and Soty back between two of them stood idle until the second.
+  useEffect(
+    () =>
+      onAgentLinked(() => {
+        const own = session.current;
+        if (!own || own.controller.signal.aborted) return;
+        unreachable.current = 0;
+        // No wait to cut short: a pass is asking (it asks again within two seconds), or none
+        // is due.
+        if (!own.timer) return;
+        clearTimeout(own.timer);
+        own.timer = null;
+        setTick(value => value + 1);
+      }),
+    []
+  );
+
+  // Back on the tab: a page that looked for Soty rarely while nobody saw it looks at once.
+  useEffect(() => {
+    const shown = () => {
+      const own = session.current;
+      if (tabHidden() || !own || own.controller.signal.aborted) return;
+      // Only a wait for Soty is cut short: work that is elsewhere is not nearer for being seen.
+      if (!own.timer || unreachable.current === 0) return;
+      clearTimeout(own.timer);
+      own.timer = null;
+      setTick(value => value + 1);
+    };
+    document.addEventListener('visibilitychange', shown);
+    return () => document.removeEventListener('visibilitychange', shown);
+  }, []);
+
   useEffect(() => {
     const own = session.current;
     if (!active || !key || !own || running.current) return;
@@ -574,7 +640,7 @@ export function useSpaceCatalogVariantRunner(input: {
         if (outcome.kind === 'waiting' || outcome.kind === 'stopped')
           own.timer = setTimeout(
             () => setTick(value => value + 1),
-            spaceVariantsRetryMs(outcome, unreachable.current)
+            spaceVariantsRetryMs(outcome, unreachable.current, tabHidden())
           );
       })
       .finally(() => {

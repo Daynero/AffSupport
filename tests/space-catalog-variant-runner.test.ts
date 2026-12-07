@@ -3,10 +3,12 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   SPACE_VARIANTS_AWAY_PATIENCE_MS,
+  SPACE_VARIANTS_HIDDEN_RETRY_MS,
   SPACE_VARIANTS_REACH_RETRY_MS,
   SPACE_VARIANTS_RETRY_MS,
   SPACE_VARIANTS_TOGETHER,
   SPACE_VARIANTS_UNREACHABLE,
+  SPACE_VARIANTS_UNREACHABLE_RETRY_MAX_MS,
   runSpaceCatalogVariants,
   runSpaceVariantSets,
   spaceVariantsRetryMs,
@@ -15,6 +17,7 @@ import {
   type SpaceVariantSetWork
 } from '../apps/web/src/team/product-catalog/spaceCatalogVariants';
 import { spaceLaunchVariantSets } from '../apps/web/src/team/launches/useSpaceLaunchVariants';
+import { reportAgentLinked } from '../apps/web/src/api/agent-link';
 
 /**
  * 057 T099: the page that created an R2 catalog with variations hands them to the member's
@@ -203,29 +206,32 @@ describe('handing an R2 catalog’s variations to the agent', () => {
     // made. Each run in its hands was closed as failed and the next one opened against an agent
     // that was still down: three runs a variation, gone in nine seconds, and nothing left to
     // make the catalogs with.
-    let soty: 'gone' | 'restarted' | 'answers' = 'gone';
+    let soty: 'gone' | 'restarted' | 'unchecked' | 'answers' = 'gone';
     const f = deps({
       process: vi.fn(async request => {
-        // No answer at all; then an answer that this page was paired before the restart.
+        // No answer at all; then an answer that this page was paired before the restart; then,
+        // with the new token in hand, that its account check has not reached Soty yet.
         if (soty === 'gone') throw new Error('CONNECTION_FAILED');
         if (soty === 'restarted') throw new Error('PAIRING_REQUIRED');
+        if (soty === 'unchecked') throw new Error('ENTITLEMENT_REQUIRED');
         return { operationId: request.operationId, state: 'succeeded', materialId: 'out' } as never;
       })
     });
-    for (const state of ['gone', 'restarted'] as const) {
+    for (const state of ['gone', 'restarted', 'unchecked'] as const) {
       soty = state;
       expect(await runSpaceCatalogVariants(input(), f.deps)).toEqual({
         kind: 'stopped',
         code: SPACE_VARIANTS_UNREACHABLE
       });
     }
-    // Two passes, and each asked for one run — the first variation's, which the server keeps
+    // Three passes, and each asked for one run — the first variation's, which the server keeps
     // open. Nothing was closed: the variation has all its runs left.
     expect(f.deps.cancel).not.toHaveBeenCalled();
-    expect(vi.mocked(f.deps.run).mock.calls.map(([asked]) => asked.index)).toEqual([0, 0]);
+    expect(vi.mocked(f.deps.run).mock.calls.map(([asked]) => asked.index)).toEqual([0, 0, 0]);
     soty = 'answers';
     expect(await runSpaceCatalogVariants(input(), f.deps)).toEqual({ kind: 'done' });
     expect(vi.mocked(f.deps.process).mock.calls.map(([request]) => request.operationId)).toEqual([
+      op(0),
       op(0),
       op(0),
       op(0),
@@ -258,16 +264,27 @@ describe('handing an R2 catalog’s variations to the agent', () => {
     expect(gone.deps.agent).toHaveBeenCalledTimes(1 + SPACE_VARIANTS_REACH_RETRY_MS.length);
   });
 
-  it('looks again soon after a pass that found no agent, and backs off to the usual wait', () => {
+  it('looks again soon after a pass that found no agent, and every five seconds from then on', () => {
+    // It used to back off to the usual twenty seconds: Soty, started again, then waited up to
+    // twenty-three for the pass that would find it (perf-bench, 2026-12-07).
     const away = { kind: 'stopped', code: SPACE_VARIANTS_UNREACHABLE } as const;
-    expect([1, 2, 3, 4, 5, 9].map(row => spaceVariantsRetryMs(away, row))).toEqual([
+    expect([1, 2, 3, 4, 5, 90].map(row => spaceVariantsRetryMs(away, row))).toEqual([
       2000,
       4000,
-      8000,
-      16_000,
-      SPACE_VARIANTS_RETRY_MS,
-      SPACE_VARIANTS_RETRY_MS
+      SPACE_VARIANTS_UNREACHABLE_RETRY_MAX_MS,
+      SPACE_VARIANTS_UNREACHABLE_RETRY_MAX_MS,
+      SPACE_VARIANTS_UNREACHABLE_RETRY_MAX_MS,
+      SPACE_VARIANTS_UNREACHABLE_RETRY_MAX_MS
     ]);
+    expect(SPACE_VARIANTS_UNREACHABLE_RETRY_MAX_MS).toBe(5000);
+    // In a tab nobody is looking at, rarely — however long it has been looking.
+    expect([1, 3, 90].map(row => spaceVariantsRetryMs(away, row, true))).toEqual([
+      SPACE_VARIANTS_HIDDEN_RETRY_MS,
+      SPACE_VARIANTS_HIDDEN_RETRY_MS,
+      SPACE_VARIANTS_HIDDEN_RETRY_MS
+    ]);
+    expect(SPACE_VARIANTS_HIDDEN_RETRY_MS).toBe(30_000);
+    expect(spaceVariantsRetryMs({ kind: 'waiting' }, 0, true)).toBe(SPACE_VARIANTS_RETRY_MS);
     // Work that is elsewhere, or a stop that is not about reach, waits as it did.
     expect(spaceVariantsRetryMs({ kind: 'waiting' }, 0)).toBe(SPACE_VARIANTS_RETRY_MS);
     expect(spaceVariantsRetryMs({ kind: 'stopped', code: 'DISK_FULL' }, 3)).toBe(
@@ -853,6 +870,118 @@ describe('the page’s runner of passes', () => {
     await page.settle();
     expect([...agent.held.keys()]).toEqual([`${A}#0`]);
     expect(page.hook.result.current).toBe(false);
+  });
+
+  it('takes its next look the moment the page is linked to Soty again, not at its turn', async () => {
+    // perf-bench, 2026-12-07: Soty was killed and started again while a batch was being made.
+    // Its first run came 34 s and 54 s after it started: a pass that asked between the restart
+    // and the page's re-pairing was answered 401, and the next pass was twenty-three seconds
+    // away. The page's link to Soty knows the moment it is whole again, and says so.
+    vi.useFakeTimers();
+    let there = false;
+    const agent = heldAgent({
+      agent: vi.fn(async () =>
+        there
+          ? { restitch: 'yes' as const, together: true }
+          : { restitch: 'unreachable' as const, together: false }
+      )
+    });
+    const page = mount(agent, [{ setId: A, count: 1 }]);
+    const looksPerPass = 1 + SPACE_VARIANTS_REACH_RETRY_MS.length;
+    await page.settle();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    await page.settle();
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    await page.settle();
+    // Three passes found no Soty; the fourth is five seconds away.
+    expect(agent.deps.agent).toHaveBeenCalledTimes(3 * looksPerPass);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(agent.deps.agent).toHaveBeenCalledTimes(3 * looksPerPass);
+    there = true;
+    await act(async () => reportAgentLinked());
+    await page.settle();
+    expect([...agent.held.keys()]).toEqual([`${A}#0`]);
+    expect(agent.deps.agent).toHaveBeenCalledTimes(3 * looksPerPass + 1);
+    // The wait that was cut short begins no second pass beside this one, and a link reported
+    // while a pass is with Soty begins none either.
+    await act(async () => reportAgentLinked());
+    await act(() => vi.advanceTimersByTimeAsync(SPACE_VARIANTS_RETRY_MS));
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(3 * looksPerPass + 1);
+    expect(agent.order).toEqual([`${A}#0`]);
+  });
+
+  it('looks every thirty seconds in a tab nobody sees, and at once when the tab is shown', async () => {
+    // Every five seconds is for a person in front of the page. A tab left in the background
+    // with no Soty on the computer would go on asking like that for hours.
+    vi.useFakeTimers();
+    let seen: DocumentVisibilityState = 'hidden';
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => seen });
+    const turn = (to: DocumentVisibilityState) =>
+      act(async () => {
+        seen = to;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    try {
+      const agent = heldAgent({
+        agent: vi.fn(async () => ({ restitch: 'unreachable' as const, together: false }))
+      });
+      const page = mount(agent, [{ setId: A, count: 1 }]);
+      const looksPerPass = 1 + SPACE_VARIANTS_REACH_RETRY_MS.length;
+      await page.settle();
+      expect(agent.deps.agent).toHaveBeenCalledTimes(looksPerPass);
+      await act(() => vi.advanceTimersByTimeAsync(SPACE_VARIANTS_HIDDEN_RETRY_MS - 1));
+      expect(agent.deps.agent).toHaveBeenCalledTimes(looksPerPass);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      await page.settle();
+      expect(agent.deps.agent).toHaveBeenCalledTimes(2 * looksPerPass);
+      // Ten seconds into the next wait the person comes back to the tab.
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      await turn('visible');
+      await page.settle();
+      expect(agent.deps.agent).toHaveBeenCalledTimes(3 * looksPerPass);
+      // Seen, the page looks closely again…
+      await act(() => vi.advanceTimersByTimeAsync(SPACE_VARIANTS_UNREACHABLE_RETRY_MAX_MS));
+      await page.settle();
+      expect(agent.deps.agent).toHaveBeenCalledTimes(4 * looksPerPass);
+      // …and hiding the tab starts no look of its own.
+      await turn('hidden');
+      await page.settle();
+      expect(agent.deps.agent).toHaveBeenCalledTimes(4 * looksPerPass);
+    } finally {
+      delete (document as unknown as Record<string, unknown>).visibilityState;
+    }
+  });
+
+  it('starts its waits short again after a link, and hears nothing once the creation is closed', async () => {
+    vi.useFakeTimers();
+    const agent = heldAgent({
+      agent: vi.fn(async () => ({ restitch: 'unreachable' as const, together: false }))
+    });
+    const page = mount(agent, [{ setId: A, count: 1 }]);
+    const looksPerPass = 1 + SPACE_VARIANTS_REACH_RETRY_MS.length;
+    await page.settle();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    await page.settle();
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(3 * looksPerPass);
+    // Linked, and gone again before the pass asked (Soty quit as it started).
+    await act(async () => reportAgentLinked());
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(4 * looksPerPass);
+    // The next look is two seconds away, as after the first pass that found nothing.
+    await act(() => vi.advanceTimersByTimeAsync(1999));
+    expect(agent.deps.agent).toHaveBeenCalledTimes(4 * looksPerPass);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(5 * looksPerPass);
+    // The creation is closed: a link is nothing to it.
+    page.hook.rerender({ active: false, sets: [{ setId: A, count: 1 }] });
+    await act(async () => reportAgentLinked());
+    await act(() => vi.advanceTimersByTimeAsync(SPACE_VARIANTS_RETRY_MS));
+    await page.settle();
+    expect(agent.deps.agent).toHaveBeenCalledTimes(5 * looksPerPass);
   });
 
   it('opens no run after the creation is no longer shown, and lets the ones in flight end', async () => {
