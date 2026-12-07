@@ -93,7 +93,8 @@ describe('deleting a catalog from its row', () => {
     expect(body).not.toMatch(/has its video in R2/u);
     expect(signals).not.toHaveBeenCalled();
     expect(trash).not.toHaveBeenCalled();
-  });
+    // The first test of the file pays the menu's cold load; on a loaded Windows runner that is >5 s.
+  }, 20_000);
 
   it('a Drive space keeps «Move to trash»', async () => {
     localStorage.setItem('language', 'en');
