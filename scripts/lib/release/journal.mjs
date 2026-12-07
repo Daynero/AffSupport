@@ -52,7 +52,10 @@ export async function createJournal(directory, runId) {
       const written = tail.then(() => writeNext(type, payload, timestamp));
       // A failed write is the caller's to hear about; it must not also refuse
       // every write queued behind it.
-      tail = written.catch(() => {});
+      tail = written.then(
+        () => {},
+        () => {}
+      );
       return written;
     },
     async snapshot(state) {
