@@ -69,7 +69,8 @@ describe('the Windows build starts with the release, not ninth', () => {
     const result = executeReleaseFlow({
       run: { targetKind: 'sandbox' },
       adapter: {
-        early: () => red.promise,
+        early: (stepId: string) =>
+          stepId === 'windows_smoke' ? red.promise : Promise.resolve({ ok: true, skipped: true }),
         execute: async (stepId: string) => {
           ran.push(stepId);
           // The Windows run goes red while the beta package is still building.
@@ -128,20 +129,28 @@ describe('the Windows build starts with the release, not ninth', () => {
   });
 
   it('does not start a remote half for a step the journal already vouches for', async () => {
-    let started = 0;
-    const result = await executeReleaseFlow({
-      run: { targetKind: 'sandbox' },
-      completed: STEP_IDS.slice(0, STEP_IDS.indexOf('windows_smoke') + 1),
-      adapter: {
-        early: async () => {
-          started += 1;
-          return { ok: true };
-        },
-        execute: async () => ({ ok: true })
-      }
-    });
-    expect(result.ok).toBe(true);
-    expect(started).toBe(0);
+    // Resumed after the Windows build was collected: only the Mac build, which
+    // the journal does not vouch for yet, is asked to start. Resumed after both:
+    // nothing is.
+    for (const [last, expected] of [
+      ['windows_smoke', ['macos_package']],
+      ['macos_package', []]
+    ] as const) {
+      const started: string[] = [];
+      const result = await executeReleaseFlow({
+        run: { targetKind: 'sandbox' },
+        completed: STEP_IDS.slice(0, STEP_IDS.indexOf(last) + 1),
+        adapter: {
+          early: async (stepId: string) => {
+            started.push(stepId);
+            return { ok: true };
+          },
+          execute: async () => ({ ok: true })
+        }
+      });
+      expect(result.ok).toBe(true);
+      expect(started).toEqual(expected);
+    }
   });
 
   it('tells the watcher to stop when the walk ends, however it ends', async () => {
@@ -598,7 +607,11 @@ describe('the worker records what the flow did beside the walk', () => {
           runId,
           retry: transientRetryPolicy(instant),
           adapter: {
-            early: () => red.promise,
+            // The red run is the Windows one; the Mac build has no news yet.
+            early: (stepId: string) =>
+              stepId === 'windows_smoke'
+                ? red.promise
+                : Promise.resolve({ ok: true, skipped: true }),
             execute: async (stepId: string) => {
               if (stepId === 'candidate_gate') {
                 red.resolve({

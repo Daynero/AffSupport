@@ -153,6 +153,10 @@ function codeOf(error) {
  * The step's own timeout comes from the resource profile rather than a number
  * invented here, so raising an estimate after a slow run lengthens the deadline
  * and the reservation together.
+ *
+ * @param {any} stepId
+ * @param {any} argv
+ * @param {{cwd: any, env?: any, admission?: any, onRaw?: ((text: string) => void) | null}} options
  */
 async function run(stepId, argv, { cwd, env = {}, admission = null, onRaw = null }) {
   const step = stepDefinition(stepId);
@@ -397,7 +401,7 @@ async function watchWindowsEvidence(stepId, id, options) {
  * waited for only when the walk reaches the step that needs its answer.
  *
  * @param {string} stepId
- * @param {{cwd: any, sourceSha: any, releaseId: any, publish: any, early?: boolean, journal?: {append: (type: string, payload: unknown) => Promise<unknown>} | null}} options
+ * @param {{cwd: any, sourceSha: any, releaseId: any, publish: any, early?: boolean, journal?: {append: (type: string, payload: unknown) => Promise<unknown>} | null, workflow?: string, fields?: string[]}} options
  * @returns {Promise<{ok: true, id: string, url: string | null, adopted: boolean} | {ok: false, error: {code: string, subject: string}}>}
  */
 async function ensureWorkflowRun(
@@ -416,6 +420,9 @@ async function ensureWorkflowRun(
   }
 ) {
   const dispatchedAt = Date.now();
+  /** `fail`, typed as the refusal this function promises. */
+  const refuse = (code, subject) =>
+    /** @type {{ok: false, error: {code: string, subject: string}}} */ (fail(code, subject));
 
   /**
    * A run already under way for this release is the one to watch.
@@ -439,7 +446,7 @@ async function ensureWorkflowRun(
     dispatchedAt: 0
   });
   if (started === RUNS_UNKNOWN)
-    return fail(
+    return refuse(
       'ACCESS_UNAVAILABLE',
       `could not list ${workflow} runs; not dispatching a possible duplicate`
     );
@@ -474,7 +481,7 @@ async function ensureWorkflowRun(
       { cwd, shell: false }
     );
   } catch (error) {
-    return fail('ACCESS_UNAVAILABLE', `gh workflow run failed: ${messageOf(error)}`);
+    return refuse('ACCESS_UNAVAILABLE', `gh workflow run failed: ${messageOf(error)}`);
   }
   /**
    * The run exists a moment after the dispatch returns, not at it.
@@ -508,7 +515,10 @@ async function ensureWorkflowRun(
     found = lookup === RUNS_UNKNOWN ? null : lookup;
   }
   if (!found)
-    return fail('EFFECT_AMBIGUOUS', `dispatched ${workflow} for ${sourceSha} but no run was found`);
+    return refuse(
+      'EFFECT_AMBIGUOUS',
+      `dispatched ${workflow} for ${sourceSha} but no run was found`
+    );
   await journal?.append('remote_progress', {
     stepId,
     runId: found.databaseId,
@@ -552,7 +562,7 @@ const WORKFLOW_INFRASTRUCTURE_STEP =
  * Polling here costs this machine one small `gh` call every half minute, which
  * is why it does not go through resource admission.
  *
- * @param {{cwd: string, env: Record<string, string | undefined>, sourceSha: string, releaseId: string, journal?: {append: (type: string, payload: unknown) => Promise<unknown>} | null, signal?: AbortSignal | null, pollMs?: number, onEvidence?: (evidence: {workflowRunId: string, windowsEvidence: any}) => void | Promise<void>}} options
+ * @param {{cwd: string, env: Record<string, string | undefined>, sourceSha: string, releaseId: string, journal?: {append: (type: string, payload: unknown) => Promise<unknown>} | null, signal?: AbortSignal | null, pollMs?: number, onEvidence?: (evidence: any) => void | Promise<void>, stepId?: string, substepId?: string, label?: string, workflow?: string, fields?: string[], readEvidence?: (stepId: string, id: string, options: any) => Promise<any>}} options
  */
 async function watchEarlyRun({
   cwd,
@@ -860,7 +870,7 @@ export async function createStepAdapter({
    * @template T
    * @param {string} stepId
    * @param {string} substepId
-   * @param {{where?: 'mac' | 'cloud', load?: 'high' | 'medium' | 'low', suffix?: string, onPart?: (part: {substepId: string, where: string, load: string}) => void}} placement
+   * @param {{where?: 'mac' | 'cloud', load?: 'high' | 'medium' | 'low', suffix?: string, onPart?: ((part: {substepId: string, where: string, load: string}) => void) | null}} placement
    * @param {(onRaw: (text: string) => void) => Promise<T>} work
    * @returns {Promise<T>}
    */
@@ -1283,13 +1293,14 @@ export async function createStepAdapter({
    * outcome is unknown is ambiguous rather than repeated.
    */
   const attachWindowsInstaller = async () => {
-    if (childEnv.SOTY_RELEASE_WINDOWS_PUBLISH === 'workflow')
+    if (trustEnv.SOTY_RELEASE_WINDOWS_PUBLISH === 'workflow')
       return publishThroughWorkflow('SOTY_RELEASE_WINDOWS_PUBLISH=workflow');
     const smoked = await smokedWindowsBuild();
     if (smoked === null)
       return publishThroughWorkflow('no successful build-only run of this release was found');
     if (!smoked.ok) return smoked;
-    const { workflowRunId, windowsEvidence } = smoked;
+    const { workflowRunId, windowsEvidence } =
+      /** @type {{workflowRunId: string, windowsEvidence: any}} */ (smoked);
     const attached = async adopted => {
       if (journal)
         await journal.append('windows_published', {
@@ -1696,7 +1707,7 @@ export async function createStepAdapter({
        * `SOTY_RELEASE_MACOS_SERIAL=1` is the way back to one target after the
        * other, each building for itself.
        */
-      const serial = childEnv.SOTY_RELEASE_MACOS_SERIAL === '1';
+      const serial = trustEnv.SOTY_RELEASE_MACOS_SERIAL === '1';
       let stampFile = null;
       if (!serial && targets.some(target => !target.archiveSealed)) {
         const prepared = await substep('macos_package', 'mac-build', {}, () =>
@@ -1845,17 +1856,20 @@ export async function createStepAdapter({
       const waiting = new Promise(resolve => {
         reachedApple = () => resolve(undefined);
       });
-      /** @type {{ok: boolean, error?: unknown} | null} */
-      let firstResult = null;
+      // Held in an object: the checker does not follow an assignment made in a
+      // callback, and would read a plain variable as still unset below.
+      const outcome = {
+        first: /** @type {{ok: boolean, error?: unknown} | null} */ (null)
+      };
       const leading = packageTarget(first, reachedApple)
         .catch(error => fail('GATE_FAILED', messageOf(error)))
         .then(result => {
-          firstResult = result;
+          outcome.first = result;
           reachedApple();
           return result;
         });
       await waiting;
-      if (firstResult && !firstResult.ok) return firstResult;
+      if (outcome.first && !outcome.first.ok) return outcome.first;
       const following = await packageTarget(second).catch(error =>
         fail('GATE_FAILED', messageOf(error))
       );
@@ -2059,7 +2073,8 @@ export async function createStepAdapter({
         { where: 'cloud', load: 'low' },
         attachWindowsInstaller
       );
-      if (published.ok) windowsPublishedEvidence = published.windowsEvidence;
+      if (published.ok)
+        windowsPublishedEvidence = /** @type {{windowsEvidence?: any}} */ (published).windowsEvidence;
       return published;
     },
 
@@ -2338,7 +2353,7 @@ export async function createStepAdapter({
      */
     async early(stepId, _run, { signal = null } = {}) {
       if (!allowRemote) return { ok: true, skipped: true };
-      const seconds = Number.parseInt(childEnv.RELEASE_POLL_SECONDS ?? '30', 10);
+      const seconds = Number.parseInt(trustEnv.RELEASE_POLL_SECONDS ?? '30', 10);
       const pollMs =
         remotePollMs ?? (Number.isFinite(seconds) && seconds >= 15 ? seconds : 30) * 1000;
       if (stepId === 'windows_smoke') {

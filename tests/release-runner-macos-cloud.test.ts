@@ -176,7 +176,7 @@ async function project(
   {
     env = { SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048' } as Record<string, string>,
     allowRemote = true,
-    usedBinding = binding as Record<string, string>,
+    usedBinding = binding as { bindingId: string; kind: string; previewBranch?: string },
     existing = null as string | null
   } = {}
 ) {
@@ -465,7 +465,10 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
         }
       ];
       const { adapter, calls } = await fixture({ script: [red] });
-      const early = await adapter.early('macos_package', {}, { signal: null });
+      const early = (await adapter.early('macos_package', {}, { signal: null })) as {
+        ok: boolean;
+        error: { code: string; subject: string };
+      };
       expect(early).toMatchObject({ ok: false, error: { code: 'GATE_FAILED' } });
       expect(early.error.subject).toContain('macOS workflow run 201 ended failure');
       expect(early.error.subject).toContain('Package, sign and notarize the app');
@@ -775,7 +778,10 @@ describe('the names the hosted build is made of', () => {
       workflowRunId: '7',
       targets: { 'macos-arm64': { image: { name: images.arm64 } } }
     });
-    const refused = (change: (copy: any) => void, binding = asked) => {
+    const refused = (
+      change: (copy: any) => void,
+      binding: typeof asked & { names?: Record<string, string> } = asked
+    ) => {
       const copy = structuredClone(good);
       change(copy);
       expect(() => validateMacosCloudEvidence(copy, binding)).toThrow(
@@ -1052,5 +1058,17 @@ describe('the hosted Mac workflow cannot be started or read by a stranger', () =
     expect(await read('scripts/package-mac.sh')).toContain(
       '"${SOTY_NATIVE_UPDATE_DESCRIPTOR:-}" != release-machine'
     );
+  });
+
+  it('strips the bundled node while it is still signed', async () => {
+    // The first hosted run stopped here. On macOS 15 a file `codesign` has
+    // unsigned is one `strip` refuses ("link edit information does not fill the
+    // __LINKEDIT segment"); the other order works on every machine.
+    const packager = await read('scripts/package-mac.sh');
+    const runtime = '"$app/Contents/Resources/runtime/node"';
+    const stripped = packager.indexOf(`/usr/bin/strip -x ${runtime}`);
+    const unsigned = packager.indexOf(`codesign --remove-signature ${runtime}`);
+    expect(stripped).toBeGreaterThan(-1);
+    expect(unsigned).toBeGreaterThan(stripped);
   });
 });

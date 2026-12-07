@@ -265,7 +265,7 @@ export async function runWorker({
         // Remote work that can start with the run (the hosted Windows build).
         // An adapter without one -- a sandbox rehearsal -- simply has none.
         ...(typeof adapter.early === 'function'
-          ? { early: (stepId, run, options) => adapter.early(stepId, run, options) }
+          ? { early: async (stepId, run, options) => adapter.early?.(stepId, run, options) }
           : {})
       },
       async onStep(event) {

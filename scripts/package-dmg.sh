@@ -16,7 +16,20 @@ node scripts/verify-macos-payload.mjs "$app" --arch="$arch"
 stage="$root/dmg-stage"; rw="$root/Soty-rw.dmg"; rm -rf "$stage"; rm -f "$rw"; mkdir -p "$stage/.background"
 cp -R "$app" "$stage/"; ln -s /Applications "$stage/Applications"
 swiftc packaging/DmgBackground.swift -o "$root/DmgBackground" -framework AppKit; "$root/DmgBackground" "$stage/.background/background.png" "$PWD/apps/web/public/soty-header-logo-light.svg"
-hdiutil create -quiet -srcfolder "$stage" -volname "$volume_name" -fs HFS+ -format UDRW "$rw"
+# A hosted Mac scans a volume the moment it appears, and for a few seconds hdiutil is
+# told the disk is busy. Being told so says nothing about the image: ask again, a
+# little later each time, and only then call it a failure. hdiutil is silent here
+# (-quiet), so the last refusal is named for whoever reads the log.
+hdiutil_patiently() {
+  local attempt
+  for attempt in {1..6}; do
+    hdiutil "$@" && return 0
+    (( attempt == 6 )) || sleep $(( attempt * 2 ))
+  done
+  print -u2 "DMG_HDIUTIL_FAILED: hdiutil $1 did not succeed in 6 attempts"
+  return 1
+}
+hdiutil_patiently create -quiet -ov -srcfolder "$stage" -volname "$volume_name" -fs HFS+ -format UDRW "$rw"
 device=$(hdiutil attach -readwrite -noverify -noautoopen "$rw" | awk '/Apple_HFS/{print $1; exit}')
 mount="/Volumes/$volume_name"
 # Disk Arbitration reports the device before Finder has registered the mounted
@@ -53,7 +66,7 @@ tell application "Finder"
   end tell
 end tell
 APPLESCRIPT
-sync; hdiutil detach -quiet "$device"; hdiutil convert -quiet "$rw" -format UDZO -imagekey zlib-level=9 -o "$dmg"; rm -rf "$stage"; rm -f "$rw"
+sync; hdiutil_patiently detach -quiet "$device"; hdiutil convert -quiet "$rw" -format UDZO -imagekey zlib-level=9 -o "$dmg"; rm -rf "$stage"; rm -f "$rw"
 # 048 FR-004 (T011): with a Developer ID the image is signed, notarized and stapled on
 # its own, after the app inside it was; ad-hoc needs the owner's explicit pre-048 policy
 # and leaves the image unsigned, as every release up to 1.4.x shipped. The digest is

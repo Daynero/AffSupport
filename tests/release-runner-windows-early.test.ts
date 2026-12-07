@@ -323,7 +323,10 @@ describe('the Windows build is started with the release', () => {
         }
       ];
       const { adapter, calls } = await fixture({ script: [red] });
-      const early = await adapter.early('windows_smoke', {}, {});
+      const early = (await adapter.early('windows_smoke', {}, {})) as {
+        ok: boolean;
+        error: { code: string; subject: string };
+      };
       expect(early).toMatchObject({
         ok: false,
         error: {
