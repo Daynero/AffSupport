@@ -8,6 +8,7 @@ import { isLaunchUuid } from '../../../packages/shared/dist/team/launches.js';
 import { QUICK_CATALOG_BATCH_PRODUCTS_MAX } from '../../../packages/shared/dist/team/catalog-video-set.js';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
 import { TeamFunctionError } from '../_shared/errors.ts';
+import { keepLease } from '../_shared/lease-keeper.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
 import { isRecord } from '../_shared/validation.ts';
 import { CatalogStepYield } from './creative-image-pool.ts';
@@ -34,13 +35,69 @@ export const QUICK_CATALOG_TRANSIENT: ReadonlySet<string> = new Set([
   'RATE_LIMITED'
 ]);
 
+function rpcFailure(error: { message?: string }) {
+  return new TeamFunctionError(
+    TEAM_ERROR_CODES.find(code => code === error.message) ?? 'TEAM_TRANSPORT_UNAVAILABLE'
+  );
+}
+
 async function rpc(service: ServiceRpcClient, name: string, args: Record<string, unknown>) {
   const { data, error } = await service.rpc(name, args);
-  if (error)
-    throw new TeamFunctionError(
-      TEAM_ERROR_CODES.find(code => code === error.message) ?? 'TEAM_TRANSPORT_UNAVAILABLE'
-    );
+  if (error) throw rpcFailure(error);
   return data;
+}
+
+/**
+ * False once the database said it has no claim taking `p_room` (PostgREST PGRST202: before
+ * 20261230310000). drive-ops goes out first; until the migration, an invocation claims as
+ * before, without room, instead of failing every claim.
+ */
+let claimTakesRoom = true;
+
+/**
+ * False once the database said it has no lease renewal for quick rows (PGRST202: before
+ * 20261230330000). Its leases are then 180 s and were never renewed: nothing to do.
+ */
+let renewsQuickRows = true;
+
+/**
+ * Renews the lease of a row this invocation is making (20261230330000): true while it still
+ * holds it, false once it does not. Rows are leased for 90 s; a dead invocation's row is free
+ * again within that, instead of the 180 s it was never renewed for.
+ */
+async function renewQuickCatalogRow(
+  service: ServiceRpcClient,
+  owner: string,
+  attemptId: string,
+  ordinal: number
+): Promise<boolean> {
+  if (!renewsQuickRows) return true;
+  const { data, error } = await service.rpc('service_renew_quick_catalog_row', {
+    p_owner: owner,
+    p_attempt: attemptId,
+    p_ordinal: ordinal
+  });
+  if (!error) return data === true;
+  if (error.code !== 'PGRST202') throw rpcFailure(error);
+  renewsQuickRows = false;
+  return true;
+}
+
+async function claimQuickCatalogRows(
+  service: ServiceRpcClient,
+  args: Record<string, unknown>,
+  room: number | null
+) {
+  if (room !== null && claimTakesRoom) {
+    const { data, error } = await service.rpc('service_claim_quick_catalog_rows', {
+      ...args,
+      p_room: room
+    });
+    if (!error) return data;
+    if (error.code !== 'PGRST202') throw rpcFailure(error);
+    claimTakesRoom = false;
+  }
+  return rpc(service, 'service_claim_quick_catalog_rows', args);
 }
 
 export async function admitQuickCatalogs(
@@ -96,6 +153,26 @@ export async function admitQuickCatalogs(
   });
 }
 
+/**
+ * How a drain shares one invocation between its lanes (20261230310000): claims are taken one at
+ * a time (`turn`), each with the products the invocation may still take on (`room`, null when it
+ * holds nothing), and what was claimed is reported before the rows run (`claimed`), with the
+ * due rows the claim left within the products budget (`dueLeft`).
+ */
+export interface QuickCatalogClaimSlot {
+  turn: <T>(claim: () => Promise<T>) => Promise<T>;
+  room: () => number | null;
+  claimed: (products: number, rows: number, dueLeft: number) => void;
+}
+
+/** What a claimed row weighs, as the claim weighs it (private.quick_catalog_row_products). */
+function rowProducts(row: unknown): number {
+  const count = isRecord(row) && isRecord(row.request) ? row.request.productCount : undefined;
+  return typeof count === 'number' && Number.isFinite(count)
+    ? Math.max(1, Math.min(100_000, Math.floor(count)))
+    : 1;
+}
+
 export async function runQuickCatalogRows(
   service: ServiceRpcClient,
   execute: (
@@ -105,19 +182,40 @@ export async function runQuickCatalogRows(
   ) => Promise<unknown>,
   attemptId?: string,
   limit = 4,
-  productBudget: number | null = quickCatalogProductsInFlight()
+  productBudget: number | null = quickCatalogProductsInFlight(),
+  slot?: QuickCatalogClaimSlot
 ) {
   const owner = crypto.randomUUID();
-  const answer = await rpc(service, 'service_claim_quick_catalog_rows', {
-    p_owner: owner,
-    p_limit: limit,
-    ...(attemptId ? { p_attempt: attemptId } : {}),
-    ...(productBudget !== null ? { p_product_budget: productBudget } : {})
+  /** When the claim was sent: no later than the time its lease was granted. */
+  let claimSentAt = Date.now();
+  const answer = await (slot?.turn ?? (<T>(claim: () => Promise<T>) => claim()))(async () => {
+    claimSentAt = Date.now();
+    const reply = await claimQuickCatalogRows(
+      service,
+      {
+        p_owner: owner,
+        p_limit: limit,
+        ...(attemptId ? { p_attempt: attemptId } : {}),
+        ...(productBudget !== null ? { p_product_budget: productBudget } : {})
+      },
+      slot ? slot.room() : null
+    );
+    const rows: unknown = isRecord(reply) ? reply.rows : reply;
+    if (Array.isArray(rows))
+      slot?.claimed(
+        rows.reduce<number>((sum, row) => sum + rowProducts(row), 0),
+        rows.length,
+        isRecord(reply) && Number.isSafeInteger(reply.dueLeft) ? Number(reply.dueLeft) : 0
+      );
+    return reply;
   });
   // With a budget the answer is {rows, deferred}: rows that were due but held back for room.
   const claimed: unknown = isRecord(answer) ? answer.rows : answer;
   const deferred =
     isRecord(answer) && Number.isSafeInteger(answer.deferred) ? Number(answer.deferred) : 0;
+  // Rows too big for what this invocation still holds: another invocation should take them.
+  const roomDeferred =
+    isRecord(answer) && Number.isSafeInteger(answer.roomDeferred) ? Number(answer.roomDeferred) : 0;
   // When the next waiting row of this scope is due again; null when none is waiting.
   const nextDueInMs =
     isRecord(answer) && Number.isSafeInteger(answer.nextDueInMs)
@@ -145,9 +243,18 @@ export async function runQuickCatalogRows(
       let releaseIntent = false;
       let outcome: unknown;
       let videoProgress: { done: number; total: number } | null = null;
+      const attemptId = row.attemptId;
+      const ordinal = Number(row.ordinal);
+      // Held while it is made: a lost renewal is only told, since the creation's own lease
+      // keeps a second invocation from making the same catalog, and the settle refuses a row
+      // this owner no longer holds.
+      const lease = keepLease({
+        since: claimSentAt,
+        renew: () => renewQuickCatalogRow(service, owner, attemptId, ordinal),
+        onLost: () => console.warn('[quick catalogs] row lease lost', attemptId, ordinal)
+      });
       try {
         const { nameSnapshot, ...request } = row.request;
-        const ordinal = Number(row.ordinal);
         if (
           nameSnapshot === undefined ||
           (isRecord(nameSnapshot) && nameSnapshot.catalog === null)
@@ -207,6 +314,8 @@ export async function runQuickCatalogRows(
           code = failure.code;
           retry = failure.retryable || QUICK_CATALOG_TRANSIENT.has(failure.code);
         }
+      } finally {
+        await lease.stop();
       }
       // Still to finish: it stopped to wait (copies, variations) or failed in a way worth a retry.
       const open = !canceledCode(code) && (yielded || (code !== null && retry));
@@ -231,18 +340,11 @@ export async function runQuickCatalogRows(
     })
   );
   // What this pass made, weighed as the claim weighs it (private.quick_catalog_row_products).
-  const products = claimed.reduce<number>((sum, row) => {
-    const count = isRecord(row) && isRecord(row.request) ? row.request.productCount : undefined;
-    return (
-      sum +
-      (typeof count === 'number' && Number.isFinite(count)
-        ? Math.max(1, Math.min(100_000, Math.floor(count)))
-        : 1)
-    );
-  }, 0);
+  const products = claimed.reduce<number>((sum, row) => sum + rowProducts(row), 0);
   return {
     claimed: claimed.length,
     deferred,
+    roomDeferred,
     nextDueInMs,
     products,
     settled: settled.filter(result => result.status === 'fulfilled' && result.value.accepted)
@@ -265,6 +367,19 @@ const canceledCode = (code: string | null) => code === 'PROCESS_CANCELED';
 
 /** How many rows of a batch are made at once, each lane one row at a time. */
 export const QUICK_CATALOG_LANES = 8;
+
+/**
+ * The lanes of one invocation in force: the constant, or the function secret of that name (1–8).
+ * Rows of one invocation share its CPU; with fewer lanes the rest of a batch goes to other
+ * invocations (`fanOut`), so this is set from measurements without a release.
+ */
+export function quickCatalogLanes(): number {
+  const raw = (
+    globalThis as typeof globalThis & { Deno?: { env: { get(name: string): string | undefined } } }
+  ).Deno?.env.get('QUICK_CATALOG_LANES');
+  const value = raw === undefined ? NaN : Number(raw);
+  return Number.isSafeInteger(value) && value >= 1 && value <= 8 ? value : QUICK_CATALOG_LANES;
+}
 /**
  * At most this many products in flight across every lane and every invocation (owner,
  * 2026-12-05: «abc роби, базу не збільшуємо»). On next eight 2 500-product catalogs at once took
@@ -318,13 +433,48 @@ export const QUICK_CATALOG_PRODUCTS_PER_REQUEST = 7_500;
 export const QUICK_CATALOG_QUIET_MS = 30_000;
 
 /**
- * Hands what a drain left to a fresh request at once (migration 20261229110000): the database
- * wakes the recovery route when a row is claimable now or within seconds, at most once per 5 s,
- * so drains ending together never fan out. Best effort: the minute cron is still there.
+ * Products one invocation holds at once (perf/catalog-many, 2026-12-07). A row is checkpoints,
+ * picture draws and sheet rows in the invocation's CPU and memory; on production, batches of
+ * 2–8 catalogs in one invocation ran ~2× in parallel. Past this a lane leaves the next row to
+ * another invocation and wakes one (`fanOut`). An invocation holding nothing takes any row, so a
+ * row of 2 500 runs alone in its own; rows of 100 still fill all eight lanes.
  */
-export async function wakeQuickCatalogs(service: ServiceRpcClient): Promise<boolean> {
+export const QUICK_CATALOG_PRODUCTS_PER_INVOCATION = 2_500;
+
+/** The cap in force: the constant, or the function secret of that name (500–50 000). */
+export function quickCatalogProductsPerInvocation(): number {
+  const raw = (
+    globalThis as typeof globalThis & { Deno?: { env: { get(name: string): string | undefined } } }
+  ).Deno?.env.get('QUICK_CATALOG_PRODUCTS_PER_INVOCATION');
+  const value = raw === undefined ? NaN : Number(raw);
+  return Number.isSafeInteger(value) && value >= 500 && value <= 50_000
+    ? value
+    : QUICK_CATALOG_PRODUCTS_PER_INVOCATION;
+}
+
+/**
+ * Wakes drive-ops `/quick-catalogs/drain` (migrations 20261229110000, 20261230310000) when a row
+ * is claimable now or within seconds.
+ * - A hand-off (what a drain left as it ends): at most once per 5 s, so drains ending together
+ *   never fan out.
+ * - `fanOut`: `invocations` more (1–4) beside a full one, at most once per second.
+ * Best effort: the minute cron is still there.
+ */
+export async function wakeQuickCatalogs(
+  service: ServiceRpcClient,
+  options: { fanOut?: boolean; invocations?: number } = {}
+): Promise<boolean> {
+  const invocations = Math.min(4, Math.max(1, Math.floor(options.invocations ?? 1)));
   try {
-    return (await rpc(service, 'service_wake_quick_catalogs', {})) === true;
+    return (
+      (await rpc(
+        service,
+        'service_wake_quick_catalogs',
+        options.fanOut
+          ? { p_fan_out: true, ...(invocations > 1 ? { p_invocations: invocations } : {}) }
+          : {}
+      )) === true
+    );
   } catch {
     return false;
   }
@@ -345,10 +495,12 @@ export async function wakeQuickCatalogs(service: ServiceRpcClient): Promise<bool
  * not — it ends when nothing is due, and the next minute picks up the rest.
  */
 export async function drainQuickCatalogs(
-  pass: () => Promise<{
+  pass: (slot: QuickCatalogClaimSlot) => Promise<{
     claimed: number;
     /** Rows due but held back for the products budget; another lane is making room. */
     deferred?: number;
+    /** Rows due but too big for what this invocation still holds; another invocation's. */
+    roomDeferred?: number;
     /** When the next waiting row is due again, if the claim said. */
     nextDueInMs?: number | null;
     /** Products of the rows this pass made. */
@@ -362,6 +514,13 @@ export async function drainQuickCatalogs(
     marginMs?: number;
     /** Products after which this drain stops claiming and leaves the rest to the next request. */
     productsPerRequest?: number;
+    /** Products this invocation holds at once; past it a row is another invocation's. */
+    productsPerInvocation?: number;
+    /**
+     * Wakes this many more invocations for rows this one has no lane or room for (throttled by
+     * the database).
+     */
+    fanOut?: (invocations: number) => Promise<unknown>;
     idleMs?: number;
     follow?: boolean;
     quietMs?: number;
@@ -378,8 +537,35 @@ export async function drainQuickCatalogs(
     now() + budget - Math.min(options.marginMs ?? QUICK_CATALOG_CLAIM_MARGIN_MS, budget / 3);
   const idle = options.idleMs ?? QUICK_CATALOG_IDLE_MS;
   const productCap = options.productsPerRequest ?? QUICK_CATALOG_PRODUCTS_PER_REQUEST;
+  const invocationCap = options.productsPerInvocation ?? QUICK_CATALOG_PRODUCTS_PER_INVOCATION;
   let claimed = 0;
   let products = 0;
+  /** Products and rows this invocation is making right now. */
+  let inFlight = 0;
+  let rowsInFlight = 0;
+  /** When this drain last asked for another invocation: at most once per idle period. */
+  let lastFanOut = -Infinity;
+  const fanOut = (invocations: number) => {
+    if (!options.fanOut || now() - lastFanOut < idle) return;
+    lastFanOut = now();
+    void options.fanOut(invocations).catch(() => undefined);
+  };
+  // Claims leave one at a time, so two lanes never both read an empty invocation.
+  let turns: Promise<unknown> = Promise.resolve();
+  const slot: QuickCatalogClaimSlot = {
+    turn: claim => {
+      const next = turns.then(claim);
+      turns = next.catch(() => undefined);
+      return next;
+    },
+    room: () => (inFlight === 0 ? null : Math.max(0, invocationCap - inFlight)),
+    claimed: (count, rows, dueLeft) => {
+      inFlight += count;
+      rowsInFlight += rows;
+      // Every lane busy and rows due: another invocation starts them now, not when a lane frees.
+      if (dueLeft > 0 && rowsInFlight >= lanes) fanOut(Math.ceil(dueLeft / lanes));
+    }
+  };
   /**
    * Something was left when the drain ended: rows held back for room, a waiting row due soon,
    * or a lane stopped by the clock. The caller then wakes the next request instead of leaving
@@ -397,7 +583,9 @@ export async function drainQuickCatalogs(
         unfinished = true;
         return;
       }
-      const result = await pass();
+      const result = await pass(slot);
+      inFlight = Math.max(0, inFlight - (result.products ?? 0));
+      rowsInFlight = Math.max(0, rowsInFlight - result.claimed);
       claimed += result.claimed;
       products += result.products ?? 0;
       for (const row of result.rows) {
@@ -406,6 +594,14 @@ export async function drainQuickCatalogs(
       }
       if (result.claimed > 0) {
         lastClaimAt = now();
+        continue;
+      }
+      // Too big for this invocation: another one takes it now, and this lane waits for room
+      // here in case none comes (the database throttles the wake, so lanes never fan out more
+      // than one invocation a second).
+      if ((result.roomDeferred ?? 0) > 0) {
+        fanOut(1);
+        await sleep(idle);
         continue;
       }
       // Held back for room, not idle: the rows in flight finish and free it. Waits as long as

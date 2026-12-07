@@ -57,8 +57,9 @@ import { runLaunchCleanupTick, runLaunchVideoCleanupTick } from '../drive-ops/la
 /**
  * The catalog updater's scheduled worker (feature 023).
  *
- * Called every ten seconds by `private.invoke_catalog_updater_worker` when an updater is due or a
- * retry is waiting. It authenticates with the catalog-sync worker secret — function secrets are
+ * Called by `private.invoke_catalog_updater_worker` when an updater is due or a retry is waiting:
+ * every minute (pg_cron), every 10 s when due work waited (`private.recovery_safety_net`), and
+ * by a tick that leaves rounds behind (`service_continue_catalog_updater`). It authenticates with the catalog-sync worker secret — function secrets are
  * project-wide, and a second secret would need a manual step in production.
  */
 
