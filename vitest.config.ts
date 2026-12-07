@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import BalancedSequencer from './tests/support/balanced-sequencer';
 
 // Never inherit the user's normal application profile in a test worker.
 const stateNamespace = `Soty Verification-${randomUUID()}`;
@@ -42,6 +43,9 @@ export default defineConfig({
      * to forget; it is inert in the node environment.
      */
     setupFiles: ['tests/support/setup-dom.ts'],
+
+    // CI splits the suite into shards of equal duration, not of equal file count.
+    sequence: { sequencer: BalancedSequencer },
 
     /**
      * The end-to-end suites boot a real Agent process that binds a port and owns temporary
