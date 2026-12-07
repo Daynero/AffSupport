@@ -36,7 +36,7 @@ export const WRANGLER = 'wrangler@4.112.0';
 export const PRODUCTION_BRANCH = 'main';
 
 /** The default uploader: the pinned wrangler, no shell, output to the terminal. */
-export function wranglerUpload({ directory, project, branch }) {
+export function wranglerUpload({ directory, project, branch, commitHash = null, cwd = undefined }) {
   return spawnSync(
     'npx',
     [
@@ -48,9 +48,10 @@ export function wranglerUpload({ directory, project, branch }) {
       '--project-name',
       project,
       '--branch',
-      branch
+      branch,
+      ...(commitHash ? ['--commit-hash', commitHash] : [])
     ],
-    { shell: false, stdio: 'inherit' }
+    { shell: false, stdio: 'inherit', cwd }
   );
 }
 
@@ -251,6 +252,174 @@ export async function recordNextPublication(options, build) {
   await appendHistory(ctx.dir, { op: 'publish', at: record.deployedAt, to: record, result: 'ok' });
   await pruneBundles(ctx.dir, state);
   return state;
+}
+
+/** How long a quick publication waits to see its bytes served: seconds, not minutes. */
+export const QUICK_LIVE_ATTEMPTS = 6;
+
+/**
+ * The one way web bytes reach a Cloudflare Pages origin.
+ *
+ * Release 1.8.1 stopped at promote because production served a bundle the
+ * channel had never seen: web fixes had gone out through paths that uploaded
+ * and recorded nothing, so neither promote nor adopt-live could tell what
+ * production was. Every publisher now comes through here, and every upload
+ * leaves the bundle in the channel archive and a line in its history:
+ *
+ * - `full` / `web-only` on next: the release candidate (`state.next`), as
+ *   deploy-web always recorded it.
+ * - `next-quick` on next: archived and in history, but deliberately not a
+ *   candidate -- next:quick keeps promote closed until a full release, and
+ *   recording it as `state.next` would open it.
+ * - `prod-hotfix` on production: the emergency web fix stays one command, and
+ *   becomes production in the channel, the build it replaced moving to
+ *   `previous` so rollback returns to it.
+ *
+ * The record is written once the provider accepted the upload, whether or not
+ * the origin already serves it: the bytes are on their way, and a record that
+ * waited for the CDN would be the drift this exists to prevent. `live` in the
+ * result says whether they were seen. The caller holds the web release lock.
+ *
+ * @param {any} options channel options (root, binding, ...)
+ * @param {{
+ *   channel: 'next' | 'production', directory: string, sourceSha: string | null,
+ *   manifestSha?: string | null, kind: 'full' | 'web-only' | 'next-quick' | 'prod-hotfix',
+ *   commitHash?: string | null, cwd?: string
+ * }} build
+ * @returns {Promise<{record: object | null, live: boolean | null, recorded: boolean, warning?: string}>}
+ */
+export async function publishWeb(options, build) {
+  const ctx = await channelContext(options);
+  const quick = build.kind === 'next-quick';
+  if ((build.kind === 'prod-hotfix') !== (build.channel === 'production'))
+    throw new ChannelError(
+      'CHANNEL_PUBLISH_INVALID',
+      `${build.kind} does not go to ${build.channel}`
+    );
+  let described = null;
+  try {
+    described = await describeBundle(build.directory, { publicKeySpki: ctx.publicKeySpki });
+  } catch (error) {
+    // A quick build whose manifest the channel cannot read still publishes, as
+    // it did before the channel knew about it; anything bound for a record does not.
+    if (!quick) throw error;
+  }
+  const at = ctx.now();
+  const record = described && {
+    ...described,
+    sourceSha: build.sourceSha,
+    manifestSha: build.manifestSha ?? null,
+    deployedAt: at,
+    kind: build.kind
+  };
+  // The bytes that leave are the archived copy, so the archive is what was served.
+  const directory = described
+    ? await archiveBundle(ctx.dir, build.directory, described.outputDigest)
+    : build.directory;
+  const result = await ctx.upload({
+    directory,
+    project: ctx.binding.cloudflareProject,
+    branch: branchOf(ctx, build.channel),
+    commitHash: build.commitHash ?? null,
+    cwd: build.cwd
+  });
+  if (result?.status !== 0) {
+    await appendHistory(ctx.dir, {
+      op: 'publish',
+      at,
+      channel: build.channel,
+      kind: build.kind,
+      result: 'failed',
+      ...(record ? { to: record } : {})
+    });
+    throw new ChannelError(
+      'CHANNEL_DEPLOY_FAILED',
+      `upload to ${originOf(ctx, build.channel)} did not confirm success; nothing was recorded`
+    );
+  }
+  if (!record) {
+    await appendHistory(ctx.dir, {
+      op: 'publish',
+      at,
+      channel: build.channel,
+      kind: build.kind,
+      result: 'unrecorded'
+    });
+    return {
+      record: null,
+      live: null,
+      recorded: false,
+      warning: 'the bundle has no readable signed manifest; published without a channel record'
+    };
+  }
+  const state = await readState(ctx.dir);
+  if (build.kind === 'prod-hotfix') {
+    if (state.production && state.production.outputDigest !== record.outputDigest)
+      state.previous = [state.production, ...state.previous].slice(0, PREVIOUS_KEPT);
+    state.production = record;
+  } else if (!quick) {
+    const previous = state.next?.status === 'testing' ? state.next : null;
+    state.next = {
+      status: 'testing',
+      build: record,
+      builds: previous ? previous.builds + 1 : 1,
+      startedAt: previous ? previous.startedAt : record.deployedAt
+    };
+  }
+  if (!quick) await writeState(ctx.dir, state);
+  await appendHistory(ctx.dir, {
+    op: build.kind === 'prod-hotfix' ? 'hotfix' : 'publish',
+    at,
+    channel: build.channel,
+    to: record,
+    result: 'ok'
+  });
+  await pruneBundles(ctx.dir, state);
+  const live = await waitForLive(
+    quick ? { ...ctx, liveAttempts: Math.min(ctx.liveAttempts, QUICK_LIVE_ATTEMPTS) } : ctx,
+    build.channel,
+    record
+  );
+  return {
+    record,
+    live,
+    recorded: true,
+    ...(live
+      ? {}
+      : {
+          warning: `${originOf(ctx, build.channel)} does not serve the new bundle yet; check release:channel status in a minute`
+        })
+  };
+}
+
+/**
+ * The emergency web fix: straight to production, recorded.
+ *
+ * Kept one command on purpose -- a broken site cannot wait for next and a full
+ * release -- but it goes through {@link publishWeb}, so production after it is
+ * what the channel says, and rollback returns to what it replaced.
+ *
+ * @param {any} options
+ * @param {{confirm?: boolean, directory: string, sourceSha: string | null}} flags
+ */
+export async function hotfix(options, { confirm = false, directory, sourceSha }) {
+  const ctx = await channelContext(options);
+  const described = await describeBundle(directory, { publicKeySpki: ctx.publicKeySpki });
+  const state = await readState(ctx.dir);
+  const plan = {
+    from: state.production,
+    to: { ...described, sourceSha },
+    summary: `Викласти ${described.version} (збірка ${described.buildId}) просто на ${ctx.binding.siteOrigin}, повз next`
+  };
+  if (!confirm) return { confirmed: false, ...plan, state };
+  return withLock(ctx, 'release-channel-hotfix', async () => {
+    const published = await publishWeb(
+      { ...options, dir: ctx.dir },
+      { channel: 'production', directory, sourceSha, kind: 'prod-hotfix' }
+    );
+    const smoke = await ctx.smoke({ root: ctx.root, channel: 'production' });
+    return { confirmed: true, ...plan, ...published, smoke, state: await readState(ctx.dir) };
+  });
 }
 
 /** @param {any} options @param {{confirm?: boolean}} [flags] */

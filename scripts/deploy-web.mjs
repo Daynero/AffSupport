@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import {
   appendFileSync,
   cpSync,
@@ -15,7 +15,7 @@ import { writeWebMarker, outputDigest } from './release-web-meta.mjs';
 import { createHash } from 'node:crypto';
 import { acquireWebReleaseLock, assertWebReleaseUnlocked } from './lib/web-only-lock.mjs';
 import { bundlesToKeep, parseHistory } from './lib/web-rollback.mjs';
-import { recordNextPublication } from './lib/release-channel/operations.mjs';
+import { publishWeb, wranglerUpload } from './lib/release-channel/operations.mjs';
 
 /**
  * Deploys the built web bundle to the destination its binding names.
@@ -36,7 +36,6 @@ import { recordNextPublication } from './lib/release-channel/operations.mjs';
  * nothing here that could rewrite a frozen artifact on its way out.
  */
 
-const WRANGLER = 'wrangler@4.112.0';
 const BUNDLE = 'apps/web/dist';
 const HISTORY = 'release/automation/web-deployments.jsonl';
 const ARCHIVE = 'release/automation/bundles';
@@ -116,21 +115,34 @@ if (import.meta.url === new URL(`file://${process.argv[1]}`).href) {
       `Deploying ${binding.bindingId} → Cloudflare project ${binding.cloudflareProject} branch ${branch} ` +
         `(${destinationOrigin}; source ${marker.sourceSha.slice(0, 12)}, bundle ${marker.outputDigest.slice(0, 12)}).\n`
     );
-    const result = spawnSync(
-      'npx',
-      [
-        '--yes',
-        WRANGLER,
-        'pages',
-        'deploy',
-        destination,
-        '--project-name',
-        binding.cloudflareProject,
-        '--branch',
+    // A binding with next goes through the channel, which archives and records
+    // what it uploads; a sandbox written before 051 uploads as it always did.
+    let published = null;
+    let result;
+    if (binding.previewBranch) {
+      try {
+        published = await publishWeb(
+          { root: process.cwd(), binding },
+          {
+            channel: 'next',
+            directory: destination,
+            sourceSha: marker.sourceSha,
+            manifestSha: marker.manifestSha,
+            kind: webProof ? 'web-only' : 'full'
+          }
+        );
+        result = { status: 0 };
+      } catch (error) {
+        process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+        result = { status: 1 };
+      }
+    } else {
+      result = wranglerUpload({
+        directory: destination,
+        project: binding.cloudflareProject,
         branch
-      ],
-      { shell: false, stdio: 'inherit' }
-    );
+      });
+    }
 
     // A successful upload advances history; its exact bytes were frozen before upload. Rolling back then means redeploying bytes this project has
     // actually served, rather than rebuilding from source and shipping something
@@ -150,16 +162,8 @@ if (import.meta.url === new URL(`file://${process.argv[1]}`).href) {
       );
       for (const entry of readdirSync(ARCHIVE))
         if (!keep.has(entry)) rmSync(path.join(ARCHIVE, entry), { recursive: true, force: true });
-      if (binding.previewBranch) {
-        await recordNextPublication(
-          { root: process.cwd(), binding },
-          {
-            directory: destination,
-            sourceSha: marker.sourceSha,
-            manifestSha: marker.manifestSha,
-            kind: webProof ? 'web-only' : 'full'
-          }
-        );
+      if (published) {
+        if (published.warning) process.stderr.write(`УВАГА: ${published.warning}\n`);
         process.stdout.write(
           `\nТестова версія опублікована: ${binding.previewSiteOrigin}\n` +
             'Основний сайт не змінено. Коли версія гарна: npm run release:channel -- promote --confirm\n'

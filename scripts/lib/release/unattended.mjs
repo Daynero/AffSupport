@@ -152,7 +152,7 @@ export async function checkGitHub({ env = process.env, run = exec } = {}) {
 /** The wrangler the deploy step pins, read from it so the two cannot drift. */
 export function wranglerPackage(cwd = process.cwd()) {
   try {
-    return readFileSync(path.join(cwd, 'scripts/deploy-web.mjs'), 'utf8').match(/const WRANGLER = '([^']+)'/u)?.[1] ?? 'wrangler';
+    return readFileSync(path.join(cwd, 'scripts/lib/release-channel/operations.mjs'), 'utf8').match(/const WRANGLER = '([^']+)'/u)?.[1] ?? 'wrangler';
   } catch {
     return 'wrangler';
   }

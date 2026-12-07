@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
 import { open, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -14,7 +13,6 @@ import {
 } from './lib/web-rollback.mjs';
 import { acquireWebReleaseLock, assertWebReleaseUnlocked } from './lib/web-only-lock.mjs';
 
-const WRANGLER = 'wrangler@4.112.0';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MANIFEST = '.well-known/wishly/stable.json';
 const MAX_MANIFEST_BYTES = 1024 * 1024;
@@ -55,22 +53,10 @@ function assertDeploymentIdentity(deployment) {
     throw new Error('ROLLBACK_HISTORY_INVALID: deployment has no valid immutable identity');
 }
 
-function upload({ directory, binding }) {
-  return spawnSync(
-    'npx',
-    [
-      '--yes',
-      WRANGLER,
-      'pages',
-      'deploy',
-      directory,
-      '--project-name',
-      binding.cloudflareProject,
-      '--branch',
-      'main'
-    ],
-    { shell: false, stdio: 'inherit' }
-  );
+/** The channel's uploader: one place in the repository spells a Pages deploy. */
+async function upload({ directory, binding }) {
+  const { wranglerUpload } = await import('./lib/release-channel/operations.mjs');
+  return wranglerUpload({ directory, project: binding.cloudflareProject, branch: 'main' });
 }
 
 /**

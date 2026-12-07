@@ -69,7 +69,7 @@ export function assertBuildRecord(record) {
     typeof r.buildId !== 'string' ||
     typeof r.deployedAt !== 'string' ||
     !Number.isFinite(Date.parse(String(r.deployedAt))) ||
-    !['full', 'web-only', 'adopted'].includes(String(r.kind))
+    !['full', 'web-only', 'adopted', 'prod-hotfix'].includes(String(r.kind))
   )
     throw new ChannelError('CHANNEL_STATE_INVALID', 'a build record is malformed');
   return /** @type {BuildRecord} */ (record);
@@ -319,7 +319,7 @@ export async function pruneBundles(dir, state) {
  * @typedef {{
  *   outputDigest: string, indexDigest: string, manifestDigest: string,
  *   sourceSha: string|null, manifestSha?: string|null, version: string, buildId: string,
- *   deployedAt: string, kind: 'full'|'web-only'|'adopted'
+ *   deployedAt: string, kind: 'full'|'web-only'|'adopted'|'prod-hotfix'
  * }} BuildRecord
  * @typedef {{
  *   schemaVersion: 1,
