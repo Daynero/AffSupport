@@ -119,6 +119,12 @@ async function lapsed(job: string, seconds: number) {
     await db.root('set session_replication_role = origin');
   }
 }
+/** Out of the next test's way: a member holding a live lease is refused another (member_busy). */
+const park = (job: string) =>
+  db.root(
+    "update private.catalog_restitch_jobs set state='queued',lease_owner=null,lease_token_hash=null,lease_expires_at=null,next_attempt_at='infinity' where catalog_material_id=$1",
+    [job]
+  );
 const lapses = async (job: string) =>
   (
     await db.root<{ n: number }>(
@@ -165,6 +171,30 @@ it('takes a lapsed lease back at once the first time, then after a growing pause
   );
   expect(await lapses(job)).toBe(0);
   expect((await claim())?.jobId).toBe(job);
+  await park(job);
+});
+
+it('never holds a round past its own wait: a job in its pause is not a copy in progress', async () => {
+  const job = await catalogWithJob();
+  await db.asUser(OWNER, 'select public.run_team_catalog_update_now($1,$2)', [team, [job]]);
+  expect((await claim())?.jobId).toBe(job);
+  await lapsed(job, 1);
+  expect((await claim())?.jobId).toBe(job);
+  await lapsed(job, 1);
+  expect(await claim()).toBeNull(); // in its one-minute pause
+
+  // The one-off update waits 30 minutes for a copy that is running; a paused job is not one,
+  // so after its wait the round takes the catalog with the video it has.
+  await db.root(
+    "update public.team_catalog_updater_items set round_due_at=now()-interval '31 minutes' where catalog_material_id=$1",
+    [job]
+  );
+  const claimed = await db.root<{ catalog_material_id: string; spare_material_id: string | null }>(
+    'select catalog_material_id,spare_material_id from public.service_claim_catalog_updater_items($1,10,60)',
+    ['worker-l']
+  );
+  expect(claimed).toEqual([{ catalog_material_id: job, spare_material_id: null }]);
+  await park(job);
 });
 
 it('waits 30 minutes at most', async () => {
