@@ -608,6 +608,44 @@ final class LocatorTests: XCTestCase {
         "schemaVersion": 1, "runDirectory": elsewhere.path, "state": "completed", "expiresAt": expires
       ]).write(to: global)
       XCTAssertEqual(locator.pointedDirectories().map(\.path).contains(elsewhere.path), followed, expires)
+      XCTAssertEqual(locator.globalPointedDirectory()?.path == elsewhere.path, followed, expires)
     }
+  }
+}
+
+final class AloneReadTests: XCTestCase {
+  /// The poll's read: one run and its own runner root, history cached between refreshes.
+  func testARunIsReadWithItsSiblingsAsHistory() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("alone-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: root) }
+    func write(_ id: String, lines: [(Double, String, String?, [String: Any])]) throws -> URL {
+      let directory = root.appendingPathComponent(id, isDirectory: true)
+      try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+      let text = lines.enumerated().map { index, line -> String in
+        var payload = line.3
+        if let step = line.2 { payload["stepId"] = step }
+        let event: [String: Any] = [
+          "schemaVersion": 1, "runId": id, "sequence": index + 1, "type": line.1, "payload": payload,
+          "timestamp": ISODate.fractional.string(from: Date().addingTimeInterval(line.0 * 60))
+        ]
+        return String(data: try! JSONSerialization.data(withJSONObject: event), encoding: .utf8)!
+      }.joined(separator: "\n")
+      try Data((text + "\n").utf8).write(to: directory.appendingPathComponent("journal.ndjson"))
+      return directory
+    }
+    // Five earlier runs whose preparation took 10 minutes: enough to replace the fallback.
+    for n in 0..<5 {
+      _ = try write("00000000-0000-4000-8000-00000000000\(n)", lines: [
+        (-600, "step_started", "prepare", [:]), (-590, "step_completed", "prepare", ["durationMs": 600_000])
+      ])
+    }
+    let current = try write("00000000-0000-4000-8000-000000000009", lines: [
+      (-1, "worker_started", nil, ["pid": 1]), (-0.5, "step_started", "prepare", [:])
+    ])
+    let engine = MonitorEngine(locator: RunLocator(roots: [], globalPointer: URL(fileURLWithPath: "/dev/null")))
+    let reading = engine.read(directory: current, now: Date(), historyEvery: 600)
+    XCTAssertEqual(reading.status.stepTitle, StepCatalog.info("prepare").title)
+    XCTAssertEqual(engine.history(except: current).expectedSeconds("prepare"), 600, accuracy: 1)
   }
 }

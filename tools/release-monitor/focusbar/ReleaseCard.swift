@@ -26,6 +26,9 @@ final class ReleaseWatch: ObservableObject {
     private var asking = false
     private var held: [Notice] = []
     private var lastSettings = Date.distantPast
+    private var lastScan = Date.distantPast
+    /// The run the last scan of the roots found worth a card; touched only from `queue`.
+    private var scanned: URL?
 
     func start() {
         checkSettings()
@@ -41,14 +44,30 @@ final class ReleaseWatch: ObservableObject {
     func seenFlash() { flashing = false }
     private static func key(_ s: ReleaseStatus) -> String { s.runId + ":" + s.phase.rawValue }
 
+    /// Each poll reads the run the runner's pointer names (one small file in
+    /// Application Support, then that run). Only with no pointer are the
+    /// runner roots listed, at most once a minute: they live on a removable
+    /// disk. All of it off the main thread; a read stuck on the disk or on a
+    /// macOS permission question leaves the card as it was and FocusBar responsive.
     private func poll() {
         guard !reading else { return }
         reading = true
+        let scan = Date().timeIntervalSince(lastScan) >= 60
         queue.async { [weak self] in
             guard let self else { return }
             let now = Date()
-            let found = self.engine.read(now:now)
+            var found: MonitorEngine.Reading?
+            if let pointed = self.engine.locator.globalPointedDirectory(now:now) {
+                found = self.engine.read(directory:pointed,now:now,historyEvery:600)
+            } else if scan {
+                found = self.engine.locator.current().map { self.engine.read(directory:$0,now:now,historyEvery:600) }
+                // Between scans only a run worth a card is read again.
+                self.scanned = found.flatMap { ReleaseCard.shows($0.status,now:now) ? $0.status.directory : nil }
+            } else if let scanned = self.scanned {
+                found = self.engine.read(directory:scanned,now:now,historyEvery:600)
+            }
             DispatchQueue.main.async {
+                if scan { self.lastScan = now }
                 self.reading = false
                 self.now = now
                 var shown = found.map(\.status).flatMap { ReleaseCard.shows($0,now:now) ? $0 : nil }

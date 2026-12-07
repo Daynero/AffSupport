@@ -6,6 +6,7 @@ public final class MonitorEngine {
   public let locator: RunLocator
   private var journals: [String: (modified: Date, events: [JournalEvent])] = [:]
   private var resources: [String: (modified: Date, events: [JournalEvent])] = [:]
+  private var alone: [String: (at: Date, model: DurationModel)] = [:]
 
   public init(locator: RunLocator) { self.locator = locator }
 
@@ -21,6 +22,22 @@ public final class MonitorEngine {
     let files = RunFileReader.read(current)
     let model = durations(from: all.filter { $0.standardizedFileURL != current.standardizedFileURL })
     let status = StatusDeriver.derive(files, model: model, now: now, processAlive: Self.processAlive)
+    return Reading(status: status, files: files)
+  }
+
+  /// One run, now, without scanning the configured roots: its history comes
+  /// from its own runner root and is refreshed every `historyEvery` seconds.
+  /// The read a poll can afford on a slow or removable disk.
+  public func read(directory: URL, now: Date, historyEvery: TimeInterval) -> Reading {
+    let key = directory.standardizedFileURL.path
+    if alone[key].map({ now.timeIntervalSince($0.at) >= historyEvery }) ?? true {
+      let siblings = RunLocator(
+        roots: [directory.deletingLastPathComponent().path], globalPointer: URL(fileURLWithPath: "/dev/null")
+      ).runDirectories().filter { $0.standardizedFileURL.path != key }
+      alone[key] = (now, durations(from: siblings))
+    }
+    let files = RunFileReader.read(directory)
+    let status = StatusDeriver.derive(files, model: alone[key]!.model, now: now, processAlive: Self.processAlive)
     return Reading(status: status, files: files)
   }
 

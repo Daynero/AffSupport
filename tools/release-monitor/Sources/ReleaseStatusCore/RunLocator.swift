@@ -73,17 +73,25 @@ public struct RunLocator {
     }
   }
 
+  /// The run the machine-wide pointer names, if it is current: read without
+  /// listing any root, so a poll touches one small file in Application Support.
+  public func globalPointedDirectory(now: Date = Date()) -> URL? {
+    guard let data = try? Data(contentsOf: globalPointer),
+      let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], Self.live(raw, now: now),
+      let path = raw["runDirectory"] as? String
+    else { return nil }
+    let directory = URL(fileURLWithPath: path, isDirectory: true)
+    return Self.isRunDirectory(directory) ? directory : nil
+  }
+
+  /// A finished run's pointer stays for a while with `expiresAt`; past it, there is no pointer.
+  static func live(_ raw: [String: Any], now: Date) -> Bool {
+    ISODate.parse(raw["expiresAt"]).map { $0 > now } ?? true
+  }
+
   func pointedDirectories(now: Date = Date()) -> [URL] {
-    var result: [URL] = []
-    // A finished run's pointer stays for a while with `expiresAt`; past it, there is no pointer.
-    let live = { (raw: [String: Any]) in ISODate.parse(raw["expiresAt"]).map { $0 > now } ?? true }
-    if let data = try? Data(contentsOf: globalPointer),
-      let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], live(raw),
-      let path = raw["runDirectory"] as? String,
-      Self.isRunDirectory(URL(fileURLWithPath: path, isDirectory: true))
-    {
-      result.append(URL(fileURLWithPath: path, isDirectory: true))
-    }
+    var result = globalPointedDirectory(now: now).map { [$0] } ?? []
+    let live = { (raw: [String: Any]) in Self.live(raw, now: now) }
     for root in expandedRoots() {
       guard let data = try? Data(contentsOf: root.appendingPathComponent("current-release.json")),
         let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], live(raw),
