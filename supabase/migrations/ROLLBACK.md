@@ -4865,3 +4865,11 @@ p_marker)`, which reads the product count and settings snapshot of the round's p
 `private.catalog_update_reconciliations` (by catalog and marker) and calls the unchanged v1. Undo:
 drop the function. The Edge Function of this branch falls back to v1 with the snapshot when v2
 is missing (PostgREST PGRST202), so it may stay; no data changes.
+
+## 20261230230000 — the cleanup fence skips the row while nothing waits for cleanup
+
+Replaces `private.guard_task_cleanup_reference()` with the same body behind an early
+`return new` when no `private.task_attachment_cleanup` row is `waiting` or `claimed`. Undo: put back
+the body from 20261205122000 (`create or replace`, same signature; trigger bindings unchanged). No
+data changes. Race check against the old body (same outcome in all six interleavings, including a
+claim holding the material lock): /Volumes/LaCie/DevData/Soty/perf-team/catalog-big/fence-race/.
