@@ -192,15 +192,26 @@ public enum StatusDeriver {
     var retry: [String: (attempt: Int, max: Int)] = [:]
     var earlyRemoteAt: [String: Date] = [:]
     var remoteDone = Set<String>()
+    var laneDoneAt: [String: Date] = [:]
+    var openSubsteps: [String: [String: Int]] = [:]
+    var substepCount = 0
     var remoteFailure: (index: Int, event: JournalEvent)?
-    // The Mac built on GitHub: the verdict waits for it, and it does not load this Mac.
+    // A step run wholly on GitHub does not load this Mac.
     let cloudSteps = Set(events.compactMap { event -> String? in
-      if event.type == "step_started", event.whereRuns == "cloud" { return event.stepId }
-      if event.type == "substep_started", let sub = event.substepId { return StepCatalog.cloudLanes[sub] }
-      return nil
+      event.type == "step_started" && event.whereRuns == "cloud" ? event.stepId : nil
     })
+    // A step whose build starts on GitHub with the run; the verdict waits for the Mac's.
+    let lanedSteps = Set(events.compactMap { event -> String? in
+      event.type == "substep_started" ? event.substepId.flatMap { StepCatalog.cloudLanes[$0] } : nil
+    })
+    // The load this run's runner declares for each step it started.
+    var declaredNow: [String: MacLoad] = [:]
+    for event in events where event.type == "step_started" {
+      if let id = event.stepId, let load = event.load.flatMap(MacLoad.init(rawValue:)) { declaredNow[id] = load }
+    }
     var verdictAfter: String? =
-      givesVerdict ? (cloudSteps.contains("macos_package") ? "macos_package" : StepCatalog.verdictAfter) : nil
+      givesVerdict
+      ? (cloudSteps.union(lanedSteps).contains("macos_package") ? "macos_package" : StepCatalog.verdictAfter) : nil
     var verdictEvent: (index: Int, event: JournalEvent)?
     var lastAttention: (index: Int, event: JournalEvent)?
     var lastResumeIndex = -1
@@ -235,12 +246,22 @@ public enum StatusDeriver {
         if let after = event.afterStepId { verdictAfter = after }
       case "substep_started":
         // A cloud lane dispatched with the run: its step waits on it later.
-        if let sub = event.substepId, let id = StepCatalog.cloudLanes[sub], running[id] == nil, !done.contains(id) {
-          remote.insert(id)
-          if earlyRemoteAt[id] == nil { earlyRemoteAt[id] = event.timestamp }
+        if let sub = event.substepId, let id = StepCatalog.cloudLanes[sub] {
+          if running[id] == nil, !done.contains(id) {
+            remote.insert(id)
+            if earlyRemoteAt[id] == nil { earlyRemoteAt[id] = event.timestamp }
+          }
+        } else if let sub = event.substepId, let id = event.stepId {
+          substepCount += 1
+          openSubsteps[id, default: [:]][sub] = substepCount
         }
       case "substep_completed":
-        if let sub = event.substepId, let id = StepCatalog.cloudLanes[sub] { remoteDone.insert(id) }
+        if let sub = event.substepId, let id = StepCatalog.cloudLanes[sub] {
+          remoteDone.insert(id)
+          if laneDoneAt[id] == nil { laneDoneAt[id] = event.timestamp }
+        } else if let sub = event.substepId, let id = event.stepId {
+          openSubsteps[id]?[sub] = nil
+        }
       case "attention_needed" where advisoryCodes.contains(event.code ?? ""):
         advisories.removeAll { $0.code == event.code }
         advisories.append(
@@ -312,14 +333,20 @@ public enum StatusDeriver {
     }
     for id in plan {
       let before = remaining
+      // Of a laned step's time, the wait for its cloud build leaves the Mac free.
+      var laneWait = 0.0
       owner = id
       defer {
         if id == verdictAfter { untilVerdict = remaining }
-        let share = remaining - before
+        occupy(.low, min(laneWait, remaining - before))
+        let share = max(0, remaining - before - laneWait)
         // A step whose shape is known (from its substeps last time) lends
         // its time to that shape, so a Mac build shows its waits on Apple as
         // the cloud's. A running step continues from as far as it has got.
-        let shape = cloudSteps.contains(id) ? [] : model.profiles[id] ?? []
+        // Until a laned run has been learned, the profile is the old full local build's.
+        let stale = lanedSteps.contains(id) && !model.laned.contains(id)
+        let shape = cloudSteps.contains(id) || stale ? [] : model.profiles[id] ?? []
+        let load = stale ? declaredNow[id] ?? .medium : model.load(id)
         let length = shape.reduce(0) { $0 + $1.seconds }
         if share > 0, length > 0 {
           let expected = model.expectedSeconds(id)
@@ -335,33 +362,45 @@ public enum StatusDeriver {
           if restLength > 0 {
             for segment in rest { occupy(segment.load, share * segment.seconds / restLength) }
           } else {
-            occupy(shape.last?.load ?? model.load(id), share)
+            occupy(shape.last?.load ?? load, share)
           }
         } else {
-          occupy(cloudSteps.contains(id) ? .low : model.load(id), share)
+          occupy(cloudSteps.contains(id) ? .low : load, share)
         }
       }
-      let expected = model.expectedSeconds(id)
+      let laneSeconds = model.expectedSeconds(id)
+      // A laned step works on this Mac after its cloud build: signing, Apple, the DMG.
+      let tail = earlyRemoteAt[id] != nil && !cloudSteps.contains(id) ? model.expectedTail(id) : 0
+      let expected = laneSeconds + tail
       total += expected
-      let remoteLeft: Double? = earlyRemoteAt[id].map { started in
-        remoteDone.contains(id) ? 0 : max(0, expected - now.timeIntervalSince(started))
+      let laneLeft: Double? = earlyRemoteAt[id].map { started in
+        remoteDone.contains(id) ? 0 : max(0, laneSeconds - now.timeIntervalSince(started))
       }
       if done.contains(id) {
         progressed += expected
       } else if let started = running[id] {
         let elapsed = max(0, now.timeIntervalSince(started))
-        if let remoteLeft {
-          progressed += max(0, expected - remoteLeft) * 0.95
-          remaining += max(remoteLeft, 60)
+        if let laneLeft {
+          // The tail starts when both the step and its cloud build are there.
+          let tailFrom = laneDoneAt[id].map { max($0, started) }
+          let tailGone = tailFrom.map { max(0, now.timeIntervalSince($0)) } ?? 0
+          let tailLeft = max(0, tail - tailGone)
+          let left = laneLeft + tailLeft
+          progressed += max(0, expected - left) * 0.95
+          remaining += max(left, 60)
+          laneWait = laneLeft
+          if tail > 0, tailGone > max(tail * 1.25, tail + 10 * 60) { overrun = true }
         } else {
           progressed += min(elapsed, expected * 0.95)
           remaining += max(expected - elapsed, 60)
           let slow = max(expected, StepCatalog.info(id).slowSeconds)
           if elapsed > max(slow * 1.25, slow + 10 * 60) { overrun = true }
         }
-      } else if let remoteLeft {
-        progressed += max(0, expected - remoteLeft) * 0.95
-        remaining += max(remoteLeft - remaining, 30)
+      } else if let laneLeft {
+        // The cloud build runs beside the steps before it; only what outlasts them waits.
+        progressed += max(0, laneSeconds - laneLeft) * 0.95
+        laneWait = max(laneLeft - remaining, 0)
+        remaining += max(laneWait + tail, 30)
       } else {
         remaining += expected
       }
@@ -518,7 +557,10 @@ public enum StatusDeriver {
       return status
     }
 
-    status.detail = Wording.stepDetail(currentId, remote: remote.contains(currentId))
+    let innermost = Substeps.innermost(openSubsteps[currentId] ?? [:], order: { $0 }).last?.id
+    status.detail = Wording.stepDetail(
+      currentId, remote: remote.contains(currentId) && !remoteDone.contains(currentId),
+      substep: innermost, laned: lanedSteps.contains(currentId))
     if let attempt = retry[currentId] {
       status.detail = "Відновлюю після збою (спроба \(attempt.attempt) з \(attempt.max))"
     }
@@ -539,6 +581,8 @@ public enum StatusDeriver {
     while end + 1 < owned.count, owned[end + 1].load != .low || owned[end + 1].seconds < 120 { end += 1 }
     while end > first, owned[end].load == .low { end -= 1 }
     let seconds = owned[first...end].reduce(0) { $0 + $1.seconds }
+    // A minute of load is not worth a line.
+    guard seconds >= 120 else { return nil }
     return MacBusy(startsIn: owned[first].offset, seconds: seconds, stepId: owned[first].id)
   }
 

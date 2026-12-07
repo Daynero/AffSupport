@@ -67,6 +67,11 @@ public enum StepCatalog {
   /// The cloud builds that start with the run and finish a step later on.
   public static let cloudLanes: [String: String] = ["windows-ci": "windows_smoke", "macos-ci": "macos_package"]
 
+  /// What a laned step still does on this Mac once its cloud build is ready:
+  /// for the Mac, signing, Apple's notarization and the DMG (Severus's
+  /// estimate, relspeed/runner 3bedb6e4). Learned from runs once there are some.
+  public static let laneTailSeconds: [String: Double] = ["macos_package": 13 * 60]
+
   /// "Windows" or "Mac": what a remote step builds.
   public static func platform(_ stepId: String) -> String { stepId == "macos_package" ? "Mac" : "Windows" }
 }

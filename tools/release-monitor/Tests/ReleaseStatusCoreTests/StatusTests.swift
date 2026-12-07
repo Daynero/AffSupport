@@ -339,8 +339,10 @@ final class VerdictTests: XCTestCase {
 
 final class CloudMacTests: XCTestCase {
   /// The Mac built on GitHub (Severus, relspeed/hermione): a second cloud lane from the first second.
-  private func run(through stepId: String, at minute: Double, extra: [(Double, String, String?, [String: Any])] = [])
-    -> ReleaseStatus
+  private func run(
+    through stepId: String, at minute: Double, model: DurationModel = DurationModel(),
+    extra: [(Double, String, String?, [String: Any])] = []
+  ) -> ReleaseStatus
   {
     var lines = through(stepId).map { line -> (Double, String, String?, [String: Any]) in
       line.1 == "step_started" ? (line.0, line.1, line.2, ["where": "mac", "load": "low"]) : line
@@ -349,7 +351,7 @@ final class CloudMacTests: XCTestCase {
     lines.insert((0.1, "substep_started", "macos_package", ["substepId": "macos-ci", "where": "cloud", "load": "low"]), at: 2)
     lines += extra
     let events = journal(lines.sorted { $0.0 < $1.0 })
-    return StatusDeriver.derive(files(events, heartbeatAt: minute), model: DurationModel(), now: at(minute))
+    return StatusDeriver.derive(files(events, heartbeatAt: minute), model: model, now: at(minute))
   }
 
   func testBothPlatformsBuildAsideAndTheVerdictWaitsForTheMac() {
@@ -386,6 +388,81 @@ final class CloudMacTests: XCTestCase {
       ])
     XCTAssertEqual(s.phase, .attention)
     XCTAssertEqual(s.reason, "Збірка Mac на GitHub не пройшла.")
+  }
+
+  // Severus, relspeed/runner 3bedb6e4: the Mac signs, notarizes and packages what GitHub built.
+  private func sub(_ m: Double, _ type: String, _ id: String, _ place: String, _ load: String)
+    -> (Double, String, String?, [String: Any])
+  {
+    (m, type, "macos_package", ["substepId": id, "where": place, "load": load])
+  }
+
+  func testTheMacStillHasItsSigningToDoAfterGitHub() {
+    let tail = StepCatalog.laneTailSeconds["macos_package"]!
+    let s = run(
+      through: "macos_package", at: 28,
+      extra: [
+        sub(20, "substep_completed", "macos-ci", "cloud", "low"),
+        (25, "step_started", "macos_package", ["where": "mac", "load": "medium"]),
+        sub(25, "substep_started", "download-arm64", "mac", "low"),
+        sub(26, "substep_completed", "download-arm64", "mac", "low"),
+        sub(26, "substep_started", "sign-arm64", "mac", "medium"),
+        sub(27, "substep_started", "notarize-app-arm64", "cloud", "low")
+      ])
+    XCTAssertEqual(s.detail, "Apple перевіряє збірку ARM")
+    // Three of the tail's minutes are gone; the rest is still this step's, not a minute.
+    XCTAssertGreaterThan(s.remainingSeconds ?? 0, tail - 3 * 60)
+    XCTAssertEqual(s.macBusy?.stepId, "macos_package")
+    XCTAssertEqual(s.macPlan.first?.load, .medium)
+  }
+
+  func testTheVerdictCountsTheSigningAfterTheCloudBuild() {
+    let tail = StepCatalog.laneTailSeconds["macos_package"]!
+    let s = run(through: "beta_package", at: 6, extra: [(5, "step_started", "beta_package", ["where": "mac", "load": "high"])])
+    guard case .pending(let seconds)? = s.verdict else { return XCTFail("verdict should be pending") }
+    XCTAssertGreaterThan(seconds!, StepCatalog.info("macos_package").typicalSeconds - 6 * 60 + tail - 60)
+  }
+
+  func testTheOldLocalBuildDoesNotStandForTheSigning() {
+    var history = DurationModel()
+    history.learn(from: journal([
+      (0, "step_started", "macos_package", ["load": "high"]),
+      sub(0, "substep_started", "package-mac-arm64", "mac", "high"),
+      sub(20, "substep_completed", "package-mac-arm64", "mac", "high"),
+      (20, "step_completed", "macos_package", ["durationMs": 1_200_000])
+    ]))
+    let s = run(
+      through: "macos_package", at: 26, model: history,
+      extra: [
+        sub(20, "substep_completed", "macos-ci", "cloud", "low"),
+        (25, "step_started", "macos_package", ["where": "mac", "load": "medium"])
+      ])
+    XCTAssertEqual(s.macPlan.first?.load, .medium)
+    XCTAssertEqual(s.detail, "Підпис і перевірка в Apple")
+  }
+
+  func testALanedRunTeachesTheSigningTimeAndShape() {
+    var history = DurationModel()
+    for _ in 0..<3 {
+      history.learn(from: journal([
+        sub(0, "substep_started", "macos-ci", "cloud", "low"),
+        sub(18, "substep_completed", "macos-ci", "cloud", "low"),
+        (20, "step_started", "macos_package", ["where": "mac", "load": "medium"]),
+        sub(20, "substep_started", "sign-arm64", "mac", "medium"),
+        sub(22, "substep_started", "notarize-app-arm64", "cloud", "low"),
+        sub(27, "substep_completed", "notarize-app-arm64", "cloud", "low"),
+        sub(27, "substep_started", "seal-app-arm64", "mac", "medium"),
+        sub(28, "substep_completed", "seal-app-arm64", "mac", "medium"),
+        sub(28, "substep_completed", "sign-arm64", "mac", "medium"),
+        (30, "step_completed", "macos_package", ["durationMs": 600_000])
+      ]))
+    }
+    XCTAssertTrue(history.laned.contains("macos_package"))
+    XCTAssertEqual(history.expectedTail("macos_package"), 600)
+    // Apple's five minutes inside sign-arm64 leave the Mac free.
+    XCTAssertEqual(history.profiles["macos_package"], [
+      MacSegment(load: .medium, seconds: 120), MacSegment(load: .low, seconds: 300), MacSegment(load: .medium, seconds: 180)
+    ])
   }
 }
 

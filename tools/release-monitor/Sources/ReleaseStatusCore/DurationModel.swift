@@ -24,6 +24,11 @@ public struct DurationModel: Equatable {
   public private(set) var profiles: [String: [MacSegment]] = [:]
   /// For each earlier run that reached the verdict: did it finish without stopping?
   public private(set) var outcomesAfterVerdict: [Bool] = []
+  /// Steps learned from a run whose cloud lane built them: their load and
+  /// shape are the local tail's, not the old full local build's.
+  public private(set) var laned: Set<String> = []
+  /// How long a laned step worked on this Mac after its cloud build was ready.
+  public private(set) var tails: [String: [Double]] = [:]
 
   public init() {}
 
@@ -38,7 +43,16 @@ public struct DurationModel: Equatable {
   public mutating func learn(from events: [JournalEvent]) {
     var shortcut = Set<String>()
     var shapes: [String: ShapeRecorder] = [:]
+    var laneDoneAt: [String: Date] = [:]
+    var startedAt: [String: Date] = [:]
+    var laneSeen = Set<String>()
     for event in events {
+      if event.type == "substep_started" || event.type == "substep_completed",
+        let sub = event.substepId, let laneStep = StepCatalog.cloudLanes[sub]
+      {
+        laneSeen.insert(laneStep)
+        if event.type == "substep_completed" { laneDoneAt[laneStep] = event.timestamp }
+      }
       guard let id = event.stepId else { continue }
       switch event.type {
       case "step_started":
@@ -46,6 +60,11 @@ public struct DurationModel: Equatable {
         if let load { declared[id] = load }
         // A step that moved to the cloud: the Mac's old samples of it no longer apply.
         if event.whereRuns == "cloud" { loads[id] = nil; profiles[id] = nil }
+        // The first run whose cloud lane built it: the old full local build no longer applies.
+        if laneSeen.contains(id), event.whereRuns != "cloud", !laned.contains(id) {
+          loads[id] = nil; profiles[id] = nil; laned.insert(id)
+        }
+        startedAt[id] = event.timestamp
         shapes[id] = ShapeRecorder(start: event.timestamp, between: load ?? StepCatalog.info(id).mac)
       case "substep_started", "substep_completed":
         guard let sub = event.substepId, !Self.parallelSubsteps.contains(sub) else { continue }
@@ -67,6 +86,13 @@ public struct DurationModel: Equatable {
         // An early remote build is dispatched long before its step starts,
         // so the mark lives until the step ends, not until it starts.
         defer { shortcut.remove(id) }
+        if let ready = laneDoneAt[id], let started = startedAt[id] {
+          let tail = event.timestamp.timeIntervalSince(max(ready, started))
+          if tail > 0 {
+            tails[id, default: []].append(tail)
+            if tails[id]!.count > Self.window { tails[id]!.removeFirst() }
+          }
+        }
         guard !shortcut.contains(id), let ms = event.durationMs, ms > 0 else { continue }
         samples[id, default: []].append(ms / 1000)
         if samples[id]!.count > Self.window { samples[id]!.removeFirst() }
@@ -121,6 +147,14 @@ public struct DurationModel: Equatable {
     return sorted.count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
   }
 
+  /// What a laned step does on this Mac after its cloud build is ready.
+  public func expectedTail(_ stepId: String) -> Double {
+    let typical = StepCatalog.laneTailSeconds[stepId] ?? 0
+    guard let values = tails[stepId], values.count >= 3 else { return typical }
+    let sorted = values.sorted()
+    return sorted[sorted.count / 2]
+  }
+
   /// Of ten runs that got past the verdict, how many finished without
   /// stopping. Until five such runs exist: 8, the count over releases
   /// 1.6.0–1.8.1 at the same boundary.
@@ -135,11 +169,14 @@ public struct DurationModel: Equatable {
 /// moment. Substeps may overlap (the x64 build starts while arm64 waits on
 /// Apple): the Mac is busy while any substep on it is open, as busy as the
 /// busiest; free while only cloud work is open; between substeps it carries
-/// the step's own load.
+/// the step's own load. One architecture's substeps run as a chain
+/// (sign-arm64, then notarize-app-arm64); should two of them be open at once,
+/// the latest started says what the Mac does.
 struct ShapeRecorder {
   private var last: Date
   private let between: MacLoad
-  private var open: [String: (cloud: Bool, load: MacLoad)] = [:]
+  private var open: [String: (cloud: Bool, load: MacLoad, order: Int)] = [:]
+  private var counter = 0
   private var segments: [MacSegment] = []
   private(set) var sawSubsteps = false
 
@@ -149,7 +186,7 @@ struct ShapeRecorder {
   }
 
   private var level: MacLoad {
-    let onMac = open.values.filter { !$0.cloud }.map(\.load)
+    let onMac = Substeps.innermost(open, order: \.order).map(\.value).filter { !$0.cloud }.map(\.load)
     if onMac.contains(.high) { return .high }
     if onMac.contains(.medium) { return .medium }
     if !onMac.isEmpty { return .low }
@@ -169,7 +206,8 @@ struct ShapeRecorder {
     sawSubsteps = true
     close(at: event.timestamp)
     if event.type == "substep_started" {
-      open[substepId] = (event.whereRuns == "cloud", event.load.flatMap(MacLoad.init(rawValue:)) ?? .medium)
+      counter += 1
+      open[substepId] = (event.whereRuns == "cloud", event.load.flatMap(MacLoad.init(rawValue:)) ?? .medium, counter)
     } else {
       open[substepId] = nil
     }
@@ -178,5 +216,22 @@ struct ShapeRecorder {
   mutating func finish(at moment: Date) -> [MacSegment] {
     close(at: moment)
     return segments
+  }
+}
+
+/// Substeps carry their architecture last ("sign-arm64", "notarize-app-x64").
+enum Substeps {
+  static func architecture(_ substepId: String) -> String {
+    substepId.split(separator: "-").last.map(String.init) ?? substepId
+  }
+
+  /// Of each architecture's open substeps, the latest started.
+  static func innermost<T>(_ open: [String: T], order: (T) -> Int) -> [(id: String, value: T)] {
+    var latest: [String: (id: String, value: T)] = [:]
+    for (id, value) in open {
+      let arch = architecture(id)
+      if latest[arch].map({ order($0.value) < order(value) }) ?? true { latest[arch] = (id, value) }
+    }
+    return latest.values.sorted { order($0.value) < order($1.value) }
   }
 }
