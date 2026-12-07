@@ -5,7 +5,8 @@ import {
   QUICK_CATALOG_PRODUCTS_IN_FLIGHT,
   QUICK_CATALOG_PRODUCTS_PER_REQUEST,
   runQuickCatalogRows,
-  wakeQuickCatalogs
+  wakeQuickCatalogs,
+  type QuickCatalogClaimSlot
 } from '../supabase/functions/drive-ops/quick-catalogs';
 import { catalogNameFromSnapshot } from '../supabase/functions/drive-ops/product-catalog';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
@@ -65,6 +66,7 @@ it('settles each durable row independently after execution', async () => {
   await expect(runQuickCatalogRows({ rpc }, execute)).resolves.toEqual({
     claimed: 2,
     deferred: 0,
+    roomDeferred: 0,
     nextDueInMs: null,
     products: 200,
     settled: 2,
@@ -604,4 +606,107 @@ it('names a catalog whose template dates it DD/MM without a slash, which no file
       { fileName: 'clip.mp4', variant: 2, creativeCount: 1 }
     )
   ).toBe('05.12 clip A.B');
+});
+
+/** perf/catalog-many (2026-12-07): rows past an invocation's lanes or room go to another one. */
+it('hands due rows past its lanes to another invocation as the last lane takes a row', async () => {
+  const run = async (due: number) => {
+    let left = due;
+    const fanOut = vi.fn(async () => true);
+    await drainQuickCatalogs(
+      async (slot: QuickCatalogClaimSlot) => {
+        const took = await slot.turn(async () => {
+          if (left === 0) return 0;
+          left -= 1;
+          slot.claimed(100, 1, left);
+          return 1;
+        });
+        if (!took) return { claimed: 0, rows: [] };
+        await new Promise(resolve => setTimeout(resolve, 5));
+        return { claimed: 1, products: 100, rows: [] };
+      },
+      { lanes: 2, fanOut }
+    );
+    return fanOut.mock.calls.length;
+  };
+  // Lane 2 takes row 2 of 4: both lanes busy, two due — one wake (then the 2 s throttle).
+  expect(await run(4)).toBe(1);
+  // Two rows, two lanes: nothing is left over.
+  expect(await run(2)).toBe(0);
+});
+
+it('a row too big for what the invocation holds wakes another invocation', async () => {
+  let clock = 0;
+  const fanOut = vi.fn(async () => true);
+  const answers = [
+    { claimed: 0, roomDeferred: 1, rows: [] },
+    { claimed: 0, rows: [] }
+  ];
+  await drainQuickCatalogs(async () => answers.shift() ?? { claimed: 0, rows: [] }, {
+    lanes: 1,
+    fanOut,
+    now: () => clock,
+    sleep: async ms => void (clock += ms)
+  });
+  expect(fanOut).toHaveBeenCalledTimes(1);
+});
+
+it('renews the lease of a row while it is made, and stops when the row is done', async () => {
+  vi.useFakeTimers();
+  try {
+    const key = `product-catalog:${attemptKey}`;
+    const names: string[] = [];
+    const rpc = vi.fn(async (name: string) => {
+      names.push(name);
+      return {
+        data:
+          name === 'service_claim_quick_catalog_rows'
+            ? [
+                {
+                  actorId,
+                  attemptId: attemptKey,
+                  ordinal: 1,
+                  request: { ...request, idempotencyKey: key }
+                }
+              ]
+            : true,
+        error: null
+      };
+    });
+    let finish = () => undefined as void;
+    const execute = vi.fn(
+      () =>
+        new Promise(resolve => {
+          finish = () => resolve(undefined);
+        })
+    );
+    const renewals = () => names.filter(name => name === 'service_renew_quick_catalog_row').length;
+    const run = runQuickCatalogRows({ rpc }, execute);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(renewals()).toBe(2);
+    finish();
+    await run;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(renewals()).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('claims without room from a database that does not have it yet, and asks once', async () => {
+  const calls: Record<string, unknown>[] = [];
+  const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => {
+    calls.push(args);
+    return 'p_room' in args
+      ? { data: null, error: { code: 'PGRST202', message: 'no function' } }
+      : { data: { rows: [], deferred: 0 }, error: null };
+  });
+  const slot: QuickCatalogClaimSlot = {
+    turn: claim => claim(),
+    room: () => 500,
+    claimed: () => undefined
+  };
+  await runQuickCatalogRows({ rpc }, vi.fn(), attemptKey, 1, 10_000, slot);
+  await runQuickCatalogRows({ rpc }, vi.fn(), attemptKey, 1, 10_000, slot);
+  expect(calls.map(args => 'p_room' in args)).toEqual([true, false, false]);
 });
