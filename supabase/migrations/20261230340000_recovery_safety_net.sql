@@ -25,7 +25,13 @@
 --
 -- Cost: partial-index probes and, only while something is due, a count or a listing of one row.
 -- Measured on beta Postgres (5 000 updater items, 2 000 generations, 1 000 quick rows): 0.15–2 ms
--- a call, 5–6 ms with the cron's own connection. Rollback: ROLLBACK.md.
+-- a call, 5–6 ms with the cron's own connection.
+--
+-- Its history: 8 640 rows a day in cron.job_run_details (prod 2026-12-07: ~30 200 a day from
+-- 34 jobs, ~250 bytes a row, 204 000 rows / 48 MB held at seven days by
+-- soty-cron-history-retention, 20261202110000, which can delete 144 000 a day). This job adds
+-- ~2 MB a day and ~60 000 rows / ~15 MB to the steady state; the retention keeps 3.7x headroom.
+-- Rollback: ROLLBACK.md.
 begin;
 
 create function private.recovery_safety_net()

@@ -594,3 +594,102 @@ it('every 10 s starts the catalog update rounds that came due, not at the next m
     "create or replace function public.service_list_launch_catalog_recovery(p_limit integer default 3) returns jsonb language sql stable set search_path='' as $$ select '[]'::jsonb $$"
   );
 });
+
+/** 20261230350000: a copy turning ready wakes the route of what waits for it, once a second. */
+it('wakes the drain and the Launch route when a video copy turns ready, not the updater', async () => {
+  // Only this trigger is under test; the copy's other bookkeeping has its own tests.
+  const others = [
+    'catalog_video_r2_copy_became_ready',
+    'space_storage_wake_for_catalog',
+    'space_catalog_copy_ledger_update',
+    'space_catalog_spare_copy_ready'
+  ];
+  for (const name of others)
+    await db.root(`alter table private.catalog_video_r2_copies disable trigger ${name}`);
+  try {
+    await db.root(
+      "delete from private.recovery_route_wakes where route in ('quick-fan-out','launch')"
+    );
+    // One live copy per source version in a space: each copy here is of a video of its own.
+    const copy = async () => {
+      const id = crypto.randomUUID();
+      const video = await material(`copied-${id}.mp4`);
+      await db.root('set session_replication_role = replica');
+      try {
+        await db.root(
+          "insert into private.catalog_video_r2_copies(id,team_id,source_material_id,source_version,size_bytes,part_bytes,state) values($1,$2,$3,$4,4000000,8388608,'verifying')",
+          [id, team, video, `v-${id}`]
+        );
+      } finally {
+        await db.root('set session_replication_role = origin');
+      }
+      return id;
+    };
+    const ready = (id: string) =>
+      db.root(
+        "update private.catalog_video_r2_copies set state='ready',ready_at=clock_timestamp() where id=$1",
+        [id]
+      );
+
+    // Nothing waits: nothing is woken.
+    await ready(await copy());
+    expect([await wakes('quick'), await wakes('launch'), await wakes('updater')]).toEqual([
+      0, 0, 0
+    ]);
+
+    // A quick row parked 3 s for its copy and a Launch re-checking in 15 s.
+    const attempt = await batch([1000]);
+    await db.root(
+      "update private.quick_catalog_rows set next_attempt_at=clock_timestamp()+interval '3 seconds' where attempt_id=$1",
+      [attempt]
+    );
+    const generation = await bareGeneration('running');
+    await db.root(
+      "update public.team_launch_generations set next_attempt_at=clock_timestamp()+interval '15 seconds' where id=$1",
+      [generation]
+    );
+    await db.root(
+      `create or replace function public.service_list_launch_catalog_recovery(p_limit integer default 3) returns jsonb language sql stable set search_path='' as $$ select jsonb_build_array(jsonb_build_object('generationId', '${generation}'::uuid)) $$`
+    );
+    await ready(await copy());
+    const due = await db.root<{ quick: boolean; launch: boolean }>(
+      'select (select bool_and(next_attempt_at<=clock_timestamp()) from private.quick_catalog_rows where attempt_id=$1) quick, (select next_attempt_at<=clock_timestamp() from public.team_launch_generations where id=$2) launch',
+      [attempt, generation]
+    );
+    expect(due[0]).toEqual({ quick: true, launch: true });
+    expect([await wakes('quick'), await wakes('launch'), await wakes('updater')]).toEqual([
+      1, 1, 0
+    ]);
+
+    // Eight copies of one batch turning ready together: the drain at most once a second, not
+    // eight times (the bound follows how long this loop took, so a slow machine cannot fail it);
+    // the Launch route not again (nothing new opened).
+    const started = Date.now();
+    for (let i = 0; i < 8; i++) await ready(await copy());
+    const seconds = (Date.now() - started) / 1000;
+    expect((await wakes('quick')) - 1).toBeLessThanOrEqual(Math.min(8, Math.floor(seconds) + 1));
+    expect(await wakes('launch')).toBe(1);
+
+    // An update round of the space waiting (its spare's public copy): the updater, as before.
+    const round = crypto.randomUUID();
+    await db.root('set session_replication_role = replica');
+    await db.root(
+      'insert into public.team_catalog_updater_items(catalog_material_id,team_id,round_due_at,next_attempt_at) values($1,$2,clock_timestamp(),clock_timestamp())',
+      [round, team]
+    );
+    await db.root('set session_replication_role = origin');
+    await ready(await copy());
+    expect(await wakes('updater')).toBe(1);
+
+    await db.root('delete from public.team_catalog_updater_items where catalog_material_id=$1', [
+      round
+    ]);
+    await db.root('delete from public.team_launch_generations where id=$1', [generation]);
+    await db.root(
+      "create or replace function public.service_list_launch_catalog_recovery(p_limit integer default 3) returns jsonb language sql stable set search_path='' as $$ select '[]'::jsonb $$"
+    );
+  } finally {
+    for (const name of others)
+      await db.root(`alter table private.catalog_video_r2_copies enable trigger ${name}`);
+  }
+});

@@ -4872,3 +4872,12 @@ that came due, `service_wake_quick_catalogs()` and `private.wake_launch_recovery
 `select cron.unschedule(jobid) from cron.job where jobname = 'soty-recovery-safety-net'`, then
 `drop function private.recovery_safety_net()`. The per-minute `wishly-catalog-updater` stays
 the fallback, as before; nothing else depends on the function.
+
+## 20261230350000 — a copy turning ready wakes the route of what waits for it
+
+Replaces the body of `private.catalog_video_r2_ready_wakes_waiters()` (same trigger, same
+signature). Undo: run the `create or replace function private.catalog_video_r2_ready_wakes_waiters()`
+of `20261226620000_catalog_copy_wake_spares_backoff.sql` again: the gates it opens are the same,
+and its wake is `private.invoke_catalog_updater_worker()` for every copy. Nothing else depends on
+the new body; it calls `service_wake_quick_catalogs(boolean, integer)` (20261230310000) and
+`service_wake_launch_recovery` (20261230300000), so undo this before either of those.
