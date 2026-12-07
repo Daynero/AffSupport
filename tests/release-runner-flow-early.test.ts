@@ -32,8 +32,9 @@ function deferred<T>() {
 const instant = { sleep: async () => {} };
 
 describe('the Windows build starts with the release, not ninth', () => {
-  it('names the hosted Windows build as the one step with a remote half to start early', () => {
-    expect(earlySteps()).toEqual(['windows_smoke']);
+  it('names the hosted builds as the steps with a remote half to start early', () => {
+    // The Mac packages joined the Windows build (release-runner-macos-cloud.test.ts).
+    expect(earlySteps()).toEqual(['windows_smoke', 'macos_package']);
     // It still has its place in the order: publishing waits for its answer.
     expect(STEP_IDS.indexOf('windows_smoke')).toBeLessThan(STEP_IDS.indexOf('publish'));
   });

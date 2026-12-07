@@ -1,5 +1,9 @@
 import { inspectCatalogGlobalRelease } from './catalog-global-cutover.mjs';
-import { nativeUpdateInputsPreflight, nativeUpdatesDisabled } from '../native-update-inputs.mjs';
+import {
+  nativeUpdateInputsPreflight,
+  nativeUpdatePolicy,
+  nativeUpdatesDisabled
+} from '../native-update-inputs.mjs';
 import { writePlatformBaseline } from './platform-baseline.mjs';
 import { macosTrustPreflight } from './macos-trust-preflight.mjs';
 import {
@@ -20,12 +24,12 @@ import { betaPackageProvenance } from '../../beta-package-provenance.mjs';
 import { sha256File } from './adapters/package.mjs';
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFile, mkdtemp, rm } from 'node:fs/promises';
+import { writeFile, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execute } from './execute.mjs';
-import { stepDefinition } from './steps.mjs';
+import { ATTENDED_UNTIL, stepDefinition } from './steps.mjs';
 import { applyBackendPlan } from './adapters/backend.mjs';
 import { rehearseBackendBeta } from './adapters/backend-beta.mjs';
 import { createSupabaseBackendAdapter } from './adapters/supabase-backend.mjs';
@@ -36,6 +40,15 @@ import { releaseNotesForVersion } from './notes.mjs';
 import { withLegacyBackendWriter, legacyBackendWriterAdapter } from '../mini-db-writer-lock.mjs';
 import { failedWorkflowStep, watchWorkflow } from './github-watch.mjs';
 import { BUILD_STAMP_FILE, verifyBuildStamp } from '../build-stamp.mjs';
+import {
+  MACOS_CLOUD_EVIDENCE_ARTIFACT,
+  MACOS_CLOUD_NATIVE_UPDATE_POLICIES,
+  MACOS_CLOUD_TARGETS,
+  MACOS_CLOUD_WORKFLOW,
+  macosBuildMode,
+  macosCloudPackageArtifact,
+  validateMacosCloudEvidence
+} from './macos-cloud.mjs';
 
 const exec = promisify(execFile);
 
@@ -309,6 +322,60 @@ async function readWindowsEvidence(stepId, id, { cwd, env, admission, sourceSha 
   }
 }
 
+/**
+ * Reads the proof a finished hosted Mac build left behind, and checks whose it is.
+ *
+ * Bound to more than the Windows proof is: to the commit and the run, and also
+ * to the trust and the updater policy this release asked for, and to the names
+ * its two images must have. A green run that built something else is not this
+ * release's Mac build.
+ *
+ * @param {string} stepId
+ * @param {string} id
+ * @param {{cwd: string, env: any, admission: any, sourceSha: string, trust: string, nativeUpdates: string, names: Record<string, string>}} options
+ */
+async function readMacosCloudEvidence(
+  stepId,
+  id,
+  { cwd, env, admission, sourceSha, trust, nativeUpdates, names }
+) {
+  if (!/^\d{1,32}$/u.test(String(id))) return fail('GATE_FAILED', 'macOS workflow id invalid');
+  const directory = path.join('release/macos/evidence', String(id));
+  if (!existsSync(path.join(cwd, directory, 'release-evidence.json'))) {
+    const downloaded = await run(
+      stepId,
+      [
+        'gh',
+        'run',
+        'download',
+        String(id),
+        '--name',
+        MACOS_CLOUD_EVIDENCE_ARTIFACT,
+        '--dir',
+        directory
+      ],
+      { cwd, env, admission }
+    );
+    if (!downloaded.ok) return downloaded;
+  }
+  try {
+    const proof = await readEvidenceJSON(path.join(cwd, directory, 'release-evidence.json'));
+    return {
+      ok: true,
+      workflowRunId: String(id),
+      macosEvidence: validateMacosCloudEvidence(proof, {
+        sourceSha,
+        workflowRunId: String(id),
+        trust,
+        nativeUpdates,
+        names
+      })
+    };
+  } catch (error) {
+    return fail('GATE_FAILED', messageOf(error));
+  }
+}
+
 async function watchWindowsEvidence(stepId, id, options) {
   const { cwd, env, admission } = options;
   if (!/^\d{1,32}$/u.test(String(id))) return fail('GATE_FAILED', 'Windows workflow id invalid');
@@ -335,9 +402,19 @@ async function watchWindowsEvidence(stepId, id, options) {
  */
 async function ensureWorkflowRun(
   stepId,
-  { cwd, sourceSha, releaseId, publish, early = false, journal = null }
+  {
+    cwd,
+    sourceSha,
+    releaseId,
+    publish,
+    early = false,
+    journal = null,
+    workflow = 'release-windows.yml',
+    // Further `-f name=value` inputs of the workflow, beyond the three every
+    // release workflow takes.
+    fields = []
+  }
 ) {
-  const workflow = 'release-windows.yml';
   const dispatchedAt = Date.now();
 
   /**
@@ -386,12 +463,13 @@ async function ensureWorkflowRun(
         workflow,
         '--ref',
         'main',
-        '-f',
-        `publish=${publish}`,
+        // The Mac workflow has no such input: it never publishes.
+        ...(workflow === 'release-windows.yml' ? ['-f', `publish=${publish}`] : []),
         '-f',
         `source_sha=${sourceSha}`,
         '-f',
-        `release_id=${releaseId}`
+        `release_id=${releaseId}`,
+        ...fields.flatMap(field => ['-f', field])
       ],
       { cwd, shell: false }
     );
@@ -458,7 +536,7 @@ async function dispatchAndWatch(
  * worth starting once more before anybody is told the build is red.
  */
 const WORKFLOW_INFRASTRUCTURE_STEP =
-  /^(?:set up job|(?:run )?actions\/(?:checkout|setup-node|cache|download-artifact|upload-artifact)|install dependencies|install media test dependencies|restore the compiled ffmpeg|set up msys2|download the (?:windows build record|installer)|complete job)/iu;
+  /^(?:set up job|(?:run )?actions\/(?:checkout|setup-node|cache|download-artifact|upload-artifact)|install dependencies|install media test dependencies|restore the compiled ffmpeg|set up msys2|download the (?:windows build record|installer|records)|fetch and verify the approved runtime inputs|upload the (?:package|record)|complete job)/iu;
 
 /**
  * Watches the Windows run from the moment the release starts.
@@ -476,7 +554,7 @@ const WORKFLOW_INFRASTRUCTURE_STEP =
  *
  * @param {{cwd: string, env: Record<string, string | undefined>, sourceSha: string, releaseId: string, journal?: {append: (type: string, payload: unknown) => Promise<unknown>} | null, signal?: AbortSignal | null, pollMs?: number, onEvidence?: (evidence: {workflowRunId: string, windowsEvidence: any}) => void | Promise<void>}} options
  */
-async function watchEarlyWindows({
+async function watchEarlyRun({
   cwd,
   env,
   sourceSha,
@@ -484,14 +562,21 @@ async function watchEarlyWindows({
   journal = null,
   signal = null,
   pollMs = 30_000,
-  onEvidence = () => {}
+  onEvidence = () => {},
+  // Which hosted build this is. The defaults are the Windows one, which was the
+  // first; the Mac packages are watched by the same eyes.
+  stepId = 'windows_smoke',
+  substepId = 'windows-ci',
+  label = 'Windows',
+  workflow = 'release-windows.yml',
+  fields = [],
+  readEvidence = readWindowsEvidence
 }) {
-  const stepId = 'windows_smoke';
   const note = (workflowRunId, summary) =>
     journal?.append('remote_state', { stepId, workflowRunId, summary }).catch(() => {});
   // The cloud lane, for whoever draws where the work is: it runs beside the
   // local steps and costs this Mac nothing.
-  const lane = { stepId, substepId: 'windows-ci', where: 'cloud', load: 'low' };
+  const lane = { stepId, substepId, where: 'cloud', load: 'low' };
   let laneOpenedAt = 0;
   const openLane = () => {
     laneOpenedAt = Date.now();
@@ -511,7 +596,9 @@ async function watchEarlyWindows({
       releaseId,
       publish: false,
       early: true,
-      journal
+      journal,
+      workflow,
+      fields
     });
     if (!started.ok) {
       await note(null, `not started: ${started.error.subject}`);
@@ -539,7 +626,7 @@ async function watchEarlyWindows({
     });
     if (watched.ok) {
       // The proof comes home now, so the step has nothing left to fetch.
-      const evidence = await readWindowsEvidence(stepId, started.id, {
+      const evidence = await readEvidence(stepId, started.id, {
         cwd,
         env,
         admission: null,
@@ -572,7 +659,7 @@ async function watchEarlyWindows({
     const where = failedWorkflowStep(watched.run);
     const url = watched.run.url ?? started.url ?? null;
     const subject =
-      `Windows workflow run ${started.id} ended ${watched.run.conclusion ?? 'without success'}` +
+      `${label} workflow run ${started.id} ended ${watched.run.conclusion ?? 'without success'}` +
       (where ? ` at ${where.job}${where.step ? ` › ${where.step}` : ''}` : '') +
       (url ? ` — ${url}` : '');
     const infrastructure =
@@ -709,6 +796,35 @@ export async function createStepAdapter({
   /** The same environment read as what it is: the release machine's variables (048). */
   const trustEnv = /** @type {NodeJS.ProcessEnv} */ (childEnv);
 
+  /**
+   * Where this release builds its Mac packages: on GitHub's Macs (the default)
+   * or here (`SOTY_RELEASE_MACOS_BUILD=local`). Read once -- a run does not
+   * change its mind halfway -- and a value that is neither is reported by the
+   * step rather than guessed at.
+   * @type {'github' | 'local'}
+   */
+  let macosBuild = 'local';
+  /** @type {string | null} */
+  let macosBuildInvalid = null;
+  try {
+    macosBuild = macosBuildMode(childEnv);
+  } catch {
+    macosBuildInvalid =
+      'MACOS_BUILD_MODE_INVALID: SOTY_RELEASE_MACOS_BUILD must be "github" or "local"';
+  }
+  /**
+   * The hosted Mac build that passed for this release, and the proof it left --
+   * in memory within one worker, through the journal across a resume.
+   * @type {{workflowRunId: string, macosEvidence: any} | undefined}
+   */
+  let macosCloud;
+  /**
+   * The early watch of the hosted Mac build, once started. As with Windows,
+   * the step waits on this rather than beside it.
+   * @type {Promise<{ok: boolean, workflowRunId?: string, inconclusive?: boolean, error?: {code: string, subject: string}}> | null}
+   */
+  let earlyMacos = null;
+
   /** The newest journal payload of one type, or null: what an earlier worker of this run left. */
   const lastJournaled = async type => {
     if (!journal?.journalPath) return null;
@@ -815,8 +931,21 @@ export async function createStepAdapter({
    * pin. Nothing is signed or submitted.
    */
   const trustInputs = async () => {
+    // A release the hosted build cannot package is told so here, at the first
+    // attended step, not twenty minutes later where the packages are collected.
+    if (macosBuildInvalid) return fail('INTENT_INVALID', macosBuildInvalid);
+    if (macosBuild === 'github') {
+      const request = hostedMacosRequest();
+      if (!request.ok) return request;
+    }
     try {
-      const inputs = await macosTrustPreflight(trustEnv);
+      // The identity and the notary are the hosted build's when it does the
+      // signing; the preflight asks GitHub for those. What stays here in either
+      // case is below: the updater key and its pin.
+      const inputs =
+        macosBuild === 'github'
+          ? { policy: 'hosted', identity: null }
+          : await macosTrustPreflight(trustEnv);
       // A deferred updater qualification is only acceptable where promote enforces it:
       // a run that lands on the next address first (051).
       const updaterInputs = await nativeUpdateInputsPreflight(cwd, sourceSha, trustEnv, {
@@ -831,6 +960,240 @@ export async function createStepAdapter({
   };
 
   const windowsOptions = { cwd, env: childEnv, admission, sourceSha };
+
+  /**
+   * What the hosted Mac build is asked for, derived from this release's own
+   * policy -- so the proof can be held to the same words.
+   *
+   * An ad-hoc release has no updater to speak of, whatever the variable says.
+   * A release whose updater wants its qualification record at packaging time
+   * cannot be built away from the machine that holds the record.
+   */
+  const hostedMacosRequest = () => {
+    try {
+      const trust =
+        macosTrustPolicy(trustEnv.SOTY_MACOS_TRUST_POLICY) === 'developer-id'
+          ? 'developer-id'
+          : 'adhoc';
+      const nativeUpdates = trust === 'developer-id' ? nativeUpdatePolicy(trustEnv) : 'disabled';
+      if (!MACOS_CLOUD_NATIVE_UPDATE_POLICIES.includes(nativeUpdates))
+        return fail(
+          'GATE_FAILED',
+          `MACOS_CLOUD_POLICY_UNSUPPORTED: the hosted build cannot package with the updater policy "${nativeUpdates}"; run this release with SOTY_RELEASE_MACOS_BUILD=local`
+        );
+      return {
+        ok: /** @type {const} */ (true),
+        trust,
+        nativeUpdates,
+        fields: [`trust=${trust}`, `native_updates=${nativeUpdates}`],
+        names: { 'macos-arm64': path.basename(dmg), 'macos-x64': path.basename(intelDmg) }
+      };
+    } catch (error) {
+      return fail('GATE_FAILED', messageOf(error));
+    }
+  };
+
+  /** Remembers the hosted Mac build that passed, here and in the journal. */
+  const rememberMacosCloud = async evidence => {
+    if (macosCloud?.workflowRunId === evidence.workflowRunId) return;
+    macosCloud = { workflowRunId: evidence.workflowRunId, macosEvidence: evidence.macosEvidence };
+    await journal
+      ?.append('macos_evidence', {
+        stepId: 'macos_package',
+        workflowRunId: evidence.workflowRunId,
+        trust: evidence.macosEvidence.trust,
+        nativeUpdates: evidence.macosEvidence.nativeUpdates,
+        images: Object.fromEntries(
+          Object.entries(evidence.macosEvidence.targets).map(([target, made]) => [
+            target,
+            made.image.sha256
+          ])
+        )
+      })
+      .catch(() => {});
+  };
+
+  /**
+   * Brings home what the hosted build made, and proves it is what was made.
+   *
+   * The hosted run was started with the release and has usually finished by
+   * now; this is where its answer is collected. Each target's package is
+   * downloaded beside its final place, its image and archive are compared with
+   * the digests in the run's own proof, and only then is it moved to where
+   * `publish` looks. After that the image passes the same Gatekeeper gate
+   * `publish` applies -- here, in the attended phase, rather than as the first
+   * surprise of the unattended one.
+   *
+   * A package already in place with the proof's digests is kept: a resumed run
+   * downloads nothing twice.
+   */
+  const collectHostedMacos = async () => {
+    const request = hostedMacosRequest();
+    if (!request.ok) return request;
+    const trusted = await trustInputs();
+    if (!trusted.ok) return trusted;
+    const early = earlyMacos ? await earlyMacos : null;
+    if (early && early.ok === false) return { ok: false, error: early.error };
+    if (!(early?.workflowRunId && macosCloud?.workflowRunId === early.workflowRunId)) {
+      const watched = await substep(
+        'macos_package',
+        'macos-ci',
+        { where: 'cloud', load: 'low' },
+        async () => {
+          const started = await ensureWorkflowRun('macos_package', {
+            cwd,
+            sourceSha,
+            releaseId,
+            publish: false,
+            journal,
+            workflow: MACOS_CLOUD_WORKFLOW,
+            fields: request.fields
+          });
+          if (!started.ok) return started;
+          const seen = await run(
+            'macos_package',
+            [process.execPath, 'scripts/watch-github-run.mjs', started.id],
+            { cwd, env: childEnv, admission }
+          );
+          if (!seen.ok)
+            return fail(
+              seen.error.code,
+              `macOS workflow run ${started.id} ended without success${started.url ? ` — ${started.url}` : ''}: ${seen.error.subject}`
+            );
+          return readMacosCloudEvidence('macos_package', started.id, {
+            cwd,
+            env: childEnv,
+            admission,
+            sourceSha,
+            trust: request.trust,
+            nativeUpdates: request.nativeUpdates,
+            names: request.names
+          });
+        }
+      );
+      if (!watched.ok) return watched;
+      await rememberMacosCloud(watched);
+    }
+    const { workflowRunId, macosEvidence } = /** @type {NonNullable<typeof macosCloud>} */ (
+      macosCloud
+    );
+    for (const arch of MACOS_CLOUD_TARGETS) {
+      const made = macosEvidence.targets[`macos-${arch}`];
+      const root = macosPaths(cwd, 'production', arch).root;
+      const image = path.join(root, made.image.name);
+      const archive = path.join(root, made.archive.name);
+      const inPlace = async (file, expected) =>
+        existsSync(file) && (await sha256File(file)) === expected.sha256;
+      if (!((await inPlace(image, made.image)) && (await inPlace(archive, made.archive)))) {
+        const staging = path.join(root, `hosted-${workflowRunId}-${arch}`);
+        await rm(staging, { recursive: true, force: true });
+        const downloaded = await substep(
+          'macos_package',
+          `download-${arch}`,
+          { load: 'low' },
+          () =>
+            run(
+              'macos_package',
+              [
+                'gh',
+                'run',
+                'download',
+                workflowRunId,
+                '--name',
+                macosCloudPackageArtifact(arch),
+                '--dir',
+                staging
+              ],
+              { cwd, env: childEnv, admission }
+            )
+        );
+        if (!downloaded.ok) return downloaded;
+        // Compared before anything is put where the publisher looks.
+        for (const expected of [made.image, made.archive]) {
+          const arrived = path.join(staging, expected.name);
+          if (!existsSync(arrived) || (await sha256File(arrived)) !== expected.sha256)
+            return fail(
+              'GATE_FAILED',
+              `MACOS_CLOUD_BYTES_MISMATCH: ${expected.name} is not the file run ${workflowRunId} recorded`
+            );
+        }
+        await mkdir(root, { recursive: true });
+        // The digest files last, as the packagers write them: a target is
+        // "sealed" only when both of its files are whole.
+        for (const name of [
+          'signing.json',
+          made.archive.name,
+          `${made.archive.name}.sha256`,
+          made.image.name,
+          `${made.image.name}.sha256`
+        ]) {
+          if (!existsSync(path.join(staging, name)))
+            return fail(
+              'GATE_FAILED',
+              `MACOS_CLOUD_PACKAGE_INCOMPLETE: run ${workflowRunId} left no ${name} for macos-${arch}`
+            );
+          await rename(path.join(staging, name), path.join(root, name));
+        }
+        await rm(staging, { recursive: true, force: true });
+        if (journal)
+          await journal.append('macos_collected', {
+            stepId: 'macos_package',
+            target: `macos-${arch}`,
+            workflowRunId,
+            image: made.image.name,
+            sha256: made.image.sha256
+          });
+      }
+      // The gate `publish` applies, asked now. /tmp for the reason given there.
+      const assessed = await substep('macos_package', `verify-${arch}`, { load: 'low' }, () =>
+        run(
+          'macos_package',
+          [process.execPath, 'scripts/verify-macos-release-trust.mjs', image, `--arch=${arch}`],
+          { cwd, env: { ...childEnv, TMPDIR: '/tmp' }, admission }
+        )
+      );
+      if (!assessed.ok) return assessed;
+      // The updater seed never left this machine, so the descriptor is signed
+      // here, over the archive that was just proven to be the hosted one. It
+      // reads the app the archive holds.
+      const descriptor = `${archive}.native-update.json`;
+      if (
+        request.trust === 'developer-id' &&
+        request.nativeUpdates !== 'disabled' &&
+        !existsSync(descriptor)
+      ) {
+        const app = macosPaths(cwd, 'production', arch).app;
+        const described = await substep(
+          'macos_package',
+          `native-update-${arch}`,
+          { load: 'low' },
+          async () => {
+            await rm(app, { recursive: true, force: true });
+            const unpacked = await run('macos_package', ['ditto', '-x', '-k', archive, root], {
+              cwd,
+              env: childEnv,
+              admission
+            });
+            if (!unpacked.ok) return unpacked;
+            return run(
+              'macos_package',
+              [
+                process.execPath,
+                'scripts/sign-native-update.mjs',
+                archive,
+                app,
+                `macos-${arch}`,
+                'stable'
+              ],
+              { cwd, env: childEnv, admission }
+            );
+          }
+        );
+        if (!described.ok) return described;
+      }
+    }
+    return { ok: true };
+  };
 
   /** Remembers the build-only run that passed, here and in the journal. */
   const rememberWindowsSmoke = async evidence => {
@@ -1289,6 +1652,10 @@ export async function createStepAdapter({
       }),
 
     macos_package: async () => {
+      if (macosBuildInvalid) return fail('INTENT_INVALID', macosBuildInvalid);
+      // Built on GitHub's Macs since the release began; what is left is to
+      // collect it and prove it. Everything below is the other way: this Mac.
+      if (macosBuild === 'github') return collectHostedMacos();
       // 048 T019: the trust inputs a developer-id release needs at publish are proven
       // before the first build, not discovered after forty minutes of packaging.
       // `prepare` asked the same question an hour ago; a keychain can lock since.
@@ -1947,7 +2314,10 @@ export async function createStepAdapter({
       // A dry configuration can walk the whole sequence without touching
       // anything outside this machine, which is how the ordering is exercised
       // before real credentials exist.
-      if (!allowRemote && REMOTE_STEPS.has(stepId))
+      if (
+        !allowRemote &&
+        (REMOTE_STEPS.has(stepId) || (stepId === 'macos_package' && macosBuild === 'github'))
+      )
         return fail(
           'ACCESS_UNAVAILABLE',
           `${stepId} needs remote access, which this run disallows`
@@ -1967,20 +2337,73 @@ export async function createStepAdapter({
      * @param {{signal?: AbortSignal | null}} [options]
      */
     async early(stepId, _run, { signal = null } = {}) {
-      if (stepId !== 'windows_smoke' || !allowRemote) return { ok: true, skipped: true };
+      if (!allowRemote) return { ok: true, skipped: true };
       const seconds = Number.parseInt(childEnv.RELEASE_POLL_SECONDS ?? '30', 10);
-      earlyWindows ??= watchEarlyWindows({
-        cwd,
-        env: childEnv,
-        sourceSha,
-        releaseId,
-        journal,
-        signal,
-        pollMs: remotePollMs ?? (Number.isFinite(seconds) && seconds >= 15 ? seconds : 30) * 1000,
-        onEvidence: rememberWindowsSmoke
-        // A watcher that broke has learned nothing about the build.
-      }).catch(() => ({ ok: true, inconclusive: true }));
-      return earlyWindows;
+      const pollMs =
+        remotePollMs ?? (Number.isFinite(seconds) && seconds >= 15 ? seconds : 30) * 1000;
+      if (stepId === 'windows_smoke') {
+        earlyWindows ??= watchEarlyRun({
+          cwd,
+          env: childEnv,
+          sourceSha,
+          releaseId,
+          journal,
+          signal,
+          pollMs,
+          onEvidence: rememberWindowsSmoke
+          // A watcher that broke has learned nothing about the build.
+        }).catch(() => ({ ok: true, inconclusive: true }));
+        return earlyWindows;
+      }
+      if (stepId === 'macos_package' && macosBuild === 'github') {
+        // A request the hosted build cannot honour is the step's to report,
+        // with its reason; nothing is started for it.
+        const request = hostedMacosRequest();
+        if (!request.ok) return { ok: true, skipped: true };
+        earlyMacos ??= watchEarlyRun({
+          cwd,
+          env: childEnv,
+          sourceSha,
+          releaseId,
+          journal,
+          signal,
+          pollMs,
+          stepId: 'macos_package',
+          substepId: 'macos-ci',
+          label: 'macOS',
+          workflow: MACOS_CLOUD_WORKFLOW,
+          fields: request.fields,
+          readEvidence: (step, id, options) =>
+            readMacosCloudEvidence(step, id, {
+              ...options,
+              trust: request.trust,
+              nativeUpdates: request.nativeUpdates,
+              names: request.names
+            }),
+          onEvidence: rememberMacosCloud
+        }).catch(() => ({ ok: true, inconclusive: true }));
+        return earlyMacos;
+      }
+      return { ok: true, skipped: true };
+    },
+
+    /**
+     * The last step that has to pass before the release may be left alone.
+     *
+     * With the Mac packages built on GitHub, their build is one more thing
+     * that can fail for a reason only a person can fix -- a certificate, a
+     * notarization -- and it runs from the first minute, so its answer is
+     * waited for before anybody is told they can go.
+     */
+    attendedUntil() {
+      return macosBuild === 'github' ? 'macos_package' : ATTENDED_UNTIL;
+    },
+
+    /** Where a step's work happens in this run, when that differs from the registry. */
+    placement(stepId) {
+      return stepId === 'macos_package' && macosBuild === 'github'
+        ? { where: 'cloud', load: 'low' }
+        : null;
     }
   };
 }

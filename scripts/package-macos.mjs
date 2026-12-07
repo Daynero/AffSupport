@@ -36,10 +36,42 @@ const commands = {
  * lib/build-stamp.mjs.
  */
 commands['production-prepare'] = commands.production.filter(([command]) => command !== 'zsh');
+/**
+ * The same three actions for the hosted build (.github/workflows/release-macos.yml).
+ *
+ * They leave out two gates a hosted runner cannot answer, because the answer
+ * is on the release machine and is meant to stay there:
+ *
+ *   - `verify-beta-promotion`: was the packaged beta of this commit verified?
+ *     That record is a file the release machine wrote.
+ *   - `verify:team-production`: does the deployed backend hold its secrets and
+ *     report ready? That is asked with the owner's Supabase login.
+ *
+ * Neither is dropped. The release runner asks the first in `readiness` and the
+ * second in `candidate_gate` -- both before the step that accepts what the
+ * hosted build made -- and `deploy` asks both again; nothing is published
+ * without them.
+ *
+ * So that this cannot become a way to package around the gates by hand, the
+ * hosted actions refuse to run anywhere but in GitHub Actions.
+ */
+const RELEASE_MACHINE_GATES = ['scripts/verify-beta-promotion.mjs', 'verify:team-production'];
+const hosted = list =>
+  list.filter(([, commandArgs]) => !commandArgs.some(arg => RELEASE_MACHINE_GATES.includes(arg)));
+commands['production-cloud'] = hosted(commands.production);
+commands['production-cloud-prepare'] = hosted(commands['production-prepare']);
+commands['production-cloud-dmg'] = hosted(commands['production-dmg']);
 if (!Object.hasOwn(commands, action)) throw new Error('MACOS_PACKAGE_ACTION_INVALID');
+if (action.startsWith('production-cloud') && process.env.GITHUB_ACTIONS !== 'true') {
+  process.stderr.write(
+    'MACOS_CLOUD_ACTION_OUTSIDE_CI: the hosted actions leave two gates to the release machine and run only in GitHub Actions; use package:mac here\n'
+  );
+  process.exit(1);
+}
+const prepares = action.endsWith('-prepare');
 const gate = (command, commandArgs) => [command, ...commandArgs].join(' ');
 let checked = [];
-if (action === 'production-prepare') await removeBuildStamp(process.cwd());
+if (prepares) await removeBuildStamp(process.cwd());
 else if (process.env.SOTY_PACKAGE_BUILD_STAMP) {
   // A stamp that no longer matches is refused, not rebuilt over: whoever asked
   // for reuse may have another target reading these files right now.
@@ -62,7 +94,7 @@ for (const [command, commandArgs] of commands[action]) {
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
-if (action === 'production-prepare')
+if (prepares)
   await writeBuildStamp(process.cwd(), {
     gates: commands[action].map(([command, commandArgs]) => gate(command, commandArgs))
   });
