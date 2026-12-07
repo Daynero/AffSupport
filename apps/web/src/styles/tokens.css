@@ -560,6 +560,11 @@
   --icon-plate-tile: 34px;
   --icon-plate-row-width: 44px;
   --icon-plate-row-height: 38px;
+  /* The picture that introduces a file's name in the explorer's list: about the tile's 4:3,
+     at the height a row already has — the kind icon's row plus the name cell's own padding —
+     so a row is no taller with a picture than with the kind icon it replaces. */
+  --explorer-row-thumb-width: 44px;
+  --explorer-row-thumb-height: 32px;
 
   /* 059: a creative's honey-league emblem. Every picture is the same square with the comb at its
      centre, the comb a little over half its edge and the same size in all five leagues; wings,

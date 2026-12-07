@@ -1,5 +1,9 @@
 import type { ReactNode } from 'react';
-import type { TeamMaterialRow, TeamMaterialTagColor } from '@video-compressor/shared';
+import type {
+  TeamMaterialRow,
+  TeamMaterialTagColor,
+  ThumbnailSession
+} from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
 import {
   Button,
@@ -25,6 +29,8 @@ import { MorePages } from './MorePages';
 import { sortByColumn, type ExplorerSort, type SortKey } from './sort';
 import type { FolderPageState } from './useFolderPage';
 import { KindIcon } from './KindIcon';
+import { RowThumbnail, hasRowPicture } from './RowThumbnail';
+import { useThumbnailSession, type ThumbnailSessionClient } from './useThumbnailSession';
 import { KindNote } from './KindNote';
 import { companionOf } from './companions';
 import { useMaterialDrag } from './materialDrag';
@@ -57,6 +63,7 @@ export interface TaggingProps {
  */
 export function ContentList({
   page,
+  client,
   rows = page.rows,
   onPreview,
   actions,
@@ -74,6 +81,11 @@ export function ContentList({
 }: {
   /** The folder's rows, held by the shell so one listing serves everything. */
   page: FolderPageState;
+  /**
+   * Where the pictures come from. A name is introduced by a small picture of its file, the
+   * tile's own, when this is given; without it every row keeps its kind icon.
+   */
+  client?: ThumbnailSessionClient;
   /**
    * The rows to draw, already in order (024).
    *
@@ -117,8 +129,16 @@ export function ContentList({
   onSortChange?: (sort: ExplorerSort) => void;
 }) {
   const { t } = useI18n();
-  const { openFolder, selectedId, selectedIds, toggleSelected } = useExplorer();
+  const { teamId, openFolder, selectedId, selectedIds, toggleSelected } = useExplorer();
   const drag = useMaterialDrag({ selectedIds, rows, onDropMaterials });
+  /* The team's one thumbnail session, shared with the tiles: asked for only when some row here
+     has a picture to show. */
+  const pictures = Boolean(client) && rows.some(hasRowPicture);
+  const session = useThumbnailSession({
+    teamId,
+    client: client ?? NO_PICTURES,
+    enabled: pictures
+  });
   /* Names start at one x down the list (070): when any video here holds its own files, every
      row keeps the expander's slot, the rows without one an empty slot of the same width. */
   const expanderSlot =
@@ -263,6 +283,9 @@ export function ContentList({
                     : null
                 }
                 rankNow={ranks?.now ?? 0}
+                client={client}
+                session={session}
+                pictures={pictures}
               />
             ))}
           </Table>
@@ -276,6 +299,12 @@ export function ContentList({
     </section>
   );
 }
+
+/** Stands in for a client when the list is drawn without pictures; never asked. */
+const NO_PICTURES: ThumbnailSessionClient = {
+  mintThumbnailSession: () => Promise.reject(new Error('no pictures')),
+  thumbnailUrl: () => null
+};
 
 function Row({
   row,
@@ -295,9 +324,16 @@ function Row({
   nested = false,
   expanderSlot = false,
   rank = null,
-  rankNow = 0
+  rankNow = 0,
+  client,
+  session = null,
+  pictures = false
 }: {
   row: TeamMaterialRow;
+  client?: ThumbnailSessionClient;
+  /** Some row of the list shows a picture: the rows without one keep its slot. */
+  pictures?: boolean;
+  session?: ThumbnailSession | null;
   drag: ReturnType<ReturnType<typeof useMaterialDrag>['dragProps']>;
   dropTarget: boolean;
   selected: boolean;
@@ -399,7 +435,18 @@ function Row({
         ) : expanderSlot ? (
           <span className="team-explorer-row-companions is-empty" aria-hidden="true" />
         ) : null}
-        <KindIcon kind={row.kind} />{' '}
+        {/* Where the list shows pictures, every row keeps the picture's slot — a row with none
+            (a folder, a document, a video still being prepared) centres its icon in it — so the
+            names stay in one column. */}
+        {client && hasRowPicture(row) ? (
+          <RowThumbnail row={row} client={client} session={session} />
+        ) : pictures ? (
+          <span className="team-explorer-row-thumb is-icon">
+            <KindIcon kind={row.kind} />
+          </span>
+        ) : (
+          <KindIcon kind={row.kind} />
+        )}{' '}
         <Button
           variant="ghost"
           className="team-explorer-row-open"
