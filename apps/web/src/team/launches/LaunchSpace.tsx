@@ -387,6 +387,8 @@ function LaunchSpaceContent({
   // does the answer the catalog shelf's R2 switch waits for, which otherwise appeared a beat
   // after the shelf (next QA 2026-11-21).
   useEffect(() => {
+    // Opened straight onto a launch, there is no board to read first.
+    if (open) preloadLaunchSession();
     const timer = window.setTimeout(() => {
       preloadLaunchSession();
       prefetchCatalogVideoR2Availability(teamId, teamApi.catalogVideoR2);

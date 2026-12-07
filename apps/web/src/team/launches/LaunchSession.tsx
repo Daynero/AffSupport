@@ -7,7 +7,7 @@ import {
 import { launchAction, launchMutation, launchObservedGeneration, launchVisible } from './analytics';
 import { launchPublicationTimePassed } from './launchPublicationTiming';
 import { launchDeleteLocked } from './launchPresentation.js';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy, History as HistoryIcon, Trash2, X } from 'lucide-react';
 import {
   applyLaunchDefaultValues,
@@ -55,7 +55,12 @@ import { prepareOriginalVideo } from './originalVideo';
 import { restitchSettingsError } from './recovery';
 import { LaunchGenerationProgress } from './LaunchGenerationProgress';
 import { useLaunchProgressScroll } from './useLaunchProgressScroll';
-import { isLaunchCatalogReady, readLaunchPreparation, LaunchPreparationError } from './preparation';
+import {
+  createCatalogReadinessWarmer,
+  isLaunchCatalogReady,
+  readLaunchPreparation,
+  LaunchPreparationError
+} from './preparation';
 import { useLaunchDraft } from './useLaunchDraft';
 import { newLaunchDraft } from './launchDraftDefaults';
 import { withSeedCreatives, type LaunchSeedCreatives } from './launchSeed';
@@ -67,9 +72,12 @@ import { catalogComparable, withCatalogGenerationDefaults } from './catalogGener
 import { useLaunchCopy } from './useLaunchCopy';
 import { useRestitchExecutor } from './useRestitchExecutor';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
+import { useGenerateShortcut } from './useGenerateShortcut';
 import { useLaunchAutosave } from './useLaunchAutosave';
 import { useExitAfterUpload } from './useExitAfterUpload';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
+
+export { preloadLaunchEditor } from './DeferredLaunchEditor';
 
 /** The editor label of each field a parse or preview refusal can name. */
 const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
@@ -688,6 +696,18 @@ export function LaunchSession({
     (draft.config.creatives ?? []).map(creative => creative.materialId).join(',')
   ].join('|');
   const lastIds = useRef<string | null>(draft.sources ? sourceIds : null);
+  const catalogReadiness = useMemo(
+    () => createCatalogReadinessWarmer(() => isLaunchCatalogReady(teamApi, teamId)),
+    [teamId]
+  );
+  const warmsCatalog =
+    editable && !historical && tab === 'settings' && draft.config.method === 'catalog';
+  const warmCatalog = () => {
+    if (warmsCatalog && !inputLocked) catalogReadiness.warm();
+  };
+  // Asked while the form is filled in, and again when its sources change.
+  useEffect(warmCatalog, [catalogReadiness, warmsCatalog, inputLocked, sourceIds]);
+  const generateSlot = useGenerateShortcut<HTMLSpanElement>();
   useEffect(() => {
     if (!editable || locked) return;
     const idsChanged = sourceIds !== lastIds.current;
@@ -1066,7 +1086,7 @@ export function LaunchSession({
     }
     if (parsed.value.method === 'catalog') {
       try {
-        const ready = await readLaunchPreparation(isLaunchCatalogReady(teamApi, teamId), signal);
+        const ready = await readLaunchPreparation(catalogReadiness.read(), signal);
         if (!ready) {
           generation.blocked('WRONG_STATE');
           setCatalogImagesUnavailable(true);
@@ -2189,31 +2209,39 @@ export function LaunchSession({
               savedScopes={savedScopes}
               savingScope={working && defaultsRunning.current ? defaultsRunning.current : undefined}
               primaryAction={
-                <Button
-                  color="primary"
-                  variant="solid"
-                  aria-label={t('launchesGenerate')}
-                  aria-describedby={preparationStatus ? preparationStatusId : undefined}
-                  disabled={
-                    locked ||
-                    offerDefaults.loading ||
-                    historical ||
-                    uploading ||
-                    dictionaryBusy ||
-                    sourcesPending ||
-                    sourceChanged ||
-                    detail?.generation?.state === 'failed'
-                  }
-                  locked={restitchNobody}
-                  onClick={() =>
-                    restitchNobody
-                      ? agentLock.explain({ subject: t('launchesRestitch') })
-                      : void generate()
-                  }
+                <span
+                  ref={generateSlot}
+                  className="contents"
+                  onPointerOver={warmCatalog}
+                  onFocus={warmCatalog}
                 >
-                  <span className="sm:hidden">{t('launchesGenerateShort')}</span>
-                  <span className="hidden sm:inline">{t('launchesGenerate')}</span>
-                </Button>
+                  <Button
+                    color="primary"
+                    variant="solid"
+                    aria-keyshortcuts="Meta+Enter Control+Enter"
+                    aria-label={t('launchesGenerate')}
+                    aria-describedby={preparationStatus ? preparationStatusId : undefined}
+                    disabled={
+                      locked ||
+                      offerDefaults.loading ||
+                      historical ||
+                      uploading ||
+                      dictionaryBusy ||
+                      sourcesPending ||
+                      sourceChanged ||
+                      detail?.generation?.state === 'failed'
+                    }
+                    locked={restitchNobody}
+                    onClick={() =>
+                      restitchNobody
+                        ? agentLock.explain({ subject: t('launchesRestitch') })
+                        : void generate()
+                    }
+                  >
+                    <span className="sm:hidden">{t('launchesGenerateShort')}</span>
+                    <span className="hidden sm:inline">{t('launchesGenerate')}</span>
+                  </Button>
+                </span>
               }
               onSave={saveDefaults}
               onRetry={offerDefaults.retry}

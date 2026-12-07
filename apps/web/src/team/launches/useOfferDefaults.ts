@@ -118,13 +118,21 @@ export function useOfferDefaults({
     setBuyerMissing(false);
     // Fresh general defaults are read on each actual selection, not on realtime.
     const request = offerId ? launchApi.defaults(teamId, offerId) : Promise.resolve(null);
+    // An offer just picked: the general ones are read beside its own, not after them — most
+    // offers have none saved, and Generate waits for both. Opening a saved launch asks only
+    // for what it needs.
+    const generalRead =
+      offerId && selectionChanged.current ? (async () => launchApi.defaults(teamId))() : null;
+    generalRead?.catch(() => undefined);
     void request
       .then(async profile => {
         if (!active) return;
         const general = !profile
-          ? initial && !offerId
-            ? latest.current.workspace
-            : await launchApi.defaults(teamId)
+          ? generalRead
+            ? await generalRead
+            : initial && !offerId
+              ? latest.current.workspace
+              : await launchApi.defaults(teamId)
           : null;
         if (!active) return;
         setState({ offerId, loading: false, profile });
