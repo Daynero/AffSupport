@@ -73,10 +73,12 @@ public struct RunLocator {
     }
   }
 
-  func pointedDirectories() -> [URL] {
+  func pointedDirectories(now: Date = Date()) -> [URL] {
     var result: [URL] = []
+    // A finished run's pointer stays for a while with `expiresAt`; past it, there is no pointer.
+    let live = { (raw: [String: Any]) in ISODate.parse(raw["expiresAt"]).map { $0 > now } ?? true }
     if let data = try? Data(contentsOf: globalPointer),
-      let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], live(raw),
       let path = raw["runDirectory"] as? String,
       Self.isRunDirectory(URL(fileURLWithPath: path, isDirectory: true))
     {
@@ -84,7 +86,7 @@ public struct RunLocator {
     }
     for root in expandedRoots() {
       guard let data = try? Data(contentsOf: root.appendingPathComponent("current-release.json")),
-        let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], live(raw),
         let runId = raw["runId"] as? String, Self.looksLikeRunId(runId)
       else { continue }
       let directory =

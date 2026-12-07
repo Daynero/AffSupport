@@ -599,5 +599,15 @@ final class LocatorTests: XCTestCase {
 
     try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "runDirectory": elsewhere.path]).write(to: global)
     XCTAssertTrue(locator.runDirectories().map(\.path).contains(elsewhere.path))
+
+    // A completed run's pointer lingers until `expiresAt`; past it, it points nowhere.
+    let past = ISODate.fractional.string(from: Date().addingTimeInterval(-60))
+    let future = ISODate.fractional.string(from: Date().addingTimeInterval(600))
+    for (expires, followed) in [(past, false), (future, true)] {
+      try JSONSerialization.data(withJSONObject: [
+        "schemaVersion": 1, "runDirectory": elsewhere.path, "state": "completed", "expiresAt": expires
+      ]).write(to: global)
+      XCTAssertEqual(locator.pointedDirectories().map(\.path).contains(elsewhere.path), followed, expires)
+    }
   }
 }

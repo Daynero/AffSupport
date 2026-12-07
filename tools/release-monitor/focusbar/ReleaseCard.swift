@@ -10,6 +10,11 @@ import UserNotifications
 final class ReleaseWatch: ObservableObject {
     @Published private(set) var status: ReleaseStatus?
     @Published private(set) var now = Date()
+    /// macOS will not show FocusBar's notifications: the card says so, and
+    /// loud news gets a sound instead.
+    @Published private(set) var notificationsOff = false
+    /// Loud news nobody has looked at yet: the card pulses until hovered.
+    @Published private(set) var flashing = false
     var changed: (() -> Void)?
     private let engine = MonitorEngine(locator:RunLocator(roots:RunLocator.configuredRoots()))
     private let queue = DispatchQueue(label:"focusbar.release",qos:.utility)
@@ -17,9 +22,13 @@ final class ReleaseWatch: ObservableObject {
     private var reading = false
     private var dismissed: String?
     private var seen = Set(UserDefaults.standard.stringArray(forKey:"releaseShownNotices") ?? [])
-    private var asked = false
+    private var authorization = UNAuthorizationStatus.notDetermined
+    private var asking = false
+    private var held: [Notice] = []
+    private var lastSettings = Date.distantPast
 
     func start() {
+        checkSettings()
         poll()
         timer = Timer(timeInterval:5,repeats:true) { [weak self] _ in self?.poll() }
         timer?.tolerance = 1; RunLoop.main.add(timer!,forMode:.common)
@@ -27,8 +36,9 @@ final class ReleaseWatch: ObservableObject {
     /// Hides the card until the release moves to another phase.
     func dismiss() {
         guard let status else { return }
-        dismissed = Self.key(status); self.status = nil; changed?()
+        dismissed = Self.key(status); self.status = nil; flashing = false; changed?()
     }
+    func seenFlash() { flashing = false }
     private static func key(_ s: ReleaseStatus) -> String { s.runId + ":" + s.phase.rawValue }
 
     private func poll() {
@@ -43,24 +53,64 @@ final class ReleaseWatch: ObservableObject {
                 self.now = now
                 var shown = found.map(\.status).flatMap { ReleaseCard.shows($0,now:now) ? $0 : nil }
                 if let s = shown, Self.key(s) == self.dismissed { shown = nil }
+                // The first card of a release is the moment to ask for notifications, once.
+                if shown != nil, self.status == nil, self.authorization == .notDetermined { self.ask() }
                 if shown != self.status { self.status = shown; self.changed?() }
-                if let found, shown != nil || self.dismissed != nil {
+                if let found, ReleaseCard.shows(found.status,now:now) {
                     self.notify(Notices.facts(found.status,events:found.files.events,now:now),now:now)
                 }
+                if now.timeIntervalSince(self.lastSettings) > 60 { self.checkSettings() }
+            }
+        }
+    }
+    private func checkSettings() {
+        lastSettings = Date()
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                self.authorization = settings.authorizationStatus
+                self.notificationsOff = !Self.allowed(settings.authorizationStatus)
+                    || settings.alertSetting == .disabled
+            }
+        }
+    }
+    private static func allowed(_ status: UNAuthorizationStatus) -> Bool { status == .authorized || status == .provisional }
+    private func ask() {
+        guard !asking else { return }
+        asking = true
+        UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound]) { granted,_ in
+            DispatchQueue.main.async {
+                self.asking = false
+                self.authorization = granted ? .authorized : .denied
+                self.notificationsOff = !granted
+                let waiting = self.held; self.held = []
+                for notice in waiting { self.deliver(notice) }
             }
         }
     }
     private func notify(_ facts: [Notice], now: Date) {
         let due = Notices.due(facts,seen:&seen,now:now)
         UserDefaults.standard.set(Array(seen.sorted().suffix(2000)),forKey:"releaseShownNotices")
-        guard !due.isEmpty else { return }
-        let center = UNUserNotificationCenter.current()
-        if !asked { asked = true; center.requestAuthorization(options:[.alert,.sound]) { _,_ in } }
         for notice in due {
-            let content = UNMutableNotificationContent()
-            content.title = notice.title; content.body = notice.body
-            if [":attention:",":stalled:",":overrun:",":verdict:"].contains(where:{ notice.key.contains($0) }) { content.sound = .default }
-            center.add(UNNotificationRequest(identifier:notice.key,content:content,trigger:nil))
+            if notice.isLoud {
+                flashing = true
+                // Loud news brings back a card that was put away.
+                if dismissed != nil { dismissed = nil }
+            }
+            // Asked and not answered yet: deliver when the answer comes.
+            if authorization == .notDetermined { held.append(notice); ask() } else { deliver(notice) }
+        }
+    }
+    private func deliver(_ notice: Notice) {
+        guard Self.allowed(authorization), !notificationsOff else {
+            if notice.isLoud { NSSound(named:"Glass")?.play() }
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = notice.title; content.body = notice.body
+        if notice.isLoud { content.sound = .default }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:notice.key,content:content,trigger:nil)) { error in
+            // Refused after all (turned off since the last check): fall back.
+            if error != nil, notice.isLoud { DispatchQueue.main.async { NSSound(named:"Glass")?.play() } }
         }
     }
 }
@@ -108,7 +158,10 @@ final class ReleaseDock {
 struct ReleaseHost: View {
     @ObservedObject var watch: ReleaseWatch
     var body: some View {
-        if let s = watch.status { ReleaseCard(status:s,now:watch.now,hide:{ watch.dismiss() }) }
+        if let s = watch.status {
+            ReleaseCard(status:s,now:watch.now,hide:{ watch.dismiss() },flashing:watch.flashing,
+                        notificationsOff:watch.notificationsOff,seen:{ watch.seenFlash() })
+        }
     }
 }
 
@@ -116,8 +169,12 @@ struct ReleaseCard: View {
     let status: ReleaseStatus
     let now: Date
     var hide: (() -> Void)?
+    var flashing = false
+    var notificationsOff = false
+    var seen: (() -> Void)?
     /// For `--render-release`: a material has nothing behind it offscreen.
     var solid = false
+    @State private var pulse = false
     @Environment(\.colorScheme) private var scheme
     @AppStorage("accent") private var accent = 0
     @State private var hover = false
@@ -136,6 +193,12 @@ struct ReleaseCard: View {
                 Text("Реліз " + (s.version ?? "") + " → " + s.targetLabel)
                     .font(.system(size:16,weight:.semibold)).lineLimit(1)
                 Spacer(minLength:4)
+                if notificationsOff {
+                    Button { NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=app.focusbar.desktop")!) } label: {
+                        Image(systemName:"bell.slash").foregroundStyle(.orange)
+                    }.buttonStyle(.plain)
+                    .help("Сповіщення FocusBar вимкнені, тож вердикт прийде лише звуком. Натисни, щоб увімкнути їх у Параметрах.")
+                }
                 VStack(alignment:.trailing,spacing:2) {
                     Text(big).font(.system(size:20,weight:.medium,design:.rounded)).monospacedDigit().fixedSize()
                     Text(small).font(.system(size:10)).monospacedDigit().fixedSize()
@@ -162,7 +225,9 @@ struct ReleaseCard: View {
         .background(solid ? AnyShapeStyle(Color(white:scheme == .dark ? 0.15 : 0.93)) : AnyShapeStyle(.regularMaterial),in:RoundedRectangle(cornerRadius:16))
         .background(LinearGradient(colors:[color.opacity(0.15),color.opacity(0.015)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16))
         .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(LinearGradient(colors:[color.opacity(0.42),Color.primary.opacity(0.10)],startPoint:.topLeading,endPoint:.bottomTrailing)))
-        .contentShape(Rectangle()).onHover { hover = $0 }
+        .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(color,lineWidth:2.5).opacity(flashing ? (pulse ? 0.95 : 0.2) : 0))
+        .onAppear { withAnimation(.easeInOut(duration:0.9).repeatForever(autoreverses:true)) { pulse = true } }
+        .contentShape(Rectangle()).onHover { hover = $0; if $0 { seen?() } }
         .simultaneousGesture(TapGesture(count:2).onEnded { NSWorkspace.shared.open(s.directory) })
     }
 

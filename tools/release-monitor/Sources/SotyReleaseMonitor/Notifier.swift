@@ -40,8 +40,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     let content = UNMutableNotificationContent()
     content.title = notice.title
     content.body = notice.body
-    content.sound =
-      [":attention:", ":stalled:", ":overrun:", ":verdict:"].contains { notice.key.contains($0) } ? .default : nil
+    content.sound = notice.isLoud ? .default : nil
     let request = UNNotificationRequest(identifier: notice.key, content: content, trigger: nil)
     UNUserNotificationCenter.current().add(request)
   }

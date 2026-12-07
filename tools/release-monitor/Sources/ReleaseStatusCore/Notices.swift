@@ -11,6 +11,13 @@ public struct Notice: Equatable {
   /// story of a run replayed as a stack of banners after a login.
   public let at: Date
 
+  /// The ones the owner must not miss: the verdict, a stop, a stall, a
+  /// step running long, the end. They get a sound, and a fallback when
+  /// notifications are off.
+  public var isLoud: Bool {
+    [":verdict:", ":attention:", ":stalled:", ":overrun:"].contains { key.contains($0) } || key.hasSuffix(":done")
+  }
+
   public init(key: String, title: String, body: String, at: Date) {
     self.key = key
     self.title = title
