@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PRODUCTION_PROFILE } from '../packages/shared/dist/environment.js';
+import { downloadUrlFor, olderVersions } from './lib/previous-release.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(here, '..');
@@ -238,6 +239,44 @@ function startHost() {
   });
 }
 
+/** Waits for an orphaned agent to let go of the port. */
+async function agentGone() {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    if (!(await fetch(`${ORIGIN}/health`).catch(() => null))) return;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error(`an agent still answers on 127.0.0.1:${AGENT_PORT}`);
+}
+
+/** @param {string} setup an installer or an uninstaller */
+function runSilently(setup) {
+  execFileSync(setup, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { shell: false });
+}
+
+/**
+ * The newest published Windows installer older than this build, downloaded; null
+ * when no release is older. Read from the tags: no API token and no rate limit.
+ */
+async function downloadPreviousInstaller() {
+  const tags = execFileSync('git', ['ls-remote', '--tags', '--refs', 'origin', 'v*'], {
+    encoding: 'utf8',
+    cwd: repositoryRoot
+  })
+    .split('\n')
+    .map(line => line.split('refs/tags/')[1] ?? '');
+  for (const version of olderVersions(tags, meta.productVersion).slice(0, 5)) {
+    const url = downloadUrlFor(meta.windowsDownloadUrl, meta.productVersion, version);
+    const response = await fetch(url);
+    // A tag without a Windows asset: try the one before it.
+    if (response.status === 404) continue;
+    if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+    const file = path.join(workDir, `previous-${version}.exe`);
+    await writeFile(file, Buffer.from(await response.arrayBuffer()));
+    return { version, file };
+  }
+  return null;
+}
+
 // ---- run -------------------------------------------------------------------
 
 if (process.platform !== 'win32') {
@@ -255,7 +294,7 @@ const workDir = await mkdtemp(path.join(os.tmpdir(), 'soty-smoke-'));
 
 try {
   await check('silent-install', () => {
-    execFileSync(installer, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { shell: false });
+    runSilently(installer);
     if (!existsSync(installDir)) throw new Error(`nothing installed into ${installDir}`);
     return installDir;
   });
@@ -544,28 +583,34 @@ try {
   });
 
   await check('update-over-install', async () => {
-    const previous = await fetch(meta.windowsDownloadUrl, { method: 'HEAD' }).catch(() => null);
-    if (!previous?.ok) {
-      return {
-        status: 'n/a',
-        detail: 'no previously published Windows release to upgrade from (this is the first one)'
-      };
+    const previous = await downloadPreviousInstaller();
+    if (!previous) {
+      return { status: 'n/a', detail: 'no published Windows release is older than this build' };
     }
-    // A published build exists: install it over the current one and confirm the
-    // user's data and pairing survive.
+    // What a user does: the published build is installed and running, then the new
+    // installer runs over it. The fresh install above has to go first.
+    runSilently(path.join(installDir, 'unins000.exe'));
+    await agentGone();
+    runSilently(previous.file);
+    startHost();
+    const before = await agentHealth();
+    if (before.buildId === meta.buildId) {
+      throw new Error(`the ${previous.version} installer reports this build, ${before.buildId}`);
+    }
     const marker = path.join(supportDir, 'smoke-marker.json');
     await writeFile(marker, JSON.stringify({ seeded: true }));
-    execFileSync(installer, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { shell: false });
-    if (!existsSync(marker)) throw new Error('an update wiped the per-user data directory');
-    // The installer kills the tray host and a silent run does not start it again. Wait for the
-    // orphaned agent to let go of the port, then start the upgraded host for the checks below.
-    for (let attempt = 0; attempt < 30; attempt += 1) {
-      if (!(await fetch(`${ORIGIN}/health`).catch(() => null))) break;
-      await new Promise(resolve => setTimeout(resolve, 500));
-    }
+
+    // The installer kills the running tray host and a silent run does not start it again.
+    runSilently(installer);
+    await agentGone();
     startHost();
-    await agentHealth();
-    return 'queue, settings and pairing survived the upgrade';
+    const after = await agentHealth();
+    if (after.buildId !== meta.buildId) {
+      throw new Error(`upgraded agent reports build ${after.buildId}, expected ${meta.buildId}`);
+    }
+    if (!after.ready) throw new Error('upgraded agent reports ready=false');
+    if (!existsSync(marker)) throw new Error('an update wiped the per-user data directory');
+    return `${previous.version} (build ${before.buildId}) → build ${after.buildId}, user data kept`;
   });
 
   await check('kill-host-stops-agent', async () => {
