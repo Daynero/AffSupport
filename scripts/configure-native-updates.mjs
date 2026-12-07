@@ -28,7 +28,17 @@ if (fixture) {
   )
     throw new Error('NATIVE_UPDATE_FIXTURE_NOT_LOOPBACK');
 }
-const signed = process.env.SOTY_SIGNING_IDENTITY && process.env.SOTY_SIGNING_IDENTITY !== '-';
+// The hosted build signs ad-hoc and holds no identity: the release machine signs over
+// its app with the Developer ID (scripts/finish-mac-package.sh), and refuses an app whose
+// updater switch is not the one the release asked for. So the hosted build configures the
+// app as the signed build it is about to become. Only there: on a release machine an
+// ad-hoc build with its updater on would be a package nothing is going to sign.
+const signedLater =
+  process.env.SOTY_MACOS_FINAL_SIGNER === 'release-machine' &&
+  process.env.GITHUB_ACTIONS === 'true';
+const signed =
+  Boolean(process.env.SOTY_SIGNING_IDENTITY && process.env.SOTY_SIGNING_IDENTITY !== '-') ||
+  signedLater;
 const policy = nativeUpdatePolicy(process.env);
 const disabled = policy === 'disabled';
 // A fixture exists only to exercise the updater; asking for both is a contradiction.

@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 /**
  * Writes down what a hosted Mac build made, so the release runner can check
- * that the bytes it publishes are the bytes that were built and notarized.
+ * that the bytes it goes on with are the bytes that were built.
  *
  *   target --arch=<arch> --root=<target root> --image=<name>
  *          --trust=<developer-id|adhoc> --native-updates=<disabled|deferred>
  *          --package=<directory> --record=<file>
  *     One target, in its own job. Checks each file against the digest its
  *     packager wrote, checks the signing report against the trust that was
- *     asked for, gathers what ships into `--package` and describes it in
- *     `--record`.
+ *     asked for, gathers what was made into `--package` and describes it in
+ *     `--record`. An ad-hoc build made the app and no image: its record names
+ *     the archive and the signing summary, and the release machine makes the
+ *     rest. `--image` is the image's name either way; the archive's follows it.
  *
  *   seal --records=<directory> --out=<file>
  *     After every target passed. Binds the records to this run and this commit
@@ -26,7 +28,9 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import {
   MACOS_CLOUD_NATIVE_UPDATE_POLICIES,
+  MACOS_CLOUD_SUMMARY,
   MACOS_CLOUD_TARGETS,
+  MACOS_CLOUD_TRUSTS,
   validateMacosCloudEvidence
 } from './lib/release/macos-cloud.mjs';
 
@@ -61,19 +65,29 @@ async function sealed(file) {
   return { name: path.basename(file), sha256: actual, bytes: (await stat(file)).size };
 }
 
+/** A file nothing wrote a digest beside: described as it is. */
+const described = async file => ({
+  name: path.basename(file),
+  sha256: await sha256(file),
+  bytes: (await stat(file)).size
+});
+
 async function main() {
   if (action === 'target') {
     const arch = required('arch');
     const trust = required('trust');
     const nativeUpdates = required('native-updates');
     if (!MACOS_CLOUD_TARGETS.includes(arch)) throw new Error('MACOS_EVIDENCE_TARGET_INVALID');
-    if (!['developer-id', 'adhoc'].includes(trust)) throw new Error('MACOS_EVIDENCE_TRUST_INVALID');
+    if (!MACOS_CLOUD_TRUSTS.includes(trust)) throw new Error('MACOS_EVIDENCE_TRUST_INVALID');
     if (!MACOS_CLOUD_NATIVE_UPDATE_POLICIES.includes(nativeUpdates))
       throw new Error('MACOS_EVIDENCE_POLICY_INVALID');
     const root = path.resolve(required('root'));
     const image = path.join(root, required('image'));
     const archive = image.replace(/\.dmg$/u, '.zip');
-    const report = JSON.parse(await readFile(path.join(root, 'signing.json'), 'utf8'));
+    const summary = path.join(root, MACOS_CLOUD_SUMMARY);
+    const report = JSON.parse(await readFile(summary, 'utf8'));
+    // Only a build that signed here made an image; an ad-hoc one stops at the app.
+    const imaged = trust === 'developer-id';
     const signing = {
       identity: report.identity,
       teamId: report.teamId ?? null,
@@ -97,8 +111,9 @@ async function main() {
       workflowRunId: runId(),
       trust,
       nativeUpdates,
-      image: await sealed(image),
+      ...(imaged ? { image: await sealed(image) } : {}),
       archive: await sealed(archive),
+      summary: await described(summary),
       signing,
       runner: {
         label: process.env.MACOS_RUNNER_LABEL ?? null,
@@ -110,15 +125,18 @@ async function main() {
     };
     const packageDirectory = path.resolve(required('package'));
     await mkdir(packageDirectory, { recursive: true });
-    for (const file of [image, `${image}.sha256`, archive, `${archive}.sha256`])
+    for (const file of [
+      ...(imaged ? [image, `${image}.sha256`] : []),
+      archive,
+      `${archive}.sha256`,
+      summary
+    ])
       await copyFile(file, path.join(packageDirectory, path.basename(file)));
-    await copyFile(path.join(root, 'signing.json'), path.join(packageDirectory, 'signing.json'));
     const recordFile = path.resolve(required('record'));
     await mkdir(path.dirname(recordFile), { recursive: true });
     await writeFile(recordFile, `${JSON.stringify(record, null, 2)}\n`);
-    process.stdout.write(
-      `${record.target}: ${record.image.name} ${record.image.sha256} (${record.image.bytes} bytes)\n`
-    );
+    const main = record.image ?? record.archive;
+    process.stdout.write(`${record.target}: ${main.name} ${main.sha256} (${main.bytes} bytes)\n`);
   } else if (action === 'seal') {
     const directory = path.resolve(required('records'));
     const sourceSha = head();
@@ -143,9 +161,9 @@ async function main() {
       // This job runs only when every target's job succeeded.
       validation: 'passed',
       targets: Object.fromEntries(
-        records.map(({ target, image, archive, signing, runner, recordedAt }) => [
+        records.map(({ target, image, archive, summary, signing, runner, recordedAt }) => [
           target,
-          { image, archive, signing, runner, recordedAt }
+          { ...(image ? { image } : {}), archive, summary, signing, runner, recordedAt }
         ])
       ),
       sealedAt: new Date().toISOString()

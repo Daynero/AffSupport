@@ -2,6 +2,14 @@
 # One-time setup of the hosted Mac build. Run by the owner, by hand, on the
 # release machine -- never by an agent and never in CI.
 #
+# A release needs only step 3 of this (`--only=inputs`). The hosted build is
+# asked for the app alone and is given no secret: the Developer ID signature,
+# the notarization and the disk image are made on the release machine
+# (scripts/finish-mac-package.sh). Steps 1 and 2 are for a hosted build that
+# signs on GitHub instead (`trust=developer-id`) -- a path the runner does not
+# ask for and no run has proved, kept for the day the owner decides the
+# identity may live in GitHub.
+#
 #   zsh scripts/release-cloud-secrets.sh            everything, with one question before any change
 #   zsh scripts/release-cloud-secrets.sh --dry-run  say what would be done and stop
 #
@@ -26,7 +34,11 @@
 # it returns. Everything secret lives in a private temporary directory that is
 # removed on exit, whatever happened. (`security` accepts a password only as an
 # argument; the ones it is given here are random, used once on this machine and
-# stored nowhere -- the password that goes to GitHub is not among them.)
+# stored nowhere -- the password that goes to GitHub is not among them. An
+# Apple ID's app-specific password is the one exception: `notarytool` takes it
+# only as an argument or from a terminal, so the check against Apple shows it
+# to this machine's process list for the second the check lasts. An API key
+# is checked from its file and has no such moment; prefer it.)
 # The release-manifest key and the updater seed are not touched and
 # do not go to GitHub at all: the hosted build does not need them, and with
 # them here a leaked environment cannot sign what installed copies trust.
@@ -40,9 +52,20 @@
 #   --p12 FILE             use this .p12 (exported from Keychain Access) instead
 #                          of exporting from the login keychain
 #   --inputs-root DIR      the checkout that holds release/inputs* (default: here)
-#   --yes                  do not ask before starting; accepted only with
-#                          --only=inputs, which uploads public files and touches
-#                          no secret and no setting
+#   --notary-key FILE      the App Store Connect API key (.p8) for notarization,
+#   --notary-key-id ID     with its Key ID and Issuer ID: all three or none.
+#   --notary-issuer UUID   Given, the notary is not asked about. (A profile saved
+#                          by `notarytool store-credentials` cannot be given
+#                          instead: its keychain item is in a private format that
+#                          has changed between Xcode versions, and Apple's advice
+#                          for a build machine is an API key.)
+#   --yes                  do not ask "continue?" before starting. Accepted when
+#                          nothing is left to ask: with --only=inputs, with
+#                          --only=environment, or when the notary key is given by
+#                          the three options above and the identity comes from
+#                          the keychain. macOS still asks for the keychain
+#                          password before it exports a private key; that
+#                          question is not this script's to skip.
 set -euo pipefail
 umask 077
 
@@ -58,6 +81,7 @@ say() { print -- "$1"; }
 cd "${0:A:h}/.."
 
 dry_run=0; only=all; p12_file=; inputs_root="$PWD"; branches=(main); assume_yes=0
+notary_key=; notary_key_id=; notary_issuer=
 while (( $# )); do
   case "$1" in
     --dry-run) dry_run=1 ;;
@@ -66,6 +90,9 @@ while (( $# )); do
     --allow-branch) shift; [[ -n "${1:-}" ]] || fail "--allow-branch потребує назви гілки."; branches+=("$1") ;;
     --p12) shift; [[ -f "${1:-}" ]] || fail "--p12: файл не знайдено."; p12_file=${1:A} ;;
     --inputs-root) shift; [[ -d "${1:-}" ]] || fail "--inputs-root: теку не знайдено."; inputs_root=${1:A} ;;
+    --notary-key) shift; [[ -f "${1:-}" ]] || fail "--notary-key: файл .p8 не знайдено."; notary_key=${1:A} ;;
+    --notary-key-id) shift; notary_key_id=${1:-} ;;
+    --notary-issuer) shift; notary_issuer=${1:-} ;;
     *) fail "Невідомий параметр: $1" ;;
   esac
   shift
@@ -73,6 +100,15 @@ done
 for branch in "${branches[@]}"; do
   [[ "$branch" =~ '^[A-Za-z0-9._/-]{1,100}$' ]] || fail "Назва гілки має недопустимі символи: $branch"
 done
+
+notary_given=0
+if [[ -n "$notary_key$notary_key_id$notary_issuer" ]]; then
+  [[ -n "$notary_key" && -n "$notary_key_id" && -n "$notary_issuer" ]] \
+    || fail "Ключ нотаризації задається трьома параметрами разом: --notary-key, --notary-key-id, --notary-issuer."
+  [[ "$notary_key_id" =~ '^[A-Za-z0-9]{8,20}$' ]] || fail "--notary-key-id: очікується Key ID (зазвичай 10 літер і цифр)."
+  [[ "$notary_issuer" =~ '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$' ]] || fail "--notary-issuer: очікується Issuer ID у форматі UUID."
+  notary_given=1
+fi
 
 for tool in gh node security xcrun /usr/bin/openssl base64; do
   command -v "$tool" >/dev/null || fail "Не знайдено $tool."
@@ -84,23 +120,39 @@ repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 # Questions are asked on the terminal when there is one. Without one -- the
 # script was started from somewhere that cannot type back -- a system dialog is
 # used instead, so a password is never read from a pipe or echoed into a log.
+#
+# What a dialog shows travels to it as arguments. It used to travel in an
+# environment variable read with `system attribute`, which hands AppleScript the
+# bytes in the system's legacy encoding: a question in Ukrainian arrived as
+# unreadable characters, and the owner was asked "1 or 2" in a line nobody could
+# read. Arguments arrive as the UTF-8 they are.
+DIALOG_TITLE='Soty: хмарна збірка'
 ask() { # ask <prompt> [secret]
   local prompt=$1 secret=${2:-} answer
   if [[ -t 0 ]]; then
     if [[ -n "$secret" ]]; then read -rs "answer?$prompt: "; print -u2; else read -r "answer?$prompt: "; fi
   else
-    answer=$(SOTY_PROMPT="$prompt" osascript \
-      -e 'set q to system attribute "SOTY_PROMPT"' \
-      -e "text returned of (display dialog q default answer \"\" ${secret:+with hidden answer} with title \"Soty: хмарна збірка\")") \
+    answer=$(osascript -e 'on run argv' \
+      -e "text returned of (display dialog (item 1 of argv) default answer \"\" ${secret:+with hidden answer} with title (item 2 of argv))" \
+      -e 'end run' -- "$prompt" "$DIALOG_TITLE") \
       || fail "Скасовано."
+  fi
+  # A pasted answer brings its line ending with it, and often a space.
+  answer=${answer//$'\r'/}; answer=${answer//$'\n'/}
+  if [[ -z "$secret" ]]; then
+    while [[ "$answer" == [[:space:]]* ]]; do answer=${answer#?}; done
+    while [[ "$answer" == *[[:space:]] ]]; do answer=${answer%?}; done
   fi
   print -r -- "$answer"
 }
 confirm() { # confirm <question>
   local answer
   if [[ -t 0 ]]; then read -r "answer?$1 [y/N]: "; [[ "$answer" == [yY] ]]
-  else SOTY_PROMPT="$1" osascript -e 'set q to system attribute "SOTY_PROMPT"' \
-    -e 'display dialog q buttons {"Ні", "Так"} default button "Ні" with title "Soty: хмарна збірка"' 2>/dev/null | grep -q 'Так'
+  else
+    answer=$(osascript -e 'on run argv' \
+      -e 'button returned of (display dialog (item 1 of argv) buttons {item 3 of argv, item 4 of argv} default button 1 with title (item 2 of argv))' \
+      -e 'end run' -- "$1" "$DIALOG_TITLE" "Ні" "Так" 2>/dev/null) || return 1
+    [[ "$answer" == "Так" ]]
   fi
 }
 
@@ -115,15 +167,17 @@ esac
 say "Репозиторій: $repo"
 say "План:"
 (( do_environment )) && say "  1. Environment «$ENVIRONMENT»: дозволені гілки — ${(j:, :)branches}."
-(( do_secrets )) && say "  2. Секрети в Environment «$ENVIRONMENT»: ${(j:, :)SIGNING_SECRETS} і один набір нотаризації."
+(( do_secrets )) && say "  2. Секрети в Environment «$ENVIRONMENT»: ${(j:, :)SIGNING_SECRETS} і один набір нотаризації$( (( notary_given )) && print -n -- " (ключ App Store Connect $notary_key_id, заданий параметрами)")."
 (( do_inputs )) && say "  3. Входи Mac (arm64, x64) → асети релізу з packaging/macos/cloud-inputs.json."
 say "Ключ маніфесту і seed оновлювача НЕ передаються."
-if (( dry_run )); then say "--dry-run: нічого не змінено."; exit 0; fi
-if (( assume_yes )); then
-  [[ "$only" == inputs ]] || fail "--yes дозволено лише з --only=inputs: секрети й Environment змінюються тільки після підтвердження."
-else
-  confirm "Продовжити?" || fail "Скасовано. Нічого не змінено."
+# `--yes` is for a run that has nothing left to ask. One that will still ask for
+# a password or a choice has somebody in front of it, and asks them this too.
+if (( assume_yes && do_secrets )); then
+  (( notary_given )) || fail "--yes із секретами потребує ключа нотаризації в параметрах: --notary-key, --notary-key-id, --notary-issuer."
+  [[ -z "$p12_file" ]] || fail "--yes несумісний із --p12: пароль файлу однаково треба ввести."
 fi
+if (( dry_run )); then say "--dry-run: нічого не змінено."; exit 0; fi
+(( assume_yes )) || confirm "Продовжити?" || fail "Скасовано. Нічого не змінено."
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/soty-cloud-setup.XXXXXX")
 check_keychain="$work/check.keychain-db"
@@ -209,15 +263,24 @@ if (( do_secrets )); then
   say "  сертифікат: ${described[1]} (дійсний до ${described[2]})"
 
   say "→ Доступ до нотаризації"
-  say "  1 — ключ App Store Connect (.p8, Key ID, Issuer ID)"
-  say "  2 — Apple ID з app-specific паролем"
-  notary_mode=$(ask "Який варіант (1 або 2)")
+  if (( notary_given )); then
+    notary_mode=1
+  else
+    # One question, with both choices in it: a dialog shows nothing but its own text.
+    notary_mode=$(ask "Доступ до нотаризації. Введи 1 або 2:
+1 — ключ App Store Connect (.p8, Key ID, Issuer ID)
+2 — Apple ID з app-specific паролем")
+  fi
   case "$notary_mode" in
     1)
-      p8_file=$(ask "Шлях до файлу .p8")
-      p8_file=${p8_file/#\~/$HOME}; [[ -f "$p8_file" ]] || fail "Файл .p8 не знайдено."
-      key_id=$(ask "Key ID")
-      issuer_id=$(ask "Issuer ID")
+      if (( notary_given )); then
+        p8_file=$notary_key; key_id=$notary_key_id; issuer_id=$notary_issuer
+      else
+        p8_file=$(ask "Шлях до файлу .p8")
+        p8_file=${p8_file/#\~/$HOME}; [[ -f "$p8_file" ]] || fail "Файл .p8 не знайдено."
+        key_id=$(ask "Key ID")
+        issuer_id=$(ask "Issuer ID")
+      fi
       xcrun notarytool history --key "$p8_file" --key-id "$key_id" --issuer "$issuer_id" >/dev/null 2>&1 \
         || fail "Apple не прийняв ключ App Store Connect."
       ;;
@@ -225,10 +288,12 @@ if (( do_secrets )); then
       apple_id=$(ask "Apple ID (e-mail)")
       team_id=$(ask "Team ID")
       app_password=$(ask "App-specific пароль" secret)
-      SOTY_NOTARY="$app_password" xcrun notarytool history --apple-id "$apple_id" --team-id "$team_id" --password "@env:SOTY_NOTARY" >/dev/null 2>&1 \
+      # As an argument, because notarytool reads this password from nowhere else
+      # but a terminal: it has no `@env:` of its own. See the note at the top.
+      xcrun notarytool history --apple-id "$apple_id" --team-id "$team_id" --password "$app_password" >/dev/null 2>&1 \
         || fail "Apple не прийняв Apple ID або пароль."
       ;;
-    *) fail "Очікувалось 1 або 2." ;;
+    *) fail "Очікувалось 1 або 2, отримано інше." ;;
   esac
   say "  Apple прийняв доступ."
 

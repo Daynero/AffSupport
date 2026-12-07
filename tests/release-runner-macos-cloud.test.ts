@@ -1,7 +1,7 @@
 import { createHash, createPrivateKey, createPublicKey, randomBytes } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,11 @@ import { attentionFor } from '../scripts/lib/release/attention.mjs';
 import { executeReleaseFlow } from '../scripts/lib/release/flow.mjs';
 import { createJournal, readJournal } from '../scripts/lib/release/journal.mjs';
 import {
+  chainSigningSummaries,
+  parseSigningSummary
+} from '../scripts/lib/macos-signing-summary.mjs';
+import {
+  MACOS_CLOUD_BUILD_TRUST,
   MACOS_CLOUD_ENVIRONMENT,
   MACOS_CLOUD_EVIDENCE_ARTIFACT,
   MACOS_CLOUD_SECRET_NAMES,
@@ -37,14 +42,26 @@ import { itRequiring, requirePlatform } from './support/requires.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
 /**
- * The Mac packages of a release, built on GitHub's Macs.
+ * The Mac apps of a release, built on GitHub's Macs and vouched for here.
  *
  * As in the Windows tests, `gh` is a small program with a memory: it lists the
  * runs it was asked to start, answers `run view` from a script the test wrote
- * and hands out the artifacts the test gave it. Nothing reaches the network,
- * nothing is dispatched anywhere but into a JSON file, and nothing is signed.
+ * and hands out the artifacts the test gave it. `zsh` is another: it stands in
+ * for the two scripts that sign an app and make its image, and leaves what they
+ * leave. Nothing reaches the network, nothing is dispatched anywhere but into a
+ * JSON file, and nothing is signed.
  */
 const posixReleaseHost = requirePlatform('darwin', 'linux');
+/** For what runs the real `zsh` scripts: a Linux runner has no zsh to run them with. */
+const macReleaseHost = requirePlatform('darwin');
+/** A certificate is made with openssl, because the preflight reads the team from one. */
+const signingFixtureHost = {
+  names: [...posixReleaseHost.names, 'openssl'],
+  missing:
+    posixReleaseHost.missing || spawnSync('openssl', ['version'], { stdio: 'ignore' }).status !== 0
+};
+const TEAM = 'ABCDE12345';
+const IDENTITY = `Developer ID Application: Fixture (${TEAM})`;
 
 const binding = { bindingId: 'sandbox-local', kind: 'sandbox' };
 const sourceSha = 'a'.repeat(40);
@@ -88,13 +105,22 @@ const sealed = (name: string, content: string) => ({
   bytes: Buffer.byteLength(content)
 });
 
-/** What one target's job uploads: the image, the archive, their digests and the signing summary. */
-const packageOf = (arch: Arch, trust: Trust = 'adhoc') => ({
-  [images[arch]]: `image ${arch}`,
-  [`${images[arch]}.sha256`]: `${sha256(`image ${arch}`)}  ${images[arch]}\n`,
+const summaryOf = (trust: Trust) => JSON.stringify(signingOf(trust));
+
+/**
+ * What one target's job uploads: the archive of the app, its digest and the
+ * signing summary. Only a build that signed there made an image as well.
+ */
+const packageOf = (arch: Arch, trust: Trust = 'adhoc'): Record<string, string> => ({
+  ...(trust === 'developer-id'
+    ? {
+        [images[arch]]: `image ${arch}`,
+        [`${images[arch]}.sha256`]: `${sha256(`image ${arch}`)}  ${images[arch]}\n`
+      }
+    : {}),
   [archiveOf(images[arch])]: `archive ${arch}`,
   [`${archiveOf(images[arch])}.sha256`]: `${sha256(`archive ${arch}`)}  ${archiveOf(images[arch])}\n`,
-  'signing.json': JSON.stringify(signingOf(trust))
+  'signing.json': summaryOf(trust)
 });
 
 /** What `seal` publishes for a run in which both targets passed. */
@@ -113,8 +139,9 @@ const proof = (
     (['arm64', 'x64'] as const).map(arch => [
       `macos-${arch}`,
       {
-        image: sealed(images[arch], `image ${arch}`),
+        ...(trust === 'developer-id' ? { image: sealed(images[arch], `image ${arch}`) } : {}),
         archive: sealed(archiveOf(images[arch]), `archive ${arch}`),
+        summary: sealed('signing.json', summaryOf(trust)),
         signing: signingOf(trust)
       }
     ])
@@ -171,13 +198,73 @@ if (a[0] === 'run' && a[1] === 'list') {
 }
 `;
 
+/**
+ * Stands in for the two scripts that turn a built app into what ships.
+ *
+ * `finish-mac-package.sh <built archive> <built summary> --arch=<arch>` leaves
+ * the archive beside its digest, the signing summary and the app; with an
+ * identity it says when it is waiting for Apple, and what it archives is no
+ * longer the bytes it was given. `package-dmg.sh --arch=<arch>` leaves the
+ * image beside its digest, and needs the app to make it from. Either can be
+ * told to refuse one target (`fail-sign-<arch>`, `fail-dmg-<arch>`).
+ */
+const ZSH = (log: string) => `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const a = process.argv.slice(2);
+const identity = process.env.SOTY_SIGNING_IDENTITY || '-';
+fs.appendFileSync(${JSON.stringify(log)}, 'zsh ' + a.join(' ') + (identity === '-' ? '' : ' [' + identity + ']') + '\\n');
+const arch = a.includes('--arch=x64') ? 'x64' : 'arm64';
+const root = path.join(process.cwd(), 'release', arch === 'x64' ? 'x64' : '');
+const refuse = message => { process.stderr.write(message + '\\n'); process.exit(1); };
+const told = flag => fs.existsSync(path.join(process.cwd(), flag + '-' + arch));
+const seal = (file, content) => {
+  fs.writeFileSync(file, content);
+  fs.writeFileSync(file + '.sha256', crypto.createHash('sha256').update(content).digest('hex') + '  ' + path.basename(file) + '\\n');
+};
+const part = line => process.stderr.write('SOTY_SUBSTEP ' + line + '\\n');
+const wait = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const script = path.basename(a[0] || '');
+if (script === 'finish-mac-package.sh') {
+  if (told('fail-sign')) refuse('SIGN_FAILED: the fixture was told to refuse');
+  const archive = path.join(root, path.basename(a[1]));
+  if (fs.existsSync(archive)) refuse(archive + ' already exists');
+  fs.mkdirSync(path.join(root, 'Soty.app'), { recursive: true });
+  if (identity === '-') {
+    fs.copyFileSync(a[2], path.join(root, 'signing.json'));
+    seal(archive, fs.readFileSync(a[1], 'utf8'));
+  } else {
+    part('notarize-app cloud low');
+    wait(150);
+    part('seal-app mac medium');
+    fs.writeFileSync(path.join(root, 'signing.json'), JSON.stringify({ identity: 'developer-id' }));
+    seal(archive, 'signed ' + fs.readFileSync(a[1], 'utf8'));
+  }
+} else if (script === 'package-dmg.sh') {
+  if (told('fail-dmg')) refuse('DMG_HDIUTIL_FAILED: the fixture was told to refuse');
+  if (!fs.existsSync(path.join(root, 'Soty.app'))) refuse('Build the app first with npm run package:mac');
+  const archive = fs.readdirSync(root).find(name => name.endsWith('.zip'));
+  const image = path.join(root, archive.replace(/\\.zip$/, '.dmg'));
+  if (fs.existsSync(image)) refuse(image + ' already exists');
+  if (identity !== '-') {
+    part('notarize-dmg cloud low');
+    wait(30);
+    part('seal-dmg mac low');
+  }
+  seal(image, 'image ' + arch);
+} else refuse('unexpected zsh ' + a.join(' '));
+`;
+
 async function project(
   initial: Partial<GhState> = {},
   {
     env = { SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048' } as Record<string, string>,
     allowRemote = true,
     usedBinding = binding as { bindingId: string; kind: string; previewBranch?: string },
-    existing = null as string | null
+    existing = null as string | null,
+    /** A keychain that holds the identity and a notary that answers, for a Developer ID release. */
+    signing = false
   } = {}
 ) {
   const root = existing ?? (await mkdtemp(join(tmpdir(), 'release-macos-cloud-')));
@@ -199,12 +286,49 @@ async function project(
     };
     await writeFile(stateFile, JSON.stringify(state));
     await writeFile(join(bin, 'gh'), GH(stateFile, log));
-    for (const name of ['git', 'npm', 'ditto'])
+    await writeFile(join(bin, 'zsh'), ZSH(log));
+    for (const name of ['git', 'npm'])
       await writeFile(
         join(bin, name),
         `#!/bin/sh\necho "${name} $*" >> ${log}\nif [ "$1" = rev-parse ]; then echo ${sourceSha}; fi\nexit 0\n`
       );
-    for (const name of ['gh', 'git', 'npm', 'ditto']) await chmod(join(bin, name), 0o755);
+    // Unpacking an archive leaves the app it holds.
+    await writeFile(
+      join(bin, 'ditto'),
+      `#!/bin/sh\necho "ditto $*" >> ${log}\nif [ "$1" = -x ]; then mkdir -p "$4/Soty.app"; fi\nexit 0\n`
+    );
+    if (signing) {
+      execFileSync(
+        'openssl',
+        [
+          'req',
+          '-x509',
+          '-newkey',
+          'rsa:2048',
+          '-nodes',
+          '-keyout',
+          join(root, 'fixture-key.pem'),
+          '-out',
+          join(root, 'fixture-certificate.pem'),
+          '-days',
+          '30',
+          '-subj',
+          `/C=UA/O=Fixture/OU=${TEAM}/CN=${IDENTITY}`
+        ],
+        { stdio: 'pipe', timeout: 30000 }
+      );
+      await writeFile(
+        join(bin, 'security'),
+        `#!/bin/sh\necho "security $1" >> ${log}\n` +
+          `case "$1" in\n` +
+          `  find-identity) printf '  1) 0123456789ABCDEF "%s"\\n     1 valid identities found\\n' '${IDENTITY}' ;;\n` +
+          `  find-certificate) cat ${JSON.stringify(join(root, 'fixture-certificate.pem'))} ;;\n` +
+          `esac\n`
+      );
+      await writeFile(join(bin, 'xcrun'), `#!/bin/sh\necho "xcrun $1 $2" >> ${log}\nexit 0\n`);
+      for (const name of ['security', 'xcrun']) await chmod(join(bin, name), 0o755);
+    }
+    for (const name of ['gh', 'git', 'npm', 'ditto', 'zsh']) await chmod(join(bin, name), 0o755);
     const logged = (script: string) =>
       `import { appendFileSync, existsSync, writeFileSync } from 'node:fs';\n` +
       `appendFileSync(${JSON.stringify(log)}, 'node ${script} ' + process.argv.slice(2).join(' ') + '\\n');\n`;
@@ -229,7 +353,17 @@ async function project(
     version,
     sourceSha,
     cwd: root,
-    env: { PATH: `${bin}:${process.env.PATH}`, ...env },
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      ...(signing
+        ? {
+            SOTY_SIGNING_IDENTITY: IDENTITY,
+            MACOS_EXPECTED_TEAM_ID: TEAM,
+            SOTY_NOTARY_KEYCHAIN_PROFILE: 'soty-notary'
+          }
+        : {}),
+      ...env
+    },
     binding: usedBinding,
     journal,
     allowRemote,
@@ -271,9 +405,22 @@ afterEach(async () => {
 const dispatches = (calls: string[]) => calls.filter(call => call.startsWith('gh workflow run'));
 const downloads = (calls: string[]) =>
   calls.filter(call => call.startsWith('gh run download') && call.includes('-package'));
+/** What was done on this machine to a built app: signing it, and making its image. */
+const finishing = (calls: string[]) =>
+  calls
+    .filter(call => call.startsWith('zsh '))
+    .map(call => {
+      const arch = call.includes('--arch=x64') ? 'x64' : 'arm64';
+      return `${call.includes('finish-mac-package.sh') ? 'sign' : 'image'} ${arch}`;
+    });
 const rootOf = (root: string, arch: Arch) => macosPaths(root, 'production', arch).root;
+const startedParts = (events: { type: string; payload: { substepId?: string } }[]) =>
+  events.filter(event => event.type === 'substep_started').map(event => event.payload.substepId);
 
-/** A hosted run that built both targets and sealed its proof. */
+/**
+ * A hosted run that built both targets and sealed its proof. The runner asks
+ * for the app alone, signed ad-hoc, whatever the release ships under.
+ */
 const built = (id: string, trust: Trust = 'adhoc', nativeUpdates = 'disabled') => ({
   script: [green],
   evidence: { [id]: proof(id, { trust, nativeUpdates }) },
@@ -285,10 +432,10 @@ const built = (id: string, trust: Trust = 'adhoc', nativeUpdates = 'disabled') =
   }
 });
 
-describe('the Mac packages are built on GitHub and collected by the release', () => {
+describe('the Mac apps are built on GitHub, and signed and imaged by the release machine', () => {
   itRequiring(
     posixReleaseHost,
-    'starts the hosted build with the release, and the step only brings its packages home',
+    'starts the hosted build with the release, and the step makes its packages of what was built',
     async () => {
       const { root, adapter, calls, events } = await fixture(built('201'));
       const stop = new AbortController();
@@ -302,23 +449,30 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
       expect(dispatches(made)[0]).toContain(`workflow run ${MACOS_CLOUD_WORKFLOW} --ref main`);
       expect(dispatches(made)[0]).toContain(`source_sha=${sourceSha}`);
       expect(dispatches(made)[0]).toContain(`release_id=${releaseId}`);
-      // What this release asked for, in the words the proof is held to.
-      expect(dispatches(made)[0]).toContain('trust=adhoc');
+      // The app alone, and no secret: that is all a hosted build is ever asked for.
+      expect(dispatches(made)[0]).toContain(`trust=${MACOS_CLOUD_BUILD_TRUST}`);
       expect(dispatches(made)[0]).toContain('native_updates=disabled');
       // The Mac workflow never publishes, and is not offered the choice.
       expect(dispatches(made)[0]).not.toContain('publish=');
-      // Nothing was compiled, signed or packaged on this machine.
+      // Nothing was built on this machine.
       expect(made.some(call => call.startsWith('npm '))).toBe(false);
       // The step did not start a watcher of its own for a run already answered.
       expect(made.some(call => call.startsWith('node watch-github-run.mjs'))).toBe(false);
 
-      // Both targets are where `publish` looks, whole.
       for (const arch of ['arm64', 'x64'] as const) {
         const directory = rootOf(root, arch);
-        expect(await readFile(join(directory, images[arch]), 'utf8')).toBe(`image ${arch}`);
+        const staging = join(directory, `hosted-201-${arch}`);
+        // What was built is handed to the finisher with the build's own account of it.
+        expect(made).toContain(
+          `zsh scripts/finish-mac-package.sh ${join(staging, archiveOf(images[arch]))} ${join(staging, 'signing.json')} --arch=${arch}`
+        );
+        expect(made).toContain(`zsh scripts/package-dmg.sh --arch=${arch}`);
+        // Both files are where `publish` looks, whole. Under the ad-hoc policy the
+        // archive is the built one, byte for byte.
         expect(await readFile(join(directory, archiveOf(images[arch])), 'utf8')).toBe(
           `archive ${arch}`
         );
+        expect(await readFile(join(directory, images[arch]), 'utf8')).toBe(`image ${arch}`);
         for (const name of [
           'signing.json',
           `${images[arch]}.sha256`,
@@ -326,8 +480,8 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
         ])
           expect(`${name}:${existsSync(join(directory, name))}`).toBe(`${name}:true`);
         // Nothing half-collected is left beside them.
-        expect(existsSync(join(directory, `hosted-201-${arch}`))).toBe(false);
-        // The gate `publish` applies was asked here, of the collected image.
+        expect(existsSync(staging)).toBe(false);
+        // The gate `publish` applies was asked here, of the image made here.
         expect(made).toContain(
           `node verify-macos-release-trust.mjs ${join(directory, images[arch])} --arch=${arch}`
         );
@@ -350,50 +504,149 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
         workflowRunId: '201',
         trust: 'adhoc',
         nativeUpdates: 'disabled',
-        images: { 'macos-arm64': sha256('image arm64'), 'macos-x64': sha256('image x64') }
+        archives: { 'macos-arm64': sha256('archive arm64'), 'macos-x64': sha256('archive x64') }
       });
       expect(
         journal.filter(event => event.type === 'macos_collected').map(event => event.payload)
       ).toMatchObject([
-        { target: 'macos-arm64', workflowRunId: '201', sha256: sha256('image arm64') },
-        { target: 'macos-x64', workflowRunId: '201', sha256: sha256('image x64') }
+        { target: 'macos-arm64', workflowRunId: '201', sha256: sha256('archive arm64') },
+        { target: 'macos-x64', workflowRunId: '201', sha256: sha256('archive x64') }
       ]);
-      const parts = journal
-        .filter(event => event.type === 'substep_started')
-        .map(event => event.payload.substepId);
-      expect(parts).toEqual([
+      // What ships, tied to what was built.
+      expect(
+        journal.filter(event => event.type === 'macos_packaged').map(event => event.payload)
+      ).toMatchObject(
+        (['arm64', 'x64'] as const).map(arch => ({
+          target: `macos-${arch}`,
+          trust: 'adhoc',
+          workflowRunId: '201',
+          builtSha256: sha256(`archive ${arch}`),
+          archiveSha256: sha256(`archive ${arch}`),
+          image: images[arch],
+          imageSha256: sha256(`image ${arch}`)
+        }))
+      );
+      // With nothing to wait for at Apple, one target follows the other.
+      expect(startedParts(journal)).toEqual([
         'macos-ci',
         'download-arm64',
+        'sign-arm64',
+        'package-dmg-arm64',
         'verify-arm64',
         'download-x64',
+        'sign-x64',
+        'package-dmg-x64',
         'verify-x64'
       ]);
-      // The identity and the notary are GitHub's to hold; that is said, not skipped silently.
-      expect(journal.find(event => event.type === 'macos_trust_preflight')?.payload).toMatchObject({
-        policy: 'hosted'
+      // This Mac's own work is said to be this Mac's, and moderate.
+      expect(
+        journal.find(
+          event => event.type === 'substep_started' && event.payload.substepId === 'sign-arm64'
+        )?.payload
+      ).toMatchObject({ where: 'mac', load: 'medium' });
+      // The trust is this machine's to prove in either mode; the owner's ad-hoc policy has none.
+      expect(journal.find(event => event.type === 'macos_trust_preflight')?.payload).toEqual({
+        policy: 'adhoc-pre-048',
+        checked: false
       });
     },
     30_000
   );
 
   itRequiring(
-    posixReleaseHost,
-    'refuses bytes that are not the ones the run recorded, and puts nothing where publish looks',
+    signingFixtureHost,
+    'signs what was built with the Developer ID that never left this machine',
     async () => {
-      const state = built('201');
-      state.packages['201'][macosCloudPackageArtifact('arm64')][images.arm64] = 'somebody else';
-      const { root, adapter } = await fixture(state);
-      const result = await adapter.execute('macos_package');
-      expect(result).toMatchObject({ ok: false, error: { code: 'GATE_FAILED' } });
-      expect(result.error.subject).toContain('MACOS_CLOUD_BYTES_MISMATCH');
-      expect(result.error.subject).toContain(images.arm64);
-      expect(existsSync(join(rootOf(root, 'arm64'), images.arm64))).toBe(false);
-      expect(existsSync(join(rootOf(root, 'arm64'), archiveOf(images.arm64)))).toBe(false);
-      expect(attentionFor({ stepId: 'macos_package', error: result.error }).code).toBe(
-        'MACOS_CI_FAILED'
+      const { root, adapter, calls, events } = await fixture(built('201'), {
+        env: { SOTY_NATIVE_UPDATES: 'disabled' },
+        signing: true
+      });
+      expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
+
+      const made = await calls();
+      // The hosted build is still asked for the app alone: it holds no identity.
+      expect(dispatches(made)[0]).toContain(`trust=${MACOS_CLOUD_BUILD_TRUST}`);
+      expect(dispatches(made)[0]).not.toContain('developer-id');
+      // The identity and the notary were asked for here, before anything was signed.
+      expect(made.indexOf('security find-identity')).toBeGreaterThan(-1);
+      expect(made.indexOf('xcrun notarytool history')).toBeGreaterThan(-1);
+      expect(made.indexOf('xcrun notarytool history')).toBeLessThan(
+        made.findIndex(call => call.startsWith('zsh '))
       );
+      for (const arch of ['arm64', 'x64'] as const) {
+        const directory = rootOf(root, arch);
+        // Both scripts were given the identity, and what ships is what they signed.
+        expect(
+          made.filter(call => call.startsWith('zsh ') && call.includes(`--arch=${arch}`))
+        ).toEqual([
+          expect.stringMatching(
+            /^zsh scripts\/finish-mac-package\.sh .* \[Developer ID Application: /u
+          ),
+          `zsh scripts/package-dmg.sh --arch=${arch} [${IDENTITY}]`
+        ]);
+        expect(await readFile(join(directory, archiveOf(images[arch])), 'utf8')).toBe(
+          `signed archive ${arch}`
+        );
+      }
+      const journal = await events();
+      expect(journal.find(event => event.type === 'macos_trust_preflight')?.payload).toMatchObject({
+        policy: 'developer-id',
+        checked: true,
+        identity: IDENTITY,
+        teamId: TEAM,
+        notaryProfile: 'soty-notary'
+      });
+      expect(
+        journal.filter(event => event.type === 'macos_packaged').map(event => event.payload)
+      ).toMatchObject(
+        (['arm64', 'x64'] as const).map(arch => ({
+          target: `macos-${arch}`,
+          trust: 'developer-id',
+          // The bytes GitHub built, and the bytes that ship: no longer the same, and both named.
+          builtSha256: sha256(`archive ${arch}`),
+          archiveSha256: sha256(`signed archive ${arch}`)
+        }))
+      );
+      // Intel is begun inside ARM's wait for the notary, not after ARM's image.
+      const parts = startedParts(journal);
+      expect(parts.indexOf('download-x64')).toBe(parts.indexOf('notarize-app-arm64') + 1);
+      // The waits are Apple's, and said to be.
+      expect(
+        journal.find(
+          event =>
+            event.type === 'substep_started' && event.payload.substepId === 'notarize-app-arm64'
+        )?.payload
+      ).toMatchObject({ where: 'cloud', load: 'low' });
+      // Whatever overlapped, each part that opened also closed.
+      const closed = journal
+        .filter(event => event.type === 'substep_completed')
+        .map(event => event.payload.substepId);
+      expect([...closed].sort()).toEqual([...parts].sort());
     },
     30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'refuses bytes that are not the ones the run recorded, and signs nothing',
+    async () => {
+      for (const file of [archiveOf(images.arm64), 'signing.json']) {
+        const state = built('201');
+        state.packages['201'][macosCloudPackageArtifact('arm64')][file] = 'somebody else';
+        const { root, adapter, calls } = await fixture(state);
+        const result = await adapter.execute('macos_package');
+        expect(result).toMatchObject({ ok: false, error: { code: 'GATE_FAILED' } });
+        expect(result.error.subject).toContain('MACOS_CLOUD_BYTES_MISMATCH');
+        expect(result.error.subject).toContain(file);
+        expect(finishing(await calls())).toEqual([]);
+        expect(existsSync(join(rootOf(root, 'arm64'), images.arm64))).toBe(false);
+        expect(existsSync(join(rootOf(root, 'arm64'), archiveOf(images.arm64)))).toBe(false);
+        expect(attentionFor({ stepId: 'macos_package', error: result.error }).code).toBe(
+          'MACOS_CI_FAILED'
+        );
+      }
+    },
+    60_000
   );
 
   itRequiring(
@@ -401,27 +654,32 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
     'refuses a package that arrived without its signing summary',
     async () => {
       const state = built('201');
-      delete (state.packages['201'][macosCloudPackageArtifact('arm64')] as Record<string, string>)[
-        'signing.json'
-      ];
-      const { root, adapter } = await fixture(state);
+      delete state.packages['201'][macosCloudPackageArtifact('arm64')]['signing.json'];
+      const { root, adapter, calls } = await fixture(state);
       const result = await adapter.execute('macos_package');
       expect(result.error.subject).toContain('MACOS_CLOUD_PACKAGE_INCOMPLETE');
-      // The image is the last thing moved: a target is in place whole or not at all.
-      expect(existsSync(join(rootOf(root, 'arm64'), images.arm64))).toBe(false);
+      expect(finishing(await calls())).toEqual([]);
+      expect(existsSync(join(rootOf(root, 'arm64'), archiveOf(images.arm64)))).toBe(false);
     },
     30_000
   );
 
   itRequiring(
     posixReleaseHost,
-    'does not take an ad-hoc build for a Developer ID one, nor a proof of another commit',
+    'does not take a proof of another commit or run, nor one that names what was not asked for',
     async () => {
+      const withImage = proof('201');
+      withImage.targets['macos-arm64'] = {
+        ...withImage.targets['macos-arm64'],
+        image: sealed(images.arm64, 'an image nobody asked this build for')
+      };
       for (const wrong of [
+        // A build that signed there is not the build that was asked for.
         proof('201', { trust: 'developer-id' }),
         proof('201', { sha: 'b'.repeat(40) }),
         proof('999'),
-        { ...proof('201'), validation: 'failed' }
+        { ...proof('201'), validation: 'failed' },
+        withImage
       ]) {
         const { adapter, calls } = await fixture({ ...built('201'), evidence: { '201': wrong } });
         const result = await adapter.execute('macos_package');
@@ -489,12 +747,13 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
 
   itRequiring(
     posixReleaseHost,
-    'a resumed run adopts the build it started and downloads nothing twice',
+    'a resumed run adopts the build it started, and downloads and signs nothing twice',
     async () => {
       const first = await fixture(built('201'));
       expect(await first.adapter.execute('macos_package')).toMatchObject({ ok: true });
       const before = await first.calls();
       expect(downloads(before)).toHaveLength(2);
+      expect(finishing(before)).toEqual(['sign arm64', 'image arm64', 'sign x64', 'image x64']);
 
       // Another worker of the same run: nothing in memory, everything on disk.
       const second = await fixture({}, { existing: first.root });
@@ -502,8 +761,13 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
       const after = (await second.calls()).slice(before.length);
       expect(dispatches(after)).toEqual([]);
       expect(downloads(after)).toEqual([]);
+      expect(finishing(after)).toEqual([]);
+      const journal = await second.events();
+      expect(journal.filter(event => event.type === 'macos_collected')).toHaveLength(2);
+      expect(journal.filter(event => event.type === 'macos_packaged')).toHaveLength(2);
+      // The gate is still asked: a file can change between two workers.
       expect(
-        (await second.events()).filter(event => event.type === 'macos_collected')
+        after.filter(call => call.startsWith('node verify-macos-release-trust.mjs'))
       ).toHaveLength(2);
     },
     30_000
@@ -511,9 +775,82 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
 
   itRequiring(
     posixReleaseHost,
-    'signs the update descriptor here, where the seed is, over the archive that was proven',
+    'makes only what an interrupted attempt did not finish',
     async () => {
-      const state = built('201', 'developer-id', 'deferred');
+      // The image of the first target fails: its archive is finished work.
+      const first = await fixture(built('201'));
+      await writeFile(join(first.root, 'fail-dmg-arm64'), '');
+      const stopped = await first.adapter.execute('macos_package');
+      expect(stopped).toMatchObject({ ok: false, error: { code: 'GATE_FAILED' } });
+      expect(stopped.error.subject).toContain('DMG_HDIUTIL_FAILED');
+      const before = await first.calls();
+      // The second target is not begun behind a first that failed.
+      expect(finishing(before)).toEqual(['sign arm64', 'image arm64']);
+      const arm = rootOf(first.root, 'arm64');
+      // An image an attempt left without its digest, and no app to make another from.
+      await writeFile(join(arm, images.arm64), 'half an image');
+      await rm(join(arm, 'Soty.app'), { recursive: true });
+      await rm(join(first.root, 'fail-dmg-arm64'));
+
+      const second = await fixture({}, { existing: first.root });
+      expect(await second.adapter.execute('macos_package')).toMatchObject({ ok: true });
+      const after = (await second.calls()).slice(before.length);
+      // ARM is neither downloaded nor signed again; Intel is done from the start.
+      expect(downloads(after)).toHaveLength(1);
+      expect(downloads(after)[0]).toContain(macosCloudPackageArtifact('x64'));
+      expect(finishing(after)).toEqual(['image arm64', 'sign x64', 'image x64']);
+      // The app the image is made from is the one inside the archive that ships.
+      expect(after).toContain(`ditto -x -k ${join(arm, archiveOf(images.arm64))} ${arm}`);
+      expect(await readFile(join(arm, images.arm64), 'utf8')).toBe('image arm64');
+      expect(
+        (await second.events())
+          .filter(event => event.type === 'artifact_discarded')
+          .map(event => event.payload)
+      ).toMatchObject([
+        { stepId: 'macos_package', reason: 'unfinished disk image from an interrupted attempt' }
+      ]);
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'signs again from what was built when the signing itself stopped, without another download',
+    async () => {
+      const first = await fixture(built('201'));
+      await writeFile(join(first.root, 'fail-sign-arm64'), '');
+      const stopped = await first.adapter.execute('macos_package');
+      expect(stopped.error.subject).toContain('SIGN_FAILED');
+      const before = await first.calls();
+      expect(downloads(before)).toHaveLength(1);
+      const arm = rootOf(first.root, 'arm64');
+      // What was built is kept beside its place until the target is whole.
+      expect(existsSync(join(arm, 'hosted-201-arm64', archiveOf(images.arm64)))).toBe(true);
+      // An archive the attempt left without its digest.
+      await writeFile(join(arm, archiveOf(images.arm64)), 'half an archive');
+      await rm(join(first.root, 'fail-sign-arm64'));
+
+      const second = await fixture({}, { existing: first.root });
+      expect(await second.adapter.execute('macos_package')).toMatchObject({ ok: true });
+      const after = (await second.calls()).slice(before.length);
+      expect(downloads(after)).toHaveLength(1);
+      expect(downloads(after)[0]).toContain(macosCloudPackageArtifact('x64'));
+      expect(finishing(after)).toEqual(['sign arm64', 'image arm64', 'sign x64', 'image x64']);
+      expect(await readFile(join(arm, archiveOf(images.arm64)), 'utf8')).toBe('archive arm64');
+      expect(
+        (await second.events())
+          .filter(event => event.type === 'artifact_discarded')
+          .map(event => event.payload.reason)
+      ).toEqual(['unfinished archive from an interrupted attempt']);
+    },
+    30_000
+  );
+
+  itRequiring(
+    signingFixtureHost,
+    'signs the update descriptor here, where the seed is, over the archive that ships',
+    async () => {
+      const state = built('201', 'adhoc', 'deferred');
       const made = await mkdtemp(join(tmpdir(), 'release-macos-cloud-seed-'));
       roots.push(made);
       const seed = randomBytes(32);
@@ -534,7 +871,8 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
           SOTY_NATIVE_UPDATES: 'qualification-deferred-until-promote',
           SOTY_UPDATER_KEY_PATH: seedFile
         },
-        usedBinding: { ...binding, previewBranch: 'next' }
+        usedBinding: { ...binding, previewBranch: 'next' },
+        signing: true
       });
       await mkdir(join(root, 'config'), { recursive: true });
       await writeFile(
@@ -544,23 +882,23 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
       expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
 
       const seen = await calls();
-      expect(dispatches(seen)[0]).toContain('trust=developer-id');
+      // The hosted build compiles the updater in as this release asked, and signs nothing.
+      expect(dispatches(seen)[0]).toContain(`trust=${MACOS_CLOUD_BUILD_TRUST}`);
       expect(dispatches(seen)[0]).toContain('native_updates=deferred');
       for (const arch of ['arm64', 'x64'] as const) {
         const directory = rootOf(root, arch);
         const archive = join(directory, archiveOf(images[arch]));
-        // The app the descriptor describes is the one inside the proven archive.
-        expect(seen).toContain(`ditto -x -k ${archive} ${directory}`);
-        expect(seen).toContain(
-          `node sign-native-update.mjs ${archive} ${macosPaths(root, 'production', arch).app} macos-${arch} stable`
+        const described = `node sign-native-update.mjs ${archive} ${macosPaths(root, 'production', arch).app} macos-${arch} stable`;
+        expect(seen).toContain(described);
+        // Over the archive that was signed here, and so after it was.
+        expect(seen.indexOf(described)).toBeGreaterThan(
+          seen.findIndex(
+            call => call.includes('finish-mac-package.sh') && call.includes(`--arch=${arch}`)
+          )
         );
         expect(existsSync(`${archive}.native-update.json`)).toBe(true);
       }
-      expect(
-        (await events())
-          .filter(event => event.type === 'substep_started')
-          .map(event => event.payload.substepId)
-      ).toContain('native-update-arm64');
+      expect(startedParts(await events())).toContain('native-update-arm64');
     },
     30_000
   );
@@ -580,6 +918,25 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
       expect(result.error.subject).toContain('MACOS_CLOUD_POLICY_UNSUPPORTED');
       expect(result.error.subject).toContain('SOTY_RELEASE_MACOS_BUILD=local');
       expect(dispatches(await calls())).toEqual([]);
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'stops before the build is even collected when this machine cannot sign',
+    async () => {
+      // A Developer ID release with no identity configured here.
+      const { adapter, calls } = await fixture(built('201'), {
+        env: { SOTY_NATIVE_UPDATES: 'disabled' }
+      });
+      const result = await adapter.execute('macos_package');
+      expect(result).toMatchObject({ ok: false, error: { code: 'GATE_FAILED' } });
+      expect(result.error.subject).toContain('MACOS_TRUST_INPUTS_MISSING');
+      expect(result.error.subject).toContain('SOTY_SIGNING_IDENTITY');
+      const made = await calls();
+      expect(downloads(made)).toEqual([]);
+      expect(finishing(made)).toEqual([]);
     },
     30_000
   );
@@ -618,7 +975,8 @@ describe('the Mac packages are built on GitHub and collected by the release', ()
 
       const hosted = await fixture();
       expect(hosted.adapter.attendedUntil()).toBe('macos_package');
-      expect(hosted.adapter.placement('macos_package')).toEqual({ where: 'cloud', load: 'low' });
+      // The compiling is GitHub's; signing and imaging two apps is moderate work here.
+      expect(hosted.adapter.placement('macos_package')).toEqual({ where: 'mac', load: 'medium' });
       expect(hosted.adapter.placement('beta_package')).toBeNull();
 
       const typo = await fixture(
@@ -700,7 +1058,7 @@ describe('a release that builds its Macs on GitHub waits for them before it may 
                 : { ok: true },
             attendedUntil: () => 'macos_package',
             placement: (stepId: string) =>
-              stepId === 'macos_package' ? { where: 'cloud', load: 'low' } : null
+              stepId === 'macos_package' ? { where: 'mac', load: 'medium' } : null
           }
         });
         expect(result).toMatchObject({ ok: false });
@@ -717,7 +1075,7 @@ describe('a release that builds its Macs on GitHub waits for them before it may 
         const started = (stepId: string) =>
           events.find(event => event.type === 'step_started' && event.payload.stepId === stepId)
             ?.payload;
-        expect(started('macos_package')).toMatchObject({ where: 'cloud', load: 'low' });
+        expect(started('macos_package')).toMatchObject({ where: 'mac', load: 'medium' });
         // Every other step is still where the registry says.
         expect(started('beta_package')).toMatchObject({ where: 'mac' });
         // What stopped after the verdict is the unattended phase's.
@@ -776,7 +1134,9 @@ describe('the names the hosted build is made of', () => {
     const good = proof('7', { trust: 'developer-id', nativeUpdates: 'deferred' });
     expect(validateMacosCloudEvidence(good, asked)).toMatchObject({
       workflowRunId: '7',
-      targets: { 'macos-arm64': { image: { name: images.arm64 } } }
+      targets: {
+        'macos-arm64': { image: { name: images.arm64 }, summary: { name: 'signing.json' } }
+      }
     });
     const refused = (
       change: (copy: any) => void,
@@ -802,9 +1162,50 @@ describe('the names the hosted build is made of', () => {
     refused(copy => (copy.targets['macos-arm64'].image.bytes = 0));
     refused(copy => (copy.targets['macos-arm64'].image.name = '../escape.dmg'));
     refused(copy => (copy.targets['macos-arm64'].archive.name = 'Unrelated.zip'));
+    // A build that signed there made the image, and must say which.
+    refused(copy => delete copy.targets['macos-arm64'].image);
+    refused(copy => delete copy.targets['macos-arm64'].summary);
     refused(copy => (copy.validation = 'failed'));
     refused(copy => (copy.schemaVersion = 2));
     refused(copy => delete copy.sealedAt);
+  });
+
+  it('holds a build that made the app alone to the app alone', () => {
+    const asked = {
+      sourceSha,
+      workflowRunId: '7',
+      trust: 'adhoc',
+      nativeUpdates: 'disabled',
+      names: { 'macos-arm64': images.arm64, 'macos-x64': images.x64 }
+    };
+    const good = proof('7');
+    const accepted = validateMacosCloudEvidence(good, asked);
+    expect(accepted.targets['macos-x64']).toEqual({
+      archive: sealed(archiveOf(images.x64), 'archive x64'),
+      summary: sealed('signing.json', summaryOf('adhoc')),
+      signing: signingOf('adhoc')
+    });
+    const refused = (change: (copy: any) => void, binding: Record<string, unknown> = asked) => {
+      const copy = structuredClone(good);
+      change(copy);
+      expect(() => validateMacosCloudEvidence(copy, binding as typeof asked)).toThrow(
+        'MACOS_RELEASE_EVIDENCE_UNPROVEN'
+      );
+    };
+    // An image in such a proof is one nobody asked this build for.
+    refused(copy => (copy.targets['macos-arm64'].image = sealed(images.arm64, 'an image')));
+    // The archive is the release's own name for this target, and nothing else's.
+    refused(copy => (copy.targets['macos-arm64'].archive.name = archiveOf(images.x64)));
+    refused(() => {}, { ...asked, names: { 'macos-arm64': 'Other.dmg', 'macos-x64': images.x64 } });
+    // The build's account of its signing travels with the app, by digest.
+    refused(copy => delete copy.targets['macos-arm64'].summary);
+    refused(copy => (copy.targets['macos-arm64'].summary.name = 'other.json'));
+    refused(copy => (copy.targets['macos-arm64'].summary.sha256 = 'not a digest'));
+    // An ad-hoc build that claims Apple looked at it is not one.
+    refused(copy => (copy.targets['macos-arm64'].signing.notarized = true));
+    refused(copy => (copy.targets['macos-arm64'].signing.identity = 'developer-id'));
+    refused(() => {}, { ...asked, trust: 'developer-id' });
+    refused(() => {}, { ...asked, trust: 'none' });
   });
 });
 
@@ -864,7 +1265,7 @@ describe('the scripts of the hosted build keep to their place', () => {
     }
   });
 
-  itRequiring(posixReleaseHost, 'the keychain script refuses to run on a release machine', () => {
+  itRequiring(macReleaseHost, 'the keychain script refuses to run on a release machine', () => {
     for (const action of ['create', 'destroy']) {
       const ran = spawnSync('zsh', ['scripts/macos-cloud-keychain.sh', action], {
         cwd: process.cwd(),
@@ -875,6 +1276,68 @@ describe('the scripts of the hosted build keep to their place', () => {
       expect(ran.stderr).toContain('MACOS_CLOUD_KEYCHAIN_OUTSIDE_CI');
     }
   });
+
+  itRequiring(
+    macReleaseHost,
+    "hands the owner's dialogs their text as arguments, and reads an answer without its line ending",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'release-cloud-dialogs-'));
+      try {
+        const script = await readFile(resolve('scripts/release-cloud-secrets.sh'), 'utf8');
+        // An environment variable read with `system attribute` reaches AppleScript in
+        // the system's legacy encoding: the owner was asked "1 or 2" in characters
+        // nobody could read, and the script then refused his answer.
+        expect(script).not.toContain('set q to system attribute');
+        const functions = script.slice(
+          script.indexOf("DIALOG_TITLE='"),
+          script.indexOf('\ndo_environment=0')
+        );
+        expect(functions).toContain('ask() {');
+        expect(functions).toContain('confirm() {');
+        const log = join(root, 'given.log');
+        await mkdir(join(root, 'bin'));
+        // Stands in for osascript: records what follows `--`, shows nothing.
+        await writeFile(
+          join(root, 'bin/osascript'),
+          `#!/bin/zsh\nargs=("$@"); i=\${args[(i)--]}\n` +
+            `print -r -- "\${(j:|:)args[i+1,-1]}" >> ${JSON.stringify(log)}\n` +
+            `printf '%s' "$STUB_ANSWER"\n`
+        );
+        await chmod(join(root, 'bin/osascript'), 0o755);
+        await writeFile(
+          join(root, 'functions.zsh'),
+          `fail() { print -u2 -- "$1"; exit 1; }\n${functions}\n`
+        );
+        const call = (answer: string, ...args: string[]) =>
+          spawnSync(
+            'zsh',
+            [
+              '-c',
+              'set -euo pipefail; source "$1"; shift; "$@"',
+              '_',
+              join(root, 'functions.zsh'),
+              ...args
+            ],
+            {
+              encoding: 'utf8',
+              // Not a terminal, so the dialog is what gets asked.
+              input: '',
+              env: { PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`, STUB_ANSWER: answer }
+            }
+          );
+        expect(call(' 2 \r\n', 'ask', 'Який варіант (1 або 2)').stdout).toBe('2\n');
+        expect(call('Так', 'confirm', 'Продовжити?').status).toBe(0);
+        expect(call('Ні', 'confirm', 'Продовжити?').status).not.toBe(0);
+        expect((await readFile(log, 'utf8')).split('\n').filter(Boolean)).toEqual([
+          'Який варіант (1 або 2)|Soty: хмарна збірка',
+          'Продовжити?|Soty: хмарна збірка|Ні|Так',
+          'Продовжити?|Soty: хмарна збірка|Ні|Так'
+        ]);
+      } finally {
+        await removeTemporaryDirectory(root);
+      }
+    }
+  );
 
   itRequiring(
     posixReleaseHost,
@@ -925,24 +1388,28 @@ describe('the scripts of the hosted build keep to their place', () => {
 
         // What was sealed is what the runner accepts, and what the artifact carries.
         const sealedProof = JSON.parse(await readFile(join(root, 'release-evidence.json'), 'utf8'));
-        expect(
-          validateMacosCloudEvidence(sealedProof, {
-            sourceSha: head,
-            workflowRunId: '555',
-            trust: 'adhoc',
-            nativeUpdates: 'disabled',
-            names: { 'macos-arm64': images.arm64, 'macos-x64': images.x64 }
-          }).targets['macos-x64'].image.sha256
-        ).toBe(sha256('image x64'));
-        for (const name of Object.keys(packageOf('arm64')))
-          expect(existsSync(join(root, 'package-arm64', name))).toBe(true);
+        const accepted = validateMacosCloudEvidence(sealedProof, {
+          sourceSha: head,
+          workflowRunId: '555',
+          trust: 'adhoc',
+          nativeUpdates: 'disabled',
+          names: { 'macos-arm64': images.arm64, 'macos-x64': images.x64 }
+        }).targets['macos-x64'];
+        expect(accepted.archive.sha256).toBe(sha256('archive x64'));
+        // The signing summary is named by its digest, so it is this run's too.
+        expect(accepted.summary.sha256).toBe(sha256(summaryOf('adhoc')));
+        // The app alone: no image was made, and none is claimed.
+        expect(accepted.image).toBeUndefined();
+        expect((await readdir(join(root, 'package-arm64'))).sort()).toEqual(
+          Object.keys(packageOf('arm64')).sort()
+        );
 
         // A package signed otherwise than asked is refused where it is made.
         const mismatch = await target('x64', 'developer-id', 'adhoc');
         expect(mismatch.status).not.toBe(0);
         expect(mismatch.stderr).toContain('MACOS_EVIDENCE_TRUST_MISMATCH');
         // And one whose bytes are not the digest beside them.
-        await writeFile(join(root, 'built-arm64', images.arm64), 'edited after sealing');
+        await writeFile(join(root, 'built-arm64', archiveOf(images.arm64)), 'edited after sealing');
         const edited = node(
           [
             'scripts/record-macos-release-evidence.mjs',
@@ -958,12 +1425,259 @@ describe('the scripts of the hosted build keep to their place', () => {
           { GITHUB_RUN_ID: '555' }
         );
         expect(edited.stderr).toContain('MACOS_EVIDENCE_DIGEST_MISMATCH');
+
+        // A build that signed there records its image as well.
+        const signedThere = join(root, 'signed-there');
+        await mkdir(signedThere);
+        for (const [name, content] of Object.entries(packageOf('arm64', 'developer-id')))
+          await writeFile(join(signedThere, name), content);
+        const imaged = node(
+          [
+            'scripts/record-macos-release-evidence.mjs',
+            'target',
+            '--arch=arm64',
+            `--root=${signedThere}`,
+            `--image=${images.arm64}`,
+            '--trust=developer-id',
+            '--native-updates=disabled',
+            `--package=${join(root, 'package-signed')}`,
+            `--record=${join(root, 'signed.json')}`
+          ],
+          { GITHUB_RUN_ID: '555' }
+        );
+        expect(imaged.status).toBe(0);
+        expect(JSON.parse(await readFile(join(root, 'signed.json'), 'utf8')).image).toMatchObject({
+          name: images.arm64,
+          sha256: sha256('image arm64')
+        });
+        expect((await readdir(join(root, 'package-signed'))).sort()).toEqual(
+          Object.keys(packageOf('arm64', 'developer-id')).sort()
+        );
       } finally {
         await removeTemporaryDirectory(root);
       }
     },
     60_000
   );
+});
+
+describe('the release machine vouches for exactly what the hosted build made', () => {
+  const digest = (text: string) => sha256(text);
+  /** A signing summary as the chain writes one: three files it signed on its own. */
+  const summary = (
+    identity: 'adhoc' | 'developer-id',
+    step: (path: string) => { before: string; after: string }
+  ) => ({
+    app: '/somewhere/Soty.app',
+    identity,
+    teamId: identity === 'adhoc' ? null : TEAM,
+    machO: 3,
+    nestedBundles: 1,
+    profiles: { node: 1, chromium: 0, hardened: 1 },
+    files: [
+      { path: 'Contents/MacOS/SotyAgent', profile: 'launcher' },
+      { path: 'Contents/Resources/runtime/bin/ffmpeg', profile: 'hardened' },
+      { path: 'Contents/Resources/runtime/node', profile: 'node' }
+    ].map(file => ({ ...file, ...step(file.path) })),
+    notarized: identity === 'developer-id',
+    stapled: identity === 'developer-id',
+    submissionId: identity === 'developer-id' ? '01234567-89ab-cdef-0123-456789abcdef' : null
+  });
+  // Upstream bytes -> ad-hoc, on GitHub; ad-hoc -> Developer ID, here.
+  const builtSummary = () =>
+    summary('adhoc', path => ({
+      before: digest(`upstream ${path}`),
+      after: digest(`adhoc ${path}`)
+    }));
+  const finishedSummary = () =>
+    summary('developer-id', path => ({
+      before: digest(`adhoc ${path}`),
+      after: digest(`shipped ${path}`)
+    }));
+  const parsed = (value: unknown) => {
+    const read = parseSigningSummary(value);
+    if (!('value' in read)) throw new Error(read.error);
+    return read.value;
+  };
+
+  it('joins the two signings into one account, from the pinned bytes to the shipped ones', () => {
+    const joined = chainSigningSummaries(parsed(builtSummary()), parsed(finishedSummary()));
+    // What the release keeps is the second signing's summary...
+    expect(joined).toMatchObject({ identity: 'developer-id', teamId: TEAM, notarized: true });
+    // ...whose every file starts where the build started and ends where this machine ended.
+    expect(joined.files).toEqual(
+      builtSummary().files.map(file => ({
+        path: file.path,
+        profile: file.profile,
+        before: digest(`upstream ${file.path}`),
+        after: digest(`shipped ${file.path}`)
+      }))
+    );
+    // And it is a summary the trust gate reads as one.
+    expect(parseSigningSummary(joined)).toMatchObject({ ok: true });
+  });
+
+  it('refuses two signings that do not meet', () => {
+    const refused = (code: string, change: (built: any, finished: any) => void = () => {}) => {
+      const built = builtSummary();
+      const finished = finishedSummary();
+      change(built, finished);
+      expect(() => chainSigningSummaries(parsed(built), parsed(finished))).toThrow(code);
+    };
+    // One file was not, when it was signed here, the file the build left.
+    refused('SIGNING_CHAIN_BROKEN: Contents/Resources/runtime/node', (_built, finished) => {
+      finished.files[2].before = digest('something else');
+    });
+    // A file the build never signed, under a name it did not use.
+    refused('SIGNING_CHAIN_FILES_MISMATCH', (_built, finished) => {
+      finished.files[1].path = 'Contents/Resources/runtime/bin/ffprobe';
+    });
+    // The same file under another entitlement profile.
+    refused('SIGNING_CHAIN_FILES_MISMATCH', built => {
+      built.files[1].profile = 'node';
+      built.profiles = { node: 2, chromium: 0, hardened: 0 };
+    });
+    // The roles cannot be swapped: only an ad-hoc build is signed over, only by a Developer ID.
+    expect(() =>
+      chainSigningSummaries(parsed(finishedSummary()), parsed(finishedSummary()))
+    ).toThrow('SIGNING_CHAIN_BUILT_NOT_ADHOC');
+    expect(() => chainSigningSummaries(parsed(builtSummary()), parsed(builtSummary()))).toThrow(
+      'SIGNING_CHAIN_FINISHED_NOT_DEVELOPER_ID'
+    );
+    // A summary that attests no files proves nothing about the app.
+    refused('SIGNING_CHAIN_FILES_MISMATCH', (built, finished) => {
+      delete built.files;
+      delete finished.files;
+    });
+  });
+
+  it('holds the unpacked app to the build before anything is signed, and prints the joined summary after', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'release-macos-chain-'));
+    const chain = (...args: string[]) =>
+      spawnSync(process.execPath, ['scripts/chain-macos-signing.mjs', ...args], {
+        cwd: process.cwd(),
+        encoding: 'utf8'
+      });
+    try {
+      const app = join(root, 'Soty.app');
+      const built = builtSummary();
+      // The app as the archive gave it back: each signed file, in the bytes the build left.
+      for (const file of built.files) {
+        await mkdir(join(app, file.path, '..'), { recursive: true });
+        await writeFile(join(app, file.path), `left by the build: ${file.path}`);
+        file.after = digest(`left by the build: ${file.path}`);
+      }
+      await writeFile(join(root, 'built.json'), JSON.stringify(built));
+      expect(chain('check', join(root, 'built.json'), app)).toMatchObject({ status: 0 });
+
+      // One byte that is not the build's, and nothing is signed.
+      await writeFile(join(app, built.files[2].path), 'not what was built');
+      const changed = chain('check', join(root, 'built.json'), app);
+      expect(changed.status).not.toBe(0);
+      expect(changed.stderr).toContain(`SIGNING_CHAIN_BROKEN: ${built.files[2].path}`);
+      // Nor is an app a Developer ID already signed taken for a built one.
+      await writeFile(join(root, 'signed.json'), JSON.stringify(finishedSummary()));
+      expect(chain('check', join(root, 'signed.json'), app).stderr).toContain(
+        'SIGNING_CHAIN_BUILT_NOT_ADHOC'
+      );
+
+      const finished = finishedSummary();
+      finished.files.forEach((file, index) => (file.before = built.files[index].after));
+      await writeFile(join(root, 'finished.json'), JSON.stringify(finished));
+      const merged = chain('merge', join(root, 'built.json'), join(root, 'finished.json'));
+      expect(merged.status).toBe(0);
+      expect(JSON.parse(merged.stdout)).toMatchObject({
+        identity: 'developer-id',
+        files: built.files.map(file => ({
+          path: file.path,
+          before: digest(`upstream ${file.path}`),
+          after: digest(`shipped ${file.path}`)
+        }))
+      });
+      // A summary that is not one is refused by name, not passed through.
+      await writeFile(join(root, 'broken.json'), '{"identity":"developer-id"}');
+      expect(chain('merge', join(root, 'built.json'), join(root, 'broken.json')).stderr).toContain(
+        'SIGNING_CHAIN_SUMMARY_INVALID: finished'
+      );
+    } finally {
+      await removeTemporaryDirectory(root);
+    }
+  });
+
+  itRequiring(
+    macReleaseHost,
+    "the finisher refuses an archive that is not this release's, and a release with nobody to sign it",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'release-macos-finish-'));
+      const finish = (archive: string, env: Record<string, string> = {}) =>
+        spawnSync(
+          'zsh',
+          ['scripts/finish-mac-package.sh', archive, join(root, 'signing.json'), '--arch=arm64'],
+          {
+            cwd: process.cwd(),
+            encoding: 'utf8',
+            env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env }
+          }
+        );
+      try {
+        await writeFile(join(root, 'signing.json'), JSON.stringify(builtSummary()));
+        const name = spawnSync(process.execPath, ['scripts/release-meta.mjs', 'artifact-name'], {
+          cwd: process.cwd(),
+          encoding: 'utf8'
+        }).stdout.trim();
+        expect(name).toMatch(/\.dmg$/u);
+        const stranger = join(root, 'Something-else.zip');
+        await writeFile(stranger, 'not an archive of this release');
+        const wrongName = finish(stranger, { SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048' });
+        expect(wrongName.status).not.toBe(0);
+        expect(wrongName.stderr).toContain('FINISH_INPUT_INVALID');
+        expect(wrongName.stderr).toContain(archiveOf(name));
+
+        // No identity, and no word from the owner that ad-hoc is what ships.
+        const named = join(root, archiveOf(name));
+        await writeFile(named, 'not an archive either');
+        const nobody = finish(named);
+        expect(nobody.status).not.toBe(0);
+        expect(nobody.stderr).toContain('SIGN_IDENTITY_REQUIRED');
+        expect(finish(join(root, 'absent.zip')).stderr).toContain('FINISH_INPUT_INVALID');
+      } finally {
+        await removeTemporaryDirectory(root);
+      }
+    },
+    60_000
+  );
+
+  it('asks no secret of the build, and configures its app as the signed one it becomes', async () => {
+    const read = (file: string) => readFile(resolve(file), 'utf8');
+    const workflow = await read(`.github/workflows/${MACOS_CLOUD_WORKFLOW}`);
+    const declared =
+      workflow
+        .split(/\n {6}- /u)
+        .find(step => step.startsWith('name: Declare an ad-hoc package\n')) ?? '';
+    // Said out loud, and the signer named: the release machine.
+    expect(declared).toContain(`if: \${{ inputs.trust != 'developer-id' }}`);
+    expect(declared).toContain('SOTY_MACOS_TRUST_POLICY=adhoc-pre-048');
+    expect(declared).toContain('SOTY_MACOS_FINAL_SIGNER=release-machine');
+    // The updater switch follows the signer that is coming -- on a hosted runner only.
+    const configure = await read('scripts/configure-native-updates.mjs');
+    expect(configure).toMatch(
+      /SOTY_MACOS_FINAL_SIGNER === 'release-machine' &&\s+process\.env\.GITHUB_ACTIONS === 'true'/u
+    );
+    // And what it compiled in is read back before this machine signs it.
+    const finisher = await read('scripts/finish-mac-package.sh');
+    expect(finisher).toContain('FINISH_UPDATER_MISMATCH');
+    expect(finisher.indexOf('chain-macos-signing.mjs check')).toBeGreaterThan(-1);
+    expect(finisher.indexOf('chain-macos-signing.mjs check')).toBeLessThan(
+      finisher.indexOf('zsh scripts/sign-mac-app.sh')
+    );
+    expect(finisher.indexOf('zsh scripts/sign-mac-app.sh')).toBeLessThan(
+      finisher.indexOf('chain-macos-signing.mjs merge')
+    );
+    // The digest is the last thing written: a target is whole or it is not there.
+    expect(finisher.trimEnd().split('\n').at(-1)).toContain('shasum -a 256');
+    // The runner asks for the app alone.
+    expect(MACOS_CLOUD_BUILD_TRUST).toBe('adhoc');
+  });
 });
 
 describe('the hosted Mac workflow cannot be started or read by a stranger', () => {
@@ -1001,7 +1715,7 @@ describe('the hosted Mac workflow cannot be started or read by a stranger', () =
     expect([...named].sort()).toEqual([...MACOS_CLOUD_SECRET_NAMES].sort());
     // All of them inside the keychain step, and that step runs after the build.
     const steps = workflow.split(/\n {6}- /u);
-    const holders = steps.filter(step => step.includes('secrets.'));
+    const holders = steps.filter(step => /\$\{\{\s*secrets\./u.test(step));
     expect(holders).toHaveLength(1);
     expect(holders[0]).toMatch(/^name: Create the signing keychain\n/u);
     const order = steps.map(step => /^name: (.+)/u.exec(step)?.[1] ?? '');
@@ -1011,6 +1725,21 @@ describe('the hosted Mac workflow cannot be started or read by a stranger', () =
     );
     expect(order.indexOf('Delete the signing keychain')).toBeGreaterThan(
       order.indexOf('Build, sign and notarize the disk image')
+    );
+    // Every step that touches the identity belongs to a build that signs here,
+    // and that is not the build anybody gets without asking.
+    for (const name of [
+      'Create the signing keychain',
+      'Build, sign and notarize the disk image',
+      'Delete the signing keychain'
+    ]) {
+      const step = steps.find(text => text.startsWith(`name: ${name}\n`)) ?? '';
+      expect(
+        `${name}:${/\n {8}if: \$\{\{ [^\n]*inputs\.trust == 'developer-id' \}\}\n/u.test(step)}`
+      ).toBe(`${name}:true`);
+    }
+    expect(workflow).toMatch(
+      /\n {8}options:\n {10}- adhoc\n {10}- developer-id\n {8}default: adhoc\n/u
     );
     // The environment is asked for only by a Developer ID build.
     expect(workflow).toContain(

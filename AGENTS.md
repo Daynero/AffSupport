@@ -411,17 +411,24 @@ artifacts. On failure, fix and repeat the affected gate only.
   is for a change to what ships or to what the suite checks, and for nothing
   else. The source revision is compiled into the Mac package, so a package is
   never carried from one commit to another.
-- The Mac packages are built on GitHub (`release-macos.yml`, arm64 and x64 side
-  by side), started with the release like the Windows build. `macos_package`
-  collects them, checks their bytes against the run's proof and their
-  signatures against Gatekeeper, and only then are they where `publish` looks;
-  in such a run `unattended_ready` comes after `macos_package`. The signing
-  secrets live in the GitHub Environment `release` and are set up by the owner
-  with `scripts/release-cloud-secrets.sh` -- never by an agent. The release
-  manifest key and the updater seed stay on the release machine and are never
-  given to GitHub: do not add them to a workflow.
-- `SOTY_RELEASE_MACOS_BUILD=local` builds the Mac packages on this machine
-  instead: once for both targets (`npm run package:mac:prepare` leaves a stamp
+- The Mac apps are built on GitHub (`release-macos.yml`, arm64 and x64 side by
+  side), started with the release like the Windows build, and GitHub is given no
+  secret: the hosted build signs ad-hoc and makes no disk image. `macos_package`
+  collects the apps, checks their bytes against the run's proof, and finishes
+  them on this machine, where the Developer ID and the notary profile already
+  are: it signs over them, has Apple notarize them and staples the tickets
+  (`scripts/finish-mac-package.sh`), makes the disk images
+  (`scripts/package-dmg.sh`) and asks Gatekeeper. Only then are they where
+  `publish` looks, and the journal names both the built bytes and the shipped
+  ones (`macos_packaged`); in such a run `unattended_ready` comes after
+  `macos_package`. Signing on GitHub instead (`trust=developer-id`) is an
+  optional path the runner never asks for and no run has proved; the GitHub
+  Environment `release` holds no secret, and if it ever does they are set up by
+  the owner with `scripts/release-cloud-secrets.sh` -- never by an agent. The
+  release manifest key and the updater seed stay on the release machine and are
+  never given to GitHub: do not add them to a workflow.
+- `SOTY_RELEASE_MACOS_BUILD=local` also builds the Mac apps on this machine:
+  once for both targets (`npm run package:mac:prepare` leaves a stamp
   the packagers verify), starting the Intel target while Apple notarizes the
   ARM one; `SOTY_RELEASE_MACOS_SERIAL=1` restores one target after the other.
 - Keep the production entitlement private key out of CI. Sign `stable.json`
