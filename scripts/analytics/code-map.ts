@@ -654,6 +654,11 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     files: [AGENT_STITCH_BODY],
     check: 'The reason prop identifies the copied body defect that triggered a full re-encode.'
   },
+  'stitcher:body_sound_fitted': {
+    files: [AGENT_STITCH_BODY],
+    check:
+      'A copied body ended gapMs apart from its sound and was copied again with the sound fitted; at names the part. A body_recovery_started after it means the fit did not pass and the picture was re-encoded.'
+  },
   'stitcher:pipeline_stage_started': {
     files: [AGENT_STITCH_PIPELINE, AGENT_STITCH_SILENCE, AGENT_STITCH_BODY],
     check:
