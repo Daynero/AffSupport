@@ -36,6 +36,33 @@ export async function installedProbeFrom(env = process.env, root = process.cwd()
   }
 }
 
+/** How long a heavy step waits for a calm machine before it goes anyway. */
+export const DEFAULT_MAX_WAIT_MS = 20 * 60_000;
+
+/**
+ * What a refused admission does once it has waited `waitedMs`.
+ *
+ * The wait has a bound. A release that waits for the machine forever is a
+ * release nobody can tell from a stuck one, and on this machine -- other
+ * sessions, a USB disk -- "forever" was fourteen hours summed over forty runs.
+ * Past the bound the step goes (`override`), and the journal says it went over
+ * a refusal and which one. Two refusals never lift: disk that is short now will
+ * be short in the middle of a package (`fail`, with the numbers), and memory
+ * under `critical` pressure is the kernel saying stop (`wait`).
+ *
+ * @param {{reason?: string, code?: string | null, detail?: string | null}} decision
+ * @param {number} waitedMs
+ * @param {number} maxWaitMs
+ * @returns {'wait' | 'override' | 'fail'}
+ */
+export function boundedWait(decision, waitedMs, maxWaitMs) {
+  if (waitedMs < maxWaitMs) return 'wait';
+  const detail = decision.detail ?? '';
+  if (decision.code === 'RESOURCE_INSUFFICIENT' && /^disk/u.test(detail)) return 'fail';
+  if (/memory pressure is critical/u.test(detail)) return 'wait';
+  return 'override';
+}
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms).unref?.());
 
 /**
@@ -45,7 +72,8 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms).unref?.());
  *   volumePath?: string,
  *   probe?: {executable: string, digest: string} | null,
  *   reservationsDirectory?: string,
- *   onWait?: (event: {stepId: string, reason: string, code?: string | null, detail?: string | null, waitedMs: number, nextCheckAt: number}) => void | Promise<void>
+ *   onWait?: (event: {stepId: string, reason: string, code?: string | null, detail?: string | null, waitedMs: number, nextCheckAt: number}) => void | Promise<void>,
+ *   maxWaitMs?: number
  * }} options
  */
 export async function createWorkerAdmission({
@@ -54,7 +82,8 @@ export async function createWorkerAdmission({
   probe,
   volumePath = '/',
   reservationsDirectory = 'release/automation',
-  onWait = () => {}
+  onWait = () => {},
+  maxWaitMs = Number(process.env.SOTY_RELEASE_MAX_RESOURCE_WAIT_MS) || DEFAULT_MAX_WAIT_MS
 }) {
   let report = onWait;
   if (!probe) {
@@ -157,6 +186,28 @@ export async function createWorkerAdmission({
         if (decision.ok) {
           lease = decision;
           break;
+        }
+        // The wait has a bound; see boundedWait.
+        const waited = Date.now() - startedWaiting;
+        const bound = boundedWait(decision, waited, maxWaitMs);
+        if (bound === 'fail')
+          throw new Error(
+            `RESOURCE_DISK_INSUFFICIENT: ${decision.detail} — free disk space, then resume the run`
+          );
+        if (bound === 'override') {
+          const forced = scheduler.request({ runId, resourceClass }, { overrideWindow: true });
+          if (forced.ok) {
+            await report({
+              stepId,
+              reason: 'RESOURCE_WAIT_OVERRIDDEN',
+              code: decision.code ?? null,
+              detail: `started after ${Math.round(waited / 60_000)} min over: ${decision.detail ?? decision.reason}`,
+              waitedMs: waited,
+              nextCheckAt: Date.now()
+            });
+            lease = forced;
+            break;
+          }
         }
         // The wait itself is normal progress, not a failure; it is reported so
         // status can say what the release is waiting for. Announced again

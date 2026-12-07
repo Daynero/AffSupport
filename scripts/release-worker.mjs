@@ -15,6 +15,8 @@ import { processIdentity } from './lib/release/target-ownership.mjs';
 import { loadSnapshot, runDirectory, saveSnapshot } from './lib/release/store.mjs';
 import { activeBinding } from './lib/release/bindings.mjs';
 import { createWorkerAdmission, installedProbeFrom } from './lib/release/worker-admission.mjs';
+import { writeWorkerExit } from './lib/release/worker-health.mjs';
+import { enterReleaseMode, leaveReleaseMode } from './lib/release/release-mode.mjs';
 import {
   adoptWorktree,
   createOwnedWorktree,
@@ -296,6 +298,55 @@ if (invokedDirectly) {
     // Acknowledge durably first. The runner is waiting on this file, and a
     // release that cannot prove it was accepted must not start doing work.
     await writeReady(readyFile, runId);
+    const directory = runDirectory(runId);
+    /**
+     * The worker's last word, whatever ends it.
+     *
+     * Its streams go to `worker.log` now, but a log is read by a person; the
+     * monitor and `status` need one field that says why the driver stopped.
+     * Written synchronously from `exit`, so an uncaught error, a refusal and a
+     * clean finish all leave the same record behind.
+     */
+    let exitReason = null;
+    let exitCode = null;
+    const leaveRecord = code => {
+      writeWorkerExit(directory, { runId, exitCode: code, code: exitCode, reason: exitReason });
+      try {
+        leaveReleaseMode({ runId });
+      } catch {
+        // A missing /tmp record is already the state we want.
+      }
+    };
+    process.once('exit', leaveRecord);
+    const crash = error => {
+      exitReason = `worker crashed: ${messageOf(error)}`;
+      exitCode = 'WORKER_CRASHED';
+      process.stderr.write(`${exitReason}\n${error instanceof Error ? error.stack : ''}\n`);
+      process.exit(70);
+    };
+    process.once('uncaughtException', crash);
+    process.once('unhandledRejection', crash);
+    for (const signal of /** @type {const} */ (['SIGTERM', 'SIGINT', 'SIGHUP'])) {
+      process.once(signal, () => {
+        exitReason = `worker stopped by ${signal}`;
+        exitCode = 'WORKER_SIGNALLED';
+        process.exit(128 + (signal === 'SIGTERM' ? 15 : signal === 'SIGINT' ? 2 : 1));
+      });
+    }
+    // Every other session's heavy work waits on this record while it exists.
+    try {
+      enterReleaseMode({ runId, phase: 'starting' });
+    } catch {
+      // /tmp unwritable is no reason to refuse a release.
+    }
+    const modeTimer = setInterval(() => {
+      loadSnapshot(runId)
+        .then(current =>
+          enterReleaseMode({ runId, phase: current.currentStep ?? current.state ?? null })
+        )
+        .catch(() => {});
+    }, 10_000);
+    modeTimer.unref();
     const snapshot = await loadSnapshot(runId);
     const backendPlan = process.env.SOTY_RELEASE_BACKEND_PLAN
       ? JSON.parse(await readFile(process.env.SOTY_RELEASE_BACKEND_PLAN, 'utf8'))
@@ -320,6 +371,16 @@ if (invokedDirectly) {
      * had already published both installers and moved the beta line.
      */
     const journal = await createJournal(runDirectory(runId), runId);
+    /**
+     * Readiness compares against the beta line as the remote has it.
+     *
+     * `verify-beta-promotion` defaults to a local `beta`, and on this machine
+     * the local `beta` belongs to whichever worktree checked it out last -- on
+     * 07.12 it was days stale and the release stopped at readiness until
+     * somebody exported this by hand in a wrapper. The runner fetches
+     * `origin/beta` itself before it compares, so that is the honest default.
+     */
+    process.env.BETA_BRANCH ||= 'origin/beta';
     try {
       const identity = {
         journal,
@@ -375,7 +436,10 @@ if (invokedDirectly) {
       );
       const provisioning = await provisionWorktree({
         cwd: process.cwd(),
-        directory: worktree.directory
+        directory: worktree.directory,
+        // Every file borrowed from another checkout is named in the journal,
+        // with where it came from: a key copied in is a fact somebody may need.
+        onProvision: entry => journal.append('worktree_provisioned', entry).then(() => {})
       });
       process.stdout.write(
         `release-worker ${'adopted' in worktree ? 'resuming in' : 'building in'} ${worktree.directory} ` +
@@ -387,9 +451,37 @@ if (invokedDirectly) {
       // A run whose frozen identity or destination cannot be resolved has
       // nothing it may legitimately do. Saying so is the honest outcome;
       // exiting zero would look exactly like a release that had run.
-      process.stderr.write(`release-worker cannot act on this run: ${messageOf(error)}\n`);
+      exitReason = `release-worker cannot act on this run: ${messageOf(error)}`;
+      exitCode = 'WORKER_REFUSED';
+      process.stderr.write(`${exitReason}\n`);
       process.exitCode = 2;
       adapter = null;
+      /**
+       * A refusal is a blocked run, not a queued one.
+       *
+       * The snapshot used to stay `queued` while the only process that could
+       * advance it had already exited -- `status` reported a release waiting
+       * its turn that would never come. Blocked is honest, carries the reason,
+       * and is exactly what `resume` accepts once the cause is fixed.
+       */
+      try {
+        const current = await loadSnapshot(runId);
+        if (current.state !== 'cancelled' && current.state !== 'completed') {
+          const blocked = transition(
+            ['queued', 'reconciling', 'running', 'waiting_resource'].includes(current.state)
+              ? current
+              : { ...current, state: 'queued' },
+            'blocked'
+          );
+          await saveSnapshot({
+            ...blocked,
+            lastError: { code: 'WORKER_REFUSED', subject: messageOf(error) }
+          });
+        }
+        await journal.append('worker_refused', { reason: messageOf(error) });
+      } catch {
+        // The exit record below still says why.
+      }
     }
     if (adapter) {
       const profile = JSON.parse(
@@ -405,6 +497,10 @@ if (invokedDirectly) {
       try {
         const result = await runWorker({ runId, backendPlan, adapter, admission, journal });
         process.exitCode = result.ok ? 0 : 1;
+        if (!result.ok) {
+          exitCode = 'RUN_BLOCKED';
+          exitReason = `run ${result.state} at ${result.failedStep ?? 'unknown step'}`;
+        }
       } finally {
         admission.stop();
         // Left in place when the run did not finish: a resumed release wants the
@@ -412,5 +508,6 @@ if (invokedDirectly) {
         if (worktree && process.exitCode === 0) await worktree.remove().catch(() => {});
       }
     }
+    clearInterval(modeTimer);
   }
 }
