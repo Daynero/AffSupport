@@ -416,13 +416,15 @@ select coalesce(jsonb_agg(id order by created_at desc), '[]') from public.team_m
 async function trashInPage({ teamId, ids }) {
   const { teamApi } = await import('/src/api/team.ts');
   let failed = 0;
+  let code = null;
   for (const materialId of ids)
     await teamApi
       .trashMaterial({ teamId, materialId, idempotencyKey: crypto.randomUUID() })
-      .catch(() => {
+      .catch(error => {
         failed += 1;
+        code ??= error?.code ?? error?.message ?? 'unknown';
       });
-  return failed;
+  return { failed, code };
 }
 
 /** Per copy: when each state began, how many worker invocations it took and where it yielded. */
@@ -650,8 +652,11 @@ async function once(option, database, run) {
   const { browser, page } = await openPage(signedIn);
   const trashSince = async since => {
     const ids = await database.json(madeSql(since));
-    const failed = await page.evaluate(trashInPage, { teamId: TEAM, ids });
-    process.stdout.write(`cleanup: ${ids.length - failed} of ${ids.length} files to the trash\n`);
+    const { failed, code } = await page.evaluate(trashInPage, { teamId: TEAM, ids });
+    const why = code ? ` (first refusal: ${code})` : '';
+    process.stdout.write(
+      `cleanup: ${ids.length - failed} of ${ids.length} files to the trash${why}\n`
+    );
   };
   try {
     if (option.name === 'cleanup') {
