@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RELEASE_ARTIFACT_NAME_WINDOWS } from '../packages/shared/src/release.js';
+import { downloadUrlFor, olderVersions } from '../scripts/lib/previous-release.mjs';
 
 /**
  * The Inno Setup script cannot be executed from macOS, so its load-bearing
@@ -283,14 +284,31 @@ describe('smoke harness covers the gates the release depends on', () => {
     }
   });
 
-  it('starts the host again after installing over it', () => {
-    // The installer kills the host. Without a restart the next check killed a process
-    // that was gone — seen only when the version was already published.
+  it('upgrades from the published build and starts the host again', () => {
+    // For a version not yet published the step used to find nothing and say n/a: no
+    // release ever installed over an older one.
     const upgrade = smoke.slice(
       smoke.indexOf("check('update-over-install'"),
       smoke.indexOf("check('kill-host-stops-agent'")
     );
-    expect(upgrade).toContain('startHost()');
+    expect(upgrade).toContain('downloadPreviousInstaller()');
+    const old = upgrade.indexOf('runSilently(previous.file)');
+    const over = upgrade.indexOf('runSilently(installer)');
+    expect(old).toBeGreaterThan(-1);
+    expect(over).toBeGreaterThan(old);
+    // The installer kills the host; the checks after this one need a live one.
+    expect(upgrade.slice(over)).toContain('startHost()');
+    expect(upgrade.slice(over)).toContain('after.buildId !== meta.buildId');
+  });
+
+  it('upgrades from the newest release older than this build', () => {
+    const tags = ['v1.8.1', 'v1.7.2', 'v1.10.0', 'v1.8.0', 'v1.9.0-rc.1', 'nightly', ''];
+    expect(olderVersions(tags, '1.8.1')).toEqual(['1.8.0', '1.7.2']);
+    expect(olderVersions(tags, '1.10.1')).toEqual(['1.10.0', '1.8.1', '1.8.0', '1.7.2']);
+    expect(olderVersions(tags, '1.7.2')).toEqual([]);
+    expect(
+      downloadUrlFor('https://x/download/v1.8.1/Soty-v1.8.1-Windows-x64.exe', '1.8.1', '1.8.0')
+    ).toBe('https://x/download/v1.8.0/Soty-v1.8.0-Windows-x64.exe');
   });
 
   it('orphans the agent instead of killing it, so the watchdog is what is tested', () => {
