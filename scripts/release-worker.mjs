@@ -2,7 +2,7 @@
 import { pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { loadavg } from 'node:os';
+import { getPriority, loadavg, setPriority } from 'node:os';
 import path from 'node:path';
 import { createJournal, recoverJournal } from './lib/release/journal.mjs';
 import { recoverState } from './lib/release/recovery.mjs';
@@ -70,6 +70,42 @@ export function resourceSample(reading, snapshot) {
     diskFreeBytes: reading.diskFreeBytes ?? null,
     thermal: reading.thermal ?? null
   };
+}
+
+/**
+ * The worker's niceness, which every step's children inherit.
+ *
+ * The wrapper used to run the whole release at nice 15, so on a machine where
+ * anything else was busy the release got what was left -- the opposite of a
+ * night run that should have the machine. In exclusive mode (the default) the
+ * wrapper starts it unniced and the worker settles at a small niceness
+ * (`SOTY_RELEASE_NICE`, default 5): the release takes the machine, and a person
+ * still at it keeps a responsive desktop. Niceness can only go up without root,
+ * so a worker started nicer than that stays where it is.
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {{getPriority: () => number, setPriority: (value: number) => void}} [os]
+ * @returns {{from: number | null, to: number | null, exclusive: boolean}}
+ */
+export function settleReleasePriority(
+  env = process.env,
+  os = { getPriority: () => getPriority(), setPriority: value => setPriority(value) }
+) {
+  const exclusive = env.SOTY_RELEASE_EXCLUSIVE !== '0';
+  let from;
+  try {
+    from = os.getPriority();
+  } catch {
+    return { from: null, to: null, exclusive };
+  }
+  const target = exclusive ? Number(env.SOTY_RELEASE_NICE ?? 5) : from;
+  if (!Number.isInteger(target) || target <= from) return { from, to: from, exclusive };
+  try {
+    os.setPriority(target);
+    return { from, to: target, exclusive };
+  } catch {
+    return { from, to: from, exclusive };
+  }
 }
 
 export function workerReady(runId) {
@@ -360,6 +396,7 @@ if (invokedDirectly) {
     }
     // A night run must not sleep halfway; caffeinate ends with this process.
     const awake = keepAwake(process.pid);
+    const priority = settleReleasePriority();
     // Every other session's heavy work waits on this record while it exists.
     try {
       enterReleaseMode({ runId, phase: 'starting' });
@@ -470,6 +507,7 @@ if (invokedDirectly) {
       });
       if (awake)
         await journal.append('keep_awake', { caffeinatePid: awake.pid, watching: process.pid });
+      await journal.append('priority', priority);
       process.stdout.write(
         `release-worker ${'adopted' in worktree ? 'resuming in' : 'building in'} ${worktree.directory} ` +
           `at ${worktree.sourceSha.slice(0, 12)} ` +

@@ -448,3 +448,25 @@ describe('the load timeline', () => {
     expect(typeof line.load1).toBe('number');
   });
 });
+
+describe('release priority', () => {
+  it('settles an exclusive release at a small niceness and never tries to raise priority', async () => {
+    const { settleReleasePriority } = await import('../scripts/release-worker.mjs');
+    let current = 0;
+    const os = {
+      getPriority: () => current,
+      setPriority: (value: number) => {
+        current = value;
+      }
+    };
+    expect(settleReleasePriority({}, os)).toEqual({ from: 0, to: 5, exclusive: true });
+    current = 15;
+    expect(settleReleasePriority({}, os)).toEqual({ from: 15, to: 15, exclusive: true });
+    current = 0;
+    expect(settleReleasePriority({ SOTY_RELEASE_EXCLUSIVE: '0' }, os)).toEqual({
+      from: 0,
+      to: 0,
+      exclusive: false
+    });
+  });
+});
