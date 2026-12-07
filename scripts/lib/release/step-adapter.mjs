@@ -1,4 +1,7 @@
 import { inspectCatalogGlobalRelease } from './catalog-global-cutover.mjs';
+import { preflightGateIds, runFastGates } from './fast-gates.mjs';
+import { mergePreflightChecks } from './preflight-env.mjs';
+import { runDirectory, runnerRoot } from './store.mjs';
 import {
   nativeUpdateInputsPreflight,
   nativeUpdatePolicy,
@@ -1732,6 +1735,37 @@ export async function createStepAdapter({
         admission: null
       });
       if (!webEnv.ok) return webEnv;
+      /**
+       * CI's fast gates, before anything is packaged (relspeed/preflight).
+       *
+       * Windows CI runs them too, an hour and a half later; a formatting slip
+       * found there cost 1.8.1 a full restart. Cached per commit, so a resume
+       * pays nothing. They run when `SOTY_RELEASE_FAST_GATES=1`, which the
+       * worker sets for a production target; a sandbox, a rehearsal (`=0`) or
+       * an adapter driven by a test does not run the repository's gates.
+       */
+      if (/** @type {NodeJS.ProcessEnv} */ (childEnv).SOTY_RELEASE_FAST_GATES === '1') {
+        const gates = await runFastGates({
+          cwd,
+          sourceSha,
+          gateIds: await preflightGateIds(),
+          cacheDirectory: path.join(runnerRoot(), 'preflight-cache'),
+          env: childEnv
+        });
+        await mergePreflightChecks(runDirectory(runId), {
+          runId,
+          sourceSha,
+          checks: gates.checks
+        }).catch(() => {});
+        if (journal)
+          await journal.append('preflight_gates', {
+            ok: gates.ok,
+            cached: gates.cached,
+            base: gates.base,
+            checks: gates.checks.map(check => ({ id: check.id, ok: check.ok, durationMs: check.durationMs }))
+          });
+        if (!gates.ok) return fail('GATE_FAILED', gates.summary ?? 'fast gates failed');
+      }
       // The live half is a remote read. A dry configuration walks the whole
       // sequence without touching anything outside this machine, so it stops
       // here rather than reaching for a project it was told not to contact.

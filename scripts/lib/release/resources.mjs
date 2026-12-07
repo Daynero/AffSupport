@@ -3,10 +3,23 @@ export function validateProfile(profile) {
   return Object.freeze(JSON.parse(JSON.stringify(profile)));
 }
 
+/**
+ * Memory pressure that stops a heavy step: only `critical`.
+ *
+ * `warn` used to stop it too. Over forty releases that one word accounted for
+ * 722 of the 866 minutes this gate made a release wait (timings.md, section A,
+ * 07.12): macOS reports `warn` on a 16 GB machine running two editors and a
+ * browser, and reports it for hours. `pressureDecision` already let a running
+ * step carry on through `warn`; refusing to *start* one on the same reading was
+ * the inconsistency. The kernel's own line for "stop allocating" is `critical`,
+ * and RAM, swap growth and disk still have their own floors below.
+ */
+const BLOCKING_PRESSURE = new Set(['critical']);
+
 export function admission(sample, profile, reservation = { ramBytes: 0, diskBytes: 0 }) {
   const required = ['cpuPercent', 'availableBytes', 'pressure', 'swapGrowthBytes', 'diskFreeBytes', 'thermal', 'observedAt'];
   if (required.some(key => sample[key] === undefined || sample[key] === null)) return { ok: false, reason: 'RESOURCE_SIGNAL_UNKNOWN' };
-  if (sample.cpuPercent > profile.maxCpuPercent || sample.pressure !== 'normal' || sample.swapGrowthBytes > profile.maxSwapGrowthBytes || ['serious', 'critical'].includes(sample.thermal)) return { ok: false, reason: 'RESOURCE_BUSY' };
+  if (sample.cpuPercent > profile.maxCpuPercent || BLOCKING_PRESSURE.has(sample.pressure) || sample.swapGrowthBytes > profile.maxSwapGrowthBytes || ['serious', 'critical'].includes(sample.thermal)) return { ok: false, reason: 'RESOURCE_BUSY' };
   if (sample.availableBytes < profile.ramReserveBytes + reservation.ramBytes || sample.diskFreeBytes < profile.diskReserveBytes + reservation.diskBytes) return { ok: false, reason: 'RESOURCE_INSUFFICIENT' };
   return { ok: true };
 }
@@ -57,7 +70,7 @@ function whyRefused(sample, profile, reservation) {
   if (unknown.length) return `the probe reported no ${unknown.join(', ')}`;
   if (sample.cpuPercent > profile.maxCpuPercent)
     return `cpu ${sample.cpuPercent.toFixed(0)}% is over the ${profile.maxCpuPercent}% ceiling`;
-  if (sample.pressure !== 'normal') return `memory pressure is ${sample.pressure}`;
+  if (BLOCKING_PRESSURE.has(sample.pressure)) return `memory pressure is ${sample.pressure}`;
   if (sample.swapGrowthBytes > profile.maxSwapGrowthBytes)
     return `swap grew ${gib(sample.swapGrowthBytes)} in the window, over ${gib(profile.maxSwapGrowthBytes)}`;
   if (['serious', 'critical'].includes(sample.thermal)) return `thermal state is ${sample.thermal}`;
@@ -100,7 +113,16 @@ export function createResourceAdmission(
   const samples = [];
   return {
     sample(value) { samples.push(value); if (samples.length > 7) samples.shift(); },
-    request(request) {
+    /** The newest reading, for a caller that decides on one (exclusive mode). */
+    latest() { return samples.at(-1) ?? null; },
+    /**
+     * @param {object} request
+     * @param {{overrideWindow?: boolean}} [options] skip the stable-window
+     *   test: the caller has waited its bound and decided to go (see
+     *   `createWorkerAdmission`); leases still apply.
+     */
+    request(request, { overrideWindow = false } = {}) {
+      if (overrideWindow) return leases.request(request);
       const classProfile = request.resourceClass ? profile.classes?.[request.resourceClass] : null;
       const standing = standingReservation(request.resourceClass);
       /**

@@ -8,6 +8,7 @@ import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { parseTeamRoute } from '../apps/web/src/team/routes';
 import { navigateTo } from '../apps/web/src/lib/navigation';
 import { makeClient, makeTeam } from './team-space-fixtures';
+import './support/preload-workspace';
 
 vi.mock('../apps/web/src/team/catalog-updater/CatalogUpdaterDialog', () => ({
   CatalogUpdaterDialog: ({ teamId }: { teamId: string }) => {

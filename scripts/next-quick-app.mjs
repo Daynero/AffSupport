@@ -45,6 +45,30 @@ const root = process.cwd();
 const git = (args, cwd = root) =>
   execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, encoding: 'utf8' }).trim();
 
+/**
+ * Publishes the built site on next through the release channel, which archives
+ * the bundle and writes it to history -- never as a promotable candidate, so
+ * promote stays closed until a full release, as before.
+ */
+/** @param {string} title @param {{binding: any, directory: string, sourceSha: string, commitHash: string, cwd?: string}} build */
+async function publishOnNext(title, { binding, directory, sourceSha, commitHash, cwd }) {
+  process.stdout.write(`\n→ ${title}\n`);
+  const { publishWeb } = await import('./lib/release-channel/operations.mjs');
+  try {
+    const published = await publishWeb(
+      { root: cwd ?? process.cwd(), binding },
+      { channel: 'next', directory, sourceSha, commitHash, kind: 'next-quick', cwd }
+    );
+    if (published.warning) process.stderr.write(`  ${published.warning}\n`);
+  } catch (error) {
+    process.stderr.write(
+      `✗ ${title} failed; nothing further was published.\n${error instanceof Error ? error.message : String(error)}\n`
+    );
+    process.exitCode = 1;
+    throw new Error(`NEXT_QUICK_STEP_FAILED ${title}`, { cause: error });
+  }
+}
+
 function step(title, command, args, options = {}) {
   process.stdout.write(`\n→ ${title}\n`);
   const result = spawnSync('nice', ['-n', '15', command, ...args], {
@@ -385,24 +409,13 @@ try {
   if (!binding.previewBranch)
     throw new Error('next:quick:app publishes only to a binding with a next preview branch');
   step('build site with this manifest', 'npm', ['run', '--silent', 'build:web'], { cwd });
-  step(
-    `publish on ${binding.previewSiteOrigin}`,
-    'npx',
-    [
-      '--yes',
-      WRANGLER,
-      'pages',
-      'deploy',
-      'apps/web/dist',
-      '--project-name',
-      binding.cloudflareProject,
-      '--branch',
-      binding.previewBranch,
-      '--commit-hash',
-      git(['rev-parse', 'HEAD'], cwd)
-    ],
-    { cwd }
-  );
+  await publishOnNext(`publish on ${binding.previewSiteOrigin}`, {
+    binding,
+    directory: path.join(cwd, 'apps/web/dist'),
+    sourceSha: git(['rev-parse', 'HEAD'], cwd),
+    commitHash: git(['rev-parse', 'HEAD'], cwd),
+    cwd
+  });
 
   appendFileSync(
     LOG,

@@ -6,6 +6,7 @@ import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamSpace } from '../apps/web/src/team/TeamSpace';
 import { teamApi } from '../apps/web/src/api/team';
 import { makeClient, makeTeam } from './team-space-fixtures';
+import './support/preload-workspace';
 
 const STORAGE_KEY = 'wishly.active-team.v1';
 
