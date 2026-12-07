@@ -225,8 +225,9 @@ export async function inspectUnattended({ cwd, roots, env = process.env }) {
     const started = Date.now();
     return { ...(await run()), durationMs: Date.now() - started };
   };
-  // The Mac packages are built on GitHub unless SOTY_RELEASE_MACOS_BUILD=local:
-  // the Keychain and codesign questions belong to a local build only.
+  // The Mac app is built on GitHub unless SOTY_RELEASE_MACOS_BUILD=local, but
+  // signed, notarized and packed here either way: the Keychain and codesign
+  // questions are asked in both modes, the workflow's state only for github.
   const cloud = await import('./cloud-preflight.mjs');
   const { macosBuildMode } = await import('./macos-cloud.mjs');
   let local;
@@ -247,7 +248,7 @@ export async function inspectUnattended({ cwd, roots, env = process.env }) {
   // Independent and mostly network-bound: asked together.
   const checks = await Promise.all([
     timed(() => checkPower()),
-    ...(local ? [timed(() => checkSigning({ env }))] : []),
+    timed(() => checkSigning({ env })),
     timed(() => checkGitHub({ env })),
     timed(() => checkCloudflare({ env, cwd })),
     timed(() => checkSupabase({ roots }))

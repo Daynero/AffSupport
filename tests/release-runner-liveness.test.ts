@@ -506,40 +506,6 @@ describe('the substep now', () => {
 describe('the Mac build on GitHub, asked at start', () => {
   const answer = (stdout: string) => async () => ({ stdout, stderr: '' });
 
-  it('names the secrets missing from the release environment, never their values', async () => {
-    const { checkCloudSecrets } = await import('../scripts/lib/release/cloud-preflight.mjs');
-    const calls: string[][] = [];
-    const run = async (_file: string, args: string[]) => {
-      calls.push(args);
-      return { stdout: JSON.stringify([{ name: 'MACOS_CERTIFICATE_P12' }]), stderr: '' };
-    };
-    const missing = await checkCloudSecrets({ cwd: '/repo', env: {}, run: run as never });
-    expect(missing).toMatchObject({ ok: false, id: 'cloud-secrets' });
-    expect(missing).toMatchObject({
-      detail: { missing: expect.arrayContaining(['MACOS_CERTIFICATE_PASSWORD']) }
-    });
-    expect(missing).not.toMatchObject({
-      detail: { missing: expect.arrayContaining(['MACOS_CERTIFICATE_P12']) }
-    });
-    expect(missing.fix).toContain('SOTY_RELEASE_MACOS_BUILD=local');
-    expect(calls[0]).toEqual(['secret', 'list', '--env', 'release', '--json', 'name']);
-    const all = await checkCloudSecrets({
-      cwd: '/repo',
-      env: {},
-      run: run as never,
-      missingOf: () => []
-    });
-    expect(all.ok).toBe(true);
-    const absent = await checkCloudSecrets({
-      cwd: '/repo',
-      env: {},
-      run: (async () => {
-        throw Object.assign(new Error('failed'), { stderr: 'HTTP 404: Not Found' });
-      }) as never
-    });
-    expect(absent).toMatchObject({ ok: false, id: 'cloud-secrets' });
-  });
-
   it('refuses a workflow GitHub does not know or has disabled', async () => {
     const { checkCloudWorkflow } = await import('../scripts/lib/release/cloud-preflight.mjs');
     const list = (state: string) =>
@@ -555,7 +521,7 @@ describe('the Mac build on GitHub, asked at start', () => {
     ).toBe(false);
   });
 
-  it('asks the Keychain only when the Mac is built here, and refuses an unknown mode', async () => {
+  it('refuses an unknown Mac build mode before asking anything', async () => {
     const { inspectUnattended } = await import('../scripts/lib/release/unattended.mjs');
     const checks = await inspectUnattended({
       cwd: '/nowhere',

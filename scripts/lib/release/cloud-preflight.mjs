@@ -1,28 +1,21 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import {
-  MACOS_CLOUD_ENVIRONMENT,
-  MACOS_CLOUD_WORKFLOW,
-  missingCloudSecrets
-} from './macos-cloud.mjs';
+import { MACOS_CLOUD_WORKFLOW } from './macos-cloud.mjs';
 
 const exec = promisify(execFile);
 
 /**
  * The Mac build on GitHub: what the night needs from there, asked at start.
  *
- * Owner decision 2026-12-07: the macOS packages are built by a GitHub workflow
- * instead of on this Mac. The things that used to stop a local build at night
- * -- a Keychain dialog, a notary profile -- move with it, and become different
- * things that stop it: a secret missing from the `release` environment, a
- * workflow that is disabled or not on the default branch. Each is a name or a
- * state GitHub answers in a second, so they are asked at start like the local
- * ones were. Values are never read: `gh secret list` returns names only.
+ * Owner decision 2026-12-07: the macOS app is built by a GitHub workflow, ad-hoc
+ * signed, and nothing more. GitHub holds no signing secrets: Developer ID,
+ * notarization and the DMG stay on the release Mac, so the Keychain and codesign
+ * checks (unattended.mjs) apply in both modes. What the cloud half adds is one
+ * question: the workflow is on the default branch -- the runner dispatches it
+ * with `--ref main` -- and is not disabled.
  *
- * `SOTY_RELEASE_MACOS_BUILD=local` keeps the local build, and with it the
- * Keychain and codesign checks (unattended.mjs). The names -- workflow,
- * environment, secrets, the switch -- live in macos-cloud.mjs (relspeed/runner),
- * so the workflow, its runner step and this preflight agree on them.
+ * The names live in macos-cloud.mjs (relspeed/runner), so the workflow, its
+ * runner step and this preflight agree on them.
  */
 
 const pass = (id, message, detail) => ({ id, ok: true, severity: 'info', message, fix: null, detail });
@@ -36,52 +29,6 @@ function nonInteractive(env) {
 function failure(error) {
   const value = /** @type {{stderr?: string, message?: string}} */ (error);
   return `${value.stderr ?? ''}`.trim() || value.message || String(error);
-}
-
-/**
- * @param {{cwd: string, env?: NodeJS.ProcessEnv, run?: typeof exec, missingOf?: (present: Iterable<string>) => string[], environment?: string}} options
- */
-export async function checkCloudSecrets({
-  cwd,
-  env = process.env,
-  run = exec,
-  missingOf = missingCloudSecrets,
-  environment = MACOS_CLOUD_ENVIRONMENT
-}) {
-  const gh = env.SOTY_RELEASE_GH || 'gh';
-  let names;
-  try {
-    const { stdout } = await run(gh, ['secret', 'list', '--env', environment, '--json', 'name'], {
-      cwd,
-      timeout: 30_000,
-      env: nonInteractive(env)
-    });
-    names = new Set(JSON.parse(stdout).map(entry => entry.name));
-  } catch (error) {
-    const detail = failure(error);
-    if (/HTTP 404|not found/iu.test(detail))
-      return refuse(
-        'cloud-secrets',
-        `У репозиторії немає GitHub Environment «${environment}»: Mac-збірка в хмарі не стартує.`,
-        `Створи Environment «${environment}» у Settings → Environments і додай секрети Mac-збірки. Або збирай Mac локально: SOTY_RELEASE_MACOS_BUILD=local.`,
-        { error: detail }
-      );
-    return warn(
-      'cloud-secrets',
-      `Не вдалося спитати GitHub про секрети Environment «${environment}».`,
-      'Перевір мережу й gh auth status.',
-      { error: detail }
-    );
-  }
-  const missing = missingOf(names);
-  if (missing.length)
-    return refuse(
-      'cloud-secrets',
-      `В Environment «${environment}» бракує секретів для Mac-збірки: ${missing.join(', ')}.`,
-      `Додай їх: gh secret set <ім'я> --env ${environment} (значення — з головної копії, не з git). Або збирай Mac локально: SOTY_RELEASE_MACOS_BUILD=local.`,
-      { missing }
-    );
-  return pass('cloud-secrets', `Секрети Mac-збірки є в Environment «${environment}».`);
 }
 
 /**
@@ -136,8 +83,5 @@ export async function inspectCloudBuild({ cwd, env = process.env, run = exec }) 
     const started = Date.now();
     return { ...(await check()), durationMs: Date.now() - started };
   };
-  return Promise.all([
-    timed(() => checkCloudSecrets({ cwd, env, run })),
-    timed(() => checkCloudWorkflow({ cwd, env, run }))
-  ]);
+  return Promise.all([timed(() => checkCloudWorkflow({ cwd, env, run }))]);
 }
