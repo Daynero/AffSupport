@@ -424,6 +424,18 @@ describe('agent R2 output upload: parts the space already holds', () => {
   };
   const sortedPuts = (cloud: ReturnType<typeof fakeCloud>) =>
     [...cloud.state.puts.entries()].sort();
+  /** The first output has sent its own part and is held on the two leading ones. */
+  const bodyOnItsWay = (cloud: ReturnType<typeof fakeCloud>) =>
+    vi.waitFor(
+      () => {
+        expect(cloud.state.puts.size).toBe(3);
+        expect(cloud.state.inFlight).toBe(2);
+      },
+      { timeout: 10_000 }
+    );
+  /** The second output has begun to send the part that is its own. */
+  const ownPartSent = (cloud: ReturnType<typeof fakeCloud>) =>
+    vi.waitFor(() => expect(cloud.state.puts.get(3)).toBe(2), { timeout: 10_000 });
   const send = (
     transfer: SpaceR2Transfer,
     made: { file: string; sizeBytes: number },
@@ -579,10 +591,10 @@ describe('agent R2 output upload: parts the space already holds', () => {
     const first = await variation('variation-g1.mp4', 61);
     const second = await variation('variation-g2.mp4', 62);
     const going = sendAs(transfer, OPERATION, first);
-    await vi.waitFor(() => expect(cloud.state.inFlight).toBe(2));
+    await bodyOnItsWay(cloud);
     const coming = sendAs(transfer, SECOND_OPERATION, second);
     // The second sends what is its own while the first is still sending the body…
-    await vi.waitFor(() => expect(cloud.state.puts.get(3)).toBe(2));
+    await ownPartSent(cloud);
     expect(cloud.state.signs).toEqual([[1, 2, 3], [3]]);
     expect(cloud.state.copies).toEqual([]);
     expect(cloud.state.finalizes).toEqual([]);
@@ -622,9 +634,9 @@ describe('agent R2 output upload: parts the space already holds', () => {
     const transfer = transferFor(cloud, 'journal-copy-h');
     const going = sendAs(transfer, OPERATION, await variation('variation-h1.mp4', 71));
     going.catch(() => undefined);
-    await vi.waitFor(() => expect(cloud.state.inFlight).toBe(2));
+    await bodyOnItsWay(cloud);
     const coming = sendAs(transfer, SECOND_OPERATION, await variation('variation-h2.mp4', 72));
-    await vi.waitFor(() => expect(cloud.state.puts.get(3)).toBe(2));
+    await ownPartSent(cloud);
     leading.fail(new Error('link lost'));
     await expect(going).rejects.toThrow('link lost');
     expect(await coming).toMatchObject({ state: 'succeeded' });
@@ -643,7 +655,7 @@ describe('agent R2 output upload: parts the space already holds', () => {
     const cloud = fakeCloud({ partCopy: { version: 1, batch: 16 }, hold: leading.hold });
     const transfer = transferFor(cloud, 'journal-copy-i', 30);
     const going = sendAs(transfer, OPERATION, await variation('variation-i1.mp4', 81));
-    await vi.waitFor(() => expect(cloud.state.inFlight).toBe(2));
+    await bodyOnItsWay(cloud);
     // The first is stuck. The second waits its 30 ms and is in the space before the first.
     const result = await sendAs(
       transfer,
@@ -667,7 +679,7 @@ describe('agent R2 output upload: parts the space already holds', () => {
     const cloud = fakeCloud({ hold: leading.hold });
     const transfer = transferFor(cloud, 'journal-copy-j');
     const going = sendAs(transfer, OPERATION, await variation('variation-j1.mp4', 91));
-    await vi.waitFor(() => expect(cloud.state.inFlight).toBe(2));
+    await bodyOnItsWay(cloud);
     // As before this was written: the second is whole in the space while the first is stuck.
     const result = await sendAs(
       transfer,
