@@ -11,7 +11,9 @@ export default class SuiteProgressReporter {
   onTestRunStart() {
     const shard = process.env.SOTY_VERIFY_SHARD;
     const header = `${new Date().toISOString()} suite started${shard ? ` shard ${shard}` : ''}\n`;
-    if (shard && !shard.startsWith('1/')) appendFileSync(progressPath, header);
+    // Shards may overlap, so none of them may truncate the shared log: the suite
+    // runner clears it once. A direct `vitest run` still starts it afresh.
+    if (shard) appendFileSync(progressPath, header);
     else writeFileSync(progressPath, header);
   }
 
