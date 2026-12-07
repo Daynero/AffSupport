@@ -1868,6 +1868,39 @@ describe('the release machine vouches for exactly what the hosted build made', (
     // The runner asks for the app alone.
     expect(MACOS_CLOUD_BUILD_TRUST).toBe('adhoc');
   });
+
+  it('never leaves the scratch disk image mounted, however the imaging ends', async () => {
+    // A rehearsal on this machine: Finder timed out laying the window out
+    // (-1712), the script stopped with its image mounted, and the next thing to
+    // need a Soty volume -- a retry would have been the same -- was refused.
+    const imaging = await readFile(resolve('scripts/package-dmg.sh'), 'utf8');
+    const at = (text: string) => {
+      const index = imaging.indexOf(text);
+      expect(`${text}:${index >= 0}`).toBe(`${text}:true`);
+      return index;
+    };
+    // Whatever ends the script releases the image, and a signal ends it that way too.
+    const release = at('trap release_scratch EXIT');
+    expect(release).toBeLessThan(at("trap 'exit 130' INT TERM HUP"));
+    // Set up before anything is attached...
+    expect(release).toBeLessThan(at('hdiutil attach'));
+    // ...and an image a killed attempt left is released before the volume is
+    // called somebody else's. It is known by the scratch file that backs it.
+    const stale = at('if [[ -n "$(attached_scratch)" ]]; then');
+    expect(release).toBeLessThan(stale);
+    expect(stale).toBeLessThan(at('The target DMG volume is already mounted.'));
+    expect(imaging).toMatch(/awk -v image="\$\{rw:A\}"/u);
+    // Detached in the ordinary way before the image is compressed, with nothing
+    // then left for the exit to do; force is for an image nobody will read again.
+    const detached = at('hdiutil_patiently detach -quiet "$device"; device=""');
+    expect(detached).toBeLessThan(at('hdiutil convert'));
+    expect(imaging.match(/detach -force/gu)).toHaveLength(1);
+    expect(at('detach -force')).toBeLessThan(release);
+    // Finder is asked again before the step is given up, and the step says so
+    // in a word the run recognises as "busy" (release-runner-flow-early.test.ts).
+    expect(imaging).toMatch(/for attempt in 1 2 3; do\n {2}if lay_out; then/u);
+    expect(imaging).toContain('DMG_LAYOUT_FAILED');
+  });
 });
 
 describe('the hosted Mac workflow cannot be started or read by a stranger', () => {

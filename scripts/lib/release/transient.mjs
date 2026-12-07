@@ -80,6 +80,9 @@ const BUSY = new RegExp(
     // package-dmg.sh: a Soty image is open in Finder.
     'DMG volume is already mounted',
     'resource busy',
+    // package-dmg.sh: Finder did not lay the disk window out in three tries. On
+    // a loaded machine it answers late (an AppleEvent timeout, -1712), not never.
+    'DMG_LAYOUT_FAILED',
     // The packaged-beta smoke on a loaded machine: the agent was slow, not absent.
     'agent never became reachable'
   ].join('|'),

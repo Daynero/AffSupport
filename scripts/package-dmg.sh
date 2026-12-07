@@ -11,13 +11,44 @@ root="$target_root"; app="$root/Soty.app"; dmg_name=$(node scripts/release-meta.
 [[ -d "$app" ]] || { print -u2 "Build the app first with npm run package:mac"; exit 1; }
 [[ ! -e "$dmg" ]] || { print -u2 "$dmg already exists. Published build identities are immutable; bump PRODUCT_VERSION and BUILD_NUMBER."; exit 1; }
 volume_name="Soty"; [[ "$arch" == x64 ]] && volume_name="Soty-x64"
+stage="$root/dmg-stage"; rw="$root/Soty-rw.dmg"
+# The image is laid out while mounted, and a script that stops there -- Finder
+# did not answer, a signal, a full disk -- used to leave it mounted: the next
+# attempt then found "the volume is already mounted", and so did every retry
+# after it, until somebody ejected the disk by hand. So the scratch image is
+# never left attached, however this script ends, and one that a killed attempt
+# did leave is released before the check below. It is known by what backs it,
+# the scratch file at this target's own path; a Soty disk the owner has open is
+# backed by something else and is still theirs to eject.
+device=""
+attached_scratch() {
+  hdiutil info 2>/dev/null | awk -v image="${rw:A}" '
+    /^image-path/ { path = $0; sub(/^image-path[[:space:]]*:[[:space:]]*/, "", path); mine = (path == image); next }
+    mine && !found && /^\/dev\/disk[0-9]+/ { print $1; found = 1 }
+  '
+}
+release_scratch() {
+  local held=${device:-$(attached_scratch)}
+  [[ -n "$held" ]] || return 0
+  device=""
+  # Asked nicely first; an image nobody will read again may then be torn off.
+  hdiutil detach -quiet "$held" 2>/dev/null && return 0
+  sleep 2
+  hdiutil detach -force -quiet "$held" 2>/dev/null || print -u2 "package-dmg: could not detach the scratch image at $held"
+}
+trap release_scratch EXIT
+trap 'exit 130' INT TERM HUP
+if [[ -n "$(attached_scratch)" ]]; then
+  print -u2 "package-dmg: releasing the scratch image an earlier attempt left mounted"
+  release_scratch
+fi
 [[ ! -e "/Volumes/$volume_name" ]] || { print -u2 "The target DMG volume is already mounted. Eject it before packaging."; exit 1; }
 # Said as it goes, so the log's own clock stands beside each part: on a hosted
 # Intel Mac this script took five and a half minutes and nothing said where.
 phase() { print -u2 "package-dmg: $1"; }
 node scripts/verify-macos-payload.mjs "$app" --arch="$arch"
 phase "staging the app"
-stage="$root/dmg-stage"; rw="$root/Soty-rw.dmg"; rm -rf "$stage"; rm -f "$rw"; mkdir -p "$stage/.background"
+rm -rf "$stage"; rm -f "$rw"; mkdir -p "$stage/.background"
 cp -R "$app" "$stage/"; ln -s /Applications "$stage/Applications"
 phase "drawing the background"
 swiftc packaging/DmgBackground.swift -o "$root/DmgBackground" -framework AppKit; "$root/DmgBackground" "$stage/.background/background.png" "$PWD/apps/web/public/soty-header-logo-light.svg"
@@ -44,7 +75,7 @@ for _ in {1..40}; do
   [[ -d "$mount" ]] && break
   sleep 0.25
 done
-[[ -d "$mount" ]] || { print -u2 "DMG volume did not mount at $mount"; hdiutil detach -quiet "$device" || true; exit 1; }
+[[ -d "$mount" ]] || { print -u2 "DMG volume did not mount at $mount"; exit 1; }
 phase "mounted; waiting for Finder to see the disk"
 # Finder registers the volume later still; the layout script fails with -1728 if it asks
 # first. Wait until Finder itself can see the disk.
@@ -52,7 +83,10 @@ for _ in {1..60}; do
   osascript -e "tell application \"Finder\" to exists disk \"$volume_name\"" 2>/dev/null | grep -q true && break
   sleep 0.5
 done
-phase "laying out the window"
+# Finder answers each of these within two minutes or the event times out (-1712),
+# which on a loaded machine it sometimes does for a window it has not drawn yet.
+# Nothing here is lost by saying it again: the same window, the same places.
+lay_out() {
 osascript <<APPLESCRIPT
 tell application "Finder"
   tell disk "$volume_name"
@@ -74,8 +108,18 @@ tell application "Finder"
   end tell
 end tell
 APPLESCRIPT
+}
+phase "laying out the window"
+laid_out=0
+for attempt in 1 2 3; do
+  if lay_out; then laid_out=1; break; fi
+  phase "Finder did not lay the window out (attempt $attempt of 3)"
+  (( attempt == 3 )) || sleep $(( attempt * 10 ))
+done
+(( laid_out )) || { print -u2 "DMG_LAYOUT_FAILED: Finder did not lay out the disk window in 3 attempts"; exit 1; }
 phase "detaching and compressing"
-sync; hdiutil_patiently detach -quiet "$device"; hdiutil convert -quiet "$rw" -format UDZO -imagekey zlib-level=9 -o "$dmg"; rm -rf "$stage"; rm -f "$rw"
+sync; hdiutil_patiently detach -quiet "$device"; device=""
+hdiutil convert -quiet "$rw" -format UDZO -imagekey zlib-level=9 -o "$dmg"; rm -rf "$stage"; rm -f "$rw"
 # 048 FR-004 (T011): with a Developer ID the image is signed, notarized and stapled on
 # its own, after the app inside it was; ad-hoc needs the owner's explicit pre-048 policy
 # and leaves the image unsigned, as every release up to 1.4.x shipped. The digest is

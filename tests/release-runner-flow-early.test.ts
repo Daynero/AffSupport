@@ -341,7 +341,9 @@ describe("a failure that is the network's is tried again by the run itself", () 
       );
     for (const subject of [
       'npm run beta:package — The target environment is running on port 43140. Finish its work and quit it before rebuilding; packaging never stops another app.',
-      'npm run package:dmg — The target DMG volume is already mounted. Eject it before packaging.'
+      'npm run package:dmg — The target DMG volume is already mounted. Eject it before packaging.',
+      // Finder was asked three times and was busy each time; the script left nothing mounted.
+      'zsh scripts/package-dmg.sh --arch=arm64 — package-dmg: laying out the window package-dmg: Finder did not lay the window out (attempt 3 of 3) DMG_LAYOUT_FAILED: Finder did not lay out the disk window in 3 attempts'
     ])
       expect(`${classifyTransient({ code: 'GATE_FAILED', subject })?.reason}:${subject}`).toBe(
         `busy:${subject}`
