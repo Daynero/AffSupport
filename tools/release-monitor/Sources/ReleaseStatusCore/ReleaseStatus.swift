@@ -539,6 +539,8 @@ public enum StatusDeriver {
     while end + 1 < owned.count, owned[end + 1].load != .low || owned[end + 1].seconds < 120 { end += 1 }
     while end > first, owned[end].load == .low { end -= 1 }
     let seconds = owned[first...end].reduce(0) { $0 + $1.seconds }
+    // A minute of load is not worth a line.
+    guard seconds >= 120 else { return nil }
     return MacBusy(startsIn: owned[first].offset, seconds: seconds, stepId: owned[first].id)
   }
 

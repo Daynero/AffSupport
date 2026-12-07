@@ -5,6 +5,46 @@ import ReleaseStatusCore
 import SwiftUI
 import UserNotifications
 
+/// What happened to each notification, for when one does not arrive:
+/// `~/Library/Application Support/FocusBar/notify.log`, kept under 256 KB.
+enum NotifyLog {
+    static let url = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+        .appendingPathComponent("FocusBar/notify.log")
+    static func write(_ line: String) {
+        let text = ISO8601DateFormatter().string(from:Date()) + " " + line + "\n"
+        let fm = FileManager.default
+        try? fm.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
+        if let size = (try? fm.attributesOfItem(atPath:url.path))?[.size] as? Int, size > 256*1024 {
+            try? fm.removeItem(at:url)
+        }
+        if let handle = try? FileHandle(forWritingTo:url) {
+            handle.seekToEndOfFile(); handle.write(Data(text.utf8)); try? handle.close()
+        } else {
+            try? Data(text.utf8).write(to:url)
+        }
+    }
+    static func describe(_ s: UNNotificationSettings) -> String {
+        "authorization=\(name(s.authorizationStatus)) alert=\(name(s.alertSetting)) sound=\(name(s.soundSetting)) center=\(name(s.notificationCenterSetting)) style=\(s.alertStyle.rawValue)"
+    }
+    static func name(_ s: UNAuthorizationStatus) -> String {
+        switch s {
+        case .notDetermined: return "notDetermined"
+        case .denied: return "denied"
+        case .authorized: return "authorized"
+        case .provisional: return "provisional"
+        default: return "other(\(s.rawValue))"
+        }
+    }
+    static func name(_ s: UNNotificationSetting) -> String {
+        switch s {
+        case .notSupported: return "notSupported"
+        case .disabled: return "disabled"
+        case .enabled: return "enabled"
+        default: return "other(\(s.rawValue))"
+        }
+    }
+}
+
 /// Watches the Soty release runner's files. Reads only: it starts, stops and
 /// writes nothing of the release.
 final class ReleaseWatch: ObservableObject {
@@ -27,6 +67,7 @@ final class ReleaseWatch: ObservableObject {
     private var held: [Notice] = []
     private var lastSettings = Date.distantPast
     private var lastScan = Date.distantPast
+    private var lastSettingsLine = ""
     /// The run the last scan of the roots found worth a card; touched only from `queue`.
     private var scanned: URL?
 
@@ -85,7 +126,9 @@ final class ReleaseWatch: ObservableObject {
     private func checkSettings() {
         lastSettings = Date()
         UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let line = NotifyLog.describe(settings)
             DispatchQueue.main.async {
+                if line != self.lastSettingsLine { NotifyLog.write("settings " + line); self.lastSettingsLine = line }
                 self.authorization = settings.authorizationStatus
                 self.notificationsOff = !Self.allowed(settings.authorizationStatus)
                     || settings.alertSetting == .disabled
@@ -96,11 +139,16 @@ final class ReleaseWatch: ObservableObject {
     private func ask() {
         guard !asking else { return }
         asking = true
-        UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound]) { granted,_ in
+        NotifyLog.write("ask bundle=\(Bundle.main.bundleIdentifier ?? "none") main=\(Thread.isMainThread)")
+        // An accessory app's question can go unseen while another app is in front.
+        NSApp.activate(ignoringOtherApps:true)
+        UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound]) { granted,error in
+            NotifyLog.write("ask granted=\(granted) error=\(error.map { String(describing:$0) } ?? "none")")
             DispatchQueue.main.async {
                 self.asking = false
                 self.authorization = granted ? .authorized : .denied
                 self.notificationsOff = !granted
+                self.checkSettings()
                 let waiting = self.held; self.held = []
                 for notice in waiting { self.deliver(notice) }
             }
@@ -116,11 +164,14 @@ final class ReleaseWatch: ObservableObject {
                 if dismissed != nil { dismissed = nil }
             }
             // Asked and not answered yet: deliver when the answer comes.
-            if authorization == .notDetermined { held.append(notice); ask() } else { deliver(notice) }
+            if authorization == .notDetermined {
+                NotifyLog.write("hold \(notice.key) until the answer"); held.append(notice); ask()
+            } else { deliver(notice) }
         }
     }
     private func deliver(_ notice: Notice) {
         guard Self.allowed(authorization), !notificationsOff else {
+            NotifyLog.write("fallback \(notice.key) loud=\(notice.isLoud) authorization=\(NotifyLog.name(authorization))")
             if notice.isLoud { NSSound(named:"Glass")?.play() }
             return
         }
@@ -128,6 +179,7 @@ final class ReleaseWatch: ObservableObject {
         content.title = notice.title; content.body = notice.body
         if notice.isLoud { content.sound = .default }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:notice.key,content:content,trigger:nil)) { error in
+            NotifyLog.write("post \(notice.key) error=\(error.map { String(describing:$0) } ?? "none")")
             // Refused after all (turned off since the last check): fall back.
             if error != nil, notice.isLoud { DispatchQueue.main.async { NSSound(named:"Glass")?.play() } }
         }
