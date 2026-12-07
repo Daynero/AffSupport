@@ -645,3 +645,58 @@ describe('only the space’s real settings are drawn (owner 2026-12-07)', () => 
     expect(document.body.textContent).not.toMatch(/40–50/);
   });
 });
+
+describe('a connected folder shows its first picture (owner 2026-12-07)', () => {
+  const picture = (id: string, name: string) => ({
+    id,
+    teamId: TEAM_ID,
+    name,
+    kind: 'file' as const,
+    category: 'image' as const,
+    mimeType: 'image/png'
+  });
+
+  it('on the strip and on its card, from the explorer’s thumbnails', async () => {
+    const folder = deferred();
+    const value = client({
+      listMaterials: vi.fn().mockReturnValue(folder.promise),
+      mintThumbnailSession: vi.fn().mockResolvedValue({
+        token: 'session',
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        teamId: TEAM_ID,
+        endpoint: 'https://thumbs.example'
+      }),
+      thumbnailUrl: (_session, materialId) => `https://thumbs.example/${materialId}`
+    });
+    const { container } = renderSection(value);
+    expect(await screen.findByText('Openers')).toBeTruthy();
+
+    // While the folder is read: a neutral shimmer, neither Soty's picture nor a folder glyph.
+    const clip = () => container.querySelector('.restitch-timeline-clip.is-start');
+    expect(clip()?.querySelector('.restitch-timeline-shimmer')).toBeTruthy();
+    expect(clip()?.querySelector('img')).toBeNull();
+    expect(clip()?.querySelector('.lucide-folder')).toBeNull();
+
+    await act(async () =>
+      folder.resolve([
+        { id: 'sub', teamId: TEAM_ID, name: 'A folder', kind: 'folder', category: null },
+        picture('second', 'arrow 10.png'),
+        picture('first', 'arrow 2.png')
+      ])
+    );
+    await waitFor(() =>
+      expect(clip()?.querySelector('img')?.getAttribute('src')).toBe('https://thumbs.example/first')
+    );
+    expect(value.listMaterials).toHaveBeenCalledWith(TEAM_ID, 'folder-1');
+    const tile = container.querySelector('.team-restitch-tile .team-restitch-tile-picture img');
+    expect(tile?.getAttribute('src')).toBe('https://thumbs.example/first');
+  });
+
+  function deferred() {
+    let resolve!: (value: unknown[]) => void;
+    const promise = new Promise<unknown[]>(done => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+});

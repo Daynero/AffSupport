@@ -72,6 +72,7 @@ import {
   rememberRestitchSettings,
   restitchSettingsKey
 } from './restitch/restitch-settings-cache';
+import { useRestitchFolderCovers } from './restitch/useRestitchFolderCovers';
 
 export interface RestitchDefaultsClient {
   getRestitchDefaults: (teamId: string) => Promise<TeamRestitchDefaults | null>;
@@ -370,20 +371,62 @@ export function RestitchDefaultsSection({
     [session, thumbnails]
   );
 
-  /** What a clip shows: the first of its own pictures that has a face, or Soty's. */
+  /*
+   * A folder's face is its first picture (owner 2026-12-07): the folder is listed the way the
+   * explorer lists it, and the picture shown is the explorer's thumbnail of it — never the file.
+   */
+  const folderCovers = useRestitchFolderCovers(
+    teamId,
+    listing,
+    thumbnails ? client.listMaterials : undefined,
+    client
+  );
+  /** A folder's first picture with a face; undefined while that is still being found out. */
+  const folderCoverFor = useCallback(
+    (folderId: string): string | null | undefined => {
+      const pictures = folderCovers?.get(folderId);
+      if (pictures === undefined) return folderCovers ? undefined : null;
+      if (pictures.length === 0) return null;
+      if (!session) return undefined;
+      for (const pictureId of pictures) {
+        const url = thumbnailFor(pictureId);
+        if (url) return url;
+      }
+      return null;
+    },
+    [folderCovers, session, thumbnailFor]
+  );
+
+  /**
+   * What a clip shows: the face of its first own source — a picture, or a folder's first
+   * picture — or Soty's when it has none; `pending` while that face is on its way.
+   */
   const clipOf = (slot: RestitchSlot) => {
     const enabled = slot === 'start' ? form.startEnabled : form.endEnabled;
     const pool = listing?.pools[slot] ?? null;
     const builtin = builtinSlot(enabled, pool);
-    const file = pool?.sources.find(
-      source => source.kind === 'file' && source.materialId && source.availability === 'available'
-    );
-    const image = builtin
-      ? BUILTIN_PICTURES[slot]
-      : file?.materialId
-        ? thumbnailFor(file.materialId)
-        : null;
-    return { enabled, image, count: pool?.eligibleCount ?? 0, builtin };
+    let image: string | null = builtin ? BUILTIN_PICTURES[slot] : null;
+    let pending = false;
+    if (!builtin && thumbnails) {
+      for (const source of pool?.sources ?? []) {
+        if (!source.materialId || source.availability !== 'available') continue;
+        const face =
+          source.kind === 'file'
+            ? session
+              ? thumbnailFor(source.materialId)
+              : undefined
+            : folderCoverFor(source.materialId);
+        if (face === undefined) {
+          pending = true;
+          break;
+        }
+        if (face) {
+          image = face;
+          break;
+        }
+      }
+    }
+    return { enabled, image, pending, count: pool?.eligibleCount ?? 0, builtin };
   };
   const startClip = clipOf('start');
   const endClip = clipOf('end');
@@ -471,9 +514,14 @@ export function RestitchDefaultsSection({
       ? defaults.operation
       : null;
   const changeDuration = (next: FinalDuration) => setForm(current => withDuration(current, next));
-  const fitPicture = loaded
-    ? (startClip.image ?? endClip.image ?? BUILTIN_PICTURES[startClip.enabled ? 'start' : 'end'])
-    : null;
+  // A face still on its way leaves the frames empty rather than show Soty's in its place.
+  const fitPicture = !loaded
+    ? null
+    : (startClip.image ??
+      endClip.image ??
+      (startClip.pending || endClip.pending
+        ? null
+        : BUILTIN_PICTURES[startClip.enabled ? 'start' : 'end']));
 
   return (
     <SettingsSection
@@ -635,6 +683,7 @@ export function RestitchDefaultsSection({
             poolClient={poolClient}
             onPoolChange={(changed, items) => void changePool(changed, items)}
             thumbnailFor={thumbnails ? thumbnailFor : undefined}
+            folderCoverFor={folderCovers ? folderCoverFor : undefined}
             storage={activeTeam?.storageBackend}
             loading={!loaded}
           />

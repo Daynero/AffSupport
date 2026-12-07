@@ -39,6 +39,11 @@ export interface RestitchTimelineSlot {
   count: number;
   /** Soty's standard picture stands in, because the slot has none of its own. */
   builtin: boolean;
+  /**
+   * Its own picture is on the way (the first of a folder, a thumbnail being granted): a still
+   * neutral ground stands in, never Soty's picture and never a folder glyph that would then flip.
+   */
+  pending?: boolean;
 }
 
 export interface RestitchTimelineLabels {
@@ -220,6 +225,8 @@ export function RestitchTimeline({
           {start.enabled &&
             (start.image ? (
               <FadeImage className="restitch-timeline-picture" src={start.image} alt="" />
+            ) : start.pending ? (
+              <span className="ui-skeleton restitch-timeline-shimmer" aria-hidden="true" />
             ) : (
               <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
             ))}
@@ -287,11 +294,15 @@ export function RestitchTimeline({
           <div className={`restitch-timeline-clip is-end${end.enabled ? '' : ' is-off'}`}>
             {end.enabled && (
               <>
-                <span className="restitch-timeline-film" aria-hidden="true">
-                  {!end.image && (
-                    <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  )}
-                </span>
+                {!end.image && end.pending ? (
+                  <span className="ui-skeleton restitch-timeline-shimmer" aria-hidden="true" />
+                ) : (
+                  <span className="restitch-timeline-film" aria-hidden="true">
+                    {!end.image && (
+                      <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    )}
+                  </span>
+                )}
                 <SlotBadge slot={end} labels={labels} />
               </>
             )}

@@ -32,6 +32,7 @@ export function RestitchSlotPanel({
   poolClient,
   onPoolChange,
   thumbnailFor,
+  folderCoverFor,
   storage,
   loading = false
 }: {
@@ -45,6 +46,8 @@ export function RestitchSlotPanel({
   poolClient?: RestitchSourcePoolClient;
   onPoolChange: (slot: RestitchSlot, items: RestitchSourceInput[]) => void;
   thumbnailFor?: (materialId: string) => string | null;
+  /** A folder's first picture (see `RestitchSourcePool`). */
+  folderCoverFor?: (folderMaterialId: string) => string | null | undefined;
   /** Where the space keeps its files; an R2 space's pool never speaks of Drive. */
   storage?: StorageBackend;
   /**
@@ -112,6 +115,7 @@ export function RestitchSlotPanel({
               client={poolClient}
               onChange={onPoolChange}
               thumbnailFor={thumbnailFor}
+              folderCoverFor={folderCoverFor}
               storage={storage}
               builtin={
                 builtin
