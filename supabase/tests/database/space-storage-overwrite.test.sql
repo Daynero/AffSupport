@@ -1,5 +1,5 @@
 begin;
-select plan(31);
+select plan(33);
 
 -- «Перезаписати оригінал» in an R2 space (20261231100000): a compression whose output takes its
 -- source's place. Same material id and folder; the old object is released to the purge queue
@@ -145,6 +145,12 @@ select throws_ok($$select public.service_set_team_operation_intent(pg_temp.op('o
  pg_temp.v('other'),'compressor',3)$$,'22023','INVALID_INPUT','an overwrite names only the run''s own source');
 select is((select count(*)::integer from private.space_upload_replacement(pg_temp.team(),'explorer','process_output_'||pg_temp.op('op1'))),
  0,'an upload that is not an agent output is never an overwrite');
+
+-- 9. What later migrations added to the replaced bodies is still there ---------------------------
+select ok(strpos(pg_get_functiondef('public.service_complete_space_upload(uuid,uuid,uuid,jsonb)'::regprocedure),
+ 'r2_restitch_md5') > 0, 'the commit still records a one-part upload''s md5 (20261226950000)');
+select ok(strpos(pg_get_functiondef('public.service_finalize_space_process_output(uuid,uuid,uuid)'::regprocedure),
+ 'space_catalog_spare_finalized') > 0, 'the finalize still hands a catalog updater''s spare to its catalog (20261227200000)');
 
 select * from finish();
 rollback;

@@ -387,9 +387,9 @@ $$;
 
 -- 6. Complete ------------------------------------------------------------------------------------
 
--- 20261226350000 with the overwrite: the commit swaps the source's object instead of inserting a
--- material, or rejects the upload when the source moved on. Every other upload takes the
--- previous body unchanged.
+-- 20261226350000 (with the md5 of 20261226950000) and the overwrite: the commit swaps the
+-- source's object instead of inserting a material, or rejects the upload when the source moved
+-- on. Every other upload takes the previous body unchanged.
 create or replace function public.service_complete_space_upload(p_upload uuid, p_team uuid, p_actor uuid, p_input jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -462,6 +462,10 @@ begin
       't/' || p_team::text || '/o/' || u.verified_content_id)
     returning id into v_object;
   end if;
+  -- r2_restitch_md5 (20261226950000): a one-part upload's ETag is the md5 of the whole file.
+  if coalesce(p_input ->> 'md5', '') ~ '^[0-9a-f]{32}$' then
+    update public.space_objects set md5 = p_input ->> 'md5' where id = v_object and md5 is null;
+  end if;
 
   -- Only what the edge function checked and was declared for this upload becomes a derivative.
   select coalesce(jsonb_agg(item), '[]'::jsonb) into v_accepted
@@ -504,8 +508,9 @@ $$;
 
 -- 7. Finalize ------------------------------------------------------------------------------------
 
--- 20261226250000 with the overwrite: its result is its source, which already holds the output's
--- bytes (the commit swapped them in); no processed_from link to itself.
+-- 20261226250000 (with the spare of 20261227200000) and the overwrite: its result is its source,
+-- which already holds the output's bytes (the commit swapped them in); no processed_from link to
+-- itself.
 create or replace function public.service_finalize_space_process_output(
   p_operation uuid, p_actor uuid, p_upload uuid
 ) returns jsonb
@@ -571,6 +576,8 @@ begin
     o.id, 'succeeded', 'completed', 100, u.result_material_id, null, false);
   -- 057 T092: a catalog variation's output belongs to its catalog from now on.
   perform private.space_catalog_variant_finalized(o.id, u.result_material_id);
+  -- 20261227200000: the catalog updater's spare copy belongs to its catalog too.
+  perform private.space_catalog_spare_finalized(o.id, p_actor, u.result_material_id);
 
   select (material.parent_folder_id)::uuid into v_parent from public.team_materials material
    where material.id = u.result_material_id;
