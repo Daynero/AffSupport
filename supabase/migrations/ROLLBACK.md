@@ -4900,6 +4900,27 @@ the route's 2 s throttle is read before the recovery listing. Undo: run the
 `20261230350000_copy_ready_wakes_its_route.sql` again; a Launch waiting for a copy then waits for
 the 10 s safety net (about 20 s on beta).
 
+## 20261230370000 — a copy-worker kick starts each waiting copy, up to four in flight
+
+Replaces the body of `public.service_catalog_video_r2_kick(text)` (same signature and grants):
+`'claim'` invokes the worker once for each copy due and free, up to four with a live lease, more
+than once at most every 2 s (route `'copy-fan-out'` of `private.recovery_route_wakes`). Undo:
+`create or replace function public.service_catalog_video_r2_kick(p_route text default 'claim')
+returns void language plpgsql security definer set search_path='' as $$ begin perform
+private.invoke_catalog_video_r2_worker(p_route); end $$;` (20261207193000's body), then
+`delete from private.recovery_route_wakes where route = 'copy-fan-out'`. The copies of one
+pass then run one at a time again. `private.invoke_catalog_video_r2_worker(text)` is
+20261207193000's and stays.
+
+## 20261230380000 — a failed wake of the quick-catalog drain is said in the log
+
+Replaces the body of `private.wake_quick_catalog_drain()` (same signature and grants): its
+`exception when others` raises a warning with SQLSTATE and text instead of `null`, and a sync URL
+that does not end in `/catalog-updater` is a warning too. Undo: run the
+`create function private.wake_quick_catalog_drain()` of
+`20261230310000_quick_catalog_drain_route.sql` again as `create or replace`. Nothing else
+changes; the callers never see either version fail.
+
 ## 20261230600000 — a computer that went to sleep no longer spends a variant's retries
 
 Patches `private.retry_failed_catalog_video_variant` at one seam: before the abandoned run is

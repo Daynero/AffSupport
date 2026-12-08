@@ -284,6 +284,12 @@ export async function runQuickCatalogRows(
           if (state === 'canceled' || state === 'cancel_requested') {
             code = 'PROCESS_CANCELED';
             retry = false;
+          } else if (state === 'unknown' && outcome.variantsFailed === true) {
+            // An R2 set with a variation out of its three runs: nothing will make it. The row
+            // ends, failed — it used to come back every fifteen seconds for ever, and the
+            // batch read «re-stitching: 0 of 1» without end (perf-bench, 2026-12-07).
+            code = 'PROCESS_FAILED';
+            retry = false;
           } else {
             yielded = outcome.agentSilent !== true;
             if (!yielded) code = 'AGENT_REQUIRED';
