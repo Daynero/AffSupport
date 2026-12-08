@@ -22,6 +22,7 @@ const environmentValues: Readonly<Record<string, string | undefined>> = {
   CATALOG_VIDEOS_ENABLED: Deno.env.get('CATALOG_VIDEOS_ENABLED'),
   CATALOG_VIDEOS_PART_VERIFICATION: Deno.env.get('CATALOG_VIDEOS_PART_VERIFICATION'),
   CATALOG_VIDEOS_R2_STEPS_PER_ISOLATE: Deno.env.get('CATALOG_VIDEOS_R2_STEPS_PER_ISOLATE'),
+  CATALOG_VIDEOS_R2_SERVER_COPY: Deno.env.get('CATALOG_VIDEOS_R2_SERVER_COPY'),
   R2_CATALOG_ACCOUNT_ID: Deno.env.get('R2_CATALOG_ACCOUNT_ID'),
   R2_CATALOG_VIDEO_STAGING_BUCKET: Deno.env.get('R2_CATALOG_VIDEO_STAGING_BUCKET'),
   R2_CATALOG_VIDEO_PUBLIC_BUCKET: Deno.env.get('R2_CATALOG_VIDEO_PUBLIC_BUCKET'),
@@ -85,6 +86,17 @@ Deno.serve(async request => {
           (input, init) => fetch(input, init)
         )
       : null;
+    /*
+     * feat/r2-server-copy: a part is copied inside R2 only when the space bucket is read with the
+     * very token that writes catalog staging (no keys of its own): one request then covers both.
+     * `CATALOG_VIDEOS_R2_SERVER_COPY=off` moves every byte through here again.
+     */
+    const serverCopy =
+      env('CATALOG_VIDEOS_R2_SERVER_COPY') !== 'off' &&
+      r2 !== null &&
+      spaceConfig !== null &&
+      spaceConfig.accountId === r2.config.accountId &&
+      spaceConfig.accessKeyId === accessKeyId;
     const tokens = new Map<string, Promise<string>>();
     const token = (credential: string): Promise<string> => {
       let found = tokens.get(credential);
@@ -121,6 +133,7 @@ Deno.serve(async request => {
               stepsPerIsolate: catalogVideoR2StepsPerIsolate(
                 env('CATALOG_VIDEOS_R2_STEPS_PER_ISOLATE')
               ),
+              serverCopy,
               chainNext: async () => {
                 const { error } = await client.rpc('service_catalog_video_r2_kick', {
                   p_route: 'claim'

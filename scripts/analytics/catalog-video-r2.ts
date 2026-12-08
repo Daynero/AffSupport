@@ -207,7 +207,8 @@ export async function getCatalogVideoR2Diagnosis(
       (row.link_kind === null || row.link_kind === 'drive' || row.link_kind === 'r2') &&
       (row.part_verification === null ||
         row.part_verification === 'provider_checksum' ||
-        row.part_verification === 'readback') &&
+        row.part_verification === 'readback' ||
+        row.part_verification === 'server_copy') &&
       timestamp(row.occurred_at) &&
       timestamp(row.received_at)
   );

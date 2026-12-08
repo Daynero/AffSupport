@@ -260,6 +260,79 @@ export class CatalogVideoR2 {
     };
   }
 
+  /**
+   * feat/r2-server-copy: one staging part taken inside R2 from an object of a space bucket on the
+   * same account (S3 UploadPartCopy). The source is pinned by its ETag and the range is exactly
+   * the part, so no byte passes through the function. The caller signs with the one token that
+   * reads the space bucket and writes staging (`readSpaceR2Config` without keys of its own).
+   *
+   * Answers the part's ETag as stored (`"<md5>"`) and its MD5 — what R2 computed from the bytes it
+   * wrote — or null when R2 will not copy at all (a token without read on the source, a copy it
+   * does not take, a missing source): the caller then moves that part's bytes as before. A changed
+   * source (412) is SOURCE_CHANGED.
+   */
+  async copyPartFrom(
+    key: string,
+    uploadId: string,
+    partNumber: number,
+    source: { bucket: string; key: string; etag: string; start: number; end: number },
+    signal: AbortSignal
+  ): Promise<{ etag: string; md5: string } | null> {
+    if (
+      !Number.isInteger(partNumber) ||
+      partNumber < 1 ||
+      partNumber > 10_000 ||
+      !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u.test(source.bucket) ||
+      !/^t\/[0-9a-f-]{36}\/o\/[0-9a-f]{64}$/u.test(source.key) ||
+      !/^"[\x21\x23-\x7e]{1,200}"$/u.test(source.etag) ||
+      !Number.isSafeInteger(source.start) ||
+      !Number.isSafeInteger(source.end) ||
+      source.start < 0 ||
+      source.end < source.start
+    )
+      throw new TeamFunctionError('INVALID_INPUT');
+    const url = this.endpoint('staging', key);
+    url.searchParams.set('partNumber', String(partNumber));
+    url.searchParams.set('uploadId', uploadId);
+    const signed = await this.signer.sign(
+      new Request(url, {
+        method: 'PUT',
+        headers: {
+          'x-amz-copy-source': `/${source.bucket}/${source.key}`,
+          'x-amz-copy-source-if-match': source.etag,
+          'x-amz-copy-source-range': `bytes=${source.start}-${source.end}`
+        }
+      }),
+      { aws: { allHeaders: true } }
+    );
+    let response: Response;
+    try {
+      response = await this.fetcher(new Request(signed, { signal }));
+    } catch {
+      throw new TeamFunctionError('VIDEO_R2_UPLOAD_UNKNOWN', { retryable: true });
+    }
+    const text = await response.text();
+    if (!response.ok) {
+      if (response.status === 412) throw new TeamFunctionError('SOURCE_CHANGED');
+      if (response.status === 429) providerFailure(429);
+      if (response.status >= 500 && response.status !== 501)
+        throw new TeamFunctionError('VIDEO_R2_UPLOAD_UNKNOWN', { retryable: true });
+      // The upload itself is gone: not a reason to stop copying inside R2.
+      if (xmlValue(text, 'Code') === 'NoSuchUpload')
+        throw new TeamFunctionError('VIDEO_R2_UPLOAD_UNKNOWN', { retryable: true });
+      return null;
+    }
+    // Like CompleteMultipartUpload, a copy may answer 200 with an error document.
+    if (!text.includes('<CopyPartResult'))
+      throw new TeamFunctionError('VIDEO_R2_UPLOAD_UNKNOWN', { retryable: true });
+    const md5 = /^"?([0-9a-fA-F]{32})"?$/u.exec(
+      (xmlValue(text, 'ETag') ?? '').replaceAll('&quot;', '"').replaceAll('&#34;', '"')
+    )?.[1];
+    if (!md5) throw new TeamFunctionError('INVALID_RESPONSE');
+    const lower = md5.toLowerCase();
+    return { etag: `"${lower}"`, md5: lower };
+  }
+
   async completeMultipart(
     key: string,
     uploadId: string,
