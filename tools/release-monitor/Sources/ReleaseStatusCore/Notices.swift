@@ -72,7 +72,9 @@ public enum Notices {
       }
     }
 
-    if let q = status.qualification, !q.isActive {
+    // The first run usually ends waiting for the packages, or is stopped by
+    // the second: that is the plan, not news. Its alarms are news.
+    if let q = status.qualification, !q.isActive, q.isAlarm || q.run != "initial" {
       let kind = q.isAlarm ? "alarm" : "end"
       let title: String
       switch q.outcome {

@@ -134,7 +134,7 @@ public struct Qualification: Equatable {
       case 0: q.outcome = phases.first { $0.id == "record" }?.status == .done ? .recorded : .partial
       case 2: q.outcome = .needsPackages
       case 3: q.outcome = .rejected
-      case 143: q.outcome = .interrupted
+      case 130, 143: q.outcome = .interrupted
       default: q.outcome = .failed
       }
       if q.outcome == .failed, let failed = phases.firstIndex(where: { $0.status == .failed }) {
@@ -183,6 +183,16 @@ extension Wording {
     "record": ("запис", "запис кваліфікації"),
     "cleanup": ("видалення чернетки", "видалення чернетки з GitHub")
   ]
+
+  /// `qualification_skipped.reason`, for the owner.
+  public static func skipReason(_ reason: String?) -> String {
+    switch reason {
+    case "remote-disallowed": return "запуск на GitHub не дозволено"
+    case "no-command": return "немає команди кваліфікації"
+    case "could-not-start": return "процес не запустився"
+    default: return reason ?? "причину не сказано"
+    }
+  }
 
   public static func qualificationPhase(_ id: String, long: Bool = false) -> String {
     qualificationPhases[id].map { long ? $0.long : $0.short } ?? id

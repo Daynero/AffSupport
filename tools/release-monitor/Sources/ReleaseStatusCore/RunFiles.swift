@@ -51,6 +51,8 @@ public struct JournalEvent: Equatable {
   public var run: String?
   /// `macos_scratch`: which Mac target ("macos-arm64").
   public var target: String?
+  /// `macos_scratch`: `image` for the disk image; none for the app.
+  public var part: String?
 
   public init(
     sequence: Int, type: String, timestamp: Date, stepId: String? = nil,
@@ -58,7 +60,7 @@ public struct JournalEvent: Equatable {
     waitCode: String? = nil, waitDetail: String? = nil, reason: String? = nil, action: String? = nil, afterStepId: String? = nil, cpuPercent: Double? = nil, memoryPressure: String? = nil, whereRuns: String? = nil,
     load: String? = nil, substepId: String? = nil, phase: Int? = nil, code: String? = nil, attempt: Int? = nil,
     maxAttempts: Int? = nil, summary: String? = nil, early: Bool = false, adopted: Bool = false,
-    stateFile: String? = nil, run: String? = nil, target: String? = nil
+    stateFile: String? = nil, run: String? = nil, target: String? = nil, part: String? = nil
   ) {
     self.sequence = sequence
     self.type = type
@@ -87,6 +89,7 @@ public struct JournalEvent: Equatable {
     self.stateFile = stateFile
     self.run = run
     self.target = target
+    self.part = part
   }
 }
 
@@ -319,7 +322,8 @@ public enum RunFileReader {
           adopted: payload["adopted"] as? Bool ?? false,
           stateFile: payload["stateFile"] as? String,
           run: payload["run"] as? String,
-          target: payload["target"] as? String
+          target: payload["target"] as? String,
+          part: payload["part"] as? String
         ))
     }
     return events

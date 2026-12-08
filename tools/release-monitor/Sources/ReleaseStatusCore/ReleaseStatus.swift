@@ -150,8 +150,6 @@ public enum StatusDeriver {
   public static let advisoryCodes: Set<String> = [
     "channel-production", "native-updates", "promote-qualification", "QUALIFICATION_FAILED"
   ]
-  /// What one Mac target costs on the slow path (the release folder on LaCie instead of the internal disk).
-  public static let slowScratchSeconds: TimeInterval = 10 * 60
 
   /// The worker rewrites its heartbeat every 10 s; a minute of silence with
   /// its process gone means it died (the rule `worker-health.mjs` uses too).
@@ -302,9 +300,17 @@ public enum StatusDeriver {
         remoteFailure = (index, event)
       case "macos_scratch":
         // The Mac app is processed in the release folder on LaCie, not on the internal disk: slower.
+        // `part: image` is the disk image's place; without it, the app's.
         if let target = event.target {
-          if event.whereRuns == "release" { slowTargets[target] = event.reason ?? "" } else { slowTargets[target] = nil }
+          let key = target + "/" + (event.part ?? "app")
+          if event.whereRuns == "release" { slowTargets[key] = event.reason ?? "" } else { slowTargets[key] = nil }
         }
+      case "qualification_skipped":
+        advisories.removeAll { $0.code == "QUALIFICATION_SKIPPED" }
+        advisories.append(Advisory(
+          code: "QUALIFICATION_SKIPPED",
+          reason: "Кваліфікації оновлення не буде: \(Wording.skipReason(event.reason)).",
+          action: "Promote без запису кваліфікації відмовить."))
       case "run_completed":
         completedAt = event.timestamp
       default:
@@ -385,8 +391,8 @@ public enum StatusDeriver {
       }
       let laneSeconds = model.expectedSeconds(id)
       // A laned step works on this Mac after its cloud build: signing, Apple, the DMG.
-      var tail = earlyRemoteAt[id] != nil && !cloudSteps.contains(id) ? model.expectedTail(id) : 0
-      if id == "macos_package", tail > 0 { tail += Double(slowTargets.count) * Self.slowScratchSeconds }
+      // The base time is measured on the slow path; the fast one comes in through the runs learned.
+      let tail = earlyRemoteAt[id] != nil && !cloudSteps.contains(id) ? model.expectedTail(id) : 0
       let expected = laneSeconds + tail
       total += expected
       let laneLeft: Double? = earlyRemoteAt[id].map { started in
@@ -482,7 +488,7 @@ public enum StatusDeriver {
       let why = slowTargets.values.first { !$0.isEmpty }
       status.advisories.append(Advisory(
         code: "MACOS_SCRATCH_SLOW",
-        reason: "Крок Mac іде повільним шляхом: тека релізу на LaCie, ≈ +\(slowTargets.count * 10) хв.",
+        reason: "Крок Mac іде повільним шляхом: у теці релізу на LaCie, а не на внутрішньому диску.",
         action: why.map { "Причина: \($0)" }))
     }
     if let state = files.qualification {
