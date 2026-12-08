@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -207,8 +208,38 @@ describe('release preflight: CI fast gates', () => {
   it('stops at the cheapest failing pass and caches only a full pass', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'preflight-gates-'));
     try {
+      // Its own two-commit history: a CI checkout is shallow and has neither
+      // the release tags nor old commits, so the repository's own cannot be used.
+      const repo = join(directory, 'repo');
+      await mkdir(join(repo, 'scripts'), { recursive: true });
+      // The contracts pass runs the contract tests that exist in the checkout.
+      await mkdir(join(repo, 'tests'), { recursive: true });
+      await writeFile(join(repo, 'tests', 'workflow-contract.test.ts'), '');
+      const git = (...args: string[]) =>
+        execFileSync(
+          'git',
+          [
+            '-c',
+            'user.name=t',
+            '-c',
+            'user.email=t@example.invalid',
+            '-c',
+            'commit.gpgsign=false',
+            ...args
+          ],
+          { cwd: repo, encoding: 'utf8' }
+        ).trim();
+      git('init', '-q');
+      await writeFile(join(repo, 'README.md'), 'base\n');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'base');
+      git('tag', 'v0.0.1');
+      await writeFile(join(repo, 'scripts', 'x.mjs'), 'export const x = 1;\n');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'change');
+      const cacheDirectory = join(directory, 'cache');
       const calls: string[] = [];
-      const sha = '56d08cf2a2cb09b460e93e43e6348ebf2e350fc7';
+      const sha = git('rev-parse', 'HEAD');
       const runner = (verdicts: Record<string, boolean>) => async (command: string) => {
         const name = command.endsWith('prettier')
           ? 'prettier'
@@ -224,13 +255,13 @@ describe('release preflight: CI fast gates', () => {
           durationMs: 1
         };
       };
-      // v1.8.0 -> v1.8.1 touched formatted and linted files, so all passes run.
+      // The change touched a formatted and linted file, so all passes run.
       const failed = await runFastGates({
-        cwd: process.cwd(),
+        cwd: repo,
         sourceSha: sha,
-        base: 'v1.8.0',
+        base: 'v0.0.1',
         gateIds: ['format'],
-        cacheDirectory: directory,
+        cacheDirectory,
         runner: runner({ prettier: false })
       });
       expect(failed).toMatchObject({ ok: false, cached: false });
@@ -239,11 +270,11 @@ describe('release preflight: CI fast gates', () => {
 
       calls.length = 0;
       const passed = await runFastGates({
-        cwd: process.cwd(),
+        cwd: repo,
         sourceSha: sha,
-        base: 'v1.8.0',
+        base: 'v0.0.1',
         gateIds: ['format'],
-        cacheDirectory: directory,
+        cacheDirectory,
         runner: runner({})
       });
       expect(passed).toMatchObject({ ok: true, cached: false });
@@ -251,11 +282,11 @@ describe('release preflight: CI fast gates', () => {
 
       calls.length = 0;
       const again = await runFastGates({
-        cwd: process.cwd(),
+        cwd: repo,
         sourceSha: sha,
-        base: 'v1.8.0',
+        base: 'v0.0.1',
         gateIds: ['format'],
-        cacheDirectory: directory,
+        cacheDirectory,
         runner: runner({})
       });
       expect(again).toMatchObject({ ok: true, cached: true });
