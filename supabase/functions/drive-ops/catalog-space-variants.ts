@@ -59,6 +59,21 @@ export interface SpaceVariantBinding {
   creativeLinks?: Readonly<Record<string, string>> | null;
 }
 
+/**
+ * What the space's storage seam reads from the binding once `prepare` answered ready: the set,
+ * or the set of each video, their rows' addresses and each video's own first variation. A
+ * Launch and a catalog of its own (the dialog, quick catalogs) bind the same way — the quick
+ * one left out the sets of several videos and their links (1.8.2).
+ */
+export function spaceVariantBindingSeam(binding: SpaceVariantBinding) {
+  return {
+    variationSet: () => binding.setId,
+    variationSets: () => binding.setIds ?? null,
+    variationLinks: () => binding.videoLinks ?? null,
+    variationLinkOf: (materialId: string) => binding.creativeLinks?.[materialId] ?? null
+  };
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 async function sha256Hex(text: string): Promise<string> {

@@ -156,6 +156,7 @@ import {
   readSpaceCatalogCreation,
   readSpaceCatalogVariants,
   spaceCatalogVideoAuthority,
+  spaceVariantBindingSeam,
   type SpaceVariantBinding
 } from './catalog-space-variants.ts';
 import {
@@ -2997,8 +2998,7 @@ async function createSpaceProductCatalog(
     feeds,
     signal: request.signal,
     log: (message, detail) => console.error(message, detail),
-    variationSet: () => binding.setId,
-    variationLinks: () => binding.videoLinks ?? null,
+    ...spaceVariantBindingSeam(binding),
     publicationKey: scheduled ? spaceRequest.idempotencyKey : null,
     publishCreativeImages: spaceCreativeImagePublisher(configured.service)
   });
@@ -3190,10 +3190,7 @@ function spaceLaunchCatalogExecution(
     feeds,
     signal: request.signal,
     log: (message, detail) => console.error(message, detail),
-    variationSet: () => binding.setId,
-    variationSets: () => binding.setIds ?? null,
-    variationLinks: () => binding.videoLinks ?? null,
-    variationLinkOf: materialId => binding.creativeLinks?.[materialId] ?? null,
+    ...spaceVariantBindingSeam(binding),
     publishCreativeImages: spaceCreativeImagePublisher(configured.service)
   });
   return {
