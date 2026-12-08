@@ -1,0 +1,313 @@
+import { rmSync } from 'node:fs';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  statfs,
+  writeFile
+} from 'node:fs/promises';
+import path from 'node:path';
+
+/**
+ * A place on the internal disk for a Mac app while it is signed and imaged.
+ *
+ * A release is cut in a checkout on the external disk, and that disk spins. The
+ * app is 3 500 files and 400 MB, and finishing it goes over all of them again
+ * and again: unpacked, held to the build's digests, signed file by file, sealed,
+ * verified, zipped for the notary, zipped to ship, copied into the image. On
+ * the external disk every one of those passes waits for the disk's head, and
+ * for whatever else is reading the disk (signing one target took twelve minutes
+ * on 2026-12-08).
+ *
+ * So the app is worked on here, and only the app: what ships -- the archive, the
+ * image, their digests -- is written straight to the release folder, as before.
+ * Nothing here is kept. The place is removed when the step ends, however it
+ * ends, and a run that finds one a dead run left behind removes that first. A
+ * resumed run does not look for it: it unpacks the sealed archive again, or
+ * starts from what the hosted build made.
+ *
+ * The internal disk is also the one that fills up, so a target takes its place
+ * only while the disk has room for it and a reserve besides. Otherwise the
+ * target is finished in the release folder, as it always was, and the journal
+ * says why (`macos_scratch`).
+ *
+ * `SOTY_RELEASE_MAC_SCRATCH` chooses: unset is the internal disk (`/private/tmp`),
+ * `off` is the release folder, an absolute directory is that directory.
+ */
+
+/** Every place this module makes is `<base>/soty-mac-<run>-<random>`. */
+export const MAC_SCRATCH_PREFIX = 'soty-mac-';
+
+/**
+ * What one target holds on the internal disk at its fullest: the app (400 MB)
+ * and the copy of it sent to Apple's notary (150 MB), which the signing chain
+ * has always written to the temporary folder there. The stage the image is made
+ * from is a clone of the app and takes no room of its own.
+ */
+export const MAC_SCRATCH_TARGET_BYTES = 640 * 1024 ** 2;
+
+/** Left alone on the internal disk, whatever a release would like to do with it. */
+export const MAC_SCRATCH_SPARE_BYTES = 3 * 1024 ** 3;
+
+const DEFAULT_BASE = '/private/tmp';
+const OWNER_FILE = 'owner.json';
+/** A place with no owner written in it was left by a run that died as it began. */
+const OWNERLESS_AFTER_MS = 10 * 60 * 1000;
+
+/**
+ * What is asked of the machine, so that a test can answer instead.
+ *
+ * @typedef {object} MacScratchProbe
+ * @property {(dir: string) => Promise<number>} freeBytes  what an ordinary user may still write there
+ * @property {(one: string, other: string) => Promise<boolean>} sameDisk
+ * @property {(pid: number) => boolean} alive
+ */
+
+/** @type {Readonly<MacScratchProbe>} */
+export const machineProbe = Object.freeze({
+  freeBytes: async dir => {
+    const { bavail, bsize } = await statfs(dir);
+    return bavail * bsize;
+  },
+  sameDisk: async (one, other) => (await stat(one)).dev === (await stat(other)).dev,
+  alive: pid => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      // Not allowed to signal it: it is somebody's, and it is running.
+      return /** @type {NodeJS.ErrnoException} */ (error).code === 'EPERM';
+    }
+  }
+});
+
+const messageOf = error => (error instanceof Error ? error.message : String(error));
+const gigabytes = bytes => (bytes / 1024 ** 3).toFixed(1);
+
+/**
+ * Where the owner wants the place, read from the release's environment.
+ *
+ * A base of null is the release folder. `reason` is given only when that was not
+ * what was asked for.
+ *
+ * @param {Record<string, string | undefined>} [env]
+ * @param {string} [platform]
+ * @returns {{base: string | null, reason?: string}}
+ */
+export function macScratchBase(env = {}, platform = process.platform) {
+  const wish = (env.SOTY_RELEASE_MAC_SCRATCH ?? '').trim();
+  if (wish === 'off') return { base: null };
+  if (wish === '') return { base: platform === 'darwin' ? DEFAULT_BASE : null };
+  if (path.isAbsolute(wish)) return { base: wish };
+  return {
+    base: null,
+    reason: 'SOTY_RELEASE_MAC_SCRATCH is neither "off" nor an absolute directory'
+  };
+}
+
+/**
+ * Whether a target may take its place, given what the disk has free now.
+ *
+ * @param {{freeBytes: number, neededBytes?: number, spareBytes?: number}} facts
+ * @returns {{use: true} | {use: false, reason: string}}
+ */
+export function macScratchVerdict({
+  freeBytes,
+  neededBytes = MAC_SCRATCH_TARGET_BYTES,
+  spareBytes = MAC_SCRATCH_SPARE_BYTES
+}) {
+  if (freeBytes >= neededBytes + spareBytes) return { use: true };
+  return {
+    use: false,
+    reason: `the internal disk has ${gigabytes(freeBytes)} GB free; a target needs ${gigabytes(neededBytes)} GB there and ${gigabytes(spareBytes)} GB are left alone`
+  };
+}
+
+/**
+ * Removes the places dead runs left behind, and says which.
+ *
+ * A place is known by its name and by the owner written in it. One whose owner
+ * still runs is another release at work -- a rehearsal beside a release, say --
+ * and is not touched; neither is anything that is not this user's directory.
+ *
+ * @param {{base: string, probe?: Pick<MacScratchProbe, 'alive'>, now?: number}} options
+ * @returns {Promise<string[]>}
+ */
+export async function clearMacScratchLeftovers({ base, probe = machineProbe, now = Date.now() }) {
+  /** @type {string[]} */
+  const removed = [];
+  /** @type {string[]} */
+  let names;
+  try {
+    names = await readdir(base);
+  } catch {
+    return removed;
+  }
+  const me = process.getuid?.();
+  for (const name of names.sort()) {
+    if (!name.startsWith(MAC_SCRATCH_PREFIX)) continue;
+    const dir = path.join(base, name);
+    try {
+      const seen = await lstat(dir);
+      if (!seen.isDirectory() || (me !== undefined && seen.uid !== me)) continue;
+      /** @type {unknown} */
+      let pid = null;
+      try {
+        pid = JSON.parse(await readFile(path.join(dir, OWNER_FILE), 'utf8')).pid;
+      } catch {
+        /* No owner was written, or not one that can be read. */
+      }
+      const abandoned =
+        typeof pid === 'number' && Number.isInteger(pid) && pid > 0
+          ? !probe.alive(pid)
+          : now - seen.mtimeMs > OWNERLESS_AFTER_MS;
+      if (!abandoned) continue;
+      await rm(dir, { recursive: true, force: true });
+      removed.push(name);
+    } catch {
+      /* Gone meanwhile, or not ours to remove: not this run's to settle. */
+    }
+  }
+  return removed;
+}
+
+/**
+ * Opens the place for one `macos_package` step.
+ *
+ * Nothing is made until a target asks (`forTarget`), so a step with nothing left
+ * to sign takes no room. `close` must be called when the step ends; a process
+ * that exits without reaching it removes the place on its way out.
+ *
+ * @param {object} options
+ * @param {Record<string, string | undefined>} [options.env]
+ * @param {string} options.runId
+ * @param {string} options.cwd  the release checkout
+ * @param {{append: (type: string, payload: object) => Promise<unknown>} | null} [options.journal]
+ * @param {string} [options.stepId]
+ * @param {Readonly<MacScratchProbe>} [options.probe]
+ * @param {string} [options.platform]
+ */
+export function openMacScratch({
+  env = {},
+  runId,
+  cwd,
+  journal = null,
+  stepId = 'macos_package',
+  probe = machineProbe,
+  platform = process.platform
+}) {
+  const wish = macScratchBase(env, platform);
+  /** @type {string | null} */
+  let dir = null;
+  /** @type {Promise<{base: string | null, reason?: string}> | null} */
+  let looked = null;
+  /** @type {Promise<string> | null} */
+  let made = null;
+
+  const say = async payload => {
+    if (journal) await journal.append('macos_scratch', { stepId, ...payload }).catch(() => {});
+  };
+  const removeOnExit = () => {
+    if (!dir) return;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* The next run removes what this one could not. */
+    }
+  };
+
+  /** Once per step: is there a base worth using, and is it clear of the dead. */
+  const look = async () => {
+    if (!wish.base) return wish;
+    const base = wish.base;
+    try {
+      // A release cut on the internal disk gains nothing by moving within it.
+      if (await probe.sameDisk(base, cwd)) return { base: null };
+      const removed = await clearMacScratchLeftovers({ base, probe });
+      if (removed.length && journal)
+        await journal.append('macos_scratch_cleared', { stepId, removed }).catch(() => {});
+      return { base };
+    } catch (error) {
+      return { base: null, reason: `${base} cannot be used: ${messageOf(error)}` };
+    }
+  };
+
+  const make = async base => {
+    const safeRun = String(runId).replace(/[^A-Za-z0-9._-]/gu, '_');
+    // Made under a name nobody could have made first, and private to this user.
+    const created = await mkdtemp(path.join(base, `${MAC_SCRATCH_PREFIX}${safeRun}-`));
+    dir = created;
+    process.once('exit', removeOnExit);
+    await writeFile(
+      path.join(created, OWNER_FILE),
+      `${JSON.stringify({ pid: process.pid, runId, startedAt: new Date().toISOString() })}\n`
+    );
+    return created;
+  };
+
+  return {
+    /**
+     * The directory one target works in, or null for the release folder.
+     *
+     * Asked when the target starts, of the disk as it is then: what the other
+     * target has already put there is no longer free.
+     *
+     * @param {string} arch
+     * @returns {Promise<string | null>}
+     */
+    async forTarget(arch) {
+      const target = `macos-${arch}`;
+      looked ??= look();
+      const found = await looked;
+      if (!found.base) {
+        if (found.reason) await say({ target, where: 'release', reason: found.reason });
+        return null;
+      }
+      try {
+        const freeBytes = await probe.freeBytes(found.base);
+        const neededBytes = MAC_SCRATCH_TARGET_BYTES;
+        const verdict = macScratchVerdict({ freeBytes, neededBytes });
+        if (!verdict.use) {
+          await say({ target, where: 'release', reason: verdict.reason, freeBytes, neededBytes });
+          return null;
+        }
+        made ??= make(found.base);
+        const place = path.join(await made, arch);
+        await rm(place, { recursive: true, force: true });
+        await mkdir(place);
+        await say({ target, where: 'internal', dir: place, freeBytes, neededBytes });
+        return place;
+      } catch (error) {
+        await say({
+          target,
+          where: 'release',
+          reason: `the internal disk could not be used: ${messageOf(error)}`
+        });
+        return null;
+      }
+    },
+
+    /**
+     * Gives back one target's room as soon as nothing reads its app any more.
+     * @param {string} arch
+     */
+    async release(arch) {
+      if (dir) await rm(path.join(dir, arch), { recursive: true, force: true }).catch(() => {});
+    },
+
+    /** Removes the place. Safe to call when none was made, and twice. */
+    async close() {
+      if (made) await made.catch(() => {});
+      if (!dir) return;
+      const gone = dir;
+      await rm(gone, { recursive: true, force: true }).catch(() => {});
+      process.removeListener('exit', removeOnExit);
+      dir = null;
+      made = null;
+    }
+  };
+}
