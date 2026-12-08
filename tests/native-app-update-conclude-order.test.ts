@@ -9,13 +9,19 @@
  * Each test parks the step that sat between the two and looks from the outside, the way a
  * page does: what `/api/app-update` says, whether a request for work is admitted, and what
  * the stream was told.
+ *
+ * No test waits on a clock. The agent's readback of the native state is made by hand
+ * (`readback`) instead of every half second, and every wait is for a named thing to have
+ * happened (`seen`, `arrived`), however long the machine takes over it. The first version
+ * polled with deadlines, and on a loaded Mac its first case ran out of time while the
+ * agent was still doing what was asked of it.
  */
 import Fastify from 'fastify';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NativeAppUpdateService } from '../apps/agent/src/update/service';
 import { AgentUpdateCoordinator, AppUpdateError } from '../apps/agent/src/update/coordinator';
 import { ChannelHub } from '../apps/agent/src/server/sse';
@@ -28,12 +34,13 @@ import {
 import type { NativeUpdateSnapshot } from '../packages/shared/src/native-app-updates';
 import { nativeSnapshot } from './support/native-app-updates';
 import { removeTemporaryDirectory } from './support/temp-dir';
-import { waitFor } from './support/wait';
 
 const native = vi.hoisted(() => ({
   request: vi.fn(),
   /** Runs before the receipt of a release is written. */
-  beforeRelease: null as null | (() => Promise<void>)
+  beforeRelease: null as null | (() => Promise<void>),
+  /** Told the stage of every receipt that is on the disk. */
+  written: null as null | ((stage: string) => void)
 }));
 vi.mock('../apps/agent/src/update/native-bridge', () => ({
   NativeUpdateBridge: class {
@@ -48,7 +55,8 @@ vi.mock('../apps/agent/src/update/receipt', async importOriginal => {
     ...real,
     writeUpdateReceipt: async (...args: Parameters<typeof real.writeUpdateReceipt>) => {
       if (args[1].stage === 'released') await native.beforeRelease?.();
-      return real.writeUpdateReceipt(...args);
+      await real.writeUpdateReceipt(...args);
+      native.written?.(args[1].stage);
     }
   };
 });
@@ -63,24 +71,66 @@ vi.mock('../apps/agent/src/platform/platform', async importOriginal => ({
 /** A step the test holds still: whoever calls `park` waits there until `release`. */
 function parked() {
   let release!: () => void;
+  let arrive!: () => void;
   const released = new Promise<void>(done => {
     release = done;
   });
-  const step = {
-    reached: false,
+  const arrived = new Promise<void>(done => {
+    arrive = done;
+  });
+  return {
+    /** Resolves once somebody waits at the step. */
+    arrived,
     release,
     park: async () => {
-      step.reached = true;
+      arrive();
       await released;
     }
   };
-  return step;
 }
+
+/**
+ * What has happened in a stand, by name. `seen` resolves once a thing has happened so many
+ * times; it has no deadline of its own, so the load of the machine decides nothing.
+ */
+function happenings() {
+  const counts = new Map<string, number>();
+  let waiters: Array<{ name: string; times: number; resolve: () => void }> = [];
+  let waiting = '';
+  return {
+    note(name: string) {
+      const count = (counts.get(name) ?? 0) + 1;
+      counts.set(name, count);
+      const reached = waiters.filter(waiter => waiter.name === name && waiter.times <= count);
+      waiters = waiters.filter(waiter => !reached.includes(waiter));
+      for (const waiter of reached) waiter.resolve();
+    },
+    count: (name: string) => counts.get(name) ?? 0,
+    seen(name: string, times = 1): Promise<void> {
+      if ((counts.get(name) ?? 0) >= times) return Promise.resolve();
+      waiting = `${name} ×${times}`;
+      return new Promise<void>(resolve => {
+        waiters.push({ name, times, resolve });
+      });
+    },
+    /** For a test the runner cut: what it waited for last, and what had happened. */
+    describe: () =>
+      `last waited for «${waiting}»; happened: ` +
+      [...counts].map(([name, count]) => `${name} ×${count}`).join(', ')
+  };
+}
+let happened: ReturnType<typeof happenings> | null = null;
+
+/** One turn of the event loop: every promise that waits on nothing outside has settled. */
+const quiet = () => new Promise<void>(resolve => setImmediate(resolve));
 
 /** The stream, as a subscribed page hears it: each stage, and whether work was admitted then. */
 class ToldHub extends ChannelHub {
   readonly told: Array<{ stage: string; admitting: boolean }> = [];
-  constructor(private readonly admitting: () => boolean) {
+  constructor(
+    private readonly admitting: () => boolean,
+    private readonly note: (name: string) => void
+  ) {
     super();
   }
   override hasListeners() {
@@ -88,11 +138,20 @@ class ToldHub extends ChannelHub {
   }
   override publish(_name: string, event: unknown) {
     const state = (event as { state?: NativeUpdateSnapshot | null }).state;
-    if (state) this.told.push({ stage: state.stage, admitting: this.admitting() });
+    if (state) {
+      this.told.push({ stage: state.stage, admitting: this.admitting() });
+      this.note(`told ${state.stage}`);
+    }
   }
 }
 
 async function stand() {
+  // The agent reads the native state back on an interval. Here the interval never fires by
+  // itself: `readback` fires it, so a test says when the agent hears of a change.
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const seen = happenings();
+  happened = seen;
+  native.written = stage => seen.note(`receipt ${stage}`);
   const directory = await mkdtemp(path.join(os.tmpdir(), 'soty-conclude-order-'));
   const power = new PowerGovernor();
   const control = {
@@ -107,15 +166,13 @@ async function stand() {
     /** Runs after the native side has failed the attempt and before it answers. */
     beforeFailedReply: null as null | (() => Promise<void>),
     /** Runs before the manifest of the freshness read arrives (every read after the first). */
-    beforeFreshRead: null as null | (() => Promise<void>),
-    readbacks: 0,
-    offers: 0
+    beforeFreshRead: null as null | (() => Promise<void>)
   };
   const barrier = new AgentUpdateCoordinator(
     { busy: () => control.busy, flush: async () => {}, pauseAdmission: () => () => {} },
     ms => ms
   );
-  const hub = new ToldHub(() => barrier.accepting());
+  const hub = new ToldHub(() => barrier.accepting(), seen.note);
   let state = nativeSnapshot();
   state.candidate!.archive.sha256 = createHash('sha256').update('hello').digest('hex');
   state.candidateId = `${state.candidate!.target}:${state.candidate!.archive.sha256}`;
@@ -147,6 +204,7 @@ async function stand() {
   };
   native.request.mockImplementation(
     async (action: string, payload: Record<string, unknown> = {}) => {
+      seen.note(`native ${action}`);
       if (action === 'hello')
         return {
           state,
@@ -156,11 +214,7 @@ async function stand() {
           target: 'macos-arm64'
         };
       if (action === 'receipts') return { records: [] };
-      if (action === 'pending') {
-        control.readbacks++;
-        return { state, installerReady: false, handoffStarted: false };
-      }
-      if (action === 'offer') control.offers++;
+      if (action === 'pending') return { state, installerReady: false, handoffStarted: false };
       if (action === 'command') {
         const answer = step({ stage: payload.action === 'accept' ? 'consented' : 'deferred' });
         if (payload.action === 'defer' && control.loseDeferReply)
@@ -233,18 +287,19 @@ async function stand() {
           candidateId: state.candidateId
         }
       }),
-    reaches: (wanted: string) =>
-      waitFor(async () => (await stage()) === wanted, {
-        timeoutMs: 3000,
-        describe: `the stage «${wanted}»`
-      }),
-    /** One whole readback made after this call: what it had to say, it has said. */
+    /** Resolves once `name` has happened `times` times: «told failed», «native offer», … */
+    seen: seen.seen,
+    count: seen.count,
+    /**
+     * The agent's next readback of the native state, made now. It is heard out as far as it
+     * goes by itself: to its end, to a parked step, or to a write to the disk.
+     */
     async readback() {
-      const before = control.readbacks;
-      await waitFor(() => control.readbacks > before, {
-        timeoutMs: 3000,
-        describe: 'a readback of the native state'
-      });
+      const before = seen.count('native pending');
+      vi.advanceTimersToNextTimer();
+      // Exactly one: the timer that fired is the readback's, and no readback was in flight.
+      expect(seen.count('native pending')).toBe(before + 1);
+      await quiet();
     },
     /** The native side changes its state on its own, as Sparkle does. */
     native(change: Partial<NativeUpdateSnapshot>) {
@@ -260,10 +315,39 @@ async function stand() {
   };
 }
 
-afterEach(() => {
+function reset() {
   native.beforeRelease = null;
+  native.written = null;
+  happened = null;
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
+}
+
+// The first attempt made in a process loads what every later one finds loaded: the routes'
+// validators, the injected request, the receipt writer. On the Mac the releases are made on
+// that alone took 13 s -- of the 5 s one test has. It is paid here, under a bound of its
+// own, so no test is timed together with it. It walks one refused install from end to end
+// and judges nothing of it: that is the tests' to do.
+beforeAll(async () => {
+  const page = await stand();
+  try {
+    expect((await page.command('accept')).statusCode).toBe(202);
+    await page.seen('told install_committed');
+    page.native({ stage: 'failed', code: 'APP_UPDATE_INSTALL_FAILED' });
+    await page.readback();
+    await page.seen('told failed');
+    await page.stage();
+    await page.work();
+  } finally {
+    await page.close();
+    reset();
+  }
+}, 180_000);
+
+afterEach(({ task }) => {
+  if (task.result?.state === 'fail' && happened) console.error(happened.describe());
+  reset();
 });
 
 describe('the end of an update attempt is shown after its hold on new work is gone', () => {
@@ -271,23 +355,21 @@ describe('the end of an update attempt is shown after its hold on new work is go
     const page = await stand();
     try {
       expect((await page.command('accept')).statusCode).toBe(202);
-      await page.reaches('install_committed');
+      await page.seen('told install_committed');
       expect(await page.work()).toBe(409);
 
       const receipt = parked();
       native.beforeRelease = receipt.park;
       // Sparkle refuses the archive and hands nothing to the installer.
       page.native({ stage: 'failed', code: 'APP_UPDATE_INSTALL_FAILED' });
-      await waitFor(() => receipt.reached, {
-        timeoutMs: 3000,
-        describe: 'the receipt of the release'
-      });
+      await page.readback();
+      await receipt.arrived;
       // The receipt is still being written and the hold is on: nobody may read «failed» yet.
       expect(await page.stage()).toBe('install_committed');
       expect(await page.work()).toBe(409);
 
       receipt.release();
-      await page.reaches('failed');
+      await page.seen('told failed');
       expect(await page.work()).toBe(200);
       expect(page.told('failed')).toEqual([{ stage: 'failed', admitting: true }]);
     } finally {
@@ -299,21 +381,24 @@ describe('the end of an update attempt is shown after its hold on new work is go
     const page = await stand();
     try {
       expect((await page.command('accept')).statusCode).toBe(202);
-      await page.reaches('install_committed');
+      await page.seen('told install_committed');
 
       let refusals = 1;
       native.beforeRelease = async () => {
         if (refusals-- > 0) throw new Error('ENOSPC');
       };
       page.native({ stage: 'failed', code: 'APP_UPDATE_INSTALL_FAILED' });
+      await page.readback();
       // Without a receipt the hold stays, and the page is still told what happened.
-      await page.reaches('failed');
+      expect(await page.stage()).toBe('failed');
       expect(page.told('failed')).toEqual([{ stage: 'failed', admitting: false }]);
+      expect(await page.work()).toBe(409);
+
       // The next readback writes the receipt and lifts the hold.
-      await waitFor(async () => (await page.work()) === 200, {
-        timeoutMs: 3000,
-        describe: 'work admitted once the receipt was written'
-      });
+      await page.readback();
+      await page.seen('receipt released');
+      await quiet();
+      expect(await page.work()).toBe(200);
     } finally {
       await page.close();
     }
@@ -324,9 +409,12 @@ describe('the end of an update attempt is shown after its hold on new work is go
     try {
       page.control.refuseInstall = true;
       expect((await page.command('accept')).statusCode).toBe(202);
-      await page.reaches('failed');
+      await page.seen('told failed');
       expect(await page.work()).toBe(200);
       // The proof read and the failure report both say «failed»: never with the hold on.
+      await page.seen('native failed');
+      await quiet();
+      expect(page.told('failed').length).toBeGreaterThan(0);
       expect(page.told('failed').map(entry => entry.admitting)).not.toContain(false);
     } finally {
       await page.close();
@@ -338,13 +426,13 @@ describe('the end of an update attempt is shown after its hold on new work is go
     try {
       page.control.busy = true;
       expect((await page.command('accept')).statusCode).toBe(202);
-      await page.reaches('draining');
+      await page.seen('told draining');
       expect(await page.work()).toBe(409);
 
       const receipt = parked();
       native.beforeRelease = receipt.park;
       const answered = page.command('defer');
-      await waitFor(() => receipt.reached, { describe: 'the receipt of the release' });
+      await receipt.arrived;
       // The native side already says so, and a readback hears it while the hold is on.
       await page.readback();
       expect(await page.stage()).toBe('draining');
@@ -366,19 +454,18 @@ describe('the end of an update attempt is shown after its hold on new work is go
       const fresh = parked();
       page.control.beforeFreshRead = fresh.park;
       expect((await page.command('accept')).statusCode).toBe(202);
-      await waitFor(() => fresh.reached, { describe: 'the freshness read before the commit' });
+      await fresh.arrived;
       expect(await page.stage()).toBe('drained');
 
       const receipt = parked();
       native.beforeRelease = receipt.park;
       const answered = page.command('defer');
-      await waitFor(() => receipt.reached, { describe: 'the receipt of the release' });
+      await receipt.arrived;
       // The freshness read ends now and asks the native side, which answers «deferred».
-      const offers = page.control.offers;
+      const offers = page.count('native offer');
       fresh.release();
-      await waitFor(() => page.control.offers > offers, {
-        describe: 'the offer of the freshness read'
-      });
+      await page.seen('native offer', offers + 1);
+      await quiet();
       expect(await page.stage()).toBe('drained');
       expect(await page.work()).toBe(409);
 
@@ -397,12 +484,16 @@ describe('the end of an update attempt is shown after its hold on new work is go
     try {
       page.control.busy = true;
       expect((await page.command('accept')).statusCode).toBe(202);
-      await page.reaches('draining');
+      await page.seen('told draining');
 
       page.control.loseDeferReply = true;
       expect((await page.command('defer')).statusCode).toBe(409);
+      // The agent has not heard of it: the hold is on until a readback says so.
+      expect(await page.stage()).toBe('draining');
+      expect(await page.work()).toBe(409);
       // The attempt is over on the native side; the readback hears it and ends it here too.
-      await page.reaches('deferred');
+      await page.readback();
+      await page.seen('told deferred');
       expect(await page.work()).toBe(200);
       expect(page.told('deferred')).toEqual([{ stage: 'deferred', admitting: true }]);
     } finally {
@@ -417,7 +508,7 @@ describe('the end of an update attempt is shown after its hold on new work is go
       const reply = parked();
       page.control.beforeFailedReply = reply.park;
       expect((await page.command('accept')).statusCode).toBe(202);
-      await waitFor(() => reply.reached, { describe: 'the failure recorded by the native side' });
+      await reply.arrived;
       // The native side has failed the attempt; its answer to the agent is still on the way,
       // and the readback is the first to hear of it.
       await page.readback();
@@ -425,7 +516,7 @@ describe('the end of an update attempt is shown after its hold on new work is go
       expect(await page.work()).toBe(409);
 
       reply.release();
-      await page.reaches('failed');
+      await page.seen('told failed');
       expect(await page.work()).toBe(200);
       expect(page.told('failed')).toEqual([{ stage: 'failed', admitting: true }]);
     } finally {
