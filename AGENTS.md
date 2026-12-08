@@ -452,6 +452,25 @@ artifacts. On failure, fix and repeat the affected gate only.
   left behind (`macos_scratch_cleared`). So do not look for `release/Soty.app`
   after such a step: the sealed archive holds the app. A resumed run does the
   same. `SOTY_RELEASE_MAC_SCRATCH=off` keeps everything in `release/`.
+- A release that plans the native updater has it qualified beside itself.
+  When start froze `deferred` for the updater, the step adapter gives
+  `scripts/qualify/qualify-release.mjs run` twice and waits for neither
+  (`scripts/lib/release/qualification-lane.mjs`): after the preflight, when
+  only hosted Macs work, and when the last step has succeeded, with `--local`
+  and `--packages`. Both run detached, without the release's lease, from the
+  checkout the runner runs from -- the release's own worktree is removed when
+  the release succeeds, so the second walk is handed its own copy of the two
+  archives, the two images and the signed manifest. Its work lies beside the
+  release's checkout, in `soty-qualification/<sourceSha>/` -- on the volume a
+  release is given for its checkout, where the gigabytes fit and the copy of
+  the packages is a clone; only the record goes to the runner's
+  `native-update-qualification/`. The journal says `qualification_started`
+  (`run`, `root`, `stateFile`, `pid`, `log`), `qualification_finished` while
+  the worker still lives, and `qualification_skipped` with the reason; progress is
+  `<root>/state.json`, which the command keeps. Nothing in it can stop a
+  release: a walk that failed, or a record that was refused, is
+  `attention_needed` with `QUALIFICATION_FAILED`, the release goes on, and
+  promote refuses without the record as before.
 - The disk image is made without Finder. The window it opens with -- where the
   app and Applications sit, the picture behind them -- is recorded once for
   each volume name in `packaging/macos/dmg-window/` and copied into the image,
