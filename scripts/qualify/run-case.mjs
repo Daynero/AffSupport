@@ -180,7 +180,10 @@ export async function quit(context) {
       timeout: 15_000
     }).catch(() => {});
   }
-  for (let tick = 0; tick < 60 && owned(context.app).length; tick++) await sleep(500);
+  // By the clock, not by the count: on a machine that has stopped answering, sixty
+  // listings of its processes are not thirty seconds.
+  for (const until = Date.now() + 30_000; Date.now() < until && owned(context.app).length;)
+    await sleep(500);
   for (const [pid, command] of owned(context.app)) {
     try {
       process.kill(pid, 'SIGKILL');
@@ -444,6 +447,7 @@ export async function runCase(run, context) {
       });
     });
     note(`capture exit=${captureExit}`);
+    const captured = Date.now();
 
     for (const stop of ['.stop-fixture', '.stop-ui']) writeFileSync(path.join(directory, stop), '');
     const native = path.join(directory, 'native');
@@ -464,8 +468,12 @@ export async function runCase(run, context) {
         readFileSync(path.join(context.app, 'Contents/Resources/release.json'), 'utf8')
       );
       note(`bundle after run: ${after.buildId}`);
+      // Bounded: a hosted Mac once held a run ten minutes between its capture and its
+      // end, and nothing in its evidence could say where. Now the bound and the line
+      // below say it.
       execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', context.app], {
-        stdio: 'ignore'
+        stdio: 'ignore',
+        timeout: 180_000
       });
       note('bundle signature after run: valid');
     } catch (error) {
@@ -473,6 +481,9 @@ export async function runCase(run, context) {
         `bundle after run: ${(error instanceof Error ? error.message : String(error)).slice(0, 200)}`
       );
     }
+    note(
+      `after capture: ${Math.round((Date.now() - captured) / 1000)}s to collect and verify, load ${os.loadavg()[0].toFixed(2)}`
+    );
     return { run: name, captureExit, directory };
   } finally {
     for (const child of children) {
@@ -482,9 +493,12 @@ export async function runCase(run, context) {
     try {
       if (existsSync(context.app))
         execFileSync('/usr/bin/chflags', ['nouchg', context.app], { stdio: 'ignore' });
+      const asked = Date.now();
       const ended = await quit(context);
       if (existsSync(directory))
-        note(`quit: ${JSON.stringify(ended)} finished=${new Date().toISOString()}`);
+        note(
+          `quit: ${JSON.stringify(ended)} took=${Math.round((Date.now() - asked) / 1000)}s finished=${new Date().toISOString()}`
+        );
       if (support) hook?.after?.(context, { support });
       removeOutputs(context);
     } finally {
