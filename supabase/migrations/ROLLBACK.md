@@ -4885,3 +4885,13 @@ deploy the catalog-updater function without `keptVideoCells` first (a round then
 again and releases the linked copy — only do this with no R2 catalog whose video changed), remove
 the `and not private.catalog_video_r2_awaits_round(...)` line from the orphan loop, drop the
 function. Waiting copies then retire after the usual grace.
+
+## 20261231700000 — the catalog manager's snapshot within its time limit
+
+Sets `private.catalog_round_sets(uuid)` to `rows 2`, and patches at anchored seams (marked
+`20261231700000`) `public.list_team_catalog_manager_snapshot` (the video generation once a
+catalog: `offset 0` in its lateral) and `public.list_team_catalog_update_profiles` (one
+`jsonb_to_record` of the settings snapshot, one lateral look at the spare, the visible re-stitch
+error asked only of a catalog with a job). Answers are unchanged. Undo: `alter function
+private.catalog_round_sets(uuid) rows 1000;` and recreate the two functions from their production
+bodies saved with `pg_get_functiondef` on 2026-12-08 (md5 `036d09ba…` and `90f72436…`).
