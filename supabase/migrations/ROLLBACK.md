@@ -4920,3 +4920,15 @@ that does not end in `/catalog-updater` is a warning too. Undo: run the
 `create function private.wake_quick_catalog_drain()` of
 `20261230310000_quick_catalog_drain_route.sql` again as `create or replace`. Nothing else
 changes; the callers never see either version fail.
+
+## 20261231650000 — a draw of rows with different garment-and-colour pairs is set-based
+
+Replaces the body of `public.service_catalog_global_allocate(uuid,uuid,uuid,uuid,integer,bigint,text,jsonb)`
+(same signature, grants and settings). The row-by-row path and its 750 ms bound are gone; rows
+are matched to pictures in one statement. A row whose pair no usable picture shows is
+IMAGE_TEXT_PAIRING_CONFLICT; pictures held by other transactions are
+GLOBAL_IMAGE_ALLOCATION_UNKNOWN; GLOBAL_IMAGE_POOL_UNAVAILABLE only when no usable picture is
+left. Undo: run the function as `20261229000000_catalog_image_draw_waits_its_turn.sql` left it
+(`pg_get_functiondef` of a database still on that version, or 20261208100000's body with
+20261229000000's patch applied) as `create or replace`. Nothing is stored differently: recipes,
+assignments, issued slots and the journal are written as before.
