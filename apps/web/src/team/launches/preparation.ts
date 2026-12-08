@@ -38,6 +38,49 @@ export async function isLaunchCatalogReady(
   return true;
 }
 
+/** How long a «ready» read ahead of the press is believed. */
+const WARM_READY_MS = 90_000;
+/** An unanswered one is joined only this long: past it, the press reads for itself. */
+const WARM_PENDING_MS = 8_000;
+
+/**
+ * The readiness read, started before «Згенерувати» is pressed (perf, 2026-12-07).
+ *
+ * It is the one read between the press and the saved draft, and an edge function: prod
+ * p90 of press → saved was 2.3 s for a catalog launch and 0.26 s without one. The form
+ * asks while it is being filled in, and the press finds the answer. Only «ready» is kept:
+ * a «not ready», a failure or an old answer is read again, so a picture added a moment
+ * ago is never refused by what was true before it. The generator still checks for itself.
+ */
+export function createCatalogReadinessWarmer(read: () => Promise<boolean>) {
+  let held: { at: number; value: Promise<boolean>; ready: boolean } | null = null;
+  const usable = () =>
+    held !== null && Date.now() - held.at < (held.ready ? WARM_READY_MS : WARM_PENDING_MS);
+  const warm = () => {
+    if (usable()) return;
+    const entry = { at: Date.now(), value: read(), ready: false };
+    held = entry;
+    entry.value.then(
+      ready => {
+        if (ready) Object.assign(entry, { at: Date.now(), ready: true });
+        else if (held === entry) held = null;
+      },
+      () => {
+        if (held === entry) held = null;
+      }
+    );
+  };
+  return {
+    warm,
+    async read(): Promise<boolean> {
+      const early = usable() ? held!.value : null;
+      if (early && (await early.catch(() => false))) return true;
+      held = null;
+      return read();
+    }
+  };
+}
+
 /** Only read-only preflight work belongs here. A late read must never start generation. */
 export async function readLaunchPreparation<T>(read: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {

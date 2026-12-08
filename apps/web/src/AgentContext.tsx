@@ -37,6 +37,7 @@ import {
   releaseAutomaticPairing,
   type RequestFailureKind
 } from './api/client';
+import { reportAgentLinked } from './api/agent-link';
 import { ensureAgentEntitlement } from './api/entitlement';
 import { flushAgentRetirements } from './api/entitlement-retirement';
 import {
@@ -538,6 +539,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         // freeze the interface on the previous run's last state forever.
         const instance = result.instanceId || result.buildId || null;
         applyState(result.state, { freshConnect: true, instance });
+        const linkedBefore = connectionRef.current === 'connected';
         setConnection('connected');
         setReason(result.update && result.update.state !== 'none' ? 'update_in_progress' : null);
         setAccountCheckPending(false);
@@ -558,6 +560,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           recoveryMode.current = 'auto';
         }
         finish('success', null);
+        // Work that waited for Soty with a wait of its own starts now, not at its next look.
+        if (!linkedBefore) reportAgentLinked();
       } catch (error) {
         window.clearTimeout(deadline);
         if (!mounted.current || !stillCurrent()) return;
@@ -828,10 +832,29 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
   // A request refused while the page believes it is connected is the one signal that the
   // stream and the API have come apart (032 FR-026). Re-check, at most once per interval.
+  // A request refused for its token while the page knows the link is down says the opposite:
+  // Soty is back.
   useEffect(
     () =>
       onRequestFailure((kind: RequestFailureKind) => {
-        if (connectionRef.current !== 'connected') return;
+        if (connectionRef.current !== 'connected') {
+          // A 401 is an answer: Soty is running again — it restarted and minted a new token —
+          // and a request found that out before the retry that is due, which may be fifteen
+          // seconds away. The page's work stood still for those seconds after every restart
+          // (perf-bench, 2026-12-07), so that retry is run now. Not while pairing is refused:
+          // that needs the person, and asking faster changes nothing.
+          if (
+            kind !== 'unauthorized' ||
+            !retryTimer.current ||
+            connectionRef.current === 'pairing_required'
+          )
+            return;
+          const at = Date.now();
+          if (at - lastInconsistencyAt.current < INCONSISTENCY_INTERVAL_MS) return;
+          lastInconsistencyAt.current = at;
+          void establish('retry');
+          return;
+        }
         const now = Date.now();
         if (now - lastInconsistencyAt.current < INCONSISTENCY_INTERVAL_MS) return;
         lastInconsistencyAt.current = now;

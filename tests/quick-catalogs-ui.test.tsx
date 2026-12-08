@@ -55,7 +55,11 @@ vi.mock('../apps/web/src/team/launches/LaunchCreativePicker', () => ({
   )
 }));
 
-const runner = vi.hoisted(() => ({ calls: [] as { active: boolean; sets: unknown[] }[] }));
+const runner = vi.hoisted(() => ({
+  calls: [] as { active: boolean; sets: unknown[] }[],
+  /** What the runner answers: this page's passes found no Soty on this computer. */
+  away: false
+}));
 vi.mock('../apps/web/src/team/product-catalog/spaceCatalogVariants', async importOriginal => {
   const actual =
     await importOriginal<
@@ -65,12 +69,15 @@ vi.mock('../apps/web/src/team/product-catalog/spaceCatalogVariants', async impor
     ...actual,
     useSpaceCatalogVariantRunner: (input: { active: boolean; sets: unknown[] }) => {
       runner.calls.push({ active: input.active, sets: input.sets });
+      return runner.away;
     }
   };
 });
 
-const { QuickCatalogs, useQuickCatalogCancellation, quickRowProgress } =
+const { QuickCatalogs, quickRowProgress, quickRowStatus } =
   await import('../apps/web/src/team/launches/QuickCatalogs');
+const { useQuickCatalogCancellation } =
+  await import('../apps/web/src/team/launches/quickCatalogCancel');
 const { QuickCatalogList } = await import('../apps/web/src/team/launches/QuickCatalogList');
 const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
 
@@ -101,6 +108,7 @@ beforeEach(() => {
   api.list.mockReset();
   names.nameTemplates.mockReset();
   names.nameTemplates.mockResolvedValue(null);
+  runner.away = false;
 });
 afterEach(() => {
   cleanup();
@@ -402,6 +410,25 @@ it('a row that waits for its re-stitched videos says how many are ready', async 
   expect(await screen.findByText('Re-stitching videos: 1 of 3')).toBeTruthy();
 });
 
+it('a row says the stage the server names, and reads as before without one', () => {
+  const sets = [{ setId: KEY, requestedCount: 3, registeredCount: 1 }];
+  const say = (row: Parameters<typeof quickRowStatus>[0], state = 'running') =>
+    quickRowStatus(row, state, false, false).key;
+  expect(say({ stage: 'copying', videoProgress: null })).toBe('quickCatalogCopying');
+  expect(say({ stage: 'copying', videoProgress: { done: 1, total: 3 } })).toBe(
+    'quickCatalogCopyingOf'
+  );
+  expect(say({ stage: 'registering', videoProgress: { done: 3, total: 3 } }, 'pending')).toBe(
+    'quickCatalogRegistering'
+  );
+  // Before the first report the sets say how many there are.
+  expect(
+    quickRowStatus({ stage: 'restitching', videoSets: sets }, 'pending', false, false)
+  ).toEqual({ key: 'quickCatalogRestitching', count: { done: 1, total: 3 } });
+  expect(say({ stage: 'later', videoSets: sets }, 'pending')).toBe('quickCatalogQueued');
+  expect(say({ videoProgress: null })).toBe('quickCatalogPending');
+});
+
 it('in an R2 space a row of several videos is re-stitched, a variation each at least', async () => {
   rememberSpaceBackend(TEAM, 'r2');
   api.submit.mockReturnValue(new Promise(() => undefined));
@@ -676,4 +703,63 @@ it('in an R2 space hands the rows still re-stitching to this computer’s Soty',
     active: true,
     sets: [{ setId: 'c0790000-0000-4000-8000-000000000101', count: 2 }]
   });
+});
+
+it('says a row waits for the computer when this page’s passes find no Soty, not «0 of 1»', async () => {
+  // perf-bench, 2026-12-07: the agent was killed while a batch was being made, and every row
+  // went on reading «Re-stitching videos: 0 of 1» as if somebody were re-stitching them.
+  rememberSpaceBackend(TEAM, 'r2');
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      {
+        ordinal: 1,
+        catalogId: null,
+        state: 'pending',
+        name: null,
+        url: null,
+        errorCode: null,
+        videoProgress: { done: 0, total: 1 },
+        videoSets: [
+          { setId: 'c0790000-0000-4000-8000-000000000101', requestedCount: 1, registeredCount: 0 }
+        ]
+      },
+      // Its videos are made: nothing of it waits for a computer.
+      { ordinal: 2, catalogId: null, state: 'running', name: null, url: null, errorCode: null }
+    ]
+  });
+  // A new element each time: React skips a render it is handed the same element for.
+  const page = () => (
+    <QuickCatalogs
+      teamId={TEAM}
+      actorId={ACTOR}
+      defaults={undefined}
+      canRename={false}
+      onClose={vi.fn()}
+    />
+  );
+  const view = render(page());
+  // Soty is there: the row counts its videos.
+  await screen.findByText('Re-stitching videos: 0 of 1');
+  expect(screen.queryByText(/Waiting for your computer/)).toBeNull();
+
+  // A pass ended without an answer from Soty. No word from the server yet, and none needed.
+  runner.away = true;
+  view.rerender(page());
+  const waiting = screen.getByText('Waiting for your computer · video 0 of 1');
+  expect(waiting.closest('li')!.getAttribute('data-work-motion')).toBe('waiting');
+  expect(screen.queryByText('Re-stitching videos: 0 of 1')).toBeNull();
+  expect(screen.getByText('Open Soty on your computer — we carry on by ourselves.')).toBeTruthy();
+  expect(screen.getByText('Creating the catalog')).toBeTruthy();
+
+  // A pass reached Soty again: the row is being made, and says so.
+  runner.away = false;
+  view.rerender(page());
+  expect(screen.getByText('Re-stitching videos: 0 of 1')).toBeTruthy();
+  expect(screen.queryByText(/Waiting for your computer/)).toBeNull();
+  expect(screen.queryByText('Open Soty on your computer — we carry on by ourselves.')).toBeNull();
+  rememberSpaceBackend(TEAM, 'drive');
 });

@@ -21,6 +21,7 @@ import type { SpaceCatalogRpc } from './catalog-space-source.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const CONTENT_ID = /^[0-9a-f]{64}$/u;
+const PROOFS_AT_ONCE = 8;
 
 /** The name a Launch gives a space file: its content (20261226310000). */
 export function spaceLaunchMaterialVersion(contentId: string): string {
@@ -90,13 +91,19 @@ export async function proveSpaceLaunchSource(
     : [{ materialId: source.materialId, version: source.materialVersion }];
   if (creatives[0]!.materialId.toLowerCase() !== source.materialId.toLowerCase())
     throw new TeamFunctionError('SOURCE_CHANGED', { retryable: false });
-  for (const creative of creatives)
-    await proveSpaceLaunchMaterial(rpc, {
-      teamId,
-      actorId,
-      materialId: creative.materialId,
-      expectedVersion: creative.version
-    });
+  // Independent reads, a few at a time: one after another they were most of a many-creative
+  // Launch's press-to-accepted time.
+  for (let from = 0; from < creatives.length; from += PROOFS_AT_ONCE)
+    await Promise.all(
+      creatives.slice(from, from + PROOFS_AT_ONCE).map(creative =>
+        proveSpaceLaunchMaterial(rpc, {
+          teamId,
+          actorId,
+          materialId: creative.materialId,
+          expectedVersion: creative.version
+        })
+      )
+    );
 }
 
 /**

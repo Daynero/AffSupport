@@ -44,7 +44,12 @@ const loadSession: LaunchSessionLoader = () => {
  * for several seconds). A failure is left to the modal, which reports it.
  */
 export function preloadLaunchSession(): void {
-  void loadSession().catch(() => undefined);
+  void loadSession().then(
+    // And the settings editor with it: a new launch opens straight onto it, and its code
+    // was asked for only once the session had drawn.
+    module => (module as { preloadLaunchEditor?: () => void }).preloadLaunchEditor?.(),
+    () => undefined
+  );
 }
 
 export function DeferredLaunchSession({

@@ -112,6 +112,7 @@ vi.mock('../apps/web/src/release-manifest.js', () => ({
 }));
 
 import { AgentProvider, useAgent } from '../apps/web/src/AgentContext.js';
+import { onAgentLinked } from '../apps/web/src/api/agent-link.js';
 import { analytics } from '../apps/web/src/analytics/service.js';
 
 class PairingRequired extends Error {
@@ -450,6 +451,83 @@ describe('the owner of the connection state', () => {
       })
     );
     expect(JSON.stringify(track.mock.calls)).not.toContain('a'.repeat(64));
+  });
+
+  it('runs the retry that is due at once when a request is refused for its token with the link down', async () => {
+    // perf-bench, 2026-12-07: Soty was killed and started again while a batch of catalogs was
+    // being made. It answered the page's requests with 401 — the token from before the restart —
+    // which is proof that it was back; the page went on waiting for its slow retry, up to
+    // fifteen seconds away, and the batch stood still.
+    await boot();
+    fake.connect = async () => {
+      throw new Error('CONNECTION_FAILED');
+    };
+    await act(async () => {
+      streamStatus({ open: false, reason: 'network' });
+      // The grace, then the two quick retries: the next one is fifteen seconds away.
+      await vi.advanceTimersByTimeAsync(3_100 + 4_100 + 4_100);
+    });
+    expect(text('connection')).toBe('disconnected');
+    const linked = vi.fn();
+    const off = onAgentLinked(linked);
+    // Soty is back: it answers, and refuses the token it no longer shares with this browser.
+    const fresh = 'b'.repeat(64);
+    fake.connect = async () => {
+      if (fake.pairing.token !== fresh) throw new PairingRequired();
+      return healthy({ instanceId: 'run-5' });
+    };
+    fake.handshake = async () => fresh;
+    const calls = fake.connectCalls;
+    // A request that reached nobody proves nothing, and starts nothing.
+    await act(async () => {
+      for (const listener of fake.requestFailures) listener('connection_failed');
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(fake.connectCalls).toBe(calls);
+    expect(text('connection')).toBe('disconnected');
+    // A 401 is an answer.
+    await act(async () => {
+      for (const listener of fake.requestFailures) listener('unauthorized');
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(fake.pairing.token).toBe(fresh);
+    expect(text('connection')).toBe('connected');
+    expect(text('instance')).toBe('run-5');
+    // Work that waited for Soty with a wait of its own is told, once.
+    expect(linked).toHaveBeenCalledTimes(1);
+    // A later check that finds the link as it was says nothing.
+    const checked = fake.connectCalls;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000);
+      for (const listener of fake.requestFailures) listener('connection_failed');
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(fake.connectCalls).toBe(checked + 1);
+    expect(text('connection')).toBe('connected');
+    expect(linked).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it('leaves a refused pairing to the person, however often a request is refused for its token', async () => {
+    await boot();
+    // Soty refuses the token, and the handshake has no other to give: twice, and the budget
+    // for pairing without being asked is spent.
+    fake.pairingBudget = 0;
+    fake.connect = async () => {
+      throw new PairingRequired();
+    };
+    await act(async () => {
+      streamStatus({ open: false, reason: 'unauthorized' });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(text('connection')).toBe('pairing_required');
+    const calls = fake.connectCalls;
+    await act(async () => {
+      for (const listener of fake.requestFailures) listener('unauthorized');
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(fake.connectCalls).toBe(calls);
+    expect(text('connection')).toBe('pairing_required');
   });
 
   it('reports a failing link once while the page keeps retrying, then its recovery', async () => {
