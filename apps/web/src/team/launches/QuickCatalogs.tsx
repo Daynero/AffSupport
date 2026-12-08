@@ -55,7 +55,12 @@ import { creativesPatch } from './launchCreatives';
 import { QuickCatalogTimer } from './QuickCatalogTimer';
 import { useGenerateShortcut } from './useGenerateShortcut';
 import { CANCEL_WAKE, cancelPrefix } from './quickCatalogCancel';
-import { mergeComputerPresence, parseComputerPresence, useComputerWait } from './computerWait';
+import {
+  mergeComputerPresence,
+  parseComputerPresence,
+  stoppedForSilence,
+  useComputerWait
+} from './computerWait';
 import { CatalogFixButton } from '../catalogFixActions';
 import {
   readQuickCatalogSettings,
@@ -1054,7 +1059,11 @@ export function QuickCatalogs({
                               : t('quickCatalogFailed')}
                           </Badge>
                         ) : state === 'canceled' ? (
-                          <Badge>{t('quickCatalogCanceled')}</Badge>
+                          stoppedForSilence(row.stoppedFor) ? (
+                            <Badge color="warning">{t('computerStoppedTitle')}</Badge>
+                          ) : (
+                            <Badge>{t('quickCatalogCanceled')}</Badge>
+                          )
                         ) : state === 'ready' ? null : (
                           <span className="quick-catalog-result-status">
                             {t(status.key, status.count)}
