@@ -1,22 +1,199 @@
-# A dispatch wrapper over the release form.
-#
-# It used to spell out its own two commands, which meant the manual
-# "does a release build still work" check was a different set of gates from the
-# release itself — and the difference was invisible until the day it mattered.
-name: Build test release
-on: { workflow_dispatch: {} }
+name: Build macOS inputs
+run-name: macOS arm64 engines for macOS 13.0
 
+# The Apple silicon engines of the Mac package -- ffmpeg, ffprobe, whisper-cli --
+# rebuilt with a macOS 13.0 deployment target, as a candidate set of approved
+# inputs.
+#
+# The ones every release up to 1.8.1 ships declare `minos 15.5`: they were built
+# once, on a Mac running 15.5, with no deployment target. The update descriptor
+# names the highest minos of the bundled runtime as its minimum macOS
+# (scripts/sign-native-update.mjs), so an Apple silicon Mac on 13.0-15.4 refuses
+# the update although Info.plist promises 13.0. The Intel engines were built for
+# 13.0 from the start (scripts/build-intel-inputs.sh); this does the same for
+# arm64. What is known about the current binaries, and what is repeated from
+# them, is written at the top of scripts/qualify/build-macos-arm64-inputs.sh.
+#
+# A release never builds these. release-macos.yml takes them as exact, approved
+# bytes (scripts/macos-cloud-inputs.mjs), and that does not change: this is how a
+# new set comes to exist so that it can be approved, and it stops there. It
+# leaves an artifact. It changes no pin, creates no release and uploads no
+# release asset -- pinning the set in packaging/macos/cloud-inputs.json and
+# publishing it (scripts/release-cloud-secrets.sh --only=inputs) is the owner's
+# step, taken after reading what this run reports.
+#
+# It is given no secret. Its one credential is the run's own read-only token,
+# which downloads the current set from this repository's releases.
+#
+# Dispatch only: nothing a fork can send starts it.
+on:
+  workflow_dispatch:
+
+# Nothing here writes to the repository: no tag, no release, no asset.
 permissions:
   contents: read
 
+# The newest dispatch is the one somebody is waiting for.
+concurrency:
+  group: build-macos-inputs
+  cancel-in-progress: true
+
 jobs:
-  package:
+  build:
+    name: build (arm64, macOS 13.0)
     runs-on: macos-15
-    timeout-minutes: 45
+    # Three programs compiled from source. Nobody has timed it on a hosted
+    # runner yet, so the limit is a guess with room in it.
+    timeout-minutes: 60
+    env:
+      # The compiler and SDK both existing sets were built with: Apple clang
+      # 1700.0.13.5 and the macOS 15.5 SDK. It is this image's default today and
+      # is named anyway. A newer SDK shows FFmpeg's configure more to switch on,
+      # and its Metal filters are built only when the `metal` compiler answers,
+      # which since Xcode 26 is a separate download. The script refuses any
+      # other compiler, so the day this path is gone the build stops rather than
+      # produce a different FFmpeg.
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      # Compiled into the binaries (FFmpeg prints its configure line, ggml its
+      # source paths), so it is one fixed name and not this run's temp folder.
+      WORK: /private/tmp/soty-macos-arm64-inputs
     steps:
       - uses: actions/checkout@v5
+
+      # For scripts/macos-cloud-inputs.mjs and the records the build writes.
+      # Nothing is installed from npm: neither needs a dependency.
       - uses: actions/setup-node@v5
-        with: { node-version-file: .nvmrc, cache: npm }
-      - run: npm ci
-      - run: node scripts/verify-all.mjs --form=release
-      - run: echo "Packaging intentionally requires owner-approved FFmpeg/FFprobe artifacts and PUBLIC_SITE_ORIGIN; see README."
+        with:
+          node-version-file: .nvmrc
+
+      - name: Assert the toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$DEVELOPER_DIR" || { echo "::error::Xcode 16.4 is not on this image any more. Choose the toolchain again on purpose: the pins are at the top of scripts/qualify/build-macos-arm64-inputs.sh."; exit 1; }
+          xcodebuild -version
+          clang --version
+          xcrun --sdk macosx --show-sdk-version
+
+      # The set being replaced is where the sources come from: the FFmpeg and
+      # x264 archives that ship beside the binaries they built, checked against
+      # the content digest pinned in packaging/macos/cloud-inputs.json. Node and
+      # the voice model are carried over from it unchanged, and its three
+      # engines are what the rebuilt ones are compared with.
+      #
+      # `fetch` also binds the packager's variables (NODE_BINARY, FFMPEG_BINARY,
+      # ...) for later steps. This job packages nothing, and the old binaries
+      # must not be the ones anything here picks up by name -- so it is run
+      # without the file those bindings are written to.
+      - name: Fetch and verify the current approved inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: env -u GITHUB_ENV node scripts/macos-cloud-inputs.mjs fetch --arch=arm64 --dir="$RUNNER_TEMP/soty-current-inputs"
+
+      # Verifies the source digests, builds x264, FFmpeg and whisper.cpp with
+      # the deployment target set, and then reads the results rather than trust
+      # the build: minos 13.0, the libraries and abilities of the current
+      # engines, no import newer than the floor that nobody has reviewed. A
+      # check that fails leaves no archive.
+      - name: Build the engines and assemble the set
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/qualify/build-macos-arm64-inputs.sh build \
+            --base="$RUNNER_TEMP/soty-current-inputs/arm64" \
+            --work="$WORK" \
+            --out="$RUNNER_TEMP/soty-arm64-inputs"
+          cat "$RUNNER_TEMP/soty-arm64-inputs/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # Kept whatever happened: a configure that switched something off says so
+      # in its own log and nowhere else.
+      - name: Upload the build logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-arm64-inputs-build-logs
+          path: |
+            ${{ env.WORK }}/logs
+            ${{ env.WORK }}/x264/config.log
+            ${{ env.WORK }}/ffmpeg-7.1.1/ffbuild/config.log
+            ${{ env.WORK }}/whisper-build/CMakeFiles/CMakeConfigureLog.yaml
+          retention-days: 14
+          if-no-files-found: warn
+
+      # The archive under the name the pin gives its asset, with its
+      # provenance (approved-inputs.json, also inside it), the build report and
+      # the three values packaging/macos/cloud-inputs.json pins. A candidate:
+      # nothing reads it until somebody pins it.
+      - name: Upload the inputs
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-arm64-inputs
+          path: ${{ runner.temp }}/soty-arm64-inputs
+          # A gzip archive does not compress; do not spend minutes trying.
+          compression-level: 0
+          # Long enough to be read, tried on a real Mac and adopted.
+          retention-days: 30
+          if-no-files-found: error
+
+  # The uploaded archive, on machines that never saw the build tree: it unpacks,
+  # the ad-hoc signatures hold, and the programs run -- a version banner, one
+  # second through libx264 and back through ffprobe, `whisper-cli --help`.
+  #
+  # macos-15 is the oldest Apple silicon image GitHub still hosts: macos-14 was
+  # retired on 2 November 2026. It runs macOS 15.8 as this is written, above the
+  # 15.5 the old binaries asked for, so no hosted Mac can show what this rebuild
+  # is for. That the engines declare 13.0 and import nothing newer is read from
+  # the files by the build job. That they run on macOS 13 or 14 takes a real
+  # Mac, where `build-macos-arm64-inputs.sh smoke --set=<unpacked set>` is this
+  # same test and needs nothing but the set.
+  smoke:
+    name: smoke on ${{ matrix.runner }}
+    needs: build
+    strategy:
+      # The other macOS is still worth knowing about when one fails.
+      fail-fast: false
+      matrix:
+        runner:
+          - macos-15
+          # The newest, where an old deployment target meets the newest loader.
+          - macos-26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download the built inputs
+        uses: actions/download-artifact@v7
+        with:
+          name: macos-arm64-inputs
+          path: ${{ runner.temp }}/soty-arm64-inputs
+
+      # What is run is what was uploaded: the archive is checked against the
+      # digest recorded beside it before a byte of it is trusted.
+      - name: Unpack the archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/soty-arm64-inputs"
+          shasum -a 256 -c soty-macos-arm64-inputs.tar.gz.sha256
+          mkdir -p "$RUNNER_TEMP/soty-arm64-set"
+          tar -xzf soty-macos-arm64-inputs.tar.gz -C "$RUNNER_TEMP/soty-arm64-set"
+
+      - name: Run the engines on this macOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/qualify/build-macos-arm64-inputs.sh smoke \
+            --set="$RUNNER_TEMP/soty-arm64-set" \
+            --scratch="$RUNNER_TEMP/soty-smoke"
+          cat "$RUNNER_TEMP/soty-smoke/smoke-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload what the engines did
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-arm64-inputs-smoke-${{ matrix.runner }}
+          path: ${{ runner.temp }}/soty-smoke
+          retention-days: 14
+          if-no-files-found: warn
