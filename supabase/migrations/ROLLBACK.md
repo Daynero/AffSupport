@@ -4862,3 +4862,13 @@ take each seam back out (the inserted block in complete and in the admit's known
 `or private.space_material_in_live_catalog(...)` in the admit's quota credit; in finalize, put back
 `if i.version_of_material_id is not null then` with its `WRONG_STATE` check), and drop the three
 functions. Files already kept beside stay ordinary copies.
+
+## 20261231500000 — an R2 catalog's copy waits for its round
+
+Adds `private.catalog_video_r2_awaits_round` and patches
+`public.service_catalog_video_r2_retire_orphans` at one seam: a ready copy of a live space file's
+current content, whose file a live catalog links through another copy, is not an orphan. Undo:
+deploy the catalog-updater function without `keptVideoCells` first (a round then confirms «drive»
+again and releases the linked copy — only do this with no R2 catalog whose video changed), remove
+the `and not private.catalog_video_r2_awaits_round(...)` line from the orphan loop, drop the
+function. Waiting copies then retire after the usual grace.
