@@ -16,11 +16,15 @@ export function useGenerateShortcut<T extends HTMLElement>() {
       const focused = event.target instanceof Element ? event.target : null;
       const dialog = focused?.closest('[role="dialog"], [role="alertdialog"]');
       if (dialog && !dialog.contains(button)) return;
+      // The chord is the form's alone: a focused «Close» must not be pressed by it, and a field
+      // that swallows Enter must not swallow this one.
       event.preventDefault();
+      event.stopPropagation();
       button.click();
     };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    // Capture: ahead of the focused element's own Enter handling.
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
   }, []);
   return slot;
 }

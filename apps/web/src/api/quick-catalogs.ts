@@ -17,6 +17,11 @@ interface QuickCatalogRowReceipt {
    * (as a Launch's `spaceSets`); absent from older servers and on settled rows.
    */
   videoSets?: QuickCatalogVideoSet[] | null;
+  /**
+   * What a working row is doing: 'restitching', 'copying' or 'registering'. Absent from older
+   * servers; an unknown word reads as none.
+   */
+  stage?: unknown;
   /** The computer the row waits for (computerWait.ts reads it); absent from older servers. */
   computer?: unknown;
 }

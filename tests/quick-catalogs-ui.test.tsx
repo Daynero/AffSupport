@@ -74,7 +74,7 @@ vi.mock('../apps/web/src/team/product-catalog/spaceCatalogVariants', async impor
   };
 });
 
-const { QuickCatalogs, quickRowProgress } =
+const { QuickCatalogs, quickRowProgress, quickRowStatus } =
   await import('../apps/web/src/team/launches/QuickCatalogs');
 const { useQuickCatalogCancellation } =
   await import('../apps/web/src/team/launches/quickCatalogCancel');
@@ -408,6 +408,25 @@ it('a row that waits for its re-stitched videos says how many are ready', async 
   });
   renderCatalogs();
   expect(await screen.findByText('Re-stitching videos: 1 of 3')).toBeTruthy();
+});
+
+it('a row says the stage the server names, and reads as before without one', () => {
+  const sets = [{ setId: KEY, requestedCount: 3, registeredCount: 1 }];
+  const say = (row: Parameters<typeof quickRowStatus>[0], state = 'running') =>
+    quickRowStatus(row, state, false, false).key;
+  expect(say({ stage: 'copying', videoProgress: null })).toBe('quickCatalogCopying');
+  expect(say({ stage: 'copying', videoProgress: { done: 1, total: 3 } })).toBe(
+    'quickCatalogCopyingOf'
+  );
+  expect(say({ stage: 'registering', videoProgress: { done: 3, total: 3 } }, 'pending')).toBe(
+    'quickCatalogRegistering'
+  );
+  // Before the first report the sets say how many there are.
+  expect(
+    quickRowStatus({ stage: 'restitching', videoSets: sets }, 'pending', false, false)
+  ).toEqual({ key: 'quickCatalogRestitching', count: { done: 1, total: 3 } });
+  expect(say({ stage: 'later', videoSets: sets }, 'pending')).toBe('quickCatalogQueued');
+  expect(say({ videoProgress: null })).toBe('quickCatalogPending');
 });
 
 it('in an R2 space a row of several videos is re-stitched, a variation each at least', async () => {
