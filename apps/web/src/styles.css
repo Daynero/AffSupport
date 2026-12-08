@@ -13785,6 +13785,16 @@ input[type='number'] {
 .team-updater-detail > h2 {
   flex: 0 0 auto;
 }
+/* One catalog's settings (prod 2026-12-08): the legend takes as many columns as the window
+   holds and stacks on a narrow one, so its right column is never cut off. */
+.team-updater-detail .catalog-icon-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+.team-updater-detail .catalog-icon-legend p {
+  grid-column: 1 / -1;
+}
 .team-updater-profile {
   grid-column: 1 / -1;
   display: grid;
