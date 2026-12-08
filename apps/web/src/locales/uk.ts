@@ -521,6 +521,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogVideoR2ErrorDisabled: 'Копіювання відео в R2 поки недоступне для цього простору.',
   catalogVideoR2ErrorSource:
     'Відео на Drive недоступне або змінилося; каталог лишається на посиланні Drive.',
+  catalogVideoR2ErrorFormatR2:
+    'Для каталогу потрібне відео MP4. Стисніть це відео в Soty — вийде MP4 — і зберіть каталог із нього.',
   catalogVideoR2ErrorFormat: 'Копіюються лише відео MP4; каталог лишається на посиланні Drive.',
   catalogVideoR2ErrorQuota:
     'Досягнуто ліміт відео в R2 для простору; каталог лишається на посиланні Drive. Звільніть місце або підвищте ліміт.',

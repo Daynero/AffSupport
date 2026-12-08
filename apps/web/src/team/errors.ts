@@ -269,7 +269,8 @@ function isTeamErrorCode(value: string): value is TeamErrorCode {
  * instead: such a space never mentions Drive, it has none (owner, 2026-12-04).
  */
 const R2_COPY: Partial<Record<TeamErrorCode, TranslationKey>> = {
-  RESTITCH_SOURCES_INVALID: 'teamRestitchSourcesInvalidR2'
+  RESTITCH_SOURCES_INVALID: 'teamRestitchSourcesInvalidR2',
+  VIDEO_R2_UNSUPPORTED_FORMAT: 'catalogVideoR2ErrorFormatR2'
 };
 
 /**
