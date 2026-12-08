@@ -54,6 +54,10 @@ interface Store {
   uploads: Map<string, Map<number, Uint8Array>>;
   nosniff: boolean;
   mutateDriveAfterParts?: number;
+  /** feat/r2-server-copy: the space object R2 can copy parts from, and how it answers. */
+  space?: { bucket: string; key: string; etag: string; bytes: Uint8Array };
+  refuseCopy?: number;
+  copiedParts?: number;
 }
 
 function fakeR2(store: Store, calls: string[]) {
@@ -87,6 +91,35 @@ function fakeR2(store: Store, calls: string[]) {
       const id = `upload-${store.uploads.size + 1}`;
       store.uploads.set(id, new Map());
       return new Response(`<x><UploadId>${id}</UploadId></x>`, { status: 200 });
+    }
+    if (
+      request.method === 'PUT' &&
+      url.searchParams.has('uploadId') &&
+      request.headers.has('x-amz-copy-source')
+    ) {
+      // UploadPartCopy from the space bucket (feat/r2-server-copy).
+      if (store.refuseCopy)
+        return new Response('<Error><Code>AccessDenied</Code></Error>', {
+          status: store.refuseCopy
+        });
+      const parts = store.uploads.get(url.searchParams.get('uploadId')!);
+      if (!parts)
+        return new Response('<Error><Code>NoSuchUpload</Code></Error>', { status: 404 });
+      const space = store.space;
+      if (!space || request.headers.get('x-amz-copy-source') !== `/${space.bucket}/${space.key}`)
+        return new Response('<Error><Code>NoSuchKey</Code></Error>', { status: 404 });
+      if (request.headers.get('x-amz-copy-source-if-match') !== space.etag)
+        return new Response('<Error><Code>PreconditionFailed</Code></Error>', { status: 412 });
+      const [, s, e] = /^bytes=(\d+)-(\d+)$/u.exec(
+        request.headers.get('x-amz-copy-source-range')!
+      )!;
+      const bytes = space.bytes.slice(Number(s), Number(e) + 1);
+      parts.set(Number(url.searchParams.get('partNumber')), bytes);
+      store.copiedParts = (store.copiedParts ?? 0) + 1;
+      return new Response(
+        `<CopyPartResult><LastModified>x</LastModified><ETag>&quot;${md5Hex(bytes)}&quot;</ETag></CopyPartResult>`,
+        { status: 200 }
+      );
     }
     if (request.method === 'PUT' && url.searchParams.has('uploadId')) {
       const parts = store.uploads.get(url.searchParams.get('uploadId')!);
@@ -170,9 +203,9 @@ function harness(
     parts?: Array<{
       partNumber: number;
       sizeBytes: number;
-      sha256: string;
+      sha256: string | null;
       etag: string;
-      verifiedBy: 'readback' | 'provider_checksum';
+      verifiedBy: 'readback' | 'provider_checksum' | 'server_copy';
     }>;
     state?: string;
     uploadId?: string | null;
@@ -191,6 +224,9 @@ function harness(
     source?: Uint8Array;
     /** 057: the source is a file of an R2 space with this ETag and content id. */
     space?: { etag: string; contentId: string; partBytes?: number; noBucket?: boolean };
+    /** feat/r2-server-copy: parts are copied inside R2; `refuseCopy` is R2's status for it. */
+    serverCopy?: boolean;
+    refuseCopy?: number;
   } = {}
 ) {
   const size = options.source?.length ?? options.size ?? PART * 3 + 100;
@@ -200,7 +236,18 @@ function harness(
     staging: null,
     publicBytes: null,
     uploads: new Map(),
-    nosniff: options.nosniff ?? true
+    nosniff: options.nosniff ?? true,
+    ...(options.space
+      ? {
+          space: {
+            bucket: 'soty-spaces-dev',
+            key: `t/${TEAM}/o/${options.space.contentId}`,
+            etag: options.space.etag,
+            bytes: source
+          }
+        }
+      : {}),
+    ...(options.refuseCopy ? { refuseCopy: options.refuseCopy } : {})
   };
   const calls: string[] = [];
   const r2 = fakeR2(store, calls);
@@ -350,7 +397,14 @@ function harness(
       ...reader,
       async describe(contentId: string) {
         spaceReads.push(`describe ${contentId}`);
-        return { sizeBytes: size, proof: catalogVideoSpaceProof(options.space!.etag, size) };
+        return {
+          sizeBytes: size,
+          proof: catalogVideoSpaceProof(options.space!.etag, size),
+          etag: options.space!.etag
+        };
+      },
+      copySource(contentId: string) {
+        return { bucket: 'soty-spaces-dev', key: `t/${TEAM}/o/${contentId}` };
       },
       async fetchFileRange(input: { fileId: string; start: number; end: number }) {
         spaceReads.push(`range ${input.fileId}`);
@@ -366,6 +420,7 @@ function harness(
     route: options.route ?? 'claim',
     driveFor,
     ...(options.space && !options.space.noBucket ? { spaceFor } : {}),
+    ...(options.serverCopy ? { serverCopy: true, serverCopyPause: { until: 0 } } : {}),
     budgetMs: options.budgetMs ?? 60_000,
     // Whole copies in one invocation unless a test bounds it (the real bound is 48 MiB).
     moveBudgetBytes: options.moveBudgetBytes ?? Number.MAX_SAFE_INTEGER,
@@ -1202,5 +1257,200 @@ describe('catalog feed removal (057 T041)', () => {
     await expect(runCatalogVideoR2Worker(bad.deps)).rejects.toMatchObject({
       code: 'INVALID_RESPONSE'
     });
+  });
+});
+
+function isoBox(type: string, payload: Uint8Array): Uint8Array {
+  const out = new Uint8Array(8 + payload.length);
+  new DataView(out.buffer).setUint32(0, out.length);
+  out.set(new TextEncoder().encode(type), 4);
+  out.set(payload, 8);
+  return out;
+}
+
+/**
+ * A two-part space movie: `ftyp`, media past the first part, then a `moov` at the end with an
+ * `mvhd` whose dates are already zero. `tagged` adds user data naming a place, in the last part.
+ */
+function spaceMovie(tagged: boolean): { movie: Uint8Array; tagAt: number } {
+  const ftyp = isoBox('ftyp', new TextEncoder().encode('isom\0\0\u0002\0isom'));
+  const mdat = isoBox('mdat', video(SPACE_PART + 4096));
+  const mvhd = isoBox('mvhd', new Uint8Array(100));
+  const udta = tagged
+    ? isoBox('udta', new TextEncoder().encode('©xyz+50.4501+030.5234/ GPS'))
+    : new Uint8Array(0);
+  const moov = isoBox('moov', Uint8Array.from([...mvhd, ...udta]));
+  const movie = Uint8Array.from([...ftyp, ...mdat, ...moov]);
+  return { movie, tagAt: ftyp.length + mdat.length + 8 + mvhd.length };
+}
+
+describe('catalog video copied inside R2 (feat/r2-server-copy)', { timeout: 60_000 }, () => {
+  const partCalls = (h: ReturnType<typeof harness>) =>
+    h.trace.filter(([name]) => name === 'service_catalog_video_r2_part').map(([, p]) => p);
+
+  it('copies every part of a clean space movie inside R2 and proves it by the part MD5s', async () => {
+    const { movie } = spaceMovie(false);
+    const object = await spaceObject(movie);
+    const h = harness({ source: movie, space: object, serverCopy: true });
+    expect(await runCatalogVideoR2Worker(h.deps)).toEqual({
+      outcome: 'ready',
+      fullHashVerified: true,
+      parts: 2
+    });
+    expect(h.store.copiedParts).toBe(2);
+    expect(partCalls(h)).toEqual(
+      object.digests.map((digest, index) =>
+        expect.objectContaining({
+          p_part: index + 1,
+          p_sha256: null,
+          p_etag: `"${digest}"`,
+          p_verified_by: 'server_copy'
+        })
+      )
+    );
+    // Nothing read back from staging but the publication probes (64 KiB windows).
+    const stagingReads = h.calls.filter(
+      call => call.startsWith('GET ') && call.includes('-staging/')
+    );
+    expect(stagingReads.length).toBeLessThanOrEqual(4);
+    const advances = h.trace
+      .filter(([name]) => name === 'service_catalog_video_r2_verification_advance')
+      .map(([, p]) => p);
+    expect(advances.at(-1)!.p_final_md5).toBe(object.etag.slice(1, 33));
+    expect(advances.at(-1)!.p_hash_state).toEqual({
+      version: 'space-1',
+      bytes: movie.length,
+      digests: Buffer.concat(object.digests.map(hex => Buffer.from(hex, 'hex'))).toString('base64')
+    });
+    expect(Buffer.from(h.store.publicBytes!).equals(Buffer.from(movie))).toBe(true);
+  });
+
+  it('moves only the part that needs cleaning and copies the rest inside R2', async () => {
+    const { movie, tagAt } = spaceMovie(true);
+    const object = await spaceObject(movie);
+    const h = harness({ source: movie, space: object, serverCopy: true });
+    expect(await runCatalogVideoR2Worker(h.deps)).toEqual({
+      outcome: 'ready',
+      fullHashVerified: true,
+      parts: 2
+    });
+    expect(h.store.copiedParts).toBe(1);
+    expect(partCalls(h).map(p => [p.p_part, p.p_verified_by])).toEqual([
+      [1, 'server_copy'],
+      [2, 'readback']
+    ]);
+    const published = Buffer.from(h.store.publicBytes!);
+    expect(published.includes(Buffer.from('50.4501'))).toBe(false);
+    expect(published.subarray(tagAt + 4, tagAt + 8).toString('latin1')).toBe('free');
+    expect(published.subarray(0, tagAt).equals(Buffer.from(movie.subarray(0, tagAt)))).toBe(true);
+  });
+
+  it('moves the bytes as before when R2 refuses to copy, and stops asking for a while', async () => {
+    const { movie } = spaceMovie(false);
+    const object = await spaceObject(movie);
+    const h = harness({ source: movie, space: object, serverCopy: true, refuseCopy: 403 });
+    expect(await runCatalogVideoR2Worker(h.deps)).toEqual({
+      outcome: 'ready',
+      fullHashVerified: true,
+      parts: 2
+    });
+    expect(partCalls(h).map(p => p.p_verified_by)).toEqual(['readback', 'readback']);
+    expect(h.deps.serverCopyPause!.until).toBeGreaterThan(Date.now());
+    expect(Buffer.from(h.store.publicBytes!).equals(Buffer.from(movie))).toBe(true);
+  });
+
+  it('sends the bytes again when the database does not know a copied part yet', async () => {
+    const { movie } = spaceMovie(false);
+    const object = await spaceObject(movie);
+    const h = harness({ source: movie, space: object, serverCopy: true });
+    const inner = h.rpc.getMockImplementation()!;
+    h.rpc.mockImplementation(async (name, params) => {
+      if (name === 'service_catalog_video_r2_part' && params.p_verified_by === 'server_copy') {
+        h.trace.push([name, params]);
+        return { data: null, error: { message: 'INVALID_INPUT' } };
+      }
+      return inner(name, params);
+    });
+    expect(await runCatalogVideoR2Worker(h.deps)).toEqual({
+      outcome: 'ready',
+      fullHashVerified: true,
+      parts: 2
+    });
+    expect(partCalls(h).map(p => p.p_verified_by)).toEqual(['server_copy', 'readback', 'readback']);
+    expect(Buffer.from(h.store.publicBytes!).equals(Buffer.from(movie))).toBe(true);
+  });
+
+  it('fails a copy whose space object changed under it, without publishing', async () => {
+    const { movie } = spaceMovie(false);
+    const object = await spaceObject(movie);
+    const h = harness({ source: movie, space: object, serverCopy: true });
+    h.store.space!.etag = `"${'0'.repeat(32)}-2"`;
+    expect(await runCatalogVideoR2Worker(h.deps)).toEqual({
+      outcome: 'failed',
+      code: 'SOURCE_CHANGED'
+    });
+    expect(h.store.publicBytes).toBeNull();
+  });
+
+  it('refuses a copied part whose MD5 is not the space part', async () => {
+    const { movie } = spaceMovie(false);
+    const object = await spaceObject(movie);
+    const h = harness({ source: movie, space: object, serverCopy: true });
+    // R2 copies other bytes than the source holds under that ETag.
+    const other = movie.slice();
+    other[10] ^= 0xff;
+    h.store.space!.bytes = other;
+    expect(await runCatalogVideoR2Worker(h.deps)).toEqual({
+      outcome: 'failed',
+      code: 'VIDEO_R2_CHECKSUM_MISMATCH'
+    });
+    expect(h.store.publicBytes).toBeNull();
+  });
+
+  it('never copies a Drive file inside R2', async () => {
+    const h = harness({ serverCopy: true });
+    expect(await runCatalogVideoR2Worker(h.deps)).toMatchObject({ outcome: 'ready' });
+    expect(h.store.copiedParts).toBeUndefined();
+    expect(partCalls(h).every(p => p.p_verified_by === 'readback')).toBe(true);
+  });
+
+  it('resumes a proof whose parts were copied inside R2 without reading them', async () => {
+    const { movie } = spaceMovie(false);
+    const object = await spaceObject(movie);
+    const memory: ProofMemory = {};
+    const first = harness({ source: movie, space: object, proofMemory: memory, serverCopy: true });
+    let advances = 0;
+    const inner = first.rpc.getMockImplementation()!;
+    first.rpc.mockImplementation(async (name, params) => {
+      if (name === 'service_catalog_video_r2_verification_advance' && ++advances === 2)
+        throw new TeamFunctionError('VIDEO_R2_PROVIDER_UNAVAILABLE', { retryable: true });
+      return inner(name, params);
+    });
+    expect(await runCatalogVideoR2Worker(first.deps)).toMatchObject({ outcome: 'retry' });
+    expect(memory.value).toMatchObject({ partsChecked: 1 });
+    const parts = partCalls(first).map(p => ({
+      partNumber: p.p_part as number,
+      sizeBytes: p.p_size as number,
+      sha256: p.p_sha256 as string | null,
+      etag: p.p_etag as string,
+      verifiedBy: p.p_verified_by as 'server_copy'
+    }));
+    const second = harness({
+      source: movie,
+      space: object,
+      proofMemory: memory,
+      state: 'verifying',
+      parts,
+      serverCopy: true
+    });
+    second.store.staging = first.store.staging;
+    expect(await runCatalogVideoR2Worker(second.deps)).toEqual({
+      outcome: 'ready',
+      fullHashVerified: true,
+      parts: 2
+    });
+    expect(
+      second.calls.filter(call => call.startsWith('GET ') && call.includes('-staging/')).length
+    ).toBeLessThanOrEqual(4);
   });
 });

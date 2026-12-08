@@ -5035,3 +5035,20 @@ generate on its third segment at row 600). Undo: put the three checks back to `b
 and delete the migration's row, in
 `/Volumes/LaCie/DevData/Soty/fleur/b7-segments/rollback-20261231730000.sql`. The undo fails while
 any segment starting past row 399 exists; such a catalog has to be removed first.
+
+## 20261231750000 — a catalog video part copied inside R2
+
+`private.catalog_video_r2_parts` takes `verified_by = 'server_copy'` with a null `sha256` and a
+quoted part MD5 as `etag`; `public.service_catalog_video_r2_part` takes such a part only for a copy
+of a space file; `public.service_catalog_video_r2_verification_advance` holds each copied part's
+digest to its ETag and, under `space-1`, the last MD5 to MD5 over the digests. Undo, in order:
+
+1. Set `CATALOG_VIDEOS_R2_SERVER_COPY=off` and wait until no copy in `planned`, `uploading` or
+   `verifying` holds a part with `verified_by = 'server_copy'`. The new function still finishes
+   those copies; an older one cannot read a part without a SHA-256.
+2. Re-create the two functions from `20261208130000` (part) and `20261226210000` (advance).
+3. The relaxed constraints may stay: nothing writes a copied part any more. To tighten them too,
+   delete the copied parts' rows first (only history once their copy is ready), then put back
+   `sha256 not null` and the two checks (`verified_by in ('provider_checksum', 'readback')`,
+   `sha256 ~ '^[0-9a-f]{64}$'`).
+4. Delete the migration's row; only then deploy an older `catalog-video-r2`.

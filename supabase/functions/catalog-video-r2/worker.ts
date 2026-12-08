@@ -66,6 +66,14 @@ export function moveMeter(limitBytes = MOVE_BUDGET_BYTES) {
 }
 /** Stop taking new parts this far before the invocation deadline. */
 const PART_MARGIN_MS = 12_000;
+/** feat/r2-server-copy: bytes read to tell whether planned writes change a part, at most. */
+const PATCH_CHECK_BYTES = 1024 * 1024;
+/**
+ * feat/r2-server-copy: once R2 refuses to copy a part (a token without read on the space bucket,
+ * a copy it does not take), this isolate moves bytes again for a while instead of asking per part.
+ */
+const SERVER_COPY_PAUSE_MS = 10 * 60 * 1000;
+const SERVER_COPY_PAUSE = { until: 0 };
 const PROBE_BYTES = 64 * 1024;
 
 export interface CatalogVideoDriveReader {
@@ -86,7 +94,19 @@ export interface CatalogVideoDriveReader {
 
 /** 057: the source of a copy in an R2 space — the space's bucket (`space-reader.ts`). */
 export interface CatalogVideoSpaceSource extends CatalogVideoDriveReader {
-  describe(contentId: string): Promise<{ sizeBytes: number; proof: CatalogVideoSpaceProof }>;
+  describe(
+    contentId: string
+  ): Promise<{ sizeBytes: number; proof: CatalogVideoSpaceProof; etag?: string }>;
+  /** feat/r2-server-copy: the object's bucket and key, for a copy made inside R2. */
+  copySource?(contentId: string): { bucket: string; key: string };
+}
+
+/** A staged part as the database holds it. A part copied inside R2 has no SHA-256. */
+interface StagedPart {
+  sizeBytes: number;
+  sha256: string | null;
+  etag: string;
+  verifiedBy: 'provider_checksum' | 'readback' | 'server_copy';
 }
 
 export interface CatalogVideoR2WorkerDeps {
@@ -107,6 +127,13 @@ export interface CatalogVideoR2WorkerDeps {
    * got them one per half-minute (beta 2026-11-29: 3 MB copies ready after 20-50 s).
    */
   chainNext?: () => Promise<unknown>;
+  /**
+   * feat/r2-server-copy: the space bucket and the catalog staging bucket are on one account under
+   * one token (index.ts), so a part whose bytes need no cleaning is copied inside R2.
+   */
+  serverCopy?: boolean;
+  /** When this isolate asks R2 to copy again after a refusal; tests pass their own. */
+  serverCopyPause?: { until: number };
   random?: () => number;
   now?: () => number;
 }
@@ -129,35 +156,27 @@ interface Claim {
   fileId: string;
   resourceKey: string | null;
   credentialId: string | null;
-  parts: Map<
-    number,
-    {
-      sizeBytes: number;
-      sha256: string;
-      etag: string;
-      verifiedBy: 'provider_checksum' | 'readback';
-    }
-  >;
+  parts: Map<number, StagedPart>;
 }
 
 function claimOf(raw: unknown): Claim {
   const value = videoR2Object(raw);
   const objectKey = videoR2String(value.objectKey, 64);
   if (!CATALOG_VIDEO_OBJECT_KEY.test(objectKey)) throw new TeamFunctionError('INVALID_RESPONSE');
-  const parts = new Map<
-    number,
-    {
-      sizeBytes: number;
-      sha256: string;
-      etag: string;
-      verifiedBy: 'provider_checksum' | 'readback';
-    }
-  >();
+  const parts = new Map<number, StagedPart>();
   if (!Array.isArray(value.parts)) throw new TeamFunctionError('INVALID_RESPONSE');
   for (const raw of value.parts) {
     const part = videoR2Object(raw);
-    const sha256 = videoR2String(part.sha256, 64);
-    if (!/^[0-9a-f]{64}$/u.test(sha256) || !isCatalogVideoR2PartVerification(part.verifiedBy))
+    if (!isCatalogVideoR2PartVerification(part.verifiedBy))
+      throw new TeamFunctionError('INVALID_RESPONSE');
+    // A part copied inside R2 carries its MD5 in its ETag and no SHA-256.
+    const copied = part.verifiedBy === 'server_copy';
+    const sha256 = copied && part.sha256 === null ? null : videoR2String(part.sha256, 64);
+    if (
+      copied
+        ? sha256 !== null || !/^"[0-9a-f]{32}"$/u.test(String(part.etag))
+        : sha256 === null || !/^[0-9a-f]{64}$/u.test(sha256)
+    )
       throw new TeamFunctionError('INVALID_RESPONSE');
     parts.set(videoR2Integer(part.partNumber, CATALOG_VIDEO_R2_LIMITS.maxParts), {
       sizeBytes: videoR2Integer(part.sizeBytes, CATALOG_VIDEO_R2_LIMITS.maxPartBytes),
@@ -484,12 +503,16 @@ async function copyOne(
      * the same one, and the final MD5 below still proves the copy came from this source.
      */
     let patches: readonly MediaMetadataPatch[] | null = null;
+    /** What planning read, kept to tell which planned writes would change a byte. */
+    const planned: { offset: number; bytes: Uint8Array }[] = [];
     const metadataPatches = async (): Promise<readonly MediaMetadataPatch[]> => {
       if (patches) return patches;
       const reader = await getDrive();
-      const plan = await planIsoBmffMetadataPatchesRemote(claim.sizeBytes, (offset, length) =>
-        readRange(reader, claim, offset, offset + length - 1, signal)
-      );
+      const plan = await planIsoBmffMetadataPatchesRemote(claim.sizeBytes, async (offset, length) => {
+        const bytes = await readRange(reader, claim, offset, offset + length - 1, signal);
+        planned.push({ offset, bytes });
+        return bytes;
+      });
       // Not an MP4/MOV the stripper walks: copied as it is, as before.
       patches = plan.supported ? plan.patches : [];
       return patches;
@@ -502,11 +525,13 @@ async function copyOne(
      * copy's parts to be the space's parts.
      */
     let spaceProof: CatalogVideoSpaceProof | null = null;
+    let spaceEtag: string | null = null;
     if (claim.sourceKind === 'space') {
       if (claim.sourceVersion !== claim.fileId) throw new TeamFunctionError('SOURCE_CHANGED');
       const described = await (await getSpace()).describe(claim.fileId);
       if (described.sizeBytes !== claim.sizeBytes) throw new TeamFunctionError('SOURCE_CHANGED');
       spaceProof = described.proof;
+      spaceEtag = described.etag ?? null;
       if (
         spaceProof.mode === 'parts' &&
         (spaceProof.partBytes !== claim.partBytes || spaceProof.parts !== totalParts)
@@ -542,6 +567,73 @@ async function copyOne(
         throw new TeamFunctionError('VIDEO_R2_SOURCE_UNAVAILABLE');
       sourceMd5 = metadata.checksum.toLowerCase();
     }
+    /*
+     * feat/r2-server-copy: the parts that can be copied inside R2 — a multipart space source (its
+     * parts are the copy's parts, proven by their MD5s) whose part needs no cleaning: every write
+     * the 073 plan puts in it leaves its bytes as they are, as in a file Soty already cleaned. The
+     * other parts move through here as before.
+     */
+    let copyable: Set<number> | null | undefined;
+    const serverCopyParts = async (): Promise<Set<number> | null> => {
+      if (copyable !== undefined) return copyable;
+      copyable = null;
+      const space = claim.sourceKind === 'space' ? await getSpace() : null;
+      if (
+        !deps.serverCopy ||
+        (deps.serverCopyPause ?? SERVER_COPY_PAUSE).until > Date.now() ||
+        !space?.copySource ||
+        spaceProof?.mode !== 'parts' ||
+        spaceEtag === null
+      )
+        return copyable;
+      const changing = await changingPatches(await metadataPatches());
+      if (changing === null) return copyable;
+      const parts = new Set<number>();
+      for (let n = 1; n <= totalParts; n += 1) {
+        const start = (n - 1) * claim.partBytes;
+        const end = Math.min(claim.sizeBytes, n * claim.partBytes);
+        if (mediaMetadataPatchesInWindow(start, end, changing).length === 0) parts.add(n);
+      }
+      copyable = parts;
+      return copyable;
+    };
+    /** The planned writes that change a byte, or null when that cannot be told cheaply. */
+    const changingPatches = async (
+      all: readonly MediaMetadataPatch[]
+    ): Promise<MediaMetadataPatch[] | null> => {
+      const out: MediaMetadataPatch[] = [];
+      let fetched = 0;
+      for (const patch of all) {
+        const hit = planned.find(
+          range =>
+            range.offset <= patch.offset &&
+            range.offset + range.bytes.byteLength >= patch.offset + patch.length
+        );
+        let current: Uint8Array;
+        if (hit)
+          current = hit.bytes.subarray(
+            patch.offset - hit.offset,
+            patch.offset - hit.offset + patch.length
+          );
+        else {
+          // A write planning never read (a track's samples): read it when it is small.
+          fetched += patch.length;
+          if (fetched > PATCH_CHECK_BYTES) return null;
+          current = await readRange(
+            await getDrive(),
+            claim,
+            patch.offset,
+            patch.offset + patch.length - 1,
+            signal
+          );
+        }
+        const unchanged = patch.data
+          ? sameBytes(current, patch.data)
+          : current.every(byte => byte === 0);
+        if (!unchanged) out.push(patch);
+      }
+      return out;
+    };
     if (claim.state !== 'verifying') {
       // An unknown completion from a previous attempt: the staging object exists already.
       const staged =
@@ -553,14 +645,63 @@ async function copyOne(
         }
         for (let n = 1; n <= totalParts; n += 1) {
           if (claim.parts.has(n)) continue;
-          // A part is read from the source and uploaded: its bytes move twice.
-          if (now() - startedAt > budget - PART_MARGIN_MS || work.full(2 * claim.partBytes)) {
+          const inside = (await serverCopyParts())?.has(n) === true;
+          // A part is read from the source and uploaded: its bytes move twice. A part copied
+          // inside R2 moves none through here.
+          if (
+            now() - startedAt > budget - PART_MARGIN_MS ||
+            (!inside && work.full(2 * claim.partBytes))
+          ) {
             await rpc('service_catalog_video_r2_yield', params);
             return { outcome: 'yielded', partsDone: claim.parts.size, totalParts };
           }
           const start = (n - 1) * claim.partBytes;
           const end = Math.min(claim.sizeBytes, n * claim.partBytes) - 1;
           const partStarted = now();
+          if (inside) {
+            const source = (await getSpace()).copySource!(claim.fileId);
+            const copied = await deps.r2.copyPartFrom(
+              key,
+              uploadId,
+              n,
+              { ...source, etag: spaceEtag!, start, end },
+              signal
+            );
+            // A database before 20261231750000 refuses the copied part: the part is then sent
+            // again with its bytes, which replaces it in the upload.
+            const recorded =
+              copied &&
+              (await rpc('service_catalog_video_r2_part', {
+                ...params,
+                p_part: n,
+                p_size: end - start + 1,
+                p_sha256: null,
+                p_etag: copied.etag,
+                p_verified_by: 'server_copy',
+                p_duration_ms: now() - partStarted
+              }).then(
+                () => true,
+                (error: unknown) => {
+                  if (error instanceof TeamFunctionError && error.code === 'INVALID_INPUT')
+                    return false;
+                  throw error;
+                }
+              ));
+            if (copied && recorded) {
+              claim.parts.set(n, {
+                sizeBytes: end - start + 1,
+                sha256: null,
+                etag: copied.etag,
+                verifiedBy: 'server_copy'
+              });
+              continue;
+            }
+            // Refused: this part, and the rest, move their bytes as before.
+            (deps.serverCopyPause ?? SERVER_COPY_PAUSE).until = Date.now() + SERVER_COPY_PAUSE_MS;
+            copyable = null;
+            n -= 1;
+            continue;
+          }
           const bytes = applyMediaMetadataPatchesToWindow(
             await readRange(await getDrive(), claim, start, end, signal),
             start,
@@ -655,28 +796,43 @@ async function copyOne(
     for (let n = checked + 1; n <= totalParts; n += 1) {
       const part = claim.parts.get(n);
       if (!part) throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
-      if (now() - startedAt > budget - PART_MARGIN_MS || work.full(part.sizeBytes)) {
+      const inside = part.verifiedBy === 'server_copy';
+      if (
+        now() - startedAt > budget - PART_MARGIN_MS ||
+        (!inside && work.full(part.sizeBytes))
+      ) {
         await rpc('service_catalog_video_r2_yield', params);
         return { outcome: 'yielded', stage: 'verifying', partsChecked: n - 1, totalParts };
       }
-      const bytes = await deps.r2.readStagingRange(
-        key,
-        offset,
-        offset + part.sizeBytes - 1,
-        signal,
-        staged
-      );
-      work.add(bytes.byteLength);
-      if ((await sha256Hex(bytes)) !== part.sha256)
-        throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
-      const view = await sourceView(
-        bytes,
-        offset,
-        await patchesFor(n === 1 ? bytes : null),
-        (start, end) => getDrive().then(reader => readRange(reader, claim, start, end, signal))
-      );
-      if (byParts) partDigests.push(md5Hex(view));
-      else md5.update(view);
+      if (inside) {
+        /*
+         * feat/r2-server-copy: copied inside R2 from the space object, pinned by its ETag, with
+         * no write planned in it: its bytes are the source part's, and its ETag is the MD5 R2
+         * computed from them. Only a part-by-part proof can take that MD5 as it is.
+         */
+        const copiedMd5 = /^"([0-9a-f]{32})"$/u.exec(part.etag)?.[1];
+        if (!byParts || !copiedMd5) throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
+        partDigests.push(copiedMd5);
+      } else {
+        const bytes = await deps.r2.readStagingRange(
+          key,
+          offset,
+          offset + part.sizeBytes - 1,
+          signal,
+          staged
+        );
+        work.add(bytes.byteLength);
+        if ((await sha256Hex(bytes)) !== part.sha256)
+          throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
+        const view = await sourceView(
+          bytes,
+          offset,
+          await patchesFor(n === 1 ? bytes : null),
+          (start, end) => getDrive().then(reader => readRange(reader, claim, start, end, signal))
+        );
+        if (byParts) partDigests.push(md5Hex(view));
+        else md5.update(view);
+      }
       offset += part.sizeBytes;
       const digest =
         n !== totalParts
