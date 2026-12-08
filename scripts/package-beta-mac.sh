@@ -169,8 +169,12 @@ node scripts/render-launcher.mjs packaging/Launcher.swift "$root/Launcher.genera
 zsh scripts/compile-native-launcher.sh "$root/Launcher.generated.swift" "$app/Contents/MacOS/SotyBetaAgent" "$swift_target" "$app" "$arch"
 
 cp "$source_app/Contents/Resources/runtime/node" "$app/Contents/Resources/runtime/node"
+# Stripped while it is still signed, and only then unsigned -- the order scripts/package-mac.sh
+# keeps, for its reason: once macOS 15's codesign has removed a signature, strip refuses the
+# file ("link edit information does not fill the __LINKEDIT segment"). The release machine
+# takes either order; a hosted Mac, where a qualification's fixtures are built, only this one.
+/usr/bin/strip -x "$app/Contents/Resources/runtime/node" 2> >(grep -v 'will invalidate the code signature' >&2)
 codesign --remove-signature "$app/Contents/Resources/runtime/node" 2>/dev/null || true
-/usr/bin/strip -x "$app/Contents/Resources/runtime/node"
 for binary in ffmpeg ffprobe whisper-cli; do
   cp "$source_app/Contents/Resources/runtime/bin/$binary" "$app/Contents/Resources/runtime/bin/$binary"
 done

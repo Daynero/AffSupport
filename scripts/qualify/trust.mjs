@@ -7,13 +7,24 @@
  * can prove this. They are inspected, never installed or launched: an x64
  * package is examined on an arm64 Mac without a line of it running.
  *
- * `packages` holds what the release published: `stable.json`, and for each
- * target the update archive (`.zip`) and the installer image (`.dmg`) under the
- * names the manifest gives them.
+ * `packages` holds what the release published: for each target the update
+ * archive (`.zip`) and the installer image (`.dmg`) under the names the signed
+ * manifest gives them -- in the directory itself or one below it, which is how a
+ * release keeps its second target (`x64/`). The manifest is `stable.json` there,
+ * or the file named. Nothing is written beside the packages.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -56,25 +67,43 @@ export function readProof(text, descriptor, team) {
   };
 }
 
+/** A published file by its name: in `packages`, or in a directory directly below it. */
+export function publishedFile(packages, name) {
+  const below = readdirSync(packages, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
+    .map(entry => path.join(packages, entry.name, name));
+  const found = [path.join(packages, name), ...below].filter(file => existsSync(file));
+  if (found.length !== 1)
+    throw new Error(`QUALIFY_TRUST_PACKAGE_${found.length ? 'AMBIGUOUS' : 'MISSING'} ${name}`);
+  // The real file: stapler refuses to look through a link.
+  return realpathSync(found[0]);
+}
+
 /**
- * @param {string} packages directory with stable.json and the published packages
+ * @param {string} packages directory with the published packages
  * @param {string} evidence qualification evidence root; proofs go to `<evidence>/trust`
+ * @param {{manifest?: string}} [options] the signed manifest, when it is not `<packages>/stable.json`
  */
-export function trustProofs(packages, evidence) {
-  const manifest = JSON.parse(readFileSync(path.join(packages, 'stable.json'), 'utf8'));
+export function trustProofs(packages, evidence, { manifest: manifestFile } = {}) {
+  const manifest = JSON.parse(
+    readFileSync(manifestFile ?? path.join(packages, 'stable.json'), 'utf8')
+  );
   const out = path.join(evidence, 'trust');
   mkdirSync(out, { recursive: true });
+  // Unpacked beside the evidence, on its volume: the packages' directory is the release's.
+  const workRoot = `${path.resolve(evidence)}.trust-work`;
+  mkdirSync(workRoot, { recursive: true });
   const proofs = [];
   for (const target of TARGETS) {
     const descriptor = manifest.nativeUpdates?.[target];
     const artifact = manifest.artifacts?.[target];
     if (!descriptor || !artifact) throw new Error(`QUALIFY_TRUST_MANIFEST_WITHOUT ${target}`);
-    // The real files: stapler refuses to look through a link.
-    const archive = realpathSync(
-      path.join(packages, path.basename(new URL(descriptor.archive.url).pathname))
+    const archive = publishedFile(
+      packages,
+      path.basename(new URL(descriptor.archive.url).pathname)
     );
-    const image = realpathSync(path.join(packages, path.basename(new URL(artifact.url).pathname)));
-    const work = mkdtempSync(path.join(packages, `.trust-${target}-`));
+    const image = publishedFile(packages, path.basename(new URL(artifact.url).pathname));
+    const work = mkdtempSync(path.join(workRoot, `${target}-`));
     let text;
     let team;
     try {
@@ -158,6 +187,7 @@ export function trustProofs(packages, evidence) {
       observation: `static inspection of ${manifest.version} on an ${os.arch()} host; nothing of the package was executed`
     });
   }
+  rmSync(workRoot, { recursive: true, force: true });
   writeFileSync(path.join(out, 'trust.json'), `${JSON.stringify({ proofs }, null, 2)}\n`);
   return {
     proofs: proofs.map(({ target, developerId, notarized, stapled, packageSha256 }) => ({

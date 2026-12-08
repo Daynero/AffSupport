@@ -37,7 +37,8 @@
  *      review. Repeating changes nothing; a person reads `<root>/state.json`
  *
  *   4  another walk of this qualification is alive: nothing was done, its
- *      state was not touched
+ *      state was not touched. (A walk with --local does not get this from a
+ *      walk without it: it stops that one and goes on in its place.)
  *   143  it was stopped by a signal: give the command again
  *
  * Two things come from outside, and a walk goes as far as it can without them:
@@ -45,7 +46,9 @@
  *                     and the scenarios that take the beta agent's port. A release
  *                     gives it once its own heavy steps are over; until then only
  *                     the hosted builds run.
- *   --packages=<dir>  the release's Mac packages, for the trust proofs.
+ *   --packages=<dir>  the release's Mac packages, for the trust proofs: each file
+ *                     in <dir> or one directory below it (x64/), and the signed
+ *                     manifest as <dir>/stable.json or --manifest=<file>.
  *
  * Whoever watches reads `<root>/state.json`, and only reads it:
  *   updatedAt  written at least every 30 seconds while a walk is alive -- its pulse
@@ -174,18 +177,58 @@ function realWalkerAlive(pid) {
 }
 
 /**
+ * Ends a walk and what it started, and waits until it is gone.
+ *
+ * A number in a lock file is never a reason to signal a process: this looks at the
+ * process itself first, whatever its caller believes, and leaves alone anything that is
+ * not a walk of a qualification.
+ */
+async function realStopWalker(pid) {
+  const alive = realWalkerAlive;
+  if (!alive(pid)) return;
+  const signal = name => {
+    try {
+      // The walk and its children, when it leads a group of its own.
+      process.kill(-pid, name);
+    } catch {
+      try {
+        process.kill(pid, name);
+      } catch {
+        // Gone already.
+      }
+    }
+  };
+  signal('SIGTERM');
+  for (let tick = 0; tick < 100 && alive(pid); tick += 1) await realSleep(200);
+  if (alive(pid)) {
+    signal('SIGKILL');
+    await realSleep(500);
+  }
+}
+
+/**
  * One walk of a qualification at a time: a second would ask GitHub and Apple for the
  * same things again. The lock is a directory that appears with its owner already
  * written in it, so it is never seen half made. What a dead walk left is taken over.
  *
- * @returns {() => void} gives the lock back
+ * A walk that brings this Mac (`local`) does not wait behind one that does not: that
+ * one can only be waiting for hosted Macs, a walk may be stopped at any moment, and the
+ * release that sends the second walk sends no third. Any other second walk is refused.
+ *
+ * @param {string} root
+ * @param {{local?: boolean, alive?: (pid: number) => boolean, stop?: (pid: number) => Promise<void>}} [options]
+ * @returns {Promise<() => void>} gives the lock back
  */
-export function takeWalk(root, alive = realWalkerAlive) {
+export async function takeWalk(
+  root,
+  { local = false, alive = realWalkerAlive, stop = realStopWalker } = {}
+) {
   const lock = path.join(root, 'walk.lock');
   const mine = `${lock}.${process.pid}`;
   rmSync(mine, { recursive: true, force: true });
   mkdirSync(mine);
   writeFileSync(path.join(mine, 'pid'), `${process.pid}\n`);
+  if (local) writeFileSync(path.join(mine, 'local'), '');
   try {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
@@ -197,8 +240,11 @@ export function takeWalk(root, alive = realWalkerAlive) {
         const code = /** @type {NodeJS.ErrnoException} */ (error).code ?? '';
         if (!['ENOTEMPTY', 'EEXIST'].includes(code)) throw error;
         const holder = walkHolder(root);
-        if (holder !== null && holder !== process.pid && alive(holder))
-          throw new Error(`QUALIFY_RELEASE_ALREADY_WALKING ${holder}`, { cause: error });
+        if (holder !== null && holder !== process.pid && alive(holder)) {
+          if (!local || existsSync(path.join(lock, 'local')))
+            throw new Error(`QUALIFY_RELEASE_ALREADY_WALKING ${holder}`, { cause: error });
+          await stop(holder);
+        }
         rmSync(lock, { recursive: true, force: true });
       }
     }
@@ -213,6 +259,20 @@ function walkHolder(root) {
   try {
     const pid = Number(readFileSync(path.join(root, 'walk.lock', 'pid'), 'utf8'));
     return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Who listens on a port, as a person would look for it; null when nobody can be named. */
+function realPortHolder(port) {
+  try {
+    const said = execFileSync('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpc'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
+    const pid = /^p(\d+)$/mu.exec(said)?.[1];
+    return pid ? `${/^c(.+)$/mu.exec(said)?.[1] ?? 'a process'} (pid ${pid})` : null;
   } catch {
     return null;
   }
@@ -242,6 +302,7 @@ export function phaseActions({
   log = console.log,
   sleep = realSleep,
   portBusy = realPortBusy,
+  portHolder = realPortHolder,
   save = () => undefined
 }) {
   const sha = state.sha;
@@ -435,7 +496,9 @@ export function phaseActions({
       for (let waited = 0; await portBusy(43140); waited += 1) {
         if (waited >= 120) throw new Error('QUALIFY_RELEASE_BETA_PORT_NEVER_FREE');
         if (waited % 10 === 0) log('local: the beta agent port is in use; waiting for it');
-        phase.waiting = 'the beta agent port (43140) to be free';
+        // Never ended from here: whoever listens there is somebody else's, and is named.
+        phase.waiting = `the beta agent port (43140), held by ${portHolder(43140) ?? 'a process'}`;
+        save();
         await sleep(60_000);
       }
       delete phase.waiting;
@@ -470,7 +533,10 @@ export function phaseActions({
         'scripts/qualify/qualify.mjs',
         'trust',
         `--packages=${path.resolve(options.packages)}`,
-        `--evidence=${evidence}`
+        `--evidence=${evidence}`,
+        ...(typeof options.manifest === 'string'
+          ? [`--manifest=${path.resolve(options.manifest)}`]
+          : [])
       );
     },
 
@@ -542,8 +608,10 @@ export async function runQualification({
   log = console.log,
   sleep,
   portBusy,
+  portHolder,
   pulseMs = 30_000,
-  walkerAlive
+  walkerAlive,
+  stopWalker
 }) {
   if (!/^[a-f0-9]{40}$/u.test(options.sha ?? '')) throw new Error('QUALIFY_SHA_REQUIRED');
   for (const name of ['ref', 'version', 'build-id', 'record-dir'])
@@ -551,15 +619,19 @@ export async function runQualification({
       throw new Error(`QUALIFY_RELEASE_${name.toUpperCase().replace('-', '_')}_REQUIRED`);
   mkdirSync(root, { recursive: true });
   // Before the state is read: what a living walk wrote is not this walk's to change.
-  const giveBack = takeWalk(root, walkerAlive);
+  const giveBack = await takeWalk(root, {
+    local: Boolean(options.local),
+    alive: walkerAlive,
+    stop: stopWalker
+  });
   try {
-    return await walk({ options, root, run, log, sleep, portBusy, pulseMs });
+    return await walk({ options, root, run, log, sleep, portBusy, portHolder, pulseMs });
   } finally {
     giveBack();
   }
 }
 
-async function walk({ options, root, run, log, sleep, portBusy, pulseMs }) {
+async function walk({ options, root, run, log, sleep, portBusy, portHolder, pulseMs }) {
   const state = readState(root) ?? { schemaVersion: 1, sha: options.sha, phases: {} };
   if (state.sha !== options.sha) throw new Error('QUALIFY_RELEASE_ROOT_OF_ANOTHER_SOURCE');
   const only = typeof options.only === 'string' ? options.only.split(',') : [];
@@ -583,7 +655,17 @@ async function walk({ options, root, run, log, sleep, portBusy, pulseMs }) {
     state.updatedAt = new Date().toISOString();
     writeState(root, state);
   };
-  const actions = phaseActions({ options, root, state, run, log, sleep, portBusy, save });
+  const actions = phaseActions({
+    options,
+    root,
+    state,
+    run,
+    log,
+    sleep,
+    portBusy,
+    portHolder,
+    save
+  });
   const failed = new Set();
   const running = new Map();
   save();
