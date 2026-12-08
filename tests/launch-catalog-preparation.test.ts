@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  createCatalogReadinessWarmer,
   isLaunchCatalogReady,
   readLaunchPreparation
 } from '../apps/web/src/team/launches/preparation';
@@ -130,4 +131,50 @@ it('bounds a stalled preflight and removes its cancellation listener', async () 
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe('catalog readiness read ahead of the press', () => {
+  it('answers the press from the read made while the form was filled in', async () => {
+    const read = vi.fn(async () => true);
+    const warmer = createCatalogReadinessWarmer(read);
+    warmer.warm();
+    warmer.warm();
+    await expect(warmer.read()).resolves.toBe(true);
+    await expect(warmer.read()).resolves.toBe(true);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads again after «not ready» or a failure, so a stale refusal is never shown', async () => {
+    const read = vi
+      .fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(true);
+    const warmer = createCatalogReadinessWarmer(read);
+    warmer.warm();
+    await expect(warmer.read()).rejects.toThrow('offline');
+    await expect(warmer.read()).resolves.toBe(true);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not believe an old answer, nor wait on one that never came', async () => {
+    vi.useFakeTimers();
+    try {
+      const read = vi
+        .fn<() => Promise<boolean>>()
+        .mockReturnValueOnce(new Promise<boolean>(() => {}))
+        .mockResolvedValue(true);
+      const warmer = createCatalogReadinessWarmer(read);
+      warmer.warm();
+      vi.advanceTimersByTime(8_000);
+      await expect(warmer.read()).resolves.toBe(true);
+      warmer.warm();
+      await vi.advanceTimersByTimeAsync(0);
+      vi.advanceTimersByTime(90_000);
+      warmer.warm();
+      expect(read).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

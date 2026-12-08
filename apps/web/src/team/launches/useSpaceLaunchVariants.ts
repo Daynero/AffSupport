@@ -40,17 +40,22 @@ export function spaceLaunchVariantSets(
  */
 const QUIET = new Set([SPACE_VARIANTS_UNREACHABLE, 'NOT_FOUND', 'PERMISSION_DENIED']);
 
+/**
+ * Hands the Launch's sets to this computer's Soty while the Launch is open. Answers whether the
+ * page is waiting for Soty — a pass found it gone and none has reached it since — which the
+ * progress says in so many words (LaunchGenerationProgress, `sotyAway`).
+ */
 export function useSpaceLaunchVariants(input: {
   teamId: string;
   generation: LaunchGeneration | null | undefined;
   onMade(): void;
   onStopped(code: string): void;
-}): void {
+}): boolean {
   const space = useCatalogFeedSpace(input.teamId);
   // Another member's sets are never theirs to hand over: stop asking for this generation.
   const [refused, setRefused] = useState<string | null>(null);
   const sets = space ? spaceLaunchVariantSets(input.generation) : [];
-  useSpaceCatalogVariantRunner({
+  return useSpaceCatalogVariantRunner({
     active: sets.length > 0 && refused !== input.generation?.id,
     teamId: input.teamId,
     sets,
