@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LaunchSpace } from '../apps/web/src/team/launches/LaunchSpace';
 import { teamApi } from '../apps/web/src/api/team';
@@ -148,11 +148,24 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
     config,
     onChange,
     disabled,
-    accountAssignment
+    accountAssignment,
+    sourceNotice
   }: {
     accountAssignment?: React.ReactNode;
-    config: { originalUrl: string; age: number; launchDate: string; maxBudget: number };
-    onChange: (patch: { age?: number; originalUrl?: string; offerId?: string }) => void;
+    sourceNotice?: React.ReactNode;
+    config: {
+      originalUrl: string;
+      age: number;
+      launchDate: string;
+      maxBudget: number;
+      notes?: Array<{ id: string; title: string; text: string }>;
+    };
+    onChange: (patch: {
+      age?: number;
+      originalUrl?: string;
+      offerId?: string;
+      notes?: Array<{ id: string; title: string; text: string }>;
+    }) => void;
     disabled: boolean;
   }) => {
     React.useEffect(() => {
@@ -161,10 +174,29 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
     return (
       <div>
         {accountAssignment}
+        {sourceNotice}
         {config.originalUrl}
         <span>Age: {config.age}</span>
         <span>Date: {config.launchDate}</span>
         <span>Max budget: {config.maxBudget}</span>
+        <span>Notes: {(config.notes ?? []).map(note => note.text).join('|')}</span>
+        <button
+          disabled={disabled}
+          onClick={() =>
+            onChange({
+              notes: [
+                ...(config.notes ?? []),
+                {
+                  id: '79999999-0000-4000-8000-0000000000e1',
+                  title: 'Pixel',
+                  text: 'SYNTHETIC_NOTE'
+                }
+              ]
+            })
+          }
+        >
+          Add note
+        </button>
         <button disabled={disabled} onClick={() => onChange({ age: 50 })}>
           Age 50
         </button>
@@ -1810,14 +1842,21 @@ it('saves the newly selected offer after an uncertain save of the previous one (
     { id: current.draft.offerId, value: 'Offer A', updatedAt: 'now' },
     { id: OFFER_B, value: 'Offer B', updatedAt: 'now' }
   ];
+  // Offer B has no profile until the second save writes one; the form reads it back.
+  let savedB = false;
   seams.defaults.mockImplementation(async (_team, offerId) =>
     offerId === current.draft.offerId
       ? { config: current.draft, subConfig: launchConfig().subConfig, version: '17' }
-      : null
+      : offerId === OFFER_B && savedB
+        ? { config: current.draft, subConfig: launchConfig().subConfig, version: '1' }
+        : null
   );
   seams.setDefaults
     .mockRejectedValueOnce(new TeamApiError('INVALID_RESPONSE', false))
-    .mockResolvedValueOnce({ version: '1' });
+    .mockImplementationOnce(async () => {
+      savedB = true;
+      return { version: '1' };
+    });
   render(<LaunchSpace teamId={TEAM} query={query} />);
   const save = await screen.findByRole('button', { name: 'Save for offer' });
   await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
@@ -2637,3 +2676,144 @@ it('makes a task of the selected launches, names them in its brief and opens it'
     createTask.mockRestore();
   }
 });
+
+it('an offer saved from a generated launch keeps the note added after generation, and a new launch with that offer gets it', async () => {
+  seams.edit = true;
+  seams.manage = true;
+  const config = launchConfig({ offerId: OFFER_B });
+  const preview = launchPreview(config, launchSources);
+  if (!preview.ok) throw new Error('fixture');
+  let current: LaunchDetail = {
+    ...detail(config.originalUrl),
+    draft: config,
+    generation: {
+      id: 'generation',
+      requestKey: 'request',
+      inputVersion: '1',
+      state: 'succeeded',
+      stage: 'result_committed',
+      stateVersion: '2',
+      progress: null,
+      errorCode: null,
+      childOperationIds: []
+    },
+    activeRevision: {
+      id: 'generated-revision',
+      revisionNo: 1,
+      kind: 'generated',
+      config,
+      sources: launchSources,
+      baselineRevisionId: null,
+      baseline: preview.value,
+      overrides: {},
+      catalog: null,
+      createdAt: '2026-12-08T10:00:00Z'
+    }
+  } as LaunchDetail;
+  seams.offers = [{ id: config.offerId, value: 'Offer A', updatedAt: 'now' }];
+  let saved: { config: typeof config; subConfig: typeof config.subConfig; version: string } | null =
+    null;
+  seams.defaults.mockImplementation(async (_team: string, offerId?: string) =>
+    offerId === config.offerId ? saved : null
+  );
+  seams.setDefaults.mockImplementation(
+    async (_team: string, _version: string | null, _key: string, values: typeof config) => {
+      saved = { config: values, subConfig: values.subConfig, version: '2' };
+      return { version: '2' };
+    }
+  );
+  seams.detail.mockImplementation(async () => current);
+  seams.save.mockImplementation(async (input: { config: typeof config }) => {
+    current = { ...current, version: String(Number(current.version) + 1), draft: input.config };
+    return { id: current.id, version: current.version };
+  });
+  const view = render(<LaunchSpace teamId={TEAM} query={query} />);
+  const add = await screen.findByRole('button', { name: 'Add note' });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(add);
+  expect(screen.getByText('Notes: SYNTHETIC_NOTE')).toBeTruthy();
+  const save = screen.getByRole('button', { name: 'Save for offer' });
+  await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(save);
+  await screen.findByText('Offer settings saved');
+  expect(seams.setDefaults).toHaveBeenCalledOnce();
+  expect(seams.setDefaults.mock.calls[0][3].notes).toEqual([
+    expect.objectContaining({ text: 'SYNTHETIC_NOTE' })
+  ]);
+  expect(seams.setDefaults.mock.calls[0][4]).toBe(OFFER_B);
+  view.unmount();
+
+  // A new launch that picks the same offer is offered the saved settings, note included.
+  const NEW = '79999999-0000-4000-8000-0000000000e2';
+  let created: LaunchDetail | null = null;
+  seams.save.mockImplementation(async (input: { config: typeof config }) => {
+    created = {
+      ...detail(input.config.originalUrl ?? ''),
+      id: NEW,
+      version: String(Number(created?.version ?? '0') + 1),
+      draft: input.config
+    } as LaunchDetail;
+    return { id: NEW, version: created.version };
+  });
+  seams.detail.mockImplementation(async () => created);
+  const { useBrowserRoute } = await import('../apps/web/src/lib/navigation');
+  const { buildTeamRoute, parseTeamRoute } = await import('../apps/web/src/team/routes');
+  window.history.replaceState(
+    {},
+    '',
+    buildTeamRoute({
+      spaceId: TEAM,
+      section: 'launches',
+      query: { ...query, launchId: 'new', launchTab: 'settings' }
+    })
+  );
+  function Host() {
+    const parsed = parseTeamRoute(useBrowserRoute());
+    return parsed?.kind === 'space' ? <LaunchSpace teamId={TEAM} query={parsed.query} /> : null;
+  }
+  try {
+    const fresh = render(<Host />);
+    const choose = await screen.findByRole('button', { name: 'Choose Offer B' });
+    await waitFor(() => expect((choose as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByText('Notes:')).toBeTruthy();
+    // Choosing the offer is the first edit: autosave creates the launch while the profile is read.
+    fireEvent.click(choose);
+    const proposal = await screen.findByRole('status', { name: /^Apply the .*settings\?$/ });
+    fireEvent.click(within(proposal).getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText('Notes: SYNTHETIC_NOTE')).toBeTruthy();
+    await waitFor(() =>
+      expect(seams.save.mock.calls.at(-1)?.[0].config.notes).toEqual([
+        expect.objectContaining({ text: 'SYNTHETIC_NOTE' })
+      ])
+    );
+    fresh.unmount();
+  } finally {
+    window.history.replaceState({}, '', '/');
+  }
+}, 30_000);
+
+it('says beside the buttons when the offer profile did not keep the note, instead of a silent success', async () => {
+  seams.edit = true;
+  seams.manage = true;
+  const config = launchConfig({ offerId: OFFER_B });
+  seams.offers = [{ id: OFFER_B, value: 'Offer B', updatedAt: 'now' }];
+  seams.detail.mockResolvedValue({ ...detail(config.originalUrl), draft: config });
+  seams.save.mockImplementation(async () => ({ id: LAUNCH, version: '2' }));
+  // The write answers, but the stored profile comes back without the note.
+  seams.defaults.mockImplementation(async (_team: string, offerId?: string) =>
+    offerId ? { config: launchConfig(), subConfig: config.subConfig, version: '3' } : null
+  );
+  seams.setDefaults.mockResolvedValue({ version: '3' });
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  const add = await screen.findByRole('button', { name: 'Add note' });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(add);
+  const save = screen.getByRole('button', { name: 'Save for offer' });
+  await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(save);
+  const alert = await screen.findByText('The offer settings were not saved. Try again.', {
+    selector: '[role="alert"]'
+  });
+  expect(alert.closest('.launch-defaults-actions')).toBeTruthy();
+  expect(screen.queryByText('Offer settings saved')).toBeNull();
+}, 30_000);

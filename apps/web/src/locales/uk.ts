@@ -1031,6 +1031,8 @@ export const uk: Record<keyof typeof en, string> = {
   launchesDefaultsRetryShort: 'Повторити',
   launchesDefaultsOfferSaved: 'Налаштування офера збережено',
   launchesDefaultsGeneralSaved: 'Загальні налаштування збережено',
+  launchesDefaultsOfferSaveFailed: 'Налаштування для офера не збережено. Спробуйте ще раз.',
+  launchesDefaultsGeneralSaveFailed: 'Загальні налаштування не збережено. Спробуйте ще раз.',
   launchesDefaultsOfferConflict: 'Налаштування офера «{value}» змінилися',
   launchesDefaultsOfferMissing: 'Для цього офера немає збережених налаштувань.',
   launchesConflictTitle: 'Запуск змінився в іншій сесії',

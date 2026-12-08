@@ -171,3 +171,16 @@ it('does not render result notes for a title-only or empty collection and respec
   expect(screen.getByRole('textbox', { name: 'Note 1 text' })).toHaveProperty('disabled', true);
   expect(screen.getByRole('button', { name: 'Add note' })).toHaveProperty('disabled', true);
 });
+it('says on the closed section how many notes the launch has, so applied offer notes are seen', () => {
+  const view = render(<LaunchNotesEditor notes={[]} onChange={vi.fn()} disabled={false} />);
+  const section = screen.getByRole('button', { name: 'Notes' });
+  expect(section.textContent).toBe('Notes');
+  view.rerender(
+    <LaunchNotesEditor
+      notes={[note, { ...note, id: '80000000-0000-4000-8000-000000000002' }]}
+      onChange={vi.fn()}
+      disabled={false}
+    />
+  );
+  expect(screen.getByRole('button', { name: 'Notes' }).textContent).toBe('Notes2');
+});
