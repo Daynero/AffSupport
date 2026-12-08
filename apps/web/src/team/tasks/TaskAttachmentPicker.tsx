@@ -564,6 +564,17 @@ export function TaskAttachmentPicker({
                           isAttached || unavailable ? ' is-unavailable' : ''
                         }`}
                         data-material-id={material.id}
+                        // The whole tile is the target, caption included (bug 1.8.2): only the
+                        // picture was a button, so a press on the name or the facts did nothing
+                        // and, bubbling on through the dialog's portal, reached the launch's
+                        // drop zone. The picture button stays the one control for the keyboard.
+                        onClick={event => {
+                          if (isAttached || unavailable !== null) return;
+                          if (event.target instanceof Element && event.target.closest('button'))
+                            return;
+                          event.stopPropagation();
+                          press(material);
+                        }}
                       >
                         <Button
                           variant="ghost"
