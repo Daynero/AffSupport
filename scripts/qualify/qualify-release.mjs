@@ -75,7 +75,15 @@
  *   node scripts/qualify/qualify-release.mjs status --root=<dir>
  */
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,6 +98,13 @@ export { QUALIFY_WORKFLOWS };
 
 /** What a hosted Mac can give a scenario; everything else needs this Mac. */
 export const HOSTED_CAPABILITIES = Object.freeze(['entitlement', 'apple-events']);
+
+/** What decides how a fixture is signed: read from the qualified commit, not this checkout. */
+export const SIGNING_SOURCE = Object.freeze([
+  'scripts/sign-mac-app.sh',
+  'packaging',
+  'config/native-updates.json'
+]);
 
 /**
  * Each phase, what must be done before it, what it needs from outside, and how long it
@@ -323,6 +338,38 @@ export function phaseActions({
   const node = (script, ...args) => run(process.execPath, [script, ...args], { cwd: repo });
   const gh = (...args) => run('gh', args, { cwd: repo });
   const betaEnv = path.resolve(options.env ?? path.join(repo, '.env.beta'));
+  /**
+   * The signer, its profiles and the updater pins as the qualified commit holds them.
+   * This checkout is the qualification's tooling and need not be that commit: a
+   * release's runner works from wherever it was started. What decides how a fixture is
+   * signed is therefore taken from the commit itself, once, into the root.
+   */
+  const signingSource = async () => {
+    const source = path.join(root, 'signing-source');
+    if (existsSync(source)) return source;
+    const git = (...args) => run('git', args, { cwd: repo });
+    try {
+      await git('cat-file', '-e', `${sha}^{commit}`);
+    } catch {
+      await git('fetch', '--quiet', 'origin', sha);
+    }
+    const partial = `${source}.partial`;
+    const tar = `${source}.tar`;
+    rmSync(partial, { recursive: true, force: true });
+    mkdirSync(partial, { recursive: true });
+    await git('archive', '--format=tar', `--output=${tar}`, sha, ...SIGNING_SOURCE);
+    await run('/usr/bin/tar', ['-xf', tar, '-C', partial], { cwd: repo });
+    rmSync(tar, { force: true });
+    // The updater's signing tool is unpacked from a pinned archive kept beside where
+    // the signer stands: the one this checkout already holds, not a second download.
+    const cache = path.join(repo, 'release/.cache');
+    if (existsSync(cache)) {
+      mkdirSync(path.join(partial, 'release'), { recursive: true });
+      symlinkSync(cache, path.join(partial, 'release/.cache'));
+    }
+    renameSync(partial, source);
+    return source;
+  };
   const uploadFixtures = () =>
     node(
       'scripts/qualify/fixtures-release.mjs',
@@ -455,7 +502,13 @@ export function phaseActions({
     async finish() {
       await run(
         '/bin/zsh',
-        ['scripts/qualify/finish-fixtures.sh', path.join(root, 'incoming-fixtures'), root, betaEnv],
+        [
+          'scripts/qualify/finish-fixtures.sh',
+          path.join(root, 'incoming-fixtures'),
+          root,
+          betaEnv,
+          await signingSource()
+        ],
         { cwd: repo }
       );
     },

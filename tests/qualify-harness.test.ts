@@ -19,6 +19,7 @@ import {
   HOSTED_CAPABILITIES,
   PHASES,
   QUALIFY_WORKFLOWS,
+  SIGNING_SOURCE,
   takeWalk,
   describeState,
   exitCode,
@@ -1191,6 +1192,48 @@ describe('qualification of a release, as one command', () => {
     expect(exitCode({ finished: false, failed: ['trust', 'record'], state: state(refused) })).toBe(
       1
     );
+  });
+
+  it('signs the fixtures as the qualified commit says, whatever checkout it runs from', async () => {
+    // A release's runner works from wherever it was started. The signer, its profiles
+    // and the updater pins are read from the commit; the rest is this checkout's tooling.
+    expect(SIGNING_SOURCE).toEqual([
+      'scripts/sign-mac-app.sh',
+      'packaging',
+      'config/native-updates.json'
+    ]);
+    const source = path.join(root, 'q/signing-source');
+    const { asked, run } = stand();
+    await go(run, { only: 'open,build,finish' });
+    const archive = asked.findIndex(line => line.startsWith('git archive'));
+    const finish = asked.findIndex(line => line.includes('finish-fixtures.sh'));
+    expect(asked[archive]).toMatch(
+      new RegExp(`${SHA} scripts/sign-mac-app\\.sh packaging config/native-updates\\.json$`, 'u')
+    );
+    expect(asked[finish].endsWith(` ${source}`)).toBe(true);
+    expect(archive).toBeGreaterThan(-1);
+    expect(finish).toBeGreaterThan(archive);
+    expect(asked.some(line => line.startsWith('git fetch'))).toBe(false);
+
+    // A commit this checkout does not hold is fetched; the export is made once.
+    await rm(path.join(root, 'q'), { recursive: true });
+    const first = stand(line =>
+      line.startsWith('git cat-file')
+        ? new Error('missing')
+        : line.includes('finish-fixtures.sh')
+          ? new Error('NOTARY_REJECTED')
+          : undefined
+    );
+    await go(first.run, { only: 'open,build,finish' });
+    expect(first.asked).toContain(`git fetch --quiet origin ${SHA}`);
+    const second = stand();
+    await go(second.run, { only: 'open,build,finish' });
+    expect(second.asked.some(line => line.startsWith('git '))).toBe(false);
+    expect(second.asked.some(line => line.includes('finish-fixtures.sh'))).toBe(true);
+
+    const script = await readFile('scripts/qualify/finish-fixtures.sh', 'utf8');
+    expect(script).toContain('zsh "$signing/scripts/sign-mac-app.sh" "$app"');
+    expect(script).toContain('(cd "$signing"; node "$repo/scripts/sign-native-update.mjs"');
   });
 
   it('removes the packages only when they are a copy under its own root, and only after the proofs', async () => {

@@ -9,10 +9,18 @@
 # the beta updater key. Then make the forged candidate from B and pre-sign what
 # the hosted scenario runs will need (manifests, entitlements).
 #
-# Usage: zsh scripts/qualify/finish-fixtures.sh <downloaded artifacts> <qualification root> [<.env.beta>]
+# Usage: zsh scripts/qualify/finish-fixtures.sh <downloaded artifacts> <qualification root> [<.env.beta>] [<signing source>]
 #   <downloaded artifacts>/fixture-<arch>-<role>/  the hosted build's zip and signing.json
 #   <qualification root>/builds/<arch>/<role>/     the finished archive and its descriptor
 #   <.env.beta>                                    this machine's beta profile (default ./.env.beta)
+#   <signing source>                               where the signer, its profiles and the updater
+#                                                  pins are read (default: this checkout)
+#
+# The fixtures were built from one commit. The checkout this runs from need not be that
+# commit -- a release's runner works from wherever it was started -- so the three things
+# that decide how an app is signed can be given as that commit holds them:
+# scripts/sign-mac-app.sh, packaging/ and config/native-updates.json. Everything else
+# here is the qualification's tooling and comes from this checkout.
 #
 # Light on the machine: the compiling was done elsewhere. Notarization is Apple's
 # time, not this Mac's.
@@ -22,9 +30,12 @@ fail() { print -u2 -- "$1${2:+: $2}"; exit 1; }
 # the runner first; outside one this does nothing (scripts/release-admission.zsh).
 source "$PWD/scripts/release-admission.zsh"
 release_require_admission
-incoming=${1:-}; root=${2:-}; beta_env=${3:-.env.beta}
+incoming=${1:-}; root=${2:-}; beta_env=${3:-.env.beta}; signing=${4:-$PWD}
 [[ -d "$incoming" && -n "$root" ]] || fail FIXTURE_FINISH_INPUT_INVALID "expected <downloaded artifacts> <qualification root>"
-incoming=${incoming:A}; mkdir -p "$root"; root=${root:A}
+incoming=${incoming:A}; mkdir -p "$root"; root=${root:A}; repo=${PWD:A}; signing=${signing:A}
+for needed in scripts/sign-mac-app.sh packaging/macos/entitlements config/native-updates.json; do
+  [[ -e "$signing/$needed" ]] || fail FIXTURE_FINISH_INPUT_INVALID "the signing source $signing holds no $needed"
+done
 # The entitlements the scenarios present are signed here, with this machine's beta key. A
 # fixture built to trust another key would refuse every one of them an hour later.
 [[ -f "$beta_env" ]] || fail FIXTURE_FINISH_INPUT_INVALID "no beta profile at $beta_env"
@@ -64,13 +75,14 @@ for spec in "arm64 A" "arm64 B" "arm64 C" "x64 A" "x64 B"; do
   /usr/bin/strings -a "$app/Contents/MacOS/SotyBetaAgent" | /usr/bin/grep -qF -- "$entitlement_key" \
     || fail FIXTURE_FINISH_FOREIGN_ENTITLEMENT_KEY "$arch $role does not trust this machine's beta entitlement key"
   mkdir -p "$out"
-  zsh scripts/sign-mac-app.sh "$app" > "$out/signing.finished.json"
+  zsh "$signing/scripts/sign-mac-app.sh" "$app" > "$out/signing.finished.json"
   node scripts/chain-macos-signing.mjs merge "$from/signing.json" "$out/signing.finished.json" > "$out/signing.json"
   rm -f "$out/signing.finished.json"
   archive="$out/${built[1]:t}"
   ditto -c -k --keepParent "$app" "$archive"
   (cd "$out"; shasum -a 256 "${archive:t}" > "${archive:t}.sha256")
-  node scripts/sign-native-update.mjs "$archive" "$app" "macos-$arch" beta
+  # From the signing source: the tool reads the updater pins beside where it stands.
+  (cd "$signing"; node "$repo/scripts/sign-native-update.mjs" "$archive" "$app" "macos-$arch" beta)
   rm -rf "$work"
   print "finished $arch $role ${archive:t}"
 done
