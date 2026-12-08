@@ -1,22 +1,94 @@
-# A dispatch wrapper over the release form.
+name: Qualify macOS minimum
+run-name: min-os ${{ inputs.release_tag }}
+
+# Does a published Mac package run on the oldest macOS its users may have.
 #
-# It used to spell out its own two commands, which meant the manual
-# "does a release build still work" check was a different set of gates from the
-# release itself — and the difference was invisible until the day it mattered.
-name: Build test release
-on: { workflow_dispatch: {} }
+# The update descriptor of a release names a minimum macOS computed from the
+# bundled runtime's load commands; 1.8.1's arm64 descriptor says 15.5 while
+# Info.plist promises 13.0. A Mac below the descriptor's minimum refuses the
+# update (APP_UPDATE_WRONG_TARGET) -- and nobody had looked at whether the
+# package works there at all. This runs the release's own archive on hosted
+# Macs of several macOS versions and writes down what happens
+# (scripts/qualify/min-os-probe.mjs).
+#
+# What it cannot do: GitHub retired its macOS 14 images on 2 November 2026, and
+# the oldest hosted arm64 Mac now runs 15.x above that minimum. So this proves
+# that a package starts where it says it does, and reads the minimum it
+# declares; whether it starts *below* a declared minimum has to be run on a
+# real Mac of that age (the same script, `--tag` and `--arch`, no checkout of
+# anything else needed).
+#
+# It reads a public release asset. It is given no secret, writes nothing to the
+# repository, and publishes nothing.
+#
+# Dispatch only: nothing a fork can send starts it.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Published release whose Mac archives are probed'
+        required: true
+        type: string
+        default: v1.8.1
+      require_start:
+        description: 'Fail a job whose macOS cannot use the package (the form a gate uses)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: qualify-macos-min-os-${{ inputs.release_tag }}
+  cancel-in-progress: true
+
 jobs:
-  package:
-    runs-on: macos-15
-    timeout-minutes: 45
+  probe:
+    name: ${{ matrix.arch }} on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest hosted arm64 Mac there is.
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-26
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      MACOS_RUNNER_LABEL: ${{ matrix.runner }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      ARCH: ${{ matrix.arch }}
+      REQUIRE_START: ${{ inputs.require_start }}
     steps:
+      - name: Refuse a malformed tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::release_tag must look like v1.8.1"; exit 1; }
+
       - uses: actions/checkout@v5
+
       - uses: actions/setup-node@v5
-        with: { node-version-file: .nvmrc, cache: npm }
-      - run: npm ci
-      - run: node scripts/verify-all.mjs --form=release
-      - run: echo "Packaging intentionally requires owner-approved FFmpeg/FFprobe artifacts and PUBLIC_SITE_ORIGIN; see README."
+        with:
+          node-version-file: .nvmrc
+
+      - name: Probe the package on this macOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          require=""
+          if [[ "$REQUIRE_START" == "true" ]]; then require="--require-start"; fi
+          node scripts/qualify/min-os-probe.mjs --tag="$RELEASE_TAG" --arch="$ARCH" --out="$RUNNER_TEMP/min-os" $require
+          cat "$RUNNER_TEMP/min-os/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: min-os-${{ matrix.runner }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/min-os/*
+          if-no-files-found: warn
+          retention-days: 14
