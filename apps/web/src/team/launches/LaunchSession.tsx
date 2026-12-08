@@ -17,6 +17,7 @@ import {
   parseLaunchConfig,
   parseLaunchOverrides,
   type LaunchDetail,
+  type LaunchDraft,
   type LaunchConfig,
   type LaunchSourceSnapshot,
   type LaunchOverrides,
@@ -87,6 +88,11 @@ import { launchCreativesRefusal } from './launchCreativesRefusal';
 export { preloadLaunchEditor } from './DeferredLaunchEditor';
 // Opened from the board, but loaded with this chunk (see DeferredQuickCatalogs).
 export { QuickCatalogs } from './QuickCatalogs';
+
+/** Two note lists hold the same notes; an absent list is an empty one. */
+function sameNotes(left: LaunchDraft['notes'], right: LaunchDraft['notes']): boolean {
+  return launchValuesEqual(left ?? [], right ?? []);
+}
 
 /** The editor label of each field a parse or preview refusal can name. */
 const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
@@ -290,6 +296,9 @@ export function LaunchSession({
   } | null>(null);
   const [suppress, setSuppress] = useState(false);
   const [defaultsFeedback, setDefaultsFeedback] = useState<string | null>(null);
+  /* A failed profile save is said beside its buttons: the launch-wide alert sits at the top of
+     the form, and is hidden while a generation carries its own error (1.8.2, owner). */
+  const [defaultsError, setDefaultsError] = useState<string | null>(null);
   useEffect(() => setDefaultsFeedback(null), [draft.config]);
   const defaultsObservation = useRef<ReturnType<typeof observeLaunchDefaults> | null>(null);
   useEffect(() => () => defaultsObservation.current?.finish('cancelled'), []);
@@ -1587,6 +1596,7 @@ export function LaunchSession({
       const intended = defaultsIntent.current!;
       defaultsRunning.current = intended[4] ? 'offer' : 'workspace';
       setDefaultsFeedback(null);
+      setDefaultsError(null);
       const observation = observeLaunchDefaults(
         'save',
         intended[4] ? 'offer' : 'workspace',
@@ -1596,6 +1606,11 @@ export function LaunchSession({
         const result = await launchMutation({ flowId: intended[2] }, 'save_defaults', () =>
           launchApi.setDefaults(...intended)
         );
+        // The note is the field people check first in a new launch: read the profile back and
+        // say so when it did not keep what was sent, instead of a success that is not one.
+        const stored = await launchApi.defaults(intended[0], intended[4]);
+        if (!stored || !sameNotes(stored.config.notes, intended[3].notes))
+          throw new TeamApiError('INVALID_RESPONSE', true);
         defaultsIntent.current = null;
         if (!inputAuthority.current.mounted) {
           observation.finish('cancelled');
@@ -1627,6 +1642,13 @@ export function LaunchSession({
         defaultsObservation.current = observation;
       } catch (error) {
         observation.finish('failure', error);
+        if (inputAuthority.current.mounted) {
+          const text = t(
+            intended[4] ? 'launchesDefaultsOfferSaveFailed' : 'launchesDefaultsGeneralSaveFailed'
+          );
+          setDefaultsError(text);
+          toasts?.push({ tone: 'error', text });
+        }
         throw error;
       }
     });
@@ -2273,19 +2295,25 @@ export function LaunchSession({
               onSave={saveDefaults}
               onRetry={offerDefaults.retry}
               feedback={
-                defaultsFeedback && (
-                  <p
-                    role="status"
-                    className="m-0 text-caption text-success-text"
-                    ref={node => {
-                      if (node) {
-                        defaultsObservation.current?.finish('success');
-                        defaultsObservation.current = null;
-                      }
-                    }}
-                  >
-                    {defaultsFeedback}
+                defaultsError ? (
+                  <p role="alert" className="m-0 text-caption text-error-text">
+                    {defaultsError}
                   </p>
+                ) : (
+                  defaultsFeedback && (
+                    <p
+                      role="status"
+                      className="m-0 text-caption text-success-text"
+                      ref={node => {
+                        if (node) {
+                          defaultsObservation.current?.finish('success');
+                          defaultsObservation.current = null;
+                        }
+                      }}
+                    >
+                      {defaultsFeedback}
+                    </p>
+                  )
                 )
               }
             />
