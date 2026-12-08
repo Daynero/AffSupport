@@ -26,7 +26,7 @@ export interface Shortcut {
   keys: string;
   labelKey: TranslationKey;
   /** Which part of the workspace listens for it. */
-  scope: 'workspace' | 'explorer' | 'task';
+  scope: 'workspace' | 'explorer' | 'task' | 'launch';
 }
 
 export const WORKSPACE_SHORTCUTS: readonly Shortcut[] = [
@@ -39,7 +39,8 @@ export const WORKSPACE_SHORTCUTS: readonly Shortcut[] = [
   { id: 'open', keys: 'enter', labelKey: 'shortcutOpen', scope: 'explorer' },
   { id: 'trash', keys: 'delete', labelKey: 'shortcutTrash', scope: 'explorer' },
   { id: 'clear', keys: 'escape', labelKey: 'shortcutClearSelection', scope: 'explorer' },
-  { id: 'move', keys: 'arrows', labelKey: 'shortcutMove', scope: 'explorer' }
+  { id: 'move', keys: 'arrows', labelKey: 'shortcutMove', scope: 'explorer' },
+  { id: 'generate', keys: 'mod+enter', labelKey: 'shortcutGenerateLaunch', scope: 'launch' }
 ];
 
 const BY_ID = new Map(WORKSPACE_SHORTCUTS.map(shortcut => [shortcut.id, shortcut]));

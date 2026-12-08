@@ -148,7 +148,6 @@ const PROFILE_FIELD_COPY: Readonly<Record<string, TranslationKey>> = {
   'catalog.productCount': 'assistantFieldProducts',
   'catalog.copyVideoToR2': 'assistantFieldR2',
   'catalog.restitchEnabled': 'assistantFieldRestitch',
-  originalUrl: 'assistantProfileUrl',
   buyerId: 'assistantProfileBuyer',
   launchDate: 'assistantProfileDate',
   'subConfig.sub1': 'assistantFieldSub1',

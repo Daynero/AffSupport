@@ -319,6 +319,7 @@ export function useLaunchGeneration(
     setBusy(true);
     setPendingStage(cancelRequested.current ? 'cancel' : 'validation');
     let acceptanceConfirmed = false;
+    let agentProbe: ReturnType<typeof agentCanRunSpaceVariants> | undefined;
     try {
       admissionGuard.current?.();
       if (!saveIntent.current && !request.current)
@@ -337,6 +338,13 @@ export function useLaunchGeneration(
       if (!request.current) {
         if (!saveIntent.current) throw new TeamApiError('INVALID_RESPONSE', false);
         const intended = saveIntent.current;
+        // This computer is asked while the draft is written, not after it.
+        if (
+          spaceVariations &&
+          intended.config.catalog?.catalogVideoProtocolVersion === 1 &&
+          intended.config.catalog.restitchEnabled
+        )
+          agentProbe = agentCanRunSpaceVariants();
         const saved = await active(launchReply(launchApi.save(intended)));
         if (attempt !== execution.current) return;
         requireRequestOwner();
@@ -386,7 +394,7 @@ export function useLaunchGeneration(
         launchLocalStage({ flowId, launchId: pending.id }, 'preparing');
         // T119: asked once per request, so a retry sends the same admission.
         if (pending.spaceRestitch && pending.spaceForeground === undefined)
-          pending.spaceForeground = (await agentCanRunSpaceVariants()) === 'yes';
+          pending.spaceForeground = (await (agentProbe ?? agentCanRunSpaceVariants())) === 'yes';
         pending.admissionDispatched = true;
         return withLaunchTransientRetry(
           () =>
