@@ -243,13 +243,35 @@ function fetchFixtures(root, tag) {
   return { tag, files: index.files.length };
 }
 
+/**
+ * Removes a git tag of a fixture draft's name, if somebody made one: publishing the
+ * draft would. None is the expected answer; any answer but «none» or «removed» is an error.
+ */
+function removeTag(tag) {
+  try {
+    gh(['api', '--silent', `repos/{owner}/{repo}/git/ref/tags/${tag}`], {
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+  } catch (error) {
+    const stderr = String(/** @type {{stderr?: unknown}} */ (error).stderr ?? '').trim();
+    if (/\(HTTP 404\)/u.test(stderr)) return false;
+    throw new Error(`QUALIFY_FIXTURES_TAG_LOOKUP_FAILED ${stderr.slice(0, 200)}`, { cause: error });
+  }
+  gh(['api', '--silent', '-X', 'DELETE', `repos/{owner}/{repo}/git/refs/tags/${tag}`]);
+  return true;
+}
+
 function remove(tag) {
   if (!TAG.test(tag)) throw new Error('QUALIFY_FIXTURES_TAG_INVALID');
   // Only ever the thing `open` or `create` made: a draft prerelease of this name. A draft
   // that is already gone is what was asked for, so deleting twice is not a failure.
-  if (!draft(tag)) return { deleted: tag, already: true };
-  gh(['release', 'delete', tag, '--yes', '--cleanup-tag']);
-  return { deleted: tag };
+  const existed = Boolean(draft(tag));
+  // Without --cleanup-tag: a draft has no tag until it is published, gh deletes the draft,
+  // then fails on the tag that never was -- and the caller is told a deletion that
+  // happened did not. The tag is looked for on its own, below.
+  if (existed) gh(['release', 'delete', tag, '--yes']);
+  const tagRemoved = removeTag(tag);
+  return existed ? { deleted: tag, tagRemoved } : { deleted: tag, already: true, tagRemoved };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -49,6 +49,9 @@
  *   --packages=<dir>  the release's Mac packages, for the trust proofs: each file
  *                     in <dir> or one directory below it (x64/), and the signed
  *                     manifest as <dir>/stable.json or --manifest=<file>.
+ *                     With --packages-owned the directory is a copy made for this
+ *                     qualification, under its root, and is removed once the proofs
+ *                     are written; anywhere else the flag is refused.
  *
  * Whoever watches reads `<root>/state.json`, and only reads it:
  *   updatedAt  written at least every 30 seconds while a walk is alive -- its pulse
@@ -64,7 +67,8 @@
  *
  * Usage:
  *   node scripts/qualify/qualify-release.mjs run --sha=<40 hex> --root=<dir> --ref=<branch>
- *        --version=<x.y.z> --build-id=<id> --record-dir=<dir> [--local] [--packages=<dir>]
+ *        --version=<x.y.z> --build-id=<id> --record-dir=<dir> [--local]
+ *        [--packages=<dir> [--packages-owned] [--manifest=<file>]]
  *        [--env=<.env.beta>] [--max-load=<n>] [--only=<phase>,...]
  *        [--builds-workflow=<file>] [--builds-ref=<branch>]
  *        [--scenarios-workflow=<file>] [--scenarios-ref=<branch>]
@@ -123,6 +127,16 @@ export function localRuns() {
 
 /** Every capability but a real Intel processor: what this Mac is, for the sweep. */
 export const LOCAL_CAPABILITIES = Object.freeze(NEEDS.filter(need => need !== 'intel'));
+
+/**
+ * Whether a packages directory is this qualification's to remove: only one strictly
+ * inside its root. A release's own `release/` never is, whatever flag came with it.
+ */
+export function ownedPackages(root, packages) {
+  if (typeof packages !== 'string' || !packages) return false;
+  const inside = path.relative(path.resolve(root), path.resolve(packages));
+  return Boolean(inside) && !inside.startsWith('..') && !path.isAbsolute(inside);
+}
 
 /**
  * What can start now, and why the rest cannot.
@@ -528,16 +542,33 @@ export function phaseActions({
       );
     },
 
-    async trust() {
+    async trust(phase) {
+      const packages = path.resolve(options.packages);
+      const owned = Boolean(options['packages-owned']);
+      // A walk that was stopped between the proofs and the note that they are written
+      // finds its own copy already removed: the proofs are there, and that is the phase.
+      if (owned && !existsSync(packages) && existsSync(path.join(evidence, 'trust/trust.json'))) {
+        phase.packages = 'removed';
+        return;
+      }
       await node(
         'scripts/qualify/qualify.mjs',
         'trust',
-        `--packages=${path.resolve(options.packages)}`,
+        `--packages=${packages}`,
         `--evidence=${evidence}`,
         ...(typeof options.manifest === 'string'
           ? [`--manifest=${path.resolve(options.manifest)}`]
           : [])
       );
+      if (!owned) return;
+      // Three quarters of a gigabyte nothing reads again, on a disk that has no room for
+      // it. A copy that will not go is said, not a reason to call the proofs unwritten.
+      try {
+        rmSync(packages, { recursive: true });
+        phase.packages = 'removed';
+      } catch (error) {
+        phase.packages = `kept: ${error instanceof Error ? error.message : String(error)}`;
+      }
     },
 
     async record(phase) {
@@ -617,6 +648,8 @@ export async function runQualification({
   for (const name of ['ref', 'version', 'build-id', 'record-dir'])
     if (typeof options[name] !== 'string' || !options[name])
       throw new Error(`QUALIFY_RELEASE_${name.toUpperCase().replace('-', '_')}_REQUIRED`);
+  if (options['packages-owned'] && !ownedPackages(root, options.packages))
+    throw new Error('QUALIFY_RELEASE_PACKAGES_NOT_UNDER_ROOT');
   mkdirSync(root, { recursive: true });
   // Before the state is read: what a living walk wrote is not this walk's to change.
   const giveBack = await takeWalk(root, {
