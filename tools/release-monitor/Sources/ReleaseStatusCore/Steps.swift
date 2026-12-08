@@ -68,9 +68,11 @@ public enum StepCatalog {
   public static let cloudLanes: [String: String] = ["windows-ci": "windows_smoke", "macos-ci": "macos_package"]
 
   /// What a laned step still does on this Mac once its cloud build is ready:
-  /// for the Mac, signing, Apple's notarization and the DMG (Severus's
-  /// estimate, relspeed/runner 3bedb6e4). Learned from runs once there are some.
-  public static let laneTailSeconds: [String: Double] = ["macos_package": 13 * 60]
+  /// for the Mac, signing, Apple's notarization and the DMG of both
+  /// architectures. 37.7 min in the first real run with notarization
+  /// (trustproof-1796686887, 2026-12-08, the Mac under other load). Learned
+  /// from runs from the first one on.
+  public static let laneTailSeconds: [String: Double] = ["macos_package": 2262]
 
   /// "Windows" or "Mac": what a remote step builds.
   public static func platform(_ stepId: String) -> String { stepId == "macos_package" ? "Mac" : "Windows" }
