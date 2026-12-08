@@ -19,6 +19,8 @@ import { macosTrustPolicy } from '../../verify-macos-release-trust.mjs';
 import { releaseArtifactName } from '../../../packages/shared/dist/release.js';
 import { macosPaths } from '../macos-target.mjs';
 import { openMacScratch } from './mac-scratch.mjs';
+import { openQualificationLane, qualificationBeside } from './qualification-lane.mjs';
+import { readFrozenNativeUpdates } from './native-updates-plan.mjs';
 import {
   assertMacosBetaEvidence,
   validateWindowsEvidence,
@@ -33,7 +35,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execute } from './execute.mjs';
-import { ATTENDED_UNTIL, stepDefinition } from './steps.mjs';
+import { ATTENDED_UNTIL, STEP_IDS, stepDefinition } from './steps.mjs';
 import { applyBackendPlan } from './adapters/backend.mjs';
 import { rehearseBackendBeta } from './adapters/backend-beta.mjs';
 import { createSupabaseBackendAdapter } from './adapters/supabase-backend.mjs';
@@ -810,6 +812,35 @@ export async function createStepAdapter({
     [intelDmg, 'macos-x64']
   ];
   const macUpdateArtifacts = macArtifacts.map(([file, target]) => [file.replace(/\.dmg$/u, '.zip'), target]);
+
+  /**
+   * The qualification of the native updater rides beside a release that plans
+   * it, and is nothing to every other release (qualification-lane.mjs). The
+   * walks are started from `execute`, below; no step waits for one.
+   */
+  const qualification = openQualificationLane({
+    checkout: cwd,
+    env,
+    sourceSha,
+    version,
+    runnerRoot: runnerRoot(),
+    decision: readFrozenNativeUpdates(runDirectory(runId)),
+    allowRemote,
+    journal
+  });
+  const besideQualification = qualificationBeside(qualification, {
+    preflight: STEP_IDS[0],
+    lastStep: STEP_IDS[STEP_IDS.length - 1],
+    // What the second walk is handed as its own copy: the release's checkout
+    // is removed when the release has succeeded. Laid out as `release/` is.
+    files: () => [
+      ...[...macArtifacts, ...macUpdateArtifacts].map(([file, target]) => ({
+        from: path.join(cwd, file),
+        as: target === 'macos-x64' ? path.join('x64', path.basename(file)) : path.basename(file)
+      })),
+      { from: path.join(cwd, MANIFEST_PATH), as: 'stable.json' }
+    ]
+  });
   let windowsPublishedEvidence;
   /**
    * The build-only run that passed for this release, and the proof it left.
@@ -2554,7 +2585,7 @@ export async function createStepAdapter({
   };
 
   return {
-    async execute(stepId) {
+    execute: besideQualification(async stepId => {
       const step = steps[stepId];
       if (!step) return fail('INTENT_INVALID', `no adapter for release step ${stepId}`);
       // A dry configuration can walk the whole sequence without touching
@@ -2569,7 +2600,10 @@ export async function createStepAdapter({
           `${stepId} needs remote access, which this run disallows`
         );
       return step();
-    },
+    }),
+
+    /** The qualification walk this worker started last, or null (qualification-lane.mjs). */
+    qualification: () => qualification.current(),
 
     /**
      * The remote half of a step that can start with the run (steps.mjs `early`).
