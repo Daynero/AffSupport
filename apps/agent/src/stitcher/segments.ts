@@ -25,6 +25,7 @@ import {
   isStitchArgumentError
 } from '../ffmpeg/stitch-presets.js';
 import { imageOrientation } from './exif.js';
+import type { FittedFrameCache } from './fitted-frames.js';
 import { runTool, toolSucceeded, type ToolResult } from './run.js';
 
 export interface ScreenSegmentOptions {
@@ -38,6 +39,8 @@ export interface ScreenSegmentOptions {
   name: string;
   silenceBankPath: string | null;
   threads?: number | null;
+  /** Fitted pictures kept between runs; without it every run fits its own. */
+  frames?: FittedFrameCache | null;
   signal?: AbortSignal;
   onChild?: (child: ChildProcess) => void;
 }
@@ -83,13 +86,22 @@ export async function buildScreenSegment(options: ScreenSegmentOptions): Promise
   const framePath = path.join(options.workDir, `${options.name}-v-frame.raw`);
   let fitted = false;
   if (options.screen.frames > 2) {
-    const still = await runTool(
-      ffmpegPath,
-      buildScreenStillArgs({ ...videoOptions, frameOutput: framePath }),
-      run
-    ).catch(() => null);
-    if (still?.cancelled) return { ok: false, error: 'STITCH_CANCELLED' };
-    fitted = still !== null && toolSucceeded(still);
+    const stillArgs = buildScreenStillArgs({ ...videoOptions, frameOutput: framePath });
+    const fit = async (): Promise<HeldStep> => {
+      const still = await runTool(ffmpegPath, stillArgs, run).catch(() => null);
+      if (still?.cancelled) return 'cancelled';
+      return still !== null && toolSucceeded(still) ? 'ok' : 'failed';
+    };
+    // The same picture fitted by the same arguments is the same frame (see `FittedFrameCache`).
+    const step = options.frames
+      ? await options.frames.frame(
+          await options.frames.keyFor(options.imagePath, stillArgs, framePath),
+          framePath,
+          fit
+        )
+      : await fit();
+    if (step === 'cancelled') return { ok: false, error: 'STITCH_CANCELLED' };
+    fitted = step === 'ok';
   }
 
   /** `frames` pictures of this screen, encoded with the screen's own arguments. */

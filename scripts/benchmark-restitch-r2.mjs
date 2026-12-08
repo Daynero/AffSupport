@@ -40,6 +40,7 @@ import {
 } from '../apps/agent/src/team-bridge/restitch.js';
 import { spaceContentOfFile } from '../apps/agent/src/team-bridge/space-content.js';
 import { PreparedBodyCache } from '../apps/agent/src/stitcher/body-cache.js';
+import { FittedFrameCache } from '../apps/agent/src/stitcher/fitted-frames.js';
 import { HevcCompatibility } from '../apps/agent/src/stitcher/hevc-normalize.js';
 import { setActiveDiagnosticsLog } from '../apps/agent/src/server/diagnostics-log.js';
 
@@ -289,6 +290,7 @@ const restitch = createRestitchDelegate({
   // Three methods of the cache are all a run touches; the pictures are local files here.
   screenCache: /** @type {any} */ (screenCache),
   bodies: new PreparedBodyCache({ root: work }),
+  frames: new FittedFrameCache({ root: work }),
   compatibility: new HevcCompatibility({ root: work }),
   threads: () => null
 });

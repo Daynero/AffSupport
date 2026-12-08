@@ -45,6 +45,7 @@ import { runStitchPipeline, type StitchPipeline } from '../stitcher/pipeline.js'
 import { detectStitching, screensFromEmbedding } from '../stitcher/plan.js';
 import { probeSource } from '../stitcher/probe.js';
 import { PreparedBodyCache } from '../stitcher/body-cache.js';
+import { FittedFrameCache } from '../stitcher/fitted-frames.js';
 import type { TeamProcessDelegate, TeamProcessDelegateInput } from './process.js';
 import { ffmpegPath } from '../ffmpeg/tools.js';
 import { runTool, toolSucceeded } from '../stitcher/run.js';
@@ -83,6 +84,8 @@ export interface RestitchDelegateDeps {
     options: Readonly<RestitchDelegateOptions>
   ) => Promise<ScreenRecoveryProvider | null>;
   bodies?: PreparedBodyCache;
+  /** Fitted screen pictures, kept between the variations that draw the same picture. */
+  frames?: FittedFrameCache;
   pipeline?: StitchPipeline;
   threads?: () => number | null;
   compatibility?: Pick<HevcCompatibility, 'prepare'>;
@@ -258,6 +261,7 @@ export function createRestitchDelegate(
   deps: RestitchDelegateDeps
 ): TeamProcessDelegate & { lastDiscovery: () => RestitchDelegateDiscovery | null } {
   const bodies = deps.bodies ?? new PreparedBodyCache();
+  const frames = deps.frames ?? new FittedFrameCache();
   const pipeline = deps.pipeline ?? runStitchPipeline;
   const compatibility = deps.compatibility ?? new HevcCompatibility();
   let lastDiscovery: RestitchDelegateDiscovery | null = null;
@@ -501,7 +505,8 @@ export function createRestitchDelegate(
             resolved?.find(screen => screen.id === id)?.path ??
             deps.screenCache?.pathFor(id) ??
             (await deps.imagePathFor(id))),
-      bodies
+      bodies,
+      frames
     });
     if (!produced.ok) {
       const code =

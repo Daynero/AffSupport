@@ -25,6 +25,7 @@ import { audioShapeDisagreements, measureAudioShape } from './audio-shape.js';
 import { PreparedBodyCache } from './body-cache.js';
 import { buildScreenSegment } from './segments.js';
 import { ensureSilenceBank } from './silence.js';
+import type { FittedFrameCache } from './fitted-frames.js';
 import { runTool, toolSucceeded } from './run.js';
 import { stripMetadataInPlace } from '../files/strip-metadata.js';
 import { measureSegment, toleranceSeconds, verifyOutput } from './verify.js';
@@ -63,6 +64,8 @@ export interface PipelineContext {
   onJoinProgress?: (fraction: number) => void;
   imagePathFor: (id: string) => Promise<string | null>;
   bodies: PreparedBodyCache;
+  /** Fitted screen pictures kept between runs; a run without it fits its own. */
+  frames?: FittedFrameCache;
   /** The source's verified content identity, so equal bytes share one prepared body. */
   sourceIdentity?: string | null;
 }
@@ -257,6 +260,7 @@ export const runStitchPipeline: StitchPipeline = async context => {
       name,
       silenceBankPath,
       threads,
+      frames: context.frames ?? null,
       ...run
     });
   };

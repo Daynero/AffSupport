@@ -29,6 +29,13 @@ beta environment):
 - `stitcher/state.json` — settings and the last 50 runs.
 - `stitcher/silence/silence-<rate>-<channels>-<seconds>.aac` — reusable AAC silence banks.
 - `stitcher/bodies/<key>.mp4` — prepared bodies, LRU-evicted against a 4 GB ceiling.
+- `stitcher/frames/<key>.raw` — screen pictures already fitted to the frame, for the launches
+  of a space (`fitted-frames.ts`), LRU-evicted against a 256 MB ceiling. Each file is the raw
+  frame followed by its SHA-256, checked every time the frame is taken.
+
+The frame cache needs no format version: its key is the picture's bytes, the build of FFmpeg
+(size and modification time of the binary) and every argument of the fit, so a build that fits
+differently names its frames differently.
 
 The body cache key includes a **format version**. Bump `PREPARED_BODY_FORMAT` in
 `body-cache.ts` whenever how a body is produced changes, or a build that fixes a cut will
