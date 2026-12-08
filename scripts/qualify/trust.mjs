@@ -80,14 +80,22 @@ export function publishedFile(packages, name) {
 }
 
 /**
+ * The manifest the release signed: `<packages>/stable.json`, or the file named.
+ *
+ * @param {string} packages directory with the published packages
+ * @param {{manifest?: string}} [options]
+ */
+export function signedManifest(packages, { manifest: manifestFile } = {}) {
+  return JSON.parse(readFileSync(manifestFile ?? path.join(packages, 'stable.json'), 'utf8'));
+}
+
+/**
  * @param {string} packages directory with the published packages
  * @param {string} evidence qualification evidence root; proofs go to `<evidence>/trust`
  * @param {{manifest?: string}} [options] the signed manifest, when it is not `<packages>/stable.json`
  */
-export function trustProofs(packages, evidence, { manifest: manifestFile } = {}) {
-  const manifest = JSON.parse(
-    readFileSync(manifestFile ?? path.join(packages, 'stable.json'), 'utf8')
-  );
+export function trustProofs(packages, evidence, options = {}) {
+  const manifest = signedManifest(packages, options);
   const out = path.join(evidence, 'trust');
   mkdirSync(out, { recursive: true });
   // Unpacked beside the evidence, on its volume: the packages' directory is the release's.

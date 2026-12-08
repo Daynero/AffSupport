@@ -151,3 +151,60 @@ jobs:
           include-hidden-files: false
           if-no-files-found: warn
           retention-days: 14
+
+  # The one case that is not about a Mac: a release that gives the Mac a native updater
+  # must leave Windows on its installer path. Its regressions need no Mac and no fixture,
+  # only the qualified source -- so they run here, beside the scenarios, on a Linux
+  # machine that waits for no hosted Mac. The other half of the case, what the signed
+  # manifest says, is written on the release machine with the trust proofs.
+  windows-fallback:
+    name: windows fallback
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Refuse malformed inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::source_sha must be 40 hex characters"; exit 1; }
+
+      # The tool, from the ref this workflow was dispatched on.
+      - uses: actions/checkout@v5
+        with:
+          path: harness
+
+      # What it runs: the tests of the qualified source itself.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_sha }}
+          path: source
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: source/.nvmrc
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+
+      - name: Install dependencies
+        working-directory: source
+        run: npm ci
+
+      - name: Build the shared package
+        working-directory: source
+        run: npm run build -w @video-compressor/shared
+
+      - name: Run the focused regressions
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          node ../harness/scripts/qualify/windows-fallback.mjs tests --sha="$SOURCE_SHA" --evidence="$RUNNER_TEMP/qualify/evidence"
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: qualify-evidence-static
+          path: ${{ runner.temp }}/qualify/evidence
+          include-hidden-files: false
+          if-no-files-found: warn
+          retention-days: 14

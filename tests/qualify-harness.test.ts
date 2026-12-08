@@ -19,6 +19,7 @@ import {
   HOSTED_CAPABILITIES,
   PHASES,
   QUALIFY_WORKFLOWS,
+  SIGNING_SOURCE,
   takeWalk,
   describeState,
   exitCode,
@@ -38,6 +39,11 @@ import {
 } from '../scripts/qualify/record.mjs';
 import { setAsideUnobserved } from '../scripts/qualify/run-case.mjs';
 import { publishedFile } from '../scripts/qualify/trust.mjs';
+import {
+  WINDOWS_FALLBACK_TESTS,
+  runWindowsTests,
+  windowsStatic
+} from '../scripts/qualify/windows-fallback.mjs';
 import { runtimeSource } from '../scripts/qualify/runtime-source.mjs';
 import { readProof } from '../scripts/qualify/trust.mjs';
 import {
@@ -251,6 +257,99 @@ describe('qualification verdicts', () => {
     });
   });
 
+  it('judges the Windows case from the signed manifest and the regressions of this source', async () => {
+    const manifest = {
+      version: '1.9.0',
+      buildId: '1.9.0+200',
+      artifacts: {
+        'macos-arm64': { url: 'https://example.test/d/Soty-v1.9.0-macOS-arm64.dmg', sha256: 'a' },
+        'windows-x64': {
+          url: 'https://example.test/d/Soty-v1.9.0-Windows-x64.exe',
+          sha256: 'c'.repeat(64)
+        }
+      },
+      nativeUpdates: { 'macos-arm64': {}, 'macos-x64': {} }
+    };
+    const stated = windowsStatic(manifest, new Date(0));
+    expect(stated.split('\n')).toEqual([
+      '# windows-fallback static evidence 1970-01-01T00:00:00.000Z',
+      'release 1.9.0 1.9.0+200',
+      'artifacts: macos-arm64 windows-x64',
+      `windows artifact: Soty-v1.9.0-Windows-x64.exe ${'c'.repeat(64)}`,
+      'nativeUpdates targets: macos-arm64 macos-x64',
+      'windows in nativeUpdates: false',
+      ''
+    ]);
+    const judged = () => judgeCase('windows-fallback', evidenceReader(root), SHA);
+    await put('windows-fallback/static.txt', stated);
+    await put('windows-fallback/tests-windows.log', `5 passed\n\nexit=0 source=${SHA}\n`);
+    expect(judged()).toMatchObject({ status: 'passed', failed: [] });
+
+    // Regressions of another source, or failed ones, are not this release's.
+    await put('windows-fallback/tests-windows.log', `5 passed\n\nexit=0 source=${OTHER}\n`);
+    expect(judged().failed).toEqual(['regressions_pass']);
+    await put('windows-fallback/tests-windows.log', `1 failed\n\nexit=1 source=${SHA}\n`);
+    expect(judged().failed).toEqual(['regressions_pass']);
+    await put('windows-fallback/tests-windows.log', `5 passed\n\nexit=0 source=${SHA}\n`);
+
+    // A manifest that offers Windows a native update, or publishes no installer for it.
+    await put(
+      'windows-fallback/static.txt',
+      windowsStatic({ ...manifest, nativeUpdates: { 'windows-x64': {} } })
+    );
+    expect(judged().failed).toEqual(['no_native_update_for_windows']);
+    await put(
+      'windows-fallback/static.txt',
+      windowsStatic({
+        ...manifest,
+        artifacts: { 'macos-arm64': manifest.artifacts['macos-arm64'] }
+      })
+    );
+    expect(judged().failed).toEqual(['windows_installer_published']);
+  });
+
+  it('runs the Windows regressions on the source it stands in, and says how they ended', async () => {
+    const evidence = path.join(root, 'ev');
+    const asked: string[][] = [];
+    const spawn = (status: number) => (_command: string, args: string[]) => {
+      asked.push(args);
+      return { status, stdout: 'Tests  48 passed (48)\n', stderr: '' };
+    };
+    // A source without one of the files: said by name, and nothing is run.
+    for (const test of WINDOWS_FALLBACK_TESTS.slice(1)) await put(`src/${test}`, '');
+    const cwd = path.join(root, 'src');
+    expect(runWindowsTests({ sha: SHA, evidence, cwd, spawn: spawn(0) }).exit).toBe(1);
+    expect(asked).toEqual([]);
+    expect(await readFile(path.join(evidence, 'windows-fallback/tests-windows.log'), 'utf8')).toBe(
+      `missing ${WINDOWS_FALLBACK_TESTS[0]}\n\nexit=1 source=${SHA}\n`
+    );
+
+    await put(`src/${WINDOWS_FALLBACK_TESTS[0]}`, '');
+    expect(runWindowsTests({ sha: SHA, evidence, cwd, spawn: spawn(0) }).exit).toBe(0);
+    expect(asked[0].slice(0, 2 + WINDOWS_FALLBACK_TESTS.length)).toEqual([
+      'vitest',
+      'run',
+      ...WINDOWS_FALLBACK_TESTS
+    ]);
+    expect(await readFile(path.join(evidence, 'windows-fallback/tests-windows.log'), 'utf8')).toBe(
+      `Tests  48 passed (48)\n\nexit=0 source=${SHA}\n`
+    );
+    expect(runWindowsTests({ sha: SHA, evidence, cwd, spawn: spawn(1) }).exit).toBe(1);
+    expect(() => runWindowsTests({ sha: 'main', evidence, cwd, spawn: spawn(0) })).toThrow(
+      'QUALIFY_SHA_REQUIRED'
+    );
+
+    // Where it runs: a Linux machine, on the qualified source, with this ref's tool.
+    const workflow = await readFile('.github/workflows/qualify-macos-updates.yml', 'utf8');
+    const job = workflow.slice(workflow.indexOf('\n  windows-fallback:'));
+    expect(job).toContain('runs-on: ubuntu-latest');
+    expect(job).toContain('ref: ${{ inputs.source_sha }}');
+    expect(job).toContain(
+      'node ../harness/scripts/qualify/windows-fallback.mjs tests --sha="$SOURCE_SHA"'
+    );
+    expect(job).toContain('name: qualify-evidence-static');
+  });
+
   it('never passes an empty evidence root, and leaves the reviewed case to a person', () => {
     const verdicts = judgeAll(root, SHA);
     expect(Object.keys(verdicts)).toEqual([...NATIVE_UPDATE_QUALIFICATION_CASES]);
@@ -405,6 +504,18 @@ describe('qualification record', () => {
     expect(JSON.parse(await readFile(path.join(root, 'ev/origins.json'), 'utf8'))).toEqual({
       'disk-full': 'hosted run 1 (qualify-evidence-arm64-1)'
     });
+
+    // A case that rests on files, not runs, brings them loose: taken the same way.
+    await put('more/qualify-evidence-static/windows-fallback/tests-windows.log', 'exit=0\n');
+    await put('ev/windows-fallback/static.txt', 'kept');
+    await put('more/qualify-evidence-static/windows-fallback/static.txt', 'replaced?');
+    expect(collectEvidence(path.join(root, 'more'), path.join(root, 'ev'), 'hosted run 2')).toEqual(
+      { taken: ['windows-fallback/tests-windows.log'], refused: ['windows-fallback/static.txt'] }
+    );
+    expect(await readFile(path.join(root, 'ev/windows-fallback/static.txt'), 'utf8')).toBe('kept');
+    expect(await readFile(path.join(root, 'ev/windows-fallback/tests-windows.log'), 'utf8')).toBe(
+      'exit=0\n'
+    );
   });
 
   it('refuses to assemble a record with a case not passed', async () => {
@@ -592,8 +703,9 @@ describe('hosted fixture builds', () => {
     const workflow = await readFile('.github/workflows/qualify-fixture-builds.yml', 'utf8');
     expect(workflow).not.toMatch(/inputs\.(?:entitlement|supabase)/u);
     expect(workflow).toContain('fixtures-release.mjs build-env --tag="$FIXTURES" --out=.env.beta');
+    expect(finisher.indexOf('chain-macos-signing.mjs check')).toBeGreaterThan(-1);
     expect(finisher.indexOf('chain-macos-signing.mjs check')).toBeLessThan(
-      finisher.indexOf('zsh scripts/sign-mac-app.sh')
+      finisher.indexOf('zsh "$signing/scripts/sign-mac-app.sh"')
     );
   });
 });
@@ -1191,6 +1303,48 @@ describe('qualification of a release, as one command', () => {
     expect(exitCode({ finished: false, failed: ['trust', 'record'], state: state(refused) })).toBe(
       1
     );
+  });
+
+  it('signs the fixtures as the qualified commit says, whatever checkout it runs from', async () => {
+    // A release's runner works from wherever it was started. The signer, its profiles
+    // and the updater pins are read from the commit; the rest is this checkout's tooling.
+    expect(SIGNING_SOURCE).toEqual([
+      'scripts/sign-mac-app.sh',
+      'packaging',
+      'config/native-updates.json'
+    ]);
+    const source = path.join(root, 'q/signing-source');
+    const { asked, run } = stand();
+    await go(run, { only: 'open,build,finish' });
+    const archive = asked.findIndex(line => line.startsWith('git archive'));
+    const finish = asked.findIndex(line => line.includes('finish-fixtures.sh'));
+    expect(asked[archive]).toMatch(
+      new RegExp(`${SHA} scripts/sign-mac-app\\.sh packaging config/native-updates\\.json$`, 'u')
+    );
+    expect(asked[finish].endsWith(` ${source}`)).toBe(true);
+    expect(archive).toBeGreaterThan(-1);
+    expect(finish).toBeGreaterThan(archive);
+    expect(asked.some(line => line.startsWith('git fetch'))).toBe(false);
+
+    // A commit this checkout does not hold is fetched; the export is made once.
+    await rm(path.join(root, 'q'), { recursive: true });
+    const first = stand(line =>
+      line.startsWith('git cat-file')
+        ? new Error('missing')
+        : line.includes('finish-fixtures.sh')
+          ? new Error('NOTARY_REJECTED')
+          : undefined
+    );
+    await go(first.run, { only: 'open,build,finish' });
+    expect(first.asked).toContain(`git fetch --quiet origin ${SHA}`);
+    const second = stand();
+    await go(second.run, { only: 'open,build,finish' });
+    expect(second.asked.some(line => line.startsWith('git '))).toBe(false);
+    expect(second.asked.some(line => line.includes('finish-fixtures.sh'))).toBe(true);
+
+    const script = await readFile('scripts/qualify/finish-fixtures.sh', 'utf8');
+    expect(script).toContain('zsh "$signing/scripts/sign-mac-app.sh" "$app"');
+    expect(script).toContain('(cd "$signing"; node "$repo/scripts/sign-native-update.mjs"');
   });
 
   it('removes the packages only when they are a copy under its own root, and only after the proofs', async () => {
