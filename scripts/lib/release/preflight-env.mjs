@@ -350,11 +350,21 @@ export function dmgPackagingRunning() {
  * the machine. A Soty volume from any other image -- an installer somebody
  * opened -- is named, not touched.
  *
- * @param {{runId: string, env?: NodeJS.ProcessEnv, images?: () => Array<{imagePath: string, mountPoints: string[], devices: string[]}>, packaging?: () => boolean, detach?: (device: string) => boolean, onDetach?: (entry: object) => void | Promise<void>}} options
+ * A volume left mounted stops packaging only when Finder lays the image out:
+ * with a usable recorded window (scripts/dmg-window.sh) package-dmg.sh asks
+ * Finder nothing, and the name being taken does not matter. Then it is said,
+ * not refused.
+ *
+ * @param {{runId: string, cwd?: string, env?: NodeJS.ProcessEnv, images?: () => Array<{imagePath: string, mountPoints: string[], devices: string[]}>, packaging?: () => boolean, detach?: (device: string) => boolean, recorded?: (volume: string) => boolean, onDetach?: (entry: object) => void | Promise<void>}} options
  */
 export async function checkDmgVolumes({
   runId,
+  cwd = process.cwd(),
   env = process.env,
+  recorded = volume =>
+    env.SOTY_DMG_WINDOW !== 'finder' &&
+    spawnSync('zsh', ['scripts/dmg-window.sh', 'recording', volume], { cwd, env, timeout: 30_000, stdio: 'ignore' })
+      .status === 0,
   images = mountedImages,
   packaging = dmgPackagingRunning,
   detach = device => spawnSync('hdiutil', ['detach', device], { timeout: 60_000 }).status === 0,
@@ -378,6 +388,14 @@ export async function checkDmgVolumes({
   const left = soty.filter(image => !detached.some(entry => entry.imagePath === image.imagePath));
   if (left.length) {
     const points = left.flatMap(image => image.mountPoints);
+    const names = points.filter(point => SOTY_DMG_VOLUMES.includes(point)).map(point => path.basename(point));
+    if (names.every(name => recorded(name)))
+      return warn(
+        'dmg-volumes',
+        `Змонтовано том ${points.join(', ')}; пакування його не торкається: вікно образу записане, Finder не потрібен.`,
+        `Відмонтуй, коли зручно: hdiutil detach ${points.join(' ')}.`,
+        { left, detached, recorded: names }
+      );
     return refuse(
       'dmg-volumes',
       `Змонтовано том ${points.join(', ')}, тож пакування DMG не стартує.`,
@@ -386,6 +404,35 @@ export async function checkDmgVolumes({
     );
   }
   return pass('dmg-volumes', `Відмонтовано залишений збіркою том ${detached.flatMap(entry => entry.mountPoints).join(', ')}.`, { detached });
+}
+
+/**
+ * Room on the internal disk for the Mac step (mac-scratch.mjs): too little, and
+ * the step works in release/ on the external disk instead -- about twenty
+ * minutes slower, nothing more. A warning, never a refusal.
+ *
+ * @param {{env?: NodeJS.ProcessEnv, platform?: string, freeBytes?: (dir: string) => Promise<number>}} options
+ */
+export async function checkMacScratch({ env = process.env, platform = process.platform, freeBytes = undefined }) {
+  const scratch = await import('./mac-scratch.mjs');
+  const { base } = scratch.macScratchBase(env, platform);
+  if (!base) return pass('mac-scratch', 'Крок Mac працює в теці релізу, як вирішено.');
+  let free;
+  try {
+    free = await (freeBytes ?? scratch.machineProbe.freeBytes)(base);
+  } catch (error) {
+    return warn('mac-scratch', `Не вдалося дізнатися вільне місце в ${base}.`, null, {
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+  const verdict = scratch.macScratchVerdict({ freeBytes: free });
+  if (verdict.use) return pass('mac-scratch', `На внутрішньому диску досить місця для кроку Mac (${(free / 1024 ** 3).toFixed(1)} ГБ).`);
+  return warn(
+    'mac-scratch',
+    `На внутрішньому диску мало місця (${(free / 1024 ** 3).toFixed(1)} ГБ): крок Mac піде повільним шляхом, у теці релізу (≈ +20 хв).`,
+    `Звільни ${((scratch.MAC_SCRATCH_TARGET_BYTES + scratch.MAC_SCRATCH_SPARE_BYTES - free) / 1024 ** 3).toFixed(1)} ГБ у ${base}, якщо хочеш швидкий шлях.`,
+    { freeBytes: free, base, reason: 'reason' in verdict ? verdict.reason : null }
+  );
 }
 
 export function checkReleaseMode({ runId, env = process.env }) {
@@ -448,7 +495,8 @@ export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerR
   checks.push(await timed('beta-ports', () => checkBetaPorts({ runId, directories })));
   checks.push(await timed('disk', () => checkDisk({ workDirectory: env.TMPDIR || tmpdir() })));
   checks.push(await timed('release-mode', () => checkReleaseMode({ runId, env })));
-  checks.push(await timed('dmg-volumes', () => checkDmgVolumes({ runId, env, onDetach: onEvent })));
+  checks.push(await timed('dmg-volumes', () => checkDmgVolumes({ runId, cwd, env, onDetach: onEvent })));
+  checks.push(await timed('mac-scratch', () => checkMacScratch({ env })));
   // What a night run would otherwise stop and ask a person for (unattended.mjs).
   if (unattended) {
     const { inspectUnattended } = await import('./unattended.mjs');
@@ -470,6 +518,12 @@ export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerR
           }));
     const decision = nativeUpdates;
     checks.push(await timed('native-updates', () => nativeUpdatesReady({ cwd, sourceSha, env, decision, plan })));
+    // A planned qualification runs on GitHub: its workflows must be there to dispatch.
+    if (decision.policy === 'deferred' && decision.reason === 'intent-qualify') {
+      const { checkQualifyWorkflows } = await import('./cloud-preflight.mjs');
+      const qualify = await checkQualifyWorkflows({ cwd, env });
+      if (qualify) checks.push(/** @type {Check} */ ({ ...qualify, durationMs: 0 }));
+    }
   }
   return { ok: checks.every(check => check.ok), checks, nativeUpdates };
 }

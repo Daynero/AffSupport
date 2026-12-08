@@ -77,6 +77,67 @@ export async function checkCloudWorkflow({
   return pass('cloud-workflow', `Workflow ${workflow} увімкнено.`);
 }
 
+/**
+ * A release that plans its updater qualification (`nativeUpdates: 'qualify'`)
+ * dispatches two workflows by name; GitHub runs only what the default branch
+ * holds. Missing or disabled, the qualification never starts, and promote then
+ * asks for a record nobody made -- said at start, as attention.
+ *
+ * The names come from scripts/qualify/workflows.mjs, a file that imports
+ * nothing. Before that file is in this checkout there is nothing to check.
+ *
+ * @param {{cwd: string, env?: NodeJS.ProcessEnv, run?: typeof exec, workflows?: Record<string, string> | null}} options
+ */
+export async function checkQualifyWorkflows({ cwd, env = process.env, run = exec, workflows = undefined }) {
+  let names = workflows;
+  if (names === undefined) {
+    try {
+      // A specifier in a variable: the file arrives with relspeed/qualify, and
+      // until then neither the typecheck nor this check may depend on it.
+      const specifier = '../../qualify/workflows.mjs';
+      names = (await import(specifier)).QUALIFY_WORKFLOWS;
+    } catch {
+      names = null;
+    }
+  }
+  if (!names) return null;
+  const gh = env.SOTY_RELEASE_GH || 'gh';
+  let listed;
+  try {
+    const { stdout } = await run(gh, ['workflow', 'list', '--all', '--json', 'path,state'], {
+      cwd,
+      timeout: 30_000,
+      env: nonInteractive(env)
+    });
+    listed = JSON.parse(stdout);
+  } catch (error) {
+    return {
+      ...warn(
+        'qualify-workflows',
+        'Не вдалося спитати GitHub про workflow кваліфікації автооновлення.',
+        'Перевір мережу й gh auth status.',
+        { error: failure(error) }
+      ),
+      attention: true
+    };
+  }
+  const missing = Object.values(names).filter(
+    file =>
+      !listed.some(entry => entry.path === `.github/workflows/${file}` && entry.state === 'active')
+  );
+  if (!missing.length)
+    return pass('qualify-workflows', 'Workflow кваліфікації автооновлення є на основній гілці й увімкнені.');
+  return {
+    ...warn(
+      'qualify-workflows',
+      `Кваліфікацію автооновлення не буде запущено: на основній гілці нема або вимкнено ${missing.join(', ')}. Promote вимагатиме запис, якого ніхто не зробить.`,
+      `Злий ${missing.map(file => `.github/workflows/${file}`).join(' і ')} в основну гілку (або gh workflow enable), або перезапусти без "nativeUpdates": "qualify".`,
+      { missing }
+    ),
+    attention: true
+  };
+}
+
 /** The cloud build's checks, run together. */
 export async function inspectCloudBuild({ cwd, env = process.env, run = exec }) {
   const timed = async check => {

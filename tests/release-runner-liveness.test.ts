@@ -419,7 +419,8 @@ describe('a night run asks for nothing', () => {
       env,
       images: () => [scratch],
       packaging: () => true,
-      detach
+      detach,
+      recorded: () => false
     });
     expect(busy).toMatchObject({ ok: false });
     expect(detached).toEqual([]);
@@ -429,10 +430,55 @@ describe('a night run asks for nothing', () => {
       env,
       images: () => [installer],
       packaging: () => false,
-      detach
+      detach,
+      recorded: () => false
     });
     expect(foreign).toMatchObject({ ok: false, fix: expect.stringContaining('hdiutil detach') });
     expect(detached).toEqual([]);
+
+    // With the window recorded, packaging asks Finder nothing: a taken name is said, not refused.
+    const asked: string[] = [];
+    const recordedWindow = await checkDmgVolumes({
+      runId: 'run',
+      env,
+      images: () => [installer],
+      packaging: () => false,
+      detach,
+      recorded: volume => {
+        asked.push(volume);
+        return true;
+      }
+    });
+    expect(recordedWindow).toMatchObject({ ok: true, severity: 'warning' });
+    expect(asked).toEqual(['Soty-x64']);
+  });
+});
+
+describe('room for the Mac step on the internal disk', () => {
+  it('warns, never refuses, when the internal disk is short', async () => {
+    const { checkMacScratch } = await import('../scripts/lib/release/preflight-env.mjs');
+    const GiB = 1024 ** 3;
+    const roomy = await checkMacScratch({
+      env: {},
+      platform: 'darwin',
+      freeBytes: async () => 8 * GiB
+    });
+    expect(roomy).toMatchObject({ ok: true, severity: 'info' });
+    const short = await checkMacScratch({
+      env: {},
+      platform: 'darwin',
+      freeBytes: async () => 2 * GiB
+    });
+    expect(short).toMatchObject({ ok: true, severity: 'warning' });
+    expect(short.message).toContain('повільним шляхом');
+    const off = await checkMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: 'off' },
+      platform: 'darwin',
+      freeBytes: async () => {
+        throw new Error('not asked');
+      }
+    });
+    expect(off).toMatchObject({ ok: true, severity: 'info' });
   });
 });
 
@@ -679,5 +725,51 @@ describe('the verdict, remembered across a resume', () => {
       `${JSON.stringify({ schemaVersion: 1, type: 'unattended_ready', payload: { checks: [] } })}\n`
     );
     expect(await verdictInJournal(file)).toBe(true);
+  });
+});
+
+describe('a planned qualification, its workflows asked at start', () => {
+  const workflows = {
+    builds: 'qualify-fixture-builds.yml',
+    scenarios: 'qualify-macos-updates.yml'
+  };
+  const list = (entries: Array<{ path: string; state: string }>) => async () => ({
+    stdout: JSON.stringify(entries),
+    stderr: ''
+  });
+
+  it('says which workflow is missing from the default branch, as attention', async () => {
+    const { checkQualifyWorkflows } = await import('../scripts/lib/release/cloud-preflight.mjs');
+    const one = await checkQualifyWorkflows({
+      cwd: '/repo',
+      env: {},
+      workflows,
+      run: list([
+        { path: '.github/workflows/qualify-fixture-builds.yml', state: 'active' }
+      ]) as never
+    });
+    expect(one).toMatchObject({
+      ok: true,
+      attention: true,
+      detail: { missing: ['qualify-macos-updates.yml'] }
+    });
+    const both = await checkQualifyWorkflows({
+      cwd: '/repo',
+      env: {},
+      workflows,
+      run: list(
+        Object.values(workflows).map(file => ({
+          path: `.github/workflows/${file}`,
+          state: 'active'
+        }))
+      ) as never
+    });
+    expect(both).toMatchObject({ ok: true, severity: 'info' });
+    expect(both).not.toHaveProperty('attention');
+  });
+
+  it('checks nothing before the names exist in the checkout', async () => {
+    const { checkQualifyWorkflows } = await import('../scripts/lib/release/cloud-preflight.mjs');
+    expect(await checkQualifyWorkflows({ cwd: '/repo', env: {}, workflows: null })).toBeNull();
   });
 });
