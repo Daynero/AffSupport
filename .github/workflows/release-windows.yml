@@ -86,10 +86,15 @@ jobs:
   # reports its failures without waiting for the others (`fail-fast: false` --
   # one pass names every failure, not one per release).
   #
-  # `SOTY_SUITE_SHARDS` is read by scripts/run-unit-suite.mjs. A source commit
-  # from before that script learned the variable ignores it and runs the whole
-  # suite in each job: slower and wasteful, never less checked. The timeout is
-  # sized for that case.
+  # `SOTY_SUITE_SHARDS` is read by scripts/run-unit-suite.mjs. The runner starts
+  # this workflow from `main` whatever commit it releases, so this file also
+  # meets source commits from before that script learned the variable. Such a
+  # commit would run the whole suite in each of the four jobs: four times the
+  # minutes, and four chances for one unreliable test to turn a release red. So
+  # each job asks the source first (`plan`). A source that splits its suite gets
+  # its two shards; one that does not gets the whole suite in the first job, as
+  # it always ran, and the other three say so and run nothing. The timeout is
+  # sized for the whole suite in one job.
   validate-suite:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -110,12 +115,35 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
+      # `runs` is `shards` (this job's two), `whole` (all of the suite, here) or
+      # `nothing`. A job that runs nothing is green: what it would have checked
+      # is checked by the first job, and a red here would stop the release for
+      # no test at all.
+      - name: Ask the source whether it splits its suite
+        id: plan
+        shell: bash
+        env:
+          SHARDS: ${{ matrix.shards }}
+        run: |
+          set -euo pipefail
+          if grep -qs 'SOTY_SUITE_SHARDS' scripts/run-unit-suite.mjs scripts/lib/unit-suite-shards.mjs; then
+            echo "runs=shards" >> "$GITHUB_OUTPUT"
+          elif [ "$SHARDS" = '1,2' ]; then
+            echo "runs=whole" >> "$GITHUB_OUTPUT"
+            echo "::notice title=The whole suite runs in this job::This source commit does not split its suite (it does not read SOTY_SUITE_SHARDS), so this job runs all of it."
+          else
+            echo "runs=nothing" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Nothing to run in this job::This source commit does not split its suite (it does not read SOTY_SUITE_SHARDS). The whole suite runs in the job for shards 1,2."
+          fi
+
       - uses: actions/setup-node@v5
+        if: steps.plan.outputs.runs != 'nothing'
         with:
           node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
+        if: steps.plan.outputs.runs != 'nothing'
         run: npm ci
 
       # The packages come from a mirror that is sometimes slow: one job of the
@@ -130,6 +158,7 @@ jobs:
       # done once more the way it always was.
       - name: Restore the media test packages
         id: media-cache
+        if: steps.plan.outputs.runs != 'nothing'
         continue-on-error: true
         uses: actions/cache/restore@v5
         with:
@@ -139,6 +168,7 @@ jobs:
 
       - name: Install media test dependencies
         id: media
+        if: steps.plan.outputs.runs != 'nothing'
         run: |
           archives="$HOME/apt-archives"
           mkdir -p "$archives/partial"
@@ -175,9 +205,15 @@ jobs:
       # fails the run, and the list's reason for being is gone. It is deleted
       # rather than corrected: a curated subset reports green for everything it
       # forgot to include.
+      #
+      # The variable is left empty unless the source said it splits its suite:
+      # empty is the whole suite, to a source that reads the variable as well as
+      # to one that does not, so a wrong answer above can cost time and never a
+      # test.
       - name: Verify
+        if: steps.plan.outputs.runs != 'nothing'
         env:
-          SOTY_SUITE_SHARDS: ${{ matrix.shards }}
+          SOTY_SUITE_SHARDS: ${{ steps.plan.outputs.runs == 'shards' && matrix.shards || '' }}
         run: node scripts/verify-all.mjs --form=fast --gates=suite
 
       # A test that passed only on its second try leaves the job green, and the
