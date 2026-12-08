@@ -23,8 +23,10 @@ import path from 'node:path';
  * for whatever else is reading the disk (signing one target took twelve minutes
  * on 2026-12-08).
  *
- * So the app is worked on here, and only the app: what ships -- the archive, the
- * image, their digests -- is written straight to the release folder, as before.
+ * So the app is worked on here. What ships is written to the release folder:
+ * the archive and the digests straight there, as before, and the image either
+ * straight there or -- when this disk has room for it as well (`forImage`) --
+ * made here beside the app and brought there whole when it is finished.
  * Nothing here is kept. The place is removed when the step ends, however it
  * ends, and a run that finds one a dead run left behind removes that first. A
  * resumed run does not look for it: it unpacks the sealed archive again, or
@@ -49,6 +51,13 @@ export const MAC_SCRATCH_PREFIX = 'soty-mac-';
  * from is a clone of the app and takes no room of its own.
  */
 export const MAC_SCRATCH_TARGET_BYTES = 640 * 1024 ** 2;
+
+/**
+ * What one target's disk image takes on top of that while it is made here: the
+ * image itself (190 MB). hdiutil writes it compressed as it copies the stage, so
+ * no second, uncompressed image lies beside it.
+ */
+export const MAC_SCRATCH_IMAGE_BYTES = 256 * 1024 ** 2;
 
 /** Left alone on the internal disk, whatever a release would like to do with it. */
 export const MAC_SCRATCH_SPARE_BYTES = 3 * 1024 ** 3;
@@ -112,18 +121,19 @@ export function macScratchBase(env = {}, platform = process.platform) {
 /**
  * Whether a target may take its place, given what the disk has free now.
  *
- * @param {{freeBytes: number, neededBytes?: number, spareBytes?: number}} facts
+ * @param {{freeBytes: number, neededBytes?: number, spareBytes?: number, what?: string}} facts
  * @returns {{use: true} | {use: false, reason: string}}
  */
 export function macScratchVerdict({
   freeBytes,
   neededBytes = MAC_SCRATCH_TARGET_BYTES,
-  spareBytes = MAC_SCRATCH_SPARE_BYTES
+  spareBytes = MAC_SCRATCH_SPARE_BYTES,
+  what = 'a target'
 }) {
   if (freeBytes >= neededBytes + spareBytes) return { use: true };
   return {
     use: false,
-    reason: `the internal disk has ${gigabytes(freeBytes)} GB free; a target needs ${gigabytes(neededBytes)} GB there and ${gigabytes(spareBytes)} GB are left alone`
+    reason: `the internal disk has ${gigabytes(freeBytes)} GB free; ${what} needs ${gigabytes(neededBytes)} GB there and ${gigabytes(spareBytes)} GB are left alone`
   };
 }
 
@@ -207,6 +217,8 @@ export function openMacScratch({
   let looked = null;
   /** @type {Promise<string> | null} */
   let made = null;
+  /** The targets whose app lies here, and where. @type {Map<string, string>} */
+  const places = new Map();
 
   const say = async payload => {
     if (journal) await journal.append('macos_scratch', { stepId, ...payload }).catch(() => {});
@@ -279,6 +291,7 @@ export function openMacScratch({
         const place = path.join(await made, arch);
         await rm(place, { recursive: true, force: true });
         await mkdir(place);
+        places.set(arch, place);
         await say({ target, where: 'internal', dir: place, freeBytes, neededBytes });
         return place;
       } catch (error) {
@@ -292,10 +305,55 @@ export function openMacScratch({
     },
 
     /**
+     * The directory one target's disk image is made in, or null for the release
+     * folder.
+     *
+     * It is the directory the target's app lies in, and only a target whose app
+     * lies here is offered it: an image made on one disk from an app read off
+     * the other gains little. Asked when the image is about to be made, of the
+     * disk as it is then -- the app is already on it.
+     *
+     * @param {string} arch
+     * @returns {Promise<string | null>}
+     */
+    async forImage(arch) {
+      const place = places.get(arch);
+      if (!place) return null;
+      const target = `macos-${arch}`;
+      try {
+        const freeBytes = await probe.freeBytes(path.dirname(path.dirname(place)));
+        const neededBytes = MAC_SCRATCH_IMAGE_BYTES;
+        const verdict = macScratchVerdict({ freeBytes, neededBytes, what: 'the disk image' });
+        if (!verdict.use) {
+          await say({
+            target,
+            part: 'image',
+            where: 'release',
+            reason: verdict.reason,
+            freeBytes,
+            neededBytes
+          });
+          return null;
+        }
+        await say({ target, part: 'image', where: 'internal', dir: place, freeBytes, neededBytes });
+        return place;
+      } catch (error) {
+        await say({
+          target,
+          part: 'image',
+          where: 'release',
+          reason: `the internal disk could not be used: ${messageOf(error)}`
+        });
+        return null;
+      }
+    },
+
+    /**
      * Gives back one target's room as soon as nothing reads its app any more.
      * @param {string} arch
      */
     async release(arch) {
+      places.delete(arch);
       if (dir) await rm(path.join(dir, arch), { recursive: true, force: true }).catch(() => {});
     },
 
@@ -306,6 +364,7 @@ export function openMacScratch({
       const gone = dir;
       await rm(gone, { recursive: true, force: true }).catch(() => {});
       process.removeListener('exit', removeOnExit);
+      places.clear();
       dir = null;
       made = null;
     }

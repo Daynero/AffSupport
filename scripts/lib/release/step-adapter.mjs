@@ -1132,9 +1132,11 @@ export async function createStepAdapter({
    *
    * The app itself is not finished work. It is unpacked, signed and staged on
    * the internal disk while that has room (`mac-scratch.mjs`), because the
-   * release folder lies on a disk that spins; nothing that ships is written
-   * there, and nothing is left there when the step ends. A resumed run that
-   * needs the app again unpacks the archive it sealed.
+   * release folder lies on a disk that spins. The disk image is made there too
+   * when there is room for it as well, and `package-dmg.sh` brings it to the
+   * release folder whole; everything else that ships is written straight to the
+   * release folder. Nothing is left on the internal disk when the step ends. A
+   * resumed run that needs the app again unpacks the archive it sealed.
    */
   const collectHostedMacos = async () => {
     const request = hostedMacosRequest();
@@ -1368,6 +1370,9 @@ export async function createStepAdapter({
         if (existsSync(image))
           await discard(image, 'unfinished disk image from an interrupted attempt');
         const imagedFrom = await place();
+        // Beside the app, when the app lies on the internal disk and that has
+        // room for the image as well; in the release folder otherwise.
+        const imageDir = imagedFrom.dir === root ? null : await scratch.forImage(arch);
         const packaged = await substep(
           'macos_package',
           `package-dmg-${arch}`,
@@ -1375,7 +1380,9 @@ export async function createStepAdapter({
           onRaw =>
             run('macos_package', ['zsh', 'scripts/package-dmg.sh', `--arch=${arch}`], {
               cwd,
-              env: imagedFrom.env,
+              env: imageDir
+                ? { ...imagedFrom.env, SOTY_MAC_IMAGE_DIR: imageDir }
+                : imagedFrom.env,
               admission,
               onRaw
             })

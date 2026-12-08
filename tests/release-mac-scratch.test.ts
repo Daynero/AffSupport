@@ -1,9 +1,12 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  MAC_SCRATCH_IMAGE_BYTES,
   MAC_SCRATCH_SPARE_BYTES,
   MAC_SCRATCH_TARGET_BYTES,
   clearMacScratchLeftovers,
@@ -11,7 +14,9 @@ import {
   macScratchVerdict,
   openMacScratch
 } from '../scripts/lib/release/mac-scratch.mjs';
+import { itRequiring, requireBinaries } from './support/requires.js';
 
+const zshHost = await requireBinaries('zsh', 'shasum');
 const GB = 1024 ** 3;
 const made: string[] = [];
 const folder = async () => {
@@ -239,6 +244,180 @@ describe('where the Mac app is worked on', () => {
     await scratch.close();
     await gone.close();
   });
+});
+
+describe('where the disk image is made', () => {
+  it('is beside the app, while the internal disk has room for that as well', async () => {
+    const base = await folder();
+    const told = journal();
+    const asked: string[] = [];
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: base },
+      runId: 'run-5',
+      cwd: await folder(),
+      journal: told,
+      probe: {
+        ...machine(0),
+        freeBytes: async (dir: string) => {
+          asked.push(dir);
+          return 8 * GB;
+        }
+      }
+    });
+    const place = await scratch.forTarget('arm64');
+    expect(place).not.toBeNull();
+    expect(await scratch.forImage('arm64')).toBe(place);
+    // The disk asked is the one the place lies on, and it is asked both times.
+    expect(asked).toEqual([base, base]);
+    expect(told.events.at(-1)).toEqual({
+      type: 'macos_scratch',
+      payload: {
+        stepId: 'macos_package',
+        target: 'macos-arm64',
+        part: 'image',
+        where: 'internal',
+        dir: place,
+        freeBytes: 8 * GB,
+        neededBytes: MAC_SCRATCH_IMAGE_BYTES
+      }
+    });
+    // A target that gave its room back has no app left to make an image beside.
+    await scratch.release('arm64');
+    expect(await scratch.forImage('arm64')).toBeNull();
+    expect(told.events).toHaveLength(2);
+    await scratch.close();
+  });
+
+  it('is the release folder when the app is there, and nothing is said of it', async () => {
+    const base = await folder();
+    const told = journal();
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: base },
+      runId: 'run-6',
+      cwd: await folder(),
+      journal: told,
+      probe: machine(2 * GB)
+    });
+    expect(await scratch.forTarget('arm64')).toBeNull();
+    expect(await scratch.forImage('arm64')).toBeNull();
+    // A target nobody placed is not offered a directory either.
+    expect(await scratch.forImage('x64')).toBeNull();
+    expect(told.events.map(event => event.payload.part ?? 'app')).toEqual(['app']);
+    await scratch.close();
+  });
+
+  it('is the release folder when the disk filled up meanwhile, and the journal says why', async () => {
+    const base = await folder();
+    const told = journal();
+    let free = MAC_SCRATCH_TARGET_BYTES + MAC_SCRATCH_SPARE_BYTES;
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: base },
+      runId: 'run-7',
+      cwd: await folder(),
+      journal: told,
+      probe: { ...machine(0), freeBytes: async () => free }
+    });
+    expect(await scratch.forTarget('arm64')).not.toBeNull();
+    // The image asks for less than the app did, and still the reserve is not touched for it.
+    expect(MAC_SCRATCH_IMAGE_BYTES).toBeLessThan(MAC_SCRATCH_TARGET_BYTES);
+    free = MAC_SCRATCH_IMAGE_BYTES + MAC_SCRATCH_SPARE_BYTES - 1;
+    expect(await scratch.forImage('arm64')).toBeNull();
+    expect(told.events.at(-1)?.payload).toMatchObject({
+      target: 'macos-arm64',
+      part: 'image',
+      where: 'release',
+      freeBytes: free,
+      neededBytes: MAC_SCRATCH_IMAGE_BYTES,
+      reason: expect.stringContaining('the disk image needs')
+    });
+    // One byte more and it is made there.
+    free += 1;
+    expect(await scratch.forImage('arm64')).not.toBeNull();
+    await scratch.close();
+  });
+
+  /**
+   * The end of `package-dmg.sh`, run as it stands: an image made beside the app
+   * is brought to the release folder, and one made in the release folder is
+   * hashed where it lies.
+   */
+  const bring = async (
+    options: { beside?: boolean; prelude?: string } = {}
+  ): Promise<{ status: number | null; stderr: string; release: string; made: string }> => {
+    const script = await readFile('scripts/package-dmg.sh', 'utf8');
+    const from = script.indexOf('\nif [[ "$dmg" != "$shipped" ]]; then\n');
+    expect(from).toBeGreaterThan(-1);
+    const release = await folder();
+    const beside = options.beside === false ? release : await folder();
+    await writeFile(join(beside, 'Soty-test.dmg'), 'an image, signed and stapled');
+    const ran = spawnSync(
+      'zsh',
+      [
+        '-c',
+        [
+          'set -euo pipefail',
+          'phase() { :; }',
+          'root="$T_RELEASE"; shipped="$root/Soty-test.dmg"; dmg="$T_BESIDE/Soty-test.dmg"',
+          options.prelude ?? '',
+          script.slice(from + 1)
+        ].join('\n')
+      ],
+      {
+        env: { PATH: process.env.PATH ?? '', T_RELEASE: release, T_BESIDE: beside },
+        encoding: 'utf8'
+      }
+    );
+    return { status: ran.status, stderr: ran.stderr, release, made: join(beside, 'Soty-test.dmg') };
+  };
+  const digestLine = `${createHash('sha256').update('an image, signed and stapled').digest('hex')}  Soty-test.dmg\n`;
+
+  itRequiring(
+    zshHost,
+    'is brought to the release folder whole, and hashed as it lies there',
+    async () => {
+      const { status, stderr, release, made } = await bring();
+      expect(`${status} ${stderr}`).toBe('0 ');
+      expect((await readdir(release)).sort()).toEqual(['Soty-test.dmg', 'Soty-test.dmg.sha256']);
+      expect(await readFile(join(release, 'Soty-test.dmg'), 'utf8')).toBe(
+        'an image, signed and stapled'
+      );
+      // The digest names the file the way `shasum` run beside it does.
+      expect(await readFile(join(release, 'Soty-test.dmg.sha256'), 'utf8')).toBe(digestLine);
+      // Nothing of it is left where it was made.
+      expect(existsSync(made)).toBe(false);
+    },
+    30_000
+  );
+
+  itRequiring(
+    zshHost,
+    'is hashed where it lies when it was made in the release folder',
+    async () => {
+      const { status, release } = await bring({ beside: false });
+      expect(status).toBe(0);
+      expect((await readdir(release)).sort()).toEqual(['Soty-test.dmg', 'Soty-test.dmg.sha256']);
+      expect(await readFile(join(release, 'Soty-test.dmg.sha256'), 'utf8')).toBe(digestLine);
+    },
+    30_000
+  );
+
+  itRequiring(
+    zshHost,
+    'is not given its name in the release folder when the copy is not the image that was made',
+    async () => {
+      // A copy that arrives one byte longer: a disk that lied, or a cable.
+      const { status, stderr, release, made } = await bring({
+        prelude: 'cp() { command cp "$@"; print -n x >> "$2"; }'
+      });
+      expect(status).toBe(1);
+      expect(stderr).toContain('DMG_COPY_FAILED');
+      // Neither the image nor a digest: the target is not there, and is made again.
+      expect(await readdir(release)).toEqual([]);
+      // What was made is still where it was made.
+      expect(existsSync(made)).toBe(true);
+    },
+    30_000
+  );
 });
 
 describe('what a dead run left on the internal disk', () => {

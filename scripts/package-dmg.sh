@@ -9,10 +9,12 @@ source "$PWD/scripts/release-admission.zsh"
 release_require_admission
 # The app is read where the runner had it signed -- on the internal disk, when
 # that has room (SOTY_MAC_WORK_DIR, scripts/lib/release/mac-scratch.mjs) -- and
-# is staged beside it. The image is written to the release folder.
-root="$target_root"; work="${SOTY_MAC_WORK_DIR:-$root}"; app="$work/Soty.app"; dmg_name=$(node scripts/release-meta.mjs "$([[ "$arch" == x64 ]] && print intel-artifact-name || print artifact-name)"); dmg="$root/$dmg_name"
+# is staged beside it. The image (`$dmg`) is made there as well when the runner
+# found room for it too (SOTY_MAC_IMAGE_DIR), and is brought to the release
+# folder (`$shipped`) when it is finished; otherwise it is made where it ships.
+root="$target_root"; work="${SOTY_MAC_WORK_DIR:-$root}"; app="$work/Soty.app"; dmg_name=$(node scripts/release-meta.mjs "$([[ "$arch" == x64 ]] && print intel-artifact-name || print artifact-name)"); shipped="$root/$dmg_name"; dmg="${SOTY_MAC_IMAGE_DIR:-$root}/$dmg_name"
 [[ -d "$app" ]] || { print -u2 "Build the app first with npm run package:mac"; exit 1; }
-[[ ! -e "$dmg" ]] || { print -u2 "$dmg already exists. Published build identities are immutable; bump PRODUCT_VERSION and BUILD_NUMBER."; exit 1; }
+[[ ! -e "$shipped" ]] || { print -u2 "$shipped already exists. Published build identities are immutable; bump PRODUCT_VERSION and BUILD_NUMBER."; exit 1; }
 volume_name="Soty"; [[ "$arch" == x64 ]] && volume_name="Soty-x64"
 stage="$work/dmg-stage"; rw="$root/Soty-rw.dmg"
 # The window the image opens with -- the app on the left, Applications on the
@@ -76,7 +78,8 @@ fi
 phase() { print -u2 "package-dmg: $1"; }
 node scripts/verify-macos-payload.mjs "$app" --arch="$arch"
 phase "staging the app"
-rm -rf "$stage"; rm -f "$rw"; mkdir -p "$stage/.background"
+rm -rf "$stage"; rm -f "$rw" "$shipped.partial"; mkdir -p "$stage/.background"
+[[ "$dmg" == "$shipped" ]] || rm -f "$dmg"
 # A clone where the disk makes one (APFS): the stage then costs no second copy
 # of the app, in time or in room. Elsewhere cp copies, as it did.
 cp -cR "$app" "$stage/"; ln -s /Applications "$stage/Applications"
@@ -170,4 +173,18 @@ else
     spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg" 2>/dev/null || { print -u2 "GATEKEEPER_REJECTED: $dmg"; exit 1; }
   fi
 fi
-(cd "$root"; shasum -a 256 "${dmg:t}" > "${dmg:t}.sha256")
+# Made beside the app, the image is brought to the release folder now that
+# nothing will change it again. It is copied under another name, held to the
+# digest of the one that was made, and only then given the name a release reads:
+# an image half copied is never found under it. The digest written is the one
+# read back from the release folder.
+if [[ "$dmg" != "$shipped" ]]; then
+  phase "bringing the image to the release folder"
+  cp "$dmg" "$shipped.partial"
+  made=$(shasum -a 256 < "$dmg"); brought=$(shasum -a 256 < "$shipped.partial")
+  [[ -n "${made%% *}" && "$made" == "$brought" ]] || { rm -f "$shipped.partial"; print -u2 "DMG_COPY_FAILED: the image in the release folder is not the image that was made"; exit 1; }
+  mv -f "$shipped.partial" "$shipped"; rm -f "$dmg"
+  print -r -- "${brought%% *}  ${shipped:t}" > "$shipped.sha256"
+else
+  (cd "$root"; shasum -a 256 "${shipped:t}" > "${shipped:t}.sha256")
+fi

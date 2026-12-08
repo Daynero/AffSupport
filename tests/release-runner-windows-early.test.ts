@@ -983,7 +983,11 @@ describe('the hosted workflow builds beside the validation and seals after it', 
     const workflow = await readFile('.github/workflows/release-windows.yml', 'utf8');
     expect(workflow).toContain("shards: ['1,2', '3,4', '5,6', '7,8']");
     expect(workflow).toContain('fail-fast: false');
-    expect(workflow).toContain('SOTY_SUITE_SHARDS: ${{ matrix.shards }}');
+    // Given to a source that reads it, and to no other
+    // (tests/release-windows-suite-plan.test.ts).
+    expect(workflow).toContain(
+      "SOTY_SUITE_SHARDS: ${{ steps.plan.outputs.runs == 'shards' && matrix.shards || '' }}"
+    );
     // A build-only run of one release does not queue behind another's.
     expect(workflow).toMatch(
       /group: \$\{\{ inputs\.publish && 'release-windows-publish' \|\| format\(/u
