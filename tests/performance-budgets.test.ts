@@ -53,7 +53,10 @@ const LAUNCH_ROOT_CEILING = 21_000;
 // graph 90 358 -> 92 123 B against the same base; no new dependency.
 // Remove at the next re-baseline of the launch graph: fold it into LAUNCH_EXCLUSIVE_CEILING,
 // or drop it as soon as the graph fits under the ceiling without it.
-const PERF_LAUNCH_UX_ALLOWANCE = 1_800;
+// 2026-12-08: the «stopped after a week of silence» state on a4cdeaf8: Launch graph +102 B,
+// shared code (its text) +171 B. Both allowances are the measured size plus 32 B.
+const PERF_LAUNCH_UX_ALLOWANCE = 1_934;
+const PERF_LAUNCH_UX_SHARED_ALLOWANCE = 203;
 // 2026-12-08: future/after-1.8 at a4cdeaf8 is over both ratchets on its own: Launch graph
 // 92 315 B (+24), shared code 259 751 B (+51). The Launch excess came with 16d4df63 (restitch
 // computer wait and the base merged into it); the shared one was not split by merge.
@@ -348,7 +351,8 @@ describeRequiring(
           RELEASE_163_SHARED_ALLOWANCE +
           RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
           RELEASE_181_SHARED_ALLOWANCE +
-          BASE_A4CDEAF8_SHARED_ALLOWANCE
+          BASE_A4CDEAF8_SHARED_ALLOWANCE +
+          PERF_LAUNCH_UX_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -379,7 +383,8 @@ describeRequiring(
           RELEASE_163_SHARED_ALLOWANCE +
           RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
           RELEASE_181_SHARED_ALLOWANCE +
-          BASE_A4CDEAF8_SHARED_ALLOWANCE
+          BASE_A4CDEAF8_SHARED_ALLOWANCE +
+          PERF_LAUNCH_UX_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
