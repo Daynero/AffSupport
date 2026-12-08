@@ -4,6 +4,7 @@ import {
   isCatalogVideoR2PartVerification
 } from '../../../packages/shared/dist/team/catalog-video-r2.js';
 import {
+  createCatalogVideoR2Lane,
   createCatalogVideoR2Permit,
   videoR2Id,
   videoR2Integer,
@@ -38,7 +39,17 @@ import {
 } from '../_shared/r2-catalog-video.ts';
 import { catalogFeedKey, CATALOG_FEED_ID } from '../_shared/catalog-feed.ts';
 
-const PERMIT = createCatalogVideoR2Permit();
+/*
+ * perf/r2-copy-permit (2026-12-08): steps side by side in one isolate. The runtime (per_worker)
+ * hands every call to its one live isolate, and with one step per isolate the copies of a launch
+ * waited for each other's steps (beta: 81-85 % of a copy's waiting). An upload step moves at most
+ * 48 MiB (one 16 MiB part read and sent: ~0.17 s of CPU, six of them reached the 1 s soft limit),
+ * so three at once add at most ~0.5 s past the soft limit, well inside the 2 s hard one. The
+ * readback of a copy (verify) runs one at a time per isolate (VERIFY_LANE) until it is measured.
+ */
+const STEPS_PER_ISOLATE = 3;
+const PERMIT = createCatalogVideoR2Permit(STEPS_PER_ISOLATE);
+const VERIFY_LANE = createCatalogVideoR2Lane();
 /**
  * perf/r2-copy-cpu (2026-12-07): bytes one invocation may move (read from the source, upload,
  * read back) before it stops taking parts and yields to the next invocation.
@@ -453,6 +464,7 @@ async function copyOne(
   const claim = claimOf(raw);
   const params = { p_copy: claim.copyId, p_worker: worker, p_fence: claim.fence };
   const work = moveMeter(deps.moveBudgetBytes);
+  let leaveVerify: (() => void) | null = null;
   const lease = keepLease({
     renew: () => rpc('service_catalog_video_r2_renew', params),
     onLost: () => abort.abort(),
@@ -598,6 +610,8 @@ async function copyOne(
       }
       await rpc('service_catalog_video_r2_verifying', params);
     }
+    // perf/r2-copy-permit: one readback at a time in this isolate.
+    leaveVerify = await VERIFY_LANE.enter();
     // Full staged readback is durable. Provider part checksums alone cannot
     // establish that all invocations copied the same source revision.
     const staged = await deps.r2.headStaging(key, signal);
@@ -769,6 +783,7 @@ async function copyOne(
     }).catch(() => undefined);
     return { outcome: terminal ? 'failed' : 'retry', code };
   } finally {
+    leaveVerify?.();
     await lease.stop();
   }
 }
