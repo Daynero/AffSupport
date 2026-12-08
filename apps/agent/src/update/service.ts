@@ -64,6 +64,8 @@ function awaitsReadiness(state: NativeUpdateSnapshot): boolean {
     (state.stage === 'recovering' && state.code === 'APP_UPDATE_READINESS_TIMEOUT')
   );
 }
+/** The agent's hold on new work for one attempt, as the coordinator knows it. */
+type Hold = { attempt: string; epoch: string; committed: boolean };
 export class NativeAppUpdateService {
   private state: NativeUpdateSnapshot | null = null;
   private hello: { url: string; publicKey: string; channel: string; target: string } | null = null;
@@ -74,13 +76,17 @@ export class NativeAppUpdateService {
   private abort = new AbortController();
   private checkAbort = new AbortController();
   private receiptWrites: Promise<void> = Promise.resolve();
-  private hold: { attempt: string; epoch: string; committed: boolean } | null = null;
+  private hold: Hold | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private checks: ReturnType<typeof setInterval> | null = null;
   private polling = false;
   private exiting = false;
   private helpers = new Map<number, () => void>();
   private lastDiagnostic = '';
+  /** Above zero while the end of an attempt is being concluded; see `conclude`. */
+  private concluding = 0;
+  /** What the conclusions in flight end with: shown when the last of them is done. */
+  private concluded: NativeUpdateSnapshot | null = null;
   private closed = false;
   private listening = false;
   private readonly verifyCandidate: typeof verifyNativeCandidateBundle;
@@ -232,6 +238,13 @@ export class NativeAppUpdateService {
     };
   }
   private publish(value: NativeUpdateSnapshot) {
+    // Whatever is read while an attempt is being concluded is the conclusion's to show: a
+    // readback, or a freshness check still in flight, hears the end before the hold is gone.
+    // Anything newer than the conclusion is heard again by the next readback.
+    if (this.concluding) return;
+    this.show(value);
+  }
+  private show(value: NativeUpdateSnapshot) {
     if (this.state && value.revision < this.state.revision) return;
     if (
       this.state &&
@@ -274,11 +287,56 @@ export class NativeAppUpdateService {
       });
     }
   }
-  private async refresh(action: string, payload: unknown = {}): Promise<NativeUpdateSnapshot> {
+  /** Asks the native side and shows nobody the answer. */
+  private async read(action: string, payload: unknown = {}): Promise<NativeUpdateSnapshot> {
     const value = await this.bridge.request(action, payload);
     if (!isNativeUpdateSnapshot(value)) throw new AppUpdateError('APP_UPDATE_INVALID');
+    return value;
+  }
+  private async refresh(action: string, payload: unknown = {}): Promise<NativeUpdateSnapshot> {
+    const value = await this.read(action, payload);
     this.publish(value);
     return value;
+  }
+  /**
+   * Shows the end of an attempt only once its hold on new work is gone.
+   *
+   * Whoever reads «failed», «deferred» or «cancelled» may ask for work in the same instant
+   * and must be admitted. The state used to be published first and the hold lifted after a
+   * durable receipt write, so an upload sent 25 ms after «failed» was refused with
+   * UPDATE_PENDING (qualification of 08.12.2026, tampered-archive on a loaded Mac).
+   *
+   * `work` obtains the ending state, reports it with `ended` and lifts the hold. Until it
+   * returns nothing else is published, so the state appears once, after the hold -- and
+   * also when lifting the hold failed, exactly as it did before.
+   */
+  private async conclude(
+    work: (ended: (state: NativeUpdateSnapshot) => void) => Promise<void>
+  ): Promise<void> {
+    this.concluding++;
+    try {
+      await work(state => {
+        if (!this.concluded || state.revision >= this.concluded.revision) this.concluded = state;
+      });
+    } finally {
+      this.concluding--;
+      const state = this.concluded;
+      if (!this.concluding && state) {
+        this.concluded = null;
+        this.show(state);
+      }
+    }
+  }
+  /** Lifts `hold`, unless somebody already has, after the receipt that makes it durable. */
+  private async lift(hold: Hold, state: NativeUpdateSnapshot): Promise<void> {
+    if (this.hold !== hold) return;
+    await this.receipt('released', state);
+    if (this.hold !== hold) return;
+    if (hold.committed) this.options.barrier.releaseRejectedCommit(hold.attempt, hold.epoch);
+    else this.options.barrier.release(hold.attempt, hold.epoch);
+    this.hold = null;
+    for (const release of this.helpers.values()) release();
+    this.helpers.clear();
   }
   private async check() {
     if (!this.hello) throw new AppUpdateError('APP_UPDATE_UNSUPPORTED');
@@ -298,17 +356,13 @@ export class NativeAppUpdateService {
     // a stale or refused command never aborts somebody else's attempt.
     if (action === 'defer' || action === 'cancel') {
       if (!this.available()) throw new AppUpdateError('APP_UPDATE_UNSUPPORTED');
-      const snapshot = await this.refresh('command', { action, command });
-      this.abort.abort();
-      const hold = this.hold;
-      if (hold) {
-        await this.receipt('released', snapshot);
-        if (this.hold === hold) {
-          if (hold.committed) this.options.barrier.releaseRejectedCommit(hold.attempt, hold.epoch);
-          else this.options.barrier.release(hold.attempt, hold.epoch);
-          this.hold = null;
-        }
-      }
+      let snapshot!: NativeUpdateSnapshot;
+      await this.conclude(async ended => {
+        snapshot = await this.read('command', { action, command });
+        ended(snapshot);
+        this.abort.abort();
+        if (this.hold) await this.lift(this.hold, snapshot);
+      });
       return snapshot;
     }
     return this.mutate(async () => {
@@ -349,11 +403,16 @@ export class NativeAppUpdateService {
       .catch(async error => {
         if (signal.aborted) return;
         const code = error instanceof AppUpdateError ? error.code : 'APP_UPDATE_INTERRUPTED';
-        await this.refresh('failed', { code }).catch(() => undefined);
-        if (this.hold && !this.hold.committed) {
-          this.options.barrier.release(this.hold.attempt, this.hold.epoch);
-          this.hold = null;
-        }
+        await this.conclude(async ended => {
+          const failed = await this.read('failed', { code }).catch(() => null);
+          if (this.hold && !this.hold.committed) {
+            this.options.barrier.release(this.hold.attempt, this.hold.epoch);
+            this.hold = null;
+          }
+          // A commit still held is the readback's to undo: it shows the failure with the
+          // release, or without one when the native side cannot prove nothing was started.
+          if (failed && !(this.hold?.committed && failed.stage === 'failed')) ended(failed);
+        });
       })
       .finally(() => {
         this.job = null;
@@ -441,10 +500,12 @@ export class NativeAppUpdateService {
           ['failed', 'drained'].includes(proof.state.stage) &&
           proof.state.lastProvenStage === 'drained'
         ) {
-          await this.receipt('released', proof.state);
-          this.options.barrier.releaseRejectedCommit(snapshot.attemptId!, epoch);
-          this.hold = null;
-          this.publish(proof.state);
+          const state = proof.state;
+          await this.conclude(async ended => {
+            ended(state);
+            // The readback may have heard the same and lifted the hold already.
+            if (this.hold) await this.lift(this.hold, state);
+          });
         }
         throw error;
       }
@@ -461,20 +522,31 @@ export class NativeAppUpdateService {
         typeof value.installerReady !== 'boolean'
       )
         throw new AppUpdateError('APP_UPDATE_INVALID');
-      this.publish(value.state);
-      if (
-        this.hold?.committed &&
+      const state = value.state;
+      const hold = this.hold;
+      const mine = hold !== null && state.attemptId === hold.attempt;
+      // The updater refused the candidate and proves it handed nothing to the installer.
+      const refused =
+        mine &&
+        hold.committed &&
         value.handoffStarted === false &&
-        value.state.attemptId === this.hold.attempt &&
-        value.state.stage === 'failed' &&
-        value.state.lastProvenStage === 'drained'
-      ) {
-        await this.receipt('released', value.state);
-        this.options.barrier.releaseRejectedCommit(this.hold.attempt, this.hold.epoch);
-        this.hold = null;
-        for (const release of this.helpers.values()) release();
-        this.helpers.clear();
-      }
+        state.stage === 'failed' &&
+        state.lastProvenStage === 'drained';
+      // The native side took a defer whose answer never reached the agent: the attempt is
+      // over there, and its hold would otherwise last until the drain ends.
+      const withdrawn =
+        mine &&
+        !hold.committed &&
+        !this.concluding &&
+        (state.stage === 'deferred' || state.stage === 'cancelled') &&
+        state.revision >= (this.state?.revision ?? 0);
+      if (hold && (refused || withdrawn))
+        await this.conclude(async ended => {
+          ended(state);
+          if (withdrawn) this.abort.abort();
+          await this.lift(hold, state);
+        });
+      else this.publish(state);
       if (value.checkRequested === true)
         void this.command('check', this.nextCommand()).catch(() => undefined);
       if (awaitsReadiness(value.state) && this.hold && this.options.toolsReady()) {
