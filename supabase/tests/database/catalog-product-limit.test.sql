@@ -19,7 +19,7 @@ where c.conname in (
   'launch_catalog_video_segments_row_count_check')
 order by c.conname;
 
--- A segment of a long catalog starts past row 399 (20261229720000; production, 2026-12-07: the
+-- A segment of a long catalog starts past row 399 (20261231730000; production, 2026-12-07: the
 -- third creative of a 3 x 200 launch starts at row 400 and was refused).
 select ok(pg_get_constraintdef(c.oid) ~ '\m2499\M', c.conname || ' lets a segment start up to row 2 499')
 from pg_constraint c
