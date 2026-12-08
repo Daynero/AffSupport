@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, createPublicKey, randomBytes } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -35,6 +35,11 @@ import {
 } from '../scripts/lib/release/steps.mjs';
 import { saveSnapshot } from '../scripts/lib/release/store.mjs';
 import { macosPaths } from '../scripts/lib/macos-target.mjs';
+import {
+  MAC_SCRATCH_SPARE_BYTES,
+  MAC_SCRATCH_START_BYTES,
+  MAC_SCRATCH_TARGET_BYTES
+} from '../scripts/lib/release/mac-scratch.mjs';
 import { contentDigest, readPin, verifyAgainstPin } from '../scripts/macos-cloud-inputs.mjs';
 import { runWorker } from '../scripts/release-worker.mjs';
 import { itRequiring, requirePlatform } from './support/requires.js';
@@ -209,6 +214,11 @@ if (a[0] === 'run' && a[1] === 'list') {
  * on the app where the runner says (`SOTY_MAC_WORK_DIR`), and write what ships
  * to the release folder. Where the runner said the image may be made
  * (`SOTY_MAC_IMAGE_DIR`) is written to `image-made-in.log` beside the calls.
+ * While Apple has an image of an app on the internal disk, the imaging script
+ * waits as Apple would and writes to `app-during-notary.log` whether the app
+ * was still there; it can be told to spoil the archive's digest just before
+ * (`break-archive-<arch>`), or to fail there as Apple sometimes does
+ * (`fail-notary-<arch>`).
  */
 const ZSH = (log: string) => `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -254,8 +264,15 @@ if (script === 'finish-mac-package.sh') {
   if (madeIn && !fs.existsSync(madeIn)) refuse('SOTY_MAC_IMAGE_DIR is not a directory: ' + madeIn);
   fs.appendFileSync(path.join(path.dirname(${JSON.stringify(log)}), 'image-made-in.log'), arch + ' ' + (madeIn || 'release') + '\\n');
   if (identity !== '-') {
+    if (told('break-archive')) fs.writeFileSync(path.join(root, archive + '.sha256'), '0'.repeat(64) + '  ' + archive + '\\n');
     part('notarize-dmg cloud low');
-    wait(30);
+    if (process.env.SOTY_MAC_WORK_DIR) {
+      // From here on only the image is read; nothing below may need the app.
+      const app = path.join(work, 'Soty.app');
+      for (let waited = 0; waited < 2000 && fs.existsSync(app); waited += 20) wait(20);
+      fs.appendFileSync(path.join(path.dirname(${JSON.stringify(log)}), 'app-during-notary.log'), arch + (fs.existsSync(app) ? ' kept' : ' gone') + '\\n');
+    } else wait(30);
+    if (told('fail-notary')) refuse('NOTARIZE_FAILED: HTTP status code: 503 (the fixture was told to fail)');
     part('seal-dmg mac low');
   }
   seal(image, 'image ' + arch);
@@ -272,10 +289,11 @@ async function project(
     /** A keychain that holds the identity and a notary that answers, for a Developer ID release. */
     signing = false,
     /**
-     * How much the internal disk has free, for a release that works on its Mac apps there.
-     * Null is a release told to stay in its own folder, as every release did before.
+     * How much the internal disk has free, for a release that works on its Mac apps there --
+     * or how to count it, from what lies on it. Null is a release told to stay in its own
+     * folder, as every release did before.
      */
-    internalFreeBytes = null as number | null
+    internalFreeBytes = null as number | ((internal: string) => number) | null
   } = {}
 ) {
   const root = existing ?? (await mkdtemp(join(tmpdir(), 'release-macos-cloud-')));
@@ -387,7 +405,10 @@ async function project(
       ? {}
       : {
           macScratchProbe: {
-            freeBytes: async () => internalFreeBytes,
+            freeBytes: async () =>
+              typeof internalFreeBytes === 'function'
+                ? internalFreeBytes(internal)
+                : internalFreeBytes,
             sameDisk: async () => false,
             alive: () => false
           }
@@ -399,6 +420,11 @@ async function project(
     bin,
     adapter,
     calls: async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean),
+    /** Whether each app on the internal disk was still there while Apple had its image. */
+    appsDuringNotary: async () =>
+      (await readFile(join(log, '..', 'app-during-notary.log'), 'utf8').catch(() => ''))
+        .split('\n')
+        .filter(Boolean),
     /** Where the imaging script was told each image may be made, in the order it was asked. */
     imagesMadeIn: async () =>
       (await readFile(join(log, '..', 'image-made-in.log'), 'utf8').catch(() => ''))
@@ -978,6 +1004,153 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
         expect(existsSync(join(directory, 'Soty.app'))).toBe(false);
       }
       // The step has ended, and the internal disk has its room back.
+      expect(await readdir(internal)).toEqual([]);
+    },
+    30_000
+  );
+
+  itRequiring(
+    signingFixtureHost,
+    "gives the app's room back while Apple has its image, to the target that waits for it",
+    async () => {
+      /** The apps that lie on the internal disk now, each taking what an app takes. */
+      const appsOn = (internal: string) =>
+        readdirSync(internal)
+          .filter(name => name.startsWith('soty-mac-'))
+          .flatMap(place =>
+            ['arm64', 'x64'].filter(arch => existsSync(join(internal, place, arch, 'Soty.app')))
+          ).length;
+      // Room for one target and its image, and for the second only once the first app is gone.
+      const room = MAC_SCRATCH_START_BYTES + MAC_SCRATCH_SPARE_BYTES + MAC_SCRATCH_TARGET_BYTES - 1;
+      const { adapter, root, internal, events, calls, appsDuringNotary } = await fixture(
+        built('201'),
+        {
+          env: { SOTY_NATIVE_UPDATES: 'disabled' },
+          signing: true,
+          internalFreeBytes: disk => room - appsOn(disk) * MAC_SCRATCH_TARGET_BYTES
+        }
+      );
+      expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
+
+      const journal = await events();
+      const told = journal
+        .filter(event => event.type.startsWith('macos_scratch'))
+        .map(event => [
+          event.type,
+          event.payload.target,
+          event.payload.part ?? event.payload.where ?? event.payload.released
+        ]);
+      const of = (target: string) => told.filter(entry => entry[1] === target);
+      expect(of('macos-arm64')).toEqual([
+        ['macos_scratch', 'macos-arm64', 'internal'],
+        ['macos_scratch', 'macos-arm64', 'image'],
+        ['macos_scratch_app', 'macos-arm64', true]
+      ]);
+      // Intel waited, and was then worked on here as well.
+      expect(of('macos-x64')).toEqual([
+        ['macos_scratch_waiting', 'macos-x64', undefined],
+        ['macos_scratch', 'macos-x64', 'internal'],
+        ['macos_scratch', 'macos-x64', 'image'],
+        ['macos_scratch_app', 'macos-x64', true]
+      ]);
+      // It waited for ARM's app, not for ARM to be done.
+      const at = (entry: unknown[]) =>
+        told.findIndex(seen => JSON.stringify(seen) === JSON.stringify(entry));
+      expect(at(['macos_scratch', 'macos-x64', 'internal'])).toBeGreaterThan(
+        at(['macos_scratch_app', 'macos-arm64', true])
+      );
+      expect(at(['macos_scratch_app', 'macos-arm64', true])).toBeGreaterThan(
+        at(['macos_scratch_waiting', 'macos-x64', undefined])
+      );
+      const parts = startedParts(journal);
+      expect(parts.indexOf('sign-x64')).toBeGreaterThan(parts.indexOf('notarize-dmg-arm64'));
+      // The app was gone while Apple had each image -- and the image was sealed, brought,
+      // and passed the gate all the same: nothing after that point reads the app.
+      expect((await appsDuringNotary()).sort()).toEqual(['arm64 gone', 'x64 gone']);
+      const made = await calls();
+      for (const arch of ['arm64', 'x64'] as const) {
+        const directory = rootOf(root, arch);
+        expect(made).toContain(
+          `node verify-macos-release-trust.mjs ${join(directory, images[arch])} --arch=${arch}`
+        );
+        for (const file of [images[arch], archiveOf(images[arch]), 'signing.json'])
+          expect(`${file}:${existsSync(join(directory, file))}`).toBe(`${file}:true`);
+      }
+      expect(
+        journal.filter(event => event.type === 'macos_packaged').map(event => event.payload.target)
+      ).toEqual(['macos-arm64', 'macos-x64']);
+      expect(await readdir(internal)).toEqual([]);
+    },
+    30_000
+  );
+
+  itRequiring(
+    signingFixtureHost,
+    'makes the image again from the archive it sealed when Apple failed with it, the app being gone',
+    async () => {
+      const room = {
+        env: { SOTY_NATIVE_UPDATES: 'disabled' },
+        signing: true,
+        internalFreeBytes: 8 * 1024 ** 3
+      };
+      const first = await fixture(built('201'), room);
+      await writeFile(join(first.root, 'fail-notary-arm64'), '');
+      const stopped = await first.adapter.execute('macos_package');
+      expect(stopped.error.subject).toContain('NOTARIZE_FAILED');
+      // Apple had the image when it failed, and the app had been given back by then.
+      expect(await first.appsDuringNotary()).toContain('arm64 gone');
+      expect(await readdir(first.internal)).toEqual([]);
+      const before = await first.calls();
+      await rm(join(first.root, 'fail-notary-arm64'));
+
+      // The step again, as the runner runs it after a failure it reads as transient.
+      const second = await fixture({}, { existing: first.root, ...room });
+      expect(await second.adapter.execute('macos_package')).toMatchObject({ ok: true });
+      const after = (await second.calls()).slice(before.length);
+      // ARM is not signed again: the app its image is made from comes out of the
+      // archive sealed in the release folder, not from the place that was given back.
+      expect(finishing(after).filter(work => work.endsWith('arm64'))).toEqual(['image arm64']);
+      const arm = rootOf(first.root, 'arm64');
+      const unpacked = after.filter(call => call.startsWith('ditto -x -k '));
+      expect(unpacked).toHaveLength(1);
+      expect(
+        unpacked[0].startsWith(
+          `ditto -x -k ${join(arm, archiveOf(images.arm64))} ${join(second.internal, 'soty-mac-')}`
+        )
+      ).toBe(true);
+      expect(existsSync(join(arm, images.arm64))).toBe(true);
+      expect(await readdir(second.internal)).toEqual([]);
+    },
+    30_000
+  );
+
+  itRequiring(
+    signingFixtureHost,
+    'keeps the app on the internal disk when the archive that ships is not whole',
+    async () => {
+      const { adapter, root, internal, events, appsDuringNotary } = await fixture(built('201'), {
+        env: { SOTY_NATIVE_UPDATES: 'disabled' },
+        signing: true,
+        internalFreeBytes: 8 * 1024 ** 3
+      });
+      await writeFile(join(root, 'break-archive-arm64'), '');
+      await adapter.execute('macos_package');
+      // The one copy of the app left would have been a spoiled one: the app stays.
+      expect((await appsDuringNotary()).sort()).toEqual(['arm64 kept', 'x64 gone']);
+      expect(
+        (await events())
+          .filter(event => event.type === 'macos_scratch_app')
+          .map(event => event.payload)
+          .sort((one, other) => String(one.target).localeCompare(String(other.target)))
+      ).toMatchObject([
+        {
+          target: 'macos-arm64',
+          released: false,
+          reason: expect.stringContaining('is not whole beside its digest')
+        },
+        { target: 'macos-x64', released: true }
+      ]);
+      // It is given back with the rest when the step ends.
       expect(await readdir(internal)).toEqual([]);
     },
     30_000
