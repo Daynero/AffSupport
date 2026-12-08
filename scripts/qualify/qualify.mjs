@@ -38,6 +38,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INTEL_RUN, allRuns, matrixProblems, runsFor, shards } from './matrix.mjs';
 import { evidenceReader, judgeAll, judgeIntel } from './verdicts.mjs';
+import { writeWindowsStatic } from './windows-fallback.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -189,15 +190,17 @@ async function run(options) {
  * Where each case came from is written down, and ends up in the record.
  */
 export function collectEvidence(from, evidence, origin) {
-  const directories = name => {
+  const entries = (name, wanted) => {
     try {
       return readdirSync(name)
-        .filter(entry => !entry.startsWith('.') && statSync(path.join(name, entry)).isDirectory())
+        .filter(entry => !entry.startsWith('.') && wanted(statSync(path.join(name, entry))))
         .sort();
     } catch {
       return [];
     }
   };
+  const directories = name => entries(name, stat => stat.isDirectory());
+  const files = name => entries(name, stat => stat.isFile());
   const originsFile = path.join(evidence, 'origins.json');
   let origins = {};
   try {
@@ -209,7 +212,12 @@ export function collectEvidence(from, evidence, origin) {
   const refused = [];
   for (const machine of directories(from))
     for (const name of directories(path.join(from, machine)))
-      for (const run of directories(path.join(from, machine, name))) {
+      // A run is a directory. A case that rests on files and not on runs
+      // (windows-fallback) brings them loose; both are taken, neither replaces.
+      for (const run of [
+        ...directories(path.join(from, machine, name)),
+        ...files(path.join(from, machine, name))
+      ]) {
         const target = path.join(evidence, name, run);
         if (existsSync(target)) {
           refused.push(`${name}/${run}`);
@@ -306,13 +314,17 @@ async function main(argv) {
       String(options.origin ?? 'another machine')
     );
   else if (command === 'judge') result = judge(options);
-  else if (command === 'trust')
-    result = (await import('./trust.mjs')).trustProofs(
-      requirePath(options, 'packages'),
-      requirePath(options, 'evidence'),
-      typeof options.manifest === 'string' ? { manifest: path.resolve(options.manifest) } : {}
-    );
-  else if (command === 'record') result = await record(options);
+  else if (command === 'trust') {
+    const trust = await import('./trust.mjs');
+    const packages = requirePath(options, 'packages');
+    const evidence = requirePath(options, 'evidence');
+    const given =
+      typeof options.manifest === 'string' ? { manifest: path.resolve(options.manifest) } : {};
+    result = trust.trustProofs(packages, evidence, given);
+    // The same signed manifest says what the release leaves to Windows: the static half
+    // of the one case that is not about a Mac.
+    result.windowsStatic = writeWindowsStatic(trust.signedManifest(packages, given), evidence);
+  } else if (command === 'record') result = await record(options);
   else throw new Error('QUALIFY_COMMAND (plan | run | collect | judge | trust | record)');
   console.log(JSON.stringify(result, null, 2));
   if (command === 'run' && result.failedToRun.length) process.exitCode = 1;

@@ -451,11 +451,15 @@ const RULES = {
       );
     return { late_readback_entries: late.length >= 3 };
   },
-  'windows-fallback'(evidence) {
-    const tests = evidence.text('windows-fallback/tests-windows.log');
+  // Static: what the signed manifest says about Windows, and the focused regressions run
+  // on this very source (scripts/qualify/windows-fallback.mjs writes both).
+  'windows-fallback'(evidence, sourceSha) {
+    const stated = evidence.text('windows-fallback/static.txt') ?? '';
+    const tests = evidence.text('windows-fallback/tests-windows.log') ?? '';
     return {
-      static_evidence: evidence.exists('windows-fallback/static.txt'),
-      regressions_pass: tests !== null && /^exit=0\b/mu.test(tests)
+      windows_installer_published: /^windows artifact: \S+ [a-f0-9]{64}$/mu.test(stated),
+      no_native_update_for_windows: /^windows in nativeUpdates: false$/mu.test(stated),
+      regressions_pass: tests.split('\n').includes(`exit=0 source=${sourceSha}`)
     };
   }
 };
@@ -506,7 +510,7 @@ export function judgeCase(name, evidence, sourceSha) {
         probe && (probe.kind !== 'native-update-observation' || probe.sourceSha !== sourceSha)
     )
     .map(([run]) => run);
-  const failed = Object.entries(rule(evidence))
+  const failed = Object.entries(rule(evidence, sourceSha))
     .filter(([, holds]) => holds !== true)
     .map(([condition]) => condition);
   return {
