@@ -391,8 +391,10 @@ public enum StatusDeriver {
       }
       let laneSeconds = model.expectedSeconds(id)
       // A laned step works on this Mac after its cloud build: signing, Apple, the DMG.
-      // The base time is measured on the slow path; the fast one comes in through the runs learned.
-      let tail = earlyRemoteAt[id] != nil && !cloudSteps.contains(id) ? model.expectedTail(id) : 0
+      // The internal disk makes it much shorter than LaCie; each is learned on its own.
+      let tail =
+        earlyRemoteAt[id] != nil && !cloudSteps.contains(id)
+        ? model.expectedTail(id, on: ScratchPlace.of(events, step: id)) : 0
       let expected = laneSeconds + tail
       total += expected
       let laneLeft: Double? = earlyRemoteAt[id].map { started in

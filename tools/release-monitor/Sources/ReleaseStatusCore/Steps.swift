@@ -76,6 +76,19 @@ public enum StepCatalog {
   /// first one on.
   public static let laneTailSeconds: [String: Double] = ["macos_package": 1500]
 
+  /// What the internal disk saves of that tail against the release folder on
+  /// LaCie (Severus, 3634e5a1, both architectures without Apple): download,
+  /// signing, the DMG and its check take 207 s there against 651 s. Apple's
+  /// waits do not depend on the disk; sealing and archiving on the internal
+  /// disk are not measured yet and keep LaCie's time.
+  public static let internalDiskSavesSeconds: [String: Double] = ["macos_package": 651 - 207]
+
+  /// The tail before any run of it has been learned, on the given disk.
+  public static func laneTail(_ stepId: String, on place: ScratchPlace) -> Double {
+    let slow = laneTailSeconds[stepId] ?? 0
+    return place == .internalDisk ? max(0, slow - (internalDiskSavesSeconds[stepId] ?? 0)) : slow
+  }
+
   /// "Windows" or "Mac": what a remote step builds.
   public static func platform(_ stepId: String) -> String { stepId == "macos_package" ? "Mac" : "Windows" }
 }
