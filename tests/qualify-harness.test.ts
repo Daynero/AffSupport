@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -50,7 +50,7 @@ import {
   sealCase,
   verifySealedCase
 } from '../scripts/qualify/record.mjs';
-import { setAsideUnobserved } from '../scripts/qualify/run-case.mjs';
+import { collectJournal, setAsideUnobserved } from '../scripts/qualify/run-case.mjs';
 import { publishedFile } from '../scripts/qualify/trust.mjs';
 import {
   WINDOWS_FALLBACK_TESTS,
@@ -61,7 +61,6 @@ import { runtimeSource } from '../scripts/qualify/runtime-source.mjs';
 import { readProof } from '../scripts/qualify/trust.mjs';
 import {
   CASE_RUNS,
-  REVIEWED_CASES,
   evidenceReader,
   judgeAll,
   judgeCase,
@@ -457,11 +456,13 @@ describe('qualification verdicts', () => {
     expect(job).toContain('name: qualify-evidence-static');
   });
 
-  it('never passes an empty evidence root, and leaves the reviewed case to a person', () => {
+  it('never passes an empty evidence root, and has a rule for every case', () => {
     const verdicts = judgeAll(root, SHA);
     expect(Object.keys(verdicts)).toEqual([...NATIVE_UPDATE_QUALIFICATION_CASES]);
-    for (const [name, verdict] of Object.entries(verdicts))
-      expect(verdict.status).toBe(REVIEWED_CASES.includes(name) ? 'review-required' : 'not-passed');
+    for (const [name, verdict] of Object.entries(verdicts)) {
+      expect(verdict.status, name).toBe('not-passed');
+      expect(verdict.failed, name).not.toContain('no-rule');
+    }
   });
 
   it('calls Intel evidence native only for an x64 build on an Intel processor', async () => {
@@ -530,22 +531,16 @@ describe('qualification record', () => {
     });
   });
 
-  it('takes the reviewed case only from a written review', async () => {
-    expect(sealCase(root, 'recovery-claim', SHA).status).toBe('not-passed');
+  it('takes no case on a written word: a review beside the evidence changes nothing', async () => {
+    // Through 1.8.1 this file, with this first word, passed the case.
     await put('recovery-claim/r1-claimed-work/probe.json', probe());
-    await put('_reviews/recovery-claim.txt', 'looks fine to me');
-    expect(sealCase(root, 'recovery-claim', SHA).status).toBe('not-passed');
     await put('_reviews/recovery-claim.txt', 'PASSED (review). Claimed work held the update.');
-    const sealed = sealCase(root, 'recovery-claim', SHA);
-    expect(sealed.status).toBe('passed');
+    expect(sealCase(root, 'recovery-claim', SHA).status).toBe('not-passed');
     const manifest = JSON.parse(
       await readFile(path.join(root, 'recovery-claim/manifest.json'), 'utf8')
     );
-    expect(manifest.judgedBy).toBe('review');
-    // A review of nothing is not a pass either.
-    await rm(path.join(root, 'recovery-claim/r1-claimed-work'), { recursive: true });
-    await rm(path.join(root, 'recovery-claim/manifest.json'));
-    expect(sealCase(root, 'recovery-claim', SHA).status).toBe('not-passed');
+    expect(manifest.judgedBy).toBe('rule');
+    expect(manifest.verdict).toMatch(/^NOT-PASSED by rule: /u);
   });
 
   it('counts a latency sample only from one acknowledged attempt', async () => {
@@ -1605,5 +1600,403 @@ describe('qualification of a release, as one command', () => {
     await expect(
       runQualification({ options: { ...options }, root: path.join(root, 'other'), run, log: quiet })
     ).rejects.toThrow('QUALIFY_RELEASE_RECORD_DIR_REQUIRED');
+  });
+});
+
+/**
+ * Work a computer had claimed from a team space when its update came (`recovery-claim`).
+ * Through 1.8.1 a person judged this case. The rule that took the person's place is held
+ * here to each thing the person looked for, one at a time.
+ */
+describe('work claimed from a team space', () => {
+  const where = 'recovery-claim/r1-claimed-work';
+  const TEAM = '11111111-2222-4333-8444-555555555555';
+  const FIRST = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const SECOND = 'aaaaaaaa-0000-4000-8000-000000000002';
+  const THIRD = 'aaaaaaaa-0000-4000-8000-000000000003';
+  type Row = Record<string, any>;
+  // A journal's order is its sequence. Its clock here runs one millisecond a record.
+  const update = (seq: number, name: string, agentInstanceId = 'old-app'): Row => ({
+    seq,
+    at: 1000 + seq,
+    code: 'native_update_stage',
+    agentInstanceId,
+    props: { stage: name, attempt_id: 'attempt-1' }
+  });
+  const work = (
+    seq: number,
+    name: string,
+    operation: string | null,
+    agentInstanceId = 'old-app',
+    more: Row = {}
+  ): Row => ({
+    seq,
+    at: 1000 + seq,
+    code: 'recovery_state',
+    agentInstanceId,
+    props: {
+      team_id: TEAM,
+      stage: name,
+      ...(operation ? { operation_id: operation } : {}),
+      ...more
+    }
+  });
+  const journal = (): Row[] => [
+    update(10, 'prepared'),
+    work(20, 'accepted', FIRST),
+    work(21, 'running', FIRST),
+    update(30, 'consented'),
+    update(31, 'draining'),
+    work(40, 'settled', FIRST),
+    update(50, 'drained'),
+    update(51, 'install_committed'),
+    // The new app reads the old one's receipts back before it writes its own.
+    update(60, 'draining', 'new-app'),
+    update(61, 'drained', 'new-app'),
+    update(62, 'native_ready', 'new-app'),
+    work(70, 'accepted', SECOND, 'new-app'),
+    work(71, 'running', SECOND, 'new-app'),
+    work(80, 'settled', SECOND, 'new-app')
+  ];
+  const enrolled = (phase: string, delegationId = 'enrollment-1'): Row => ({
+    at: 1000,
+    event: 'checkpoints',
+    phase,
+    readable: true,
+    sealedClaims: 1,
+    registrations: [{ delegationId, installationId: 'installation-1' }],
+    checkpoints: []
+  });
+  const stored = (id: string, minute: number, more: Row = {}): Row => ({
+    id,
+    kind: 'process',
+    state: 'succeeded',
+    error_code: null,
+    result_material_id: `result-of-${id}`,
+    created_at: `2026-12-08T09:0${minute}:00.000000+00:00`,
+    ...more
+  });
+  const backend = (operations: Row[]): Row => ({
+    at: 1090,
+    event: 'operations',
+    readable: true,
+    status: 200,
+    operations
+  });
+  const witnessed = (): Row[] => [
+    { at: 1005, event: 'space', teamId: TEAM, catalogs: 2 },
+    { at: 1012, event: 'enrollment-asked', phase: 'before', status: 400, error: 'INVALID_INPUT' },
+    { at: 1013, event: 'update-asked', catalog: 0, status: 200 },
+    { at: 1014, event: 'update-asked', catalog: 1, status: 200 },
+    enrolled('running'),
+    { at: 1032, event: 'enrollment-asked', phase: 'waiting', status: 409, error: 'UPDATE_PENDING' },
+    { at: 1063, event: 'enrollment-asked', phase: 'after', status: 400, error: 'INVALID_INPUT' },
+    enrolled('running-again'),
+    // The catalog's own creation is an operation of the space too, of another kind.
+    backend([stored('an-upload', 0, { kind: 'upload' }), stored(FIRST, 1), stored(SECOND, 2)]),
+    { at: 1091, event: 'done' }
+  ];
+  const observed = (): Row =>
+    probe({
+      finalBundleBuildId: B,
+      actions: [{ action: 'accept', status: 202, at: 1030 }],
+      observations: [
+        stage('prepared', 1001),
+        stage('draining', 1031),
+        stage('drained', 3000),
+        stage('native_ready', 3100),
+        stage('ui_visible', 3200)
+      ]
+    });
+
+  type Change = {
+    journal?: (rows: Row[]) => Row[];
+    trace?: (rows: Row[]) => Row[];
+    probe?: (seen: Row) => Row;
+  };
+  const given = async (change: Change = {}) => {
+    await put(`${where}/probe.json`, (change.probe ?? (seen => seen))(observed()));
+    await put(
+      `${where}/diagnostics.jsonl`,
+      lines((change.journal ?? (rows => rows))(journal()).sort((a, b) => a.seq - b.seq))
+    );
+    await put(
+      `${where}/claimed-work-trace.ndjson`,
+      lines((change.trace ?? (rows => rows))(witnessed()))
+    );
+    return judgeCase('recovery-claim', evidenceReader(root), SHA);
+  };
+  /** One record of the journal written at another place in its sequence. */
+  const moved = (from: number, to: number) => (rows: Row[]) =>
+    rows.map(row => (row.seq === from ? { ...row, seq: to, at: 1000 + to } : row));
+  const withEvent = (match: (row: Row) => boolean, to: (row: Row) => Row) => (rows: Row[]) =>
+    rows.map(row => (match(row) ? to(row) : row));
+  const asked = (phase: string) => (row: Row) =>
+    row.event === 'enrollment-asked' && row.phase === phase;
+
+  it('passes when the journal shows the wait, the hold and the claim after the update', async () => {
+    expect(await given()).toEqual({
+      status: 'passed',
+      failed: [],
+      missing: [],
+      unbound: [],
+      runs: [where]
+    });
+  });
+
+  const not: Array<[string, Change, string[]]> = [
+    [
+      'the work had ended before consent was given',
+      { journal: moved(40, 25) },
+      ['work_running_at_consent']
+    ],
+    [
+      'the update went on before the work had ended',
+      { journal: moved(40, 55) },
+      ['update_waited_for_work']
+    ],
+    [
+      'the stand saw no wait between consent and the end of the work',
+      {
+        probe: seen => ({
+          ...seen,
+          observations: seen.observations.map((entry: Row) =>
+            entry.state.stage === 'drained' ? { ...entry, at: 1100 } : entry
+          )
+        })
+      },
+      ['drained_after_work']
+    ],
+    [
+      'the old app took more work while the update waited',
+      { journal: rows => [...rows, work(45, 'accepted', THIRD)] },
+      ['no_new_work_while_waiting']
+    ],
+    [
+      'an enrollment was admitted while the update waited',
+      {
+        trace: withEvent(asked('waiting'), row => ({
+          ...row,
+          status: 400,
+          error: 'INVALID_INPUT'
+        }))
+      },
+      ['enrollment_held_while_waiting']
+    ],
+    [
+      'the agent refuses an enrollment whether an update waits or not',
+      {
+        trace: withEvent(asked('before'), row => ({
+          ...row,
+          status: 409,
+          error: 'UPDATE_PENDING'
+        }))
+      },
+      ['enrollment_open_before_and_after']
+    ],
+    [
+      'the second piece of work was asked for only after consent',
+      {
+        trace: withEvent(
+          row => row.event === 'update-asked' && row.catalog === 1,
+          row => ({ ...row, at: 1040 })
+        )
+      },
+      ['more_work_waited_through_the_update']
+    ],
+    [
+      'the work was settled twice',
+      { journal: rows => [...rows, work(41, 'settled', FIRST)] },
+      ['work_done_once']
+    ],
+    [
+      'the backend does not show the work done',
+      {
+        trace: withEvent(
+          row => row.event === 'operations',
+          () => backend([stored(FIRST, 1, { state: 'failed' }), stored(SECOND, 2)])
+        )
+      },
+      ['work_done_once']
+    ],
+    [
+      'the bundle is the one that was launched',
+      { probe: seen => ({ ...seen, finalBundleBuildId: A }) },
+      ['replaced_by_new_build']
+    ],
+    [
+      'the updated app took nothing',
+      { journal: rows => rows.filter(row => row.props.operation_id !== SECOND) },
+      ['updated_app_claims_and_finishes']
+    ],
+    [
+      'the work after the update was done by the old process',
+      {
+        journal: rows =>
+          rows.map(row =>
+            row.props.operation_id === SECOND ? { ...row, agentInstanceId: 'old-app' } : row
+          )
+      },
+      ['updated_app_claims_and_finishes']
+    ],
+    [
+      'the claim was lost with the update',
+      {
+        journal: rows => [
+          ...rows,
+          work(65, 'blocked', null, 'new-app', { error_code: 'RECOVERY_SECRET_LOST' })
+        ]
+      },
+      ['claim_right_kept', 'nothing_else_happened']
+    ],
+    [
+      'the computer had to be enrolled anew after the update',
+      {
+        trace: withEvent(
+          row => row.phase === 'running-again',
+          () => enrolled('running-again', 'enrollment-2')
+        )
+      },
+      ['claim_right_kept']
+    ],
+    [
+      'a third operation appears on the backend',
+      {
+        trace: withEvent(
+          row => row.event === 'operations',
+          () => backend([stored(FIRST, 1), stored(SECOND, 2), stored(THIRD, 3)])
+        )
+      },
+      ['nothing_else_happened']
+    ],
+    [
+      'the backend could not be read',
+      {
+        trace: withEvent(
+          row => row.event === 'operations',
+          () => ({ at: 1090, event: 'operations', readable: false, reason: 'fetch failed' })
+        )
+      },
+      ['work_done_once', 'updated_app_claims_and_finishes', 'nothing_else_happened']
+    ],
+    [
+      'the attempt ended failed after all',
+      {
+        probe: seen => ({ ...seen, observations: [...seen.observations, stage('failed', 3300)] })
+      },
+      ['nothing_else_happened']
+    ]
+  ];
+  it.each(not)('does not pass when %s', async (_said, change, failed) => {
+    const verdict = await given(change);
+    expect(verdict.status).toBe('not-passed');
+    expect(verdict.failed).toEqual(failed);
+  });
+
+  it('does not count the end the stand itself puts to the work, after the run', async () => {
+    // The witness turns the computer's background work off when it is done; the agent
+    // notes that as blocked, permission revoked. Seen on the first run against the beta.
+    const retired = (rows: Row[]) => [
+      ...rows,
+      work(90, 'blocked', null, 'new-app', { reason: 'permission_revoked' })
+    ];
+    expect((await given({ journal: retired })).status).toBe('passed');
+  });
+
+  it("reads the journal from this run's first observation on, and nothing older", async () => {
+    // The app keeps one journal through every run made with it on a Mac.
+    const earlier = [
+      { ...update(1, 'draining'), at: 900 },
+      {
+        ...work(2, 'blocked', null, 'old-app', { error_code: 'RECOVERY_SECRET_LOST' }),
+        at: 901
+      },
+      { ...work(3, 'accepted', THIRD), at: 902 }
+    ];
+    expect((await given({ journal: rows => [...earlier, ...rows] })).status).toBe('passed');
+  });
+
+  it('is a run of this Mac, given its work by a real space and never by an entitlement step', () => {
+    const run = MATRIX.find(entry => entry.case === 'recovery-claim');
+    expect(run).toMatchObject({
+      run: 'r1-claimed-work',
+      ui: 'claimed-work',
+      until: 'ui_visible',
+      // Nobody's worker at the start: a run left the last one's work being retired.
+      prepare: 'fresh-worker',
+      collect: ['claimed-work-trace.ndjson'],
+      needs: ['sign-in', 'backend', 'claim-space']
+    });
+    // A token signed for a made-up subject reads to the agent as another person, and it
+    // lets the space's work go.
+    expect(run?.steps.some((step: string) => step.endsWith(':entitle'))).toBe(false);
+    expect(runsFor([...HOSTED_CAPABILITIES]).map(entry => entry.case)).not.toContain(
+      'recovery-claim'
+    );
+    expect(localRuns().map(entry => entry.case)).toContain('recovery-claim');
+  });
+
+  it('lets the witness refuse one request of the page and write down no session', async () => {
+    const source = await readFile('scripts/qualify/claimed-work-witness.mjs', 'utf8');
+    // The page's own claim of the work, and nothing else of what the page does.
+    expect(source.match(/\.route\(/gu)).toHaveLength(1);
+    expect(source).toContain("context.route('**/functions/v1/space-storage/updater/claim'");
+    // Whatever it writes -- trace, page log, markers -- names no session of anyone.
+    const written = [...source.matchAll(/\b(?:trace|log|mark)\(([^;]*?)\);/gsu)].map(
+      call => call[1]
+    );
+    expect(written.length).toBeGreaterThan(15);
+    for (const what of written) expect(what).not.toMatch(/token|authorization|apikey/u);
+    // The agent's file of the space's work also names the member; only ids and stages of
+    // it are copied, and the sealed claims are counted, never opened.
+    expect(source.match(/Recovery\/claims/gu)).toHaveLength(1);
+    expect(source).toContain("readdirSync(path.join(support, 'Recovery/claims')).length");
+    // What the backend did is read from the beta's database: one select, in a
+    // transaction that cannot write -- the table grants a signed-in member nothing.
+    expect(source.match(/'psql'/gu)).toHaveLength(1);
+    expect(source).toContain("'PGOPTIONS=-c default_transaction_read_only=on'");
+    const query = /const query =\s*([\s\S]*?);\n/u.exec(source)?.[1] ?? '';
+    expect(query).toMatch(/^"select /u);
+    expect(query).not.toMatch(/\b(?:insert|update|delete|truncate|alter|drop|grant|create)\b/iu);
+    // The runner starts it for the run that asks for it, and only for that one.
+    const runner = await readFile('scripts/qualify/run-case.mjs', 'utf8');
+    expect(runner).toContain("run.ui === 'claimed-work'");
+    // A witness that gives up ends the capture with the capture's own stop file, instead
+    // of leaving it to wait out its bound for a page to see the update.
+    expect(runner).toContain("`--give-up-file=${path.join(directory, '.stop-probe')}`");
+    expect(runner).toContain("`--stop-file=${path.join(directory, '.stop-probe')}`");
+    expect(source).toContain("if (gaveUp && giveUpFile) writeFileSync(giveUpFile, '');");
+  });
+
+  it('keeps the first records of a run that was going when the journal turned over', async () => {
+    // The agent starts a new journal file at 1 MiB and keeps the one before. The rule
+    // above reads when work began and when it ended; half a journal has one without
+    // the other.
+    const support = path.join(root, 'support');
+    const began = Date.now() - 60_000;
+    const at = (ms: number) => new Date(began + ms);
+    await put('support/diagnostics.jsonl', '{"seq":3}\n');
+    await mkdir(path.join(root, 'run'), { recursive: true });
+    const collected = () => readFile(path.join(root, 'run/diagnostics.jsonl'), 'utf8');
+
+    // No earlier file: the journal as it is.
+    expect(collectJournal(support, path.join(root, 'run'), began)).toBe(false);
+    expect(await collected()).toBe('{"seq":3}\n');
+
+    // An earlier file that was full before the run began says nothing of the run.
+    await put('support/diagnostics.jsonl.1', '{"seq":1}\n{"seq":2}\n');
+    await utimes(path.join(support, 'diagnostics.jsonl.1'), at(-5000), at(-5000));
+    expect(collectJournal(support, path.join(root, 'run'), began)).toBe(false);
+    expect(await collected()).toBe('{"seq":3}\n');
+
+    // One still written to after the run began holds the run's first records: in front.
+    await utimes(path.join(support, 'diagnostics.jsonl.1'), at(5000), at(5000));
+    expect(collectJournal(support, path.join(root, 'run'), began)).toBe(true);
+    expect(await collected()).toBe('{"seq":1}\n{"seq":2}\n{"seq":3}\n');
+
+    // An app that wrote no journal leaves none, and nothing fails.
+    await rm(path.join(root, 'run/diagnostics.jsonl'));
+    expect(collectJournal(path.join(root, 'nobody'), path.join(root, 'run'), began)).toBe(false);
+    expect(existsSync(path.join(root, 'run/diagnostics.jsonl'))).toBe(false);
   });
 });

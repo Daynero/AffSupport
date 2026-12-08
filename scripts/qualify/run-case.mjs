@@ -24,6 +24,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs';
@@ -33,6 +34,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { readBetaUpdateProfile } from '../lib/native-update-profile.mjs';
+import { CLAIM_AGAIN, CLAIM_RUNNING } from './claimed-work.mjs';
 
 const exec = promisify(execFile);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -272,6 +274,17 @@ export async function removeRunCopy(context) {
 }
 
 const HOOKS = {
+  /**
+   * A computer that is nobody's worker yet. The app keeps its background-work state in
+   * its support directory, and a run leaves it there: the second run of 08.12.2026 found
+   * the work of the first one turned off and still being retired, and no page could make
+   * the computer a worker again. Like the update's own state, it starts empty.
+   */
+  'fresh-worker': {
+    before(context, { support }) {
+      rmSync(path.join(support, 'Recovery'), { recursive: true, force: true });
+    }
+  },
   /** The stitcher takes a file by its place on this Mac, as a Finder drop gives it. */
   'stitch-input': {
     before(context) {
@@ -365,6 +378,32 @@ async function waitForLine(file, pattern, timeoutMs) {
 }
 
 /**
+ * Copies the agent's journal of a run into its evidence, whole.
+ *
+ * The agent keeps one journal for every run made with it and starts a new file at 1 MiB,
+ * keeping the one before. A run that was going when it did has its first records in that
+ * earlier file -- for a rule that reads the journal, work that began and never ended, or
+ * ended and never began. The earlier file is put in front when it was still written to
+ * after the run began; one that was full before the run says nothing of it and is left.
+ *
+ * @param {string} support the app's support directory
+ * @param {string} directory the run's evidence
+ * @param {number} began when the run began, in ms
+ * @returns {boolean} whether the journal turned over during the run
+ */
+export function collectJournal(support, directory, began) {
+  const journal = path.join(support, 'diagnostics.jsonl');
+  if (!existsSync(journal)) return false;
+  const earlier = `${journal}.1`;
+  const turned = existsSync(earlier) && statSync(earlier).mtimeMs >= began;
+  writeFileSync(
+    path.join(directory, 'diagnostics.jsonl'),
+    Buffer.concat([turned ? readFileSync(earlier) : Buffer.alloc(0), readFileSync(journal)])
+  );
+  return turned;
+}
+
+/**
  * @param {Readonly<Record<string, any>>} run one row of the matrix
  * @param {ReturnType<typeof qualifyContext>} context
  * @returns {Promise<{run: string, skipped?: string, captureExit?: number, directory: string}>}
@@ -377,6 +416,7 @@ export async function runCase(run, context) {
     setAside(context.evidence, run);
   }
   const unlock = await hostLock(context);
+  const began = Date.now();
   const note = line => appendFileSync(path.join(directory, 'run.txt'), `${line}\n`);
   let support = null;
   const hook = run.prepare ? HOOKS[run.prepare] : null;
@@ -410,7 +450,7 @@ export async function runCase(run, context) {
         `installed ${installed.release.buildId} ${installed.release.sourceRevision.slice(0, 8)} ${installed.release.target}`
       );
     }
-    for (const file of [...run.collect, '.stop-stub', '.ui-signed-in'])
+    for (const file of [...run.collect, '.stop-stub', '.ui-signed-in', CLAIM_RUNNING, CLAIM_AGAIN])
       rmSync(path.join(context.state, file), { force: true });
     if (run.select) writeFileSync(path.join(context.state, '.select'), '0\n');
     hook?.before?.(context, { support });
@@ -444,15 +484,29 @@ export async function runCase(run, context) {
 
     if (run.ui) {
       const uiLog = openSync(path.join(directory, 'ui.out'), 'a');
+      const where = [
+        `--out=${path.join(directory, 'ui')}`,
+        `--stop-file=${path.join(directory, '.stop-ui')}`
+      ];
       children.push(
         spawn(
           process.execPath,
-          [
-            'scripts/qualify/ui-witness.mjs',
-            `--out=${path.join(directory, 'ui')}`,
-            `--stop-file=${path.join(directory, '.stop-ui')}`,
-            `--signed-in-file=${path.join(context.state, '.ui-signed-in')}`
-          ],
+          // One witness watches a person's page see the update. The other asks a real
+          // space for background work and watches this computer do it.
+          run.ui === 'claimed-work'
+            ? [
+                'scripts/qualify/claimed-work-witness.mjs',
+                ...where,
+                // A witness that gives up ends the capture: nothing is left to judge.
+                `--give-up-file=${path.join(directory, '.stop-probe')}`,
+                `--state=${context.state}`,
+                `--support=${support}`
+              ]
+            : [
+                'scripts/qualify/ui-witness.mjs',
+                ...where,
+                `--signed-in-file=${path.join(context.state, '.ui-signed-in')}`
+              ],
           { cwd: context.repo, stdio: ['ignore', uiLog, uiLog] }
         )
       );
@@ -502,8 +556,8 @@ export async function runCase(run, context) {
         cpSync(path.join(updates, file), path.join(native, file));
     if (existsSync(path.join(updates, 'history')))
       cpSync(path.join(updates, 'history'), path.join(native, 'history'), { recursive: true });
-    if (existsSync(path.join(support, 'diagnostics.jsonl')))
-      cpSync(path.join(support, 'diagnostics.jsonl'), path.join(directory, 'diagnostics.jsonl'));
+    if (collectJournal(support, directory, began))
+      note('journal: turned over during the run; the earlier file is in front');
     for (const file of run.collect)
       if (existsSync(path.join(context.state, file)))
         cpSync(path.join(context.state, file), path.join(directory, file));

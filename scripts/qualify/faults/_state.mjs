@@ -8,7 +8,7 @@
  * (`<run root>/run/Soty Beta.app` → `<run root>/state`), so it follows the
  * bundle and needs no variable.
  */
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const { SOTY_PROBE_APP, SOTY_PROBE_SUPPORT } = process.env;
@@ -33,6 +33,24 @@ export const release = () =>
 export const AGENT_PORT = 43140;
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Waits for a marker another part of the stand writes in the state directory, and says
+ * what the marker says. A marker that never comes ends the wait at its bound: the steps
+ * go on, and the rules read a run in which the thing waited for did not happen.
+ */
+export async function awaitMarker(name, timeoutMs) {
+  const file = path.join(state, name);
+  const started = Date.now();
+  while (!existsSync(file) && Date.now() - started < timeoutMs) await sleep(200);
+  let said = null;
+  try {
+    said = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    // Not written, or written by a part that says nothing.
+  }
+  return { reached: existsSync(file), waitedMs: Date.now() - started, said };
+}
 
 /**
  * Processes running from inside the owned bundle: `[pid, command]`.

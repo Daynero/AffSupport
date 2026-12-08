@@ -16,10 +16,8 @@
  *   4. assembles the record and holds it to the gate's own assertion before it
  *      is written anywhere a release would find it.
  *
- * A case the rules cannot judge (`REVIEWED_CASES`) enters only through a
- * written review beside the evidence (`_reviews/<case>.txt`, first word PASSED
- * or NOT-PASSED). Nothing here marks a case passed because it is inconvenient
- * to run.
+ * Every case is judged by its rule. Nothing here marks a case passed because a
+ * person says so, or because it is inconvenient to run.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -37,7 +35,7 @@ import {
   assertNativeUpdateQualification
 } from '../lib/native-update-qualification.mjs';
 import { SPARKLE } from '../lib/native-update-sdk.mjs';
-import { REVIEWED_CASES, evidenceReader, judgeCase } from './verdicts.mjs';
+import { evidenceReader, judgeCase } from './verdicts.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -73,17 +71,6 @@ export function evidenceFiles(directory) {
   return files;
 }
 
-function review(root, name) {
-  let text;
-  try {
-    text = readFileSync(path.join(root, '_reviews', `${name}.txt`), 'utf8').trim();
-  } catch {
-    return null;
-  }
-  const word = /^(PASSED|NOT-PASSED)\b/u.exec(text)?.[1];
-  return word ? { status: word === 'PASSED' ? 'passed' : 'not-passed', text } : null;
-}
-
 /**
  * Judges one case and writes its manifest. Returns what the record needs.
  *
@@ -95,9 +82,7 @@ function review(root, name) {
 export function sealCase(root, name, sourceSha, { now = new Date(), origin = null } = {}) {
   const directory = path.join(root, name);
   const judged = judgeCase(name, evidenceReader(root), sourceSha);
-  const reviewed = REVIEWED_CASES.includes(name) ? review(root, name) : null;
-  const status =
-    judged.status === 'review-required' ? (reviewed?.status ?? 'not-passed') : judged.status;
+  const status = judged.status;
   const files = evidenceFiles(directory).map(relative => {
     const bytes = readFileSync(path.join(directory, relative));
     return { path: relative, bytes: bytes.length, sha256: sha256(bytes) };
@@ -105,23 +90,21 @@ export function sealCase(root, name, sourceSha, { now = new Date(), origin = nul
   // A passed case with nothing behind it is not a case: the digest would be of an empty list.
   const empty = files.length === 0;
   const verdict =
-    judged.status === 'review-required'
-      ? (reviewed?.text ?? 'NOT-PASSED: this case needs a written review and has none.')
-      : status === 'passed' && !empty
-        ? `PASSED by rule: every condition held (${judged.runs.join(', ') || 'derived evidence'}).`
-        : `NOT-PASSED by rule: ${[
-            ...judged.failed,
-            ...judged.missing.map(run => `missing ${run}`),
-            ...judged.unbound.map(run => `${run} is not of this source`),
-            ...(empty ? ['no evidence files'] : [])
-          ].join('; ')}.`;
+    status === 'passed' && !empty
+      ? `PASSED by rule: every condition held (${judged.runs.join(', ') || 'derived evidence'}).`
+      : `NOT-PASSED by rule: ${[
+          ...judged.failed,
+          ...judged.missing.map(run => `missing ${run}`),
+          ...judged.unbound.map(run => `${run} is not of this source`),
+          ...(empty ? ['no evidence files'] : [])
+        ].join('; ')}.`;
   const manifest = {
     schemaVersion: 2,
     kind: 'native-update-case-evidence',
     case: name,
     status: empty ? 'not-passed' : status,
     sourceSha,
-    judgedBy: judged.status === 'review-required' ? 'review' : 'rule',
+    judgedBy: 'rule',
     rulesSha256: rulesDigest(),
     judgedAt: now.toISOString(),
     ...(origin ? { origin } : {}),

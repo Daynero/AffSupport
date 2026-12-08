@@ -17,6 +17,7 @@
  * (scripts/lib/native-update-capture.mjs); `{media}`, `{faults}` and `{movies}`
  * are filled in by the runner, so no path of one machine lives here.
  */
+import { CLAIM_TRACE } from './claimed-work.mjs';
 import { CASE_RUNS } from './verdicts.mjs';
 
 /**
@@ -27,6 +28,8 @@ import { CASE_RUNS } from './verdicts.mjs';
  *   os-dialog      a desktop session whose authorization prompt can be answered
  *   whisper-model  the transcription model on disk
  *   apple-events   permission to ask an application to quit
+ *   claim-space    the qualification space on the beta backend: an R2 space of the beta's
+ *                  new-user account with two catalogs (scripts/qualify/claimed-work.mjs)
  *   intel          an Intel processor
  */
 export const NEEDS = Object.freeze([
@@ -36,6 +39,7 @@ export const NEEDS = Object.freeze([
   'os-dialog',
   'whisper-model',
   'apple-events',
+  'claim-space',
   'intel'
 ]);
 
@@ -373,6 +377,27 @@ export const MATRIX = Object.freeze(
       needs: ['entitlement', 'backend']
     },
     {
+      case: 'recovery-claim',
+      run: 'r1-claimed-work',
+      descriptors: ['B'],
+      // The work is a real space's: its witness signs in as a member and asks for it, and
+      // the steps here only wait and consent. No entitlement step -- one signed for a
+      // made-up subject reads to the agent as another person, and it lets the space's
+      // work go. The page is signed in, so the run ends where a person sees the update.
+      steps: [
+        'prepared:run={faults}/wait-claimed-work.mjs',
+        'prepared:accept',
+        'native_ready:run={faults}/wait-claimed-again.mjs'
+      ],
+      until: 'ui_visible',
+      settleMs: 1000,
+      timeoutMs: 900_000,
+      ui: 'claimed-work',
+      prepare: 'fresh-worker',
+      collect: [CLAIM_TRACE],
+      needs: ['sign-in', 'backend', 'claim-space']
+    },
+    {
       case: 'preflight-race',
       run: 'r1-upload-then-accept',
       descriptors: ['B'],
@@ -680,8 +705,8 @@ export function matrixProblems() {
       if (!NEEDS.includes(need)) problems.push(`${run.case}: unknown need ${need}`);
   }
   for (const [name, runs] of Object.entries(CASE_RUNS)) {
-    // Derived, static and reviewed cases have no scripted run here.
-    if (['late-journal', 'windows-fallback', 'recovery-claim'].includes(name)) continue;
+    // Derived and static cases have no scripted run here.
+    if (['late-journal', 'windows-fallback'].includes(name)) continue;
     const have = planned.get(name) ?? [];
     if (JSON.stringify(have) !== JSON.stringify(runs))
       problems.push(`${name}: matrix runs [${have}] but the rule reads [${runs}]`);

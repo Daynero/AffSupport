@@ -15,15 +15,16 @@
  * Every run must also be bound to the source being qualified -- a probe of
  * another commit's build proves nothing about this one.
  *
- * `REVIEWED_CASES` are the cases no rule here can judge from files alone; they
- * enter a record only through a written, sealed review (scripts/qualify/record.mjs).
+ * No case enters a record on a person's word. Through 1.8.1 one did -- work a
+ * computer had claimed from a team space -- because no stand could give an app
+ * such work. Now a witness asks a real space for it
+ * (scripts/qualify/claimed-work-witness.mjs), and its rule reads the agent's own
+ * journal like any other.
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { NATIVE_UPDATE_QUALIFICATION_CASES } from '../lib/native-update-qualification.mjs';
-
-/** Judged from a real team space's database snapshots and the host journal, by a person. */
-export const REVIEWED_CASES = Object.freeze(['recovery-claim']);
+import { CLAIM_TRACE } from './claimed-work.mjs';
 
 /** The runs each case is made of. The matrix runs exactly these; a rule may read no other. */
 export const CASE_RUNS = Object.freeze({
@@ -342,6 +343,146 @@ const RULES = {
       updated: reached(probe, 'native_ready')
     };
   },
+  /*
+   * Work this computer had claimed from a team space when the update came.
+   *
+   * Whatever has an order is read from the agent's own journal: one writer and one
+   * sequence, through the old app's records and the new one's. The stand's clock decides
+   * nothing here. What only an outsider can know is read from the witness's trace: what
+   * the agent answered a new enrollment, that the second piece of work was asked for
+   * before consent, which enrollment the computer worked under, and what the beta's
+   * database holds of the two operations (a member may not read them).
+   */
+  'recovery-claim'(evidence) {
+    const where = 'recovery-claim/r1-claimed-work';
+    const probe = evidence.probe('recovery-claim', 'r1-claimed-work');
+    const seen = event =>
+      evidence.lines(`${where}/${CLAIM_TRACE}`).filter(entry => entry.event === event);
+    const teamId = seen('space')[0]?.teamId;
+    // A journal outlives a run. This run's records begin with its first observation.
+    const since = probe?.observations?.[0]?.at ?? Infinity;
+    const journal = evidence
+      .lines(`${where}/diagnostics.jsonl`)
+      .filter(record => record.at >= since && Number.isFinite(record.seq));
+    // The new app reads the old one's receipts back into the journal; the first record of
+    // a stage is the one written when it happened.
+    const update = (stage, after) =>
+      journal.find(
+        record =>
+          record.code === 'native_update_stage' &&
+          record.props?.stage === stage &&
+          (!after || (record.seq > after.seq && record.props.attempt_id === after.props.attempt_id))
+      );
+    const draining = update('draining');
+    const drained = draining && update('drained', draining);
+    const ready = draining && update('native_ready', draining);
+    const ofSpace = journal.filter(
+      record => record.code === 'recovery_state' && record.props?.team_id === teamId
+    );
+    const work = ofSpace.filter(record => typeof record.props.operation_id === 'string');
+    const of = (operation, stage) =>
+      work.filter(
+        record => record.props.operation_id === operation && record.props.stage === stage
+      );
+    // The operation that was running when the update began to wait...
+    const first = draining
+      ? [...work]
+          .reverse()
+          .find(record => record.seq < draining.seq && record.props.stage === 'running')?.props
+          .operation_id
+      : undefined;
+    const settled = first ? of(first, 'settled') : [];
+    // ...and the first one the updated app was given.
+    const second = ready
+      ? work.find(
+          record =>
+            record.seq > ready.seq &&
+            record.props.stage === 'accepted' &&
+            record.props.operation_id !== first
+        )?.props.operation_id
+      : undefined;
+    // The run ends with the updated app's work done. What the stand does after that -- the
+    // witness turns the computer's background work off, and the agent notes it as blocked
+    // by a revoked permission -- is not the product's doing.
+    const end = second ? (of(second, 'settled')[0]?.seq ?? Infinity) : Infinity;
+    const asked = phase => seen('enrollment-asked').find(entry => entry.phase === phase);
+    const backend = seen('operations').at(-1);
+    const processed = (backend?.operations ?? []).filter(row => row.kind === 'process');
+    const stored = operation => processed.find(row => row.id === operation);
+    const kept = phase => seen('checkpoints').find(entry => entry.phase === phase);
+    const enrollment = phase => kept(phase)?.registrations?.[0]?.delegationId;
+    return {
+      // 1. It was running when consent was given.
+      work_running_at_consent:
+        Boolean(first) && settled.length > 0 && settled[0].seq > draining.seq,
+      // 2. The update waited for it.
+      update_waited_for_work:
+        Boolean(drained) && settled.length > 0 && settled[0].seq < drained.seq,
+      ...workConditions(probe),
+      // 3. While the update waited, the computer took nothing new -- by a new enrollment or
+      // by a round of its worker that was already going -- though more work was waiting on
+      // the backend the whole time.
+      no_new_work_while_waiting:
+        Boolean(draining && ready) &&
+        !work.some(
+          record =>
+            record.seq > draining.seq &&
+            record.seq < ready.seq &&
+            record.props.operation_id !== first
+        ),
+      enrollment_held_while_waiting:
+        asked('waiting')?.status === 409 && asked('waiting')?.error === 'UPDATE_PENDING',
+      // The same question is answered otherwise when no update waits: the answer above is
+      // the hold's, not the route's.
+      enrollment_open_before_and_after:
+        asked('before')?.status === 400 && asked('after')?.status === 400,
+      more_work_waited_through_the_update:
+        Boolean(draining) &&
+        seen('update-asked').length === 2 &&
+        seen('update-asked').every(entry => entry.status === 200 && entry.at < draining.at),
+      // 4. It was done once: here, and on the backend.
+      work_done_once:
+        Boolean(first) &&
+        of(first, 'running').length === 1 &&
+        settled.length === 1 &&
+        stored(first)?.state === 'succeeded' &&
+        Boolean(stored(first)?.result_material_id),
+      // 5. Another build answers, from another process.
+      replaced_by_new_build:
+        replaced(probe) && Boolean(ready) && ready.agentInstanceId !== draining.agentInstanceId,
+      // 6. The updated app is still the space's worker: unasked, it took the work that had
+      // waited and finished it, and the backend gave that work to it...
+      updated_app_claims_and_finishes:
+        Boolean(second) &&
+        of(second, 'running').length === 1 &&
+        of(second, 'settled').length === 1 &&
+        work
+          .filter(record => record.props.operation_id === second)
+          .every(record => record.agentInstanceId === ready.agentInstanceId) &&
+        stored(second)?.state === 'succeeded' &&
+        Boolean(stored(second)?.result_material_id) &&
+        stored(second)?.result_material_id !== stored(first)?.result_material_id,
+      // ...under the enrollment it had before, with its sealed claim, which it did not lose.
+      claim_right_kept:
+        !journal.some(record =>
+          JSON.stringify(record.props ?? {}).includes('RECOVERY_SECRET_LOST')
+        ) &&
+        Boolean(enrollment('running')) &&
+        enrollment('running') === enrollment('running-again') &&
+        kept('running-again')?.sealedClaims >= 1,
+      // 7. And nothing else: no failed attempt, no blocked worker, the app answering at the
+      // end, and on the backend these two operations and no third.
+      nothing_else_happened:
+        !reached(probe, 'failed') &&
+        !reached(probe, 'unknown') &&
+        ['native_ready', 'ui_visible'].includes(stages(probe).at(-1)?.stage) &&
+        !ofSpace.some(record => record.props.stage === 'blocked' && record.seq <= end) &&
+        backend?.readable === true &&
+        Boolean(stored(first)) &&
+        processed.filter(row => Date.parse(row.created_at) >= Date.parse(stored(first).created_at))
+          .length === 2
+    };
+  },
   'preflight-race'(evidence) {
     const first = evidence.probe('preflight-race', 'r1-upload-then-accept');
     const second = evidence.probe('preflight-race', 'r2-accept-then-upload');
@@ -494,12 +635,10 @@ function helperBudget(evidence, limit) {
 /**
  * The verdict of one case from its evidence.
  *
- * @returns {{status: 'passed' | 'not-passed' | 'review-required', failed: string[], missing: string[], unbound: string[], runs: string[]}}
+ * @returns {{status: 'passed' | 'not-passed', failed: string[], missing: string[], unbound: string[], runs: string[]}}
  */
 export function judgeCase(name, evidence, sourceSha) {
   const runs = (CASE_RUNS[name] ?? []).map(run => `${name}/${run}`);
-  if (REVIEWED_CASES.includes(name))
-    return { status: 'review-required', failed: [], missing: [], unbound: [], runs };
   const rule = RULES[name];
   if (!rule) return { status: 'not-passed', failed: ['no-rule'], missing: [], unbound: [], runs };
   const probes = (CASE_RUNS[name] ?? []).map(run => [`${name}/${run}`, evidence.probe(name, run)]);
