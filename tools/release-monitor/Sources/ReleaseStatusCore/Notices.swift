@@ -76,16 +76,7 @@ public enum Notices {
     // the second: that is the plan, not news. Its alarms are news.
     if let q = status.qualification, !q.isActive, q.isAlarm || q.run != "initial" {
       let kind = q.isAlarm ? "alarm" : "end"
-      let title: String
-      switch q.outcome {
-      case .recorded: title = "Кваліфікацію оновлення записано"
-      case .needsPackages: title = "Кваліфікація чекає пакети релізу"
-      case .partial: title = "Кваліфікація: задані фази пройдено"
-      case .rejected: title = "Кваліфікацію оновлення відхилено"
-      case .stopped: title = "Кваліфікація оновлення зупинилась"
-      case .interrupted: title = "Кваліфікацію оновлення зупинено"
-      default: title = "Кваліфікація оновлення не вдалась"
-      }
+      let title = Wording.qualificationEnd(q.outcome)
       let when = Int(q.endedAt?.timeIntervalSince1970 ?? 0)
       notices.append(Notice(key: "\(run):qualification:\(kind):\(q.run ?? "-"):\(when)", title: title,
         body: Wording.qualificationDetail(q), at: q.endedAt ?? now))
