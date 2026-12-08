@@ -194,6 +194,8 @@ final class ReleaseDock {
     private let anchor: NSWindow
     private let panel: Panel
     static let height: CGFloat = 112
+    /// One more line while the auto-update qualification has something to say.
+    static func height(_ s: ReleaseStatus?) -> CGFloat { s?.qualification == nil ? height : height + 20 }
     static let gap: CGFloat = 8
 
     init(anchor: NSWindow) {
@@ -219,8 +221,9 @@ final class ReleaseDock {
         let a = anchor.frame
         let screen = NSScreen.screens.first { $0.frame.intersects(a) } ?? NSScreen.main
         let bottom = screen?.visibleFrame.minY ?? 0
-        let y = a.minY - Self.gap - Self.height >= bottom ? a.minY - Self.gap - Self.height : a.maxY + Self.gap
-        panel.setFrame(NSRect(x:a.minX,y:y,width:max(240,a.width),height:Self.height),display:true)
+        let h = Self.height(watch.status)
+        let y = a.minY - Self.gap - h >= bottom ? a.minY - Self.gap - h : a.maxY + Self.gap
+        panel.setFrame(NSRect(x:a.minX,y:y,width:max(240,a.width),height:h),display:true)
         panel.alphaValue = UserDefaults.standard.double(forKey:"opacity")
         panel.orderFrontRegardless()
     }
@@ -250,8 +253,13 @@ struct ReleaseCard: View {
     @AppStorage("accent") private var accent = 0
     @State private var hover = false
 
-    /// Live, or finished less than half an hour ago.
+    /// Live, or finished less than half an hour ago; or its qualification
+    /// still runs, or ended less than half an hour ago (it outlives the release).
     static func shows(_ s: ReleaseStatus, now: Date) -> Bool {
+        if let q = s.qualification {
+            if q.isActive { return true }
+            if let end = q.endedAt, now.timeIntervalSince(end) < 30*60 { return true }
+        }
         if s.isFinished { return s.finishedAt.map { now.timeIntervalSince($0) < 30*60 } ?? false }
         guard let last = s.lastSignalAt ?? s.startedAt else { return false }
         return now.timeIntervalSince(last) < 12*3600
@@ -289,6 +297,12 @@ struct ReleaseCard: View {
                     Spacer(minLength:0)
                 }.font(.caption).frame(height:20)
                 if let chip { VerdictChip(text:chip.text,color:chip.color).help(chip.help) }
+            }
+            if let q = s.qualification {
+                Label(Wording.qualification(q),systemImage:"checkmark.shield")
+                    .font(.caption).lineLimit(1).frame(height:17)
+                    .foregroundStyle(q.isAlarm ? Color.red : q.outcome == .needsPackages ? Color.orange : q.outcome == .recorded ? color : .secondary)
+                    .help(Wording.qualificationDetail(q))
             }
         }
         .padding(.horizontal,15)
@@ -431,7 +445,7 @@ enum ReleaseRender {
         let dark = !args.contains("--light")
         let width = CGFloat(Double(value("--width") ?? "370") ?? 370)
         let card = ReleaseCard(status:reading.status,now:at ?? Date(),solid:true)
-            .frame(width:width,height:ReleaseDock.height)
+            .frame(width:width,height:ReleaseDock.height(reading.status))
             .environment(\.colorScheme,dark ? .dark : .light)
         let renderer = ImageRenderer(content:card)
         renderer.scale = 2

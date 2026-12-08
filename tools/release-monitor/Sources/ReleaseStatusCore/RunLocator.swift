@@ -77,30 +77,47 @@ public struct RunLocator {
   /// listing any root, so a poll touches one small file in Application Support.
   public func globalPointedDirectory(now: Date = Date()) -> URL? {
     guard let data = try? Data(contentsOf: globalPointer),
-      let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], Self.live(raw, now: now),
+      let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
       let path = raw["runDirectory"] as? String
     else { return nil }
     let directory = URL(fileURLWithPath: path, isDirectory: true)
-    return Self.isRunDirectory(directory) ? directory : nil
+    return Self.live(raw, now: now, directory: directory) && Self.isRunDirectory(directory) ? directory : nil
   }
 
-  /// A finished run's pointer stays for a while with `expiresAt`; past it, there is no pointer.
-  static func live(_ raw: [String: Any], now: Date) -> Bool {
-    ISODate.parse(raw["expiresAt"]).map { $0 > now } ?? true
+  /// A finished run's pointer stays for a while with `expiresAt`; past it,
+  /// there is no pointer, unless the run's qualification still runs or ended
+  /// less than half an hour ago (it outlives the release), for at most 12 h more.
+  static func live(_ raw: [String: Any], now: Date, directory: URL? = nil) -> Bool {
+    guard let expires = ISODate.parse(raw["expiresAt"]), expires <= now else { return true }
+    guard let directory, now.timeIntervalSince(expires) < 12 * 3600 else { return false }
+    return qualificationKeepsAlive(directory, now: now)
+  }
+
+  static func qualificationKeepsAlive(_ directory: URL, now: Date) -> Bool {
+    guard
+      let text = try? String(contentsOf: directory.appendingPathComponent("journal.ndjson"), encoding: .utf8),
+      text.contains("qualification_started"),
+      let line = text.split(separator: "\n").last(where: { $0.contains("\"qualification_started\"") }),
+      let file = RunFileReader.qualificationFile(RunFileReader.parseJournal(String(line) + "\n"), directory),
+      let state = QualificationState.read(file)
+    else { return false }
+    let window: TimeInterval = 30 * 60
+    if let result = state.result { return now.timeIntervalSince(result.at ?? state.updatedAt) < window }
+    // Running, or dead and still shown as stopped for half an hour.
+    return now.timeIntervalSince(state.updatedAt) < window + QualificationState.stale
   }
 
   func pointedDirectories(now: Date = Date()) -> [URL] {
     var result = globalPointedDirectory(now: now).map { [$0] } ?? []
-    let live = { (raw: [String: Any]) in Self.live(raw, now: now) }
     for root in expandedRoots() {
       guard let data = try? Data(contentsOf: root.appendingPathComponent("current-release.json")),
-        let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], live(raw),
+        let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
         let runId = raw["runId"] as? String, Self.looksLikeRunId(runId)
       else { continue }
       let directory =
         (raw["runDirectory"] as? String).map { URL(fileURLWithPath: $0, isDirectory: true) }
         ?? root.appendingPathComponent(runId, isDirectory: true)
-      if Self.isRunDirectory(directory) { result.append(directory) }
+      if Self.live(raw, now: now, directory: directory), Self.isRunDirectory(directory) { result.append(directory) }
     }
     return result
   }
