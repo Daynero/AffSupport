@@ -99,6 +99,12 @@ export interface RestitchDelegateDeps {
    * after it. Off unless a caller says otherwise; on its own or together with `bodyFirst`.
    */
   sharedRepeats?: () => boolean;
+  /**
+   * Whether a result is written with a second of each track to a chunk (stitch-presets.ts,
+   * GROUPED_SAMPLES): a smaller index, the same packets. Off unless a caller says otherwise,
+   * so the file is laid out the way release 1.8.1 laid it out.
+   */
+  groupSamples?: () => boolean;
 }
 
 /** An R2 space names a file by its content id; Drive names a version some other way. */
@@ -522,6 +528,7 @@ export function createRestitchDelegate(
         deps.sharedRepeats?.() && SPACE_CONTENT_ID.test(input.sourceVersion ?? '')
           ? { minSharedBytes: SHARED_REPEATS_MIN_BYTES }
           : null,
+      groupSamples: deps.groupSamples?.() ?? false,
       imagePathFor: async id =>
         id === automaticFrameId && automaticFramePath
           ? automaticFramePath

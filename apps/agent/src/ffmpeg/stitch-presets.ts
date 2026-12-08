@@ -571,6 +571,9 @@ export function buildHeadReencodeArgs(options: HeadReencodeOptions): string[] {
  * Only where the samples lie in the file changes. They are the same bytes with the same
  * timestamps, flags and order within their track: the packet tables and the encoded-frame
  * checksums of a grouped file and an ungrouped one are equal.
+ *
+ * Off unless a caller asks (`groupSamples`): a file grouped this way has not been seen in
+ * Facebook on its own, so a result is laid out the way release 1.8.1 laid it out.
  */
 export const GROUPED_SAMPLES = ['-chunk_duration', '1000000'] as const;
 
@@ -579,8 +582,39 @@ export interface ConcatOptions {
   output: string;
   /** Ask FFmpeg for machine-readable progress on stdout while it joins. */
   progress?: boolean;
-  /** Write a second of each track to a chunk (see GROUPED_SAMPLES). For a file that ships. */
+  /** Write a second of each track to a chunk (see GROUPED_SAMPLES). Off unless asked. */
   groupSamples?: boolean;
+}
+
+export interface RemovalCopyOptions {
+  /** The prepared body, which is the whole result when the screens are taken away. */
+  input: string;
+  output: string;
+  /** Ask FFmpeg for machine-readable progress on stdout while it copies. */
+  progress?: boolean;
+  /** Write a second of each track to a chunk (see GROUPED_SAMPLES). Off unless asked. */
+  groupSamples?: boolean;
+}
+
+/**
+ * Removing the stitching: the prepared body is the result, copied out rather than used in
+ * place, so the cached body is never the file that gets renamed away.
+ */
+export function buildRemovalCopyArgs(options: RemovalCopyOptions): string[] {
+  return [
+    ...BASE,
+    '-i',
+    options.input,
+    '-map',
+    '0',
+    '-c',
+    'copy',
+    ...(options.groupSamples ? GROUPED_SAMPLES : []),
+    '-movflags',
+    '+faststart',
+    ...(options.progress ? ['-progress', 'pipe:1', '-nostats'] : []),
+    options.output
+  ];
 }
 
 /**
