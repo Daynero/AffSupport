@@ -207,7 +207,8 @@ if (a[0] === 'run' && a[1] === 'list') {
  * image beside its digest, and needs the app to make it from. Either can be
  * told to refuse one target (`fail-sign-<arch>`, `fail-dmg-<arch>`). Both work
  * on the app where the runner says (`SOTY_MAC_WORK_DIR`), and write what ships
- * to the release folder.
+ * to the release folder. Where the runner said the image may be made
+ * (`SOTY_MAC_IMAGE_DIR`) is written to `image-made-in.log` beside the calls.
  */
 const ZSH = (log: string) => `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -249,6 +250,9 @@ if (script === 'finish-mac-package.sh') {
   const archive = fs.readdirSync(root).find(name => name.endsWith('.zip'));
   const image = path.join(root, archive.replace(/\\.zip$/, '.dmg'));
   if (fs.existsSync(image)) refuse(image + ' already exists');
+  const madeIn = process.env.SOTY_MAC_IMAGE_DIR || '';
+  if (madeIn && !fs.existsSync(madeIn)) refuse('SOTY_MAC_IMAGE_DIR is not a directory: ' + madeIn);
+  fs.appendFileSync(path.join(path.dirname(${JSON.stringify(log)}), 'image-made-in.log'), arch + ' ' + (madeIn || 'release') + '\\n');
   if (identity !== '-') {
     part('notarize-dmg cloud low');
     wait(30);
@@ -395,6 +399,11 @@ async function project(
     bin,
     adapter,
     calls: async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean),
+    /** Where the imaging script was told each image may be made, in the order it was asked. */
+    imagesMadeIn: async () =>
+      (await readFile(join(log, '..', 'image-made-in.log'), 'utf8').catch(() => ''))
+        .split('\n')
+        .filter(Boolean),
     events: async () =>
       existsSync(journal.journalPath) ? await readJournal(journal.journalPath, runId) : [],
     setState: async (change: (state: GhState) => void) => {
@@ -935,14 +944,15 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
     posixReleaseHost,
     'works on the apps on the internal disk while it has room, and leaves nothing there',
     async () => {
-      const { adapter, root, internal, events } = await fixture(built('201'), {
+      const { adapter, root, internal, events, imagesMadeIn } = await fixture(built('201'), {
         internalFreeBytes: 8 * 1024 ** 3
       });
       expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
 
-      const places = (await events())
+      const said = (await events())
         .filter(event => event.type === 'macos_scratch')
         .map(event => event.payload);
+      const places = said.filter(place => place.part !== 'image');
       expect(places).toMatchObject([
         { stepId: 'macos_package', target: 'macos-arm64', where: 'internal' },
         { stepId: 'macos_package', target: 'macos-x64', where: 'internal' }
@@ -952,6 +962,12 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
       expect(arm.startsWith(join(internal, 'soty-mac-'))).toBe(true);
       expect(arm.endsWith('/arm64')).toBe(true);
       expect(intel).toBe(join(arm, '..', 'x64'));
+      // Each image was made beside its app, and the imaging script was told so.
+      expect(said.filter(place => place.part === 'image')).toMatchObject([
+        { target: 'macos-arm64', where: 'internal', dir: arm },
+        { target: 'macos-x64', where: 'internal', dir: intel }
+      ]);
+      expect(await imagesMadeIn()).toEqual([`arm64 ${arm}`, `x64 ${intel}`]);
       for (const arch of ['arm64', 'x64'] as const) {
         const directory = rootOf(root, arch);
         // What ships lies in the release folder, whole and beside its digest ...
@@ -971,7 +987,7 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
     posixReleaseHost,
     'finishes the apps in the release folder when the internal disk is short, and says why',
     async () => {
-      const { adapter, root, internal, events } = await fixture(built('201'), {
+      const { adapter, root, internal, events, imagesMadeIn } = await fixture(built('201'), {
         internalFreeBytes: 2 * 1024 ** 3
       });
       expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
@@ -986,6 +1002,8 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
         },
         { target: 'macos-x64', where: 'release' }
       ]);
+      // An app in the release folder has its image made there too.
+      expect(await imagesMadeIn()).toEqual(['arm64 release', 'x64 release']);
       for (const arch of ['arm64', 'x64'] as const)
         expect(existsSync(join(rootOf(root, arch), 'Soty.app'))).toBe(true);
       expect(await readdir(internal)).toEqual([]);

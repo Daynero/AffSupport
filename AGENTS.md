@@ -443,7 +443,11 @@ artifacts. On failure, fix and repeat the affected gate only.
   archive, image, digests, `signing.json` -- to `release/`. A target takes its
   place only while the internal disk has room for it (0.6 GB) and 3 GB to
   spare; otherwise it is finished in `release/`, as before, and the journal
-  says why (`macos_scratch` with `where: 'release'`). The place is removed
+  says why (`macos_scratch` with `where: 'release'`). The disk image is made
+  beside the app when there is room for it as well (0.25 GB more, asked when
+  the image is about to be made; `part: 'image'` in the same event), and
+  `package-dmg.sh` brings it to `release/` whole: copied under another name,
+  held to the digest of the one that was made, then renamed. The place is removed
   when the step ends, however it ends, and a run removes one that a dead run
   left behind (`macos_scratch_cleared`). So do not look for `release/Soty.app`
   after such a step: the sealed archive holds the app. A resumed run does the
