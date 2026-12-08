@@ -1,28 +1,28 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.8.1",
-  "buildNumber": "110",
-  "buildId": "1.8.1+110",
+  "version": "1.8.2",
+  "buildNumber": "111",
+  "buildId": "1.8.2+111",
   "apiVersion": 6,
   "minimumSupportedVersion": "0.4.0",
-  "publishedAt": "2026-12-06T00:00:00.000Z",
+  "publishedAt": "2026-12-08T00:00:00.000Z",
   "summary": {
-    "uk": "Усі простори — у сховищі Soty: швидкі каталоги до 2 500 товарів із таймером, таблиця каталогу в Soty, ліміти місця, підказка оновити Soty.",
-    "en": "Every space on Soty storage: quick catalogs of up to 2 500 products with a timer, the catalog sheet in Soty, storage limits, and a prompt to update Soty."
+    "uk": "Швидші запуски й перезашивка в сховищі Soty, стан «Чекає ваш комп'ютер», macOS 13.5 на Apple silicon і виправлення каталогів.",
+    "en": "Faster launches and re-stitching on Soty storage, a \"waiting for your computer\" state, macOS 13.5 on Apple silicon, and catalog fixes."
   },
   "artifacts": {
     "macos-arm64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.1/Soty-v1.8.1-macOS-arm64.dmg",
-      "sha256": "7e674dd80f9f10e10d2a50e403684415f78e3da3fe3f4d49ce8b66f9445dfe2e"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.2/Soty-v1.8.2-macOS-arm64.dmg",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "macos-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.1/Soty-v1.8.1-macOS-x64.dmg",
-      "sha256": "8d9f523c26056d2ad28a30e845c4e99d7a3d6062f0516ed1f0696890a9f4447a"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.2/Soty-v1.8.2-macOS-x64.dmg",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "windows-x64": {
-      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.1/Soty-v1.8.1-Windows-x64.exe",
-      "sha256": "70b8a59bdab80a4d563a7aef9f18c29ec9ea36fe271cef65f1c7481fa1ca0c2f"
+      "url": "https://github.com/Daynero/AffSupport/releases/download/v1.8.2/Soty-v1.8.2-Windows-x64.exe",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   },
   "toolRequirements": {
@@ -48,5 +48,5 @@
     }
   },
   "platformSetVersion": 2,
-  "signature": "pDcD7XMFrnX3s4jDaUcXtDCw4tnR_mzJnfbuXRgN00naow_e_UF-B-bLUpVAamWmJuHjd9JZVAZCLCldEHrXNw"
+  "signature": "b7P9T4Nt8xs7nI2LHI67qQNHpZbrpoB7I2IBRKtj4ULdujJEXjzfZDJK-VX86Eb887BegRucwpaT8mm7Cu1V7Q"
 }
