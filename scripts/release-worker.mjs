@@ -367,15 +367,15 @@ export async function runWorker({
             url: error.url ?? null,
             error: { code: error.code ?? 'GATE_FAILED', subject: error.subject ?? null }
           });
-          // A variable, not a literal: attentionFor's JSDoc learns verdictGiven
-          // in relspeed/runner; until then the extra field is passed unchecked.
-          const context = {
-            stepId: event.stepId,
-            error: /** @type {any} */ (error),
-            attendedUntil,
-            verdictGiven
-          };
-          await journal.append('attention_needed', attentionFor(context));
+          await journal.append(
+            'attention_needed',
+            attentionFor({
+              stepId: event.stepId,
+              error: /** @type {any} */ (error),
+              attendedUntil,
+              verdictGiven
+            })
+          );
           return;
         }
         if (event.phase === 'unattended_ready') {
@@ -415,14 +415,12 @@ export async function runWorker({
       if (!('early' in result && result.early))
         await journal.append(
           'attention_needed',
-          attentionFor(
-            /** @type {any} */ ({
-              stepId: result.failedStep,
-              error: result.error,
-              attendedUntil,
-              verdictGiven
-            })
-          )
+          attentionFor({
+            stepId: result.failedStep,
+            error: /** @type {any} */ (result.error),
+            attendedUntil,
+            verdictGiven
+          })
         );
       await handOffFailure({
         directory,

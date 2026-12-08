@@ -118,9 +118,7 @@ async function main(argv) {
       process.stdout.write(`${mark} ${check.message}\n`);
       if (check.fix && (!check.ok || check.severity === 'warning'))
         process.stdout.write(`    → ${check.fix}\n`);
-      for (const line of check.ok
-        ? []
-        : /** @type {any} */ ((check.detail)?.output ?? []).slice(-15))
+      for (const line of check.ok ? [] : /** @type {any} */ (check.detail?.output ?? []).slice(-15))
         process.stdout.write(`      ${line}\n`);
     }
     process.stdout.write(
