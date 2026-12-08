@@ -1645,7 +1645,9 @@ describe('background recovery worker', () => {
       throw new Error(`unexpected recovery action ${action}`);
     });
     // A second complete finds no lease (service_complete_restitch_job answers false).
-    const drive = vi.fn(async () => ({ recorded: drive.mock.calls.length === 1 }));
+    const drive = vi.fn(async (_step: string, ..._args: unknown[]) => ({
+      recorded: drive.mock.calls.length === 1
+    }));
     const protocol: RecoveryHandlerDeps = {
       user: vi.fn(async () => TEAM),
       rpc,
