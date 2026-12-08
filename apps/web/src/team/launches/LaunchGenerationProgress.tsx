@@ -59,10 +59,18 @@ export function LaunchGenerationProgress({
   requestErrorDefinitive = false,
   retryActions,
   creativeAliases,
-  space = false
+  space = false,
+  sotyAway = false
 }: {
   /** 057 T119: an R2 space's Launch: its variations' wait reason is said, with its door. */
   space?: boolean;
+  /**
+   * The open page's passes found no Soty on this computer, or lost it with runs in its hands
+   * (useSpaceCatalogVariantRunner), for five seconds by now. Known before the server has any
+   * word on the computer: the videos are said to wait for it instead of being counted as if
+   * they were made.
+   */
+  sotyAway?: boolean;
   /** 062: creatives in order, to name the video whose restitch failed. */
   creativeAliases?: readonly string[];
   onOpenRestitchSettings?: () => void;
@@ -245,20 +253,23 @@ export function LaunchGenerationProgress({
   // The server names the computer its sets wait for; an older one says nothing about a space's
   // own sets, made from the open page, so there the local sign of life counts.
   const presence = parseComputerPresence((current as { computer?: unknown } | null)?.computer);
-  const computerWait = useComputerWait({
+  const videosPending = Boolean(
+    (space || presence) &&
+    teamId &&
+    !cancelling &&
+    videoGeneration &&
+    ['accepted', 'preparing'].includes(videoGeneration.state) &&
+    !videoGeneration.waitReason &&
+    videoGeneration.registeredCount < videoGeneration.requestedCount
+  );
+  const quietWait = useComputerWait({
     teamId: teamId ?? '',
-    pending: Boolean(
-      (space || presence) &&
-      teamId &&
-      !cancelling &&
-      videoGeneration &&
-      ['accepted', 'preparing'].includes(videoGeneration.state) &&
-      !videoGeneration.waitReason &&
-      videoGeneration.registeredCount < videoGeneration.requestedCount
-    ),
+    pending: videosPending,
     made: `${videoGeneration?.setId ?? ''}:${videoGeneration?.registeredCount ?? 0}`,
     presence
   });
+  // The page's own passes are the first to know that Soty is not there (owner, 2026-12-07).
+  const computerWait = videosPending && sotyAway ? (quietWait ?? 'waiting') : quietWait;
   const nobodyMaking = Boolean(computerWait || (space && videoGeneration?.waitReason));
   const lostTouch = disconnected || watch.readFailed;
   // A short outage clears by itself: keep the last confirmed state and say so calmly.

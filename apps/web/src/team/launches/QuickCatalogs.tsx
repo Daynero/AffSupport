@@ -500,7 +500,7 @@ export function QuickCatalogs({
       : [];
   const presence = mergeComputerPresence(receipt?.rows ?? []);
   const awaitsComputer = variantSets.length > 0 || presence !== null;
-  const computerWait = useComputerWait({
+  const quietWait = useComputerWait({
     teamId,
     pending: awaitsComputer,
     made: awaitsComputer
@@ -508,7 +508,7 @@ export function QuickCatalogs({
       : '',
     presence
   });
-  useSpaceCatalogVariantRunner({
+  const sotyAway = useSpaceCatalogVariantRunner({
     active: variantSets.length > 0,
     teamId,
     sets: variantSets,
@@ -519,6 +519,11 @@ export function QuickCatalogs({
       if (!QUIET_VARIANT_STOPS.has(code)) setError({ code });
     }
   });
+  // This page's own passes have found no Soty on this computer for five seconds, or lost it
+  // with runs in its hands for as long: known a minute or two before the server's word on the
+  // computer, and whether or not background work exists. The rows say they wait instead of
+  // counting «0 of 1» (owner, 2026-12-07), until a pass reaches Soty again.
+  const computerWait = sotyAway ? (quietWait ?? 'waiting') : quietWait;
 
   useEffect(() => {
     if (!attempt || terminal) return;
