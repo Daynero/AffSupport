@@ -123,6 +123,21 @@
   object-fit: cover;
 }
 
+/* A clip whose picture is on its way, and the strip before its values are known (owner
+   2026-12-07): shimmer fills the clip, so nothing is drawn that would then be replaced. */
+.restitch-timeline-shimmer {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+}
+.restitch-timeline.is-loading .restitch-timeline-track {
+  overflow: hidden;
+  cursor: default;
+}
+.restitch-timeline-caption > .restitch-timeline-caption-shimmer {
+  width: 60%;
+}
+
 /* The video: frames side by side, and the one sign everyone reads as "a video". */
 .restitch-timeline-clip.is-video {
   background: repeating-linear-gradient(

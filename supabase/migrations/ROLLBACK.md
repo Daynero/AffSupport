@@ -4825,3 +4825,381 @@ functions and the table. Pages without the lease keep preparing one video at a t
 (it was: while the acting member is a pilot). Undo: put back
 `private.is_storage_r2_pilot_user(coalesce(auth.uid(), team.owner_id))` in the pilot branch.
 Also forces RLS on `public.team_catalog_sheet_pins` (undo: `no force row level security`).
+
+## 20261230300000 — a bulk launch's catalogs go on pass after pass
+
+Adds `private.recovery_route_wakes` and `public.service_wake_launch_recovery(boolean, boolean)`.
+Undo after 20261230310000's undo (its fan-out throttle keeps a row in the table):
+`drop function public.service_wake_launch_recovery(boolean, boolean)`, then
+`drop table private.recovery_route_wakes`. An Edge Function that still calls the wake reads the
+missing function as «not woken» and the per-minute cron picks the rest up, as before.
+
+**`private.wake_launch_recovery()` is the base function of 20261226920000: do NOT drop or
+replace it.** This migration and the ones after it only call it, as 20261226920000's ready-video
+wake and 20261229110000's quick hand-off do. Without it every such wake fails and a Launch waits
+for the per-minute pass (beta, 2026-12-07: 45 and 57 s between stages, the safety net failing
+with «function private.wake_launch_recovery() does not exist»).
+
+## 20261230310000 — quick catalogs in several invocations, woken on their own route
+
+Replaces `public.service_claim_quick_catalog_rows` (adds `p_room`) and
+`public.service_wake_quick_catalogs` (adds `p_fan_out`, `p_invocations`; wakes `/drive-ops/quick-catalogs/drain`
+instead of the recovery route), adds `private.wake_quick_catalog_drain()`. Undo after
+20261230320000's undo (its triggers call the new wake): drop the 5-argument claim and the
+`(boolean, integer)` wake, re-create both from 20261229110000 (4-argument claim, no-argument wake), drop
+`private.wake_quick_catalog_drain()`, `delete from private.recovery_route_wakes where route =
+'quick-fan-out'`. drive-ops may stay: a claim with `p_room` answered PGRST202 is sent again
+without it, and a fan-out wake that fails reads as «not woken».
+
+## 20261230320000 — a registered variation wakes the catalog waiting for it
+
+Adds `private.wake_space_variant_waiters(uuid)`, the triggers
+`space_variant_registered_wakes_waiters` on `private.space_catalog_variants` and
+`catalog_registered_wakes_quick_row` on `private.catalog_generation_intents` with their two
+functions, and the variant-registered branch of `public.service_settle_quick_catalog_row`
+(`copy_turned_ready`). Undo: drop both triggers and the three functions, then re-create
+`public.service_settle_quick_catalog_row` from `pg_get_functiondef` with the block this migration
+inserted removed (from its `-- 20261230320000:` comment to the `);` closing that `exists`; the
+body is otherwise 20261227500000's). Without them a waiting row is due again on its own 15 s
+retry, as before; nothing stored changes.
+
+## 20261230330000 — a quick row's lease is renewed and lasts 90 s
+
+Adds `public.service_renew_quick_catalog_row(uuid, uuid, integer)` and turns the claim's lease
+from 180 s to 90 s in place. Undo before drive-ops goes back to a version without renewal: put
+`interval '180 seconds'` back in `public.service_claim_quick_catalog_rows` (pg_get_functiondef,
+the one `lease_until = clock_timestamp() + interval '90 seconds'`), then drop the renewal
+function. drive-ops may stay: it reads the missing function as «nothing to renew».
+
+## 20261230340000 — every 10 s, due catalog work nothing is doing is woken
+
+Adds `private.recovery_safety_net()` and the pg_cron job `soty-recovery-safety-net`
+(`'10 seconds'`): it calls `private.invoke_catalog_updater_worker()` for catalog update rounds
+that came due, `service_wake_quick_catalogs()` and `private.wake_launch_recovery()`. Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-recovery-safety-net'`, then
+`drop function private.recovery_safety_net()`. The per-minute `wishly-catalog-updater` stays
+the fallback, as before; nothing else depends on the function. The functions it calls are not
+its own and stay (`private.wake_launch_recovery()` is 20261226920000's).
+
+## 20261230350000 — a copy turning ready wakes the route of what waits for it
+
+Replaces the body of `private.catalog_video_r2_ready_wakes_waiters()` (same trigger, same
+signature). Undo: run the `create or replace function private.catalog_video_r2_ready_wakes_waiters()`
+of `20261226620000_catalog_copy_wake_spares_backoff.sql` again: the gates it opens are the same,
+and its wake is `private.invoke_catalog_updater_worker()` for every copy. Nothing else depends on
+the new body; it calls `service_wake_quick_catalogs(boolean, integer)` (20261230310000) and
+`service_wake_launch_recovery` (20261230300000), so undo this before either of those.
+
+## 20261230360000 — a copy turning ready wakes the Launch that waits for it
+
+Replaces the body of `private.catalog_video_r2_ready_wakes_waiters()` again (same trigger, same
+signature): `accepted` generations are opened too (a Launch waiting for its videos parks as
+`accepted`/`catalog_planning`), the Launch route is also woken for one already due and free, and
+the route's 2 s throttle is read before the recovery listing. Undo: run the
+`create or replace function private.catalog_video_r2_ready_wakes_waiters()` of
+`20261230350000_copy_ready_wakes_its_route.sql` again; a Launch waiting for a copy then waits for
+the 10 s safety net (about 20 s on beta).
+
+## 20261230370000 — a copy-worker kick starts each waiting copy, up to four in flight
+
+Replaces the body of `public.service_catalog_video_r2_kick(text)` (same signature and grants):
+`'claim'` invokes the worker once for each copy due and free, up to four with a live lease, more
+than once at most every 2 s (route `'copy-fan-out'` of `private.recovery_route_wakes`). Undo:
+`create or replace function public.service_catalog_video_r2_kick(p_route text default 'claim')
+returns void language plpgsql security definer set search_path='' as $$ begin perform
+private.invoke_catalog_video_r2_worker(p_route); end $$;` (20261207193000's body), then
+`delete from private.recovery_route_wakes where route = 'copy-fan-out'`. The copies of one
+pass then run one at a time again. `private.invoke_catalog_video_r2_worker(text)` is
+20261207193000's and stays.
+
+## 20261230380000 — a failed wake of the quick-catalog drain is said in the log
+
+Replaces the body of `private.wake_quick_catalog_drain()` (same signature and grants): its
+`exception when others` raises a warning with SQLSTATE and text instead of `null`, and a sync URL
+that does not end in `/catalog-updater` is a warning too. Undo: run the
+`create function private.wake_quick_catalog_drain()` of
+`20261230310000_quick_catalog_drain_route.sql` again as `create or replace`. Nothing else
+changes; the callers never see either version fail.
+
+## 20261230600000 — a computer that went to sleep no longer spends a variant's retries
+
+Patches `private.retry_failed_catalog_video_variant` at one seam: before the abandoned run is
+failed, a run silent from the start (progress 0, no byte moved, no upload, no heartbeat later than
+two minutes after its admission) is requeued under a new request id with `unstarted_requeues+1`
+(bounded at 24; the column's check is widened from 8 to 24) and the answer `requeued`, instead of
+a retry. Undo: remove the block marked `sleep_requeue` (from its comment to its `end if;`) and
+re-create the function; to narrow the check back, first `update private.catalog_video_variants set
+unstarted_requeues=8 where unstarted_requeues>8`. Nothing stored
+needs to go back: a requeued variant is an ordinary queued one.
+
+
+## 20261230620000 — a scheduled round no longer waits hours for a sleeping computer
+
+Adds `private.catalog_variant_round_snapshots.video_deferred_at`, the function
+`private.defer_catalog_round_videos(integer)` and the cron job `soty-catalog-round-video-deadline`
+(every minute): a scheduled variant round with no variant heartbeat for 3 minutes after its first
+10 (or 45 minutes whatever moves), or one never adopted for want of a computer, has its request
+and sets cancelled and its regular write released with `video_deferred_at`. Patches at one seam
+each: `public.service_complete_catalog_update` (a deferred round ends `partial` with
+`round_due_at=null`), `public.service_list_catalog_variant_rounds` (`and not s.regular_released`)
+and `public.service_adopt_catalog_variant_round` (`snap.regular_released or` → WRONG_STATE).
+Undo: `select cron.unschedule('soty-catalog-round-video-deadline')`; drop the function; remove the
+block from `if r.video_deferred_at is not null then` to its `end if;` in the complete function and
+the two added conditions, and re-create the three functions. The column may stay (nothing reads it
+then). Rounds already ended `partial` stay as they are: their catalog was updated, their video is
+the previous one.
+
+## 20261230610000 / 20261230630000 — the screens say when videos wait for a computer
+
+Add `private.video_sets_computer(uuid,uuid[])`, `private.catalog_executor_seen_at(uuid,uuid,uuid)`
+(an R2 space: its spare-video job and the space's live delegations), `private.space_sets_computer(uuid,uuid[])`
+and `private.request_videos_computer(uuid,uuid,text)` (Drive or R2 sets of a creation), two partial indexes on `private.catalog_video_sets` (`catalog_video_sets_unfinished_catalog_idx`,
+`catalog_video_sets_unfinished_executor_idx`), and patch at one seam each:
+`private.catalog_manager_runtime` (`executor_seen_at`), `public.get_launch`
+(`generation.computer`) and `private.quick_catalog_receipt` (each row's `computer`). All advisory.
+Undo: re-create the three functions without the blocks marked `perf-pickup`, then drop the four
+helper functions and the two indexes. Nothing stored changes.
+
+## 20261230640000 — the deferred video catches up when the computer is back
+
+Adds `private.catalog_variant_round_snapshots.catchup_of`, the BEFORE INSERT trigger
+`catalog_round_video_catchup` on `public.team_catalog_update_attempts` (a no-op unless the
+transaction-local setting `soty.catalog_video_catchup` is `on`), the function
+`private.open_catalog_video_catchups(integer)` and the cron job `soty-catalog-round-video-catchup`
+(every minute). Undo: `select cron.unschedule('soty-catalog-round-video-catchup')`; drop the
+trigger and the two functions. The column may stay. A catch-up round already open finishes as an
+ordinary scheduled round.
+
+## 20261230650000 — a re-stitch job whose lease keeps lapsing waits before it is taken again
+
+Adds `private.catalog_restitch_jobs.lease_lapses`, the BEFORE UPDATE trigger
+`catalog_restitch_lease_lapses` (counts a lapsed lease taken over under a new token, resets when the
+job leaves 'leased'), the function `private.catalog_restitch_lapse_pause(smallint)`, and patches
+`public.service_claim_restitch_job` at one seam: a lapsed lease is claimable after
+`catalog_restitch_lapse_pause(lease_lapses)` (0, then 1, 2, 4 … 30 minutes). Undo: re-create the
+claim with `and (job.state='queued' or job.lease_expires_at <= clock_timestamp())`, then drop the
+trigger and the two functions. The column may stay.
+
+## 20261230660000 — manual and retry rounds stop waiting for a computer too
+
+Re-creates `private.defer_catalog_round_videos` (manual/retry: 30 minutes with no variant beat, or 2
+hours; scheduled unchanged) and patches `private.claim_catalog_updater_items` at one seam (marked
+`-- 20261230660000`): a legacy round of any trigger takes the video it has after 30 minutes when no
+copy runs, and after 2 hours regardless. Undo: re-apply the function from 20261230620000, and
+re-create the claim with `or (coalesce(attempt.trigger_kind, 'unknown') not in ('manual', 'retry')`
+in place of the two patched lines.
+
+## 20261230670000 — launch and quick-catalog videos stop after a week without their computer
+
+Adds `private.agent_silence_launch_stops`, `private.agent_silence_quick_stops`, the function
+`private.stop_silent_launch_videos(integer)` and the cron job `soty-launch-videos-silent-week`, and
+patches `public.get_launch` (`generation.stoppedFor`) and `private.quick_catalog_receipt`
+(`stoppedFor` on a row) at one seam each, after the 20261230630000 seams. Undo:
+`select cron.unschedule('soty-launch-videos-silent-week')`; re-create the two functions without the
+`stoppedFor` blocks (or re-apply 20261230630000 over their 20261230620000-era definitions); drop the
+function and the two tables. Generations and rows already stopped stay cancelled.
+
+## 20261230680000 — an R2 variation whose computer slept mid-run keeps its attempt
+
+Adds `private.space_catalog_variants.silent_requeues`, the function
+`private.requeue_silent_space_variant(uuid,integer,uuid)`, and patches
+`private.sweep_space_catalog_variant_runs` and `public.service_claim_space_catalog_variant` at one
+seam each (a `perform private.requeue_silent_space_variant(…)` line marked `perf-pickup`): a run
+failed for silence (AGENT_STALLED by the sweep, PROCESS_FAILED by the lapsed-lease loop) puts its
+variation back on the same attempt under a new request id, 24 times at most, with
+`silent_retry_at` set 0, 1, 2, 4 … 30 minutes ahead; a third seam in the claim's pick (`and
+(v2.silent_retry_at is null or …)`) waits it out. Undo: re-create the two functions without those
+lines, then drop the helper. The columns may stay. Variations already requeued
+are ordinary pending ones.
+
+A fourth seam patches `public.service_admit_space_catalog_variants`: a resumed creation's admission
+compares the plan's ids with `coalesce(v.plan_request_id, v.request_id)` (the column keeps a
+requeued variation's first request id). Leave this seam in place on undo while any variation has
+`plan_request_id` set (`select count(*) from private.space_catalog_variants where plan_request_id
+is not null`): without it such a creation is answered PROCESS_RESULT_UNCERTAIN when resumed.
+
+## 20261230690000 — a quick batch stopped by a week without its computer stays in the history
+
+Patches `public.list_quick_catalog_attempts` at three seams (marked `perf-pickup`): a left join of
+`private.agent_silence_quick_stops`; a row stopped by the week counts in `total` and in the
+`having` that drops a batch with no row of its own; the item gains `stopped`. Undo: in the
+function's current definition, remove the left join, put both `count(*) filter (where r.state <>
+'canceled' or x.attempt_id is not null)` back to `count(*) filter (where r.state <> 'canceled')`,
+and remove the `stopped` column and its `'stopped', stopped,` key; `create or replace` it. Pages
+ignore `stopped`; a batch the week stopped whole is then hidden again.
+
+## 20261231700000 — a pilot space's members act on its storage while its owner is a pilot
+
+Replaces `private.require_space_actor`: `R2_PILOT_REQUIRED` is judged by the space's owner
+(`teams.owner_id`), as `private.team_workspace_allowed` does since 20261229710000, not by the acting
+member. Undo: recreate the function from its production body before the change, saved in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-pilot-owner/rollback-20261231700000.sql`.
+
+## 20261231730000 — a segment of several creatives may start past row 399
+
+Replaces the `row_start` check of `private.launch_catalog_video_segments`,
+`private.catalog_publication_target_segments` and `private.catalog_updater_variant_segments`:
+`between 0 and 399` becomes `between 0 and 2499`, as 20261227600000 already set `row_count` and
+`row_start + row_count` (production 2026-12-08: a Launch of three videos × 300 products failed every
+generate on its third segment at row 600). Undo: put the three checks back to `between 0 and 399`
+and delete the migration's row, in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-segments/rollback-20261231730000.sql`. The undo fails while
+any segment starting past row 399 exists; such a catalog has to be removed first.
+
+## 20261230900000 — a person's round of an R2 catalog takes its re-stitched video
+
+Adds `private.catalog_has_linkable_spare`, `private.catalog_spare_source`,
+`private.catalog_r2_spare_takes_video` and `private.catalog_r2_spare_owns_video`, and patches seven
+functions at one seam each (marked `20261230900000`): `private.claim_catalog_updater_items`,
+`public.service_catalog_publication_allows_legacy_write`, `public.service_begin_catalog_update_write`,
+`public.service_space_catalog_variant_links`, `private.catalog_video_r2_reconcile`,
+`public.service_catalog_video_r2_confirm_use`, `public.list_team_catalog_update_profiles`. Undo:
+recreate the seven functions from their production bodies as they were before (saved with
+`pg_get_functiondef` on 2026-12-08), then drop the four helpers. A catalog whose video a spare
+took over keeps it (the old publication is not repeated by itself); publishing from the manager
+again writes the old target back.
+
+## 20261231100000 — «Перезаписати оригінал» in an R2 space
+
+Adds `public.service_bind_space_process_source` and four private functions
+(`space_upload_replacement`, `space_replacement_refusal`, `space_replace_material_object`,
+`space_replacement_credit`), and replaces `public.service_space_process_source` (one more key,
+`parentFolderId`), `public.service_admit_space_upload`, `public.service_complete_space_upload` and
+`public.service_finalize_space_process_output` with bodies whose non-overwrite branch is the
+previous one verbatim. Undo: deploy the space-storage function that refuses `versionOfMaterialId`
+first (nothing then opens an overwrite run), re-create the four replaced functions from
+20261226190000 (process source), 20261226150000 (admit), 20261226350000 (complete) and
+20261226250000 (finalize), then drop the five new functions. Nothing stored changes shape: a
+material that was overwritten keeps its new object, and an old object already queued for purge
+stays queued — do not re-point a material at it.
+
+## 20261231300000 — the catalog name shown during a launch is the name the catalog gets
+
+Adds the nullable column `private.launch_catalog_name_reservations.name`,
+`private.launch_frozen_catalog_name`, `public.service_launch_catalog_name` and
+`public.service_freeze_launch_catalog_name`, and patches `public.get_launch` at one seam: the
+stored name first, and no early name for a generation with a frozen catalog template and nothing
+stored. Undo: deploy the drive-ops function without `launch-catalog-name.ts` first, then put the
+seam back (`    if reserved is null and generation is not null then` alone, as 20261221100000
+wrote it), drop the three functions and the column. Catalogs already made keep their names.
+
+## 20261231400000 — an R2 overwrite keeps a catalog's video
+
+Adds `private.space_material_in_live_catalog`, `public.service_space_material_in_live_catalog`
+and `private.space_free_material_name`, and patches three bodies of 20261231100000 at one seam
+each (marker `r2_overwrite_catalog`): `service_complete_space_upload` and
+`service_admit_space_upload` keep an overwrite of a catalog's video beside it, and
+`service_finalize_space_process_output` finalizes such a run as a copy. Undo: deploy the
+space-storage function that does not call `service_space_material_in_live_catalog` first, then
+take each seam back out (the inserted block in complete and in the admit's known-content branch;
+`or private.space_material_in_live_catalog(...)` in the admit's quota credit; in finalize, put back
+`if i.version_of_material_id is not null then` with its `WRONG_STATE` check), and drop the three
+functions. Files already kept beside stay ordinary copies.
+
+## 20261231500000 — an R2 catalog's copy waits for its round
+
+Adds `private.catalog_video_r2_awaits_round` and patches
+`public.service_catalog_video_r2_retire_orphans` at one seam: a ready copy of a live space file's
+current content, whose file a live catalog links through another copy, is not an orphan. Undo:
+deploy the catalog-updater function without `keptVideoCells` first (a round then confirms «drive»
+again and releases the linked copy — only do this with no R2 catalog whose video changed), remove
+the `and not private.catalog_video_r2_awaits_round(...)` line from the orphan loop, drop the
+function. Waiting copies then retire after the usual grace.
+
+## 20261231700000 — a pilot space's members act on its storage while its owner is a pilot
+
+Replaces `private.require_space_actor`: `R2_PILOT_REQUIRED` is judged by the space's owner
+(`teams.owner_id`), as `private.team_workspace_allowed` does since 20261229710000, not by the acting
+member. Undo: recreate the function from its production body before the change, saved in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-pilot-owner/rollback-20261231700000.sql`.
+
+## 20261231710000 — the catalog manager's snapshot within its time limit
+
+Sets `private.catalog_round_sets(uuid)` to `rows 2`, and patches at anchored seams (marked
+`20261231710000`) `public.list_team_catalog_manager_snapshot` (the video generation once a
+catalog: `offset 0` in its lateral) and `public.list_team_catalog_update_profiles` (one
+`jsonb_to_record` of the settings snapshot, one lateral look at the spare, the visible re-stitch
+error asked only of a catalog with a job). Answers are unchanged. Undo: `alter function
+private.catalog_round_sets(uuid) rows 1000;` and recreate the two functions from their production
+bodies saved with `pg_get_functiondef` on 2026-12-08 (md5 `036d09ba…` and `90f72436…`).
+
+## 20261231720000 — a settle whose reply was lost is answered again
+
+Adds `private.recovery_settled_credentials` (a settle's replay record, 30 minutes) and patches at
+anchored seams (marked `20261231720000`) `private.service_team_recovery_core` (a settled
+credential answers `authorize_execute` and `settle` again while its operation is finished; a repeat
+changes nothing) and `public.service_begin_team_recovery_execution` (a credential authorized only
+from that record is refused `AUTH_REQUIRED`, as before). Undo: recreate the two functions from their
+production bodies saved with `pg_get_functiondef` on 2026-12-08 (md5 `3ac42397…` and
+`375468e5…`), then drop the table — all in
+`/Volumes/LaCie/DevData/Soty/fleur/cedric-settle/rollback-20261231720000.sql`. A settle whose reply
+is lost is then refused `AUTH_REQUIRED` again, as before.
+
+## 20261231730000 — a segment of several creatives may start past row 399
+
+Replaces the `row_start` check of `private.launch_catalog_video_segments`,
+`private.catalog_publication_target_segments` and `private.catalog_updater_variant_segments`:
+`between 0 and 399` becomes `between 0 and 2499`, as 20261227600000 already set `row_count` and
+`row_start + row_count` (production 2026-12-08: a Launch of three videos × 300 products failed every
+generate on its third segment at row 600). Undo: put the three checks back to `between 0 and 399`
+and delete the migration's row, in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-segments/rollback-20261231730000.sql`. The undo fails while
+any segment starting past row 399 exists; such a catalog has to be removed first.
+
+## 20261231750000 — a catalog video part copied inside R2
+
+`private.catalog_video_r2_parts` takes `verified_by = 'server_copy'` with a null `sha256` and a
+quoted part MD5 as `etag`; `public.service_catalog_video_r2_part` takes such a part only for a copy
+of a space file; `public.service_catalog_video_r2_verification_advance` holds each copied part's
+digest to its ETag and, under `space-1`, the last MD5 to MD5 over the digests. Undo, in order:
+
+1. Set `CATALOG_VIDEOS_R2_SERVER_COPY=off` and wait until no copy in `planned`, `uploading` or
+   `verifying` holds a part with `verified_by = 'server_copy'`. The new function still finishes
+   those copies; an older one cannot read a part without a SHA-256.
+2. Re-create the two functions from `20261208130000` (part) and `20261226210000` (advance).
+3. The relaxed constraints may stay: nothing writes a copied part any more. To tighten them too,
+   delete the copied parts' rows first (only history once their copy is ready), then put back
+   `sha256 not null` and the two checks (`verified_by in ('provider_checksum', 'readback')`,
+   `sha256 ~ '^[0-9a-f]{64}$'`).
+4. Delete the migration's row; only then deploy an older `catalog-video-r2`.
+
+## 20261231760000 — a round no R2 spare serves neither orders one nor waits for it
+
+Adds `private.catalog_r2_spare_unserved(uuid)` and patches two functions at one seam each (marked
+`20261231760000`): `private.catalog_wants_restitch` (no spare is ordered for an R2 catalog of
+several creatives or variations) and `private.claim_catalog_updater_items` (a person's round of
+it is taken without waiting for a spare). Undo: take out of the two bodies as they are now
+exactly the lines the migration put in — in the claim, the line
+`or private.catalog_r2_spare_unserved(item.catalog_material_id) -- 20261231760000: …`; in
+`catalog_wants_restitch`, the comment marked `20261231760000` and the line
+`and not private.catalog_r2_spare_unserved(p_catalog)` — then drop the predicate. Do not recreate
+the bodies from before: 1.8.2 also changes the claim (20261230660000), and an old body would undo
+that. Roll back `20261231761000` first if it is applied. The script, which refuses when a line is
+not found exactly once, is
+`/Volumes/LaCie/DevData/Soty/fleur/bill-hotfix-20261231760000/rollback-20261231760000.sql`. The
+migration writes no rows, so nothing else is to be put back; the next sync orders a spare for such
+catalogs again.
+
+## 20261231800000 — the catalog manager finds every catalog's video set at once
+
+Adds `private.catalog_registry_video_set_ids(uuid)` (each catalog's set, found the four ways
+`catalog_registry_video_generation` looks, in its order, one pass over each source) and
+`private.catalog_registry_video_generation_of(uuid, uuid, uuid)` (the generation's body after its
+lookup, the set given); `private.catalog_registry_video_generation` keeps its lookup and answers
+through it, and `public.list_team_catalog_manager_snapshot` finds the sets together. Answers are
+unchanged. Undo: recreate `catalog_registry_video_generation` and the snapshot from their bodies
+before the change, then drop the two functions — all in
+`/Volumes/LaCie/DevData/Soty/fleur/bill-snapshot-hotfix/rollback-20261231800000.sql`. Undo
+20261231810000 first if it is undone too.
+
+## 20261231650000 — a draw of rows with different garment-and-colour pairs is set-based
+
+Replaces the body of `public.service_catalog_global_allocate(uuid,uuid,uuid,uuid,integer,bigint,text,jsonb)`
+(same signature, grants and settings). The row-by-row path and its 750 ms bound are gone; rows
+are matched to pictures in one statement. A row whose pair no usable picture shows is
+IMAGE_TEXT_PAIRING_CONFLICT; pictures held by other transactions are
+GLOBAL_IMAGE_ALLOCATION_UNKNOWN; GLOBAL_IMAGE_POOL_UNAVAILABLE only when no usable picture is
+left. Undo: run the function as `20261229000000_catalog_image_draw_waits_its_turn.sql` left it
+(`pg_get_functiondef` of a database still on that version, or 20261208100000's body with
+20261229000000's patch applied) as `create or replace`. Nothing is stored differently: recipes,
+assignments, issued slots and the journal are written as before.

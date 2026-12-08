@@ -10,6 +10,7 @@ import { SpaceR2Transfer } from '../apps/agent/src/team-bridge/r2-transfer';
 import { TeamSourceCache } from '../apps/agent/src/team-bridge/source-cache';
 import { removeTemporaryDirectory } from './support/temp-dir';
 import {
+  createCachedSpaceTransfer,
   TeamSourceIntegrityError,
   TeamTransferClient
 } from '../apps/agent/src/team-bridge/transfer';
@@ -89,6 +90,16 @@ function fakeCloud(
     servedSource?: Buffer;
     declaredSource?: Buffer;
     putDelayMs?: number;
+    /** What the start says about `/process/output/copy`; nothing when the storage has none. */
+    partCopy?: { version: number; batch: number };
+    /** Whether the storage makes a part it is asked to copy (default: it does). */
+    copies?: (part: {
+      partNumber: number;
+      source: { contentId: string; offset: number };
+    }) => boolean;
+    copyStatus?: number;
+    /** A PUT that is answered only when this ends; one that fails if it rejects. */
+    hold?: (partNumber: number, attempt: number) => Promise<void> | undefined;
   } = {}
 ) {
   const state = {
@@ -99,6 +110,11 @@ function fakeCloud(
     maxInFlight: 0,
     starts: [] as Record<string, unknown>[],
     signs: [] as number[][],
+    copies: [] as {
+      partNumber: number;
+      md5: string;
+      source: { contentId: string; offset: number };
+    }[][],
     finalizes: [] as Record<string, unknown>[],
     md5Headers: new Map<number, string>()
   };
@@ -124,7 +140,20 @@ function fakeCloud(
           uploadId: UPLOAD,
           partBytes: 16 * MIB,
           partCount: Math.ceil(Number(payload.bytes) / (16 * MIB)),
-          expiresAt: new Date(Date.now() + 86_400_000).toISOString()
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+          ...(options.partCopy ? { partCopy: options.partCopy } : {})
+        });
+      }
+      if (url.pathname.endsWith('/process/output/copy')) {
+        const parts = payload.parts as (typeof state.copies)[number];
+        state.copies.push(parts);
+        if (options.copyStatus)
+          return json({ ok: false, error: { code: 'STORAGE_UNAVAILABLE' } }, options.copyStatus);
+        return json({
+          parts: parts.map(part => ({
+            partNumber: part.partNumber,
+            copied: options.copies?.(part) ?? true
+          }))
         });
       }
       if (url.pathname.endsWith('/process/output/parts')) {
@@ -141,7 +170,7 @@ function fakeCloud(
       if (url.pathname.endsWith('/process/output/finalize')) {
         state.finalizes.push(payload);
         return json({
-          operationId: OPERATION,
+          operationId: payload.operationId,
           state: 'succeeded',
           materialId: '05732000-0000-4000-8000-0000000000e1',
           reused: state.finalizes.length > 1
@@ -157,6 +186,7 @@ function fakeCloud(
       state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
       try {
         await new Promise(resolve => setTimeout(resolve, options.putDelayMs ?? 5));
+        await options.hold?.(partNumber, attempt);
         if (options.partFailures?.(partNumber, attempt) === 'network')
           throw new TypeError('fetch failed');
         const bytes = body as Buffer;
@@ -274,7 +304,7 @@ describe('agent R2 output upload (057 T033)', () => {
       threadBudget: () => null,
       retryDelayMs: 0,
       sourceCache: {
-        placeContent: async () => false,
+        placeContent: async () => null,
         keepContent: async (contentId, bytes, file) => {
           kept.push([contentId, bytes, file]);
         }
@@ -341,6 +371,328 @@ describe('agent R2 output upload (057 T033)', () => {
       transfer.uploadResult(uploadRequest(), new AbortController().signal)
     ).rejects.toThrow('CHECKSUM_MISMATCH');
     expect(cloud.state.finalizes).toHaveLength(0);
+  });
+});
+
+describe('agent R2 output upload: parts the space already holds', () => {
+  /** A variation: the two leading parts of `output`, then its own bytes. */
+  async function variation(name: string, seed: number) {
+    const bytes = Buffer.concat([output.subarray(0, 32 * MIB), bytesOf(5 * MIB + 77, seed)]);
+    const file = path.join(root, name);
+    await writeFile(file, bytes);
+    return { file, sizeBytes: bytes.length, contentId: await contentIdOf(bytes), bytes };
+  }
+  const transferFor = (
+    cloud: ReturnType<typeof fakeCloud>,
+    name: string,
+    arrivingWaitMs?: number
+  ) =>
+    new SpaceR2Transfer({
+      fetchImpl: cloud.fetchImpl,
+      temporaryRoot: root,
+      journalRoot: path.join(root, name),
+      threadBudget: () => null,
+      retryDelayMs: 0,
+      ...(arrivingWaitMs === undefined ? {} : { arrivingWaitMs })
+    });
+  /** Another run, at the same time as the one every other test here makes. */
+  const SECOND_OPERATION = '05732000-0000-4000-8000-0000000000c2';
+  const sendAs = (
+    transfer: SpaceR2Transfer,
+    operationId: string,
+    made: { file: string; sizeBytes: number }
+  ) =>
+    transfer.uploadResult(
+      uploadRequest({ operationId, file: made.file, sizeBytes: made.sizeBytes }),
+      new AbortController().signal
+    );
+  /** The two leading parts of the first output are on their way and stay there until told. */
+  const leadingPartsHeld = () => {
+    let release = () => {};
+    let fail = (_error: Error) => {};
+    const held = new Promise<void>((resolve, reject) => {
+      release = resolve;
+      fail = reject;
+    });
+    held.catch(() => undefined);
+    return {
+      release,
+      fail,
+      hold: (partNumber: number, attempt: number) =>
+        attempt === 1 && partNumber < 3 ? held : undefined
+    };
+  };
+  const sortedPuts = (cloud: ReturnType<typeof fakeCloud>) =>
+    [...cloud.state.puts.entries()].sort();
+  /** The first output has sent its own part and is held on the two leading ones. */
+  const bodyOnItsWay = (cloud: ReturnType<typeof fakeCloud>) =>
+    vi.waitFor(
+      () => {
+        expect(cloud.state.puts.size).toBe(3);
+        expect(cloud.state.inFlight).toBe(2);
+      },
+      { timeout: 10_000 }
+    );
+  /** The second output has begun to send the part that is its own. */
+  const ownPartSent = (cloud: ReturnType<typeof fakeCloud>) =>
+    vi.waitFor(() => expect(cloud.state.puts.get(3)).toBe(2), { timeout: 10_000 });
+  const send = (
+    transfer: SpaceR2Transfer,
+    made: { file: string; sizeBytes: number },
+    onProgress?: (completed: number, total: number) => void
+  ) =>
+    transfer.uploadResult(
+      uploadRequest({ file: made.file, sizeBytes: made.sizeBytes, onProgress }),
+      new AbortController().signal
+    );
+
+  it('has the storage copy the parts an earlier output of this computer put there', async () => {
+    const cloud = fakeCloud({ partCopy: { version: 1, batch: 16 } });
+    const transfer = transferFor(cloud, 'journal-copy-a');
+    const first = await variation('variation-a1.mp4', 11);
+    const second = await variation('variation-a2.mp4', 12);
+
+    await send(transfer, first);
+    // Nothing of it was in the space yet: nothing to ask for, three parts sent.
+    expect(cloud.state.copies).toEqual([]);
+    expect([...cloud.state.puts.entries()].sort()).toEqual([
+      [1, 1],
+      [2, 1],
+      [3, 1]
+    ]);
+
+    const progress: [number, number][] = [];
+    const result = await send(transfer, second, (completed, total) =>
+      progress.push([completed, total])
+    );
+    expect(result).toMatchObject({ state: 'succeeded' });
+    // The two leading parts are named with where the first output holds the same bytes…
+    expect(cloud.state.copies).toEqual([
+      [
+        {
+          partNumber: 1,
+          md5: md5(second.bytes.subarray(0, 16 * MIB)),
+          source: { contentId: first.contentId, offset: 0 }
+        },
+        {
+          partNumber: 2,
+          md5: md5(second.bytes.subarray(16 * MIB, 32 * MIB)),
+          source: { contentId: first.contentId, offset: 16 * MIB }
+        }
+      ]
+    ]);
+    // …and only the part that is this variation's own goes over the link.
+    expect([...cloud.state.puts.entries()].sort()).toEqual([
+      [1, 1],
+      [2, 1],
+      [3, 2]
+    ]);
+    expect(cloud.state.signs.at(-1)).toEqual([3]);
+    expect(progress).toEqual([
+      [0, 3],
+      [2, 3],
+      [3, 3]
+    ]);
+    // What is declared is the whole file, copied parts and all: the server checks it as ever.
+    expect(cloud.state.starts[1]).toMatchObject({
+      bytes: second.sizeBytes,
+      contentId: second.contentId
+    });
+    expect(cloud.state.finalizes).toHaveLength(2);
+  });
+
+  it('uploads a part the storage did not copy, and stops looking for it where it was not', async () => {
+    const refusedFrom: string[] = [];
+    const cloud = fakeCloud({
+      partCopy: { version: 1, batch: 16 },
+      // The second part is not where the agent remembers it (say the object was removed).
+      copies: part => {
+        const copied = !(part.partNumber === 2 && refusedFrom.length === 0);
+        if (!copied) refusedFrom.push(part.source.contentId);
+        return copied;
+      }
+    });
+    const transfer = transferFor(cloud, 'journal-copy-b');
+    const first = await variation('variation-b1.mp4', 21);
+    const second = await variation('variation-b2.mp4', 22);
+    const third = await variation('variation-b3.mp4', 23);
+    await send(transfer, first);
+    await send(transfer, second);
+    expect(refusedFrom).toEqual([first.contentId]);
+    // Part 1 was copied; part 2 was sent together with the variation's own part 3.
+    expect([...cloud.state.puts.entries()].sort()).toEqual([
+      [1, 1],
+      [2, 2],
+      [3, 2]
+    ]);
+    await send(transfer, third);
+    // Both leading parts are now looked for in the second output, which does hold them.
+    expect(cloud.state.copies.at(-1)!.map(part => part.source)).toEqual([
+      { contentId: second.contentId, offset: 0 },
+      { contentId: second.contentId, offset: 16 * MIB }
+    ]);
+    expect([...cloud.state.puts.entries()].sort()).toEqual([
+      [1, 1],
+      [2, 2],
+      [3, 3]
+    ]);
+  });
+
+  it('asks nothing of a storage that offers no copies, or a version it does not speak', async () => {
+    for (const [name, partCopy] of [
+      ['journal-copy-c', undefined],
+      ['journal-copy-d', { version: 2, batch: 16 }]
+    ] as const) {
+      const cloud = fakeCloud(partCopy ? { partCopy } : {});
+      const transfer = transferFor(cloud, name);
+      await send(transfer, await variation(`${name}-1.mp4`, 31));
+      await send(transfer, await variation(`${name}-2.mp4`, 32));
+      expect(cloud.state.copies).toEqual([]);
+      expect([...cloud.state.puts.entries()].sort()).toEqual([
+        [1, 2],
+        [2, 2],
+        [3, 2]
+      ]);
+    }
+  });
+
+  it('loses nothing when the copy call fails: every part is uploaded', async () => {
+    const cloud = fakeCloud({ partCopy: { version: 1, batch: 16 }, copyStatus: 503 });
+    const transfer = transferFor(cloud, 'journal-copy-e');
+    await send(transfer, await variation('variation-e1.mp4', 41));
+    const result = await send(transfer, await variation('variation-e2.mp4', 42));
+    expect(result).toMatchObject({ state: 'succeeded' });
+    expect(cloud.state.copies).toHaveLength(1);
+    expect([...cloud.state.puts.entries()].sort()).toEqual([
+      [1, 2],
+      [2, 2],
+      [3, 2]
+    ]);
+  });
+
+  it('asks in batches of the size the storage names, and never for the output itself', async () => {
+    const cloud = fakeCloud({ partCopy: { version: 1, batch: 1 } });
+    const transfer = transferFor(cloud, 'journal-copy-f');
+    const first = await variation('variation-f1.mp4', 51);
+    await send(transfer, first);
+    // The same file again: its own key is not a place to copy from.
+    await send(transfer, first);
+    expect(cloud.state.copies).toEqual([]);
+    await send(transfer, await variation('variation-f2.mp4', 52));
+    expect(cloud.state.copies.map(batch => batch.map(part => part.partNumber))).toEqual([[1], [2]]);
+  });
+
+  it('waits for an output that is still on its way, and has its parts copied', async () => {
+    // Three variations are handed over at once: the first is not in the space when the second
+    // starts, so there is nothing to copy from yet — but the same body is already on the link.
+    const leading = leadingPartsHeld();
+    const cloud = fakeCloud({ partCopy: { version: 1, batch: 16 }, hold: leading.hold });
+    const transfer = transferFor(cloud, 'journal-copy-g');
+    const first = await variation('variation-g1.mp4', 61);
+    const second = await variation('variation-g2.mp4', 62);
+    const going = sendAs(transfer, OPERATION, first);
+    await bodyOnItsWay(cloud);
+    const coming = sendAs(transfer, SECOND_OPERATION, second);
+    // The second sends what is its own while the first is still sending the body…
+    await ownPartSent(cloud);
+    expect(cloud.state.signs).toEqual([[1, 2, 3], [3]]);
+    expect(cloud.state.copies).toEqual([]);
+    expect(cloud.state.finalizes).toEqual([]);
+    // …and once the first is in the space, asks for the body to be copied from it.
+    leading.release();
+    expect(await going).toMatchObject({ state: 'succeeded' });
+    expect(await coming).toMatchObject({ state: 'succeeded' });
+    expect(cloud.state.copies).toEqual([
+      [
+        {
+          partNumber: 1,
+          md5: md5(second.bytes.subarray(0, 16 * MIB)),
+          source: { contentId: first.contentId, offset: 0 }
+        },
+        {
+          partNumber: 2,
+          md5: md5(second.bytes.subarray(16 * MIB, 32 * MIB)),
+          source: { contentId: first.contentId, offset: 16 * MIB }
+        }
+      ]
+    ]);
+    expect(sortedPuts(cloud)).toEqual([
+      [1, 1],
+      [2, 1],
+      [3, 2]
+    ]);
+    expect(cloud.state.signs).toEqual([[1, 2, 3], [3]]);
+    expect(cloud.state.finalizes.map(body => body.operationId)).toEqual([
+      OPERATION,
+      SECOND_OPERATION
+    ]);
+  });
+
+  it('sends the parts itself when the output it waited for did not arrive', async () => {
+    const leading = leadingPartsHeld();
+    const cloud = fakeCloud({ partCopy: { version: 1, batch: 16 }, hold: leading.hold });
+    const transfer = transferFor(cloud, 'journal-copy-h');
+    const going = sendAs(transfer, OPERATION, await variation('variation-h1.mp4', 71));
+    going.catch(() => undefined);
+    await bodyOnItsWay(cloud);
+    const coming = sendAs(transfer, SECOND_OPERATION, await variation('variation-h2.mp4', 72));
+    await ownPartSent(cloud);
+    leading.fail(new Error('link lost'));
+    await expect(going).rejects.toThrow('link lost');
+    expect(await coming).toMatchObject({ state: 'succeeded' });
+    // Nothing to copy from: no call, and the body went over the link a second time.
+    expect(cloud.state.copies).toEqual([]);
+    expect(sortedPuts(cloud)).toEqual([
+      [1, 2],
+      [2, 2],
+      [3, 2]
+    ]);
+    expect(cloud.state.finalizes.map(body => body.operationId)).toEqual([SECOND_OPERATION]);
+  });
+
+  it('does not wait longer than it is willing to', async () => {
+    const leading = leadingPartsHeld();
+    const cloud = fakeCloud({ partCopy: { version: 1, batch: 16 }, hold: leading.hold });
+    const transfer = transferFor(cloud, 'journal-copy-i', 30);
+    const going = sendAs(transfer, OPERATION, await variation('variation-i1.mp4', 81));
+    await bodyOnItsWay(cloud);
+    // The first is stuck. The second waits its 30 ms and is in the space before the first.
+    const result = await sendAs(
+      transfer,
+      SECOND_OPERATION,
+      await variation('variation-i2.mp4', 82)
+    );
+    expect(result).toMatchObject({ state: 'succeeded' });
+    expect(cloud.state.copies).toEqual([]);
+    expect(cloud.state.finalizes.map(body => body.operationId)).toEqual([SECOND_OPERATION]);
+    leading.release();
+    expect(await going).toMatchObject({ state: 'succeeded' });
+    expect(sortedPuts(cloud)).toEqual([
+      [1, 2],
+      [2, 2],
+      [3, 2]
+    ]);
+  });
+
+  it('waits for nothing where the storage offers no copies', async () => {
+    const leading = leadingPartsHeld();
+    const cloud = fakeCloud({ hold: leading.hold });
+    const transfer = transferFor(cloud, 'journal-copy-j');
+    const going = sendAs(transfer, OPERATION, await variation('variation-j1.mp4', 91));
+    await bodyOnItsWay(cloud);
+    // As before this was written: the second is whole in the space while the first is stuck.
+    const result = await sendAs(
+      transfer,
+      SECOND_OPERATION,
+      await variation('variation-j2.mp4', 92)
+    );
+    expect(result).toMatchObject({ state: 'succeeded' });
+    expect(cloud.state.signs).toEqual([
+      [1, 2, 3],
+      [1, 2, 3]
+    ]);
+    leading.release();
+    await going;
   });
 });
 
@@ -437,7 +789,7 @@ describe('agent R2 source download (057 T033)', () => {
     const transfer = new SpaceR2Transfer({
       fetchImpl: cloud.fetchImpl,
       temporaryRoot: path.join(root, 'tampered'),
-      sourceCache: { placeContent: async () => false, keepContent },
+      sourceCache: { placeContent: async () => null, keepContent },
       retryDelayMs: 0
     });
     const failure = await transfer
@@ -497,5 +849,145 @@ describe('TeamTransferClient picks the storage by address (057 T033)', () => {
     );
     expect(paths.some(entry => entry.includes('drive-transfer'))).toBe(false);
     expect(paths[0]).toBe('/functions/v1/space-storage/agent/source');
+  });
+
+  /*
+   * The transfer the tools run on. Every variation of a catalog is its own run over the same
+   * video; the plain client above has no content cache, so each of them downloaded it whole
+   * (measured: five catalogs over one 42 MB video read 212 MB).
+   */
+  it('reads one video once for every run of the tools, and hashes a held copy once', async () => {
+    const cloud = fakeCloud();
+    const cache = new TeamSourceCache({ root: path.join(root, 'tools-cache') });
+    const placed = vi.spyOn(cache, 'placeContent');
+    const client = createCachedSpaceTransfer({
+      fetchImpl: cloud.fetchImpl,
+      temporaryRoot: root,
+      sourceCache: cache
+    });
+    const read = () =>
+      client.downloadSource(
+        { operationId: OPERATION, transferUrl: SOURCE_URL, grant: grant('process_input') },
+        new AbortController().signal
+      );
+    const first = await read();
+    await first.cleanup();
+    const reads = cloud.state.rangeReads;
+    for (let run = 0; run < 3; run += 1) {
+      const next = await read();
+      try {
+        expect(next.sourceChecksum).toBe(md5(source));
+        expect((await readFile(next.file)).equals(source)).toBe(true);
+      } finally {
+        await next.cleanup();
+      }
+    }
+    expect(cloud.state.rangeReads).toBe(reads);
+    // Each run still asks the server: the ticket keeps its authorization in the loop.
+    expect(cloud.state.sourceTrades).toBe(4);
+    // The checksum comes from the read that verified the held copy, not from a second one.
+    expect(await placed.mock.results.at(-1)!.value).toEqual({ md5: md5(source) });
+  });
+
+  it('reads a video once when several runs ask for it at the same moment', async () => {
+    const cloud = fakeCloud();
+    const client = createCachedSpaceTransfer({
+      fetchImpl: cloud.fetchImpl,
+      temporaryRoot: root,
+      sourceCache: new TeamSourceCache({ root: path.join(root, 'tools-cache-together') })
+    });
+    const read = () =>
+      client.downloadSource(
+        { operationId: OPERATION, transferUrl: SOURCE_URL, grant: grant('process_input') },
+        new AbortController().signal
+      );
+    // Three variations of one video, handed over together: none of them finds it held yet.
+    const together = await Promise.all([read(), read(), read()]);
+    try {
+      // One read of the 33 MiB (two ranges), not three.
+      expect(cloud.state.rangeReads).toBe(2);
+      expect(cloud.state.sourceTrades).toBe(3);
+      for (const one of together) {
+        expect((await readFile(one.file)).equals(source)).toBe(true);
+        expect(one.sourceChecksum).toBe(md5(source));
+      }
+      // Each run has its own workspace: one ending does not take the others' file away.
+      expect(new Set(together.map(one => one.workspace)).size).toBe(3);
+    } finally {
+      for (const one of together) await one.cleanup();
+    }
+  });
+
+  it('lets a waiting run read for itself when the read it waited for fails', async () => {
+    const tampered = Buffer.from(source);
+    tampered[9] = (tampered[9]! + 1) % 256;
+    let serveBroken = true;
+    const cloud = fakeCloud();
+    const broken = fakeCloud({ servedSource: tampered });
+    // The first run's bytes arrive damaged; whoever reads after it gets the real ones.
+    const fetchImpl = ((...call: Parameters<typeof fetch>) => {
+      const ranged = new Headers(call[1]?.headers).has('range');
+      if (ranged && serveBroken) {
+        return broken.fetchImpl(...call).finally(() => {
+          if (broken.state.rangeReads >= 2) serveBroken = false;
+        });
+      }
+      return cloud.fetchImpl(...call);
+    }) as typeof fetch;
+    const client = createCachedSpaceTransfer({
+      fetchImpl,
+      temporaryRoot: root,
+      sourceCache: new TeamSourceCache({ root: path.join(root, 'tools-cache-failed-first') })
+    });
+    const read = () =>
+      client.downloadSource(
+        { operationId: OPERATION, transferUrl: SOURCE_URL, grant: grant('process_input') },
+        new AbortController().signal
+      );
+    const settled = await Promise.allSettled([read(), read()]);
+    // Whichever of the two became the reader got the damaged bytes and failed its check…
+    const failed = settled.filter(one => one.status === 'rejected');
+    expect(failed).toHaveLength(1);
+    expect((failed[0] as PromiseRejectedResult).reason).toBeInstanceOf(TeamSourceIntegrityError);
+    // …and the one that waited did not inherit the failure: it read the video itself.
+    const made = settled.find(one => one.status === 'fulfilled');
+    if (made?.status !== 'fulfilled') throw new Error('the waiting run did not finish');
+    try {
+      expect((await readFile(made.value.file)).equals(source)).toBe(true);
+      expect(cloud.state.rangeReads).toBe(2);
+    } finally {
+      await made.value.cleanup();
+    }
+  });
+
+  it('never hands the tools a held copy whose bytes changed on disk', async () => {
+    const cloud = fakeCloud();
+    const cache = new TeamSourceCache({ root: path.join(root, 'tools-cache-tampered') });
+    const client = createCachedSpaceTransfer({
+      fetchImpl: cloud.fetchImpl,
+      temporaryRoot: root,
+      sourceCache: cache
+    });
+    const read = () =>
+      client.downloadSource(
+        { operationId: OPERATION, transferUrl: SOURCE_URL, grant: grant('process_input') },
+        new AbortController().signal
+      );
+    const first = await read();
+    await first.cleanup();
+    const held = cache.contentPathFor(await contentIdOf(source), source.length);
+    const tampered = Buffer.from(source);
+    tampered[7] = (tampered[7]! + 1) % 256;
+    await writeFile(held, tampered);
+    const reads = cloud.state.rangeReads;
+    const second = await read();
+    try {
+      // The copy failed its own identity: it is dropped and the video is read from R2 again.
+      expect(cloud.state.rangeReads).toBeGreaterThan(reads);
+      expect((await readFile(second.file)).equals(source)).toBe(true);
+      expect(second.sourceChecksum).toBe(md5(source));
+    } finally {
+      await second.cleanup();
+    }
   });
 });

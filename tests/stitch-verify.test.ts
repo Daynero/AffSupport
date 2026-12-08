@@ -8,7 +8,9 @@ import {
   type StitchScreens
 } from '../packages/shared/src/stitcher.js';
 import {
+  buildVerifyCountArgs,
   buildVerifyProbeArgs,
+  buildVerifyTailArgs,
   compareToPlan,
   measurementFromProbe,
   toleranceSeconds,
@@ -84,6 +86,29 @@ describe('the probe it verifies with', () => {
     expect(args).toContain('-count_packets');
     expect(args).not.toContain('-count_frames');
     expect(args.join(' ')).toContain('packet=stream_index,pts_time,duration_time');
+  });
+
+  it('counts the packets of a long file without listing them', () => {
+    const args = buildVerifyCountArgs('/out/result.mp4');
+    expect(args).toContain('-count_packets');
+    expect(args).not.toContain('-count_frames');
+    expect(args.join(' ')).toContain('nb_read_packets');
+    expect(args.join(' ')).not.toContain('packet=');
+    expect(args.at(-1)).toBe('/out/result.mp4');
+  });
+
+  it('lists only the video packets of the end of a long file', () => {
+    const args = buildVerifyTailArgs('/out/result.mp4', 3206.8265);
+    expect(
+      args.slice(args.indexOf('-select_streams'), args.indexOf('-select_streams') + 2)
+    ).toEqual(['-select_streams', 'v:0']);
+    expect(
+      args.slice(args.indexOf('-read_intervals'), args.indexOf('-read_intervals') + 2)
+    ).toEqual(['-read_intervals', '3206.827%']);
+    expect(args.join(' ')).toContain('packet=stream_index,pts_time,duration_time');
+    expect(args).not.toContain('-count_packets');
+    // A file shorter than the stretch that is read is read from its start.
+    expect(buildVerifyTailArgs('/out/result.mp4', -4)).toContain('0.000%');
   });
 
   it('reads a payload into a measurement, and refuses one with no video', () => {

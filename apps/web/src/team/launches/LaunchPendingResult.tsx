@@ -8,6 +8,7 @@ import { Badge, Button, Card } from '../../components/ui/index.js';
 import { useI18n } from '../../i18n.js';
 import { CopyResultField } from './CopyResultField.js';
 import { LaunchNotesResult } from './LaunchNotes.js';
+import { LaunchPreviewCopyMarks } from './LaunchCopyHistory.js';
 
 /** The states in which the server is still working towards a result. */
 const RESULT_IN_FLIGHT: readonly LaunchGenerationState[] = [
@@ -55,12 +56,19 @@ export function launchResultStopped(
  * The Result tab of a launch that was canceled before it made anything: what happened and
  * the way on, instead of a preview of links that will never come.
  */
-export function LaunchStoppedResult({ onSettings }: { onSettings: () => void }) {
+export function LaunchStoppedResult({
+  onSettings,
+  silentComputer = false
+}: {
+  onSettings: () => void;
+  /** The server stopped it after a week without the person's computer. */
+  silentComputer?: boolean;
+}) {
   const { t } = useI18n();
   return (
     <Card>
       <div className="flex min-w-0 flex-col items-start gap-3">
-        <strong>{t('launchesStoppedTitle')}</strong>
+        <strong>{t(silentComputer ? 'computerStoppedTitle' : 'launchesStoppedTitle')}</strong>
         <p className="m-0 text-label text-ink-muted">{t('launchesStoppedHelp')}</p>
         <Button color="neutral" onClick={onSettings}>
           {t('launchesStoppedSettings')}
@@ -75,6 +83,7 @@ export function LaunchPendingResult({
   config,
   sources,
   catalogName,
+  copies,
   onCopied,
   onCopyOutcome,
   showNotes = true
@@ -82,6 +91,8 @@ export function LaunchPendingResult({
   config: LaunchDraft;
   sources: LaunchSourceSnapshot | null;
   catalogName?: string | null;
+  /** What was copied from this run, by field; kept by the session, not by this card. */
+  copies?: Readonly<Record<string, string>>;
   onCopied?: (field: string, value: string) => void;
   onCopyOutcome?: (field: 'catalog_name' | 'campaign_name', outcome: 'success' | 'failure') => void;
   /** Off where the previous result stands below with the same notes. */
@@ -89,7 +100,7 @@ export function LaunchPendingResult({
 }) {
   const { t } = useI18n();
   const campaigns = launchNamingPreview(config, sources ?? {});
-  return (
+  const card = (
     <Card>
       <div className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -101,13 +112,11 @@ export function LaunchPendingResult({
           <>
             {catalogName ? (
               <CopyResultField
+                copyKey={onCopied ? 'catalog_name' : undefined}
                 label={t('launchesCatalogName')}
                 baseline={catalogName}
                 value={catalogName}
-                onCopyOutcome={outcome => {
-                  onCopyOutcome?.('catalog_name', outcome);
-                  if (outcome === 'success') onCopied?.('catalog_name', catalogName);
-                }}
+                onCopyOutcome={outcome => onCopyOutcome?.('catalog_name', outcome)}
                 compact
               />
             ) : (
@@ -130,13 +139,11 @@ export function LaunchPendingResult({
             .map(c => (
               <CopyResultField
                 key={c.ordinal}
+                copyKey={onCopied ? `campaign:${c.ordinal}` : undefined}
                 label={`${t('launchesCampaignName')} ${c.ordinal}`}
                 baseline={c.name}
                 value={c.name}
-                onCopyOutcome={outcome => {
-                  onCopyOutcome?.('campaign_name', outcome);
-                  if (outcome === 'success') onCopied?.(`campaign:${c.ordinal}`, c.name);
-                }}
+                onCopyOutcome={outcome => onCopyOutcome?.('campaign_name', outcome)}
                 compact
                 campaignOrdinal={String(c.ordinal).padStart(2, '0')}
                 campaignBudget={`$${c.budget}`}
@@ -151,5 +158,12 @@ export function LaunchPendingResult({
         {showNotes && <LaunchNotesResult notes={config.notes ?? []} disabled={false} />}
       </div>
     </Card>
+  );
+  return onCopied ? (
+    <LaunchPreviewCopyMarks marks={copies ?? {}} onRemember={onCopied}>
+      {card}
+    </LaunchPreviewCopyMarks>
+  ) : (
+    card
   );
 }

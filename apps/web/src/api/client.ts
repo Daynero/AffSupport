@@ -41,6 +41,7 @@ import {
   type RestitchScreen,
   teamPosterFrameSupported,
   teamProcessPauseSupported,
+  teamRestitchParallelSupported,
   toolContractCompatible,
   cleanDeliverySupported,
   isMetadataBearingFileName,
@@ -1055,16 +1056,34 @@ export async function agentCanRestitch(automaticEndFrame = false): Promise<Resti
  * how its runs read the source and write the output.
  */
 export async function agentCanRunSpaceVariants(): Promise<RestitchCapability> {
+  return (await spaceVariantAgent()).restitch;
+}
+
+export interface SpaceVariantAgent {
+  restitch: RestitchCapability;
+  /**
+   * Whether it can be handed several variations at once. An agent from before
+   * `teamRestitchParallel` kept one slot of findings for all its runs, so it is handed one
+   * variation at a time, as it always was.
+   */
+  together: boolean;
+}
+
+/** `agentCanRunSpaceVariants`, and how the variations may be handed over — from one answer. */
+export async function spaceVariantAgent(): Promise<SpaceVariantAgent> {
   try {
     const health = await request<Partial<HealthResponse>>('/api/health', 'GET');
     const contracts = health.toolContracts ?? {};
-    return toolContractCompatible('teamWorkspace', contracts) &&
+    const able =
+      toolContractCompatible('teamWorkspace', contracts) &&
       toolContractCompatible('stitcher', contracts) &&
-      spaceStorageAgentSupported(contracts)
-      ? 'yes'
-      : 'too-old';
+      spaceStorageAgentSupported(contracts);
+    return {
+      restitch: able ? 'yes' : 'too-old',
+      together: able && teamRestitchParallelSupported(contracts)
+    };
   } catch {
-    return 'unreachable';
+    return { restitch: 'unreachable', together: false };
   }
 }
 
@@ -1204,6 +1223,80 @@ export async function spaceDerivativesAgentReady(): Promise<boolean> {
     return spaceStorageAgentSupported(health.toolContracts ?? {});
   } catch {
     return false;
+  }
+}
+
+/**
+ * Whether this computer's Soty is here, paired and able to carry the parts of an R2 upload the
+ * browser could not send (agent `team-bridge/space-part-relay.ts`). Asked at the moment the
+ * browser has failed to reach R2; a few seconds at most, never an error.
+ */
+export async function spacePartRelayReady(): Promise<boolean> {
+  try {
+    const health = await request<Partial<HealthResponse>>(
+      '/api/health',
+      'GET',
+      AbortSignal.timeout(3_000)
+    );
+    return health.capabilities?.includes('space-part-relay') === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Parts this page hands the agent at once: what the agent carries (it refuses more with 429). */
+const SPACE_PART_RELAY_SLOTS = 4;
+let spacePartRelayBusy = 0;
+const spacePartRelayWaiting: Array<() => void> = [];
+
+/**
+ * One part of an R2 upload, sent by this computer's Soty to the URL the server signed for the
+ * member's own upload. R2's answer comes back as it was; `null` when R2 never answered the agent
+ * either. Throws when the agent itself could not be asked.
+ */
+export async function relaySpacePart(input: {
+  url: string;
+  contentMd5: string;
+  body: Blob;
+  signal?: AbortSignal;
+}): Promise<{ status: number; etag: string | null } | null> {
+  if (!pairingToken()) throw new PairingRequiredError(false);
+  if (spacePartRelayBusy >= SPACE_PART_RELAY_SLOTS)
+    await new Promise<void>(resolve => spacePartRelayWaiting.push(resolve));
+  else spacePartRelayBusy += 1;
+  try {
+    input.signal?.throwIfAborted();
+    // The fields go first: the agent reads them before the part's bytes.
+    const body = new FormData();
+    body.append('url', input.url);
+    body.append('contentMd5', input.contentMd5);
+    body.append('part', input.body, 'part');
+    let response: Response;
+    try {
+      response = await fetch(agentUrl + '/api/team/space/part', {
+        method: 'POST',
+        headers: { 'x-session-token': pairingToken() },
+        body,
+        cache: 'no-store',
+        ...(input.signal ? { signal: input.signal } : {}),
+        ...privateNetworkInit
+      });
+    } catch (error) {
+      reportRequestFailure('connection_failed');
+      throw new Error('CONNECTION_FAILED', { cause: error });
+    }
+    if (response.status === 502) {
+      await response.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    const value = (await assertOk(response)) as { status?: unknown; etag?: unknown };
+    if (typeof value.status !== 'number') throw new Error('INVALID_RESPONSE');
+    return { status: value.status, etag: typeof value.etag === 'string' ? value.etag : null };
+  } finally {
+    // The slot passes straight to the next part waiting for it.
+    const next = spacePartRelayWaiting.shift();
+    if (next) next();
+    else spacePartRelayBusy -= 1;
   }
 }
 

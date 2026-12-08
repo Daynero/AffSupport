@@ -136,3 +136,53 @@ it('shows the launch notes while the videos are still being made (owner, 2026-12
   view.rerender(<LaunchPendingResult config={config} sources={null} showNotes={false} />);
   expect(screen.queryByText('Notes')).toBeNull();
 });
+
+/*
+ * Production 2026-12-07: the catalog name was copied while the launch was made, and «Copied»
+ * was gone when the launch refreshed. The marks are the session's, by field, and hold while the
+ * value is the one copied — through a refresh, a remount, and on to the finished result.
+ */
+it('keeps «Copied» of a result still being made through a refresh and a remount', async () => {
+  const { renderHook, act } = await import('@testing-library/react');
+  const { usePreviewCopies, forgetPreviewCopies } =
+    await import('../apps/web/src/team/launches/usePreviewCopies.js');
+  forgetPreviewCopies();
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: vi.fn().mockResolvedValue(undefined) }
+  });
+  const config = launchConfig({ method: 'catalog' });
+  const first = renderHook(() => usePreviewCopies('team', 'launch'));
+  act(() => first.result.current[1]({ flowId: 'flow', values: {} }));
+  const Card = ({ name }: { name: string }) => {
+    const [copies, setCopies] = usePreviewCopies('team', 'launch');
+    return (
+      <LaunchPendingResult
+        config={config}
+        sources={null}
+        catalogName={name}
+        copies={copies?.values}
+        onCopied={(field, value) =>
+          setCopies(current => ({
+            flowId: current?.flowId ?? 'flow',
+            values: { ...current?.values, [field]: value }
+          }))
+        }
+      />
+    );
+  };
+  const row = () =>
+    screen.getByRole('button', { name: 'Copy Catalog name' }).closest('.launch-result-row')!;
+  const view = render(<Card name="BD_6+1_v2_catalog" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Copy Catalog name' }));
+  await waitFor(() => expect(first.result.current).toBeTruthy());
+  // The launch refreshes: a new render with the same name keeps the mark.
+  view.rerender(<Card name="BD_6+1_v2_catalog" />);
+  await waitFor(() => expect(row().classList.contains('launch-result-already-copied')).toBe(true));
+  // The card is drawn anew (another branch of the session, or the launch opened again).
+  view.unmount();
+  render(<Card name="BD_6+1_v2_catalog" />);
+  expect(row().classList.contains('launch-result-already-copied')).toBe(true);
+  first.unmount();
+  forgetPreviewCopies();
+});

@@ -4,7 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TeamApiError } from '../apps/web/src/api/team';
-import { LaunchNameSettings } from '../apps/web/src/team/launches/LaunchNameSettings';
+import {
+  LaunchNameSettings,
+  catalogNumbersRunTogether
+} from '../apps/web/src/team/launches/LaunchNameSettings';
 
 const api = vi.hoisted(() => ({
   nameTemplates: vi.fn(),
@@ -306,4 +309,33 @@ it('splits a pasted name in the builder where a variable goes over a selected pi
       catalog: null
     })
   );
+});
+
+// Production 2026-12-07: with the variation before its «_v», «+1» and «2» read «+12».
+it('warns when a number of the catalog template runs into another value', () => {
+  expect(
+    catalogNumbersRunTogether([
+      { kind: 'field', field: 'creative' },
+      { kind: 'field', field: 'creativeCount' },
+      { kind: 'text', text: '_v' },
+      { kind: 'field', field: 'variant' },
+      { kind: 'text', text: '_catalog' }
+    ])
+  ).toBe(false);
+  expect(
+    catalogNumbersRunTogether([
+      { kind: 'field', field: 'creative' },
+      { kind: 'field', field: 'creativeCount' },
+      { kind: 'field', field: 'variant' },
+      { kind: 'text', text: '_v' },
+      { kind: 'text', text: '_catalog' }
+    ])
+  ).toBe(true);
+  expect(
+    catalogNumbersRunTogether([
+      { kind: 'field', field: 'creative' },
+      { kind: 'separator', text: ' ' },
+      { kind: 'field', field: 'ordinal' }
+    ])
+  ).toBe(false);
 });

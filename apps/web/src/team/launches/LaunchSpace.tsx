@@ -60,7 +60,8 @@ import { TaskDateFilterControl } from '../tasks/TaskDateFilter';
 import { TaskFiltersButton } from '../tasks/TaskFiltersButton';
 import { encodeDateFilter, parseStoredDateFilter, type TaskDateFilter } from '../tasks/useTasks';
 import { boundedText, persistedViewKey, usePersistedState } from '../persistedView';
-import { QuickCatalogs, useQuickCatalogCancellation } from './QuickCatalogs';
+import { DeferredQuickCatalogs, preloadQuickCatalogs } from './DeferredQuickCatalogs';
+import { useQuickCatalogCancellation } from './quickCatalogCancel';
 import { QuickCatalogList } from './QuickCatalogList';
 import { LaunchNameSettings } from './LaunchNameSettings';
 import { LaunchCard } from './LaunchCard';
@@ -268,11 +269,14 @@ function LaunchSpaceContent({
   );
   const [campaignTemplate, setCampaignTemplate] =
     useState<NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['campaign']>(null);
+  const [catalogTemplate, setCatalogTemplate] =
+    useState<NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['catalog']>(null);
   const nameRead = useRef(0);
   const [templateReadError, setTemplateReadError] = useState<unknown>();
   useEffect(() => {
     const read = ++nameRead.current;
     setCampaignTemplate(null);
+    setCatalogTemplate(null);
     setTemplateReadError(undefined);
     if (!open) return;
     const observation = observeLaunchDefaults('read', 'workspace_names');
@@ -280,7 +284,10 @@ function LaunchSpaceContent({
       .nameTemplates(teamId)
       .then(value => {
         observation.finish('success');
-        if (read === nameRead.current) setCampaignTemplate(value?.campaign ?? null);
+        if (read === nameRead.current) {
+          setCampaignTemplate(value?.campaign ?? null);
+          setCatalogTemplate(value?.catalog ?? null);
+        }
       })
       .catch(cause => {
         observation.finish('failure', cause);
@@ -387,8 +394,11 @@ function LaunchSpaceContent({
   // does the answer the catalog shelf's R2 switch waits for, which otherwise appeared a beat
   // after the shelf (next QA 2026-11-21).
   useEffect(() => {
+    // Opened straight onto a launch, there is no board to read first.
+    if (open) preloadLaunchSession();
     const timer = window.setTimeout(() => {
       preloadLaunchSession();
+      preloadQuickCatalogs();
       prefetchCatalogVideoR2Availability(teamId, teamApi.catalogVideoR2);
     }, 1_500);
     return () => window.clearTimeout(timer);
@@ -1324,7 +1334,7 @@ function LaunchSpaceContent({
         )}
       </Reveal>
       {showQuickCatalogs !== false && actorId && (
-        <QuickCatalogs
+        <DeferredQuickCatalogs
           key={
             typeof showQuickCatalogs === 'string'
               ? showQuickCatalogs
@@ -1340,10 +1350,15 @@ function LaunchSpaceContent({
           onNameTemplate={() => setShowNameSettings('catalog')}
           templateRevision={nameTemplateRevision}
           canRename={can('edit')}
-          onClose={() => {
+          onClose={({ unsent }) => {
+            // Opened by Explorer's «Швидкий запуск» and closed before sending: back where the
+            // user came from. A sent batch, or a form opened here, stays on the list.
+            const returnTo =
+              unsent && showQuickCatalogs === true ? quickSeed?.seed.returnTo : undefined;
             setShowQuickCatalogs(false);
             setQuickSeed(null);
             setQuickListEpoch(value => value + 1);
+            if (returnTo) navigateTo(returnTo);
           }}
         />
       )}
@@ -1395,6 +1410,7 @@ function LaunchSpaceContent({
             onClose={() => route(null)}
             templateReadError={templateReadError}
             campaignTemplate={campaignTemplate}
+            catalogTemplate={catalogTemplate}
             onNameTemplate={() => setShowNameSettings('campaign')}
             closeRequestRef={closeRequestRef}
             onDictionaries={async () => {

@@ -345,6 +345,7 @@ export function CreateProductCatalogDialog({
   onCreated?: (result: ProductCatalogCreateResult) => void;
 }) {
   const { t } = useI18n();
+  const spaceStorage = isR2Space(teamId) ? ('r2' as const) : undefined;
   const { push } = useToasts();
   const { revision: workspaceRevision, updaterRevision } = useTeam();
   const agent = useOptionalAgent();
@@ -876,7 +877,7 @@ export function CreateProductCatalogDialog({
           ? t('launchesCatalogExecutorRequired')
           : key
             ? t(key, { max: countMax.text })
-            : teamErrorMessageFor(error, t);
+            : teamErrorMessageFor(error, t, spaceStorage);
       setFailure(text);
       const code =
         refused && !localPreparationFailure
@@ -1067,8 +1068,8 @@ export function CreateProductCatalogDialog({
           isTransientCatalogFailure(cause)
             ? t('catalogServerSlow')
             : code
-              ? catalogCodeMessage(code, t)
-              : teamErrorMessageFor(cause, t)
+              ? catalogCodeMessage(code, t, { storage: spaceStorage })
+              : teamErrorMessageFor(cause, t, spaceStorage)
         );
       }
     } finally {
@@ -1145,7 +1146,8 @@ export function CreateProductCatalogDialog({
     // T119: Soty not reachable here is not a failure: background work may make them, and when
     // nothing does the creation's read says so (waitReason AGENT_REQUIRED, shown below).
     onStopped: code => {
-      if (code !== SPACE_VARIANTS_UNREACHABLE) setFailure(teamErrorMessageFor({ code }, t));
+      if (code !== SPACE_VARIANTS_UNREACHABLE)
+        setFailure(teamErrorMessageFor({ code }, t, spaceStorage));
     }
   });
   useEffect(() => {

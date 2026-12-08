@@ -31,6 +31,14 @@ import type { TeamProcessBridge, TeamProcessDelegate, TeamProcessRequest } from 
 import type { RestitchPrepareBridge, RestitchPrepareRequest } from './restitch-prepare.js';
 import type { TeamPosterBridge, TeamPosterRequest } from './poster.js';
 import { spaceDerivativeRequest, type SpaceDerivativeBridge } from './r2-derivatives.js';
+import {
+  relaySpacePart,
+  SPACE_PART_RELAY_CONCURRENCY,
+  SPACE_PART_RELAY_MAX_BYTES,
+  SPACE_PART_RELAY_PATH,
+  spacePartRelayMd5,
+  spacePartRelayUrl
+} from './space-part-relay.js';
 
 export interface TeamBridgeRoutesDeps {
   screenCache?: TeamScreenCache;
@@ -46,6 +54,8 @@ export interface TeamBridgeRoutesDeps {
   library: CreativeLibraryProcessBridge;
   restitch: RestitchPrepareBridge;
   trimUpload?: TeamProcessDelegate;
+  /** How a relayed R2 part is sent (`space-part-relay.ts`); tests replace it. */
+  spacePartFetch?: typeof fetch;
   events: EventChannel<TeamOperationEvent>;
   acceptingNewTasks: () => boolean;
 }
@@ -65,6 +75,7 @@ export function registerTeamBridgeRoutes(
     library,
     restitch,
     trimUpload,
+    spacePartFetch,
     events,
     acceptingNewTasks
   }: TeamBridgeRoutesDeps
@@ -378,6 +389,54 @@ export function registerTeamBridgeRoutes(
       return await spaceDerivatives.run(input);
     } catch (error) {
       return routeFailure(reply, error, 'POSTER_FAILED');
+    }
+  });
+
+  /*
+   * One part of the page's own R2 upload that the browser could not send (space-part-relay.ts):
+   * the bytes go to the URL the server signed for that upload, and R2's answer comes back.
+   */
+  let relayingParts = 0;
+  app.post(SPACE_PART_RELAY_PATH, async (request, reply) => {
+    if (relayingParts >= SPACE_PART_RELAY_CONCURRENCY)
+      return reply.code(429).send({ error: 'RATE_LIMITED' });
+    relayingParts += 1;
+    const controller = new AbortController();
+    const disconnected = () => controller.abort();
+    reply.raw.once('close', disconnected);
+    try {
+      const part = await request.file({
+        limits: { files: 1, fields: 2, fileSize: SPACE_PART_RELAY_MAX_BYTES }
+      });
+      const field = (name: string) => {
+        const value = part?.fields[name];
+        return value && !Array.isArray(value) && 'value' in value ? value.value : null;
+      };
+      const url = spacePartRelayUrl(field('url'));
+      const contentMd5 = spacePartRelayMd5(field('contentMd5'));
+      if (!part || part.fieldname !== 'part' || !url || !contentMd5) {
+        part?.file.resume();
+        return reply.code(400).send({ error: 'INVALID_INPUT' });
+      }
+      const body = await part.toBuffer();
+      if (part.file.truncated) return reply.code(413).send({ error: 'TOO_LARGE' });
+      const answer = await relaySpacePart(
+        { url, contentMd5, body, signal: controller.signal },
+        spacePartFetch
+      );
+      if (answer.kind === 'unreachable')
+        return reply.code(502).send({ error: 'STORAGE_UNREACHABLE' });
+      return { status: answer.status, etag: answer.etag };
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (code === 'FST_REQ_FILE_TOO_LARGE') return reply.code(413).send({ error: 'TOO_LARGE' });
+      // Not a multipart this route reads: the page's own mistake, not the storage's.
+      if (typeof code === 'string' && code.startsWith('FST_'))
+        return reply.code(400).send({ error: 'INVALID_INPUT' });
+      return reply.code(502).send({ error: 'STORAGE_UNREACHABLE' });
+    } finally {
+      reply.raw.off('close', disconnected);
+      relayingParts -= 1;
     }
   });
 

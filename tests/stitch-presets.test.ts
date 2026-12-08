@@ -5,6 +5,7 @@ import {
   buildBodyRemuxArgs,
   buildConcatArgs,
   buildHeadReencodeArgs,
+  buildRemovalCopyArgs,
   buildScreenVideoArgs,
   buildSegmentMuxArgs,
   buildSilenceBankArgs,
@@ -286,6 +287,79 @@ describe('preparing the body (D6)', () => {
     expect(args).not.toContain('-to');
   });
 
+  it('cuts the picture by count and leaves the sound to the length when nothing is fitted', () => {
+    const args = buildBodyRemuxArgs({
+      input: '/videos/creative.mp4',
+      output: '/cache/body.mp4',
+      startSeconds: 3.23737,
+      endSeconds: 101.154037,
+      videoTimescale: 15360,
+      frameRate: 60
+    });
+    expect(valueAfter(args, '-frames:v')).toBe('5875');
+    expect(args).not.toContain('-af');
+    expect(args).not.toContain('-bsf:v');
+  });
+
+  it('fits the sound with silence past the cut and still copies exactly the same pictures', () => {
+    const args = buildBodyRemuxArgs({
+      input: '/videos/creative.mp4',
+      output: '/cache/tail.mp4',
+      startSeconds: 3.23737,
+      endSeconds: 101.154037,
+      videoTimescale: 15360,
+      frameRate: 60,
+      audioSeconds: 97.966667
+    });
+    expect(valueAfter(args, '-c:v')).toBe('copy');
+    // `-frames:v` would end the sound where the picture's last packet ends (FFmpeg stops the
+    // other streams of an output with the counted one), so the silence would never be written.
+    expect(args).not.toContain('-frames:v');
+    // Zero for every kept packet: a negative value drops packets at random.
+    expect(valueAfter(args, '-bsf:v')).toBe('noise=drop=floor(n/5875)');
+    // The source's sound only up to the cut — never the old end card's — then silence.
+    expect(valueAfter(args, '-af')).toBe(
+      'aresample=async=1:first_pts=0,atrim=end=97.916667,apad=whole_dur=97.966667'
+    );
+    // The length bounds the sound now; the picture is bounded by its count.
+    expect(valueAfter(args, '-t')).toBe('97.966667');
+  });
+
+  it('cuts a sound that is the longer one instead of padding it', () => {
+    const args = buildBodyRemuxArgs({
+      input: '/videos/creative.mp4',
+      output: '/cache/tail.mp4',
+      startSeconds: 0,
+      endSeconds: 20,
+      videoTimescale: 15360,
+      frameRate: 30,
+      audioSeconds: 19.9
+    });
+    expect(valueAfter(args, '-af')).toBe(
+      'aresample=async=1:first_pts=0,atrim=end=19.9,apad=whole_dur=19.9'
+    );
+    // Never shorter than the range: the picture still needs all of its packets read.
+    expect(valueAfter(args, '-t')).toBe('20');
+    expect(valueAfter(args, '-bsf:v')).toBe('noise=drop=floor(n/600)');
+  });
+
+  it('refuses a fitted sound it cannot make', () => {
+    const base = {
+      input: '/videos/creative.mp4',
+      output: '/cache/tail.mp4',
+      startSeconds: 0,
+      endSeconds: 20,
+      videoTimescale: 15360
+    };
+    expect(() => buildBodyRemuxArgs({ ...base, frameRate: 30, audioSeconds: 0 })).toThrow(
+      StitchArgumentError
+    );
+    // Without a frame rate the picture cannot be counted, and `-t` would then cut it too.
+    expect(() => buildBodyRemuxArgs({ ...base, frameRate: 0, audioSeconds: 20.05 })).toThrow(
+      StitchArgumentError
+    );
+  });
+
   it('omits an -ss of zero rather than seeking to the start', () => {
     const args = buildBodyRemuxArgs({
       input: '/videos/creative.mp4',
@@ -380,6 +454,94 @@ describe('joining (D1)', () => {
     expect(valueAfter(args, '-movflags')).toBe('+faststart');
     // The MPEG-TS intermediate route measured 21 decode errors and a wrong duration.
     expect(args.join(' ')).not.toContain('mpegts');
+  });
+
+  it('groups a second of each track to a chunk only when asked', () => {
+    const plain = buildConcatArgs({ listPath: '/tmp/list.txt', output: '/out/body.mp4' });
+    expect(plain).not.toContain('-chunk_duration');
+    const shipped = buildConcatArgs({
+      listPath: '/tmp/list.txt',
+      output: '/out/result.mp4',
+      groupSamples: true
+    });
+    // Microseconds, and a muxer option: it has to stand after the input and before the output.
+    expect(valueAfter(shipped, '-chunk_duration')).toBe('1000000');
+    expect(shipped.indexOf('-chunk_duration')).toBeGreaterThan(shipped.indexOf('-i'));
+    expect(shipped.at(-1)).toBe('/out/result.mp4');
+    expect(valueAfter(shipped, '-movflags')).toBe('+faststart');
+  });
+
+  // Release 1.8.1 is what every computer runs today, and a file of a new layout is to be seen in
+  // Facebook before it ships. These are its two commands as it wrote them, letter for letter.
+  it("joins with release 1.8.1's arguments unless grouping is asked for", () => {
+    expect(
+      buildConcatArgs({ listPath: '/w/segments.txt', output: '/w/result.mp4', progress: true })
+    ).toEqual([
+      '-hide_banner',
+      '-nostdin',
+      '-y',
+      '-f',
+      'concat',
+      '-safe',
+      '0',
+      '-i',
+      '/w/segments.txt',
+      '-map',
+      '0',
+      '-c',
+      'copy',
+      '-movie_timescale',
+      '1000',
+      '-movflags',
+      '+faststart',
+      '-progress',
+      'pipe:1',
+      '-nostats',
+      '/w/result.mp4'
+    ]);
+    expect(
+      buildConcatArgs({
+        listPath: '/w/segments.txt',
+        output: '/w/result.mp4',
+        progress: true,
+        groupSamples: false
+      })
+    ).toEqual(
+      buildConcatArgs({ listPath: '/w/segments.txt', output: '/w/result.mp4', progress: true })
+    );
+  });
+
+  it("copies a body out with release 1.8.1's arguments unless grouping is asked for", () => {
+    const released = [
+      '-hide_banner',
+      '-nostdin',
+      '-y',
+      '-i',
+      '/w/body.mp4',
+      '-map',
+      '0',
+      '-c',
+      'copy',
+      '-movflags',
+      '+faststart',
+      '-progress',
+      'pipe:1',
+      '-nostats',
+      '/w/result.mp4'
+    ];
+    expect(
+      buildRemovalCopyArgs({ input: '/w/body.mp4', output: '/w/result.mp4', progress: true })
+    ).toEqual(released);
+    const grouped = buildRemovalCopyArgs({
+      input: '/w/body.mp4',
+      output: '/w/result.mp4',
+      progress: true,
+      groupSamples: true
+    });
+    // Asked for, the grouping is the only difference, and it stands before the output's flags.
+    expect(grouped.filter(arg => arg !== '-chunk_duration' && arg !== '1000000')).toEqual(released);
+    expect(valueAfter(grouped, '-chunk_duration')).toBe('1000000');
+    expect(grouped.indexOf('-chunk_duration')).toBeLessThan(grouped.indexOf('-movflags'));
   });
 
   it('writes a list whose quoting survives a path with a quote in it', () => {

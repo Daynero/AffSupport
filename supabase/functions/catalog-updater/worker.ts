@@ -1083,6 +1083,14 @@ async function updateOne(
       if (!feedVideoCells)
         videoR2 = await deps.resolveVideoLink?.(item.catalogId, null).catch(() => null);
     }
+    // 20261231500000: a feed has no Drive link to fall back to. While the copy of its video's
+    // new content is being made, the round keeps the video cells the feed has and confirms
+    // nothing, so the copy those cells link stays in use; the copy waits for the next round.
+    const keptVideoCells =
+      feeds && !nonVideo && !feedVideoCells && videoR2?.kind === 'drive'
+        ? ((await feeds.keptVideoCells?.(item, count)) ?? null)
+        : null;
+    if (keptVideoCells) videoR2 = null;
     const swappedCopy = nonVideo ? null : (spare?.materialId ?? null);
     await deps.progress(item.catalogId, 'building').catch(() => false);
     // Added rows belong to the last creative; growth is offered only to a single creative.
@@ -1112,7 +1120,9 @@ async function updateOne(
         ? { preservedVideoCells: nonVideo.videoCells }
         : feedVideoCells
           ? { preservedVideoCells: feedVideoCells }
-          : {}),
+          : keptVideoCells
+            ? { preservedVideoCells: keptVideoCells }
+            : {}),
       ...(nonVideo && grownLayout?.kind === 'image'
         ? { preservedImageCells: nonVideo.imageCells }
         : {}),
@@ -1338,12 +1348,21 @@ export async function runCatalogUpdaterTick(
   // lease counts down on a sheet nobody is working on.
   let lastClaimFull = false;
   let drained = false;
+  // perf/catalog-many (2026-12-07): rounds due together (a space's scheduled updates) went in
+  // waves of three. A tick handed on only after its slowest place, so twelve rounds of 15 s
+  // took four waves, about a minute, with places idle between them. Now a claim that fills
+  // every place starts a neighbour tick at once; each neighbour does the same while rounds are
+  // left, so they run side by side up to the claim's own cap of 12 leased rounds
+  // (private.claim_catalog_updater_items). The invoker sends nothing when no round is due.
+  let continued = false;
+  let fullSinceContinued = false;
   const working = new Set<Promise<void>>();
   for (;;) {
     const want = PARALLEL - working.size;
     if (want > 0 && !drained && deps.now() - startedAt < options.budgetMs) {
       const rows = await deps.claim(want, LEASE_SECONDS);
       lastClaimFull = rows.length >= want;
+      if (lastClaimFull && continued) fullSinceContinued = true;
       // Nothing at all: the queue is empty for now; the next tick looks again. Fewer than
       // asked for is not that (the lease cap, a parked row), so the free places ask again.
       if (rows.length === 0) drained = true;
@@ -1372,6 +1391,16 @@ export async function runCatalogUpdaterTick(
           summary.failed += 1;
         }
       }
+      if (
+        lastClaimFull &&
+        !continued &&
+        deps.dispatchNext &&
+        summary.failed === 0 &&
+        summary.skipped === 0
+      ) {
+        continued = true;
+        summary.continued = await deps.dispatchNext().catch(() => false);
+      }
       if (rows.length > 0 && working.size < PARALLEL) continue;
     }
     if (working.size === 0) break;
@@ -1382,9 +1411,11 @@ export async function runCatalogUpdaterTick(
   // claim at the end of the budget is the sign that more are waiting; progress this tick
   // keeps the chain of follow-up ticks bounded by the work itself.
   summary.backlog = lastClaimFull && summary.updated > 0;
-  // Sent before this tick's own housekeeping below, so the next rounds start meanwhile.
-  if (summary.backlog && deps.dispatchNext)
-    summary.continued = await deps.dispatchNext().catch(() => false);
+  // Sent before this tick's own housekeeping below, so the next rounds start meanwhile. A
+  // neighbour already started covers this, unless a later claim was full again.
+  if (summary.backlog && deps.dispatchNext && (!continued || fullSinceContinued))
+    summary.continued =
+      (await deps.dispatchNext().catch(() => false)) || summary.continued === true;
 
   if (deps.now() - startedAt < options.budgetMs) await clearOrphans(deps, summary);
 

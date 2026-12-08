@@ -524,6 +524,8 @@ export const en = {
   catalogVideoR2ErrorDisabled: 'Copying videos to R2 is not available for this space yet.',
   catalogVideoR2ErrorSource:
     'The video on Drive is unavailable or changed; the catalog keeps its Drive link.',
+  catalogVideoR2ErrorFormatR2:
+    'The catalog needs an MP4 video. Compress this video in Soty to get an MP4, then build the catalog from it.',
   catalogVideoR2ErrorFormat: 'Only MP4 videos can be copied; the catalog keeps its Drive link.',
   catalogVideoR2ErrorQuota:
     'The space’s R2 video limit is reached; the catalog keeps its Drive link. Free space or raise the limit.',
@@ -700,6 +702,10 @@ export const en = {
   launchNameCampaign: 'Campaign name',
   launchNameCatalogWithoutCreative:
     'Without the «Creative» block, catalogs of different videos get the same name.',
+  launchNameCatalogNumbersRunTogether:
+    'A number stands right against another block, so the values run together: «+1» and «2» read «+12». Put text between them, such as «_v».',
+  launchNameCatalogVariantAfterMarker:
+    'The variation number is not right after «_v», so the name reads «{example}». Put the «Catalog variant» block after the «_v» text.',
   launchNameCatalog: 'Catalog name',
   launchNameExample: 'Name preview',
   launchNameMarker: 'Catalog marker',
@@ -766,12 +772,22 @@ export const en = {
   quickCatalogLinkPlaceholder: 'Tracking link · https://',
   quickCatalogPending: 'Creating the catalog',
   quickCatalogRestitching: 'Re-stitching videos: {done} of {total}',
+  quickCatalogCopying: 'Copying videos',
+  quickCatalogCopyingOf: 'Copying videos · {done} of {total} ready',
+  quickCatalogRegistering: 'Creating and registering the catalog',
   quickCatalogNew: 'New batch',
   quickCatalogLink: 'Tracking link',
   quickCatalogDuplicate: 'Duplicate',
   quickCatalogRemove: 'Remove',
   quickCatalogAdd: 'Add row',
   quickCatalogSplit: 'One per creative',
+  computerWaitTitle: 'Waiting for your computer',
+  computerWaiting: 'Open Soty on your computer — we carry on by ourselves.',
+  computerSilent:
+    'Your computer has not answered for over 30 minutes. Open Soty on it — nothing made is lost, and we carry on by ourselves.',
+  computerStoppedTitle: 'Stopped: 7 days without your computer',
+  computerWaitRow: 'Waiting for your computer · video {done} of {total}',
+  quickCatalogPasteHint: 'Paste several links at once: one catalog for each.',
   quickCatalogSplitHint: 'Each creative becomes its own catalog with the same link',
   quickCatalogRestitch: 'Restitch',
   quickCatalogVariations: 'Video variations',
@@ -795,7 +811,7 @@ export const en = {
     'The batch leaves the list, and catalogs not made yet will not be made. Catalogs already made stay in the catalog manager.',
   quickCatalogBatchDeleteBodyR2:
     'The batch leaves the list together with every catalog it made. Their links stop working. This cannot be undone.',
-  quickCatalogRemoveRow: 'Remove catalog {number}',
+  quickCatalogRemoveRow: 'Delete catalog {number}',
   quickCatalogClose: 'Close',
   quickCatalogCopyAll: 'Copy all links',
   quickCatalogCopyAllFailed: 'Could not copy',
@@ -967,6 +983,14 @@ export const en = {
   launchesPreserve: 'Keep original SUB',
   launchesInvalid: 'Check the value',
   launchesInvalidFields: 'Check these fields: {fields}.',
+  launchesCreativesShareMismatch:
+    'The creatives share {shared} products, but the catalog has {products}. Split the products between the creatives again.',
+  launchesCreativesMoreThanProducts:
+    'There are {count} creatives but {products} products. Each creative needs at least one product.',
+  launchesCreativesVariationsShort:
+    'There are {count} creatives but {variations} video variations. Raise the variations: at least one per creative.',
+  launchesCreativesVariationsOver:
+    'There are {variations} video variations but {products} products. Variations cannot exceed products.',
   launchesSourcesUnavailable:
     'The ad account, offer, buyer or creative could not be looked up. Choose «Refresh sources» and generate again.',
   launchesCampaignCountInvalid: 'Enter a whole number from 1 to 100.',
@@ -1098,7 +1122,12 @@ export const en = {
   launchCreativesRemoveAll: 'Remove all',
   launchCreativesRemovedAll: 'Creatives removed: {count}',
   launchDistributionCopiesFor: 'Copies for {name}',
-  launchDistributionVariationHint: 'Variations go to videos in turn: {split}',
+  launchVariationsTotalLabel: 'Video variations — total',
+  launchVariationsSplitEven: 'Total {total}: {each} for each of the {count} creatives',
+  launchVariationsSplitUneven: 'Total {total}: {split} across the creatives',
+  launchVariationsSplitPerVideo: 'For {each} on each, enter {total}.',
+  launchVariationsSplitRows:
+    'The number is the total for each catalog, shared among its creatives in turn.',
   launchVariationsAtLeastCreatives: 'At least {count} variations — one per video',
   launchImagesScheduleHint:
     'White images stay in the catalog until publication, then yours replace them',
@@ -2663,13 +2692,15 @@ export const en = {
   teamCompressBeside: 'Beside the original',
   teamCompressToFolder: 'Into a folder',
   teamCompressLocal: 'Locally on this computer',
+  teamCompressKeptBesideCatalog:
+    '{name}: a catalog uses this video. The original is unchanged; the compressed copy is saved beside it.',
   teamCompressLocalSaved: 'Saved locally: {name}',
   teamCompressLocalAsk: 'Soty asks for a folder once, as the compression starts',
   teamCompressLocalChange: 'Choose another folder',
   teamCompressLocalTooOld: 'Needs a newer Soty app on this computer',
   teamCompressOverwrite: 'Overwrite the original',
   teamCompressOverwriteR2:
-    'Soty storage cannot replace a file yet — the compressed copy is saved beside it.',
+    'Replaced only after a successful compression. Tasks and transcripts stay attached. The old version is not kept. A video used by a catalog is not replaced: the copy is saved beside it.',
   teamCompressOverwriteHint:
     'Replaced only after a successful compression; transcripts stay attached, the modified date updates.',
   teamCompressStart: 'Compress ({count})',
@@ -2846,6 +2877,9 @@ export const en = {
   teamSettingsTabGeneral: 'General',
   teamSettingsTabRestitch: 'Re-stitching',
   teamRestitchSection: 'Re-stitching',
+  teamRestitchLoading: 'Reading the re-stitching settings…',
+  teamRestitchLoadFailed: 'Could not read the re-stitching settings.',
+  teamRestitchLoadRetry: 'Try again',
   teamRestitchUseOwner: "Use owner's settings",
   teamRestitchNotConfigured: 'Not set up yet',
   productCatalogRestitchLoadFailed: 'Could not load re-stitch settings.',
@@ -3276,6 +3310,7 @@ export const en = {
     'Catalogs skipped because they are updating now: {count}. Their settings can change once the update ends.',
   catalogNextTryAt: 'next try at {time}',
   catalogWorkQueued: 'waiting its turn',
+  catalogComputerSilent: 'waiting for your computer — open Soty and it carries on',
   catalogOtherFolderRow: 'In a previous Drive folder',
   catalogOtherFolderRunHint:
     'Not updated: the catalog is in «{folder}», a folder the space no longer uses',
@@ -3927,6 +3962,8 @@ export const en = {
   shortcutScopeWorkspace: 'Anywhere',
   shortcutScopeExplorer: 'In Files',
   shortcutScopeTask: 'In a task',
+  shortcutScopeLaunch: 'In a launch',
+  shortcutGenerateLaunch: 'Generate the launch',
   materialCompanionCatalog: 'Has a product catalog',
   materialCompanionCatalogCount: 'Product catalog · {count} products',
   materialCompanionCatalogVariations: 'Product catalogs: {count}',
@@ -4872,6 +4909,8 @@ export const en = {
   spaceStorageErrorShareExpired: 'This link has expired.',
   spaceStorageErrorShareLimit: 'This link has reached its download limit.',
   spaceStorageErrorUnavailable: 'Soty storage is not answering right now. Try again in a minute.',
+  spaceStorageErrorUnreachable:
+    'The browser cannot reach Soty storage. Turn off the VPN or blocker, or start Soty, and try again.',
   tariffContactAdmin: 'Write to the administrator',
   tariffContactChoose: 'Where to write',
   tariffContactTelegram: 'Telegram',
@@ -5432,7 +5471,6 @@ export const en = {
   assistantFieldNotes: 'Notes',
   assistantAccountCreated: 'Account {name} created · ad accounts {agents}',
   assistantAccountCreatedEmpty: 'Account {name} is ready, but no ad account was added.',
-  assistantProfileUrl: 'Link',
   assistantProfileBuyer: 'Buyer',
   assistantProfileDate: 'Date',
   assistantReleaseTitle: 'Free ad accounts: {count}',

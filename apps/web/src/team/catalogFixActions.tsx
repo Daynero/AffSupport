@@ -1,3 +1,4 @@
+import type { StorageBackend } from '@video-compressor/shared';
 import { useState } from 'react';
 import { useOptionalAgent } from '../AgentContext';
 import { disableBackgroundRecovery } from '../api/recovery';
@@ -117,12 +118,12 @@ const SPACE_CATALOG_COPY: Readonly<Record<string, TranslationKey>> = {
 export function catalogCodeMessage(
   code: string | null | undefined,
   t: Translate,
-  options: { space?: boolean } = {}
+  options: { space?: boolean; storage?: StorageBackend } = {}
 ): string {
   const key = code
     ? ((options.space ? SPACE_CATALOG_COPY[code] : undefined) ?? CATALOG_COPY[code])
     : undefined;
-  return key ? t(key) : teamErrorMessage(code, t);
+  return key ? t(key) : teamErrorMessage(code, t, options.storage);
 }
 
 function SettingsDoor({

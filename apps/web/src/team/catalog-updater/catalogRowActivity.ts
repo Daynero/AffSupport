@@ -51,6 +51,19 @@ export function needsVideo(row: CatalogRegistryRow) {
 /** Four heartbeats of background work (30 s each) or a couple of stage reports. */
 export const LIVE_WINDOW_MS = 2 * 60_000;
 
+/**
+ * The round waits for its video and the computer that makes it has been silent for longer than
+ * {@link LIVE_WINDOW_MS}: asleep, shut, or Soty quit. Nothing is wrong and nothing to fix here —
+ * the computer continues on waking, and a round that waits too long goes on with the video it has
+ * (20261230620000/660000) — so the row says what it waits for instead of «preparing» (owner,
+ * 2026-12-07: no eternal «in progress»).
+ */
+export function catalogComputerSilent(row: CatalogRegistryRow, now: number): boolean {
+  if (!row.updatePending || !needsVideo(row)) return false;
+  const seen = Date.parse(row.executorSeenAt ?? '');
+  return Number.isFinite(seen) && now - seen > LIVE_WINDOW_MS;
+}
+
 const IDLE: CatalogRowActivity = {
   active: false,
   stop: null,

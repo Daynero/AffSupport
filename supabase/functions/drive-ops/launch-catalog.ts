@@ -1,8 +1,4 @@
-import {
-  catalogFileName,
-  catalogNameValues,
-  renderLaunchName
-} from '../../../packages/shared/dist/team/launches/name-template.js';
+import { freezeLaunchCatalogName, launchCatalogName } from './launch-catalog-name.ts';
 import { campaignNameTemplate, type LaunchNameTemplateReader } from './launch-name-templates.ts';
 import {
   parseTeamRestitchDefaults,
@@ -477,26 +473,38 @@ export async function executeLaunchCatalog(
           }
         : deps.catalog;
     const catalogTemplate = (await readTemplates())?.catalog;
+    // The name the result has shown since admission (20261231300000); stored here for a launch
+    // of a batch, which is admitted without it.
+    const frozenName = await freezeLaunchCatalogName(
+      {
+        service: deps.service,
+        ...(deps.readNameTemplates
+          ? { readNameTemplates: async () => (await readTemplates()) ?? null }
+          : {})
+      },
+      {
+        teamId,
+        actorId,
+        generationId,
+        date: config.launchDate,
+        offer: sources?.offer,
+        buyer: sources?.buyer
+      }
+    );
     const created = await createDurableProductCatalog(
       {
         ...catalog,
-        ...(catalogTemplate
+        ...(catalogTemplate || frozenName?.name
           ? {
-              nameForCatalog: input => {
-                const result = renderLaunchName(
-                  catalogTemplate,
-                  catalogNameValues({
-                    ...input,
-                    ordinal: 1,
-                    date: config.launchDate,
-                    offer: sources?.offer,
-                    buyer: sources?.buyer
-                  }),
-                  512
-                );
-                if (!result.name) throw new TeamFunctionError('INVALID_INPUT');
-                return catalogFileName(result.name);
-              }
+              nameForCatalog: input =>
+                frozenName?.name && input.variant === frozenName.variant
+                  ? frozenName.name
+                  : launchCatalogName(catalogTemplate, {
+                      ...input,
+                      date: config.launchDate,
+                      offer: sources?.offer,
+                      buyer: sources?.buyer
+                    })
             }
           : {}),
         ...(initialVideoAuthority ? { initialVideoAuthority } : {}),

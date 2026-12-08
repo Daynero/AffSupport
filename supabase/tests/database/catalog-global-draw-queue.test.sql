@@ -55,7 +55,7 @@ select is(pg_temp.v('again')->>'reused', 'true', 'the same intent answers the sa
 select is(pg_temp.v('again')->'images', pg_temp.v('first')->'images', 'with the same pictures');
 select ok(pg_get_functiondef('public.service_catalog_global_allocate(uuid,uuid,uuid,uuid,integer,bigint,text,jsonb)'::regprocedure)
   ~ E'set_config\\(''lock_timeout'',''6s'',true\\);\\s+perform pg_advisory_xact_lock\\(hashtextextended\\(''catalog-global-draw:''[^\\n]*\\n\\s*perform set_config\\(''lock_timeout'',''50ms'',true\\);\\s+started:=clock_timestamp\\(\\);',
-  'the wait is bounded at six seconds, and the 750 ms bound starts with the turn');
+  'the wait is bounded at six seconds, and the draw''s own work starts with the turn');
 
 select * from finish();
 rollback;

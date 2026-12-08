@@ -455,7 +455,7 @@ it('opens hidden catalog schedule controls on submit without hiding the variatio
   render(<LaunchEditor {...props} submitted />);
   // The schedule is one switch shown in place (owner, 2026-11-20): no disclosure to open.
   expect(screen.queryByRole('button', { name: 'More catalog options' })).toBeNull();
-  const variation = await screen.findByLabelText('Video variations');
+  const variation = await screen.findByLabelText(/^Video variations/);
   expect(variation.closest('[hidden]')).toBeNull();
   const time = await screen.findByLabelText('Time');
   expect(time.closest('[hidden]')).toBeNull();

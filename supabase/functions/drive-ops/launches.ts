@@ -3,6 +3,7 @@ import {
   type CatalogVideoForegroundExecutor
 } from '../../../packages/shared/dist/team/catalog-video-foreground.js';
 import { prepareLaunchCatalogVideoAdmission } from './launch-catalog-video.ts';
+import { freezeLaunchCatalogName } from './launch-catalog-name.ts';
 import { campaignNameTemplate, type LaunchNameTemplateReader } from './launch-name-templates.ts';
 import { assertSpaceLaunchCatalog } from './launch-space-source.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
@@ -44,6 +45,13 @@ export interface LaunchGenerationDeps {
    */
   spaceStorage?: boolean;
   dispatchCatalog?: (teamId: string, generationId: string, actor: string) => void;
+  /**
+   * Wakes the recovery route for a catalog Launch this request does not make itself (a Drive
+   * space's, or one waiting for re-stitched videos). Without it the per-minute cron was the
+   * only executor: production p50 31 s, p90 62 s from acceptance to the first step
+   * (perf/catalog-many, 2026-12-07). Best effort; never throws.
+   */
+  wakeRecovery?: () => Promise<unknown>;
   proveSource?: (
     teamId: string,
     actor: string,
@@ -260,8 +268,22 @@ async function generateLaunchUnchecked(
   if (!isRecord(accepted) || typeof accepted.id !== 'string' || typeof accepted.fence !== 'string')
     throw new TeamFunctionError('INVALID_RESPONSE');
   if (parsed.value.method === 'catalog') {
-    if (!parsed.value.catalog.restitchEnabled && accepted.state === 'accepted')
-      deps.dispatchCatalog?.(input.teamId, accepted.id, actor);
+    // Named once, now: what the result shows while the videos are made is the catalog's name.
+    await freezeLaunchCatalogName(deps, {
+      teamId: input.teamId,
+      actorId: actor,
+      generationId: accepted.id,
+      date: parsed.value.launchDate,
+      offer: source.offer,
+      buyer: source.buyer
+    });
+    if (
+      deps.dispatchCatalog &&
+      !parsed.value.catalog.restitchEnabled &&
+      accepted.state === 'accepted'
+    )
+      deps.dispatchCatalog(input.teamId, accepted.id, actor);
+    else await deps.wakeRecovery?.().catch(() => undefined);
     return { ...accepted, state: 'accepted' };
   }
   return rpc(deps.service, 'service_publish_launch_generation', {

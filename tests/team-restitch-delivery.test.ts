@@ -262,6 +262,165 @@ describe('a re-stitched delivery', () => {
     });
   });
 
+  it('hands each of two overlapping runs its own findings, never the other run’s', async () => {
+    // Two videos, looked at by the same delegate while the first run is still joining: a page
+    // and the background worker, or two variations at once. What a run found is the record the
+    // server stores as that video's edges, so it must never be the other video's.
+    const first = await source('first.mp4');
+    const second = await source('second.mp4');
+    detectStitching
+      .mockResolvedValueOnce({ startSeconds: 0.1, endSeconds: 10, adjustedByUser: false })
+      .mockResolvedValueOnce({ startSeconds: 0.2, endSeconds: 20, adjustedByUser: false });
+    let release = () => {};
+    const held = new Promise<void>(resolve => (release = resolve));
+    let entered = () => {};
+    const joining = new Promise<void>(resolve => (entered = resolve));
+    staging.mockImplementationOnce(async context => {
+      entered();
+      await held;
+      const staged = path.join(context.workDir, 'first-result.mp4');
+      await writeFile(staged, 'stitched');
+      return { ok: true as const, stagedPath: staged, verification: null as never };
+    });
+    const delegate = createRestitchDelegate({
+      embedding: () => library,
+      imagePathFor: async () => path.join(workspace, 'photo.png'),
+      pipeline: staging as never
+    });
+    const start = (input: string, operationId: string, checksum: string) =>
+      delegate({
+        operationId,
+        workspace,
+        sourceFile: input,
+        sourceSizeBytes: 1_000,
+        sourceVersion: '7',
+        sourceChecksum: checksum,
+        options: { defaults, prepared: null },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        pausable: () => {}
+      });
+    const slow = start(first, 'op-first', 'a'.repeat(32));
+    await joining;
+    const quick = await start(second, 'op-second', 'b'.repeat(32));
+    release();
+    expect((await slow).discovered).toMatchObject({
+      detectedEndSeconds: 10,
+      profile: { path: first }
+    });
+    expect(quick.discovered).toMatchObject({ detectedEndSeconds: 20, profile: { path: second } });
+  });
+
+  it('lays the body first only for a result that goes up to an R2 space, and only when told to', async () => {
+    const input = await source('layout.mp4');
+    const asked = async (sourceVersion: string, bodyFirst?: () => boolean) => {
+      staging.mockClear();
+      const delegate = createRestitchDelegate({
+        embedding: () => library,
+        imagePathFor: async () => path.join(workspace, 'photo.png'),
+        pipeline: staging as never,
+        ...(bodyFirst ? { bodyFirst } : {})
+      });
+      await delegate({
+        operationId: 'op-layout',
+        workspace,
+        sourceFile: input,
+        sourceSizeBytes: 1_000,
+        sourceVersion,
+        sourceChecksum: 'c'.repeat(32),
+        options: { defaults, prepared: null },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        pausable: () => {}
+      });
+      return (staging.mock.calls[0]![0] as { bodyFirst?: unknown }).bodyFirst;
+    };
+    const contentId = 'd'.repeat(64);
+    // Nobody said so: the file stays as the join writes it, on every computer.
+    expect(await asked(contentId)).toBeNull();
+    expect(await asked(contentId, () => false)).toBeNull();
+    // Told to, and the source is named by a space's content id: one upload part is the least
+    // that can be copied.
+    expect(await asked(contentId, () => true)).toEqual({ minLeadingBytes: 16 * 1024 * 1024 });
+    // A Drive source is named by a version, and its result does not go to a storage that copies.
+    expect(await asked('7', () => true)).toBeNull();
+  });
+
+  it('stores repeats once only for a result of an R2 space, and only when told to', async () => {
+    const input = await source('repeats.mp4');
+    const asked = async (sourceVersion: string, sharedRepeats?: () => boolean) => {
+      staging.mockClear();
+      const delegate = createRestitchDelegate({
+        embedding: () => library,
+        imagePathFor: async () => path.join(workspace, 'photo.png'),
+        pipeline: staging as never,
+        ...(sharedRepeats ? { sharedRepeats } : {})
+      });
+      await delegate({
+        operationId: 'op-repeats',
+        workspace,
+        sourceFile: input,
+        sourceSizeBytes: 1_000,
+        sourceVersion,
+        sourceChecksum: 'e'.repeat(32),
+        options: { defaults, prepared: null },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        pausable: () => {}
+      });
+      return staging.mock.calls[0]![0] as { bodyFirst?: unknown; sharedRepeats?: unknown };
+    };
+    const contentId = 'f'.repeat(64);
+    expect((await asked(contentId)).sharedRepeats).toBeNull();
+    expect((await asked(contentId, () => false)).sharedRepeats).toBeNull();
+    // Told to: a megabyte is the least worth a file of an unusual shape. The other switch is
+    // its own: one does not turn the other on.
+    const context = await asked(contentId, () => true);
+    expect(context.sharedRepeats).toEqual({ minSharedBytes: 1024 * 1024 });
+    expect(context.bodyFirst).toBeNull();
+    expect((await asked('7', () => true)).sharedRepeats).toBeNull();
+  });
+
+  it("lays a result out as release 1.8.1 did unless told to group a track's second to a chunk", async () => {
+    const input = await source('grouped.mp4');
+    const asked = async (sourceVersion: string, groupSamples?: () => boolean) => {
+      staging.mockClear();
+      const delegate = createRestitchDelegate({
+        embedding: () => library,
+        imagePathFor: async () => path.join(workspace, 'photo.png'),
+        pipeline: staging as never,
+        ...(groupSamples ? { groupSamples } : {})
+      });
+      await delegate({
+        operationId: 'op-grouped',
+        workspace,
+        sourceFile: input,
+        sourceSizeBytes: 1_000,
+        sourceVersion,
+        sourceChecksum: '9'.repeat(32),
+        options: { defaults, prepared: null },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        pausable: () => {}
+      });
+      return staging.mock.calls[0]![0] as {
+        bodyFirst?: unknown;
+        sharedRepeats?: unknown;
+        groupSamples?: unknown;
+      };
+    };
+    const contentId = '8'.repeat(64);
+    // Nobody said so: the join writes the file as it always did, and neither layout is asked.
+    const plain = await asked(contentId);
+    expect(plain.groupSamples).toBe(false);
+    expect(plain.bodyFirst).toBeNull();
+    expect(plain.sharedRepeats).toBeNull();
+    expect((await asked(contentId, () => false)).groupSamples).toBe(false);
+    // Told to: the same packets under a smaller index, wherever the result goes.
+    expect((await asked(contentId, () => true)).groupSamples).toBe(true);
+    expect((await asked('7', () => true)).groupSamples).toBe(true);
+  });
+
   it('reuses verified content inspection across workspaces without reusing their file paths', async () => {
     const first = await source('first-copy.mp4');
     const second = await source('second-copy.mp4');

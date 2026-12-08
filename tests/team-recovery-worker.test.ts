@@ -7,8 +7,11 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RECOVERY_BUDGET } from '@video-compressor/shared';
 import {
+  CLAIM_AFTER_WORK_MS,
+  CLAIM_MIN_GAP_MS,
   REJECTED_REASK_MS,
   TeamRecoveryWorker,
+  claimDelayAfterWorkMs,
   recoveryEndpoint,
   type RecoveryWorkerOptions
 } from '../apps/agent/src/team-bridge/recovery-worker';
@@ -24,6 +27,7 @@ import {
   handleRecovery,
   type RecoveryHandlerDeps
 } from '../supabase/functions/team-recovery/handler';
+import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 const ACTOR = '34000000-0000-4000-8000-000000000009';
 const TEAM = '34000000-0000-4000-8000-000000000001';
 const DELEGATION = '34000000-0000-4000-8000-000000000002';
@@ -1080,6 +1084,128 @@ describe('background recovery worker', () => {
       delegation_id: expect.any(String)
     });
   });
+  /*
+   * A Launch of five catalogs over one video is five jobs. The 30 s between claims is the pace
+   * of an empty queue; kept after every job as well, it was two of the Launch's minutes spent
+   * on nothing (the owner's journal, 2026-12-06: 30.6 s from each `settled` to the next
+   * `accepted`, against 4–5 s of FFmpeg per variation).
+   */
+  it('asks for the next job as soon as one is done, and returns to the idle pace on an empty answer', async () => {
+    const f = await fixture();
+    let queued = 2;
+    const claims: number[] = [];
+    const finish: (() => void)[] = [];
+    f.process.process.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          finish.push(() =>
+            resolve({ operationId: OP, state: 'succeeded', materialId: JOB, reused: false })
+          );
+        })
+    );
+    const settled: number[] = [];
+    f.fetcher.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.action !== 'claim') {
+        if (body.action === 'settle') settled.push(Date.now());
+        return new Response(JSON.stringify({ ok: true, value: { pending: false } }));
+      }
+      claims.push(Date.now());
+      const value = queued-- > 0 ? brokerClaim() : { job: null, operationCredential: null };
+      return new Response(JSON.stringify({ ok: true, value }));
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    // Twenty seconds of work on the first job.
+    await vi.advanceTimersByTimeAsync(20_000);
+    finish[0]!();
+    await f.worker.idle();
+    expect(claims).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(CLAIM_AFTER_WORK_MS - 1);
+    await f.worker.idle();
+    expect(claims).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    // The second job is asked for half a second after the first was reported done, not thirty.
+    // (Not an exact number: the claim is written to disk first, and `waitFor` moves the fake
+    // clock while that real write is under way.)
+    expect(settled).toHaveLength(1);
+    expect(claims[1]! - settled[0]!).toBeGreaterThanOrEqual(CLAIM_AFTER_WORK_MS);
+    expect(claims[1]! - settled[0]!).toBeLessThan(CLAIM_AFTER_WORK_MS + 1000);
+    await vi.advanceTimersByTimeAsync(20_000);
+    finish[1]!();
+    await f.worker.idle();
+    await vi.advanceTimersByTimeAsync(CLAIM_AFTER_WORK_MS);
+    await f.worker.idle();
+    // The queue is empty now: that answer is followed at the idle pace again.
+    expect(claims).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs - 1);
+    await f.worker.idle();
+    expect(claims).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1);
+    await f.worker.idle();
+    expect(claims).toHaveLength(4);
+  });
+  it('never claims faster than the server budget for one computer, however quickly a job ends', async () => {
+    const f = await fixture();
+    const claims: number[] = [];
+    f.process.process.mockResolvedValue({
+      operationId: OP,
+      state: 'succeeded',
+      materialId: JOB,
+      reused: false
+    });
+    f.fetcher.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.action === 'claim') claims.push(Date.now());
+      const value = body.action === 'claim' ? brokerClaim() : { pending: false };
+      return new Response(JSON.stringify({ ok: true, value }));
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    for (let step = 0; step < 6; step += 1) {
+      await vi.advanceTimersByTimeAsync(CLAIM_MIN_GAP_MS);
+      await f.worker.idle();
+    }
+    // Jobs that end the instant they begin: one claim per gap, twelve a minute at the most.
+    expect(claims.length).toBeGreaterThan(1);
+    expect(claims.length).toBeLessThanOrEqual(7);
+    for (let index = 1; index < claims.length; index += 1)
+      expect(claims[index]! - claims[index - 1]!).toBeGreaterThanOrEqual(CLAIM_MIN_GAP_MS);
+    expect(CLAIM_MIN_GAP_MS * RECOVERY_BUDGET.installationClaimsPerMinute).toBeGreaterThanOrEqual(
+      60_000
+    );
+    // The arithmetic itself: half a second after real work, the rest of the gap after none,
+    // and never longer than the idle pace.
+    expect(claimDelayAfterWorkMs(20_000)).toBe(CLAIM_AFTER_WORK_MS);
+    expect(claimDelayAfterWorkMs(0)).toBe(CLAIM_MIN_GAP_MS);
+    expect(claimDelayAfterWorkMs(CLAIM_MIN_GAP_MS - 100)).toBe(CLAIM_AFTER_WORK_MS);
+    expect(claimDelayAfterWorkMs(-60_000)).toBe(CLAIM_MIN_GAP_MS);
+  });
+  it('keeps the idle pace after a job that could not begin, so a failing queue is not run in a burst', async () => {
+    const f = await fixture();
+    const claims: number[] = [];
+    f.process.process.mockRejectedValue(new Error('RESTITCH_SCREEN_FETCH_FAILED'));
+    f.fetcher.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.action === 'claim') claims.push(Date.now());
+      const value =
+        body.action === 'claim' ? brokerClaim() : { settled: true, executionAllowed: true };
+      return new Response(JSON.stringify({ ok: true, value }));
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(claims).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs - 1);
+    await f.worker.idle();
+    expect(claims).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await f.worker.idle();
+    expect(claims).toHaveLength(2);
+  });
   it('samples empty claims at most once per five minutes without credentials', async () => {
     const f = await fixture();
     f.setSecrets({
@@ -1619,6 +1745,96 @@ describe('background recovery worker', () => {
       });
     }
   );
+  // Beta r2 2026-12-08 (20261231720000): the server settled the run, the reply never came back
+  // (BACKEND_UNREACHABLE), and the settle asked again with the same credential was refused
+  // AUTH_REQUIRED — the space parked for an hour as «потрібне налаштування». The database now
+  // answers the repeat as the first settle; this installed agent reads that answer as settled.
+  it.each([
+    ['answered again (20261231720000)', true],
+    ['refused AUTH_REQUIRED (before)', false]
+  ] as const)('a settle whose reply was lost, asked again and %s', async (_name, replay) => {
+    const f = await fixture('running');
+    f.setSecrets({ ...f.getSecrets(), active: brokerClaim() });
+    let settled = false;
+    const rpc = vi.fn(async (action: string) => {
+      if (action === 'authorize_execute') {
+        // The first settle closed the credential; only its replay record answers now.
+        if (settled && !replay) throw new TeamFunctionError('AUTH_REQUIRED');
+        return { operationState: 'succeeded', outputRecorded: true };
+      }
+      if (action === 'settle') {
+        settled = true;
+        return { operationState: 'succeeded', outputRecorded: true };
+      }
+      if (action === 'claim') return { replay: { job: null } };
+      throw new Error(`unexpected recovery action ${action}`);
+    });
+    // A second complete finds no lease (service_complete_restitch_job answers false).
+    const drive = vi.fn(async (_step: string, ..._args: unknown[]) => ({
+      recorded: drive.mock.calls.length === 1
+    }));
+    const protocol: RecoveryHandlerDeps = {
+      user: vi.fn(async () => TEAM),
+      rpc,
+      drive,
+      revoke: vi.fn(async () => undefined),
+      token: () => 'z'.repeat(43),
+      hash: async () => 'synthetic-digest'
+    };
+    const settles: string[] = [];
+    f.fetcher.mockImplementation(async (url, init) => {
+      const action = JSON.parse(String(init?.body)).action;
+      let value: unknown;
+      try {
+        value = await handleRecovery(new Request(String(url), init), protocol);
+      } catch (error) {
+        if (!(error instanceof TeamFunctionError)) throw error;
+        if (action === 'settle') settles.push(error.code);
+        return new Response(JSON.stringify({ ok: false, error: { code: error.code } }), {
+          status: 401
+        });
+      }
+      if (action === 'settle') {
+        settles.push('answered');
+        // The server carried out the first settle; its reply is lost on the way back.
+        if (settles.length === 1) throw new TypeError('fetch failed');
+      }
+      return new Response(JSON.stringify({ ok: true, value }));
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(f.record).toHaveBeenCalledWith(
+      'recovery_state',
+      expect.objectContaining({ reason: 'backend_unreachable' })
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    await f.worker.idle();
+    expect(f.process.process).not.toHaveBeenCalled();
+    if (replay) {
+      expect(settles).toEqual(['answered', 'answered']);
+      expect(f.getSecrets().active).toBeNull();
+      expect(f.worker.status(TEAM).state).not.toBe('blocked');
+      // Settled, and the space went on to its next claim.
+      expect((await f.journal.load()).checkpoints[0]).toMatchObject({
+        stage: 'settled',
+        reason: null
+      });
+      expect(rpc.mock.calls.filter(([action]) => action === 'claim').length).toBeGreaterThan(0);
+      // The repeat completed the job again, which finds no lease and records nothing.
+      expect(drive.mock.calls.filter(([step]) => step === 'complete')).toHaveLength(2);
+      expect(f.record).not.toHaveBeenCalledWith(
+        'recovery_state',
+        expect.objectContaining({ reason: 'needs_agent_setup' })
+      );
+    } else {
+      expect(settles).toEqual(['answered', 'AUTH_REQUIRED']);
+      expect(f.worker.status(TEAM)).toMatchObject({
+        state: 'blocked',
+        reason: 'needs_agent_setup'
+      });
+    }
+  });
   // Production 2026-11-24: a full Google storage refused the upload of one video, and the worker
   // parked the whole space as «permission revoked» — «У вас немає дозволу», for good.
   it.each(['DRIVE_STORAGE_FULL', 'PERMISSION_DENIED'])(

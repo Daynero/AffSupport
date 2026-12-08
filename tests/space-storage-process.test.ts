@@ -6,6 +6,7 @@ import type { SpaceListedPart } from '../supabase/functions/_shared/r2-space';
 import {
   acknowledgeProcessQuiesced,
   agentSource,
+  copyProcessOutputParts,
   finalizeProcessOutput,
   parseProcessStartCommand,
   signProcessOutputParts,
@@ -46,7 +47,15 @@ interface Upload {
   contentId: string;
 }
 
-function fakeWorld(options: { tool?: string; childNames?: string[]; category?: string } = {}) {
+function fakeWorld(
+  options: {
+    tool?: string;
+    childNames?: string[];
+    category?: string;
+    /** Names held by runs still being made: reserved, and not files of the folder yet. */
+    heldNameKeys?: string[];
+  } = {}
+) {
   const state = {
     operation: {
       state: 'running' as 'running' | 'succeeded' | 'failed',
@@ -120,6 +129,9 @@ function fakeWorld(options: { tool?: string; childNames?: string[]; category?: s
           childNames: options.childNames ?? ['Clip.mp4']
         };
       case 'service_start_team_operation':
+        // The reservation index refuses a name another live run holds (20260829120000).
+        if (options.heldNameKeys?.includes(String(args.p_reserved_name_key)))
+          throw { code: '23505', message: 'NAME_CONFLICT' };
         return [{ operation_id: OPERATION, state: 'pending', reused: false }];
       case 'service_set_team_operation_intent':
         return true;
@@ -378,10 +390,65 @@ describe('space-storage /process/start (057 T035)', () => {
     });
   });
 
+  it('steps over a name a run in progress holds, as it does over a file', async () => {
+    // Two variations of one video handed over together: the first holds «Clip-compressed.mp4»
+    // and a second one «Clip-compressed (2).mp4», and neither is a file of the folder yet.
+    const world = fakeWorld({ heldNameKeys: ['clip-compressed.mp4', 'clip-compressed (2).mp4'] });
+    const started = await startSpaceProcess(
+      parseProcessStartCommand(startBody),
+      await deps(world.rpc, null)
+    );
+    expect(started.operationId).toBe(OPERATION);
+    const asked = world.rpc.mock.calls
+      .filter(call => call[0] === 'service_start_team_operation')
+      .map(call => call[1].p_reserved_name_key);
+    expect(asked).toEqual([
+      'clip-compressed.mp4',
+      'clip-compressed (2).mp4',
+      'clip-compressed (3).mp4'
+    ]);
+    const intent = world.rpc.mock.calls.find(
+      call => call[0] === 'service_set_team_operation_intent'
+    )!;
+    expect(intent[1]).toMatchObject({ p_expected_name: 'Clip-compressed (3).mp4' });
+  });
+
+  it('still refuses a held name when the caller asked not to keep both', async () => {
+    const world = fakeWorld({ heldNameKeys: ['clip-compressed.mp4'] });
+    await expect(
+      startSpaceProcess(
+        parseProcessStartCommand({ ...startBody, conflictMode: 'cancel' }),
+        await deps(world.rpc, null)
+      )
+    ).rejects.toMatchObject({ code: 'NAME_CONFLICT' });
+    expect(
+      world.rpc.mock.calls.filter(call => call[0] === 'service_start_team_operation')
+    ).toHaveLength(1);
+  });
+
+  it('gives up on a folder where every name it tries is held', async () => {
+    const held = [
+      'clip-compressed.mp4',
+      ...Array.from({ length: 20 }, (_, index) => `clip-compressed (${index + 2}).mp4`)
+    ];
+    const world = fakeWorld({ heldNameKeys: held });
+    await expect(
+      startSpaceProcess(parseProcessStartCommand(startBody), await deps(world.rpc, null))
+    ).rejects.toMatchObject({ code: 'NAME_CONFLICT' });
+    // The first ask and eight more: a refusal is never retried without end.
+    expect(
+      world.rpc.mock.calls.filter(call => call[0] === 'service_start_team_operation')
+    ).toHaveLength(9);
+  });
+
   it('refuses what an R2 space cannot do yet, before anything is opened', async () => {
-    // A run over its own source would be a new version; R2 spaces have none yet.
-    expect(() => parseProcessStartCommand({ ...startBody, versionOfMaterialId: SOURCE })).toThrow(
-      'STORAGE_BACKEND_MISMATCH'
+    // A run over its own source replaces it only when it compresses (20261231100000); any other
+    // tool has no versions in an R2 space yet, and an overwrite names only its own source.
+    expect(() =>
+      parseProcessStartCommand({ ...startBody, toolId: 'restitch', versionOfMaterialId: SOURCE })
+    ).toThrow('STORAGE_BACKEND_MISMATCH');
+    expect(() => parseProcessStartCommand({ ...startBody, versionOfMaterialId: ROOT })).toThrow(
+      'INVALID_INPUT'
     );
     expect(() =>
       parseProcessStartCommand({ ...startBody, idempotencyKey: 'catalog-variant:abc-123' })
@@ -603,6 +670,166 @@ describe('space-storage /process/output (057 T035)', () => {
         d
       )
     ).rejects.toBeInstanceOf(TeamFunctionError);
+  });
+
+  it('copies a part the space already holds, and counts it only when it is the declared bytes', async () => {
+    const world = fakeWorld();
+    const contentId = await outputContentId();
+    const { bucket, calls } = fakeBucket(() => [
+      { partNumber: 1, etag: PART_MD5, bytes: BYTES.length }
+    ]);
+    const held = (letter: string) => letter.repeat(64);
+    const copyPart = vi.fn<NonNullable<SpaceUploadBucket['copyPart']>>(
+      async (_key, _id, _n, source) => {
+        // `b…` holds the declared bytes; `c…` holds other bytes there; `d…` is not in the bucket.
+        if (source.key.endsWith(held('c'))) return { etag: 'f'.repeat(32) };
+        if (source.key.endsWith(held('d'))) return null;
+        if (source.key.endsWith(held('e')))
+          throw new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
+        return { etag: PART_MD5 };
+      }
+    );
+    bucket.copyPart = copyPart;
+    const d = await deps(world.rpc, bucket, null);
+    const session = await startProcessOutput(
+      {
+        operationId: OPERATION,
+        ticket: TICKET,
+        bytes: BYTES.length,
+        contentId,
+        contentType: 'video/mp4',
+        outputUploadProtocolVersion: 3
+      },
+      d
+    );
+    // The agent is told there is someone to ask, and how much at a time.
+    expect(session).toMatchObject({ kind: 'session', partCopy: { version: 1, batch: 16 } });
+
+    const ask = (source: { contentId: string; offset: number }) =>
+      copyProcessOutputParts(
+        {
+          operationId: OPERATION,
+          ticket: TICKET,
+          uploadId: UPLOAD,
+          parts: [{ partNumber: 1, md5: PART_MD5, source }]
+        },
+        d
+      );
+    expect(await ask({ contentId: held('b'), offset: 32 })).toEqual({
+      parts: [{ partNumber: 1, copied: true }]
+    });
+    // From an object of the same space, the part's own length from the named offset, into the
+    // upload R2 opened for this output.
+    expect(copyPart.mock.calls[0]).toEqual([
+      `t/${TEAM}/o/${contentId}`,
+      'r2-upload-1',
+      1,
+      { key: `t/${TEAM}/o/${held('b')}`, offset: 32, bytes: BYTES.length },
+      expect.anything()
+    ]);
+    // Other bytes, a missing object and a bucket that did not answer are all "upload it".
+    for (const letter of ['c', 'd', 'e'])
+      expect(await ask({ contentId: held(letter), offset: 0 })).toEqual({
+        parts: [{ partNumber: 1, copied: false }]
+      });
+    // An output is never copied from its own key, which holds nothing until it is complete.
+    copyPart.mockClear();
+    expect(await ask({ contentId, offset: 0 })).toEqual({
+      parts: [{ partNumber: 1, copied: false }]
+    });
+    expect(copyPart).not.toHaveBeenCalled();
+
+    // The completion does not care how a part came to be: it reads R2's own list.
+    const finalized = await finalizeProcessOutput(
+      { operationId: OPERATION, ticket: TICKET, uploadId: UPLOAD },
+      d
+    );
+    expect(finalized).toMatchObject({ state: 'succeeded', materialId: OUTPUT });
+    expect(calls).toContain('complete');
+  });
+
+  it('refuses a copy that is malformed, too large, or for an upload that is not the output', async () => {
+    const world = fakeWorld();
+    const { bucket } = fakeBucket(() => []);
+    const copyPart = vi.fn<NonNullable<SpaceUploadBucket['copyPart']>>(async () => ({
+      etag: PART_MD5
+    }));
+    bucket.copyPart = copyPart;
+    const d = await deps(world.rpc, bucket, null);
+    await startProcessOutput(
+      {
+        operationId: OPERATION,
+        ticket: TICKET,
+        bytes: BYTES.length,
+        contentId: await outputContentId(),
+        contentType: 'video/mp4',
+        outputUploadProtocolVersion: 3
+      },
+      d
+    );
+    const part = { partNumber: 1, md5: PART_MD5, source: { contentId: 'b'.repeat(64), offset: 0 } };
+    const body = (parts: unknown, uploadId = UPLOAD) => ({
+      operationId: OPERATION,
+      ticket: TICKET,
+      uploadId,
+      parts
+    });
+    const consumedBefore = world.state.consumed.length;
+    for (const parts of [
+      [],
+      Array.from({ length: 17 }, (_, n) => ({ ...part, partNumber: n + 1 })),
+      [part, part],
+      [{ ...part, md5: 'not-an-md5' }],
+      [{ ...part, source: { contentId: 'short', offset: 0 } }],
+      [{ ...part, source: { contentId: 'b'.repeat(64), offset: -1 } }],
+      [{ ...part, source: { contentId: `../${'b'.repeat(61)}`, offset: 0 } }],
+      [{ ...part, partNumber: 0 }]
+    ])
+      await expect(copyProcessOutputParts(body(parts), d)).rejects.toMatchObject({
+        code: 'INVALID_INPUT'
+      });
+    // None of those spent the ticket: they were refused on their shape.
+    expect(world.state.consumed.length).toBe(consumedBefore);
+    // A part the output does not have, and somebody else's upload.
+    await expect(
+      copyProcessOutputParts(body([{ ...part, partNumber: 2 }]), d)
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      copyProcessOutputParts(body([part], '05734000-0000-4000-8000-0000000000d9'), d)
+    ).rejects.toBeInstanceOf(TeamFunctionError);
+    expect(copyPart).not.toHaveBeenCalled();
+  });
+
+  it('does not offer copies from a bucket that cannot make them', async () => {
+    const world = fakeWorld();
+    const { bucket } = fakeBucket(() => []);
+    const d = await deps(world.rpc, bucket, null);
+    const session = await startProcessOutput(
+      {
+        operationId: OPERATION,
+        ticket: TICKET,
+        bytes: BYTES.length,
+        contentId: await outputContentId(),
+        contentType: 'video/mp4',
+        outputUploadProtocolVersion: 3
+      },
+      d
+    );
+    expect(session).not.toHaveProperty('partCopy');
+    // Asked all the same, it copies nothing and says so.
+    expect(
+      await copyProcessOutputParts(
+        {
+          operationId: OPERATION,
+          ticket: TICKET,
+          uploadId: UPLOAD,
+          parts: [
+            { partNumber: 1, md5: PART_MD5, source: { contentId: 'b'.repeat(64), offset: 0 } }
+          ]
+        },
+        d
+      )
+    ).toEqual({ parts: [{ partNumber: 1, copied: false }] });
   });
 
   it('quiesced closes an open output session once and is safe to repeat', async () => {

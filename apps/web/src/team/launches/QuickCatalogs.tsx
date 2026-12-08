@@ -1,10 +1,10 @@
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useRestitchExecutor } from './useRestitchExecutor';
-import { Check, Copy, Pencil, RotateCcw, Split, Table2, Trash2, X } from 'lucide-react';
+import { Check, Copy, Pencil, RotateCcw, Split, Table2, Trash2 } from 'lucide-react';
 import { CatalogSheetEditor } from '../catalog-updater/CatalogSheetEditor';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import {
   CATALOG_VARIANT_COUNT_MAX,
   QUICK_CATALOG_BATCH_PRODUCTS_MAX,
@@ -36,6 +36,7 @@ import {
   type RestitchDurationValue
 } from '../../components/ui/index';
 import { LaunchCatalogVideoFields } from './LaunchCatalogVideoFields';
+import { variationFieldLabelKey, variationSplitHint } from '../product-catalog/variationSplitHint';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import {
   SPACE_VARIANTS_UNREACHABLE,
@@ -45,7 +46,7 @@ import {
 import { launchPublicationTimePassed } from './launchPublicationTiming';
 import './quick-catalogs.css';
 import { LaunchRestitchDurationField } from './LaunchRestitchDurationField';
-import { quickCatalogCountKey, useI18n } from '../../i18n';
+import { quickCatalogCountKey, useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessage, teamErrorMessageFor } from '../errors';
 import { LaunchCreativePicker } from './LaunchCreativePicker';
 import { spaceRouteFor } from '../SpaceSettingsLink';
@@ -53,6 +54,21 @@ import { navigateTo } from '../../lib/navigation';
 import { withSeedCreatives, type LaunchSeed } from './launchSeed';
 import { creativesPatch } from './launchCreatives';
 import { QuickCatalogTimer } from './QuickCatalogTimer';
+import { useGenerateShortcut } from './useGenerateShortcut';
+import { CANCEL_WAKE, cancelPrefix } from './quickCatalogCancel';
+import {
+  mergeComputerPresence,
+  parseComputerPresence,
+  stoppedForSilence,
+  useComputerWait
+} from './computerWait';
+import { CatalogFixButton } from '../catalogFixActions';
+import {
+  readQuickCatalogSettings,
+  rememberQuickCatalogSettings,
+  type QuickCatalogSettings
+} from './quickCatalogMemory';
+import { useDurationPreference } from '../product-catalog/useDurationPreference';
 import { clampedCountText } from '../product-catalog/limits';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 
@@ -96,7 +112,41 @@ export function splitRowsByCreative(rows: readonly Row[]): Row[] {
   });
 }
 
-const CANCEL_WAKE = 'soty:quick-catalog-cancel';
+const ROWS_MAX = 100;
+
+/** The links of a pasted column: every web address in it, in order. */
+export function pastedLinks(text: string): string[] {
+  return text.split(/\s+/u).filter(part => /^https?:\/\/\S+$/iu.test(part));
+}
+
+/**
+ * One video, many catalogs: a pasted column of links fills this row and those under it that
+ * have no link yet, then adds rows holding this row's creatives. A row that already has a
+ * link is never written over, and one with creatives of its own keeps them.
+ */
+export function spreadLinks(rows: readonly Row[], rowId: string, links: readonly string[]): Row[] {
+  const at = rows.findIndex(row => row.id === rowId);
+  if (at < 0 || !links.length) return [...rows];
+  const source = rows[at]!;
+  const next = [...rows];
+  next[at] = { ...source, sourceLink: links[0]! };
+  let taken = 1;
+  let end = at + 1;
+  for (; end < next.length && taken < links.length; end++) {
+    const row = next[end]!;
+    if (row.sourceLink.trim()) break;
+    next[end] = {
+      ...row,
+      config: draftCreatives(row.config).length ? row.config : source.config,
+      sourceLink: links[taken++]!
+    };
+  }
+  const added = links
+    .slice(taken, taken + Math.max(0, ROWS_MAX - next.length))
+    .map(sourceLink => ({ id: crypto.randomUUID(), sourceLink, config: source.config }));
+  next.splice(end, 0, ...added);
+  return next;
+}
 
 const filled = (row: Row) => Boolean(row.sourceLink.trim() || draftCreatives(row.config).length);
 /** What keeps a started row from generating; a fully empty row is simply skipped. */
@@ -147,6 +197,45 @@ export function quickCatalogName(
 
 type ReceiptRow = QuickCatalogReceipt['rows'][number];
 
+/** The row's variations: as reported, or counted from its sets before the first report. */
+function rowVideos(row: Pick<ReceiptRow, 'videoProgress' | 'videoSets'>) {
+  const sets = row.videoSets ?? [];
+  return (
+    row.videoProgress ??
+    (sets.length
+      ? {
+          done: sets.reduce(
+            (sum, set) => sum + Math.min(set.registeredCount, set.requestedCount),
+            0
+          ),
+          total: sets.reduce((sum, set) => sum + set.requestedCount, 0)
+        }
+      : null)
+  );
+}
+
+/** What a working row says: the computer it waits for, else the server's own stage. */
+export function quickRowStatus(
+  row: Pick<ReceiptRow, 'videoProgress' | 'videoSets' | 'stage'>,
+  state: string,
+  waitsComputer: boolean,
+  movedOn: boolean
+): { key: TranslationKey; count?: { done: number; total: number } } {
+  const reported = row.videoProgress;
+  if (waitsComputer)
+    return reported ? { key: 'computerWaitRow', count: reported } : { key: 'computerWaitTitle' };
+  const video = row.stage === 'restitching' ? rowVideos(row) : reported;
+  const unfinished = video && video.done < video.total ? video : null;
+  if (row.stage === 'copying')
+    return unfinished
+      ? { key: 'quickCatalogCopyingOf', count: unfinished }
+      : { key: 'quickCatalogCopying' };
+  if (unfinished) return { key: 'quickCatalogRestitching', count: unfinished };
+  // All variations ready: what is left is the catalog itself.
+  if (row.stage === 'registering') return { key: 'quickCatalogRegistering' };
+  return { key: state === 'pending' && !movedOn ? 'quickCatalogQueued' : 'quickCatalogPending' };
+}
+
 /**
  * How far a row of a sent batch has come, for the green fill behind it — the catalog manager's
  * re-stitch fill (CatalogProgressRow), so the two read the same (owner, 2026-12-05). Stage-based:
@@ -161,18 +250,7 @@ export function quickRowProgress(
   // A row that re-stitches is measured by its videos from the start: before its first pass
   // reported them it read «running» at 0.6 — half a bar for minutes — and then fell to a sliver
   // once «0 of 1» came (owner, 2026-12-05). The receipt names its sets from admission.
-  const sets = row.videoSets ?? [];
-  const video =
-    row.videoProgress ??
-    (sets.length
-      ? {
-          done: sets.reduce(
-            (sum, set) => sum + Math.min(set.registeredCount, set.requestedCount),
-            0
-          ),
-          total: sets.reduce((sum, set) => sum + set.requestedCount, 0)
-        }
-      : null);
+  const video = rowVideos(row);
   if (video && video.done < video.total)
     return { value: 0.08 + 0.72 * (video.done / video.total), motion: 'live' };
   if (state === 'pending') return { value: 0.04, motion: 'waiting' };
@@ -222,9 +300,6 @@ function keepReached(reached: Map<string, number>) {
   }
 }
 
-const cancelPrefix = (teamId: string, actorId: string) =>
-  `soty.quick-catalog-cancel.${teamId}.${actorId}.`;
-
 /**
  * A refusal the server will repeat word for word: retrying it only burns requests.
  * `INVALID_RESPONSE` is left out on purpose — the request may have landed and only its
@@ -232,48 +307,6 @@ const cancelPrefix = (teamId: string, actorId: string) =>
  */
 function isFinalRefusal(cause: unknown): boolean {
   return cause instanceof TeamApiError && !cause.retryable && cause.code !== 'INVALID_RESPONSE';
-}
-
-export function useQuickCatalogCancellation(teamId: string, actorId: string | null) {
-  useEffect(() => {
-    if (!actorId) return;
-    const prefix = cancelPrefix(teamId, actorId);
-    let disposed = false;
-    let active = false;
-    const flush = async () => {
-      if (active || disposed) return;
-      active = true;
-      try {
-        const keys = Object.keys(localStorage)
-          .filter(key => key.startsWith(prefix))
-          .slice(0, 10);
-        for (const key of keys) {
-          if (disposed) break;
-          try {
-            await quickCatalogApi.cancel(teamId, actorId, key.slice(prefix.length));
-            localStorage.removeItem(key);
-          } catch (cause) {
-            // A refusal (no permission, a finished attempt) is final: retrying it every two
-            // seconds forever helps nobody. Anything else is retried after reconnect.
-            if (cause instanceof TeamApiError && !cause.retryable) localStorage.removeItem(key);
-          }
-        }
-      } finally {
-        active = false;
-      }
-    };
-    void flush();
-    const wake = () => void flush();
-    window.addEventListener(CANCEL_WAKE, wake);
-    window.addEventListener('online', wake);
-    const interval = window.setInterval(wake, 2000);
-    return () => {
-      disposed = true;
-      window.removeEventListener(CANCEL_WAKE, wake);
-      window.removeEventListener('online', wake);
-      window.clearInterval(interval);
-    };
-  }, [teamId, actorId]);
 }
 
 export function QuickCatalogs({
@@ -298,12 +331,19 @@ export function QuickCatalogs({
   actorId: string;
   defaults: LaunchDraft['catalog'];
   canRename: boolean;
-  onClose: () => void;
+  /** `unsent`: closed before anything was sent, so the form leaves nothing behind. */
+  onClose: (result: { unsent: boolean }) => void;
 }) {
   const { t, language } = useI18n();
   /** A Drive space's catalogs hold 400, an R2 space's 2 500; the field never goes past it. */
   const countMax = useProductCountMax(teamId);
-  const defaultCount = Math.min(defaults?.productCount ?? 100, countMax.max);
+  const [remembered] = useState(() => readQuickCatalogSettings(teamId, actorId, defaults));
+  /** The batch settings the person set themselves; only these are remembered. */
+  const chosen = useRef<QuickCatalogSettings>({ ...remembered });
+  const defaultCount = Math.min(
+    remembered.productCount ?? defaults?.productCount ?? 100,
+    countMax.max
+  );
   /** «Скільки товарів», one for every row of the batch (owner, 2026-12-05). */
   const [countText, setCountText] = useState(String(defaultCount));
   const countValid =
@@ -335,11 +375,45 @@ export function QuickCatalogs({
     1,
     ...rows.filter(restitchApplies).map(row => draftCreatives(row.config).length)
   );
-  const [restitch, setRestitch] = useState(defaults?.restitchEnabled ?? false);
+  const [restitch, setRestitch] = useState(
+    remembered.restitch ?? defaults?.restitchEnabled ?? false
+  );
   // 077: who would re-stitch, known before Start instead of from the rows after it.
   const agentLock = useAgentLock();
   const executor = useRestitchExecutor(teamId, restitch);
-  const [variationCount, setVariationCount] = useState(defaults?.videoVariationCount ?? 1);
+  const [variationCount, setVariationCount] = useState(
+    remembered.variationCount ?? defaults?.videoVariationCount ?? 1
+  );
+  /** What is being typed in the field; null when it is not being edited (it shows the count). */
+  const [variationText, setVariationText] = useState<string | null>(null);
+  /**
+   * 1.8.2: over several videos the count is each catalog's total, handed to its videos in turn
+   * («3» over 3 videos read as 3 each, prod 2026-12-08). The rows' sizes decide the split: one
+   * size is said as numbers, rows of different sizes are said in general.
+   */
+  const variationHintId = useId();
+  const publicationRef = useRef<HTMLDivElement>(null);
+  const variationLabelKey =
+    minVariations > 1 ? variationFieldLabelKey(minVariations) : 'quickCatalogVariations';
+  const variationHint = (() => {
+    if (minVariations <= 1) return null;
+    const sizes = new Set(
+      rows
+        .filter(restitchApplies)
+        .map(row => draftCreatives(row.config).length)
+        .filter(size => size > 1)
+    );
+    if (sizes.size !== 1) return t('launchVariationsSplitRows');
+    const row = rows.find(
+      candidate =>
+        restitchApplies(candidate) && draftCreatives(candidate.config).length === minVariations
+    )!;
+    const copies = balanceCopies(
+      draftCreatives(row.config),
+      Math.max(productCount, minVariations)
+    ).map(creative => creative.copies);
+    return variationSplitHint(t, copies, Math.max(variationCount, minVariations), variationLimit);
+  })();
   // A selection brought from Explorer is a new batch: the remembered one stays in the list.
   const [attempt, setAttemptState] = useState<string | null>(
     () => openAttempt ?? (seed ? null : localStorage.getItem(storageKey))
@@ -370,19 +444,26 @@ export function QuickCatalogs({
   const [missing, setMissing] = useState(false);
   /** Set by the first refused «Згенерувати»: from then on a row says what it still lacks. */
   const [checked, setChecked] = useState(false);
-  const [duration, setDuration] = useState<RestitchDurationValue>(() => ({
-    finalDurationMode: defaults?.finalDurationMode ?? 'random-30-40',
-    customFinalDurationSeconds: defaults?.customFinalDurationSeconds ?? 2700,
-    ...(defaults?.finalDurationRangeSeconds
-      ? { finalDurationRangeSeconds: defaults.finalDurationRangeSeconds }
-      : {})
-  }));
+  /** What the user chose last wins over the space's defaults, in every launch and dialog. */
+  const rememberedDuration = useDurationPreference(teamId);
+  const [duration, setDuration] = useState<RestitchDurationValue>(
+    () =>
+      rememberedDuration.read() ??
+      remembered.duration ?? {
+        finalDurationMode: defaults?.finalDurationMode ?? 'random-30-40',
+        customFinalDurationSeconds: defaults?.customFinalDurationSeconds ?? 2700,
+        ...(defaults?.finalDurationRangeSeconds
+          ? { finalDurationRangeSeconds: defaults.finalDurationRangeSeconds }
+          : {})
+      }
+  );
   const [copiedAll, setCopiedAll] = useState<'copied' | 'failed' | null>(null);
   const [copiedRow, setCopiedRow] = useState<{
     ordinal: number;
     outcome: 'copied' | 'failed';
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const generateSlot = useGenerateShortcut<HTMLSpanElement>();
   /** `undefined` while unknown: then no row shows a name rather than a wrong one. */
   const [template, setTemplate] = useState<
     readonly LaunchNameBlock<CatalogNameField>[] | null | undefined
@@ -453,7 +534,17 @@ export function QuickCatalogs({
     r2Space && receipt && !terminal && variantsRefused !== attempt
       ? quickCatalogVariantSets(receipt.rows, rowState)
       : [];
-  useSpaceCatalogVariantRunner({
+  const presence = mergeComputerPresence(receipt?.rows ?? []);
+  const awaitsComputer = variantSets.length > 0 || presence !== null;
+  const quietWait = useComputerWait({
+    teamId,
+    pending: awaitsComputer,
+    made: awaitsComputer
+      ? JSON.stringify(receipt?.rows.map(row => row.videoSets?.map(set => set.registeredCount)))
+      : '',
+    presence
+  });
+  const sotyAway = useSpaceCatalogVariantRunner({
     active: variantSets.length > 0,
     teamId,
     sets: variantSets,
@@ -464,6 +555,11 @@ export function QuickCatalogs({
       if (!QUIET_VARIANT_STOPS.has(code)) setError({ code });
     }
   });
+  // This page's own passes have found no Soty on this computer for five seconds, or lost it
+  // with runs in its hands for as long: known a minute or two before the server's word on the
+  // computer, and whether or not background work exists. The rows say they wait instead of
+  // counting «0 of 1» (owner, 2026-12-07), until a pass reaches Soty again.
+  const computerWait = sotyAway ? (quietWait ?? 'waiting') : quietWait;
 
   useEffect(() => {
     if (!attempt || terminal) return;
@@ -526,8 +622,13 @@ export function QuickCatalogs({
         countInput.current?.focus();
         return;
       }
-      // The schedule's own field says what is wrong with it; nothing is sent meanwhile.
-      if (publicationInvalid) return;
+      // The schedule's own field says what is wrong with it; nothing is sent meanwhile. A
+      // schedule switched on with no date said nothing at all, and Generate seemed dead
+      // (1.8.2): `checked` now makes the field speak, and the view goes to it.
+      if (publicationInvalid) {
+        publicationRef.current?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
       const requestRows = nonempty.map(row => {
         const creativeKind = row.config.creativeKind ?? 'video';
         const picked = draftCreatives(row.config);
@@ -563,6 +664,7 @@ export function QuickCatalogs({
         };
       });
       frozen.current = { key: crypto.randomUUID(), rows: requestRows };
+      rememberQuickCatalogSettings(teamId, actorId, defaults, chosen.current);
       setSentNames({
         key: frozen.current.key,
         names: rows.flatMap((row, index) => (filled(row) ? [previewNames[index] ?? null] : []))
@@ -628,6 +730,7 @@ export function QuickCatalogs({
     }
   }
 
+  const closeWindow = () => onClose({ unsent: attempt === null });
   /** Forget the attempt and return to the (still filled) form. */
   function discardAttempt() {
     // A batch opened from the list is not the one this browser remembers.
@@ -759,7 +862,7 @@ export function QuickCatalogs({
       }
       className="launch-name-modal quick-catalogs-modal"
       size="xl"
-      onClose={onClose}
+      onClose={closeWindow}
       // Videos brought from Explorer, a typed link, a batch being sent: a click beside the
       // window closed it and all of that was gone (owner, 2026-12-05).
       closeOnBackdrop={!busy && !(attempt === null && rows.some(filled))}
@@ -794,14 +897,14 @@ export function QuickCatalogs({
                 variant="ghost"
                 onClick={() => {
                   cancelAttempt();
-                  onClose();
+                  closeWindow();
                 }}
               >
                 {readyCount > 0 ? t('quickCatalogCancelAll', { count: readyCount }) : t('cancel')}
               </Button>
             )}
             {/* Done too: links copied, the way out is plain, not only «another batch». */}
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={closeWindow}>
               {t('quickCatalogClose')}
             </Button>
             {terminal && (
@@ -818,23 +921,26 @@ export function QuickCatalogs({
                 {t('quickCatalogNameTemplate')}
               </Button>
             )}
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={closeWindow}>
               {t('cancel')}
             </Button>
-            <Button
-              variant="primary"
-              disabled={busy}
-              locked={restitch && executor === 'none'}
-              onClick={() =>
-                restitch && executor === 'none'
-                  ? agentLock.explain({ subject: t('quickCatalogRestitch') })
-                  : void submit()
-              }
-            >
-              {filledCount > 0
-                ? t(quickCatalogCountKey(language, filledCount), { count: filledCount })
-                : t('quickCatalogGenerate')}
-            </Button>
+            <span ref={generateSlot} className="contents">
+              <Button
+                variant="primary"
+                aria-keyshortcuts="Meta+Enter Control+Enter"
+                disabled={busy}
+                locked={restitch && executor === 'none'}
+                onClick={() =>
+                  restitch && executor === 'none'
+                    ? agentLock.explain({ subject: t('quickCatalogRestitch') })
+                    : void submit()
+                }
+              >
+                {filledCount > 0
+                  ? t(quickCatalogCountKey(language, filledCount), { count: filledCount })
+                  : t('quickCatalogGenerate')}
+              </Button>
+            </span>
           </>
         )
       }
@@ -847,6 +953,15 @@ export function QuickCatalogs({
         )}
         {attempt ? (
           <>
+            {computerWait && (
+              <Alert
+                color="warning"
+                live="status"
+                action={<CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />}
+              >
+                {t(computerWait === 'silent' ? 'computerSilent' : 'computerWaiting')}
+              </Alert>
+            )}
             {receipt ? (
               <ol className="quick-catalog-list" aria-live="polite">
                 {receipt.rows.map(row => {
@@ -857,14 +972,26 @@ export function QuickCatalogs({
                   const reached = rowReached.current;
                   const rowKey = `${receipt.attemptKey}:${row.ordinal}`;
                   const raw = quickRowProgress(row, state);
+                  // Its videos wait for the computer: the fill stands still and says so.
+                  const waitsComputer = Boolean(
+                    raw &&
+                    computerWait &&
+                    (parseComputerPresence(row.computer) ||
+                      row.videoSets?.some(set => set.registeredCount < set.requestedCount))
+                  );
                   const progress = raw
-                    ? { ...raw, value: Math.max(raw.value, reached.get(rowKey) ?? 0) }
+                    ? {
+                        ...raw,
+                        ...(waitsComputer ? { motion: 'waiting' as const } : {}),
+                        value: Math.max(raw.value, reached.get(rowKey) ?? 0)
+                      }
                     : null;
                   if (progress && progress.value !== reached.get(rowKey)) {
                     reached.set(rowKey, progress.value);
                     keepReached(reached);
                   }
                   const movedOn = (reached.get(rowKey) ?? 0) > 0.04;
+                  const status = quickRowStatus(row, state, waitsComputer, movedOn);
                   const editingName = rename !== null && rename.id === row.catalogId;
                   const name =
                     state === 'ready'
@@ -879,7 +1006,7 @@ export function QuickCatalogs({
                       className="quick-catalog-result"
                       data-state={state}
                       data-work-motion={progress?.motion}
-                      aria-busy={progress ? true : undefined}
+                      aria-busy={progress && !waitsComputer ? true : undefined}
                       style={
                         progress
                           ? ({ '--catalog-row-progress': progress.value } as CSSProperties)
@@ -979,20 +1106,14 @@ export function QuickCatalogs({
                               : t('quickCatalogFailed')}
                           </Badge>
                         ) : state === 'canceled' ? (
-                          <Badge>{t('quickCatalogCanceled')}</Badge>
+                          stoppedForSilence(row) ? (
+                            <Badge color="warning">{t('computerStoppedTitle')}</Badge>
+                          ) : (
+                            <Badge>{t('quickCatalogCanceled')}</Badge>
+                          )
                         ) : state === 'ready' ? null : (
                           <span className="quick-catalog-result-status">
-                            {/* All variations ready: what is left is the catalog itself. */}
-                            {row.videoProgress && row.videoProgress.done < row.videoProgress.total
-                              ? t('quickCatalogRestitching', {
-                                  done: row.videoProgress.done,
-                                  total: row.videoProgress.total
-                                })
-                              : t(
-                                  state === 'pending' && !movedOn
-                                    ? 'quickCatalogQueued'
-                                    : 'quickCatalogPending'
-                                )}
+                            {t(status.key, status.count)}
                           </span>
                         )}
                       </div>
@@ -1075,7 +1196,7 @@ export function QuickCatalogs({
                             label={t('quickCatalogRemoveRow', { number: row.ordinal })}
                             onClick={() => void cancelRow(row.ordinal)}
                           >
-                            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                            <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                           </IconButton>
                         )}
                       </div>
@@ -1142,15 +1263,21 @@ export function QuickCatalogs({
                         const sourceLink = event.currentTarget.value;
                         update(row.id, current => ({ ...current, sourceLink }));
                       }}
+                      onPaste={event => {
+                        const links = pastedLinks(event.clipboardData.getData('text'));
+                        if (links.length < 2 || busy) return;
+                        event.preventDefault();
+                        setRows(current => spreadLinks(current, row.id, links));
+                      }}
                     />
                     <div className="quick-catalog-row-actions">
                       <IconButton
                         size="sm"
                         label={t('quickCatalogDuplicate')}
-                        disabled={rows.length >= 100}
+                        disabled={rows.length >= ROWS_MAX}
                         onClick={() => {
                           setRows(current => {
-                            if (current.length >= 100) return current;
+                            if (current.length >= ROWS_MAX) return current;
                             const from = current.findIndex(candidate => candidate.id === row.id);
                             if (from < 0) return current;
                             const copy = { ...current[from]!, id: crypto.randomUUID() };
@@ -1214,10 +1341,10 @@ export function QuickCatalogs({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={rows.length >= 100}
+                disabled={rows.length >= ROWS_MAX}
                 onClick={() => {
                   setRows(current =>
-                    current.length < 100 ? [...current, blank(productCount)] : current
+                    current.length < ROWS_MAX ? [...current, blank(productCount)] : current
                   );
                 }}
               >
@@ -1227,7 +1354,7 @@ export function QuickCatalogs({
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={busy || splitRowsByCreative(rows).length > 100}
+                  disabled={busy || splitRowsByCreative(rows).length > ROWS_MAX}
                   title={t('quickCatalogSplitHint')}
                   onClick={() => setRows(current => splitRowsByCreative(current))}
                 >
@@ -1235,6 +1362,7 @@ export function QuickCatalogs({
                   {t('quickCatalogSplit')}
                 </Button>
               )}
+              <span className="text-caption text-ink-muted">{t('quickCatalogPasteHint')}</span>
             </div>
             {/* What every row of the batch shares, said once at the foot (owner, 2026-12-05). */}
             <section className="quick-catalog-settings" aria-label={t('quickCatalogSettings')}>
@@ -1258,35 +1386,58 @@ export function QuickCatalogs({
                     value={countText}
                     invalid={!countValid || batchTooLarge}
                     disabled={busy}
-                    onChange={event =>
-                      setCountText(clampedCountText(event.currentTarget.value, countMax.max))
-                    }
+                    onChange={event => {
+                      const text = clampedCountText(event.currentTarget.value, countMax.max);
+                      setCountText(text);
+                      if (Number(text) >= 1) chosen.current.productCount = Number(text);
+                    }}
                   />
                 </FormField>
                 <div className="quick-catalog-settings-restitch">
                   <Checkbox
                     label={t('quickCatalogRestitch')}
                     checked={restitch}
-                    onChange={setRestitch}
+                    onChange={value => {
+                      setRestitch(value);
+                      chosen.current.restitch = value;
+                    }}
                   />
                   {restitch && (
                     <label className="flex items-center gap-2 text-caption">
-                      <span>{t('quickCatalogVariations')}</span>
+                      <span>{t(variationLabelKey)}</span>
                       <Input
                         type="number"
                         width="narrow"
-                        aria-label={t('quickCatalogVariations')}
+                        aria-label={t(variationLabelKey)}
+                        aria-describedby={variationHint ? variationHintId : undefined}
                         min={minVariations}
                         max={variationLimit}
-                        value={Math.max(variationCount, minVariations)}
+                        value={variationText ?? Math.max(variationCount, minVariations)}
                         onChange={event => {
-                          const value = event.currentTarget.valueAsNumber;
+                          // Typing may pass through an empty field: «1» must be erasable before
+                          // «3» is typed. The count only follows values that are valid.
+                          const text = event.currentTarget.value;
+                          setVariationText(text);
+                          const value = Number(text);
                           if (
+                            text !== '' &&
                             Number.isSafeInteger(value) &&
                             value >= minVariations &&
                             value <= variationLimit
-                          )
+                          ) {
                             setVariationCount(value);
+                            chosen.current.variationCount = value;
+                          }
+                        }}
+                        onBlur={() => {
+                          // Left empty: back to the least there can be (1, or one per video).
+                          if (variationText === '') {
+                            setVariationCount(minVariations);
+                            // Cleared is a choice too: the batch's memory must not bring the
+                            // earlier number back next time.
+                            chosen.current.variationCount = 1;
+                          }
+                          setVariationText(null);
                         }}
                       />
                       <span className="text-ink-muted">
@@ -1309,6 +1460,11 @@ export function QuickCatalogs({
                   )}
                 </div>
               </div>
+              {restitch && variationHint && (
+                <p id={variationHintId} className="m-0 text-caption text-ink-muted">
+                  {variationHint}
+                </p>
+              )}
               {restitch && (executor === 'none' || executor === 'background') && (
                 <p className="m-0 text-caption text-ink-muted" role="status">
                   {t(executor === 'none' ? 'restitchExecutorNone' : 'restitchExecutorBackground')}
@@ -1317,13 +1473,18 @@ export function QuickCatalogs({
               {restitch && (
                 <LaunchRestitchDurationField
                   value={duration}
-                  onChange={setDuration}
+                  onChange={value => {
+                    setDuration(value);
+                    chosen.current.duration = value;
+                    rememberedDuration.save(value);
+                  }}
                   disabled={busy}
                 />
               )}
-              <div className="quick-catalog-settings-publication">
+              <div className="quick-catalog-settings-publication" ref={publicationRef}>
                 <LaunchCatalogVideoFields
                   part="publication"
+                  attempted={checked}
                   media={allImages ? 'image' : 'video'}
                   value={shared}
                   disabled={busy}

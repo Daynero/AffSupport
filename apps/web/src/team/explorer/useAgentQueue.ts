@@ -453,14 +453,29 @@ export function useAgentQueue({
             })
             .catch(() => undefined);
         }
+        // A video a live catalog needs is not overwritten: the space kept the compression beside
+        // it as a copy (20261231400000), and says so here.
+        const keptBeside = Boolean(
+          next.versionOf && finished.materialId && finished.materialId !== next.versionOf
+        );
+        if (keptBeside)
+          push({ tone: 'info', text: t('teamCompressKeptBesideCatalog', { name: next.name }) });
         // 012 (T010): a compressed copy takes the source's transcript along, named after it.
         // An overwrite keeps the same material, whose companion never left.
         await carryTranscriptAfterProcess({
           teamId,
           toolId: next.tool,
           source: { id: next.id, name: next.name, category: 'video' },
-          result: { materialId: finished.materialId, name: next.outputName },
-          versionOf: next.versionOf,
+          result: {
+            materialId: finished.materialId,
+            // The space names a kept copy as the dialog names one: `<stem>_1.mp4` for the
+            // source's own name.
+            name:
+              keptBeside && next.outputName.toLowerCase() === next.name.toLowerCase()
+                ? next.outputName.replace(/(\.[^.]+)?$/u, '_1$1')
+                : next.outputName
+          },
+          versionOf: keptBeside ? null : next.versionOf,
           destinationFolderId: next.folderId,
           client: tailClient
         });

@@ -162,6 +162,12 @@ export const AGENT_TOOL_CONTRACTS = {
   // compatibility fields the server writes for older agents (no start, the video's own last
   // frame as the end). A capability read from the contract, like the ones above.
   teamRestitchBuiltinScreens: 1,
+  // Several re-stitch runs at once, each handing back only what it found itself. Before this
+  // an agent kept one slot of findings for all its runs, so two overlapping runs over
+  // different videos could each report the other's edges, and the server would have stored
+  // them as that video's own. A page hands such an agent one variation at a time, as before;
+  // this one is given a few together (see `teamRestitchParallelSupported`).
+  teamRestitchParallel: 1,
   // Server-wide power throttle. Deliberately absent from WEB_TOOL_REQUIREMENTS:
   // that map is the set of user-facing *tool pages*, and it is byte-compared
   // against the signed, published stable.json by verify-release.mjs. The power
@@ -381,6 +387,16 @@ export function imageSelectionSupported(contracts: ToolContracts | null): boolea
 
 export function teamProcessPauseSupported(contracts: ToolContracts | null): boolean {
   return (contracts?.teamProcessPause ?? 0) >= AGENT_TOOL_CONTRACTS.teamProcessPause;
+}
+
+/**
+ * Whether the agent can be handed several re-stitch runs at once.
+ *
+ * A capability read from the contract, like the ones above: an older agent is not told it is
+ * out of date, it simply keeps getting its variations one after another.
+ */
+export function teamRestitchParallelSupported(contracts: ToolContracts | null): boolean {
+  return (contracts?.teamRestitchParallel ?? 0) >= AGENT_TOOL_CONTRACTS.teamRestitchParallel;
 }
 
 /**

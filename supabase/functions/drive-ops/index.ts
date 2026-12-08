@@ -81,10 +81,14 @@ import {
 import {
   admitQuickCatalogs,
   drainQuickCatalogs,
+  quickCatalogLanes,
+  quickCatalogProductsInFlight,
+  quickCatalogProductsPerInvocation,
   runQuickCatalogRows,
-  wakeQuickCatalogs
+  wakeQuickCatalogs,
+  type QuickCatalogClaimSlot
 } from './quick-catalogs.ts';
-import { CatalogStepYield } from './creative-image-pool.ts';
+import { CatalogStepYield, workerShutdownAnnounced } from './creative-image-pool.ts';
 import { launchNameTemplateReader } from './launch-name-templates.ts';
 import {
   handleCatalogRename,
@@ -93,7 +97,11 @@ import {
 } from './catalog-rename.ts';
 import { handleCatalogSheet } from './catalog-sheet.ts';
 import { executeLaunchCatalog } from './launch-catalog.ts';
-import { runLaunchCatalogRecovery } from './launch-recovery.ts';
+import {
+  launchCatalogLanes,
+  runLaunchCatalogRecovery,
+  wakeLaunchRecovery
+} from './launch-recovery.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 // Narrow module imports, never the `types.js` barrel: the barrel re-exports the
 // whole shared package (release, environment, lifecycle, the stitcher…), and the
@@ -156,6 +164,7 @@ import {
   readSpaceCatalogCreation,
   readSpaceCatalogVariants,
   spaceCatalogVideoAuthority,
+  spaceVariantBindingSeam,
   type SpaceVariantBinding
 } from './catalog-space-variants.ts';
 import {
@@ -2997,8 +3006,7 @@ async function createSpaceProductCatalog(
     feeds,
     signal: request.signal,
     log: (message, detail) => console.error(message, detail),
-    variationSet: () => binding.setId,
-    variationLinks: () => binding.videoLinks ?? null,
+    ...spaceVariantBindingSeam(binding),
     publicationKey: scheduled ? spaceRequest.idempotencyKey : null,
     publishCreativeImages: spaceCreativeImagePublisher(configured.service)
   });
@@ -3042,14 +3050,15 @@ async function createSpaceProductCatalog(
     : await created;
 }
 
-/** The cron's share: it runs every minute after the other recovery lanes. */
+/** The cron's share: it runs every minute beside the other recovery lanes. */
 const QUICK_CATALOG_RECOVERY_MS = 30_000;
 
 function runQuickCatalogRecovery(
   request: Request,
   configured: ReturnType<typeof clients>,
   attemptId?: string,
-  limit?: number
+  limit?: number,
+  slot?: QuickCatalogClaimSlot
 ) {
   return runQuickCatalogRows(
     configured.service,
@@ -3093,8 +3102,50 @@ function runQuickCatalogRecovery(
       );
     },
     attemptId,
-    limit
+    limit,
+    quickCatalogProductsInFlight(),
+    slot
   );
+}
+
+/**
+ * Every due quick catalog row, in the background with the full drain budget; what is left at
+ * the end goes to a fresh invocation, and a row this one has no room for to another one now
+ * (perf/catalog-many, 2026-12-07). `attemptId` keeps lanes waiting for that batch's rows that
+ * stopped to wait (the admission's drain); without it the drain ends when nothing is due.
+ */
+function drainQuickCatalogsInBackground(
+  request: Request,
+  configured: ReturnType<typeof clients>,
+  attemptId?: string
+) {
+  const runtime = (
+    globalThis as typeof globalThis & {
+      EdgeRuntime?: { waitUntil(task: Promise<unknown>): void };
+    }
+  ).EdgeRuntime;
+  runtime?.waitUntil(
+    (async () => {
+      // A request of its own: the caller hanging up must not abort the rows being made.
+      const backgroundRequest = new Request(request.url, { headers: request.headers });
+      const drained = await drainQuickCatalogs(
+        slot => runQuickCatalogRecovery(backgroundRequest, configured, attemptId, 1, slot),
+        {
+          follow: attemptId !== undefined,
+          lanes: quickCatalogLanes(),
+          productsPerInvocation: quickCatalogProductsPerInvocation(),
+          fanOut: invocations =>
+            wakeQuickCatalogs(configured.service, { fanOut: true, invocations })
+        }
+      );
+      // Out of time or past its share with rows left: a fresh request goes on with them
+      // now, instead of the minute cron (next, 2026-12-05: row 7 of 8 waited ~3 min).
+      if (drained.unfinished) await wakeQuickCatalogs(configured.service);
+    })().catch(error => {
+      console.error('[quick catalogs] drain', mapUnknownError(error).code);
+    })
+  );
+  return Boolean(runtime?.waitUntil);
 }
 
 async function serviceReadLiveCatalogs(
@@ -3190,10 +3241,7 @@ function spaceLaunchCatalogExecution(
     feeds,
     signal: request.signal,
     log: (message, detail) => console.error(message, detail),
-    variationSet: () => binding.setId,
-    variationSets: () => binding.setIds ?? null,
-    variationLinks: () => binding.videoLinks ?? null,
-    variationLinkOf: materialId => binding.creativeLinks?.[materialId] ?? null,
+    ...spaceVariantBindingSeam(binding),
     publishCreativeImages: spaceCreativeImagePublisher(configured.service)
   });
   return {
@@ -3906,192 +3954,229 @@ Deno.serve(async request => {
         cors
       );
     }
+    if (path === '/quick-catalogs/drain') {
+      // 20261230310000: a hand-off or a fan-out of quick catalogs wakes only this, not the
+      // whole recovery route. It answers at once; the rows are made in the background.
+      await requireNamedWorkerSecret(request);
+      return successResponse(
+        { draining: drainQuickCatalogsInBackground(request, configured) },
+        cors
+      );
+    }
     if (path === '/launches/recover') {
       await requireNamedWorkerSecret(request);
-      const batchOther = await recoverLaunchBatchOther(
-        configured.service,
-        async (teamId, actorId, config, sources) => {
-          // 057 T115: an R2 space's source is proven in the space by content, every creative.
-          if ((await spaceStorageBackendOf(configured.service, teamId, actorId)) === 'r2')
-            await proveSpaceLaunchSource(
-              (name, parameters) => rpcValue(configured.service, name, parameters),
-              teamId,
-              actorId,
-              sources
-            );
-          else
-            await proveLaunchSource(
-              request,
-              configured.service,
-              teamId,
-              actorId,
-              config.materialId,
-              sources
-            );
-        },
-        launchBatchDeps(configured.service)
-      ).catch(error => ({ pending: true, errorCode: launchFailure(error).code }));
-      const recovered = await runLaunchCatalogRecovery(
-        configured.service,
-        async (teamId, generationId, actorId) => {
-          // 057 T104: an R2 space's Launch runs over the space's seam; a Drive one as before.
-          if ((await spaceStorageBackendOf(configured.service, teamId, actorId)) === 'r2')
+      // perf/catalog-many (2026-12-07): the three groups below share nothing but the database,
+      // so they run at once. Before, they ran one after another: a quick catalog woken by its
+      // copy waited behind every Launch catalog and creation of the pass, and the quick drain
+      // got what was left of the clock.
+      const launchLane = (async () => {
+        const batchOther = await recoverLaunchBatchOther(
+          configured.service,
+          async (teamId, actorId, config, sources) => {
+            // 057 T115: an R2 space's source is proven in the space by content, every creative.
+            if ((await spaceStorageBackendOf(configured.service, teamId, actorId)) === 'r2')
+              await proveSpaceLaunchSource(
+                (name, parameters) => rpcValue(configured.service, name, parameters),
+                teamId,
+                actorId,
+                sources
+              );
+            else
+              await proveLaunchSource(
+                request,
+                configured.service,
+                teamId,
+                actorId,
+                config.materialId,
+                sources
+              );
+          },
+          launchBatchDeps(configured.service)
+        ).catch(error => ({ pending: true, errorCode: launchFailure(error).code }));
+        const recovered = await runLaunchCatalogRecovery(
+          configured.service,
+          async (teamId, generationId, actorId) => {
+            // 057 T104: an R2 space's Launch runs over the space's seam; a Drive one as before.
+            if ((await spaceStorageBackendOf(configured.service, teamId, actorId)) === 'r2')
+              return executeLaunchCatalog(
+                spaceLaunchCatalogExecution(request, configured, teamId, actorId),
+                teamId,
+                generationId,
+                actorId
+              );
+            const catalog = productCatalogDeps(request, configured.caller, configured.service);
+            // Launch always creates a new reserved variation, never recreates an existing catalog.
             return executeLaunchCatalog(
-              spaceLaunchCatalogExecution(request, configured, teamId, actorId),
+              {
+                service: configured.service,
+                readNameTemplates: launchNameTemplateReader(configured.service),
+                catalog: { ...catalog, readLiveCatalogs: async () => [] },
+                readCatalogVideoFailure: scope =>
+                  readCatalogVideoFailure(configured.service, scope, async ids => {
+                    const result = await configured.service
+                      .from('team_operations')
+                      .select(
+                        'id,team_id,actor_id,kind,state,source_material_id,idempotency_key,error_code'
+                      )
+                      .in('id', [...ids])
+                      .eq('team_id', scope.teamId)
+                      .eq('actor_id', scope.actorId)
+                      .eq('source_material_id', scope.sourceMaterialId)
+                      .eq('kind', 'process')
+                      .eq('state', 'failed')
+                      .limit(8);
+                    if (result.error) return null;
+                    return result.data;
+                  }),
+                driveFor: catalog.fullDriveFor,
+                createInitialVideoAuthority: identity =>
+                  createCatalogInitialVideoAuthority(
+                    configured.service,
+                    { ...identity, targetedWriterEnabled: catalogWriterEnabled() },
+                    catalog.fullDriveFor
+                  ),
+                proveSource: async (config, source) => {
+                  const parsed = parseLaunchSources(source);
+                  if (!parsed) throw new TeamFunctionError('SOURCE_CHANGED');
+                  await proveLaunchSource(
+                    request,
+                    configured.service,
+                    teamId,
+                    actorId,
+                    config.materialId,
+                    parsed
+                  );
+                },
+                proveCatalog: async resource => {
+                  await proveLaunchSource(
+                    request,
+                    configured.service,
+                    teamId,
+                    actorId,
+                    resource.materialId
+                  );
+                }
+              },
               teamId,
               generationId,
               actorId
             );
-          const catalog = productCatalogDeps(request, configured.caller, configured.service);
-          // Launch always creates a new reserved variation, never recreates an existing catalog.
-          return executeLaunchCatalog(
-            {
-              service: configured.service,
-              readNameTemplates: launchNameTemplateReader(configured.service),
-              catalog: { ...catalog, readLiveCatalogs: async () => [] },
-              readCatalogVideoFailure: scope =>
-                readCatalogVideoFailure(configured.service, scope, async ids => {
-                  const result = await configured.service
-                    .from('team_operations')
-                    .select(
-                      'id,team_id,actor_id,kind,state,source_material_id,idempotency_key,error_code'
-                    )
-                    .in('id', [...ids])
-                    .eq('team_id', scope.teamId)
-                    .eq('actor_id', scope.actorId)
-                    .eq('source_material_id', scope.sourceMaterialId)
-                    .eq('kind', 'process')
-                    .eq('state', 'failed')
-                    .limit(8);
-                  if (result.error) return null;
-                  return result.data;
-                }),
-              driveFor: catalog.fullDriveFor,
-              createInitialVideoAuthority: identity =>
-                createCatalogInitialVideoAuthority(
-                  configured.service,
-                  { ...identity, targetedWriterEnabled: catalogWriterEnabled() },
-                  catalog.fullDriveFor
-                ),
-              proveSource: async (config, source) => {
-                const parsed = parseLaunchSources(source);
-                if (!parsed) throw new TeamFunctionError('SOURCE_CHANGED');
-                await proveLaunchSource(
-                  request,
-                  configured.service,
-                  teamId,
-                  actorId,
-                  config.materialId,
-                  parsed
-                );
-              },
-              proveCatalog: async resource => {
-                await proveLaunchSource(
-                  request,
-                  configured.service,
-                  teamId,
-                  actorId,
-                  resource.materialId
-                );
-              }
-            },
-            teamId,
-            generationId,
-            actorId
-          );
-        }
-      );
-      const initialCatalogs = await runInitialCatalogRecovery(configured.service, {
-        enabled: nativeRestitchEnabled({
-          enabled: Deno.env.get('SOTY_CATALOG_VIDEO_VARIANTS'),
-          environment: Deno.env.get('SOTY_ENVIRONMENT'),
-          oauthMode: Deno.env.get('DRIVE_OAUTH_MODE'),
-          siteUrl: Deno.env.get('WISHLY_SITE_URL')
-        }),
-        executeFrozen: async (frozenBody, actorId) => {
-          const catalogRequest = parseCreateProductCatalogRequest(frozenBody);
-          const catalog = {
-            ...productCatalogDeps(request, configured.caller, configured.service),
-            // A cron pass has no signed-in caller, so the caller-scoped list RPC
-            // (auth.uid()) failed and every resumed catalog stopped at
-            // INVALID_RESPONSE. Read the same rows with the service client; the
-            // actor's view/upload rights were checked when the intent was listed.
-            readLiveCatalogs: (teamId: string, videoId: string) =>
-              serviceReadLiveCatalogs(configured.service, teamId, videoId)
-          };
-          const initialVideoAuthority = await createCatalogInitialVideoAuthority(
-            configured.service,
-            {
-              teamId: catalogRequest.teamId,
-              actorId,
-              sourceMaterialId: catalogRequest.videoMaterialId,
-              initialCatalogKey: catalogRequest.idempotencyKey,
-              expectedExecutorId: catalogRequest.expectedExecutorId,
-              foregroundExecutor: catalogRequest.foregroundExecutor,
-              restitchEnabled: catalogRequest.restitchEnabled,
-              targetedWriterEnabled: catalogWriterEnabled()
-            },
-            catalog.fullDriveFor
-          );
-          return createDurableProductCatalog(
-            { ...catalog, initialVideoAuthority },
-            catalogIntentStore(
+          },
+          {
+            lanes: launchCatalogLanes(),
+            stopping: workerShutdownAnnounced,
+            // A backlog larger than this pass's lanes gets a second pass beside it now.
+            fanOut: () => wakeLaunchRecovery(configured.service, { fanOut: true })
+          }
+        )
+          .then(async drained => ({
+            ...drained,
+            // A bulk launch's other catalogs go on in a fresh pass now, not at the next minute.
+            handedOff: drained.unfinished ? await wakeLaunchRecovery(configured.service) : false
+          }))
+          .catch(error => ({ pending: true, errorCode: launchFailure(error).code }));
+        return { batchOther, recovered };
+      })();
+      const creationLane = (async () => {
+        const initialCatalogs = await runInitialCatalogRecovery(configured.service, {
+          enabled: nativeRestitchEnabled({
+            enabled: Deno.env.get('SOTY_CATALOG_VIDEO_VARIANTS'),
+            environment: Deno.env.get('SOTY_ENVIRONMENT'),
+            oauthMode: Deno.env.get('DRIVE_OAUTH_MODE'),
+            siteUrl: Deno.env.get('WISHLY_SITE_URL')
+          }),
+          executeFrozen: async (frozenBody, actorId) => {
+            const catalogRequest = parseCreateProductCatalogRequest(frozenBody);
+            const catalog = {
+              ...productCatalogDeps(request, configured.caller, configured.service),
+              // A cron pass has no signed-in caller, so the caller-scoped list RPC
+              // (auth.uid()) failed and every resumed catalog stopped at
+              // INVALID_RESPONSE. Read the same rows with the service client; the
+              // actor's view/upload rights were checked when the intent was listed.
+              readLiveCatalogs: (teamId: string, videoId: string) =>
+                serviceReadLiveCatalogs(configured.service, teamId, videoId)
+            };
+            const initialVideoAuthority = await createCatalogInitialVideoAuthority(
               configured.service,
-              catalogRequest.teamId,
-              catalogRequest.videoMaterialId,
+              {
+                teamId: catalogRequest.teamId,
+                actorId,
+                sourceMaterialId: catalogRequest.videoMaterialId,
+                initialCatalogKey: catalogRequest.idempotencyKey,
+                expectedExecutorId: catalogRequest.expectedExecutorId,
+                foregroundExecutor: catalogRequest.foregroundExecutor,
+                restitchEnabled: catalogRequest.restitchEnabled,
+                targetedWriterEnabled: catalogWriterEnabled()
+              },
+              catalog.fullDriveFor
+            );
+            return createDurableProductCatalog(
+              { ...catalog, initialVideoAuthority },
+              catalogIntentStore(
+                configured.service,
+                catalogRequest.teamId,
+                catalogRequest.videoMaterialId,
+                actorId,
+                catalogRequest.idempotencyKey
+              ),
+              catalog.fullDriveFor,
+              catalogRequest,
+              actorId
+            );
+          }
+        }).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
+        // 057 T107: an R2 space's creations whose variations the background agent made are
+        // finished here, as the Drive ones above are (same pacing, same frozen request).
+        const spaceCatalogs = await runInitialCatalogRecovery(configured.service, {
+          enabled: nativeRestitchEnabled({
+            enabled: Deno.env.get('SOTY_CATALOG_VIDEO_VARIANTS'),
+            environment: Deno.env.get('SOTY_ENVIRONMENT'),
+            oauthMode: Deno.env.get('DRIVE_OAUTH_MODE'),
+            siteUrl: Deno.env.get('WISHLY_SITE_URL')
+          }),
+          listing: 'service_list_space_catalog_completions',
+          executeFrozen: (frozenBody, actorId) =>
+            createSpaceProductCatalog(
+              request,
+              configured,
+              parseCreateProductCatalogRequest(frozenBody),
               actorId,
-              catalogRequest.idempotencyKey
-            ),
-            catalog.fullDriveFor,
-            catalogRequest,
-            actorId
-          );
-        }
-      });
-      // 057 T107: an R2 space's creations whose variations the background agent made are
-      // finished here, as the Drive ones above are (same pacing, same frozen request).
-      const spaceCatalogs = await runInitialCatalogRecovery(configured.service, {
-        enabled: nativeRestitchEnabled({
-          enabled: Deno.env.get('SOTY_CATALOG_VIDEO_VARIANTS'),
-          environment: Deno.env.get('SOTY_ENVIRONMENT'),
-          oauthMode: Deno.env.get('DRIVE_OAUTH_MODE'),
-          siteUrl: Deno.env.get('WISHLY_SITE_URL')
-        }),
-        listing: 'service_list_space_catalog_completions',
-        executeFrozen: (frozenBody, actorId) =>
-          createSpaceProductCatalog(
-            request,
-            configured,
-            parseCreateProductCatalogRequest(frozenBody),
-            actorId,
-            {
-              readLiveCatalogs: (teamId: string, videoId: string) =>
-                serviceReadLiveCatalogs(configured.service, teamId, videoId)
-            }
-          )
-      }).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
-      // An R2 creation without variations that nobody reopens is finished here too: until
-      // 20261226410000 only its dialog read continued it. It needs no re-stitch flag.
-      const spaceCreations = await runInitialCatalogRecovery(configured.service, {
-        enabled: true,
-        listing: 'service_list_space_catalog_creations',
-        executeFrozen: (frozenBody, actorId) =>
-          createSpaceProductCatalog(
-            request,
-            configured,
-            parseCreateProductCatalogRequest(frozenBody),
-            actorId,
-            {
-              readLiveCatalogs: (teamId: string, videoId: string) =>
-                serviceReadLiveCatalogs(configured.service, teamId, videoId)
-            }
-          )
-      }).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
+              {
+                readLiveCatalogs: (teamId: string, videoId: string) =>
+                  serviceReadLiveCatalogs(configured.service, teamId, videoId)
+              }
+            )
+        }).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
+        // An R2 creation without variations that nobody reopens is finished here too: until
+        // 20261226410000 only its dialog read continued it. It needs no re-stitch flag.
+        const spaceCreations = await runInitialCatalogRecovery(configured.service, {
+          enabled: true,
+          listing: 'service_list_space_catalog_creations',
+          executeFrozen: (frozenBody, actorId) =>
+            createSpaceProductCatalog(
+              request,
+              configured,
+              parseCreateProductCatalogRequest(frozenBody),
+              actorId,
+              {
+                readLiveCatalogs: (teamId: string, videoId: string) =>
+                  serviceReadLiveCatalogs(configured.service, teamId, videoId)
+              }
+            )
+        }).catch(error => ({ pending: true, errorCode: mapUnknownError(error).code }));
+        return { initialCatalogs, spaceCatalogs, spaceCreations };
+      })();
       // Everything due, several rows at a time, not four a minute: a batch past the first
       // request's budget, or opened when no request was running, is finished here.
-      const quickCatalogs = await drainQuickCatalogs(
-        () => runQuickCatalogRecovery(request, configured, undefined, 1),
-        { budgetMs: QUICK_CATALOG_RECOVERY_MS }
+      const quickLane = drainQuickCatalogs(
+        slot => runQuickCatalogRecovery(request, configured, undefined, 1, slot),
+        {
+          budgetMs: QUICK_CATALOG_RECOVERY_MS,
+          lanes: quickCatalogLanes(),
+          productsPerInvocation: quickCatalogProductsPerInvocation(),
+          fanOut: invocations =>
+            wakeQuickCatalogs(configured.service, { fanOut: true, invocations })
+        }
       )
         .then(async drained => ({
           ...drained,
@@ -4102,6 +4187,11 @@ Deno.serve(async request => {
           pending: true,
           errorCode: mapUnknownError(error).code
         }));
+      const [
+        { batchOther, recovered },
+        { initialCatalogs, spaceCatalogs, spaceCreations },
+        quickCatalogs
+      ] = await Promise.all([launchLane, creationLane, quickLane]);
       const quickCatalogCleanup = await rpcValue(
         configured.service,
         'service_clean_canceled_quick_r2_catalogs',
@@ -4243,28 +4333,9 @@ Deno.serve(async request => {
       assertExpectedMutationActor(body.expectedActorId, userId);
       const receipt = await admitQuickCatalogs(configured.service, userId, body);
       if (isRecord(receipt) && receipt.canceled === false && typeof receipt.id === 'string') {
-        const attemptId = receipt.id;
-        const runtime = (
-          globalThis as typeof globalThis & {
-            EdgeRuntime?: { waitUntil(task: Promise<unknown>): void };
-          }
-        ).EdgeRuntime;
-        runtime?.waitUntil(
-          (async () => {
-            const backgroundRequest = new Request(request.url, { headers: request.headers });
-            // Every row of the batch, several at a time, and the ones that stop to wait are
-            // picked up again here rather than by the minute cron (quick-catalogs.ts).
-            const drained = await drainQuickCatalogs(
-              () => runQuickCatalogRecovery(backgroundRequest, configured, attemptId, 1),
-              { follow: true }
-            );
-            // Out of time or past its share with rows left: a fresh request goes on with them
-            // now, instead of the minute cron (next, 2026-12-05: row 7 of 8 waited ~3 min).
-            if (drained.unfinished) await wakeQuickCatalogs(configured.service);
-          })().catch(error => {
-            console.error('[quick catalogs] dispatch', mapUnknownError(error).code);
-          })
-        );
+        // Every row of the batch, several at a time, and the ones that stop to wait are
+        // picked up again here rather than by the minute cron (quick-catalogs.ts).
+        drainQuickCatalogsInBackground(request, configured, receipt.id);
       }
       return successResponse(receipt, cors);
     }
@@ -4499,6 +4570,8 @@ Deno.serve(async request => {
         {
           caller: configured.caller,
           service: configured.service,
+          // The recovery route makes what this request does not, now rather than at the cron.
+          wakeRecovery: () => wakeLaunchRecovery(configured.service, { accepted: true }),
           readNameTemplates: launchNameTemplateReader(configured.service),
           prepareForeground: async input => {
             const verified = await authorizeRestitchNativeEnrollment(request, configured.service);

@@ -134,3 +134,68 @@ it('never blocks admission when the reservation cannot be made', async () => {
     )[0]!.n
   ).toBe(1);
 });
+
+/*
+ * Production 2026-12-07 (R2 space): the result showed `BD_6+1_v2_catalog` while the videos were
+ * made, and the catalog was called `BD_6+12_v_catalog`: get_launch spelled the early name with
+ * the standing pattern, the catalog step rendered the space's own template. The edge function
+ * now stores the rendered name with the reservation (20261231300000) and get_launch shows only
+ * that; with a frozen template and nothing stored, it shows no name rather than a guess.
+ */
+it('shows the name stored with the reservation, and no guess while a template awaits it', async () => {
+  const source = await video('BD_6.mp4');
+  const launchGeneration = await generation({ method: 'catalog', materialId: source });
+  const launch = (
+    await db.root<{ launch_id: string }>(
+      'select launch_id from public.team_launch_generations where id=$1',
+      [launchGeneration]
+    )
+  )[0]!.launch_id;
+  const pending = async () =>
+    (
+      await db.asUser<{ v: { pendingCatalogName?: string | null } }>(
+        owner,
+        'select public.get_launch($1,$2) v',
+        [team, launch]
+      )
+    )[0]!.v.pendingCatalogName;
+  const template = [
+    { kind: 'field', field: 'creative' },
+    { kind: 'field', field: 'creativeCount' },
+    { kind: 'field', field: 'variant' },
+    { kind: 'text', text: '_v' },
+    { kind: 'text', text: '_catalog' }
+  ];
+  await db.root(
+    `insert into private.launch_name_template_snapshots(generation_id,team_id,template_version,campaign,catalog)
+     values($1,$2,1,null,$3)`,
+    [launchGeneration, team, JSON.stringify(template)]
+  );
+  expect(await pending()).toBeNull();
+
+  const reservation = (
+    await db.root<{ v: { variant: number; videoName: string; creativeCount: number; name: null } }>(
+      'select public.service_launch_catalog_name($1,$2,$3) v',
+      [team, launchGeneration, owner]
+    )
+  )[0]!.v;
+  expect(reservation).toEqual({
+    variant: 1,
+    videoName: 'BD_6.mp4',
+    creativeCount: 1,
+    name: null
+  });
+  const freeze = async (name: string, variant = 1) =>
+    (
+      await db.root<{ v: string | null }>(
+        'select public.service_freeze_launch_catalog_name($1,$2,$3,$4,$5) v',
+        [team, launchGeneration, owner, variant, name]
+      )
+    )[0]!.v;
+  expect(await freeze('BD_61_v_catalog')).toBe('BD_61_v_catalog');
+  expect(await pending()).toBe('BD_61_v_catalog');
+  // Stored once: a later call, a recovery's included, gets the first name back.
+  expect(await freeze('BD_6_v1_catalog')).toBe('BD_61_v_catalog');
+  expect(await freeze('Other_v9_catalog', 9)).toBeNull();
+  await expect(freeze('a/b')).rejects.toThrow(/INVALID_INPUT/u);
+});

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { CATALOG_DEFERRED_PUBLICATION_AVAILABLE } from '../product-catalog/CatalogPublicationSchedule';
 import { parseLaunchCatalogVideoConfig, type LaunchCatalogConfig } from '@video-compressor/shared';
 import { useI18n } from '../../i18n';
@@ -14,8 +15,11 @@ export function LaunchCatalogVideoFields({
   disabled,
   part = 'all',
   creativeCopies,
-  media
+  media,
+  attempted = false
 }: {
+  /** Generate was pressed: a schedule left without a date says so instead of nothing. */
+  attempted?: boolean;
   /** 062: images schedule their pictures; the switch says so. */
   media?: 'video' | 'image';
   /** 062: copies per video when the Launch has several. */
@@ -26,12 +30,15 @@ export function LaunchCatalogVideoFields({
   part?: 'all' | 'variations' | 'publication';
 }) {
   const { t } = useI18n();
+  // The field may be empty while typing; the stored count is a number, so the empty text
+  // lives here until the field is left (CatalogCreationVideoFields fills it back in).
+  const [emptyCount, setEmptyCount] = useState(false);
   const publication = value.videoPublication;
   const scheduled = publication?.mode === 'scheduled' ? publication : null;
   const local = scheduled?.localDateTime ?? '';
   const [date = '', time = '12:00'] = local.split('T');
   const draft: CatalogCreationVideoDraft = {
-    variationCount: String(value.videoVariationCount ?? 1),
+    variationCount: emptyCount ? '' : String(value.videoVariationCount ?? 1),
     delayed: Boolean(scheduled),
     date,
     time,
@@ -58,6 +65,7 @@ export function LaunchCatalogVideoFields({
     }
   }
   const update = (next: CatalogCreationVideoDraft) => {
+    setEmptyCount(next.variationCount === '');
     let videoPublication: NonNullable<LaunchCatalogConfig['videoPublication']> = {
       mode: 'immediate'
     };
@@ -83,7 +91,11 @@ export function LaunchCatalogVideoFields({
     onChange({
       ...value,
       catalogVideoProtocolVersion: 1,
-      videoVariationCount: value.restitchEnabled ? Number(next.variationCount) : 1,
+      videoVariationCount: !value.restitchEnabled
+        ? 1
+        : next.variationCount === ''
+          ? (value.videoVariationCount ?? 1)
+          : Number(next.variationCount),
       videoPublication
     });
   };
@@ -98,7 +110,7 @@ export function LaunchCatalogVideoFields({
       ? null
       : launchPublicationTimePassed(value)
         ? 'catalogPublicationTimePassed'
-        : invalid && scheduled && local !== 'T12:00'
+        : invalid && scheduled && (attempted || local !== 'T12:00')
           ? 'catalogPublicationInvalid'
           : null;
   return (

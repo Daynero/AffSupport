@@ -291,13 +291,7 @@ export function CatalogUpdaterWindows({
                             if (!mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
                             if (busyRef.current.has(row.catalogId) || inline.blocked(row.catalogId))
                               throw new TeamApiError('WRONG_STATE', false);
-                            const confirmed = await inline.change(
-                              row.catalogId,
-                              'growCount',
-                              value
-                            );
-                            if (!confirmed)
-                              throw new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
+                            await inline.changeFromField(row.catalogId, 'growCount', value);
                           }}
                         />
                       )}
@@ -305,17 +299,13 @@ export function CatalogUpdaterWindows({
                       <CatalogProfileVideoCount
                         value={row.profile.videoVariantCount ?? 1}
                         productCount={row.productCount}
+                        videoCount={row.profile.creatives?.length ?? 1}
                         disabled={!mayRun || inline.blocked(row.catalogId) || editorPending}
                         onSave={async value => {
                           if (!mayRun) throw new TeamApiError('PERMISSION_DENIED', false);
                           if (busyRef.current.has(row.catalogId) || inline.blocked(row.catalogId))
                             throw new TeamApiError('WRONG_STATE', false);
-                          const confirmed = await inline.change(
-                            row.catalogId,
-                            'videoVariantCount',
-                            value
-                          );
-                          if (!confirmed) throw new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
+                          await inline.changeFromField(row.catalogId, 'videoVariantCount', value);
                         }}
                       />
                     )}

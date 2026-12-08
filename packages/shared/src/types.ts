@@ -75,6 +75,7 @@ export {
   spaceStorageAgentSupported,
   teamPosterFrameSupported,
   teamProcessPauseSupported,
+  teamRestitchParallelSupported,
   toolContractCompatible,
   MIN_POWER_CONTRACT,
   SPACE_STORAGE_AGENT_CONTRACT,
@@ -829,6 +830,12 @@ export const AGENT_CAPABILITIES = [
   'directory-intake',
   'stitcher',
   'team-workspace',
+  /**
+   * The page may hand this Soty a part of its own R2 upload that the browser could not send
+   * (`POST /api/team/space/part`): a VPN, a blocker or Safari cutting the browser off R2 then
+   * costs nothing but the switch (2026-12-07).
+   */
+  'space-part-relay',
   'transcription'
 ] as const;
 export type AgentCapability = (typeof AGENT_CAPABILITIES)[number];

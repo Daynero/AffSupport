@@ -44,6 +44,11 @@ export interface CatalogFeedUpdater {
    */
   creativeCells?(item: ClaimedCatalog, count: number): Promise<string[] | null>;
   /**
+   * 20261231500000: the video cells of a one-video feed as they are, for a round whose copy of
+   * the video's new content is not ready yet. Rows this round adds take the kept links in turn.
+   */
+  keptVideoCells?(item: ClaimedCatalog, count: number): Promise<string[]>;
+  /**
    * The IDs the feed's products carry now, for a catalog that keeps its IDs and has none on
    * record: read back from the feed, which is Soty's own output.
    */
@@ -198,6 +203,16 @@ export function createCatalogFeedUpdater(deps: {
       const column = catalogVideoColumnIndices()[0]!;
       const kept = rows.slice(2).map(row => (layout.kind === 'image' ? '' : row[column]!));
       return Array.from({ length: count }, (_, index) => kept[index] ?? '');
+    },
+
+    async keptVideoCells(item, count) {
+      const rows = await readCatalogFeedCells(deps.store, feedOf(item).feedId, deps.signal);
+      if (rows.length !== item.productCount + 2 || count < item.productCount) throw uncertain();
+      const column = catalogVideoColumnIndices()[0]!;
+      // Each cell exactly as written (its `?v=` variation included).
+      const kept = rows.slice(2).map(row => row[column]!);
+      if (kept.length === 0) throw uncertain();
+      return Array.from({ length: count }, (_, index) => kept[index % kept.length]!);
     },
 
     async productIds(item) {

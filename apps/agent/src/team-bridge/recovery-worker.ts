@@ -58,6 +58,28 @@ interface RecoveryEnrollment {
   renewalDelegationId?: string;
   persistence?: Promise<void>;
 }
+/**
+ * How soon the next claim follows a job that was just done.
+ *
+ * It used to be the idle pace (`claimMs`, 30 s), which is the right wait for an empty queue and
+ * the wrong one for a full one: a Launch of five catalogs over one video is five jobs, and two
+ * of its minutes went on nothing between them (the owner's own journal, 2026-12-06: 4–5 s of
+ * FFmpeg per variation, 30.6 s from each `settled` to the next `accepted`). A queue that just
+ * handed out work is asked again at once; the first empty answer returns to the idle pace.
+ */
+export const CLAIM_AFTER_WORK_MS = 500;
+/**
+ * …but never sooner after the claim before it than the server's own budget for one computer
+ * (`installationClaimsPerMinute`) spaces them: a job that ends the instant it began must not
+ * turn the short wait above into a loop of claims the server would have to refuse.
+ */
+export const CLAIM_MIN_GAP_MS = Math.ceil(60_000 / RECOVERY_BUDGET.installationClaimsPerMinute);
+
+/** The wait before the next claim, `sinceClaimMs` after the claim whose job was just done. */
+export function claimDelayAfterWorkMs(sinceClaimMs: number): number {
+  const spaced = CLAIM_MIN_GAP_MS - Math.max(0, sinceClaimMs);
+  return Math.min(RECOVERY_BUDGET.claimMs, Math.max(CLAIM_AFTER_WORK_MS, spaced));
+}
 class RecoveryRequestError extends Error {
   constructor(
     code: string,
@@ -220,6 +242,12 @@ export interface RecoveryWorkerOptions {
    * not wait out its own poll (a set claimed in a dark wake has seconds before the next sleep).
    */
   onWorkStarted?: () => void;
+  /**
+   * True while this computer is in a dark wake (power/dark-wake.ts): nothing new is claimed then,
+   * because the system sleeps again within seconds and the run would be abandoned on the server.
+   * Absent, or failing, means awake.
+   */
+  darkWake?: () => Promise<boolean>;
 }
 /** One persisted claim per delegation; all media runs through the existing bridge/governor. */
 /** How long a credential the server refused waits before the worker asks the server again. */
@@ -235,6 +263,13 @@ export const PROBE_GAP_MS = 61_000;
  * worked through without this computer doing nothing else for long.
  */
 export const SPACE_DERIVATIVES_PER_IDLE_CLAIM = 5;
+/**
+ * How soon a tick that met a dark wake looks again. Timers stand still while the Mac sleeps, so
+ * this fires within seconds of the full wake; inside the dark wake it is a cheap `ioreg` read.
+ */
+export const DARK_WAKE_RECHECK_MS = 5_000;
+/** One journal line per dark-wake spell per delegation, not one per recheck. */
+const DARK_WAKE_RECORD_GAP_MS = 600_000;
 /**
  * Drive refused this video's output for a reason no retry of the same work changes: the storage
  * is full, the connection needs renewing (072). The variant was already closed with that code;
@@ -279,6 +314,7 @@ export class TeamRecoveryWorker {
   #setupRequired = false;
   #installation: string = randomUUID();
   #emptyClaimRecordedAt = new Map<string, number>();
+  #darkWakeRecordedAt = new Map<string, number>();
   #failures = new Map<string, { count: number; since: number }>();
   /**
    * Waits for Soty's own server, per delegation: how many times in a row it did not answer,
@@ -772,6 +808,25 @@ export class TeamRecoveryWorker {
       r.actorId === this.options.currentActorId?.()
     );
   }
+  async #inDarkWake(r: RecoveryRegistration): Promise<boolean> {
+    const reading = this.options.darkWake;
+    const dark = reading
+      ? await reading().then(
+          value => value === true,
+          () => false
+        )
+      : false;
+    if (!dark) return false;
+    const last = this.#darkWakeRecordedAt.get(r.delegationId);
+    if (last === undefined || this.#now() - last >= DARK_WAKE_RECORD_GAP_MS) {
+      this.#darkWakeRecordedAt.set(r.delegationId, this.#now());
+      this.options.record?.('recovery_dark_wake', {
+        team_id: r.teamId,
+        delegation_id: r.delegationId
+      });
+    }
+    return true;
+  }
   #recordRetirement(r: RecoveryRegistration, stage: RecoveryRetirementStage) {
     if (this.#retirementStages.get(r.delegationId) === stage) return;
     this.#retirementStages.set(r.delegationId, stage);
@@ -854,6 +909,7 @@ export class TeamRecoveryWorker {
       await this.#secrets.delete(r.account);
       this.#registrations = this.#registrations.filter(row => row !== r);
       this.#emptyClaimRecordedAt.delete(r.delegationId);
+      this.#darkWakeRecordedAt.delete(r.delegationId);
       this.#episodes.delete(r.delegationId);
       this.#retryNotBefore.delete(r.delegationId);
       this.#serverRetryNotBefore.delete(r.delegationId);
@@ -1471,6 +1527,14 @@ export class TeamRecoveryWorker {
         this.#schedule(r, RECOVERY_BUDGET.claimMs);
         return;
       }
+      // Production 2026-12-03..12-07: a sleeping Mac claimed a set in every dark wake and slept
+      // before the run moved; 307 runs were abandoned that way. Nothing new starts until the full
+      // wake. Work already claimed above was settled; the rotation waits too (a lost rotation
+      // reply is the costliest request to lose mid-sleep).
+      if (await this.#inDarkWake(r)) {
+        this.#schedule(r, DARK_WAKE_RECHECK_MS);
+        return;
+      }
       await this.#rotate(r, secrets);
       if (!(await this.#checkIdentity(r))) return;
       if (!secrets.claim) throw new Error('AUTH_REQUIRED');
@@ -1608,6 +1672,7 @@ export class TeamRecoveryWorker {
       if (saved?.stage !== 'claiming' && saved?.stage !== 'accepted') requestId = randomUUID();
       await this.#checkpoint(r, requestId, null, 'claiming');
       if (!(await this.#checkIdentity(r))) return;
+      const claimedAt = Date.now();
       const value =
         secrets.active ??
         (await this.#call(r.endpoint, 'claim', secrets.claim, {
@@ -1735,7 +1800,13 @@ export class TeamRecoveryWorker {
       this.#serverRetryNotBefore.delete(r.delegationId);
       await this.#checkpoint(r, requestId, active.request.operationId, 'settled');
       this.#failures.delete(r.delegationId);
-      this.#schedule(r, RECOVERY_BUDGET.claimMs);
+      // Work that was done is followed by the next piece at once; work that could not even
+      // begin (a picture that would not load) keeps the idle pace, so a queue of jobs that
+      // all fail the same way is not run through in a burst.
+      this.#schedule(
+        r,
+        active.failureCode ? RECOVERY_BUDGET.claimMs : claimDelayAfterWorkMs(Date.now() - claimedAt)
+      );
     } catch (error) {
       if (this.#closed || !this.#registrations.includes(r)) return;
       if (!this.#isCurrent(r)) {

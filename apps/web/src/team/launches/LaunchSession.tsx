@@ -7,11 +7,9 @@ import {
 import { launchAction, launchMutation, launchObservedGeneration, launchVisible } from './analytics';
 import { launchPublicationTimePassed } from './launchPublicationTiming';
 import { launchDeleteLocked } from './launchPresentation.js';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy, History as HistoryIcon, Trash2, X } from 'lucide-react';
 import {
-  applyLaunchDefaultValues,
-  launchDefaultValues,
   launchInputsLocked,
   launchPreview,
   launchRevisionImpact,
@@ -38,6 +36,7 @@ import {
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useOptionalToasts } from '../../components/toast';
+import { previewCatalogName as previewCatalogNameFor } from './catalogNamePreview';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { buildTeamRoute, emptyTeamRouteQuery, parseTeamRoute } from '../routes';
@@ -55,8 +54,18 @@ import { prepareOriginalVideo } from './originalVideo';
 import { restitchSettingsError } from './recovery';
 import { LaunchGenerationProgress } from './LaunchGenerationProgress';
 import { useLaunchProgressScroll } from './useLaunchProgressScroll';
-import { isLaunchCatalogReady, readLaunchPreparation, LaunchPreparationError } from './preparation';
+import {
+  createCatalogReadinessWarmer,
+  isLaunchCatalogReady,
+  readLaunchPreparation,
+  LaunchPreparationError
+} from './preparation';
 import { useLaunchDraft } from './useLaunchDraft';
+import { usePreviewCopies } from './usePreviewCopies';
+import {
+  useDurationPreference,
+  withRememberedDuration
+} from '../product-catalog/useDurationPreference';
 import { newLaunchDraft } from './launchDraftDefaults';
 import { withSeedCreatives, type LaunchSeedCreatives } from './launchSeed';
 import { mergeLaunchOverrides, useLaunchOverrides } from './useLaunchOverrides';
@@ -67,9 +76,17 @@ import { catalogComparable, withCatalogGenerationDefaults } from './catalogGener
 import { useLaunchCopy } from './useLaunchCopy';
 import { useRestitchExecutor } from './useRestitchExecutor';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
+import { useGenerateShortcut } from './useGenerateShortcut';
+import { stoppedForSilence } from './computerWait';
 import { useLaunchAutosave } from './useLaunchAutosave';
 import { useExitAfterUpload } from './useExitAfterUpload';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
+import { applyProfileValues, profileValues } from './profileValues';
+import { launchCreativesRefusal } from './launchCreativesRefusal';
+
+export { preloadLaunchEditor } from './DeferredLaunchEditor';
+// Opened from the board, but loaded with this chunk (see DeferredQuickCatalogs).
+export { QuickCatalogs } from './QuickCatalogs';
 
 /** The editor label of each field a parse or preview refusal can name. */
 const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
@@ -100,6 +117,7 @@ const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
 export function LaunchSession({
   onNameTemplate,
   campaignTemplate,
+  catalogTemplate,
   templateReadError,
   teamId,
   detail,
@@ -124,6 +142,7 @@ export function LaunchSession({
 }: {
   templateReadError?: unknown;
   campaignTemplate?: NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['campaign'];
+  catalogTemplate?: NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['catalog'];
   onNameTemplate?: () => void;
   teamId: string;
   detail: LaunchDetail | null;
@@ -156,13 +175,11 @@ export function LaunchSession({
   const toasts = useOptionalToasts();
   const draft = useLaunchDraft(detail, initialSeed);
   const progressScroll = useLaunchProgressScroll();
+  const rememberedDuration = useDurationPreference(teamId);
   const latestProgressDetail = useRef(detail);
   latestProgressDetail.current = detail;
   const generationClick = useRef(false);
-  const [previewCopies, setPreviewCopies] = useState<{
-    flowId: string;
-    values: Record<string, string>;
-  } | null>(null);
+  const [previewCopies, setPreviewCopies] = usePreviewCopies(teamId, detail?.id);
   const rememberPreviewCopy = (field: string, value: string) => {
     const flowId = previewCopies?.flowId ?? detail?.generation?.requestKey;
     if (!flowId) return;
@@ -175,7 +192,16 @@ export function LaunchSession({
   const previewFlowId = previewCopies?.flowId ?? detail?.generation?.requestKey;
   const previewGeneration =
     detail?.generation?.requestKey === previewFlowId ? detail?.generation : null;
-  const previewCatalogName = previewGeneration ? detail?.pendingCatalogName : null;
+  const previewCatalogName = previewGeneration
+    ? previewCatalogNameFor({
+        pending: detail?.pendingCatalogName,
+        template: catalogTemplate,
+        creativeCount: draft.config.creatives?.length ?? 1,
+        date: draft.config.launchDate,
+        offer: draft.sources?.offer,
+        buyer: draft.sources?.buyer
+      })
+    : null;
   const reportPreviewCopy = (
     field: 'catalog_name' | 'campaign_name',
     outcome: 'success' | 'failure'
@@ -430,6 +456,7 @@ export function LaunchSession({
     config: draft.config,
     workspace: defaults,
     existing: detail !== null,
+    shape: values => withRememberedDuration(values, rememberedDuration.read()),
     disabled: !editable || inputLocked || historical || Boolean(defaultsConflict),
     buyers,
     onApply: next => draft.setConfig(next)
@@ -520,7 +547,10 @@ export function LaunchSession({
     if (initial.current) return;
     initial.current = true;
     if (!detail && defaults) {
-      const blank = applyLaunchDefaultValues(newLaunchDraft(), resolvedLaunchDefaults(defaults));
+      const blank = withRememberedDuration(
+        applyProfileValues(newLaunchDraft(), resolvedLaunchDefaults(defaults)),
+        rememberedDuration.read()
+      );
       if (blank.buyerId && !buyers.some(buyer => buyer.id === blank.buyerId)) {
         delete blank.buyerId;
         setError(t('launchesDefaultBuyerMissing'));
@@ -688,6 +718,18 @@ export function LaunchSession({
     (draft.config.creatives ?? []).map(creative => creative.materialId).join(',')
   ].join('|');
   const lastIds = useRef<string | null>(draft.sources ? sourceIds : null);
+  const catalogReadiness = useMemo(
+    () => createCatalogReadinessWarmer(() => isLaunchCatalogReady(teamApi, teamId)),
+    [teamId]
+  );
+  const warmsCatalog =
+    editable && !historical && tab === 'settings' && draft.config.method === 'catalog';
+  const warmCatalog = () => {
+    if (warmsCatalog && !inputLocked) catalogReadiness.warm();
+  };
+  // Asked while the form is filled in, and again when its sources change.
+  useEffect(warmCatalog, [catalogReadiness, warmsCatalog, inputLocked, sourceIds]);
+  const generateSlot = useGenerateShortcut<HTMLSpanElement>();
   useEffect(() => {
     if (!editable || locked) return;
     const idsChanged = sourceIds !== lastIds.current;
@@ -769,7 +811,7 @@ export function LaunchSession({
     if (inputAuthority.current.mounted) onChange(next);
   };
   // 057 T119: an R2 Launch's variations are handed to this computer's Soty while it is open.
-  useSpaceLaunchVariants({
+  const sotyAway = useSpaceLaunchVariants({
     teamId,
     generation: detail?.generation,
     onMade: () => {
@@ -960,6 +1002,8 @@ export function LaunchSession({
    * same keys once submitted, and the message says which ones to look at.
    */
   const invalidFieldsMessage = (errors: Record<string, string>) => {
+    const creatives = launchCreativesRefusal(errors.creatives, draft.config);
+    if (creatives) return t(creatives.key, creatives.values);
     const labels = [
       ...new Set(
         Object.keys(errors)
@@ -1066,7 +1110,7 @@ export function LaunchSession({
     }
     if (parsed.value.method === 'catalog') {
       try {
-        const ready = await readLaunchPreparation(isLaunchCatalogReady(teamApi, teamId), signal);
+        const ready = await readLaunchPreparation(catalogReadiness.read(), signal);
         if (!ready) {
           generation.blocked('WRONG_STATE');
           setCatalogImagesUnavailable(true);
@@ -1500,7 +1544,7 @@ export function LaunchSession({
                   : t('launchesAutosave')));
   /* Which saved profile the form matches right now: the buttons say so for as
      long as it is true, not only in a message that the next edit clears. */
-  const currentDefaultValues = launchDefaultValues(draft.config);
+  const currentDefaultValues = profileValues(draft.config);
   const savedScopes = {
     offer: Boolean(
       draft.config.offerId &&
@@ -1508,15 +1552,12 @@ export function LaunchSession({
       offerDefaults.profile &&
       launchValuesEqual(
         currentDefaultValues,
-        launchDefaultValues(resolvedLaunchDefaults(offerDefaults.profile))
+        profileValues(resolvedLaunchDefaults(offerDefaults.profile))
       )
     ),
     workspace: Boolean(
       generalProfile &&
-      launchValuesEqual(
-        currentDefaultValues,
-        launchDefaultValues(resolvedLaunchDefaults(generalProfile))
-      )
+      launchValuesEqual(currentDefaultValues, profileValues(resolvedLaunchDefaults(generalProfile)))
     )
   };
   const saveDefaultsDisabled = (scope: 'offer' | 'workspace') =>
@@ -1540,7 +1581,7 @@ export function LaunchSession({
       if (
         !pending ||
         pending[4] !== offerId ||
-        !launchValuesEqual(launchDefaultValues(pending[3]), launchDefaultValues(config))
+        !launchValuesEqual(profileValues(pending[3]), profileValues(config))
       )
         defaultsIntent.current = [teamId, version, crypto.randomUUID(), config, offerId];
       const intended = defaultsIntent.current!;
@@ -1908,6 +1949,7 @@ export function LaunchSession({
           creativeAliases={draft.config.creatives?.map(creative => creative.alias)}
           teamId={teamId}
           space={Boolean(feedSpace)}
+          sotyAway={sotyAway}
           method={draft.config.method ?? 'other'}
           restitchEnabled={draft.config.catalog?.restitchEnabled === true}
           pendingStage={
@@ -1936,6 +1978,7 @@ export function LaunchSession({
             config={draft.config}
             sources={draft.sources}
             catalogName={previewCatalogName}
+            copies={previewCopies?.values}
             onCopied={rememberPreviewCopy}
             onCopyOutcome={reportPreviewCopy}
             showNotes={false}
@@ -1944,13 +1987,17 @@ export function LaunchSession({
         </>
       )}
       {shownTab === 'result' && resultStopped ? (
-        <LaunchStoppedResult onSettings={() => onTab('settings')} />
+        <LaunchStoppedResult
+          onSettings={() => onTab('settings')}
+          silentComputer={stoppedForSilence(detail?.generation)}
+        />
       ) : shownTab === 'result' && !displayedRevision ? (
         resultPending ? (
           <LaunchPendingResult
             config={draft.config}
             sources={draft.sources}
             catalogName={previewCatalogName}
+            copies={previewCopies?.values}
             onCopied={rememberPreviewCopy}
             onCopyOutcome={reportPreviewCopy}
           />
@@ -2189,31 +2236,39 @@ export function LaunchSession({
               savedScopes={savedScopes}
               savingScope={working && defaultsRunning.current ? defaultsRunning.current : undefined}
               primaryAction={
-                <Button
-                  color="primary"
-                  variant="solid"
-                  aria-label={t('launchesGenerate')}
-                  aria-describedby={preparationStatus ? preparationStatusId : undefined}
-                  disabled={
-                    locked ||
-                    offerDefaults.loading ||
-                    historical ||
-                    uploading ||
-                    dictionaryBusy ||
-                    sourcesPending ||
-                    sourceChanged ||
-                    detail?.generation?.state === 'failed'
-                  }
-                  locked={restitchNobody}
-                  onClick={() =>
-                    restitchNobody
-                      ? agentLock.explain({ subject: t('launchesRestitch') })
-                      : void generate()
-                  }
+                <span
+                  ref={generateSlot}
+                  className="contents"
+                  onPointerOver={warmCatalog}
+                  onFocus={warmCatalog}
                 >
-                  <span className="sm:hidden">{t('launchesGenerateShort')}</span>
-                  <span className="hidden sm:inline">{t('launchesGenerate')}</span>
-                </Button>
+                  <Button
+                    color="primary"
+                    variant="solid"
+                    aria-keyshortcuts="Meta+Enter Control+Enter"
+                    aria-label={t('launchesGenerate')}
+                    aria-describedby={preparationStatus ? preparationStatusId : undefined}
+                    disabled={
+                      locked ||
+                      offerDefaults.loading ||
+                      historical ||
+                      uploading ||
+                      dictionaryBusy ||
+                      sourcesPending ||
+                      sourceChanged ||
+                      detail?.generation?.state === 'failed'
+                    }
+                    locked={restitchNobody}
+                    onClick={() =>
+                      restitchNobody
+                        ? agentLock.explain({ subject: t('launchesRestitch') })
+                        : void generate()
+                    }
+                  >
+                    <span className="sm:hidden">{t('launchesGenerateShort')}</span>
+                    <span className="hidden sm:inline">{t('launchesGenerate')}</span>
+                  </Button>
+                </span>
               }
               onSave={saveDefaults}
               onRetry={offerDefaults.retry}

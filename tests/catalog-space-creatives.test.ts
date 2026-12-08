@@ -353,7 +353,7 @@ describe('a Launch catalog of an R2 space', () => {
     ).toBe('launch:05791050-0000-4000-8000-0000000000aa:catalog');
   });
 
-  it('refuses several creatives that need a set or a target each, without the generator, before anything is read', async () => {
+  it('refuses several creatives published later without re-stitching, without the generator, before anything is read', async () => {
     const scheduled = {
       mode: 'scheduled',
       localDateTime: '2026-12-01T10:00',
@@ -361,9 +361,8 @@ describe('a Launch catalog of an R2 space', () => {
       resolvedOffset: '+02:00',
       dueAt: '2026-12-01T08:00:00.000Z'
     };
-    // Re-stitched several videos published at once have a path now (each its own set).
+    // Re-stitched several videos have a path now, at once or later (each its own set; 1.8.2).
     for (const overrides of [
-      { restitchEnabled: true, videoVariationCount: 2, videoPublication: scheduled },
       { videoPublication: scheduled },
       {
         creativeKind: 'image',

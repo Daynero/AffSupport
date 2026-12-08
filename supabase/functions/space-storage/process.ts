@@ -27,9 +27,21 @@
  * recorded against the source's content id (`service_record_material_restitch_prep`). Both are
  * best-effort: the result is committed either way.
  *
- * Not on R2 yet, refused at start: a run over its own source (a new version — R2 spaces have no
- * versions yet, STORAGE_BACKEND_MISMATCH) and the retired translation. A catalog variation is
- * opened by its own route (`/catalog-variants/run`, catalog-variants.ts, T094), never here.
+ * Overwrite (owner, 2026-12-07): a compression may replace its own source, as on Drive (013 B4).
+ * The run binds the content it reads at start (`service_bind_space_process_source`); its output
+ * is an ordinary upload, and the commit that would make it a new material instead points the
+ * source at the output's object (20261231100000) — same material id, so attachments, launches,
+ * catalogs and transcripts keep naming it; the old bytes go to the purge queue. A source that
+ * moved on meanwhile (trashed, or replaced by another run) is SOURCE_CHANGED and keeps its bytes.
+ * No agent change: the agent uploads and finalizes exactly as for a copy.
+ *
+ * A video a live catalog needs is never overwritten (20261231400000): its catalog links a public
+ * copy of the content it has now. Such a run opens as a copy beside the source, named as the
+ * dialog names a copy; one whose catalog appeared while it ran is kept beside it by the commit.
+ *
+ * Not on R2 yet, refused at start: a run of any other tool over its own source
+ * (STORAGE_BACKEND_MISMATCH) and the retired translation. A catalog variation is opened by its own
+ * route (`/catalog-variants/run`, catalog-variants.ts, T094), never here.
  */
 // @deno-types="../../../packages/shared/dist/team/contract.d.ts"
 import {
@@ -64,7 +76,9 @@ import {
   abortUpload,
   admitUpload,
   completeUpload,
+  copyUploadParts,
   signUploadParts,
+  SPACE_PART_COPY_BATCH,
   type SpaceUploadBucket
 } from './uploads.ts';
 
@@ -81,6 +95,12 @@ const OUTPUT_TICKET_USES = 240;
 /** Uses of the read ticket: the first files URL and a fresh one each time its grant lapses. */
 const SOURCE_TICKET_USES = 64;
 const NAME_RESERVATION_MS = 30 * 60 * 1000;
+/**
+ * How many names held by runs in progress a "keep both" start steps over before it gives up.
+ * A page hands the agent three variations at a time and the background agent one more; eight
+ * leaves room for two pages of one space doing it at once.
+ */
+const HELD_NAME_RETRIES = 8;
 
 export interface ProcessDeps {
   /** The signed-in member for `/process/start`; null on the agent's ticketed routes. */
@@ -155,15 +175,24 @@ export interface ProcessStartCommand {
   conflictMode: 'cancel' | 'keep_both';
   agentContractVersion: number;
   toolContractVersion: number;
+  /** An overwrite: the run's own source, which its output replaces (compression only). */
+  versionOfMaterialId?: string | null;
 }
+
+/** The tools whose output may replace their source in an R2 space. */
+const OVERWRITE_TOOLS: ReadonlySet<string> = new Set(['compressor']);
 
 export function parseProcessStartCommand(body: unknown): ProcessStartCommand {
   if (!isRecord(body)) return refuse('INVALID_INPUT');
   if (body.toolId === 'translation') return refuse('FEATURE_RETIRED');
-  // No versions in an R2 space yet: a run over its own source is refused with a code the web
-  // explains, never turned into a copy.
-  if (body.versionOfMaterialId !== undefined && body.versionOfMaterialId !== null)
-    return refuse('STORAGE_BACKEND_MISMATCH');
+  const versionOf = body.versionOfMaterialId;
+  if (versionOf !== undefined && versionOf !== null) {
+    // Any other tool over its own source is refused with a code the web explains, never turned
+    // into a copy; an overwrite names only the run's own source.
+    if (typeof body.toolId !== 'string' || !OVERWRITE_TOOLS.has(body.toolId))
+      return refuse('STORAGE_BACKEND_MISMATCH');
+    if (versionOf !== body.materialId) return refuse('INVALID_INPUT');
+  }
   const destination = body.destinationFolderId;
   if (
     !isSpaceUuid(body.teamId) ||
@@ -195,7 +224,8 @@ export function parseProcessStartCommand(body: unknown): ProcessStartCommand {
     outputName: displayDriveName(body.outputName),
     conflictMode: body.conflictMode,
     agentContractVersion: body.agentContractVersion as number,
-    toolContractVersion: body.toolContractVersion as number
+    toolContractVersion: body.toolContractVersion as number,
+    versionOfMaterialId: typeof versionOf === 'string' ? versionOf : null
   };
 }
 
@@ -204,6 +234,9 @@ interface SourceFacts {
   sizeBytes: number;
   destinationFolderId: string;
   childNames: string[];
+  /** The source's own name and folder (an older database answers neither). */
+  name: string | null;
+  parentFolderId: string | null;
 }
 
 function parseSourceFacts(value: unknown): SourceFacts {
@@ -222,8 +255,23 @@ function parseSourceFacts(value: unknown): SourceFacts {
     category: value.category as string | null,
     sizeBytes: Number(size),
     destinationFolderId: value.destinationFolderId,
-    childNames: value.childNames as string[]
+    childNames: value.childNames as string[],
+    name: typeof value.name === 'string' ? value.name : null,
+    parentFolderId: isSpaceUuid(value.parentFolderId) ? value.parentFolderId : null
   };
+}
+
+/** The source's folder's names without the source's own: the name it replaces is its to keep. */
+/** The name a compressed copy takes in the dialog: `<stem>_1.mp4`, when it asked for the source's own. */
+function copyNameBeside(outputName: string, sourceName: string): string {
+  if (outputName.toLowerCase() !== sourceName.toLowerCase()) return outputName;
+  const dot = outputName.lastIndexOf('.');
+  return dot > 0 ? `${outputName.slice(0, dot)}_1${outputName.slice(dot)}` : `${outputName}_1`;
+}
+
+function namesBesideSource(names: readonly string[], sourceName: string | null): string[] {
+  const own = sourceName === null ? -1 : names.indexOf(sourceName);
+  return own < 0 ? [...names] : [...names.slice(0, own), ...names.slice(own + 1)];
 }
 
 export interface IssuedGrant {
@@ -336,45 +384,96 @@ export async function openSpaceProcess(
     actorId,
     permission: 'process'
   });
-  const facts = parseSourceFacts(
-    await call(deps.rpc, 'service_space_process_source', {
+  const sourceFacts = (destination: string | null) =>
+    call(deps.rpc, 'service_space_process_source', {
       p_team: command.teamId,
       p_material: command.materialId,
-      p_destination: command.destinationFolderId,
+      p_destination: destination,
       p_actor: actorId
-    })
-  );
+    }).then(parseSourceFacts);
+  let versionOf = command.versionOfMaterialId ?? null;
+  let outputName = command.outputName;
+  let facts = await sourceFacts(command.destinationFolderId);
+  if (versionOf !== null) {
+    // An overwrite stays where its source is, whatever folder the page named.
+    if (!facts.parentFolderId || facts.name === null) return refuse('INVALID_RESPONSE');
+    const sourceName = facts.name;
+    if (facts.parentFolderId !== facts.destinationFolderId)
+      facts = await sourceFacts(facts.parentFolderId);
+    // A video a live catalog needs keeps its bytes: the run is a copy beside it (20261231400000).
+    const inCatalog = await call(deps.rpc, 'service_space_material_in_live_catalog', {
+      p_team: command.teamId,
+      p_material: command.materialId,
+      p_actor: actorId
+    });
+    if (inCatalog === true) {
+      versionOf = null;
+      outputName = copyNameBeside(outputName, sourceName);
+    } else if (inCatalog !== false) return refuse('INVALID_RESPONSE');
+  }
   if (!facts.category || !tool.categories.some(category => category === facts.category))
     return refuse('INVALID_INPUT');
   if (facts.sizeBytes > AGENT_INTAKE_MAX_BYTES) return refuse('TOO_LARGE');
-  const plan = buildUploadConflictPlan(
-    {
-      teamId: command.teamId,
-      destinationFolderId: facts.destinationFolderId,
-      name: command.outputName,
-      mimeType: tool.outputMimeType,
-      sizeBytes: 0,
-      conflictMode: command.conflictMode,
-      replaceMaterialId: null,
-      versionOfMaterialId: null,
-      idempotencyKey: command.idempotencyKey
-    },
-    facts.childNames.map(name => ({ materialId: '', name }))
-  );
-  const started = firstRow(
-    await call(deps.rpc, 'service_start_team_operation', {
-      p_team: command.teamId,
-      p_actor: actorId,
-      p_kind: 'process',
-      p_idempotency_key: command.idempotencyKey,
-      p_request_nonce: `request:${command.idempotencyKey}`,
-      p_source_material: command.materialId,
-      p_destination_folder: facts.destinationFolderId,
-      p_reserved_name_key: plan.reservationKey,
-      p_reservation_expires_at: new Date(Date.now() + NAME_RESERVATION_MS).toISOString(),
-      p_bytes_total: facts.sizeBytes
-    })
-  );
+  // An overwrite may keep the source's own name, or take a free one beside it; so does the
+  // copy an overwrite became.
+  const conflictMode = command.versionOfMaterialId ? 'keep_both' : command.conflictMode;
+  const planName = (existing: { materialId: string; name: string }[]) =>
+    buildUploadConflictPlan(
+      {
+        teamId: command.teamId,
+        destinationFolderId: facts.destinationFolderId,
+        name: outputName,
+        mimeType: tool.outputMimeType,
+        sizeBytes: 0,
+        conflictMode,
+        replaceMaterialId: null,
+        versionOfMaterialId: null,
+        idempotencyKey: command.idempotencyKey
+      },
+      existing
+    );
+  /*
+   * The folder's files are not the only names taken: a run still being made holds its output
+   * name too, and it is not a file until it finishes. Variations of one video handed to the
+   * agent together all ask for the same name («clip restitched 1.mp4» for the first of each
+   * catalog), and every one after the first was refused NAME_CONFLICT. "Keep both" already says
+   * what to do with a taken name, so the refused name is counted as taken and the plan is drawn
+   * again — a number is added, exactly as for a file that is already there.
+   */
+  const taken = (
+    versionOf !== null ? namesBesideSource(facts.childNames, facts.name) : facts.childNames
+  ).map(name => ({ materialId: '', name }));
+  let plan = planName(taken);
+  let started: Record<string, unknown> | null;
+  for (let refused = 0; ; refused += 1) {
+    try {
+      started = firstRow(
+        await call(deps.rpc, 'service_start_team_operation', {
+          p_team: command.teamId,
+          p_actor: actorId,
+          p_kind: 'process',
+          p_idempotency_key: command.idempotencyKey,
+          p_request_nonce: `request:${command.idempotencyKey}`,
+          p_source_material: command.materialId,
+          p_destination_folder: facts.destinationFolderId,
+          p_reserved_name_key: plan.reservationKey,
+          p_reservation_expires_at: new Date(Date.now() + NAME_RESERVATION_MS).toISOString(),
+          p_bytes_total: facts.sizeBytes
+        })
+      );
+      break;
+    } catch (cause) {
+      if (
+        conflictMode !== 'keep_both' ||
+        refused >= HELD_NAME_RETRIES ||
+        !(cause instanceof TeamFunctionError) ||
+        cause.code !== 'NAME_CONFLICT'
+      )
+        throw cause;
+      taken.push({ materialId: '', name: plan.name });
+      plan = planName(taken);
+    }
+  }
   const operationId = started && text(started, 'operation_id');
   if (!started || !operationId || !isSpaceUuid(operationId)) return refuse('INVALID_RESPONSE');
   const opened: OpenedSpaceProcess = {
@@ -394,10 +493,16 @@ export async function openSpaceProcess(
     p_mime_type: tool.outputMimeType,
     p_expected_size: null,
     p_replace_material: null,
-    p_version_of_material: null,
+    p_version_of_material: versionOf,
     p_tool: command.toolId,
     p_tool_contract_version: command.toolContractVersion
   });
+  // The overwrite replaces only the content read now; another one by then is SOURCE_CHANGED.
+  if (versionOf !== null)
+    await call(deps.rpc, 'service_bind_space_process_source', {
+      p_operation: operationId,
+      p_actor: actorId
+    });
   await transition(deps.rpc, operationId, 'running', 'awaiting_agent', 0);
   return opened;
 }
@@ -661,9 +766,26 @@ function requireRunning(operation: RunningOperation, grant: ConsumedGrant) {
     operation.toolId !== grant.toolId ||
     !operation.expectedName ||
     !operation.mimeType ||
-    operation.versionOfMaterialId !== null
+    // An overwrite replaces only its own source, and only with a tool that may.
+    (operation.versionOfMaterialId !== null &&
+      (operation.versionOfMaterialId !== operation.sourceMaterialId ||
+        !OVERWRITE_TOOLS.has(operation.toolId ?? '')))
   )
     refuse('WRONG_STATE');
+}
+
+/** Codes that end an overwrite run for good: its source is no longer the file it read. */
+const SOURCE_MOVED_ON: ReadonlySet<string> = new Set([
+  'SOURCE_CHANGED',
+  'CATALOG_PUBLICATION_PENDING'
+]);
+
+/** The run cannot succeed with this source any more: the space is told so, best-effort. */
+async function failWhenSourceMovedOn(deps: ProcessDeps, operationId: string, cause: unknown) {
+  if (cause instanceof TeamFunctionError && SOURCE_MOVED_ON.has(cause.code))
+    await transition(deps.rpc, operationId, 'failed', 'failed', 100, cause.code).catch(
+      () => undefined
+    );
 }
 
 const outputKey = (operationId: string) => `process_output_${operationId}`;
@@ -682,6 +804,13 @@ async function outputUploadOf(rpc: Rpc, grant: ConsumedGrant) {
   };
 }
 
+/**
+ * The version of `/process/output/copy` this function serves, named in the answer of the start
+ * so an agent asks for copies only where there is someone to make them. An agent that does not
+ * know the field uploads every part, as it always did.
+ */
+export const SPACE_OUTPUT_PART_COPY = 1;
+
 export type ProcessOutputSession =
   | {
       kind: 'session';
@@ -689,6 +818,8 @@ export type ProcessOutputSession =
       partBytes: number;
       partCount: number;
       expiresAt: string;
+      /** Absent when this bucket cannot copy parts. */
+      partCopy?: { version: number; batch: number };
     }
   | { kind: 'exists'; uploadId: string; materialId: string };
 
@@ -721,10 +852,11 @@ export async function startProcessOutput(
     p_mime_type: operation.mimeType,
     p_expected_size: bytes,
     p_replace_material: null,
-    p_version_of_material: null,
+    p_version_of_material: operation.versionOfMaterialId,
     p_tool: operation.toolId,
     p_tool_contract_version: operation.toolContractVersion
   });
+  // An overwrite's source is checked here too, before any byte moves (20261231100000).
   const admitted = await admitUpload(
     {
       teamId: grant.teamId,
@@ -739,7 +871,10 @@ export async function startProcessOutput(
       idempotencyKey: outputKey(operation.operationId)
     },
     uploadDeps(deps, grant)
-  );
+  ).catch(async (cause: unknown) => {
+    await failWhenSourceMovedOn(deps, operation.operationId, cause);
+    throw cause;
+  });
   await transition(deps.rpc, operation.operationId, 'running', 'uploading', 75);
   if (admitted.kind === 'exists') {
     const upload = await outputUploadOf(deps.rpc, grant);
@@ -751,7 +886,10 @@ export async function startProcessOutput(
     uploadId: admitted.uploadId,
     partBytes: admitted.partBytes,
     partCount: admitted.partCount,
-    expiresAt: admitted.expiresAt
+    expiresAt: admitted.expiresAt,
+    ...(deps.bucket?.copyPart
+      ? { partCopy: { version: SPACE_OUTPUT_PART_COPY, batch: SPACE_PART_COPY_BATCH } }
+      : {})
   };
 }
 
@@ -783,6 +921,53 @@ export async function signProcessOutputParts(
   if (parts.length < 1 || parts.length > SPACE_STORAGE_LIMITS.partUrlBatch)
     return refuse('INVALID_INPUT');
   return signUploadParts(
+    body.uploadId as string,
+    { teamId: grant.teamId, parts },
+    uploadDeps(deps, grant)
+  );
+}
+
+/**
+ * `/process/output/copy`: parts of the run's output that the space already holds, copied
+ * inside the bucket instead of uploaded (see `copyUploadParts`). The answer says which parts
+ * were made; the agent uploads the others.
+ */
+export async function copyProcessOutputParts(
+  body: unknown,
+  deps: ProcessDeps
+): Promise<{ parts: { partNumber: number; copied: boolean }[] }> {
+  if (!isRecord(body) || !Array.isArray(body.parts)) return refuse('INVALID_INPUT');
+  if (body.parts.length < 1 || body.parts.length > SPACE_PART_COPY_BATCH)
+    return refuse('INVALID_INPUT');
+  const parts: {
+    partNumber: number;
+    md5: string;
+    source: { contentId: string; offset: number };
+  }[] = [];
+  for (const part of body.parts) {
+    if (
+      !isRecord(part) ||
+      !Number.isSafeInteger(part.partNumber) ||
+      (part.partNumber as number) < 1 ||
+      typeof part.md5 !== 'string' ||
+      !/^[0-9a-f]{32}$/u.test(part.md5) ||
+      !isRecord(part.source) ||
+      !isSpaceContentId(part.source.contentId) ||
+      !Number.isSafeInteger(part.source.offset) ||
+      (part.source.offset as number) < 0
+    )
+      return refuse('INVALID_INPUT');
+    parts.push({
+      partNumber: part.partNumber as number,
+      md5: part.md5,
+      source: { contentId: part.source.contentId, offset: part.source.offset as number }
+    });
+  }
+  if (new Set(parts.map(part => part.partNumber)).size !== parts.length)
+    return refuse('INVALID_INPUT');
+  const grant = await consumeTicket(deps.rpc, body, 'finalize');
+  await requireOwnUpload(deps.rpc, grant, body.uploadId);
+  return copyUploadParts(
     body.uploadId as string,
     { teamId: grant.teamId, parts },
     uploadDeps(deps, grant)
@@ -850,6 +1035,8 @@ export async function finalizeProcessOutput(
         100,
         'CHECKSUM_MISMATCH'
       ).catch(() => undefined);
+    // An overwrite whose source moved on: the commit replaced nothing, and never will.
+    await failWhenSourceMovedOn(deps, operation.operationId, cause);
     throw cause;
   }
   const finalized = await finalize();
@@ -906,7 +1093,8 @@ export async function ingestSpaceTranscript(
   let state: 'full' | 'truncated' | 'invalid_encoding' | 'unavailable' = 'unavailable';
   let text: string | null = null;
   let indexedBytes = 0;
-  let errorCode: string | null = null;
+  // Set on both paths below.
+  let errorCode: string | null;
   try {
     if (!Number.isSafeInteger(totalBytes) || totalBytes < 0 || !deps.bucket?.rangeGet)
       throw new TeamFunctionError('STORAGE_UNAVAILABLE');

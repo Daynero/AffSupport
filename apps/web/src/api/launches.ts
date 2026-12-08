@@ -8,7 +8,6 @@ import {
   type CampaignNameField,
   type CatalogNameField,
   type LaunchNameBlock,
-  launchDefaultValues,
   parseLaunchDetail,
   parseLaunchSummary,
   parseLaunchSources,
@@ -33,6 +32,7 @@ import { privateCacheActor } from '../team/private-cache-scope';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import type { Json } from '../lib/database.types';
 import { TeamApiError, invokeTeamFunction, throwRpc } from './team';
+import { profileValues } from '../team/launches/profileValues';
 function isJson(value: unknown): value is Json {
   return (
     value === null ||
@@ -355,6 +355,11 @@ export const launchApi = {
     throwRpc(error);
     const parsed = parseLaunchDetail(withoutBareVariationCount(data));
     if (!parsed) throw new TeamApiError('INVALID_RESPONSE', false);
+    // The computer a re-stitch waits for, read as sent (computerWait.ts).
+    if (parsed.generation && isRecord(data) && isRecord(data.generation)) {
+      const { computer, stoppedFor } = data.generation;
+      Object.assign(parsed.generation, { computer, stoppedFor });
+    }
     // The server read is the truth. A local agent that is down, restarting or
     // still refusing the set (the server hands a dead predecessor's variant over
     // only after its silence) must not turn this read into «Статус не
@@ -490,6 +495,8 @@ export const launchApi = {
     const config = parseLaunchDraft(data.config);
     const subConfig = parseLaunchSubConfig(data.subConfig);
     if (!config || !subConfig) throw new TeamApiError('INVALID_RESPONSE', false);
+    // A link an older profile kept is not read (owner, 2026-12-07).
+    delete config.originalUrl;
     return { config, subConfig, version: data.version };
   },
   async setDefaults(
@@ -499,7 +506,7 @@ export const launchApi = {
     config: LaunchDraft,
     offerId?: string
   ) {
-    const { subConfig, ...allowed } = launchDefaultValues(config);
+    const { subConfig, ...allowed } = profileValues(config);
     const args = {
       p_team: teamId,
       p_expected_version: version,

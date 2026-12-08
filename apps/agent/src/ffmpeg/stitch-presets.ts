@@ -359,6 +359,26 @@ export function buildSegmentMuxArgs(options: SegmentMuxOptions): string[] {
   ];
 }
 
+/**
+ * The picture cut to `count` packets.
+ *
+ * `-frames:v` is the plain way, and it is also a limit on the sound: FFmpeg ends every other
+ * stream of the output where the counted one ended, so silence added past the picture's last
+ * packet never reaches the file (measured on 7.1: the same 25 905 audio frames whatever length
+ * was asked for). A fitted sound has to outlast that packet, so there the extra packets are
+ * dropped on their way to the muxer instead — the `noise` bitstream filter with nothing to add
+ * and a drop rule on the packet index, which leaves the kept packets byte for byte the same.
+ *
+ * The rule has to be exactly zero for a kept packet: a negative value is not "keep" but "drop
+ * at random, the likelier the nearer to zero", and `n - count` lost thirteen of the last
+ * pictures that way. `floor(n / count)` is zero up to the count and positive from it on.
+ */
+function pictureCountArgs(count: number, fittedSound: number | null): string[] {
+  return fittedSound === null
+    ? ['-frames:v', String(count)]
+    : ['-bsf:v', `noise=drop=floor(n/${count})`];
+}
+
 export interface BodyRemuxOptions {
   input: string;
   output: string;
@@ -369,6 +389,17 @@ export interface BodyRemuxOptions {
   audioBitrateKbps?: number | null;
   /** The source's frame rate, which turns the range into an exact number of pictures. */
   frameRate: number;
+  /**
+   * The sound's own length, when it must differ from the range's by a fraction of a second:
+   * the range's sound, then silence up to this (or cut at it when it is shorter).
+   *
+   * A copied picture ends on a packet, and the pictures that trail in presentation order end
+   * two to four frames past the cut, so on a source with deep B-frames the picture outlasts
+   * its sound by more than the join allows. The sound is being encoded here anyway, so it is
+   * the sound that is made to fit — re-encoding the picture to move its end by 45 ms cost
+   * 18 s on a 100 s body and 73 s on a nine-minute one (measured, M1). See `fitCopiedSound`.
+   */
+  audioSeconds?: number | null;
 }
 
 /**
@@ -380,6 +411,11 @@ export interface BodyRemuxOptions {
 export function buildBodyRemuxArgs(options: BodyRemuxOptions): string[] {
   if (!(options.endSeconds > options.startSeconds))
     throw new StitchArgumentError('BODY_RANGE_INVALID');
+  const length = options.endSeconds - options.startSeconds;
+  const sound = options.audioSeconds ?? null;
+  // A fitted sound needs the picture cut by count: `-t` then bounds the sound alone.
+  if (sound !== null && !(sound > 0 && Math.round(length * options.frameRate) > 0))
+    throw new StitchArgumentError('BODY_SOUND_RANGE_INVALID');
   return [
     ...BASE,
     ...(options.startSeconds > 0 ? ['-ss', decimal(options.startSeconds)] : []),
@@ -390,7 +426,7 @@ export function buildBodyRemuxArgs(options: BodyRemuxOptions): string[] {
     // produced a body twice as long as the plan promised — caught by the verification step,
     // which is precisely what that step is for.
     '-t',
-    decimal(options.endSeconds - options.startSeconds),
+    decimal(sound === null ? length : Math.max(length, sound)),
     /*
      * …and the picture is cut by counting pictures.
      *
@@ -402,10 +438,7 @@ export function buildBodyRemuxArgs(options: BodyRemuxOptions): string[] {
      * as one. Audio still follows `-t`.
      */
     ...(options.frameRate > 0
-      ? [
-          '-frames:v',
-          String(Math.round((options.endSeconds - options.startSeconds) * options.frameRate))
-        ]
+      ? pictureCountArgs(Math.round(length * options.frameRate), sound)
       : []),
     '-map',
     '0',
@@ -424,6 +457,13 @@ export function buildBodyRemuxArgs(options: BodyRemuxOptions): string[] {
      * One AAC-LC generation on a body of seconds-to-minutes is the price of a track that
      * every player can read. The video is still copied, which is where the cost would be.
      */
+    // Never the source's sound from past the cut: what is added is silence, as in recovery.
+    ...(sound === null
+      ? []
+      : [
+          '-af',
+          `aresample=async=1:first_pts=0,atrim=end=${decimal(Math.min(length, sound))},apad=whole_dur=${decimal(sound)}`
+        ]),
     ...bodyAudioArgs(options.audioBitrateKbps),
     '-video_track_timescale',
     String(options.videoTimescale),
@@ -519,11 +559,62 @@ export function buildHeadReencodeArgs(options: HeadReencodeOptions): string[] {
   ];
 }
 
+/**
+ * A second of each track to a chunk of the file.
+ *
+ * Left to itself the muxer alternates the tracks sample by sample, and every such run is a
+ * chunk with a row in two tables of the index. A result with a 52-minute held screen — 188 865
+ * pictures, 147 553 sound frames — was 295 104 chunks and 3.57 MB of index, 2.1 MB of it those
+ * two tables; grouped by the second it is 6 296 chunks and 1.46 MB. That index is sent with
+ * every variation of every catalog.
+ *
+ * Only where the samples lie in the file changes. They are the same bytes with the same
+ * timestamps, flags and order within their track: the packet tables and the encoded-frame
+ * checksums of a grouped file and an ungrouped one are equal.
+ *
+ * Off unless a caller asks (`groupSamples`): a file grouped this way has not been seen in
+ * Facebook on its own, so a result is laid out the way release 1.8.1 laid it out.
+ */
+export const GROUPED_SAMPLES = ['-chunk_duration', '1000000'] as const;
+
 export interface ConcatOptions {
   listPath: string;
   output: string;
   /** Ask FFmpeg for machine-readable progress on stdout while it joins. */
   progress?: boolean;
+  /** Write a second of each track to a chunk (see GROUPED_SAMPLES). Off unless asked. */
+  groupSamples?: boolean;
+}
+
+export interface RemovalCopyOptions {
+  /** The prepared body, which is the whole result when the screens are taken away. */
+  input: string;
+  output: string;
+  /** Ask FFmpeg for machine-readable progress on stdout while it copies. */
+  progress?: boolean;
+  /** Write a second of each track to a chunk (see GROUPED_SAMPLES). Off unless asked. */
+  groupSamples?: boolean;
+}
+
+/**
+ * Removing the stitching: the prepared body is the result, copied out rather than used in
+ * place, so the cached body is never the file that gets renamed away.
+ */
+export function buildRemovalCopyArgs(options: RemovalCopyOptions): string[] {
+  return [
+    ...BASE,
+    '-i',
+    options.input,
+    '-map',
+    '0',
+    '-c',
+    'copy',
+    ...(options.groupSamples ? GROUPED_SAMPLES : []),
+    '-movflags',
+    '+faststart',
+    ...(options.progress ? ['-progress', 'pipe:1', '-nostats'] : []),
+    options.output
+  ];
 }
 
 /**
@@ -547,6 +638,7 @@ export function buildConcatArgs(options: ConcatOptions): string[] {
     '-c',
     'copy',
     ...MOVIE_TIMESCALE,
+    ...(options.groupSamples ? GROUPED_SAMPLES : []),
     '-movflags',
     '+faststart',
     // Machine-readable progress on stdout, so the join — the longest part of a
