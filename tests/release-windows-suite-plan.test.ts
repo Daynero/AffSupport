@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { UNIT_SUITE_SHARDS, selectShards } from '../scripts/lib/unit-suite-shards.mjs';
 import { itRequiring, requirePlatform } from './support/requires.js';
+import { removeTemporaryDirectory } from './support/temp-dir.js';
 
 /**
  * The release runner starts `release-windows.yml` from `main`, whatever commit it
@@ -77,7 +78,7 @@ const decide = async (cwd: string, shards: string) => {
 };
 
 afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true });
+  for (const dir of made.splice(0)) await removeTemporaryDirectory(dir);
 });
 
 describe('the Windows workflow asks the source whether it splits its suite', () => {
