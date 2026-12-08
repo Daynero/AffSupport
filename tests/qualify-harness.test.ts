@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,6 +23,7 @@ import {
   describeState,
   exitCode,
   localRuns,
+  ownedPackages,
   planPhases,
   readState,
   runQualification
@@ -877,7 +879,11 @@ describe('qualification of a release, as one command', () => {
   it('strips the bundled node while it is still signed, as the production packager does', async () => {
     // The second hosted fixture build stopped here on all five builds: on macOS 15 a file
     // codesign has unsigned is one strip refuses. The production packager had met it first.
-    for (const script of ['scripts/package-beta-mac.sh', 'scripts/package-mac.sh']) {
+    for (const script of [
+      'scripts/package-beta-mac.sh',
+      'scripts/package-dev-mac.sh',
+      'scripts/package-mac.sh'
+    ]) {
       const packager = await readFile(script, 'utf8');
       const runtime = '"$app/Contents/Resources/runtime/node"';
       const stripped = packager.indexOf(`/usr/bin/strip -x ${runtime}`);
@@ -885,6 +891,15 @@ describe('qualification of a release, as one command', () => {
       expect(stripped).toBeGreaterThan(-1);
       expect(unsigned).toBeGreaterThan(stripped);
     }
+  });
+
+  it('deletes a draft without asking gh to clean up a tag a draft never has', async () => {
+    // `gh release delete --cleanup-tag` deletes a draft and then fails on its missing tag:
+    // twice a qualification's draft was gone while its deletion was reported as failed.
+    const tool = await readFile('scripts/qualify/fixtures-release.mjs', 'utf8');
+    expect(tool).not.toContain("'--cleanup-tag'");
+    expect(tool).toContain("if (existed) gh(['release', 'delete', tag, '--yes']);");
+    expect(tool).toContain('const tagRemoved = removeTag(tag);');
   });
 
   it('finds a published package where a release keeps it, and refuses to guess', async () => {
@@ -1176,6 +1191,45 @@ describe('qualification of a release, as one command', () => {
     expect(exitCode({ finished: false, failed: ['trust', 'record'], state: state(refused) })).toBe(
       1
     );
+  });
+
+  it('removes the packages only when they are a copy under its own root, and only after the proofs', async () => {
+    const mine = path.join(root, 'q/packages');
+    expect(ownedPackages(path.join(root, 'q'), mine)).toBe(true);
+    expect(ownedPackages(path.join(root, 'q'), path.join(root, 'q'))).toBe(false);
+    expect(ownedPackages(path.join(root, 'q'), path.join(root, 'release'))).toBe(false);
+    expect(ownedPackages(path.join(root, 'q'), path.join(root, 'q/../release'))).toBe(false);
+    expect(ownedPackages(path.join(root, 'q'), undefined)).toBe(false);
+
+    // A release's own directory is refused before anything is asked of anyone.
+    const refused = stand();
+    await put('release/stable.json', '{}');
+    await expect(
+      go(refused.run, { packages: path.join(root, 'release'), 'packages-owned': true })
+    ).rejects.toThrow('QUALIFY_RELEASE_PACKAGES_NOT_UNDER_ROOT');
+    expect(refused.asked).toEqual([]);
+    expect(existsSync(path.join(root, 'release/stable.json'))).toBe(true);
+
+    // Without the flag nothing is removed, though the proofs were made.
+    await put('q/packages/stable.json', '{}');
+    const kept = stand();
+    await go(kept.run, { packages: mine });
+    expect(kept.asked.some(line => line.includes('qualify.mjs trust'))).toBe(true);
+    expect(existsSync(mine)).toBe(true);
+    await rm(path.join(root, 'q/state.json'));
+
+    // With it: there while the proofs are made, gone when they are.
+    let seen = false;
+    const { run } = stand(line => {
+      if (line.includes('qualify.mjs trust')) seen = existsSync(mine);
+      return undefined;
+    });
+    const result = await go(run, { packages: mine, 'packages-owned': true });
+    expect(seen).toBe(true);
+    expect(result.finished).toBe(true);
+    expect(existsSync(mine)).toBe(false);
+    const state = JSON.parse(await readFile(path.join(root, 'q/state.json'), 'utf8'));
+    expect(state.phases.trust).toMatchObject({ status: 'done', packages: 'removed' });
   });
 
   it('refuses a root that holds another source, and a run without where to put the record', async () => {
