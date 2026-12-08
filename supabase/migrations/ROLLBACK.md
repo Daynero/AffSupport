@@ -4838,3 +4838,13 @@ recreate the seven functions from their production bodies as they were before (s
 `pg_get_functiondef` on 2026-12-08), then drop the four helpers. A catalog whose video a spare
 took over keeps it (the old publication is not repeated by itself); publishing from the manager
 again writes the old target back.
+
+## 20261231700000 — the catalog manager's snapshot within its time limit
+
+Sets `private.catalog_round_sets(uuid)` to `rows 2`, and patches at anchored seams (marked
+`20261231700000`) `public.list_team_catalog_manager_snapshot` (the video generation once a
+catalog: `offset 0` in its lateral) and `public.list_team_catalog_update_profiles` (one
+`jsonb_to_record` of the settings snapshot, one lateral look at the spare, the visible re-stitch
+error asked only of a catalog with a job). Answers are unchanged. Undo: `alter function
+private.catalog_round_sets(uuid) rows 1000;` and recreate the two functions from their production
+bodies saved with `pg_get_functiondef` on 2026-12-08 (md5 `036d09ba…` and `90f72436…`).
