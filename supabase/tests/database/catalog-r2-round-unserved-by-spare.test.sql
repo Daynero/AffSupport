@@ -116,6 +116,10 @@ select is(pg_temp.jobs(), 1::bigint, 'a new video is asked for');
 select is(pg_temp.claim_round()->>'missed', 'true', 'and the round waits for it');
 
 -- 2. Three variations (the production case): no spare, no wait ----------------------------------
+-- The round is open; from here no member's computer works in the background, so 20261231761000
+-- (which re-stitches each creative of such a round on one) leaves these rounds as this migration
+-- does (catalog-r2-round-restitches-each-creative.test.sql covers the other case).
+delete from private.team_recovery_delegations where team_id = pg_temp.team();
 update public.team_catalog_update_profiles set video_variant_count=3 where catalog_material_id=pg_temp.catalog();
 select pg_temp.round_variants(3);
 select is(private.catalog_r2_spare_unserved(pg_temp.catalog()), true, 'three variations: no spare serves the catalog');
