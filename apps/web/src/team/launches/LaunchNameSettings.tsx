@@ -968,11 +968,7 @@ export function LaunchNameSettings({
                 <Alert color="warning" live="status" className="mb-3">
                   {t('launchNameCatalogVariantAfterMarker', {
                     example: catalogFileName(
-                      renderLaunchName(
-                        catalog ?? defaultCatalogBlocks,
-                        catalogExample,
-                        512
-                      ).name
+                      renderLaunchName(catalog ?? defaultCatalogBlocks, catalogExample, 512).name
                     )
                   })}
                 </Alert>
