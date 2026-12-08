@@ -797,7 +797,7 @@ export const en = {
     'The batch leaves the list, and catalogs not made yet will not be made. Catalogs already made stay in the catalog manager.',
   quickCatalogBatchDeleteBodyR2:
     'The batch leaves the list together with every catalog it made. Their links stop working. This cannot be undone.',
-  quickCatalogRemoveRow: 'Remove catalog {number}',
+  quickCatalogRemoveRow: 'Delete catalog {number}',
   quickCatalogClose: 'Close',
   quickCatalogCopyAll: 'Copy all links',
   quickCatalogCopyAllFailed: 'Could not copy',

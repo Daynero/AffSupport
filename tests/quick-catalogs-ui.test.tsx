@@ -247,14 +247,17 @@ it('removes one row at once, before the server answers (US2.6)', async () => {
   renderCatalogs();
   expect(await screen.findByText('A_v1_catalog')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Cancel all (ready: 1)' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Remove catalog 2' }));
+  const deleteButton = screen.getByRole('button', { name: 'Delete catalog 2' });
+  // Deleting, not dismissing: a trash can, never a cross.
+  expect(deleteButton.querySelector('svg.lucide-trash-2')).toBeTruthy();
+  fireEvent.click(deleteButton);
   expect(screen.getByText('Canceled')).toBeTruthy();
   expect(api.cancelRow).toHaveBeenCalledWith(TEAM, ACTOR, KEY, 2);
   // Every row is now settled: the batch is done and offers a new one, or just closing.
   expect(screen.getByRole('button', { name: 'New batch' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
   await act(async () => answer(twoRows('canceled')));
-  expect(screen.queryByRole('button', { name: 'Remove catalog 2' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Delete catalog 2' })).toBeNull();
   rememberSpaceBackend(TEAM, 'drive');
 });
 

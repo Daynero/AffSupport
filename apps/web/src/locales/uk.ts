@@ -792,7 +792,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Запуск зникне зі списку, а ще не створені каталоги створюватись не будуть. Уже створені каталоги лишаться в менеджері каталогів.',
   quickCatalogBatchDeleteBodyR2:
     'Запуск зникне зі списку разом з усіма каталогами, які він створив. Посилання на них перестануть працювати. Повернути не вийде.',
-  quickCatalogRemoveRow: 'Прибрати каталог {number}',
+  quickCatalogRemoveRow: 'Видалити каталог {number}',
   quickCatalogClose: 'Закрити',
   quickCatalogCopyAll: 'Копіювати всі посилання',
   quickCatalogCopyAllFailed: 'Не вдалося скопіювати',

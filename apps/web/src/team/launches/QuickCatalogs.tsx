@@ -1,6 +1,6 @@
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useRestitchExecutor } from './useRestitchExecutor';
-import { Check, Copy, Pencil, RotateCcw, Split, Table2, Trash2, X } from 'lucide-react';
+import { Check, Copy, Pencil, RotateCcw, Split, Table2, Trash2 } from 'lucide-react';
 import { CatalogSheetEditor } from '../catalog-updater/CatalogSheetEditor';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
@@ -1119,7 +1119,7 @@ export function QuickCatalogs({
                             label={t('quickCatalogRemoveRow', { number: row.ordinal })}
                             onClick={() => void cancelRow(row.ordinal)}
                           >
-                            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                            <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                           </IconButton>
                         )}
                       </div>
