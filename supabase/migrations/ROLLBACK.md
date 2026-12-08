@@ -4943,6 +4943,16 @@ digest to its ETag and, under `space-1`, the last MD5 to MD5 over the digests. U
    `sha256 ~ '^[0-9a-f]{64}$'`).
 4. Delete the migration's row; only then deploy an older `catalog-video-r2`.
 
+## 20261231760000 — a round no R2 spare serves neither orders one nor waits for it
+
+Adds `private.catalog_r2_spare_unserved(uuid)` and patches two functions at one seam each (marked
+`20261231760000`): `private.catalog_wants_restitch` (no spare is ordered for an R2 catalog of
+several creatives or variations) and `private.claim_catalog_updater_items` (a person's round of
+it is taken without waiting for a spare). Undo: recreate the two functions from their production
+bodies as they were before (saved with `pg_get_functiondef` on 2026-12-08), then drop the
+predicate. The migration writes no rows, so nothing else is to be put back; the next sync orders a
+spare for such catalogs again.
+
 ## 20261231800000 — the catalog manager finds every catalog's video set at once
 
 Adds `private.catalog_registry_video_set_ids(uuid)` (each catalog's set, found the four ways
