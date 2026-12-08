@@ -469,7 +469,9 @@ export async function runCase(run, context) {
       });
       note('bundle signature after run: valid');
     } catch (error) {
-      note(`bundle after run: ${String(error.message).slice(0, 200)}`);
+      note(
+        `bundle after run: ${(error instanceof Error ? error.message : String(error)).slice(0, 200)}`
+      );
     }
     return { run: name, captureExit, directory };
   } finally {

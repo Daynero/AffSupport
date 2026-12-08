@@ -11,7 +11,8 @@ const osa = script => {
       timeout: 10_000
     }).trim();
   } catch (error) {
-    return `error: ${String(error.stderr ?? error.message)
+    const failed = /** @type {{stderr?: string, message?: string}} */ (error);
+    return `error: ${String(failed.stderr ?? failed.message)
       .trim()
       .slice(0, 200)}`;
   }
