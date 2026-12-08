@@ -68,9 +68,7 @@ export function LaunchStoppedResult({
     <Card>
       <div className="flex min-w-0 flex-col items-start gap-3">
         <strong>{t(silentComputer ? 'computerStoppedTitle' : 'launchesStoppedTitle')}</strong>
-        <p className="m-0 text-label text-ink-muted">
-          {t(silentComputer ? 'computerStoppedHelp' : 'launchesStoppedHelp')}
-        </p>
+        <p className="m-0 text-label text-ink-muted">{t('launchesStoppedHelp')}</p>
         <Button color="neutral" onClick={onSettings}>
           {t('launchesStoppedSettings')}
         </Button>
