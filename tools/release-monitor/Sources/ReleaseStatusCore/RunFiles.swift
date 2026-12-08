@@ -53,6 +53,15 @@ public struct JournalEvent: Equatable {
   public var target: String?
   /// `macos_scratch`: `image` for the disk image; none for the app.
   public var part: String?
+  /// `macos_scratch` and `macos_scratch_waiting`: room on the internal disk.
+  public var freeBytes: Double? = nil
+  public var neededBytes: Double? = nil
+  /// Room already promised to another target's disk image.
+  public var promisedBytes: Double? = nil
+  /// `macos_scratch`: how long the target waited for room first.
+  public var waitedMs: Double? = nil
+  /// `macos_scratch_waiting`: the targets whose room it waits for.
+  public var waitingFor: [String]? = nil
 
   public init(
     sequence: Int, type: String, timestamp: Date, stepId: String? = nil,
@@ -325,6 +334,14 @@ public enum RunFileReader {
           target: payload["target"] as? String,
           part: payload["part"] as? String
         ))
+      if type.hasPrefix("macos_scratch") {
+        let number = { (key: String) in (payload[key] as? NSNumber)?.doubleValue }
+        events[events.count - 1].freeBytes = number("freeBytes")
+        events[events.count - 1].neededBytes = number("neededBytes")
+        events[events.count - 1].promisedBytes = number("promisedBytes")
+        events[events.count - 1].waitedMs = number("waitedMs")
+        events[events.count - 1].waitingFor = payload["for"] as? [String]
+      }
     }
     return events
   }

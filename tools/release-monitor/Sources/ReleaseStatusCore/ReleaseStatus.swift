@@ -197,7 +197,9 @@ public enum StatusDeriver {
     var earlyRemoteAt: [String: Date] = [:]
     var remoteDone = Set<String>()
     var laneDoneAt: [String: Date] = [:]
-    var slowTargets: [String: String] = [:]
+    var slowTargets: [String: JournalEvent] = [:]
+    // A target waiting for another's room on the internal disk (at most 6 min).
+    var roomWaits: [String: JournalEvent] = [:]
     var openSubsteps: [String: [String: Int]] = [:]
     var substepCount = 0
     var remoteFailure: (index: Int, event: JournalEvent)?
@@ -303,8 +305,11 @@ public enum StatusDeriver {
         // `part: image` is the disk image's place; without it, the app's.
         if let target = event.target {
           let key = target + "/" + (event.part ?? "app")
-          if event.whereRuns == "release" { slowTargets[key] = event.reason ?? "" } else { slowTargets[key] = nil }
+          slowTargets[key] = event.whereRuns == "release" ? event : nil
+          if event.part == nil { roomWaits[target] = nil }
         }
+      case "macos_scratch_waiting":
+        if let target = event.target { roomWaits[target] = event }
       case "qualification_skipped":
         advisories.removeAll { $0.code == "QUALIFICATION_SKIPPED" }
         advisories.append(Advisory(
@@ -487,7 +492,8 @@ public enum StatusDeriver {
     }
     status.advisories = advisories
     if !slowTargets.isEmpty, !done.contains("macos_package") {
-      let why = slowTargets.values.first { !$0.isEmpty }
+      // The app's own event says why; the image's follows from it.
+      let why = slowTargets.sorted { $0.key < $1.key }.lazy.compactMap { Wording.scratchSlowWhy($0.value) }.first
       status.advisories.append(Advisory(
         code: "MACOS_SCRATCH_SLOW",
         reason: "Крок Mac іде повільним шляхом: у теці релізу на LaCie, а не на внутрішньому диску.",
@@ -603,6 +609,12 @@ public enum StatusDeriver {
     status.detail = Wording.stepDetail(
       currentId, remote: remote.contains(currentId) && !remoteDone.contains(currentId),
       substep: innermost, laned: lanedSteps.contains(currentId))
+    // While the other architecture is with Apple, a waiting one is what this Mac is about.
+    if currentId == "macos_package", innermost.map({ $0.hasPrefix("notarize") }) ?? true,
+      let wait = roomWaits.sorted(by: { $0.key < $1.key }).first?.value
+    {
+      status.detail = Wording.scratchWait(wait)
+    }
     if let attempt = retry[currentId] {
       status.detail = "Відновлюю після збою (спроба \(attempt.attempt) з \(attempt.max))"
     }
