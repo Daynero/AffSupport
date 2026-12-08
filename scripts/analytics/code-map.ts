@@ -659,6 +659,16 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     check:
       'A copied body ended gapMs apart from its sound and was copied again with the sound fitted; at names the part. A body_recovery_started after it means the fit did not pass and the picture was re-encoded.'
   },
+  'stitcher:result_body_first': {
+    files: [AGENT_STITCH_PIPELINE],
+    check:
+      'Only on a computer with SOTY_RESTITCH_BODY_FIRST=1 and an R2 source. applied=false keeps the joined file, index first; reason says why (small: the body is under one upload part).'
+  },
+  'stitcher:result_repeats_shared': {
+    files: [AGENT_STITCH_PIPELINE],
+    check:
+      'Only on a computer with SOTY_RESTITCH_SHARED_SAMPLES=1 and an R2 source. applied=true: the result holds each repeated run of samples once and is sharedMiB shorter. applied=false keeps what was there; reason says why (small: under 1 MiB repeats; check: the shorter file did not read back as the joined one).'
+  },
   'stitcher:pipeline_stage_started': {
     files: [AGENT_STITCH_PIPELINE, AGENT_STITCH_SILENCE, AGENT_STITCH_BODY],
     check:

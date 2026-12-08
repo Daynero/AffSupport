@@ -17,6 +17,9 @@
  *   so a transfer that broke off resumes with the parts that were missing, on the same upload.
  *   An ETag that is not the part's MD5 stops the upload before anything is committed. The
  *   server completes the upload from R2's own part list at `/process/output/finalize`.
+ *   A part whose bytes this computer has already put into a space is not sent again where the
+ *   storage offers it: `/process/output/copy` has R2 copy it from the object that holds it.
+ *   A part another upload of this computer is sending right now is waited for, then copied.
  *
  * Nothing here logs a URL: the files URL carries a read grant and the part URLs a signature.
  */
@@ -54,6 +57,14 @@ const MAX_TRANSFER_BYTES = SPACE_STORAGE_LIMITS.maxObjectBytes;
 const MAX_SOURCE_REFRESHES = 48;
 const MAX_PART_ATTEMPTS = 4;
 const OUTPUT_UPLOAD_PROTOCOL = 3;
+/** The version of `/process/output/copy` this agent speaks; a server names its own at the start. */
+const PART_COPY_PROTOCOL = 1;
+/** Copy calls one upload may make: each spends a use of the output ticket. */
+const MAX_COPY_CALLS = 8;
+/** Parts remembered as being in a space: 16 MiB each, so the last 32 GiB put there. */
+const HELD_PARTS_MAX = 2048;
+/** How long an upload waits for another one that is sending the same part, before sending it. */
+const ARRIVING_WAIT_MS = 5 * 60_000;
 
 /** True for the address of `space-storage/agent/source`, which only an R2 space hands out. */
 export function isSpaceAgentSourceUrl(value: string): boolean {
@@ -84,6 +95,14 @@ export interface SpaceTransferOptions {
   /** How many threads the power governor allows; null when it sets no limit. */
   threadBudget?: () => number | null;
   retryDelayMs?: number;
+  /** The longest an upload waits for another upload of the same part (five minutes). */
+  arrivingWaitMs?: number;
+}
+
+/** An output on its way into a space; `over` ends when its upload does, whichever way. */
+interface Arrival {
+  contentId: string;
+  over: Promise<void>;
 }
 
 interface SpaceSource {
@@ -108,6 +127,7 @@ export class SpaceR2Transfer {
   readonly #sourceCache: Pick<TeamSourceCache, 'placeContent' | 'keepContent'> | null;
   readonly #threadBudget: () => number | null;
   readonly #retryDelayMs: number;
+  readonly #arrivingWaitMs: number;
   /**
    * Sources being read from R2 right now, by content. Variations of one video handed over
    * together each asked for it at the same moment, found the cache empty and read it whole —
@@ -115,6 +135,27 @@ export class SpaceR2Transfer {
    * first and are placed from the cache it fills; if that read fails they read for themselves.
    */
   readonly #reading = new Map<string, Promise<void>>();
+  /**
+   * Parts of the outputs this computer has put into spaces, by what they are (address of the
+   * storage, length, MD5), each with the object and the offset the same bytes lie at.
+   *
+   * Every variation of a re-stitched video carries the same body, and laid out first in the
+   * file that body is whole parts. A storage that can copy asks nothing of the link for them:
+   * it takes the bytes from the variation it already holds. This is only where to look — the
+   * storage counts a part as copied when the MD5 R2 computes for it is the one declared here,
+   * and a part it does not copy is uploaded like any other.
+   */
+  readonly #held = new Map<string, { contentId: string; offset: number }>();
+  /**
+   * Parts on their way into a space right now, by what they are, each with the output whose
+   * upload is sending them.
+   *
+   * Variations are handed over three at a time, and the first three of a video all start
+   * before any of them is in the space: with nothing to copy from, each sent the same body.
+   * So the second and the third send what is their own, wait for the first, and have the body
+   * copied. If the first fails, or is not over in time, they send the body themselves.
+   */
+  readonly #arriving = new Map<string, Arrival>();
 
   constructor(options: SpaceTransferOptions = {}) {
     this.#fetch = options.fetchImpl ?? fetch;
@@ -125,6 +166,7 @@ export class SpaceR2Transfer {
     this.#threadBudget =
       options.threadBudget ?? (() => activeGovernorOrNull()?.budget().threadBudget ?? null);
     this.#retryDelayMs = options.retryDelayMs ?? 1000;
+    this.#arrivingWaitMs = options.arrivingWaitMs ?? ARRIVING_WAIT_MS;
   }
 
   // Source ----------------------------------------------------------------------------------
@@ -333,42 +375,141 @@ export class SpaceR2Transfer {
     if (!isRecord(started) || typeof started.uploadId !== 'string')
       throw new Error('INVALID_RESPONSE');
     const uploadId = started.uploadId;
-    if (started.kind === 'session') {
-      if (started.partCount !== facts.partMd5s.length) throw new Error('INVALID_RESPONSE');
-      await this.#uploadParts(request, base, uploadId, facts, signal);
-    } else if (started.kind !== 'exists') {
-      throw new Error('INVALID_RESPONSE');
+    let over = () => {};
+    const arrival: Arrival = {
+      contentId: facts.contentId,
+      over: new Promise<void>(resolve => (over = resolve))
+    };
+    try {
+      if (started.kind === 'session') {
+        if (started.partCount !== facts.partMd5s.length) throw new Error('INVALID_RESPONSE');
+        await this.#uploadParts(
+          request,
+          base,
+          uploadId,
+          facts,
+          partCopyOf(started.partCopy),
+          arrival,
+          signal
+        );
+      } else if (started.kind !== 'exists') {
+        throw new Error('INVALID_RESPONSE');
+      }
+      const finalized = await this.#finalize(
+        `${base}/process/output/finalize`,
+        {
+          operationId: request.operationId,
+          ticket,
+          uploadId,
+          ...(request.audioFingerprint && /^[a-f0-9]{64}$/u.test(request.audioFingerprint)
+            ? { audioFingerprint: request.audioFingerprint }
+            : {}),
+          // 071 on R2: a background re-stitch's finding, bound to the content id it read.
+          ...(request.restitchPrep ? { restitchPrep: request.restitchPrep } : {})
+        },
+        signal
+      );
+      if (
+        !isRecord(finalized) ||
+        finalized.operationId !== request.operationId ||
+        !['succeeded', 'failed', 'canceled'].includes(String(finalized.state)) ||
+        (finalized.materialId !== null && typeof finalized.materialId !== 'string') ||
+        typeof finalized.reused !== 'boolean'
+      )
+        throw new Error('INVALID_RESPONSE');
+      await rm(this.#journalPath(request.operationId), { force: true }).catch(() => undefined);
+      // 079 US6.3: the poster and thumbnails of this content are made next (a derivative job
+      // keyed by the same content id). Kept here, the job reads this file instead of
+      // downloading back from R2 what was uploaded a moment ago. The cache's own cap and
+      // eviction bound the disk; a file it cannot keep is simply downloaded as before.
+      if (finalized.state === 'succeeded') {
+        await this.#sourceCache?.keepContent(facts.contentId, request.sizeBytes, request.file);
+        this.#remember(base, request.sizeBytes, facts);
+      }
+      return finalized as unknown as TeamFileOperationResult;
+    } finally {
+      // Remembered or not, the parts are no longer on their way: whoever waited goes on.
+      for (const [key, sending] of this.#arriving)
+        if (sending === arrival) this.#arriving.delete(key);
+      over();
     }
-    const finalized = await this.#finalize(
-      `${base}/process/output/finalize`,
-      {
-        operationId: request.operationId,
-        ticket,
-        uploadId,
-        ...(request.audioFingerprint && /^[a-f0-9]{64}$/u.test(request.audioFingerprint)
-          ? { audioFingerprint: request.audioFingerprint }
-          : {}),
-        // 071 on R2: a background re-stitch's finding, bound to the content id it read.
-        ...(request.restitchPrep ? { restitchPrep: request.restitchPrep } : {})
-      },
-      signal
-    );
-    if (
-      !isRecord(finalized) ||
-      finalized.operationId !== request.operationId ||
-      !['succeeded', 'failed', 'canceled'].includes(String(finalized.state)) ||
-      (finalized.materialId !== null && typeof finalized.materialId !== 'string') ||
-      typeof finalized.reused !== 'boolean'
-    )
-      throw new Error('INVALID_RESPONSE');
-    await rm(this.#journalPath(request.operationId), { force: true }).catch(() => undefined);
-    // 079 US6.3: the poster and thumbnails of this content are made next (a derivative job
-    // keyed by the same content id). Kept here, the job reads this file instead of
-    // downloading back from R2 what was uploaded a moment ago. The cache's own cap and
-    // eviction bound the disk; a file it cannot keep is simply downloaded as before.
-    if (finalized.state === 'succeeded')
-      await this.#sourceCache?.keepContent(facts.contentId, request.sizeBytes, request.file);
-    return finalized as unknown as TeamFileOperationResult;
+  }
+
+  /** The parts of an object that is now in the space, as places to copy the same bytes from. */
+  #remember(base: string, sizeBytes: number, facts: { partMd5s: string[]; contentId: string }) {
+    facts.partMd5s.forEach((md5, index) => {
+      const range = spacePartRange(sizeBytes, index + 1);
+      const key = heldPartKey(base, range.bytes, md5);
+      // Re-inserted, so the map's own order is "least recently put there first".
+      this.#held.delete(key);
+      this.#held.set(key, { contentId: facts.contentId, offset: range.start });
+    });
+    for (const key of this.#held.keys()) {
+      if (this.#held.size <= HELD_PARTS_MAX) break;
+      this.#held.delete(key);
+    }
+  }
+
+  /**
+   * Asks the storage to make, from objects it already holds, the parts this computer has put
+   * there before. Answers the parts it made. Never a reason to fail: a refusal, a lost answer
+   * or a part that is no longer where it was leaves that part to be uploaded.
+   */
+  async #copyHeldParts(
+    request: TeamResultUploadRequest,
+    base: string,
+    uploadId: string,
+    contentId: string,
+    missing: readonly { partNumber: number; md5: string }[],
+    batchSize: number,
+    signal: AbortSignal
+  ): Promise<Set<number>> {
+    const candidates = missing
+      .flatMap(part => {
+        const key = heldPartKey(
+          base,
+          spacePartRange(request.sizeBytes, part.partNumber).bytes,
+          part.md5
+        );
+        const source = this.#held.get(key);
+        return source && source.contentId !== contentId ? [{ ...part, key, source }] : [];
+      })
+      .slice(0, batchSize * MAX_COPY_CALLS);
+    const copied = new Set<number>();
+    for (let index = 0; index < candidates.length; index += batchSize) {
+      const batch = candidates.slice(index, index + batchSize);
+      let value: unknown;
+      try {
+        value = await this.#edge(
+          `${base}/process/output/copy`,
+          {
+            operationId: request.operationId,
+            ticket: request.finalizeGrant.ticket,
+            uploadId,
+            parts: batch.map(part => ({
+              partNumber: part.partNumber,
+              md5: part.md5,
+              source: part.source
+            }))
+          },
+          signal
+        );
+      } catch {
+        throwIfAborted(signal);
+        break;
+      }
+      const made = new Set<number>();
+      if (isRecord(value) && Array.isArray(value.parts))
+        for (const part of value.parts)
+          if (isRecord(part) && part.copied === true && Number.isSafeInteger(part.partNumber))
+            made.add(part.partNumber as number);
+      for (const part of batch) {
+        if (made.has(part.partNumber)) copied.add(part.partNumber);
+        // Not there any more (the object was removed, or it is another space): not asked again.
+        else this.#held.delete(part.key);
+      }
+    }
+    return copied;
   }
 
   async #uploadParts(
@@ -376,6 +517,8 @@ export class SpaceR2Transfer {
     base: string,
     uploadId: string,
     facts: { partMd5s: string[]; contentId: string },
+    copyBatch: number | null,
+    arrival: Arrival,
     signal: AbortSignal
   ): Promise<void> {
     const journal = await this.#readJournal(request.operationId, {
@@ -383,57 +526,130 @@ export class SpaceR2Transfer {
       bytes: request.sizeBytes,
       uploadId
     });
-    const missing = facts.partMd5s
+    let missing = facts.partMd5s
       .map((md5, index) => ({ partNumber: index + 1, md5 }))
       .filter(part => journal.etags[String(part.partNumber)] !== part.md5);
     const total = facts.partMd5s.length;
     let completed = total - missing.length;
     request.onProgress?.(completed, total);
+    const copyHeld = async (parts: readonly { partNumber: number; md5: string }[]) => {
+      if (copyBatch === null || parts.length === 0) return parts;
+      const copied = await this.#copyHeldParts(
+        request,
+        base,
+        uploadId,
+        facts.contentId,
+        parts,
+        copyBatch,
+        signal
+      );
+      if (copied.size === 0) return parts;
+      // Acknowledged like an uploaded part: R2 holds it under the MD5 named here.
+      for (const part of parts)
+        if (copied.has(part.partNumber)) journal.etags[String(part.partNumber)] = part.md5;
+      await this.#writeJournal(journal);
+      completed += copied.size;
+      request.onProgress?.(completed, total);
+      return parts.filter(part => !copied.has(part.partNumber));
+    };
+    missing = [...(await copyHeld(missing))];
+    // What another upload is sending right now is left for later; the rest is this upload's
+    // to send, and is said to be on its way. No `await` between the look and the claim.
+    const later: { partNumber: number; md5: string; over: Promise<void> }[] = [];
+    if (copyBatch !== null) {
+      const own: typeof missing = [];
+      for (const part of missing) {
+        const key = heldPartKey(
+          base,
+          spacePartRange(request.sizeBytes, part.partNumber).bytes,
+          part.md5
+        );
+        const sending = this.#arriving.get(key);
+        if (sending && sending.contentId !== facts.contentId) {
+          later.push({ ...part, over: sending.over });
+          continue;
+        }
+        if (!sending) this.#arriving.set(key, arrival);
+        own.push(part);
+      }
+      missing = own;
+    }
     const handle = await open(request.file, 'r');
     try {
-      for (let index = 0; index < missing.length; index += SPACE_STORAGE_LIMITS.partUrlBatch) {
-        const batch = missing.slice(index, index + SPACE_STORAGE_LIMITS.partUrlBatch);
-        let urls = await this.#signParts(base, request, uploadId, batch, signal);
-        const queue = [...batch];
-        const width = this.#concurrency();
-        let resigned = false;
-        const worker = async () => {
-          while (queue.length > 0) {
-            throwIfAborted(signal);
-            const part = queue.shift()!;
-            let attempts = 0;
-            for (;;) {
-              attempts += 1;
-              const outcome = await this.#putPart(
-                handle,
-                request.sizeBytes,
-                part,
-                urls.get(part.partNumber)!,
-                signal
-              );
-              if (outcome === 'ok') break;
-              if (outcome === 'expired' && !resigned) {
-                // The signed URLs lapsed (10 minutes) under a slow link: sign what is left once.
-                resigned = true;
-                urls = await this.#signParts(base, request, uploadId, [part, ...queue], signal);
-                continue;
+      const send = async (parts: readonly { partNumber: number; md5: string }[]) => {
+        for (let index = 0; index < parts.length; index += SPACE_STORAGE_LIMITS.partUrlBatch) {
+          const batch = parts.slice(index, index + SPACE_STORAGE_LIMITS.partUrlBatch);
+          let urls = await this.#signParts(base, request, uploadId, batch, signal);
+          const queue = [...batch];
+          const width = this.#concurrency();
+          let resigned = false;
+          const worker = async () => {
+            while (queue.length > 0) {
+              throwIfAborted(signal);
+              const part = queue.shift()!;
+              let attempts = 0;
+              for (;;) {
+                attempts += 1;
+                const outcome = await this.#putPart(
+                  handle,
+                  request.sizeBytes,
+                  part,
+                  urls.get(part.partNumber)!,
+                  signal
+                );
+                if (outcome === 'ok') break;
+                if (outcome === 'expired' && !resigned) {
+                  // The signed URLs lapsed (10 minutes) under a slow link: sign what is left once.
+                  resigned = true;
+                  urls = await this.#signParts(base, request, uploadId, [part, ...queue], signal);
+                  continue;
+                }
+                if (outcome === 'mismatch') throw fixed('CHECKSUM_MISMATCH');
+                if (attempts >= MAX_PART_ATTEMPTS || outcome === 'expired')
+                  throw new Error('STORAGE_UNAVAILABLE');
+                await pause(this.#retryDelayMs * Math.min(attempts, 2), signal);
               }
-              if (outcome === 'mismatch') throw fixed('CHECKSUM_MISMATCH');
-              if (attempts >= MAX_PART_ATTEMPTS || outcome === 'expired')
-                throw new Error('STORAGE_UNAVAILABLE');
-              await pause(this.#retryDelayMs * Math.min(attempts, 2), signal);
+              journal.etags[String(part.partNumber)] = part.md5;
+              await this.#writeJournal(journal);
+              completed += 1;
+              request.onProgress?.(completed, total);
             }
-            journal.etags[String(part.partNumber)] = part.md5;
-            await this.#writeJournal(journal);
-            completed += 1;
-            request.onProgress?.(completed, total);
-          }
-        };
-        await Promise.all(Array.from({ length: Math.min(width, batch.length) }, worker));
+          };
+          await Promise.all(Array.from({ length: Math.min(width, batch.length) }, worker));
+        }
+      };
+      await send(missing);
+      if (later.length > 0) {
+        await this.#arrived(
+          later.map(part => part.over),
+          signal
+        );
+        // In the space now, if that upload ended well; sent from here if it did not.
+        await send(await copyHeld(later));
       }
     } finally {
       await handle.close().catch(() => undefined);
     }
+  }
+
+  /** Waits for uploads of other outputs to be over, and no longer than this computer will. */
+  async #arrived(over: readonly Promise<void>[], signal: AbortSignal): Promise<void> {
+    throwIfAborted(signal);
+    const limit = new AbortController();
+    const stop = () => limit.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      await Promise.race([
+        Promise.all(over),
+        delay(this.#arrivingWaitMs, undefined, { signal: limit.signal })
+      ]);
+    } catch {
+      // The run was cancelled while it waited: told below.
+    } finally {
+      signal.removeEventListener('abort', stop);
+      limit.abort();
+    }
+    throwIfAborted(signal);
   }
 
   /** ≤4 parts at once (FR-017), fewer while the power governor holds the threads down. */
@@ -627,6 +843,19 @@ export class SpaceR2Transfer {
       throw new Error('INVALID_RESPONSE');
     return payload.value;
   }
+}
+
+function heldPartKey(base: string, bytes: number, md5: string): string {
+  return `${base}|${bytes}|${md5}`;
+}
+
+/** How many parts one copy call may name, when the storage offers copies this agent speaks. */
+function partCopyOf(value: unknown): number | null {
+  if (!isRecord(value) || value.version !== PART_COPY_PROTOCOL) return null;
+  const batch = value.batch;
+  return typeof batch === 'number' && Number.isSafeInteger(batch) && batch >= 1
+    ? Math.min(batch, SPACE_STORAGE_LIMITS.partUrlBatch)
+    : null;
 }
 
 // Node's bundled Undici can terminate the process if the peer ends a socket while
