@@ -8,12 +8,26 @@ const system = value => {
   return normalized.startsWith('/usr/lib/') || normalized.startsWith('/System/Library/');
 };
 const relativeLoader = value => /^@(loader_path|executable_path|rpath)(?:\/|$)/u.test(value);
-const atMost13 = value => {
-  const parts = value.split('.').map(Number);
-  return (
-    parts.every(Number.isInteger) &&
-    (parts[0] < 13 || (parts[0] === 13 && parts.slice(1).every(n => n === 0)))
-  );
+
+/**
+ * The newest macOS the native code of a target may ask for. Intel's engines are built
+ * here for 13.0 (049). Apple silicon's are the set rebuilt for 13.0 (macos-inputs-2), and
+ * the Node it ships with asks for 13.5 -- the floor of the arm64 package. A binary above
+ * its floor would raise it without a word: the update descriptor takes the highest
+ * minimum it finds (scripts/sign-native-update.mjs), so a pin taken back to the old set
+ * would have made 15.5 the floor again.
+ */
+export const MACOS_PAYLOAD_FLOOR = Object.freeze({ x64: '13.0', arm64: '13.5' });
+
+const notAbove = (value, floor) => {
+  const asked = value.split('.').map(Number);
+  const allowed = floor.split('.').map(Number);
+  if (!asked.every(Number.isInteger)) return false;
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (asked[index] ?? 0) - (allowed[index] ?? 0);
+    if (difference !== 0) return difference < 0;
+  }
+  return true;
 };
 
 export async function isMachOFile(file) {
@@ -47,13 +61,12 @@ export function validateMachOInspection(inspection, arch) {
   )
     throw new Error('MACOS_PAYLOAD_PLATFORM_MISMATCH');
   if (!inspection.slices.includes(target.macho)) throw new Error('MACOS_PAYLOAD_ARCH_MISMATCH');
-  // The macOS 13 floor is the Intel promise (049): its engines are built here
-  // for x86-64-v3 at 13.0. Apple Silicon reuses the engines every 1.3.x build
-  // shipped, which declare macOS 15.5; holding them to 13 would refuse the
-  // release rather than change what arm64 users run. A load command is still
-  // required on both.
-  if (!inspection.minimums.length || (arch === 'x64' && !inspection.minimums.every(atMost13)))
-    throw new Error('MACOS_PAYLOAD_OS_UNSUPPORTED');
+  // A load command is required, and none may ask for a macOS above the target's floor.
+  if (!inspection.minimums.length) throw new Error('MACOS_PAYLOAD_OS_UNSUPPORTED');
+  const floor = MACOS_PAYLOAD_FLOOR[arch];
+  const above = inspection.minimums.find(value => !notAbove(value, floor));
+  if (above !== undefined)
+    throw new Error(`MACOS_PAYLOAD_OS_UNSUPPORTED: asks for macOS ${above}, the floor is ${floor}`);
   if (inspection.dependencies.some(value => !system(value) && !relativeLoader(value)))
     throw new Error('MACOS_PAYLOAD_DEPENDENCY_EXTERNAL');
   if (
