@@ -69,10 +69,12 @@ public enum StepCatalog {
 
   /// What a laned step still does on this Mac once its cloud build is ready:
   /// for the Mac, signing, Apple's notarization and the DMG of both
-  /// architectures. 37.7 min in the first real run with notarization
-  /// (trustproof-1796686887, 2026-12-08, the Mac under other load). Learned
-  /// from runs from the first one on.
-  public static let laneTailSeconds: [String: Double] = ["macos_package": 2262]
+  /// architectures. 25 min: Severus's rehearsal after his speed-up (b43bebde,
+  /// 651 s on the LaCie path without notarization) plus what the first real
+  /// run spent on Apple (4 waits, 472 s) and on sealing and archiving the
+  /// signed builds (390 s; trustproof-1796686887). Learned from runs from the
+  /// first one on.
+  public static let laneTailSeconds: [String: Double] = ["macos_package": 1500]
 
   /// "Windows" or "Mac": what a remote step builds.
   public static func platform(_ stepId: String) -> String { stepId == "macos_package" ? "Mac" : "Windows" }

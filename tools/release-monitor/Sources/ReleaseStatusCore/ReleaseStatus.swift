@@ -76,6 +76,8 @@ public struct ReleaseStatus: Equatable {
   /// Heavy local work now or within `MacBusy.horizon`: the one line about
   /// the Mac the owner wants. Nil when everything near is in the cloud.
   public var macBusy: MacBusy?
+  /// The auto-update qualification beside the release, once the runner started it.
+  public var qualification: Qualification?
   /// Nil for a runner that gives no verdict.
   public var verdict: Verdict?
   /// Whether any step failed in this run, retried or not.
@@ -145,7 +147,9 @@ public struct MacSegment: Equatable {
 
 public enum StatusDeriver {
   /// `attention_needed` codes that warn without stopping the run.
-  public static let advisoryCodes: Set<String> = ["channel-production", "native-updates", "promote-qualification"]
+  public static let advisoryCodes: Set<String> = [
+    "channel-production", "native-updates", "promote-qualification", "QUALIFICATION_FAILED"
+  ]
 
   /// The worker rewrites its heartbeat every 10 s; a minute of silence with
   /// its process gone means it died (the rule `worker-health.mjs` uses too).
@@ -193,6 +197,7 @@ public enum StatusDeriver {
     var earlyRemoteAt: [String: Date] = [:]
     var remoteDone = Set<String>()
     var laneDoneAt: [String: Date] = [:]
+    var slowTargets: [String: String] = [:]
     var openSubsteps: [String: [String: Int]] = [:]
     var substepCount = 0
     var remoteFailure: (index: Int, event: JournalEvent)?
@@ -293,6 +298,19 @@ public enum StatusDeriver {
         if let id = event.stepId { remoteDone.insert(id) }
       case "remote_failed":
         remoteFailure = (index, event)
+      case "macos_scratch":
+        // The Mac app is processed in the release folder on LaCie, not on the internal disk: slower.
+        // `part: image` is the disk image's place; without it, the app's.
+        if let target = event.target {
+          let key = target + "/" + (event.part ?? "app")
+          if event.whereRuns == "release" { slowTargets[key] = event.reason ?? "" } else { slowTargets[key] = nil }
+        }
+      case "qualification_skipped":
+        advisories.removeAll { $0.code == "QUALIFICATION_SKIPPED" }
+        advisories.append(Advisory(
+          code: "QUALIFICATION_SKIPPED",
+          reason: "Кваліфікації оновлення не буде: \(Wording.skipReason(event.reason)).",
+          action: "Promote без запису кваліфікації відмовить."))
       case "run_completed":
         completedAt = event.timestamp
       default:
@@ -373,6 +391,7 @@ public enum StatusDeriver {
       }
       let laneSeconds = model.expectedSeconds(id)
       // A laned step works on this Mac after its cloud build: signing, Apple, the DMG.
+      // The base time is measured on the slow path; the fast one comes in through the runs learned.
       let tail = earlyRemoteAt[id] != nil && !cloudSteps.contains(id) ? model.expectedTail(id) : 0
       let expected = laneSeconds + tail
       total += expected
@@ -465,6 +484,17 @@ public enum StatusDeriver {
       status.verdict = .pending(inSeconds: untilVerdict)
     }
     status.advisories = advisories
+    if !slowTargets.isEmpty, !done.contains("macos_package") {
+      let why = slowTargets.values.first { !$0.isEmpty }
+      status.advisories.append(Advisory(
+        code: "MACOS_SCRATCH_SLOW",
+        reason: "Крок Mac іде повільним шляхом: у теці релізу на LaCie, а не на внутрішньому диску.",
+        action: why.map { "Причина: \($0)" }))
+    }
+    if let state = files.qualification {
+      let started = events.last { $0.type == "qualification_started" }
+      status.qualification = Qualification.from(state, run: started?.run, now: now)
+    }
     if lastFailure != nil, max(lastWorkerIndex, lastRetryIndex) > lastFailureIndex {
       status.resumedSequence = events[max(lastWorkerIndex, lastRetryIndex)].sequence
     }

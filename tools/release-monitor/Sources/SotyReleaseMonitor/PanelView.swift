@@ -103,6 +103,12 @@ struct PanelView: View {
       Label(line, systemImage: "laptopcomputer").font(.caption).foregroundStyle(.secondary)
     }
 
+    if let q = s.qualification {
+      Label(Wording.qualification(q), systemImage: "checkmark.shield").font(.caption).lineLimit(1)
+        .foregroundStyle(q.isAlarm ? Color.red : q.outcome == .needsPackages ? Color.orange : Color.secondary)
+        .help(Wording.qualificationDetail(q))
+    }
+
     if showSteps {
       VStack(alignment: .leading, spacing: 2) {
         ForEach(Array(s.steps.enumerated()), id: \.offset) { index, step in

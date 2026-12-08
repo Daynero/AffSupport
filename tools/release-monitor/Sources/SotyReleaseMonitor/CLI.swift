@@ -88,6 +88,7 @@ enum CLI {
     if let reason = s.reason { lines.append("  ! \(reason)") }
     if let rest = s.remainingSeconds, !s.isFinished { lines.append("  \(Wording.remaining(rest))") }
     if !s.isFinished, let mac = Wording.macBusy(s.macBusy) { lines.append("  \(mac)") }
+    if let q = s.qualification { lines.append("  \(q.isAlarm ? "! " : "")\(Wording.qualification(q))") }
     return lines.joined(separator: "\n")
   }
 
