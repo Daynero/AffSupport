@@ -14,10 +14,13 @@ name: qualify fixture builds
 # scripts/qualify/finish-fixtures.sh signs, notarizes and describes the result
 # where the keys are.
 #
-# The two values it is given are public halves: the beta entitlement PUBLIC key
-# (so that entitlements signed on the release machine are accepted by these
-# builds) and the publishable key of a beta stack on a loopback address. Print
-# them with `node scripts/qualify/hosted-build-flags.mjs`.
+# The build needs two settings of the release machine's beta profile, both
+# public halves: the beta entitlement PUBLIC key (so that entitlements signed on
+# the release machine are accepted by these builds) and the publishable key of a
+# beta stack on a loopback address. They do not come as inputs: an input is
+# printed in a public log, and nothing of `.env.beta` is. They come as a file in
+# the qualification's draft release (`fixtures-release.mjs open`), which only a
+# token that may write contents can see.
 #
 # Dispatch only. It publishes nothing and touches no release.
 
@@ -28,12 +31,8 @@ on:
         description: Commit to build the fixtures from -- the source being qualified
         required: true
         type: string
-      entitlement_public_key:
-        description: Public half of the beta entitlement key (AGENT_ENTITLEMENT_PUBLIC_KEY)
-        required: true
-        type: string
-      supabase_publishable_key:
-        description: Publishable key of the loopback beta stack (VITE_SUPABASE_PUBLISHABLE_KEY)
+      fixtures:
+        description: The qualification's draft release (qualify-fixtures-<run>), holding build-env.json
         required: true
         type: string
       profile:
@@ -62,8 +61,7 @@ jobs:
       base: ${{ steps.base.outputs.base }}
     env:
       EXPECTED_SHA: ${{ inputs.source_sha }}
-      ENTITLEMENT_PUBLIC_KEY: ${{ inputs.entitlement_public_key }}
-      SUPABASE_PUBLISHABLE_KEY: ${{ inputs.supabase_publishable_key }}
+      FIXTURES: ${{ inputs.fixtures }}
       PROFILE: ${{ inputs.profile }}
     steps:
       - name: Refuse malformed inputs
@@ -71,8 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::source_sha must be a full commit SHA"; exit 1; }
-          [[ "$ENTITLEMENT_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{80,200}={0,2}$ ]] || { echo "::error::entitlement_public_key is not a base64 public key"; exit 1; }
-          [[ "$SUPABASE_PUBLISHABLE_KEY" =~ ^[A-Za-z0-9._-]{20,400}$ ]] || { echo "::error::supabase_publishable_key has characters a publishable key never has"; exit 1; }
+          [[ "$FIXTURES" =~ ^qualify-fixtures-[a-z0-9][a-z0-9-]{0,62}$ ]] || { echo "::error::fixtures must be a qualify-fixtures-<run> draft"; exit 1; }
           [[ "$PROFILE" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]] || { echo "::error::profile must be a UUID"; exit 1; }
       - name: Decide the order of the builds
         id: base
@@ -93,10 +90,15 @@ jobs:
           - { arch: x64, role: B, runner: macos-15-intel, offset: 90 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    # A draft release is visible only to a token that may write contents. The token is
+    # handed to the two steps that download, and to nothing that builds.
+    permissions:
+      contents: write
     env:
       ARCH: ${{ matrix.arch }}
       ROLE: ${{ matrix.role }}
       EXPECTED_SHA: ${{ inputs.source_sha }}
+      FIXTURES: ${{ inputs.fixtures }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -124,21 +126,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/macos-cloud-inputs.mjs fetch --arch="$ARCH" --dir="$RUNNER_TEMP/soty-inputs"
 
-      # Only what a fixture needs, and only public halves. The picker key is left out:
-      # no scenario opens a Google picker.
+      # Written by a tool that says the names and never the values; nothing here echoes.
       - name: Write the beta settings of a fixture
         shell: bash
         env:
-          ENTITLEMENT_PUBLIC_KEY: ${{ inputs.entitlement_public_key }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ inputs.supabase_publishable_key }}
-        run: |
-          set -euo pipefail
-          {
-            echo "VITE_SUPABASE_URL=http://127.0.0.1:54321"
-            echo "VITE_SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY"
-            echo "VITE_TEAM_DIRECT_ADD_MODE=disabled"
-            echo "AGENT_ENTITLEMENT_PUBLIC_KEY=$ENTITLEMENT_PUBLIC_KEY"
-          } > .env.beta
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/qualify/fixtures-release.mjs build-env --tag="$FIXTURES" --out=.env.beta
 
       - name: Package the fixture, ad hoc
         shell: bash

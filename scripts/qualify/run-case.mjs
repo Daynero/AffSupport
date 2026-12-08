@@ -22,6 +22,7 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -81,6 +82,45 @@ function owned(app) {
     .map(line => /^\s*(\d+)\s+(.+)$/u.exec(line))
     .filter(match => match && match[2].startsWith(`${app}/Contents/`))
     .map(match => [Number(match[1]), match[2]]);
+}
+
+/** A run was observed when its capture ended, whatever it then said. */
+function observed(directory) {
+  try {
+    return /^capture exit=/mu.test(readFileSync(path.join(directory, 'run.txt'), 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+/** Keeps what an attempt left, out of the way of the run that replaces it. */
+function setAside(evidence, run) {
+  const directory = path.join(evidence, run.case, run.run);
+  const aside = path.join(evidence, '_interrupted', run.case, `${run.run}-${Date.now()}`);
+  mkdirSync(path.dirname(aside), { recursive: true });
+  renameSync(directory, aside);
+  return `${run.case}/${run.run}`;
+}
+
+/**
+ * Before a walk: what an earlier walk started and never observed is set aside, so that
+ * it runs again -- a stand that was killed, or a run that could not start, is not an
+ * observation. A case whose runs continue one another is redone whole: the second half
+ * means nothing on a state the first half did not leave.
+ *
+ * @returns {string[]} the runs set aside
+ */
+export function setAsideUnobserved(runs, evidence) {
+  const cases = new Map();
+  for (const run of runs) cases.set(run.case, [...(cases.get(run.case) ?? []), run]);
+  const moved = [];
+  for (const group of cases.values()) {
+    const there = group.filter(run => existsSync(path.join(evidence, run.case, run.run)));
+    const unobserved = run => !observed(path.join(evidence, run.case, run.run));
+    const chain = group.some(run => run.continues) && group.some(unobserved);
+    for (const run of chain ? there : there.filter(unobserved)) moved.push(setAside(evidence, run));
+  }
+  return moved;
 }
 
 /** The one archive and descriptor of a fixture build, by role. */
@@ -287,7 +327,10 @@ async function waitForLine(file, pattern, timeoutMs) {
 export async function runCase(run, context) {
   const name = `${run.case}/${run.run}`;
   const directory = path.join(context.evidence, run.case, run.run);
-  if (existsSync(directory)) return { run: name, skipped: 'evidence-exists', directory };
+  if (existsSync(directory)) {
+    if (observed(directory)) return { run: name, skipped: 'evidence-exists', directory };
+    setAside(context.evidence, run);
+  }
   const unlock = await hostLock(context);
   const note = line => appendFileSync(path.join(directory, 'run.txt'), `${line}\n`);
   let support = null;

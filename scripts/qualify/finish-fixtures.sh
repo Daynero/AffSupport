@@ -9,17 +9,27 @@
 # the beta updater key. Then make the forged candidate from B and pre-sign what
 # the hosted scenario runs will need (manifests, entitlements).
 #
-# Usage: zsh scripts/qualify/finish-fixtures.sh <downloaded artifacts> <qualification root>
+# Usage: zsh scripts/qualify/finish-fixtures.sh <downloaded artifacts> <qualification root> [<.env.beta>]
 #   <downloaded artifacts>/fixture-<arch>-<role>/  the hosted build's zip and signing.json
 #   <qualification root>/builds/<arch>/<role>/     the finished archive and its descriptor
+#   <.env.beta>                                    this machine's beta profile (default ./.env.beta)
 #
 # Light on the machine: the compiling was done elsewhere. Notarization is Apple's
 # time, not this Mac's.
 set -euo pipefail
 fail() { print -u2 -- "$1${2:+: $2}"; exit 1; }
-incoming=${1:-}; root=${2:-}
+# Signing five apps is a heavy boundary like any packaging: inside a release run it asks
+# the runner first; outside one this does nothing (scripts/release-admission.zsh).
+source "$PWD/scripts/release-admission.zsh"
+release_require_admission
+incoming=${1:-}; root=${2:-}; beta_env=${3:-.env.beta}
 [[ -d "$incoming" && -n "$root" ]] || fail FIXTURE_FINISH_INPUT_INVALID "expected <downloaded artifacts> <qualification root>"
 incoming=${incoming:A}; mkdir -p "$root"; root=${root:A}
+# The entitlements the scenarios present are signed here, with this machine's beta key. A
+# fixture built to trust another key would refuse every one of them an hour later.
+[[ -f "$beta_env" ]] || fail FIXTURE_FINISH_INPUT_INVALID "no beta profile at $beta_env"
+entitlement_key=$(grep -E '^AGENT_ENTITLEMENT_PUBLIC_KEY=' "$beta_env" | head -1 | cut -d= -f2-)
+[[ -n "$entitlement_key" ]] || fail FIXTURE_FINISH_INPUT_INVALID "AGENT_ENTITLEMENT_PUBLIC_KEY is empty in $beta_env"
 
 # The release machine's signing settings, as every local package reads them.
 signing_env="$HOME/Library/Application Support/Soty/signing/release-signing.env"
@@ -51,6 +61,8 @@ for spec in "arm64 A" "arm64 B" "arm64 C" "x64 A" "x64 B"; do
     || fail FIXTURE_FINISH_NOT_A_FIXTURE "$arch $role does not take its updates from the loopback fixture"
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :SotyNativeUpdatesEnabled' "$plist")" == true ]] \
     || fail FIXTURE_FINISH_NOT_A_FIXTURE "$arch $role has its updater switched off"
+  /usr/bin/strings -a "$app/Contents/MacOS/SotyBetaAgent" | /usr/bin/grep -qF -- "$entitlement_key" \
+    || fail FIXTURE_FINISH_FOREIGN_ENTITLEMENT_KEY "$arch $role does not trust this machine's beta entitlement key"
   mkdir -p "$out"
   zsh scripts/sign-mac-app.sh "$app" > "$out/signing.finished.json"
   node scripts/chain-macos-signing.mjs merge "$from/signing.json" "$out/signing.finished.json" > "$out/signing.json"
@@ -64,5 +76,8 @@ for spec in "arm64 A" "arm64 B" "arm64 C" "x64 A" "x64 B"; do
 done
 
 node scripts/qualify/forge.mjs --root="$root"
-node scripts/qualify/presign.mjs --root="$root" ${SOTY_BETA_ENTITLEMENT_KEY:+--entitlement-key="$SOTY_BETA_ENTITLEMENT_KEY"}
+# The private half lives beside the profile it belongs to, on this machine only.
+entitlement_private=${SOTY_BETA_ENTITLEMENT_KEY:-${beta_env:A:h}/config/keys/beta-agent-entitlement.private.pem}
+[[ -f "$entitlement_private" ]] || fail FIXTURE_FINISH_INPUT_INVALID "no beta entitlement key at $entitlement_private"
+node scripts/qualify/presign.mjs --root="$root" --entitlement-key="$entitlement_private"
 print "fixtures ready in $root/builds"

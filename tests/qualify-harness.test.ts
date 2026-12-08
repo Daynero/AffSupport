@@ -13,7 +13,18 @@ import {
   runsFor,
   shards
 } from '../scripts/qualify/matrix.mjs';
-import { hostedBuildFlags } from '../scripts/qualify/hosted-build-flags.mjs';
+import { buildSettings, fixtureEnvFile } from '../scripts/qualify/fixtures-release.mjs';
+import {
+  HOSTED_CAPABILITIES,
+  PHASES,
+  QUALIFY_WORKFLOWS,
+  describeState,
+  exitCode,
+  localRuns,
+  planPhases,
+  readState,
+  runQualification
+} from '../scripts/qualify/qualify-release.mjs';
 import { collectEvidence, parseArguments, selectRuns } from '../scripts/qualify/qualify.mjs';
 import {
   assembleRecord,
@@ -22,6 +33,7 @@ import {
   sealCase,
   verifySealedCase
 } from '../scripts/qualify/record.mjs';
+import { setAsideUnobserved } from '../scripts/qualify/run-case.mjs';
 import { runtimeSource } from '../scripts/qualify/runtime-source.mjs';
 import { readProof } from '../scripts/qualify/trust.mjs';
 import {
@@ -110,8 +122,62 @@ describe('qualification matrix', () => {
         allRuns().filter(run => run.case === name)
       );
     // Without the entitlement key, nothing that presents an entitlement.
-    expect(runsFor([]).some(run => run.steps.includes('prepared:entitle'))).toBe(false);
-    expect(runsFor(['intel']).map(run => run.case)).toContain('_intel');
+    expect(runsFor([]).some(run => run.steps.some(step => step.endsWith(':entitle')))).toBe(false);
+    // The Intel run asks «does work resume» of the updated build, so it presents one too.
+    expect(runsFor(['intel']).map(run => run.case)).not.toContain('_intel');
+    expect(runsFor(['intel', 'entitlement']).map(run => run.case)).toContain('_intel');
+  });
+
+  it('lets no run lean on an entitlement an earlier run left behind', () => {
+    // Every tool route answers only an entitled app. The first stand had been entitled by
+    // earlier work, so runs that never presented an entitlement passed there and met
+    // ENTITLEMENT_REQUIRED on a fresh hosted Mac. A run asks for work only after its own
+    // entitlement, unless a signed-in page is what entitles it.
+    const exempt = /^\/api\/(?:health|diagnostics|entitlement|app-update)(?:\/|$)/u;
+    const asksForWork = (step: string) => {
+      const action = step.slice(step.indexOf(':') + 1);
+      const route = /^get=(\S+)$/u.exec(action)?.[1];
+      return (
+        /^(?:upload=|power=|queue-start)/u.test(action) ||
+        (route !== undefined && !exempt.test(route))
+      );
+    };
+    for (const run of allRuns()) {
+      if (run.needs.includes('sign-in')) continue;
+      const first = run.steps.findIndex(asksForWork);
+      if (first < 0) continue;
+      const entitled = run.steps.findIndex((step: string) => step.endsWith(':entitle'));
+      expect(entitled >= 0 && entitled < first, `${run.case}/${run.run}`).toBe(true);
+      expect(run.needs, `${run.case}/${run.run}`).toContain('entitlement');
+    }
+  });
+
+  it('runs again what was started and never observed, and a broken chain whole', async () => {
+    const chain = MATRIX.filter(run => run.case === 'old-runtime-on-port');
+    const single = MATRIX.filter(run => run.case === 'tampered-manifest');
+    const whole = MATRIX.filter(run => run.case === 'wrong-target');
+    expect(chain.some(run => run.continues)).toBe(true);
+    // The first half of a chain was observed; the stand was killed in the second.
+    await put(`old-runtime-on-port/${chain[0].run}/run.txt`, 'case=x\ncapture exit=0\n');
+    await put(`old-runtime-on-port/${chain[1].run}/run.txt`, 'case=x\n');
+    // A run that could not start, and a case observed in full.
+    await put(`tampered-manifest/${single[0].run}/run.txt`, 'case=x\nquit: {} finished=now\n');
+    for (const run of whole) await put(`wrong-target/${run.run}/run.txt`, 'capture exit=1\n');
+    const moved = setAsideUnobserved([...chain, ...single, ...whole], root);
+    expect(moved.sort()).toEqual(
+      [
+        ...chain.map(run => `old-runtime-on-port/${run.run}`),
+        `tampered-manifest/${single[0].run}`
+      ].sort()
+    );
+    // What was observed stays, whatever it observed; what was set aside is kept, elsewhere.
+    for (const run of whole)
+      expect(await readFile(path.join(root, 'wrong-target', run.run, 'run.txt'), 'utf8')).toContain(
+        'capture exit=1'
+      );
+    expect(evidenceReader(root).list('old-runtime-on-port')).toEqual([]);
+    expect(evidenceReader(root).list('_interrupted/old-runtime-on-port')).toHaveLength(2);
+    expect(setAsideUnobserved([...chain, ...single, ...whole], root)).toEqual([]);
   });
 
   it('keeps a continuation on the machine that ran its first half', () => {
@@ -408,36 +474,49 @@ describe('hosted fixture builds', () => {
   const entitlementKey = `${'A'.repeat(122)}==`;
   const publishableKey = `eyJ${'a'.repeat(60)}.b-c_d`;
 
-  it('dispatches with the two public beta settings and nothing else of the profile', () => {
+  it('takes the two public beta settings and nothing else of the profile', () => {
     const env = [
-      'SUPABASE_SERVICE_ROLE_KEY=never-printed',
+      'SUPABASE_SERVICE_ROLE_KEY=never-read',
       `AGENT_ENTITLEMENT_PUBLIC_KEY=${entitlementKey}`,
-      'VITE_GOOGLE_PICKER_API_KEY=never-printed-either',
+      'VITE_GOOGLE_PICKER_API_KEY=never-read-either',
       `VITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`
     ].join('\n');
-    const flags = hostedBuildFlags(env, SHA);
-    expect(flags).toEqual([
-      '-f',
-      `source_sha=${SHA}`,
-      '-f',
-      `entitlement_public_key=${entitlementKey}`,
-      '-f',
-      `supabase_publishable_key=${publishableKey}`
+    const settings = buildSettings(env);
+    expect(settings).toEqual({
+      AGENT_ENTITLEMENT_PUBLIC_KEY: entitlementKey,
+      VITE_SUPABASE_PUBLISHABLE_KEY: publishableKey
+    });
+    const file = fixtureEnvFile(settings);
+    expect(file).not.toContain('never-read');
+    expect(file.split('\n').map(line => line.split('=')[0])).toEqual([
+      'VITE_SUPABASE_URL',
+      'VITE_SUPABASE_PUBLISHABLE_KEY',
+      'VITE_TEAM_DIRECT_ADD_MODE',
+      'AGENT_ENTITLEMENT_PUBLIC_KEY',
+      ''
     ]);
-    expect(flags.join(' ')).not.toContain('never-printed');
+    // A fixture talks to a loopback stack and to nothing else.
+    expect(file).toContain('VITE_SUPABASE_URL=http://127.0.0.1:54321\n');
   });
 
-  it('refuses a profile without the public key, a private key in its place, and a short sha', () => {
-    expect(() => hostedBuildFlags(`VITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`, SHA)).toThrow(
+  it('refuses a profile without the public key, a private key in its place, and a file that is not settings', () => {
+    expect(() => buildSettings(`VITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`)).toThrow(
       'QUALIFY_BETA_SETTING_INVALID AGENT_ENTITLEMENT_PUBLIC_KEY'
     );
     expect(() =>
-      hostedBuildFlags(
-        `AGENT_ENTITLEMENT_PUBLIC_KEY=-----BEGIN PRIVATE KEY-----\nVITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`,
-        SHA
+      buildSettings(
+        `AGENT_ENTITLEMENT_PUBLIC_KEY=-----BEGIN PRIVATE KEY-----\nVITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`
       )
     ).toThrow('QUALIFY_BETA_SETTING_INVALID AGENT_ENTITLEMENT_PUBLIC_KEY');
-    expect(() => hostedBuildFlags('', 'abc')).toThrow('QUALIFY_SHA_REQUIRED');
+    // What a hosted Mac writes into .env.beta is checked again there: a line break in a
+    // value would be a second setting.
+    expect(() =>
+      fixtureEnvFile({
+        AGENT_ENTITLEMENT_PUBLIC_KEY: entitlementKey,
+        VITE_SUPABASE_PUBLISHABLE_KEY: `${publishableKey}\nVITE_LOCAL_DEV_AUTH=true`
+      })
+    ).toThrow('QUALIFY_BETA_SETTING_INVALID VITE_SUPABASE_PUBLISHABLE_KEY');
+    expect(() => fixtureEnvFile(undefined)).toThrow('QUALIFY_BETA_SETTING_INVALID');
   });
 
   it('lays the flat runtime inputs out as the app the beta packager borrows from', async () => {
@@ -498,10 +577,269 @@ describe('hosted fixture builds', () => {
       '[[ -n "${SOTY_UPDATE_FIXTURE_ORIGIN:-}" && "$SOTY_FIXTURE_BUILD_NUMBER" == <1700000000-4102444800> ]]'
     );
     const finisher = await readFile('scripts/qualify/finish-fixtures.sh', 'utf8');
-    for (const guard of ['com.wishly.beta', 'SotyUpdateFixtureOrigin', 'SotyNativeUpdatesEnabled'])
+    for (const guard of [
+      'com.wishly.beta',
+      'SotyUpdateFixtureOrigin',
+      'SotyNativeUpdatesEnabled',
+      'FIXTURE_FINISH_FOREIGN_ENTITLEMENT_KEY'
+    ])
       expect(finisher).toContain(guard);
+    // The settings of a hosted build never come as inputs: an input is printed in a public log.
+    const workflow = await readFile('.github/workflows/qualify-fixture-builds.yml', 'utf8');
+    expect(workflow).not.toMatch(/inputs\.(?:entitlement|supabase)/u);
+    expect(workflow).toContain('fixtures-release.mjs build-env --tag="$FIXTURES" --out=.env.beta');
     expect(finisher.indexOf('chain-macos-signing.mjs check')).toBeLessThan(
       finisher.indexOf('zsh scripts/sign-mac-app.sh')
     );
+  });
+});
+
+/**
+ * One command from nothing to the record. What it must never do: start a phase
+ * before what it stands on, dispatch a hosted run twice, or call a qualification
+ * finished with a phase failed.
+ */
+describe('qualification of a release, as one command', () => {
+  const options = {
+    sha: SHA,
+    ref: 'release/1.9.0',
+    version: '1.9.0',
+    'build-id': '1.9.0+200',
+    'record-dir': '',
+    env: '/elsewhere/.env.beta'
+  };
+  const quiet = () => undefined;
+  const noWait = async () => undefined;
+
+  /** Stands in for gh, node and zsh: answers as they do, and writes down what was asked. */
+  const stand = (overrides: (line: string) => string | Error | undefined = () => undefined) => {
+    const asked: string[] = [];
+    const run = async (file: string, args: string[]) => {
+      const line = [path.basename(file), ...args].join(' ');
+      asked.push(line);
+      const special = overrides(line);
+      if (special instanceof Error) throw special;
+      if (special !== undefined) return special;
+      if (line.startsWith('gh run list')) {
+        const workflow = /--workflow=(\S+)/u.exec(line)?.[1];
+        // The run a dispatch started carries the name its workflow gives it.
+        const dispatched =
+          [...asked].reverse().find(entry => entry.startsWith('gh workflow run')) ?? '';
+        const tag = /fixtures=(\S+)/u.exec(dispatched)?.[1];
+        return JSON.stringify([
+          {
+            databaseId: workflow === 'qualify-fixture-builds.yml' ? 111 : 222,
+            createdAt: new Date().toISOString(),
+            displayTitle:
+              workflow === 'qualify-fixture-builds.yml'
+                ? `qualify fixtures ${SHA}`
+                : `qualify ${tag}`
+          }
+        ]);
+      }
+      if (line.startsWith('gh run view'))
+        return JSON.stringify({ status: 'completed', conclusion: 'success' });
+      if (line.startsWith('gh run download')) {
+        // As gh does: the artifacts appear in the directory it was given.
+        await mkdir(args[args.length - 1], { recursive: true });
+        return '';
+      }
+      if (line.includes('qualify.mjs collect'))
+        return JSON.stringify({ taken: ['a/r1'], refused: [] });
+      if (line.includes('qualify.mjs record'))
+        return JSON.stringify({ accepted: true, notPassed: [], refusal: null, p95ReadyMs: 14000 });
+      return '';
+    };
+    return { asked, run };
+  };
+  const go = (run: ReturnType<typeof stand>['run'], extra: Record<string, unknown> = {}) =>
+    runQualification({
+      options: { ...options, 'record-dir': path.join(root, 'records'), ...extra },
+      root: path.join(root, 'q'),
+      run,
+      log: quiet,
+      sleep: noWait,
+      portBusy: async () => false
+    });
+
+  it('starts only what stands on finished ground', () => {
+    expect(planPhases({}, { packages: false }).start).toEqual(['open']);
+    const built = {
+      open: { status: 'done' },
+      build: { status: 'done' },
+      finish: { status: 'done' }
+    };
+    // The hosted and the local scenarios run side by side, and so do the trust proofs.
+    expect(planPhases(built, { packages: true }).start).toEqual(['upload', 'local', 'trust']);
+    expect(planPhases(built, { packages: false }).waiting.trust).toContain('--packages');
+    // Every phase stands on phases that exist, and the order of the table can be walked.
+    const seen = new Set<string>();
+    for (const [name, { after }] of Object.entries(PHASES)) {
+      for (const other of after) expect(seen.has(other)).toBe(true);
+      seen.add(name);
+    }
+  });
+
+  it('gives this Mac exactly the runs a hosted Mac cannot take', () => {
+    const hosted = runsFor([...HOSTED_CAPABILITIES]);
+    const local = localRuns();
+    expect(local).not.toContain(INTEL_RUN);
+    expect(hosted.filter(run => local.includes(run))).toEqual([]);
+    expect(hosted.length + local.length + 1).toBe(allRuns().length);
+  });
+
+  it('walks every phase once, hosted and local side by side, and names the record', async () => {
+    const { asked, run } = stand();
+    const result = await go(run, { packages: path.join(root, 'packages') });
+    expect(result.finished).toBe(true);
+    expect(result.failed).toEqual([]);
+    const state = readState(path.join(root, 'q'));
+    expect(Object.keys(PHASES).every(name => state.phases[name].status === 'done')).toBe(true);
+    expect(state.phases.record.record).toBe(
+      path.join(root, 'records', `qualification-${SHA.slice(0, 8)}.json`)
+    );
+    // Each hosted workflow was dispatched once, with the draft the first phase opened.
+    const dispatches = asked.filter(line => line.startsWith('gh workflow run'));
+    expect(dispatches).toHaveLength(2);
+    expect(dispatches[0]).toContain(`-f source_sha=${SHA} -f fixtures=${state.phases.open.tag}`);
+    expect(dispatches[1]).toContain(`-f fixtures=${state.phases.open.tag} -f source_sha=${SHA}`);
+    // No setting of the beta profile travels in a dispatch.
+    expect(dispatches.join(' ')).not.toMatch(/entitlement|publishable/u);
+    // The draft is deleted only after the last run that could need it.
+    const position = (text: string) => asked.findIndex(line => line.includes(text));
+    expect(position('fixtures-release.mjs delete')).toBeGreaterThan(
+      position('qualify.mjs collect')
+    );
+    expect(asked.filter(line => line.includes('qualify.mjs run'))).toHaveLength(2);
+    // Given again, a finished qualification asks for nothing.
+    const again = stand();
+    expect((await go(again.run, { packages: path.join(root, 'packages') })).finished).toBe(true);
+    expect(again.asked).toEqual([]);
+  });
+
+  it('keeps what was done when a phase fails, and does not dispatch a run twice', async () => {
+    const first = stand(line =>
+      line.includes('finish-fixtures.sh') ? new Error('NOTARY_REJECTED') : undefined
+    );
+    const stopped = await go(first.run);
+    expect(stopped.finished).toBe(false);
+    expect(stopped.failed).toEqual(['finish']);
+    const state = readState(path.join(root, 'q'));
+    expect(state.phases.build).toMatchObject({ status: 'done', runId: '111' });
+    expect(state.phases.finish).toMatchObject({ status: 'failed', error: 'NOTARY_REJECTED' });
+    expect(describeState(state).join('\n')).toContain('finish   FAILED NOTARY_REJECTED');
+    // Nothing that stands on the failed phase was started.
+    expect(first.asked.some(line => line.includes('fixtures-release.mjs create'))).toBe(false);
+
+    const second = stand();
+    const resumed = await go(second.run);
+    // The builds are not asked for again; the walk goes on from the phase that failed.
+    expect(second.asked.filter(line => line.includes('qualify-fixture-builds.yml'))).toEqual([]);
+    expect(second.asked[0]).toContain('finish-fixtures.sh');
+    // Without the release's packages the trust proofs wait, and so does the record.
+    expect(resumed.finished).toBe(false);
+    expect(resumed.failed).toEqual([]);
+    expect(resumed.waiting.trust).toContain('--packages');
+    expect(resumed.waiting.record).toBe('after trust');
+  });
+
+  it('leaves a refused record open and says which cases it names', async () => {
+    const { run } = stand(line =>
+      line.includes('qualify.mjs record')
+        ? Object.assign(new Error('exit 1'), {
+            stdout: JSON.stringify({
+              accepted: false,
+              refusal: 'NATIVE_UPDATE_QUALIFICATION_CASE_NOT_PASSED',
+              notPassed: ['recovery-claim']
+            })
+          })
+        : undefined
+    );
+    const result = await go(run, { packages: path.join(root, 'packages') });
+    expect(result.failed).toEqual(['record']);
+    const state = readState(path.join(root, 'q'));
+    expect(state.phases.record.report.notPassed).toEqual(['recovery-claim']);
+    expect(state.phases.record.error).toContain('recovery-claim');
+    expect(state.phases.record.record).toBeUndefined();
+  });
+
+  it('asks GitHub once for a hosted run, even when it was killed between asking and finding', async () => {
+    // The first walk asks, and dies before the run shows up in the list.
+    const first = stand(line => (line.startsWith('gh run list') ? '[]' : undefined));
+    const stopped = await go(first.run);
+    expect(stopped.failed).toEqual(['build']);
+    expect(first.asked.filter(line => line.startsWith('gh workflow run'))).toHaveLength(1);
+    const asked = readState(path.join(root, 'q')).phases.build.askedAt;
+    expect(typeof asked).toBe('number');
+
+    // The second finds the run the first one started, and does not start another.
+    const second = stand();
+    await go(second.run);
+    expect(
+      second.asked.filter(
+        line => line.startsWith('gh workflow run') && line.includes(QUALIFY_WORKFLOWS.builds)
+      )
+    ).toEqual([]);
+    expect(readState(path.join(root, 'q')).phases.build).toMatchObject({
+      status: 'done',
+      runId: '111',
+      askedAt: asked
+    });
+  });
+
+  it('asks for new fixture builds when the hosted build itself failed', async () => {
+    const first = stand(line =>
+      line.startsWith('gh run view 111')
+        ? JSON.stringify({ status: 'completed', conclusion: 'failure' })
+        : undefined
+    );
+    const stopped = await go(first.run);
+    expect(stopped.failed).toEqual(['build']);
+    const build = readState(path.join(root, 'q')).phases.build;
+    expect(build.error).toBe('QUALIFY_RELEASE_BUILDS_FAILURE');
+    expect(build.failedRuns).toEqual(['111']);
+    expect(build.runId).toBeUndefined();
+    const second = stand();
+    await go(second.run);
+    expect(
+      second.asked.filter(
+        line => line.startsWith('gh workflow run') && line.includes(QUALIFY_WORKFLOWS.builds)
+      )
+    ).toHaveLength(1);
+  });
+
+  it('says how it ended in a way a runner can act on', () => {
+    const state = (record?: unknown) => ({ phases: record ? { record } : {} });
+    expect(exitCode({ finished: true, failed: [], state: state() })).toBe(0);
+    // Nothing failed; the release's packages are not there yet.
+    expect(exitCode({ finished: false, failed: [], state: state() })).toBe(2);
+    // A fault: give the command again.
+    expect(exitCode({ finished: false, failed: ['finish'], state: state() })).toBe(1);
+    // A verdict: repeating changes nothing.
+    const refused = { report: { accepted: false, notPassed: ['recovery-claim'] } };
+    expect(exitCode({ finished: false, failed: ['record'], state: state(refused) })).toBe(3);
+    // A record that could not even be asked for is a fault again.
+    expect(exitCode({ finished: false, failed: ['record'], state: state({}) })).toBe(1);
+    expect(exitCode({ finished: false, failed: ['trust', 'record'], state: state(refused) })).toBe(
+      1
+    );
+  });
+
+  it('refuses a root that holds another source, and a run without where to put the record', async () => {
+    const { run } = stand();
+    await go(run);
+    await expect(
+      runQualification({
+        options: { ...options, sha: OTHER, 'record-dir': path.join(root, 'records') },
+        root: path.join(root, 'q'),
+        run,
+        log: quiet,
+        sleep: noWait,
+        portBusy: async () => false
+      })
+    ).rejects.toThrow('QUALIFY_RELEASE_ROOT_OF_ANOTHER_SOURCE');
+    await expect(
+      runQualification({ options: { ...options }, root: path.join(root, 'other'), run, log: quiet })
+    ).rejects.toThrow('QUALIFY_RELEASE_RECORD_DIR_REQUIRED');
   });
 });

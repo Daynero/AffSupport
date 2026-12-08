@@ -1,0 +1,511 @@
+#!/usr/bin/env node
+/**
+ * The qualification of one release, from nothing to the record, as one command.
+ *
+ * A release that plans the native updater (`nativeUpdates: 'qualify'`) ships it
+ * to `next` with the qualification deferred, and promote asks for the record.
+ * For 1.7.2 that record was eight hours of a person at the release machine.
+ * This walks the same road without one:
+ *
+ *   open      a draft release with the two public build settings   (here)
+ *   build     hosted Macs build the five fixture apps, ad hoc      (GitHub)
+ *   finish    Developer ID, notarization, descriptors, pre-signing (here, light)
+ *   upload    the finished fixtures go to a draft release           (here)
+ *   hosted    hosted Macs run the scenarios that need no backend    (GitHub)
+ *   local     this Mac runs the ones that need the beta stack       (here)
+ *   sweep     this Mac runs whatever a hosted Mac failed to observe (here)
+ *   trust     static proofs of the release's own Mac packages       (here)
+ *   record    verdicts by rule, sealed, written where promote looks (here)
+ *   cleanup   the draft release is deleted                          (here)
+ *
+ * `hosted` and `local` run side by side; so does `trust`, as soon as the
+ * release's packages exist. Every phase is written down in `<root>/state.json`
+ * when it ends, and a phase that is done is never done twice: the command can
+ * be stopped, or fail, and be given again. A phase that cannot start yet says
+ * what it is waiting for instead of failing.
+ *
+ * It can be killed at any moment. What it asked GitHub for is written down before
+ * it waits for the answer, so the next walk finds the same hosted run and does
+ * not start a second one; a scenario that was running is run again.
+ *
+ * How it ends:
+ *   0  the record is written
+ *   2  nothing failed, and something outside is still missing (the release's
+ *      packages): give the command again when it is there
+ *   1  a phase failed: give the command again, it goes on from that phase
+ *   3  the record was refused: a case did not pass, or waits for its written
+ *      review. Repeating changes nothing; a person reads `<root>/state.json`
+ *
+ * It never touches `next`, production, a tag or a real release. The only thing
+ * it publishes is nothing: the draft it creates is deleted by `cleanup`.
+ *
+ * Usage:
+ *   node scripts/qualify/qualify-release.mjs run --sha=<40 hex> --root=<dir> --ref=<branch>
+ *        --version=<x.y.z> --build-id=<id> --record-dir=<dir> [--packages=<dir>]
+ *        [--env=<.env.beta>] [--max-load=<n>] [--only=<phase>,...]
+ *        [--builds-workflow=<file>] [--builds-ref=<branch>]
+ *        [--scenarios-workflow=<file>] [--scenarios-ref=<branch>]
+ *   node scripts/qualify/qualify-release.mjs status --root=<dir>
+ */
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { INTEL_RUN, NEEDS, allRuns, runsFor } from './matrix.mjs';
+
+const repo = fileURLToPath(new URL('../..', import.meta.url));
+const realSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * The hosted halves, by file name. Both are dispatched by name, so both must be on the
+ * default branch -- what the release preflight checks before it promises a qualification.
+ */
+export const QUALIFY_WORKFLOWS = Object.freeze({
+  builds: 'qualify-fixture-builds.yml',
+  scenarios: 'qualify-macos-updates.yml'
+});
+
+/** What a hosted Mac can give a scenario; everything else needs this Mac. */
+export const HOSTED_CAPABILITIES = Object.freeze(['entitlement', 'apple-events']);
+
+/** Each phase, what must be done before it, and what it needs from outside. */
+export const PHASES = Object.freeze({
+  open: { after: [] },
+  build: { after: ['open'] },
+  finish: { after: ['build'] },
+  upload: { after: ['finish'] },
+  hosted: { after: ['upload'] },
+  local: { after: ['finish'] },
+  sweep: { after: ['hosted', 'local'] },
+  trust: { after: [], needs: 'packages' },
+  record: { after: ['sweep', 'trust'] },
+  // Once nothing can ask a hosted Mac again.
+  cleanup: { after: ['sweep'] }
+});
+
+/** The runs this Mac takes at once: those a hosted Mac cannot, the Intel one aside. */
+export function localRuns() {
+  const hosted = new Set(runsFor([...HOSTED_CAPABILITIES]));
+  return allRuns().filter(run => !hosted.has(run) && run !== INTEL_RUN);
+}
+
+/** Every capability but a real Intel processor: what this Mac is, for the sweep. */
+export const LOCAL_CAPABILITIES = Object.freeze(NEEDS.filter(need => need !== 'intel'));
+
+/**
+ * What can start now, and why the rest cannot.
+ *
+ * @param {Record<string, {status?: string}>} phases the state file's phases
+ * @param {{packages: boolean, only?: string[]}} have what exists outside the state
+ * @returns {{start: string[], waiting: Record<string, string>, finished: boolean}}
+ */
+export function planPhases(phases, have) {
+  const done = name => phases[name]?.status === 'done';
+  const wanted = name => !have.only?.length || have.only.includes(name);
+  const start = [];
+  const waiting = {};
+  for (const [name, { after, needs }] of Object.entries(PHASES)) {
+    if (done(name) || !wanted(name)) continue;
+    const missing = after.filter(other => !done(other));
+    if (missing.length) waiting[name] = `after ${missing.join(', ')}`;
+    else if (needs === 'packages' && !have.packages)
+      waiting[name] = "the release's Mac packages (--packages)";
+    else start.push(name);
+  }
+  return {
+    start,
+    waiting,
+    finished: Object.keys(PHASES).filter(wanted).every(done)
+  };
+}
+
+export function readState(root) {
+  try {
+    return JSON.parse(readFileSync(path.join(root, 'state.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function writeState(root, state) {
+  const file = path.join(root, 'state.json');
+  writeFileSync(`${file}.partial`, `${JSON.stringify(state, null, 2)}\n`);
+  renameSync(`${file}.partial`, file);
+}
+
+const realPortBusy = port =>
+  new Promise(resolve => {
+    const socket = net.connect({ host: '127.0.0.1', port });
+    const done = value => {
+      socket.destroy();
+      resolve(value);
+    };
+    socket.setTimeout(2000, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+
+/**
+ * The phases themselves. Each is a short composition of a tool that has its own
+ * tests; `run` is how a command is started, so that a test can stand in for it.
+ */
+export function phaseActions({
+  options,
+  root,
+  state,
+  run,
+  log = console.log,
+  sleep = realSleep,
+  portBusy = realPortBusy,
+  save = () => undefined
+}) {
+  const sha = state.sha;
+  const node = (script, ...args) => run(process.execPath, [script, ...args], { cwd: repo });
+  const gh = (...args) => run('gh', args, { cwd: repo });
+  const evidence = path.join(root, 'evidence');
+
+  /**
+   * The hosted run of a phase: found by its name, never guessed, and asked for once.
+   * The moment of asking is written down first, so a walk that was killed between
+   * asking and finding looks for that run before it asks again.
+   */
+  async function dispatch(phase, workflow, ref, title, flags) {
+    if (phase.runId) return phase.runId;
+    const find = async () => {
+      const runs = JSON.parse(
+        await gh(
+          'run',
+          'list',
+          `--workflow=${workflow}`,
+          '--event=workflow_dispatch',
+          '--limit=20',
+          '--json=databaseId,createdAt,displayTitle'
+        )
+      );
+      return runs
+        .filter(
+          entry =>
+            entry.displayTitle === title && Date.parse(entry.createdAt) >= phase.askedAt - 60_000
+        )
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+    };
+    let found = phase.askedAt ? await find() : null;
+    if (!found) {
+      phase.askedAt = Date.now();
+      save();
+      await gh('workflow', 'run', workflow, '--ref', ref, ...flags);
+    }
+    for (let attempt = 0; attempt < 30 && !found; attempt += 1) {
+      await sleep(attempt ? 10_000 : 5000);
+      found = await find();
+    }
+    if (!found) throw new Error(`QUALIFY_RELEASE_RUN_NOT_FOUND ${title}`);
+    phase.runId = String(found.databaseId);
+    save();
+    return phase.runId;
+  }
+
+  /** A hosted run's artifacts, whole or not at all: a download that broke off is not kept. */
+  async function download(runId, directory) {
+    if (existsSync(directory)) return;
+    const partial = `${directory}.partial`;
+    rmSync(partial, { recursive: true, force: true });
+    await gh('run', 'download', runId, '--dir', partial);
+    renameSync(partial, directory);
+  }
+
+  /** Waits for a hosted run to end; its conclusion is returned, never assumed. */
+  async function conclusion(runId, limitMs = 90 * 60_000) {
+    const started = Date.now();
+    while (Date.now() - started < limitMs) {
+      const view = JSON.parse(await gh('run', 'view', runId, '--json=status,conclusion'));
+      if (view.status === 'completed') return view.conclusion;
+      await sleep(30_000);
+    }
+    throw new Error(`QUALIFY_RELEASE_RUN_TIMED_OUT ${runId}`);
+  }
+
+  return {
+    async open(phase) {
+      // Named before it is made: a walk killed in between makes this draft, not another.
+      phase.tag ??= `qualify-fixtures-${sha.slice(0, 8)}-${Date.now().toString(36)}`;
+      save();
+      await node(
+        'scripts/qualify/fixtures-release.mjs',
+        'open',
+        `--run=${phase.tag.slice('qualify-fixtures-'.length)}`,
+        `--env=${path.resolve(options.env ?? path.join(repo, '.env.beta'))}`
+      );
+    },
+
+    async build(phase) {
+      await dispatch(
+        phase,
+        options['builds-workflow'] ?? QUALIFY_WORKFLOWS.builds,
+        options['builds-ref'] ?? options.ref,
+        `qualify fixtures ${sha}`,
+        ['-f', `source_sha=${sha}`, '-f', `fixtures=${state.phases.open.tag}`]
+      );
+      const result = await conclusion(phase.runId);
+      if (result !== 'success') {
+        // That run is over and gave nothing: the next walk asks for a new one.
+        phase.failedRuns = [...(phase.failedRuns ?? []), phase.runId];
+        delete phase.runId;
+        delete phase.askedAt;
+        throw new Error(`QUALIFY_RELEASE_BUILDS_${String(result).toUpperCase()}`);
+      }
+      await download(phase.runId, path.join(root, 'incoming-fixtures'));
+    },
+
+    async finish() {
+      await run(
+        '/bin/zsh',
+        [
+          'scripts/qualify/finish-fixtures.sh',
+          path.join(root, 'incoming-fixtures'),
+          root,
+          path.resolve(options.env ?? path.join(repo, '.env.beta'))
+        ],
+        { cwd: repo }
+      );
+    },
+
+    async upload() {
+      await node(
+        'scripts/qualify/fixtures-release.mjs',
+        'create',
+        `--root=${root}`,
+        `--run=${state.phases.open.tag.slice('qualify-fixtures-'.length)}`
+      );
+    },
+
+    async hosted(phase) {
+      const tag = state.phases.open.tag;
+      await dispatch(
+        phase,
+        options['scenarios-workflow'] ?? QUALIFY_WORKFLOWS.scenarios,
+        options['scenarios-ref'] ?? options.ref,
+        `qualify ${tag}`,
+        ['-f', `fixtures=${tag}`, '-f', `source_sha=${sha}`]
+      );
+      // A run that could not start one scenario ends red and still holds the others'
+      // evidence: what it observed is collected whatever it concluded, and `sweep`
+      // observes the rest here.
+      phase.conclusion = await conclusion(phase.runId);
+      const incoming = path.join(root, `incoming-evidence-${phase.runId}`);
+      await download(phase.runId, incoming);
+      phase.collected = JSON.parse(
+        await node(
+          'scripts/qualify/qualify.mjs',
+          'collect',
+          `--from=${incoming}`,
+          `--evidence=${evidence}`,
+          `--origin=GitHub hosted run ${phase.runId}`
+        )
+      ).taken.length;
+    },
+
+    async local() {
+      // The fixture app is a beta app: it takes the packaged beta's port. A release's own
+      // beta steps hold it for a while; this waits its turn instead of failing.
+      for (let waited = 0; await portBusy(43140); waited += 1) {
+        if (waited >= 120) throw new Error('QUALIFY_RELEASE_BETA_PORT_NEVER_FREE');
+        if (waited % 10 === 0) log('local: the beta agent port is in use; waiting for it');
+        await sleep(60_000);
+      }
+      const only = [...new Set(localRuns().map(entry => entry.case))].join(',');
+      await node(
+        'scripts/qualify/qualify.mjs',
+        'run',
+        `--root=${root}`,
+        `--sha=${sha}`,
+        `--capabilities=${LOCAL_CAPABILITIES.join(',')}`,
+        `--only=${only}`,
+        `--max-load=${options['max-load'] ?? 6}`
+      );
+    },
+
+    async sweep() {
+      // Runs that already have evidence are skipped, so this is only what is missing.
+      await node(
+        'scripts/qualify/qualify.mjs',
+        'run',
+        `--root=${root}`,
+        `--sha=${sha}`,
+        `--capabilities=${LOCAL_CAPABILITIES.join(',')}`,
+        `--max-load=${options['max-load'] ?? 6}`
+      );
+    },
+
+    async trust() {
+      await node(
+        'scripts/qualify/qualify.mjs',
+        'trust',
+        `--packages=${path.resolve(options.packages)}`,
+        `--evidence=${evidence}`
+      );
+    },
+
+    async record(phase) {
+      const out = path.join(
+        path.resolve(options['record-dir']),
+        `qualification-${sha.slice(0, 8)}.json`
+      );
+      mkdirSync(path.dirname(out), { recursive: true });
+      // A record that is refused is an answer, not a crash: it names the cases, and
+      // the phase stays open for the review or the rerun they need.
+      const said = await node(
+        'scripts/qualify/qualify.mjs',
+        'record',
+        `--evidence=${evidence}`,
+        `--sha=${sha}`,
+        `--out=${out}`,
+        `--version=${options.version}`,
+        `--build-id=${options['build-id']}`
+      ).catch(error => error.stdout ?? '');
+      const report = JSON.parse(said || '{}');
+      phase.report = {
+        accepted: report.accepted === true,
+        notPassed: report.notPassed ?? [],
+        refusal: report.refusal ?? null,
+        p95ReadyMs: report.p95ReadyMs ?? null,
+        intelEvidence: report.intelEvidence ?? null
+      };
+      if (!phase.report.accepted)
+        throw new Error(
+          `QUALIFY_RELEASE_RECORD_REFUSED ${phase.report.refusal ?? ''} ${phase.report.notPassed.join(',')}`.trim()
+        );
+      phase.record = out;
+    },
+
+    async cleanup() {
+      await node(
+        'scripts/qualify/fixtures-release.mjs',
+        'delete',
+        `--tag=${state.phases.open.tag}`
+      );
+    }
+  };
+}
+
+/** Starts every phase that can start, side by side, until none can. */
+export async function runQualification({ options, root, run, log = console.log, sleep, portBusy }) {
+  if (!/^[a-f0-9]{40}$/u.test(options.sha ?? '')) throw new Error('QUALIFY_SHA_REQUIRED');
+  for (const name of ['ref', 'version', 'build-id', 'record-dir'])
+    if (typeof options[name] !== 'string' || !options[name])
+      throw new Error(`QUALIFY_RELEASE_${name.toUpperCase().replace('-', '_')}_REQUIRED`);
+  mkdirSync(root, { recursive: true });
+  const state = readState(root) ?? { schemaVersion: 1, sha: options.sha, phases: {} };
+  if (state.sha !== options.sha) throw new Error('QUALIFY_RELEASE_ROOT_OF_ANOTHER_SOURCE');
+  const actions = phaseActions({
+    options,
+    root,
+    state,
+    run,
+    log,
+    sleep,
+    portBusy,
+    save: () => writeState(root, state)
+  });
+  const only = typeof options.only === 'string' ? options.only.split(',') : [];
+  const failed = new Set();
+  const running = new Map();
+  for (;;) {
+    const plan = planPhases(state.phases, { packages: Boolean(options.packages), only });
+    for (const name of plan.start) {
+      if (running.has(name) || failed.has(name)) continue;
+      const phase = (state.phases[name] ??= {});
+      phase.status = 'running';
+      phase.startedAt = new Date().toISOString();
+      delete phase.error;
+      writeState(root, state);
+      log(`start ${name}`);
+      running.set(
+        name,
+        actions[name](phase).then(
+          () => ({ name, ok: true }),
+          error => ({ name, ok: false, error })
+        )
+      );
+    }
+    if (!running.size) {
+      return { finished: plan.finished, failed: [...failed], waiting: plan.waiting, state };
+    }
+    const ended = await Promise.race(running.values());
+    running.delete(ended.name);
+    const phase = state.phases[ended.name];
+    phase.endedAt = new Date().toISOString();
+    if (ended.ok) phase.status = 'done';
+    else {
+      phase.status = 'failed';
+      phase.error = ended.error instanceof Error ? ended.error.message : String(ended.error);
+      failed.add(ended.name);
+    }
+    writeState(root, state);
+    log(`${ended.ok ? 'done' : 'FAILED'} ${ended.name}${ended.ok ? '' : ` ${phase.error}`}`);
+  }
+}
+
+/** How a walk ends, for whoever started it (see the top of this file). */
+export function exitCode(result) {
+  if (result.finished) return 0;
+  if (!result.failed.length) return 2;
+  // A refused record is a verdict, not a fault: only when nothing else failed with it.
+  const refused =
+    result.failed.length === 1 &&
+    result.failed[0] === 'record' &&
+    result.state.phases.record?.report?.accepted === false;
+  return refused ? 3 : 1;
+}
+
+/** A person's view of a qualification: one line a phase. */
+export function describeState(state, have = { packages: false }) {
+  if (!state) return ['no qualification has started here'];
+  const plan = planPhases(state.phases, have);
+  return Object.keys(PHASES).map(name => {
+    const phase = state.phases[name];
+    const said =
+      phase?.status === 'done'
+        ? 'done'
+        : phase?.status === 'failed'
+          ? `FAILED ${phase.error}`
+          : phase?.status === 'running'
+            ? 'running (or stopped while running)'
+            : plan.waiting[name]
+              ? `waiting: ${plan.waiting[name]}`
+              : 'can start';
+    return `${name.padEnd(8)} ${said}`;
+  });
+}
+
+const exec = promisify(execFile);
+/** Runs a command; what it printed is the answer, and comes back with a failure too. */
+async function command(file, args, { cwd }) {
+  const { stdout } = await exec(file, args, {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024
+  });
+  return stdout;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [action, ...rest] = process.argv.slice(2);
+  const options = {};
+  for (const value of rest) {
+    const match = /^--([a-z-]+)(?:=(.*))?$/su.exec(value);
+    if (!match) throw new Error(`QUALIFY_ARGUMENT ${value}`);
+    options[match[1]] = match[2] ?? true;
+  }
+  if (typeof options.root !== 'string') throw new Error('QUALIFY_ROOT_REQUIRED');
+  const root = path.resolve(options.root);
+  if (action === 'status') {
+    console.log(describeState(readState(root), { packages: Boolean(options.packages) }).join('\n'));
+  } else if (action === 'run') {
+    const result = await runQualification({ options, root, run: command });
+    console.log(describeState(result.state, { packages: Boolean(options.packages) }).join('\n'));
+    process.exitCode = exitCode(result);
+  } else throw new Error('QUALIFY_COMMAND (run | status)');
+}
