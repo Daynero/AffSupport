@@ -29,7 +29,8 @@ function say(command, args) {
       timeout: 180_000
     });
   } catch (error) {
-    return `${error.stdout ?? ''}${error.stderr ?? ''}`;
+    const failed = /** @type {{stdout?: string, stderr?: string}} */ (error);
+    return `${failed.stdout ?? ''}${failed.stderr ?? ''}`;
   }
 }
 /** codesign, spctl and stapler write to stderr; both streams are the answer. */

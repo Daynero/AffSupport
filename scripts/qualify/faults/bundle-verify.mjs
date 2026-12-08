@@ -7,6 +7,6 @@ try {
   execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], { stdio: 'pipe' });
   signature = 'valid';
 } catch (error) {
-  signature = `invalid: ${String(error.stderr).slice(0, 300)}`;
+  signature = `invalid: ${String(/** @type {{stderr?: unknown}} */ (error).stderr).slice(0, 300)}`;
 }
 console.log(JSON.stringify({ bundleBuildId: release().buildId, signature }));

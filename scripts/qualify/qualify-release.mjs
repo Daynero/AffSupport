@@ -36,7 +36,16 @@
  *   3  the record was refused: a case did not pass, or waits for its written
  *      review. Repeating changes nothing; a person reads `<root>/state.json`
  *
+ *   4  another walk of this qualification is alive: nothing was done, its
+ *      state was not touched
  *   143  it was stopped by a signal: give the command again
+ *
+ * Two things come from outside, and a walk goes as far as it can without them:
+ *   --local           this Mac is free for the local half -- signing the fixtures
+ *                     and the scenarios that take the beta agent's port. A release
+ *                     gives it once its own heavy steps are over; until then only
+ *                     the hosted builds run.
+ *   --packages=<dir>  the release's Mac packages, for the trust proofs.
  *
  * Whoever watches reads `<root>/state.json`, and only reads it:
  *   updatedAt  written at least every 30 seconds while a walk is alive -- its pulse
@@ -52,31 +61,25 @@
  *
  * Usage:
  *   node scripts/qualify/qualify-release.mjs run --sha=<40 hex> --root=<dir> --ref=<branch>
- *        --version=<x.y.z> --build-id=<id> --record-dir=<dir> [--packages=<dir>]
+ *        --version=<x.y.z> --build-id=<id> --record-dir=<dir> [--local] [--packages=<dir>]
  *        [--env=<.env.beta>] [--max-load=<n>] [--only=<phase>,...]
  *        [--builds-workflow=<file>] [--builds-ref=<branch>]
  *        [--scenarios-workflow=<file>] [--scenarios-ref=<branch>]
  *   node scripts/qualify/qualify-release.mjs status --root=<dir>
  */
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { INTEL_RUN, NEEDS, allRuns, runsFor } from './matrix.mjs';
+import { QUALIFY_WORKFLOWS } from './workflows.mjs';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const realSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-/**
- * The hosted halves, by file name. Both are dispatched by name, so both must be on the
- * default branch -- what the release preflight checks before it promises a qualification.
- */
-export const QUALIFY_WORKFLOWS = Object.freeze({
-  builds: 'qualify-fixture-builds.yml',
-  scenarios: 'qualify-macos-updates.yml'
-});
+export { QUALIFY_WORKFLOWS };
 
 /** What a hosted Mac can give a scenario; everything else needs this Mac. */
 export const HOSTED_CAPABILITIES = Object.freeze(['entitlement', 'apple-events']);
@@ -89,16 +92,25 @@ export const HOSTED_CAPABILITIES = Object.freeze(['entitlement', 'apple-events']
 export const PHASES = Object.freeze({
   open: { after: [], expectedSeconds: 30 },
   build: { after: ['open'], expectedSeconds: 1800 },
-  finish: { after: ['build'], expectedSeconds: 1800 },
+  finish: { after: ['build'], needs: 'local', expectedSeconds: 1800 },
   upload: { after: ['finish'], expectedSeconds: 600 },
   hosted: { after: ['upload'], expectedSeconds: 900 },
-  local: { after: ['finish'], expectedSeconds: 4500 },
+  local: { after: ['finish'], needs: 'local', expectedSeconds: 4500 },
   sweep: { after: ['hosted', 'local'], expectedSeconds: 300 },
   trust: { after: [], needs: 'packages', expectedSeconds: 480 },
   record: { after: ['sweep', 'trust'], expectedSeconds: 15 },
   // Once nothing can ask a hosted Mac again.
   cleanup: { after: ['sweep'], expectedSeconds: 30 }
 });
+
+/** What a phase needs from outside, as it is said to whoever waits for it. */
+const NEEDED = Object.freeze({
+  local: 'this Mac, free of the release (--local)',
+  packages: "the release's Mac packages (--packages)"
+});
+
+/** Entitlements signed for the scenarios live a day; older than this they are signed again. */
+const TOKENS_FRESH_MS = 20 * 3600_000;
 
 /** The runs this Mac takes at once: those a hosted Mac cannot, the Intel one aside. */
 export function localRuns() {
@@ -113,7 +125,7 @@ export const LOCAL_CAPABILITIES = Object.freeze(NEEDS.filter(need => need !== 'i
  * What can start now, and why the rest cannot.
  *
  * @param {Record<string, {status?: string}>} phases the state file's phases
- * @param {{packages: boolean, only?: string[]}} have what exists outside the state
+ * @param {{packages: boolean, local?: boolean, only?: string[]}} have what exists outside the state
  * @returns {{start: string[], waiting: Record<string, string>, finished: boolean}}
  */
 export function planPhases(phases, have) {
@@ -125,8 +137,7 @@ export function planPhases(phases, have) {
     if (done(name) || !wanted(name)) continue;
     const missing = after.filter(other => !done(other));
     if (missing.length) waiting[name] = `after ${missing.join(', ')}`;
-    else if (needs === 'packages' && !have.packages)
-      waiting[name] = "the release's Mac packages (--packages)";
+    else if (needs && !have[needs]) waiting[name] = NEEDED[needs];
     else start.push(name);
   }
   return {
@@ -148,6 +159,63 @@ function writeState(root, state) {
   const file = path.join(root, 'state.json');
   writeFileSync(`${file}.partial`, `${JSON.stringify(state, null, 2)}\n`);
   renameSync(`${file}.partial`, file);
+}
+
+/** Whether a process of that number is a walk of a qualification, not something that took the number since. */
+function realWalkerAlive(pid) {
+  try {
+    return execFileSync('/bin/ps', ['-p', String(pid), '-o', 'command='], {
+      encoding: 'utf8'
+    }).includes('qualify-release.mjs');
+  } catch {
+    // ps ends with 1 when there is no such process.
+    return false;
+  }
+}
+
+/**
+ * One walk of a qualification at a time: a second would ask GitHub and Apple for the
+ * same things again. The lock is a directory that appears with its owner already
+ * written in it, so it is never seen half made. What a dead walk left is taken over.
+ *
+ * @returns {() => void} gives the lock back
+ */
+export function takeWalk(root, alive = realWalkerAlive) {
+  const lock = path.join(root, 'walk.lock');
+  const mine = `${lock}.${process.pid}`;
+  rmSync(mine, { recursive: true, force: true });
+  mkdirSync(mine);
+  writeFileSync(path.join(mine, 'pid'), `${process.pid}\n`);
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        renameSync(mine, lock);
+        return () => {
+          if (walkHolder(root) === process.pid) rmSync(lock, { recursive: true, force: true });
+        };
+      } catch (error) {
+        const code = /** @type {NodeJS.ErrnoException} */ (error).code ?? '';
+        if (!['ENOTEMPTY', 'EEXIST'].includes(code)) throw error;
+        const holder = walkHolder(root);
+        if (holder !== null && holder !== process.pid && alive(holder))
+          throw new Error(`QUALIFY_RELEASE_ALREADY_WALKING ${holder}`, { cause: error });
+        rmSync(lock, { recursive: true, force: true });
+      }
+    }
+    throw new Error('QUALIFY_RELEASE_WALK_LOCK_CONTENDED');
+  } finally {
+    rmSync(mine, { recursive: true, force: true });
+  }
+}
+
+/** The process a walk's lock names, or null. */
+function walkHolder(root) {
+  try {
+    const pid = Number(readFileSync(path.join(root, 'walk.lock', 'pid'), 'utf8'));
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
 }
 
 const realPortBusy = port =>
@@ -179,6 +247,41 @@ export function phaseActions({
   const sha = state.sha;
   const node = (script, ...args) => run(process.execPath, [script, ...args], { cwd: repo });
   const gh = (...args) => run('gh', args, { cwd: repo });
+  const betaEnv = path.resolve(options.env ?? path.join(repo, '.env.beta'));
+  const uploadFixtures = () =>
+    node(
+      'scripts/qualify/fixtures-release.mjs',
+      'create',
+      `--root=${root}`,
+      `--run=${state.phases.open.tag.slice('qualify-fixtures-'.length)}`
+    );
+
+  /**
+   * The entitlements the scenarios present were signed when the fixtures were finished,
+   * and live a day. A qualification taken up later than that signs them again, once a
+   * walk -- otherwise every scenario that asks for work would be refused, and would look
+   * like a fault of the product.
+   *
+   * @returns {Promise<boolean>} whether they were signed again
+   */
+  let signing = null;
+  const freshTokens = () =>
+    (signing ??= (async () => {
+      const signedAt = Date.parse(state.tokensSignedAt ?? state.phases.finish?.endedAt ?? '');
+      if (Date.now() - signedAt < TOKENS_FRESH_MS) return false;
+      log('the scenario entitlements are a day old; signing them again');
+      await node(
+        'scripts/qualify/presign.mjs',
+        `--root=${root}`,
+        `--entitlement-key=${
+          process.env.SOTY_BETA_ENTITLEMENT_KEY ??
+          path.join(path.dirname(betaEnv), 'config/keys/beta-agent-entitlement.private.pem')
+        }`
+      );
+      state.tokensSignedAt = new Date().toISOString();
+      save();
+      return true;
+    })());
   const evidence = path.join(root, 'evidence');
 
   /**
@@ -251,7 +354,7 @@ export function phaseActions({
         'scripts/qualify/fixtures-release.mjs',
         'open',
         `--run=${phase.tag.slice('qualify-fixtures-'.length)}`,
-        `--env=${path.resolve(options.env ?? path.join(repo, '.env.beta'))}`
+        `--env=${betaEnv}`
       );
     },
 
@@ -277,27 +380,20 @@ export function phaseActions({
     async finish() {
       await run(
         '/bin/zsh',
-        [
-          'scripts/qualify/finish-fixtures.sh',
-          path.join(root, 'incoming-fixtures'),
-          root,
-          path.resolve(options.env ?? path.join(repo, '.env.beta'))
-        ],
+        ['scripts/qualify/finish-fixtures.sh', path.join(root, 'incoming-fixtures'), root, betaEnv],
         { cwd: repo }
       );
     },
 
     async upload() {
-      await node(
-        'scripts/qualify/fixtures-release.mjs',
-        'create',
-        `--root=${root}`,
-        `--run=${state.phases.open.tag.slice('qualify-fixtures-'.length)}`
-      );
+      await freshTokens();
+      await uploadFixtures();
     },
 
     async hosted(phase) {
       const tag = state.phases.open.tag;
+      // Signed again after the upload: the hosted Macs must be given the new ones.
+      if (!phase.runId && (await freshTokens())) await uploadFixtures();
       await dispatch(
         phase,
         options['scenarios-workflow'] ?? QUALIFY_WORKFLOWS.scenarios,
@@ -310,7 +406,18 @@ export function phaseActions({
       // observes the rest here.
       phase.conclusion = await conclusion(phase.runId);
       const incoming = path.join(root, `incoming-evidence-${phase.runId}`);
-      await download(phase.runId, incoming);
+      try {
+        await download(phase.runId, incoming);
+      } catch (error) {
+        if (phase.conclusion === 'success') throw error;
+        // It ended badly and left nothing to read: the next walk asks for a new one.
+        phase.failedRuns = [...(phase.failedRuns ?? []), phase.runId];
+        delete phase.runId;
+        delete phase.askedAt;
+        throw new Error(`QUALIFY_RELEASE_SCENARIOS_${String(phase.conclusion).toUpperCase()}`, {
+          cause: error
+        });
+      }
       phase.collected = JSON.parse(
         await node(
           'scripts/qualify/qualify.mjs',
@@ -332,6 +439,7 @@ export function phaseActions({
         await sleep(60_000);
       }
       delete phase.waiting;
+      await freshTokens();
       const only = [...new Set(localRuns().map(entry => entry.case))].join(',');
       await node(
         'scripts/qualify/qualify.mjs',
@@ -345,6 +453,7 @@ export function phaseActions({
     },
 
     async sweep() {
+      await freshTokens();
       // Runs that already have evidence are skipped, so this is only what is missing.
       await node(
         'scripts/qualify/qualify.mjs',
@@ -433,17 +542,28 @@ export async function runQualification({
   log = console.log,
   sleep,
   portBusy,
-  pulseMs = 30_000
+  pulseMs = 30_000,
+  walkerAlive
 }) {
   if (!/^[a-f0-9]{40}$/u.test(options.sha ?? '')) throw new Error('QUALIFY_SHA_REQUIRED');
   for (const name of ['ref', 'version', 'build-id', 'record-dir'])
     if (typeof options[name] !== 'string' || !options[name])
       throw new Error(`QUALIFY_RELEASE_${name.toUpperCase().replace('-', '_')}_REQUIRED`);
   mkdirSync(root, { recursive: true });
+  // Before the state is read: what a living walk wrote is not this walk's to change.
+  const giveBack = takeWalk(root, walkerAlive);
+  try {
+    return await walk({ options, root, run, log, sleep, portBusy, pulseMs });
+  } finally {
+    giveBack();
+  }
+}
+
+async function walk({ options, root, run, log, sleep, portBusy, pulseMs }) {
   const state = readState(root) ?? { schemaVersion: 1, sha: options.sha, phases: {} };
   if (state.sha !== options.sha) throw new Error('QUALIFY_RELEASE_ROOT_OF_ANOTHER_SOURCE');
   const only = typeof options.only === 'string' ? options.only.split(',') : [];
-  const have = { packages: Boolean(options.packages), only };
+  const have = { packages: Boolean(options.packages), local: Boolean(options.local), only };
   // Every phase is in the file from the first moment, in the order of the table.
   state.phases = Object.fromEntries(
     Object.entries(PHASES).map(([name, { expectedSeconds }]) => [
@@ -578,8 +698,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (typeof options.root !== 'string') throw new Error('QUALIFY_ROOT_REQUIRED');
   const root = path.resolve(options.root);
+  const have = { packages: Boolean(options.packages), local: Boolean(options.local) };
   if (action === 'status') {
-    console.log(describeState(readState(root), { packages: Boolean(options.packages) }).join('\n'));
+    console.log(describeState(readState(root), have).join('\n'));
   } else if (action === 'run') {
     // Stopped from outside: say so where the watcher reads, and leave the rest as it is.
     for (const signal of ['SIGTERM', 'SIGINT'])
@@ -591,10 +712,20 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           state.updatedAt = at;
           writeState(root, state);
         }
+        if (walkHolder(root) === process.pid)
+          rmSync(path.join(root, 'walk.lock'), { recursive: true, force: true });
         process.exit(143);
       });
-    const result = await runQualification({ options, root, run: command });
-    console.log(describeState(result.state, { packages: Boolean(options.packages) }).join('\n'));
-    process.exitCode = exitCode(result);
+    try {
+      const result = await runQualification({ options, root, run: command });
+      console.log(describeState(result.state, have).join('\n'));
+      process.exitCode = exitCode(result);
+    } catch (error) {
+      const said = error instanceof Error ? error.message : String(error);
+      if (!said.startsWith('QUALIFY_RELEASE_ALREADY_WALKING')) throw error;
+      // Not this walk's qualification to speak for: the living one's state says how it goes.
+      console.error(said);
+      process.exitCode = 4;
+    }
   } else throw new Error('QUALIFY_COMMAND (run | status)');
 }
