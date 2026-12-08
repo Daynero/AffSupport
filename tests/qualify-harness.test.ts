@@ -54,6 +54,8 @@ import {
   judgeCase,
   judgeIntel
 } from '../scripts/qualify/verdicts.mjs';
+import { removeTemporaryDirectory } from './support/temp-dir.js';
+import { waitFor } from './support/wait.js';
 
 /**
  * The qualification harness decides whether a release may switch the native
@@ -72,7 +74,7 @@ beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), 'qualify-'));
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTemporaryDirectory(root);
 });
 
 const put = async (relative: string, value: unknown) => {
@@ -1272,8 +1274,11 @@ describe('qualification of a release, as one command', () => {
     const slow = stand(async line => {
       if (!line.includes('finish-fixtures.sh')) return undefined;
       const before = readState(file).updatedAt;
-      for (let tick = 0; tick < 100 && readState(file).updatedAt === before; tick += 1)
-        await new Promise(resolve => setTimeout(resolve, 10));
+      // A pulse that never comes is told by the stamps below, not by this wait.
+      await waitFor(() => readState(file).updatedAt !== before, {
+        timeoutMs: 1000,
+        describe: 'a pulse of the state file'
+      }).catch(() => undefined);
       stamps.push(before, readState(file).updatedAt);
       return undefined;
     });
