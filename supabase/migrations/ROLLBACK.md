@@ -5018,6 +5018,16 @@ requeued variation's first request id). Leave this seam in place on undo while a
 `plan_request_id` set (`select count(*) from private.space_catalog_variants where plan_request_id
 is not null`): without it such a creation is answered PROCESS_RESULT_UNCERTAIN when resumed.
 
+## 20261230690000 — a quick batch stopped by a week without its computer stays in the history
+
+Patches `public.list_quick_catalog_attempts` at three seams (marked `perf-pickup`): a left join of
+`private.agent_silence_quick_stops`; a row stopped by the week counts in `total` and in the
+`having` that drops a batch with no row of its own; the item gains `stopped`. Undo: in the
+function's current definition, remove the left join, put both `count(*) filter (where r.state <>
+'canceled' or x.attempt_id is not null)` back to `count(*) filter (where r.state <> 'canceled')`,
+and remove the `stopped` column and its `'stopped', stopped,` key; `create or replace` it. Pages
+ignore `stopped`; a batch the week stopped whole is then hidden again.
+
 ## 20261231700000 — a pilot space's members act on its storage while its owner is a pilot
 
 Replaces `private.require_space_actor`: `R2_PILOT_REQUIRED` is judged by the space's owner
