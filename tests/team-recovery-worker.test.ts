@@ -1820,7 +1820,9 @@ describe('background recovery worker', () => {
       });
       expect(rpc.mock.calls.filter(([action]) => action === 'claim').length).toBeGreaterThan(0);
       // The repeat completed the job again, which finds no lease and records nothing.
-      expect(drive.mock.calls.filter(([step]) => step === 'complete')).toHaveLength(2);
+      expect(drive.mock.calls.filter(call => (call as unknown[])[0] === 'complete')).toHaveLength(
+        2
+      );
       expect(f.record).not.toHaveBeenCalledWith(
         'recovery_state',
         expect.objectContaining({ reason: 'needs_agent_setup' })
