@@ -32,13 +32,26 @@ const standard: Blocks = [
 function serverName(file: string, count: number, variant: number, template: Blocks | null) {
   if (!template) return productCatalogName(file, variant, count - 1);
   return catalogFileName(
-    renderLaunchName(template, catalogNameValues({ fileName: file, creativeCount: count, variant, ordinal: 1 }), 512).name
+    renderLaunchName(
+      template,
+      catalogNameValues({ fileName: file, creativeCount: count, variant, ordinal: 1 }),
+      512
+    ).name
   );
 }
 
 describe('catalog name preview equals the server name', () => {
-  for (const [label, template] of [['Goor template', goor], ['default template', standard], ['no template', null]] as const) {
-    for (const [file, count, variant] of [['ID_3.mp4', 2, 1], ['ID_4.mp4', 1, 1], ['ES_1.mp4', 2, 2], ['a.b.mp4', 3, 12]] as const) {
+  for (const [label, template] of [
+    ['Goor template', goor],
+    ['default template', standard],
+    ['no template', null]
+  ] as const) {
+    for (const [file, count, variant] of [
+      ['ID_3.mp4', 2, 1],
+      ['ID_4.mp4', 1, 1],
+      ['ES_1.mp4', 2, 2],
+      ['a.b.mp4', 3, 12]
+    ] as const) {
       it(`${label}: ${file} x${count} v${variant}`, () => {
         const pending = productCatalogName(file, variant, count - 1);
         expect(previewCatalogName({ pending, template, creativeCount: count })).toBe(
@@ -52,7 +65,9 @@ describe('catalog name preview equals the server name', () => {
     expect(productCatalogName('ID_4.mp4', 1)).toBe('ID_4_v1_catalog');
   });
   it('shows the Goor result the server writes', () => {
-    expect(previewCatalogName({ pending: 'ID_3+1_v1_catalog', template: goor, creativeCount: 2 })).toBe('ID_3+11_v_catalog');
+    expect(
+      previewCatalogName({ pending: 'ID_3+1_v1_catalog', template: goor, creativeCount: 2 })
+    ).toBe('ID_3+11_v_catalog');
   });
 });
 

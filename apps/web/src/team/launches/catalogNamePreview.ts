@@ -51,7 +51,9 @@ export function previewCatalogName(input: {
  * The variation number is not right after the `_v` marker, or the marker is there and the number
  * is not: `…+1` `1` `_v` reads «ID_3+11_v_catalog» (Goor, 2026-12-08).
  */
-export function catalogVariantMisplaced(blocks: readonly LaunchNameBlock<CatalogNameField>[]): boolean {
+export function catalogVariantMisplaced(
+  blocks: readonly LaunchNameBlock<CatalogNameField>[]
+): boolean {
   const marker = blocks.findIndex(block => block.kind === 'text' && /v$/iu.test(block.text.trim()));
   if (marker < 0) return false;
   const next = blocks[marker + 1];

@@ -101,7 +101,9 @@ describe('R2 space CORS covers every page that calls space-storage', () => {
 
   it('matches the files host origins of each environment', () => {
     const bucketOrigins = (file: BucketFile) =>
-      bucketRules(file).flatMap(rule => rule.allowed.origins).sort();
+      bucketRules(file)
+        .flatMap(rule => rule.allowed.origins)
+        .sort();
     expect(bucketOrigins('production')).toEqual([...workerOrigins('production')].sort());
     expect(bucketOrigins('beta')).toEqual([...workerOrigins('beta')].sort());
   });

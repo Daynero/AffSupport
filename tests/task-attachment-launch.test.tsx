@@ -90,7 +90,10 @@ const wrap = (ui: React.ReactElement, role: 'editor' | 'viewer' = 'editor') => (
 /** Where the launch went: the Launches page, and the files its seed carries. */
 function landed() {
   const route = parseTeamRoute(window.location.pathname + window.location.search);
-  const seed = readLaunchSeed(TEAM_ID, (route && 'query' in route ? route.query.launchSeed : undefined) ?? null);
+  const seed = readLaunchSeed(
+    TEAM_ID,
+    (route && 'query' in route ? route.query.launchSeed : undefined) ?? null
+  );
   return { route, seed };
 }
 

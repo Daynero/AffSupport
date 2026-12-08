@@ -21,7 +21,13 @@ const file = (id: string, name: string) => ({
 it('hides re-stitch outputs and the Restitched folder, in a folder and in a search', async () => {
   const original = file('a', 'BD_6.mp4');
   const output = file('b', 'BD_6 restitched 1.mp4');
-  const folder = { id: 'f', name: 'Restitched', teamId: 'team', kind: 'folder', parentFolderId: null };
+  const folder = {
+    id: 'f',
+    name: 'Restitched',
+    teamId: 'team',
+    kind: 'folder',
+    parentFolderId: null
+  };
   const client = {
     listMaterials: vi.fn(async () => [folder, original, output]),
     searchCatalog: vi.fn(async () => ({ items: [original, output], total: 2 })),
