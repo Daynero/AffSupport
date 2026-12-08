@@ -27,8 +27,11 @@ public struct DurationModel: Equatable {
   /// Steps learned from a run whose cloud lane built them: their load and
   /// shape are the local tail's, not the old full local build's.
   public private(set) var laned: Set<String> = []
-  /// How long a laned step worked on this Mac after its cloud build was ready.
-  public private(set) var tails: [String: [Double]] = [:]
+  /// How long a laned step worked on this Mac after its cloud build was ready,
+  /// on each disk: the internal one is much faster than LaCie.
+  public private(set) var tails: [String: [ScratchPlace: [Double]]] = [:]
+  /// The disk the latest learned run of a laned step worked on.
+  public private(set) var lastPlace: [String: ScratchPlace] = [:]
 
   public init() {}
 
@@ -88,9 +91,14 @@ public struct DurationModel: Equatable {
         defer { shortcut.remove(id) }
         if let ready = laneDoneAt[id], let started = startedAt[id] {
           let tail = event.timestamp.timeIntervalSince(max(ready, started))
+          // Runs from before the runner said where it worked all worked on LaCie.
+          let place = ScratchPlace.of(events, step: id) ?? .releaseFolder
           if tail > 0 {
-            tails[id, default: []].append(tail)
-            if tails[id]!.count > Self.window { tails[id]!.removeFirst() }
+            var learned = tails[id, default: [:]][place, default: []]
+            learned.append(tail)
+            if learned.count > Self.window { learned.removeFirst() }
+            tails[id, default: [:]][place] = learned
+            lastPlace[id] = place
           }
         }
         guard !shortcut.contains(id), let ms = event.durationMs, ms > 0 else { continue }
@@ -147,11 +155,13 @@ public struct DurationModel: Equatable {
     return sorted.count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
   }
 
-  /// What a laned step does on this Mac after its cloud build is ready.
-  public func expectedTail(_ stepId: String) -> Double {
-    let typical = StepCatalog.laneTailSeconds[stepId] ?? 0
+  /// What a laned step does on this Mac after its cloud build is ready, on
+  /// the given disk; until the run says which, the disk of the latest run.
+  public func expectedTail(_ stepId: String, on place: ScratchPlace? = nil) -> Double {
+    let place = place ?? lastPlace[stepId] ?? .releaseFolder
+    let typical = StepCatalog.laneTail(stepId, on: place)
     // The tail is new and still changing (Severus is making it faster): the latest runs speak at once.
-    guard let values = tails[stepId], !values.isEmpty else { return typical }
+    guard let values = tails[stepId]?[place], !values.isEmpty else { return typical }
     let sorted = values.sorted()
     return sorted[sorted.count / 2]
   }
@@ -234,5 +244,24 @@ enum Substeps {
       if latest[arch].map({ order($0.value) < order(value) }) ?? true { latest[arch] = (id, value) }
     }
     return latest.values.sorted { order($0.value) < order($1.value) }
+  }
+}
+
+/// Where the Mac processes its builds (`macos_scratch.where`): the internal
+/// disk, or the release folder on LaCie when the internal one has no room.
+public enum ScratchPlace: String {
+  case internalDisk = "internal"
+  case releaseFolder = "release"
+
+  /// Where a run's step worked, from the app's place of each architecture
+  /// (the image's own event follows the app's): LaCie if any of them was
+  /// there, since the slower one sets the time. Nil until the runner says.
+  public static func of(_ events: [JournalEvent], step: String) -> ScratchPlace? {
+    var place: ScratchPlace?
+    for event in events where event.type == "macos_scratch" && event.part == nil && (event.stepId ?? step) == step {
+      guard let here = event.whereRuns.flatMap(ScratchPlace.init(rawValue:)) else { continue }
+      if place != .releaseFolder { place = here }
+    }
+    return place
   }
 }
