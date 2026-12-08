@@ -7,11 +7,14 @@ swift_target=$(node scripts/lib/macos-target.mjs swift production "$@")
 target_root=$(node scripts/lib/macos-target.mjs root production "$@")
 source "$PWD/scripts/release-admission.zsh"
 release_require_admission
-root="$target_root"; app="$root/Soty.app"; dmg_name=$(node scripts/release-meta.mjs "$([[ "$arch" == x64 ]] && print intel-artifact-name || print artifact-name)"); dmg="$root/$dmg_name"
+# The app is read where the runner had it signed -- on the internal disk, when
+# that has room (SOTY_MAC_WORK_DIR, scripts/lib/release/mac-scratch.mjs) -- and
+# is staged beside it. The image is written to the release folder.
+root="$target_root"; work="${SOTY_MAC_WORK_DIR:-$root}"; app="$work/Soty.app"; dmg_name=$(node scripts/release-meta.mjs "$([[ "$arch" == x64 ]] && print intel-artifact-name || print artifact-name)"); dmg="$root/$dmg_name"
 [[ -d "$app" ]] || { print -u2 "Build the app first with npm run package:mac"; exit 1; }
 [[ ! -e "$dmg" ]] || { print -u2 "$dmg already exists. Published build identities are immutable; bump PRODUCT_VERSION and BUILD_NUMBER."; exit 1; }
 volume_name="Soty"; [[ "$arch" == x64 ]] && volume_name="Soty-x64"
-stage="$root/dmg-stage"; rw="$root/Soty-rw.dmg"
+stage="$work/dmg-stage"; rw="$root/Soty-rw.dmg"
 # The window the image opens with -- the app on the left, Applications on the
 # right, the picture behind them -- is what Finder keeps in the volume's
 # .DS_Store. Having Finder write it means mounting the image and waiting on an
@@ -74,7 +77,9 @@ phase() { print -u2 "package-dmg: $1"; }
 node scripts/verify-macos-payload.mjs "$app" --arch="$arch"
 phase "staging the app"
 rm -rf "$stage"; rm -f "$rw"; mkdir -p "$stage/.background"
-cp -R "$app" "$stage/"; ln -s /Applications "$stage/Applications"
+# A clone where the disk makes one (APFS): the stage then costs no second copy
+# of the app, in time or in room. Elsewhere cp copies, as it did.
+cp -cR "$app" "$stage/"; ln -s /Applications "$stage/Applications"
 phase "drawing the background"
 swiftc packaging/DmgBackground.swift -o "$root/DmgBackground" -framework AppKit; "$root/DmgBackground" "$stage/.background/background.png" "$PWD/apps/web/public/soty-header-logo-light.svg"
 # A hosted Mac scans a volume the moment it appears, and for a few seconds hdiutil is

@@ -435,6 +435,19 @@ artifacts. On failure, fix and repeat the affected gate only.
   once for both targets (`npm run package:mac:prepare` leaves a stamp
   the packagers verify), starting the Intel target while Apple notarizes the
   ARM one; `SOTY_RELEASE_MACOS_SERIAL=1` restores one target after the other.
+- The hosted Mac apps are worked on away from the release folder. A release
+  checkout lies on the external disk, which spins, and finishing an app goes
+  over its 3 500 files many times. `macos_package` therefore unpacks, signs
+  and stages each app in `/private/tmp/soty-mac-<run>-…` on the internal disk
+  (`scripts/lib/release/mac-scratch.mjs`) and writes only what ships --
+  archive, image, digests, `signing.json` -- to `release/`. A target takes its
+  place only while the internal disk has room for it (0.6 GB) and 3 GB to
+  spare; otherwise it is finished in `release/`, as before, and the journal
+  says why (`macos_scratch` with `where: 'release'`). The place is removed
+  when the step ends, however it ends, and a run removes one that a dead run
+  left behind (`macos_scratch_cleared`). So do not look for `release/Soty.app`
+  after such a step: the sealed archive holds the app. A resumed run does the
+  same. `SOTY_RELEASE_MAC_SCRATCH=off` keeps everything in `release/`.
 - The disk image is made without Finder. The window it opens with -- where the
   app and Applications sit, the picture behind them -- is recorded once for
   each volume name in `packaging/macos/dmg-window/` and copied into the image,

@@ -205,7 +205,9 @@ if (a[0] === 'run' && a[1] === 'list') {
  * identity it says when it is waiting for Apple, and what it archives is no
  * longer the bytes it was given. `package-dmg.sh --arch=<arch>` leaves the
  * image beside its digest, and needs the app to make it from. Either can be
- * told to refuse one target (`fail-sign-<arch>`, `fail-dmg-<arch>`).
+ * told to refuse one target (`fail-sign-<arch>`, `fail-dmg-<arch>`). Both work
+ * on the app where the runner says (`SOTY_MAC_WORK_DIR`), and write what ships
+ * to the release folder.
  */
 const ZSH = (log: string) => `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -216,6 +218,7 @@ const identity = process.env.SOTY_SIGNING_IDENTITY || '-';
 fs.appendFileSync(${JSON.stringify(log)}, 'zsh ' + a.join(' ') + (identity === '-' ? '' : ' [' + identity + ']') + '\\n');
 const arch = a.includes('--arch=x64') ? 'x64' : 'arm64';
 const root = path.join(process.cwd(), 'release', arch === 'x64' ? 'x64' : '');
+const work = process.env.SOTY_MAC_WORK_DIR || root;
 const refuse = message => { process.stderr.write(message + '\\n'); process.exit(1); };
 const told = flag => fs.existsSync(path.join(process.cwd(), flag + '-' + arch));
 const seal = (file, content) => {
@@ -229,7 +232,7 @@ if (script === 'finish-mac-package.sh') {
   if (told('fail-sign')) refuse('SIGN_FAILED: the fixture was told to refuse');
   const archive = path.join(root, path.basename(a[1]));
   if (fs.existsSync(archive)) refuse(archive + ' already exists');
-  fs.mkdirSync(path.join(root, 'Soty.app'), { recursive: true });
+  fs.mkdirSync(path.join(work, 'Soty.app'), { recursive: true });
   if (identity === '-') {
     fs.copyFileSync(a[2], path.join(root, 'signing.json'));
     seal(archive, fs.readFileSync(a[1], 'utf8'));
@@ -242,7 +245,7 @@ if (script === 'finish-mac-package.sh') {
   }
 } else if (script === 'package-dmg.sh') {
   if (told('fail-dmg')) refuse('DMG_HDIUTIL_FAILED: the fixture was told to refuse');
-  if (!fs.existsSync(path.join(root, 'Soty.app'))) refuse('Build the app first with npm run package:mac');
+  if (!fs.existsSync(path.join(work, 'Soty.app'))) refuse('Build the app first with npm run package:mac');
   const archive = fs.readdirSync(root).find(name => name.endsWith('.zip'));
   const image = path.join(root, archive.replace(/\\.zip$/, '.dmg'));
   if (fs.existsSync(image)) refuse(image + ' already exists');
@@ -263,7 +266,12 @@ async function project(
     usedBinding = binding as { bindingId: string; kind: string; previewBranch?: string },
     existing = null as string | null,
     /** A keychain that holds the identity and a notary that answers, for a Developer ID release. */
-    signing = false
+    signing = false,
+    /**
+     * How much the internal disk has free, for a release that works on its Mac apps there.
+     * Null is a release told to stay in its own folder, as every release did before.
+     */
+    internalFreeBytes = null as number | null
   } = {}
 ) {
   const root = existing ?? (await mkdtemp(join(tmpdir(), 'release-macos-cloud-')));
@@ -346,6 +354,8 @@ async function project(
         `writeFileSync(process.argv[2] + '.native-update.json', '{}');\n`
     );
   }
+  const internal = join(root, 'internal-disk');
+  if (internalFreeBytes !== null) await mkdir(internal, { recursive: true });
   const journal = await createJournal(join(root, 'journal'), runId);
   const adapter = await createStepAdapter({
     runId,
@@ -361,15 +371,27 @@ async function project(
             SOTY_NOTARY_KEYCHAIN_PROFILE: 'soty-notary'
           }
         : {}),
+      // What the machine running the tests has free is not theirs to depend on.
+      SOTY_RELEASE_MAC_SCRATCH: internalFreeBytes === null ? 'off' : internal,
       ...env
     },
     binding: usedBinding,
     journal,
     allowRemote,
-    remotePollMs: 20
+    remotePollMs: 20,
+    ...(internalFreeBytes === null
+      ? {}
+      : {
+          macScratchProbe: {
+            freeBytes: async () => internalFreeBytes,
+            sameDisk: async () => false,
+            alive: () => false
+          }
+        })
   });
   return {
     root,
+    internal,
     bin,
     adapter,
     calls: async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean),
@@ -905,6 +927,102 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
           .filter(event => event.type === 'artifact_discarded')
           .map(event => event.payload.reason)
       ).toEqual(['unfinished archive from an interrupted attempt']);
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'works on the apps on the internal disk while it has room, and leaves nothing there',
+    async () => {
+      const { adapter, root, internal, events } = await fixture(built('201'), {
+        internalFreeBytes: 8 * 1024 ** 3
+      });
+      expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
+
+      const places = (await events())
+        .filter(event => event.type === 'macos_scratch')
+        .map(event => event.payload);
+      expect(places).toMatchObject([
+        { stepId: 'macos_package', target: 'macos-arm64', where: 'internal' },
+        { stepId: 'macos_package', target: 'macos-x64', where: 'internal' }
+      ]);
+      // Each target was given a directory of its own, under one place for the run.
+      const [arm, intel] = places.map(place => String(place.dir));
+      expect(arm.startsWith(join(internal, 'soty-mac-'))).toBe(true);
+      expect(arm.endsWith('/arm64')).toBe(true);
+      expect(intel).toBe(join(arm, '..', 'x64'));
+      for (const arch of ['arm64', 'x64'] as const) {
+        const directory = rootOf(root, arch);
+        // What ships lies in the release folder, whole and beside its digest ...
+        for (const name of [archiveOf(images[arch]), images[arch]])
+          for (const file of [name, `${name}.sha256`])
+            expect(`${file}:${existsSync(join(directory, file))}`).toBe(`${file}:true`);
+        // ... and the app it was made from never lay there.
+        expect(existsSync(join(directory, 'Soty.app'))).toBe(false);
+      }
+      // The step has ended, and the internal disk has its room back.
+      expect(await readdir(internal)).toEqual([]);
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'finishes the apps in the release folder when the internal disk is short, and says why',
+    async () => {
+      const { adapter, root, internal, events } = await fixture(built('201'), {
+        internalFreeBytes: 2 * 1024 ** 3
+      });
+      expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
+      expect(
+        (await events()).filter(event => event.type === 'macos_scratch').map(event => event.payload)
+      ).toMatchObject([
+        {
+          target: 'macos-arm64',
+          where: 'release',
+          freeBytes: 2 * 1024 ** 3,
+          reason: expect.stringContaining('2.0 GB free')
+        },
+        { target: 'macos-x64', where: 'release' }
+      ]);
+      for (const arch of ['arm64', 'x64'] as const)
+        expect(existsSync(join(rootOf(root, arch), 'Soty.app'))).toBe(true);
+      expect(await readdir(internal)).toEqual([]);
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'unpacks the archive it sealed when the place the app was signed in is gone',
+    async () => {
+      const room = { internalFreeBytes: 8 * 1024 ** 3 };
+      const first = await fixture(built('201'), room);
+      await writeFile(join(first.root, 'fail-dmg-arm64'), '');
+      const stopped = await first.adapter.execute('macos_package');
+      expect(stopped.error.subject).toContain('DMG_HDIUTIL_FAILED');
+      // The step failed, and still left nothing on the internal disk.
+      expect(await readdir(first.internal)).toEqual([]);
+      const before = await first.calls();
+      await rm(join(first.root, 'fail-dmg-arm64'));
+
+      const second = await fixture({}, { existing: first.root, ...room });
+      expect(await second.adapter.execute('macos_package')).toMatchObject({ ok: true });
+      const after = (await second.calls()).slice(before.length);
+      // ARM is not signed again: its archive is sealed, and the app comes out of it.
+      expect(finishing(after)).toEqual(['image arm64', 'sign x64', 'image x64']);
+      const arm = rootOf(first.root, 'arm64');
+      const unpacked = after.filter(call => call.startsWith('ditto -x -k '));
+      expect(unpacked).toHaveLength(1);
+      expect(
+        unpacked[0].startsWith(
+          `ditto -x -k ${join(arm, archiveOf(images.arm64))} ${join(second.internal, 'soty-mac-')}`
+        )
+      ).toBe(true);
+      expect(unpacked[0].endsWith('/arm64')).toBe(true);
+      expect(existsSync(join(arm, 'Soty.app'))).toBe(false);
+      expect(await readdir(second.internal)).toEqual([]);
     },
     30_000
   );
