@@ -23,7 +23,6 @@ import {
   macosBuildMode,
   macosCloudPackageArtifact,
   macosCloudRecordArtifact,
-  missingCloudSecrets,
   validateMacosCloudEvidence
 } from '../scripts/lib/release/macos-cloud.mjs';
 import { createStepAdapter, neverGivenARunner } from '../scripts/lib/release/step-adapter.mjs';
@@ -1056,7 +1055,7 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
   );
 });
 
-describe('a release that builds its Macs on GitHub waits for them before it may be left', () => {
+describe('a release that builds its Macs on GitHub waits for that build before it may be left', () => {
   it('names both hosted builds as the steps with a remote half to start early', () => {
     expect(earlySteps()).toEqual(['windows_smoke', 'macos_package']);
     expect(stepDefinition('macos_package')).toMatchObject({ early: true });
@@ -1074,23 +1073,149 @@ describe('a release that builds its Macs on GitHub waits for them before it may 
     expect(() => phaseOf('publish', 'nonsense')).toThrow('Unknown release step');
   });
 
-  it('gives the verdict after the Mac packages, and only once', async () => {
-    const verdicts: { stepId: string; checks: string[] }[] = [];
+  /** One walk of a run that builds its Macs on GitHub, with what it said and in which order. */
+  const walk = async (
+    adapter: {
+      early?: (stepId: string) => Promise<unknown>;
+      execute?: (stepId: string) => Promise<{ ok: boolean; error?: unknown }>;
+    },
+    options: { completed?: string[]; onVerdict?: () => void } = {}
+  ) => {
+    const order: string[] = [];
+    const verdicts: { stepId: string; checks: string[]; early: string[] }[] = [];
     const result = await executeReleaseFlow({
       run: { targetKind: 'sandbox' },
-      adapter: { execute: async () => ({ ok: true }) },
+      adapter: { execute: async () => ({ ok: true }), ...adapter } as never,
       attendedUntil: 'macos_package',
-      onStep: (event: { stepId: string; phase: string; checks?: string[] }) => {
-        if (event.phase === 'unattended_ready')
-          verdicts.push({ stepId: event.stepId, checks: event.checks ?? [] });
+      ...(options.completed ? { completed: options.completed } : {}),
+      onStep: (event: { stepId: string; phase: string; checks?: string[]; early?: string[] }) => {
+        order.push(`${event.stepId}:${event.phase}`);
+        if (event.phase !== 'unattended_ready') return;
+        verdicts.push({
+          stepId: event.stepId,
+          checks: event.checks ?? [],
+          early: event.early ?? []
+        });
+        options.onVerdict?.();
       }
     });
+    return { result, order, verdicts };
+  };
+
+  it('may be left once Windows is collected and the hosted Mac build is proven', async () => {
+    // Both hosted builds answer while the local steps run, as they usually do.
+    const { result, order, verdicts } = await walk({ early: async () => ({ ok: true }) });
     expect(result.ok).toBe(true);
     expect(verdicts).toHaveLength(1);
-    expect(verdicts[0].stepId).toBe('macos_package');
-    expect(verdicts[0].checks).toEqual(
-      expect.arrayContaining(['beta_verify', 'windows_smoke', 'macos_package'])
+    // Taken on the word of its early half: the Mac step itself is still to run.
+    expect(verdicts[0]).toMatchObject({ stepId: 'windows_smoke', early: ['macos_package'] });
+    expect(verdicts[0].checks).toEqual(expect.arrayContaining(['beta_verify', 'windows_smoke']));
+    expect(verdicts[0].checks).not.toContain('macos_package');
+    expect(order.indexOf('windows_smoke:unattended_ready')).toBe(
+      order.indexOf('windows_smoke:completed') + 1
     );
+    expect(order.indexOf('windows_smoke:unattended_ready')).toBeLessThan(
+      order.indexOf('macos_package:started')
+    );
+  });
+
+  it('says so the moment the hosted Mac build is proven, when that comes after Windows', async () => {
+    let proven = (_answer: { ok: boolean }) => {};
+    const hosted = new Promise<{ ok: boolean }>(resolve => {
+      proven = resolve;
+    });
+    let signed = () => {};
+    const signing = new Promise<void>(resolve => {
+      signed = resolve;
+    });
+    const { result, order, verdicts } = await walk(
+      {
+        early: stepId => (stepId === 'macos_package' ? hosted : Promise.resolve({ ok: true })),
+        execute: async stepId => {
+          if (stepId === 'macos_package') {
+            // The step is already waiting for the build when the build answers...
+            proven({ ok: true });
+            // ...and is still signing when the owner is told.
+            await signing;
+          }
+          return { ok: true };
+        }
+      },
+      { onVerdict: signed }
+    );
+    expect(result.ok).toBe(true);
+    expect(verdicts).toHaveLength(1);
+    expect(verdicts[0]).toMatchObject({ stepId: 'windows_smoke', early: ['macos_package'] });
+    const verdict = order.indexOf('windows_smoke:unattended_ready');
+    expect(order.indexOf('macos_package:started')).toBeLessThan(verdict);
+    expect(verdict).toBeLessThan(order.indexOf('macos_package:completed'));
+  });
+
+  it('with no word from the hosted build, gives the verdict after the Mac step, and only once', async () => {
+    // A watcher that broke, one that could not tell, one that was kept in, one
+    // that said nothing, and a run that has no watcher at all: none is a yes.
+    for (const early of [
+      async () => {
+        throw new Error('the watcher itself crashed');
+      },
+      async () => ({ ok: true, inconclusive: true }),
+      async () => ({ ok: true, skipped: true }),
+      async () => null,
+      undefined
+    ]) {
+      const { result, order, verdicts } = await walk(early ? { early } : {});
+      expect(result.ok).toBe(true);
+      expect(verdicts).toHaveLength(1);
+      expect(verdicts[0]).toMatchObject({ stepId: 'macos_package', early: [] });
+      expect(verdicts[0].checks).toEqual(
+        expect.arrayContaining(['beta_verify', 'windows_smoke', 'macos_package'])
+      );
+      expect(order.indexOf('macos_package:unattended_ready')).toBe(
+        order.indexOf('macos_package:completed') + 1
+      );
+    }
+  });
+
+  it('gives no verdict on a hosted Mac build that went red', async () => {
+    const { result, order, verdicts } = await walk({
+      early: async stepId =>
+        stepId === 'macos_package'
+          ? {
+              ok: false,
+              error: { code: 'GATE_FAILED', subject: 'macOS workflow run 9 ended failure' }
+            }
+          : { ok: true }
+    });
+    expect(result).toMatchObject({ ok: false, failedStep: 'macos_package', early: true });
+    expect(verdicts).toEqual([]);
+    expect(order).toContain('macos_package:early_failed');
+  });
+
+  it('says it again to a walk resumed between Windows and the Mac step, and never after both', async () => {
+    const through = (stepId: (typeof STEP_IDS)[number]) =>
+      STEP_IDS.slice(0, STEP_IDS.indexOf(stepId) + 1);
+    // Stopped while signing, repaired, resumed: the hosted build is adopted and
+    // is as proven as it was, and the owner may go as before.
+    const between = await walk(
+      { early: async () => ({ ok: true }) },
+      { completed: through('windows_smoke') }
+    );
+    expect(between.result.ok).toBe(true);
+    expect(between.verdicts).toHaveLength(1);
+    expect(between.verdicts[0]).toMatchObject({
+      stepId: 'windows_smoke',
+      early: ['macos_package']
+    });
+    expect(between.order.indexOf('windows_smoke:unattended_ready')).toBeLessThan(
+      between.order.indexOf('macos_package:completed')
+    );
+    // Beyond the Mac step there is nothing left for this walk to see.
+    const beyond = await walk(
+      { early: async () => ({ ok: true }) },
+      { completed: through('macos_package') }
+    );
+    expect(beyond.result.ok).toBe(true);
+    expect(beyond.verdicts).toEqual([]);
   });
 
   itRequiring(
@@ -1166,26 +1291,6 @@ describe('the names the hosted build is made of', () => {
     expect(() => macosBuildMode({ SOTY_RELEASE_MACOS_BUILD: 'Local' })).toThrow(
       'MACOS_BUILD_MODE_INVALID'
     );
-  });
-
-  it('names exactly the secrets to add', () => {
-    const identity = ['MACOS_CERTIFICATE_P12', 'MACOS_CERTIFICATE_PASSWORD'];
-    const apiKey = ['MACOS_NOTARY_KEY_P8', 'MACOS_NOTARY_KEY_ID', 'MACOS_NOTARY_ISSUER_ID'];
-    const appleId = ['MACOS_NOTARY_APPLE_ID', 'MACOS_NOTARY_TEAM_ID', 'MACOS_NOTARY_PASSWORD'];
-    expect(missingCloudSecrets([...identity, ...apiKey])).toEqual([]);
-    expect(missingCloudSecrets([...identity, ...appleId])).toEqual([]);
-    // Nothing started: the set Apple recommends for automation is named.
-    expect(missingCloudSecrets([])).toEqual([...identity, ...apiKey]);
-    // A set that was started is the one to finish.
-    expect(missingCloudSecrets([...identity, 'MACOS_NOTARY_APPLE_ID'])).toEqual([
-      'MACOS_NOTARY_TEAM_ID',
-      'MACOS_NOTARY_PASSWORD'
-    ]);
-    // Half of each is not a set.
-    expect(
-      missingCloudSecrets([...identity, 'MACOS_NOTARY_KEY_P8', 'MACOS_NOTARY_APPLE_ID'])
-    ).not.toEqual([]);
-    expect(missingCloudSecrets(apiKey)).toEqual(identity);
   });
 
   it('accepts a proof only for the commit, run, trust and policy it is asked about', () => {
@@ -1741,6 +1846,39 @@ describe('the release machine vouches for exactly what the hosted build made', (
     expect(finisher.trimEnd().split('\n').at(-1)).toContain('shasum -a 256');
     // The runner asks for the app alone.
     expect(MACOS_CLOUD_BUILD_TRUST).toBe('adhoc');
+  });
+
+  it('never leaves the scratch disk image mounted, however the imaging ends', async () => {
+    // A rehearsal on this machine: Finder timed out laying the window out
+    // (-1712), the script stopped with its image mounted, and the next thing to
+    // need a Soty volume -- a retry would have been the same -- was refused.
+    const imaging = await readFile(resolve('scripts/package-dmg.sh'), 'utf8');
+    const at = (text: string) => {
+      const index = imaging.indexOf(text);
+      expect(`${text}:${index >= 0}`).toBe(`${text}:true`);
+      return index;
+    };
+    // Whatever ends the script releases the image, and a signal ends it that way too.
+    const release = at('trap release_scratch EXIT');
+    expect(release).toBeLessThan(at("trap 'exit 130' INT TERM HUP"));
+    // Set up before anything is attached...
+    expect(release).toBeLessThan(at('hdiutil attach'));
+    // ...and an image a killed attempt left is released before the volume is
+    // called somebody else's. It is known by the scratch file that backs it.
+    const stale = at('if [[ -n "$(attached_scratch)" ]]; then');
+    expect(release).toBeLessThan(stale);
+    expect(stale).toBeLessThan(at('The target DMG volume is already mounted.'));
+    expect(imaging).toMatch(/awk -v image="\$\{rw:A\}"/u);
+    // Detached in the ordinary way before the image is compressed, with nothing
+    // then left for the exit to do; force is for an image nobody will read again.
+    const detached = at('hdiutil_patiently detach -quiet "$device"; device=""');
+    expect(detached).toBeLessThan(at('hdiutil convert'));
+    expect(imaging.match(/detach -force/gu)).toHaveLength(1);
+    expect(at('detach -force')).toBeLessThan(release);
+    // Finder is asked again before the step is given up, and the step says so
+    // in a word the run recognises as "busy" (release-runner-flow-early.test.ts).
+    expect(imaging).toMatch(/for attempt in 1 2 3; do\n {2}if lay_out; then/u);
+    expect(imaging).toContain('DMG_LAYOUT_FAILED');
   });
 });
 

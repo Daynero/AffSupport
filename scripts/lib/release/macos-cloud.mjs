@@ -78,29 +78,6 @@ export function macosBuildMode(env = process.env) {
   throw new Error('MACOS_BUILD_MODE_INVALID');
 }
 
-/**
- * Which required secrets the environment does not hold.
- *
- * Takes names only -- GitHub never returns a secret's value and nothing here
- * asks for one. With no notary set started, the API-key set is named, since it
- * is the one Apple recommends for automation; with one started, its own missing
- * members are named, so the answer is always "add exactly these".
- *
- * @param {Iterable<string>} present names the environment holds
- * @returns {string[]} names to add; empty when the build can sign and notarize
- */
-export function missingCloudSecrets(present) {
-  const held = new Set(present);
-  const missing = MACOS_CLOUD_SIGNING_SECRETS.filter(name => !held.has(name));
-  const sets = Object.values(MACOS_CLOUD_NOTARY_SECRETS);
-  if (sets.some(set => set.every(name => held.has(name)))) return missing;
-  const started = sets
-    .map(set => set.filter(name => !held.has(name)))
-    .filter((absent, index) => absent.length < sets[index].length)
-    .sort((a, b) => a.length - b.length)[0];
-  return [...missing, ...(started ?? MACOS_CLOUD_NOTARY_SECRETS['api-key'])];
-}
-
 /** The two targets a release ships, in the order they are named everywhere. */
 export const MACOS_CLOUD_TARGETS = Object.freeze(['arm64', 'x64']);
 

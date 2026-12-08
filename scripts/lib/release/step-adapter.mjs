@@ -1115,8 +1115,8 @@ export async function createStepAdapter({
    *     ad-hoc policy, kept as it was built;
    *   - the disk image is made from that app, and signed and notarized too
    *     (`scripts/package-dmg.sh`, the script a local build uses);
-   *   - the image passes the Gatekeeper gate `publish` applies -- here, in the
-   *     attended phase, rather than as the first surprise of the unattended one.
+   *   - the image passes the Gatekeeper gate `publish` applies -- here, where
+   *     it was made, rather than as the first surprise of the next step.
    *
    * What ships is what was signed here, and its digests are written here, last.
    * The journal ties them to the bytes that were built (`macos_packaged`).
@@ -2574,13 +2574,18 @@ export async function createStepAdapter({
     },
 
     /**
-     * The last step that has to pass before the release may be left alone.
+     * The last step whose answer the verdict waits for.
      *
-     * With the Mac apps built on GitHub, their build and the signing that
-     * follows are things that can fail for a reason only a person can fix -- a
-     * red job, a keychain that wants its password, a notarization Apple
-     * refuses. The build runs from the first minute and the signing takes
-     * minutes, so their answer is waited for before anybody is told they can go.
+     * With the Mac apps built on GitHub, their build can fail for a reason only
+     * a person can fix -- a red job -- so the release may not be left before it
+     * has answered. It runs from the first minute, and its answer is the early
+     * half of `macos_package`: the flow gives the verdict once Windows is
+     * collected and that half has said yes, which it says only after the run's
+     * sealed proof was read and held to this release. The signing that follows
+     * is what a local build does after the verdict too; its inputs -- the
+     * identity, the notary's answer, a key that signs without a dialog -- were
+     * proven at the start. If the early half could not say, the verdict waits
+     * for the step itself.
      */
     attendedUntil() {
       return macosBuild === 'github' ? 'macos_package' : ATTENDED_UNTIL;
