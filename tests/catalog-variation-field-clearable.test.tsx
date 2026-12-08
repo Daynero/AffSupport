@@ -29,7 +29,7 @@ function Host({ copies }: { copies?: readonly number[] }) {
     />
   );
 }
-const field = () => screen.getByRole('textbox', { name: 'Video variations' }) as HTMLInputElement;
+const field = () => screen.getByRole('textbox', { name: /^Video variations/ }) as HTMLInputElement;
 it('lets the field be emptied, then typed over, and fills 1 on blur when left empty', () => {
   render(<Host />);
   fireEvent.change(field(), { target: { value: '' } });

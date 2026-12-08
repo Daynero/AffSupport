@@ -15,8 +15,11 @@ export function LaunchCatalogVideoFields({
   disabled,
   part = 'all',
   creativeCopies,
-  media
+  media,
+  attempted = false
 }: {
+  /** Generate was pressed: a schedule left without a date says so instead of nothing. */
+  attempted?: boolean;
   /** 062: images schedule their pictures; the switch says so. */
   media?: 'video' | 'image';
   /** 062: copies per video when the Launch has several. */
@@ -107,7 +110,7 @@ export function LaunchCatalogVideoFields({
       ? null
       : launchPublicationTimePassed(value)
         ? 'catalogPublicationTimePassed'
-        : invalid && scheduled && local !== 'T12:00'
+        : invalid && scheduled && (attempted || local !== 'T12:00')
           ? 'catalogPublicationInvalid'
           : null;
   return (

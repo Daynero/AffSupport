@@ -423,7 +423,7 @@ it('re-stitch shows at least one variation per video of a row (062 US3.3)', () =
   fireEvent.click(screen.getByRole('button', { name: 'pick two videos' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
   expect(
-    (screen.getByRole('spinbutton', { name: 'Video variations' }) as HTMLInputElement).value
+    (screen.getByRole('spinbutton', { name: /^Video variations/ }) as HTMLInputElement).value
   ).toBe('2');
 });
 

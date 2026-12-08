@@ -216,10 +216,10 @@ it('says how variations go round the videos under the field, apart from its name
     videoVariationCount: 4
   };
   render(<LaunchEditor {...editorProps(vi.fn())} config={draft} />);
-  const field = await screen.findByRole('textbox', { name: 'Video variations' });
+  const field = await screen.findByRole('textbox', { name: /^Video variations/ });
   expect(field.getAttribute('aria-describedby')).toBeTruthy();
   expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBe(
-    'Variations go to videos in turn: 2 · 1 · 1'
+    'Total 4: 2 · 1 · 1 across the creatives. For 4 on each, enter 12.'
   );
 });
 it('keeps the re-stitch switch in place: its variations join its row, its duration folds below', async () => {
@@ -246,7 +246,7 @@ it('keeps the re-stitch switch in place: its variations join its row, its durati
       }}
     />
   );
-  const variations = await screen.findByRole('textbox', { name: 'Video variations' });
+  const variations = await screen.findByRole('textbox', { name: /^Video variations/ });
   expect(variations.closest('.launch-editor-catalog-row')).toBe(row);
   expect(
     screen.getByRole('switch', { name: 'Restitch video' }).closest('.launch-editor-catalog-row')

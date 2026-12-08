@@ -1,11 +1,12 @@
 import { useId } from 'react';
-import { CATALOG_VARIANT_COUNT_MAX, distributeVariations } from '@video-compressor/shared';
+import { CATALOG_VARIANT_COUNT_MAX } from '@video-compressor/shared';
 import { FormField, Input } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import {
   CatalogPublicationFields,
   type CatalogPublicationFieldsValue
 } from './CatalogPublicationFields';
+import { variationFieldLabelKey, variationSplitHint } from './variationSplitHint';
 export interface CatalogCreationVideoDraft extends CatalogPublicationFieldsValue {
   variationCount: string;
 }
@@ -47,15 +48,17 @@ export function CatalogCreationVideoFields({
     (!Number.isInteger(count) ||
       count < minimum ||
       (productLimit !== null && count > productLimit));
+  // 1.8.2: over several videos the number is the catalog's total; the hint says the split in
+  // words and which number gives each video as many (prod 2026-12-08: «3» read as 3 per video).
   const split =
     minimum > 1 && !invalid && value.variationCount !== ''
-      ? distributeVariations(creativeCopies!, count).join(' · ')
+      ? variationSplitHint(t, creativeCopies!, count, productLimit ?? CATALOG_VARIANT_COUNT_MAX)
       : null;
   return (
     <>
       {part !== 'publication' && restitch && (
         <FormField
-          label={t('catalogVideoVariationCount')}
+          label={t(variationFieldLabelKey(minimum))}
           htmlFor={countId}
           error={
             tooFew
@@ -86,7 +89,7 @@ export function CatalogCreationVideoFields({
               field's name — «Варіації відео Варіації роздаються…» (next, 2026-11-21). */}
           {split && (
             <p id={`${countId}-split`} className="ui-field-help">
-              {t('launchDistributionVariationHint', { split })}
+              {split}
             </p>
           )}
         </FormField>

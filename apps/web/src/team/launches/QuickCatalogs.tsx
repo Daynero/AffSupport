@@ -4,7 +4,7 @@ import { Check, Copy, Pencil, RotateCcw, Split, Table2, Trash2, X } from 'lucide
 import { CatalogSheetEditor } from '../catalog-updater/CatalogSheetEditor';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import {
   CATALOG_VARIANT_COUNT_MAX,
   QUICK_CATALOG_BATCH_PRODUCTS_MAX,
@@ -36,6 +36,7 @@ import {
   type RestitchDurationValue
 } from '../../components/ui/index';
 import { LaunchCatalogVideoFields } from './LaunchCatalogVideoFields';
+import { variationFieldLabelKey, variationSplitHint } from '../product-catalog/variationSplitHint';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import {
   SPACE_VARIANTS_UNREACHABLE,
@@ -344,6 +345,34 @@ export function QuickCatalogs({
   const [variationCount, setVariationCount] = useState(defaults?.videoVariationCount ?? 1);
   /** What is being typed in the field; null when it is not being edited (it shows the count). */
   const [variationText, setVariationText] = useState<string | null>(null);
+  /**
+   * 1.8.2: over several videos the count is each catalog's total, handed to its videos in turn
+   * («3» over 3 videos read as 3 each, prod 2026-12-08). The rows' sizes decide the split: one
+   * size is said as numbers, rows of different sizes are said in general.
+   */
+  const variationHintId = useId();
+  const publicationRef = useRef<HTMLDivElement>(null);
+  const variationLabelKey =
+    minVariations > 1 ? variationFieldLabelKey(minVariations) : 'quickCatalogVariations';
+  const variationHint = (() => {
+    if (minVariations <= 1) return null;
+    const sizes = new Set(
+      rows
+        .filter(restitchApplies)
+        .map(row => draftCreatives(row.config).length)
+        .filter(size => size > 1)
+    );
+    if (sizes.size !== 1) return t('launchVariationsSplitRows');
+    const row = rows.find(
+      candidate =>
+        restitchApplies(candidate) && draftCreatives(candidate.config).length === minVariations
+    )!;
+    const copies = balanceCopies(
+      draftCreatives(row.config),
+      Math.max(productCount, minVariations)
+    ).map(creative => creative.copies);
+    return variationSplitHint(t, copies, Math.max(variationCount, minVariations), variationLimit);
+  })();
   // A selection brought from Explorer is a new batch: the remembered one stays in the list.
   const [attempt, setAttemptState] = useState<string | null>(
     () => openAttempt ?? (seed ? null : localStorage.getItem(storageKey))
@@ -535,8 +564,13 @@ export function QuickCatalogs({
         countInput.current?.focus();
         return;
       }
-      // The schedule's own field says what is wrong with it; nothing is sent meanwhile.
-      if (publicationInvalid) return;
+      // The schedule's own field says what is wrong with it; nothing is sent meanwhile. A
+      // schedule switched on with no date said nothing at all, and Generate seemed dead
+      // (1.8.2): `checked` now makes the field speak, and the view goes to it.
+      if (publicationInvalid) {
+        publicationRef.current?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
       const requestRows = nonempty.map(row => {
         const creativeKind = row.config.creativeKind ?? 'video';
         const picked = draftCreatives(row.config);
@@ -1281,11 +1315,12 @@ export function QuickCatalogs({
                   />
                   {restitch && (
                     <label className="flex items-center gap-2 text-caption">
-                      <span>{t('quickCatalogVariations')}</span>
+                      <span>{t(variationLabelKey)}</span>
                       <Input
                         type="number"
                         width="narrow"
-                        aria-label={t('quickCatalogVariations')}
+                        aria-label={t(variationLabelKey)}
+                        aria-describedby={variationHint ? variationHintId : undefined}
                         min={minVariations}
                         max={variationLimit}
                         value={variationText ?? Math.max(variationCount, minVariations)}
@@ -1329,6 +1364,11 @@ export function QuickCatalogs({
                   )}
                 </div>
               </div>
+              {restitch && variationHint && (
+                <p id={variationHintId} className="m-0 text-caption text-ink-muted">
+                  {variationHint}
+                </p>
+              )}
               {restitch && (executor === 'none' || executor === 'background') && (
                 <p className="m-0 text-caption text-ink-muted" role="status">
                   {t(executor === 'none' ? 'restitchExecutorNone' : 'restitchExecutorBackground')}
@@ -1344,9 +1384,10 @@ export function QuickCatalogs({
                   disabled={busy}
                 />
               )}
-              <div className="quick-catalog-settings-publication">
+              <div className="quick-catalog-settings-publication" ref={publicationRef}>
                 <LaunchCatalogVideoFields
                   part="publication"
+                  attempted={checked}
                   media={allImages ? 'image' : 'video'}
                   value={shared}
                   disabled={busy}

@@ -1100,7 +1100,12 @@ export const en = {
   launchCreativesRemoveAll: 'Remove all',
   launchCreativesRemovedAll: 'Creatives removed: {count}',
   launchDistributionCopiesFor: 'Copies for {name}',
-  launchDistributionVariationHint: 'Variations go to videos in turn: {split}',
+  launchVariationsTotalLabel: 'Video variations — total',
+  launchVariationsSplitEven: 'Total {total}: {each} for each of the {count} creatives',
+  launchVariationsSplitUneven: 'Total {total}: {split} across the creatives',
+  launchVariationsSplitPerVideo: 'For {each} on each, enter {total}.',
+  launchVariationsSplitRows:
+    'The number is the total for each catalog, shared among its creatives in turn.',
   launchVariationsAtLeastCreatives: 'At least {count} variations — one per video',
   launchImagesScheduleHint:
     'White images stay in the catalog until publication, then yours replace them',

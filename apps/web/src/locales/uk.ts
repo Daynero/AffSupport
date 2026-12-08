@@ -1096,7 +1096,12 @@ export const uk: Record<keyof typeof en, string> = {
   launchCreativesRemoveAll: 'Прибрати всі',
   launchCreativesRemovedAll: 'Прибрано креативів: {count}',
   launchDistributionCopiesFor: 'Копій для {name}',
-  launchDistributionVariationHint: 'Варіації роздаються відео по колу: {split}',
+  launchVariationsTotalLabel: 'Варіацій відео — усього',
+  launchVariationsSplitEven: 'Усього {total}: по {each} на кожен із {count} креативів',
+  launchVariationsSplitUneven: 'Усього {total}: {split} по креативах',
+  launchVariationsSplitPerVideo: 'Щоб мати по {each} на кожен — постав {total}.',
+  launchVariationsSplitRows:
+    'Число — усього на кожен каталог; діляться між його креативами по колу.',
   launchVariationsAtLeastCreatives: 'Варіацій має бути щонайменше {count} — по одній на відео',
   launchImagesScheduleHint: 'До публікації в каталозі білі картинки, у запланований час — ваші',
   launchOtherMethodOneCreative: 'Метод «Інше» приймає один креатив — залишено перший',
