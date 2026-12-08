@@ -53,6 +53,8 @@ for spec in "arm64 A" "arm64 B" "arm64 C" "x64 A" "x64 B"; do
   set -- ${=spec}; arch=$1; role=$2
   from="$incoming/fixture-$arch-$role"
   out="$root/builds/$arch/$role"
+  # What an attempt that ended early left behind for this fixture.
+  for stale in "$root"/.finish-$arch-$role-*(N/); do rm -rf -- "$stale"; done
   if [[ -n "$(print -l "$out"/*.zip.native-update.json(N))" ]]; then print "have $arch $role"; continue; fi
   built=( "$from"/Soty-Beta-*-macOS-$arch.zip(N) )
   (( ${#built} == 1 )) || fail FIXTURE_FINISH_INPUT_INVALID "expected one archive in $from"
@@ -78,6 +80,9 @@ for spec in "arm64 A" "arm64 B" "arm64 C" "x64 A" "x64 B"; do
   zsh "$signing/scripts/sign-mac-app.sh" "$app" > "$out/signing.finished.json"
   node scripts/chain-macos-signing.mjs merge "$from/signing.json" "$out/signing.finished.json" > "$out/signing.json"
   rm -f "$out/signing.finished.json"
+  # The sealing below reads the summary beside the app it seals, where every packager lays
+  # it. Only the app goes into the archive.
+  cp "$out/signing.json" "$work/signing.json"
   archive="$out/${built[1]:t}"
   ditto -c -k --keepParent "$app" "$archive"
   (cd "$out"; shasum -a 256 "${archive:t}" > "${archive:t}.sha256")

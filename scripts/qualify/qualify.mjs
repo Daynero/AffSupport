@@ -33,9 +33,11 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FIXTURE_BACKEND } from './fixtures-release.mjs';
 import { INTEL_RUN, allRuns, matrixProblems, runsFor, shards } from './matrix.mjs';
 import { evidenceReader, judgeAll, judgeIntel } from './verdicts.mjs';
 import { writeWindowsStatic } from './windows-fallback.mjs';
@@ -103,6 +105,35 @@ function plan(options) {
   };
 }
 
+/**
+ * Whether a run that is still to be made talks to the beta backend. One with evidence
+ * is skipped, so it asks nothing of anyone.
+ *
+ * @param {ReadonlyArray<Readonly<Record<string, any>>>} runs entries of the matrix
+ * @param {string} evidence the evidence root
+ */
+export function needsBetaBackend(runs, evidence) {
+  return runs.some(
+    entry =>
+      entry.needs.some(need => need === 'sign-in' || need === 'backend') &&
+      !existsSync(path.join(evidence, entry.case, entry.run))
+  );
+}
+
+/** Whether something accepts a connection where `url` points. */
+const listens = url =>
+  new Promise(resolve => {
+    const { hostname, port } = new URL(url);
+    const socket = net.connect({ host: hostname, port: Number(port) });
+    const done = value => {
+      socket.destroy();
+      resolve(value);
+    };
+    socket.setTimeout(3000, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+
 async function run(options) {
   const {
     deriveLateJournal,
@@ -130,6 +161,10 @@ async function run(options) {
   await quit(context);
   const aside = setAsideUnobserved(runs, context.evidence);
   if (aside.length) console.log(`set aside, to run again: ${aside.join(' ')}`);
+  // The fixtures' page signs in to the beta backend of this machine. One that is not
+  // there is said once, here -- not by every run in its turn, two hours of them.
+  if (needsBetaBackend(runs, context.evidence) && !(await listens(FIXTURE_BACKEND)))
+    throw new Error(`QUALIFY_BETA_BACKEND_DOWN ${FIXTURE_BACKEND}`);
 
   // The installed build must be of the source being qualified, and its tools make the media.
   const arch = runs[0].arch;

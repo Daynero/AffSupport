@@ -96,13 +96,16 @@ export function buildSettings(envText) {
   return settings;
 }
 
+/** The backend every fixture's page signs in to: the beta one, on the machine that runs it. */
+export const FIXTURE_BACKEND = 'http://127.0.0.1:54321';
+
 /** The `.env.beta` of a hosted fixture build. The picker key is left out: no scenario opens one. */
 export function fixtureEnvFile(settings) {
   for (const [name, shape] of Object.entries(BUILD_SETTINGS))
     if (!shape.test(settings?.[name] ?? ''))
       throw new Error(`QUALIFY_BETA_SETTING_INVALID ${name}`);
   return [
-    'VITE_SUPABASE_URL=http://127.0.0.1:54321',
+    `VITE_SUPABASE_URL=${FIXTURE_BACKEND}`,
     `VITE_SUPABASE_PUBLISHABLE_KEY=${settings.VITE_SUPABASE_PUBLISHABLE_KEY}`,
     'VITE_TEAM_DIRECT_ADD_MODE=disabled',
     `AGENT_ENTITLEMENT_PUBLIC_KEY=${settings.AGENT_ENTITLEMENT_PUBLIC_KEY}`,
