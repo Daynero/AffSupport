@@ -425,12 +425,14 @@ export async function checkMacScratch({ env = process.env, platform = process.pl
       error: error instanceof Error ? error.message : String(error)
     });
   }
-  const verdict = scratch.macScratchVerdict({ freeBytes: free });
+  // The whole fast path: the app and, beside it, its disk image.
+  const neededBytes = scratch.MAC_SCRATCH_TARGET_BYTES + (scratch.MAC_SCRATCH_IMAGE_BYTES ?? 0);
+  const verdict = scratch.macScratchVerdict({ freeBytes: free, neededBytes });
   if (verdict.use) return pass('mac-scratch', `На внутрішньому диску досить місця для кроку Mac (${(free / 1024 ** 3).toFixed(1)} ГБ).`);
   return warn(
     'mac-scratch',
     `На внутрішньому диску мало місця (${(free / 1024 ** 3).toFixed(1)} ГБ): крок Mac піде повільним шляхом, у теці релізу (≈ +20 хв).`,
-    `Звільни ${((scratch.MAC_SCRATCH_TARGET_BYTES + scratch.MAC_SCRATCH_SPARE_BYTES - free) / 1024 ** 3).toFixed(1)} ГБ у ${base}, якщо хочеш швидкий шлях.`,
+    `Звільни ${((neededBytes + scratch.MAC_SCRATCH_SPARE_BYTES - free) / 1024 ** 3).toFixed(1)} ГБ у ${base}, якщо хочеш швидкий шлях.`,
     { freeBytes: free, base, reason: 'reason' in verdict ? verdict.reason : null }
   );
 }
