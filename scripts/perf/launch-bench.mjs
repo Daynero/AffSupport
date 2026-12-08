@@ -599,6 +599,7 @@ async function launchInput(database, option) {
   const template = await database.json(`
     select jsonb_build_object('config', config, 'sources', sources) from public.team_launch_revisions
      where team_id = ${literal(TEAM)} and config->>'method' = 'catalog' and result_kind = 'generated'
+       and config->>'originalUrl' like 'https://offer.example.test/bench-%'
      order by created_at desc limit 1`);
   if (!template) throw new Error('The bench space has no catalog launch to copy.');
   const video = option.videos[0];
