@@ -81,13 +81,17 @@ jobs:
     needs: order
     strategy:
       fail-fast: false
+      # An account is given five hosted Macs at a time, and a release that started this
+      # qualification wants two of them for its own packages. Three here, the Intel
+      # builds first, never leave the release waiting behind its own qualification.
+      max-parallel: 3
       matrix:
         include:
+          - { arch: x64, role: A, runner: macos-15-intel, offset: 30 }
+          - { arch: x64, role: B, runner: macos-15-intel, offset: 90 }
           - { arch: arm64, role: A, runner: macos-15, offset: 0 }
           - { arch: arm64, role: B, runner: macos-15, offset: 60 }
           - { arch: arm64, role: C, runner: macos-15, offset: 120 }
-          - { arch: x64, role: A, runner: macos-15-intel, offset: 30 }
-          - { arch: x64, role: B, runner: macos-15-intel, offset: 90 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     # A draft release is visible only to a token that may write contents. The token is

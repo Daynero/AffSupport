@@ -18,6 +18,7 @@ import {
   HOSTED_CAPABILITIES,
   PHASES,
   QUALIFY_WORKFLOWS,
+  takeWalk,
   describeState,
   exitCode,
   localRuns,
@@ -655,7 +656,8 @@ describe('qualification of a release, as one command', () => {
   };
   const go = (run: ReturnType<typeof stand>['run'], extra: Record<string, unknown> = {}) =>
     runQualification({
-      options: { ...options, 'record-dir': path.join(root, 'records'), ...extra },
+      // A Mac that is free for the local half, unless a test says otherwise.
+      options: { ...options, local: true, 'record-dir': path.join(root, 'records'), ...extra },
       root: path.join(root, 'q'),
       run,
       log: quiet,
@@ -671,8 +673,20 @@ describe('qualification of a release, as one command', () => {
       finish: { status: 'done' }
     };
     // The hosted and the local scenarios run side by side, and so do the trust proofs.
-    expect(planPhases(built, { packages: true }).start).toEqual(['upload', 'local', 'trust']);
-    expect(planPhases(built, { packages: false }).waiting.trust).toContain('--packages');
+    const free = { packages: true, local: true };
+    expect(planPhases(built, free).start).toEqual(['upload', 'local', 'trust']);
+    expect(planPhases(built, { packages: false, local: true }).waiting.trust).toContain(
+      '--packages'
+    );
+    // While the release still works on this Mac, only what a hosted Mac does can start.
+    expect(planPhases({}, { packages: false }).start).toEqual(['open']);
+    const hostedBuilt = { open: { status: 'done' }, build: { status: 'done' } };
+    expect(planPhases(hostedBuilt, { packages: true })).toMatchObject({
+      start: ['trust'],
+      waiting: { finish: 'this Mac, free of the release (--local)' }
+    });
+    expect(planPhases(built, { packages: false }).start).toEqual(['upload']);
+    expect(planPhases(built, { packages: false }).waiting.local).toContain('--local');
     // Every phase stands on phases that exist, and the order of the table can be walked.
     const seen = new Set<string>();
     for (const [name, { after }] of Object.entries(PHASES)) {
@@ -859,6 +873,139 @@ describe('qualification of a release, as one command', () => {
     expect(done.phases.trust.error).toBeUndefined();
   });
 
+  it('does only the hosted builds while the release still works on this Mac', async () => {
+    const first = stand();
+    const early = await go(first.run, { local: false });
+    expect(early.failed).toEqual([]);
+    expect(first.asked.some(line => line.includes('finish-fixtures.sh'))).toBe(false);
+    expect(first.asked.some(line => line.includes('qualify.mjs'))).toBe(false);
+    const state = readState(path.join(root, 'q'));
+    expect(state.phases.build.status).toBe('done');
+    expect(state.phases.finish).toMatchObject({
+      status: 'pending',
+      waiting: 'this Mac, free of the release (--local)'
+    });
+    expect(state.result.exitCode).toBe(2);
+    expect(state.result.reason).toContain('finish waits for this Mac');
+
+    // The release is over: the same command, with what it now has, goes to the record.
+    const second = stand();
+    const late = await go(second.run, { packages: path.join(root, 'packages') });
+    expect(late.finished).toBe(true);
+    expect(second.asked.some(line => line.startsWith('gh workflow run'))).toBe(true);
+    expect(
+      second.asked.some(
+        line => line.startsWith('gh workflow run') && line.includes(QUALIFY_WORKFLOWS.builds)
+      )
+    ).toBe(false);
+  });
+
+  it('lets one walk of a qualification live, and takes over what a dead one left', async () => {
+    const file = path.join(root, 'q');
+    await go(stand().run, { only: 'open' });
+    const before = await readFile(path.join(file, 'state.json'), 'utf8');
+
+    // Another walk holds it, and is alive: nothing is asked, nothing is written.
+    await mkdir(path.join(file, 'walk.lock'), { recursive: true });
+    await writeFile(path.join(file, 'walk.lock', 'pid'), '4242\n');
+    const refused = stand();
+    await expect(
+      runQualification({
+        options: { ...options, local: true, 'record-dir': path.join(root, 'records') },
+        root: file,
+        run: refused.run,
+        log: quiet,
+        sleep: noWait,
+        portBusy: async () => false,
+        walkerAlive: (pid: number) => pid === 4242
+      })
+    ).rejects.toThrow('QUALIFY_RELEASE_ALREADY_WALKING 4242');
+    expect(refused.asked).toEqual([]);
+    expect(await readFile(path.join(file, 'state.json'), 'utf8')).toBe(before);
+
+    // That walk died: its lock is taken over, and given back at the end.
+    const taken = stand();
+    const result = await runQualification({
+      options: { ...options, local: true, 'record-dir': path.join(root, 'records') },
+      root: file,
+      run: taken.run,
+      log: quiet,
+      sleep: noWait,
+      portBusy: async () => false,
+      walkerAlive: () => false
+    });
+    expect(result.failed).toEqual([]);
+    expect(taken.asked.length).toBeGreaterThan(0);
+    expect(evidenceReader(file).list('walk.lock')).toEqual([]);
+    // And the lock itself: held is held, given back is free.
+    const giveBack = takeWalk(file, () => true);
+    giveBack();
+    expect(evidenceReader(file).list('walk.lock')).toEqual([]);
+  });
+
+  it('asks for the hosted scenarios again when their run left nothing to read', async () => {
+    const first = stand(line => {
+      if (line.startsWith('gh run view 222'))
+        return JSON.stringify({ status: 'completed', conclusion: 'failure' });
+      if (line.startsWith('gh run download 222')) return new Error('no artifacts');
+      return undefined;
+    });
+    const stopped = await go(first.run);
+    expect(stopped.failed).toEqual(['hosted']);
+    const hosted = readState(path.join(root, 'q')).phases.hosted;
+    expect(hosted.error).toBe('QUALIFY_RELEASE_SCENARIOS_FAILURE');
+    expect(hosted.failedRuns).toEqual(['222']);
+    expect(hosted.runId).toBeUndefined();
+
+    // A run that ended red and still left evidence is read, not repeated.
+    const second = stand(line =>
+      line.startsWith('gh run view 222')
+        ? JSON.stringify({ status: 'completed', conclusion: 'failure' })
+        : undefined
+    );
+    await go(second.run);
+    expect(
+      second.asked.filter(
+        line => line.startsWith('gh workflow run') && line.includes(QUALIFY_WORKFLOWS.scenarios)
+      )
+    ).toHaveLength(1);
+    expect(readState(path.join(root, 'q')).phases.hosted).toMatchObject({
+      status: 'done',
+      conclusion: 'failure',
+      collected: 1
+    });
+  });
+
+  it('signs the scenario entitlements again when a qualification is taken up a day later', async () => {
+    const file = path.join(root, 'q');
+    await go(stand().run, { only: 'open,build,finish' });
+    // A day passes before the scenarios.
+    const state = readState(file);
+    state.phases.finish.endedAt = new Date(Date.now() - 25 * 3600_000).toISOString();
+    await writeFile(path.join(file, 'state.json'), JSON.stringify(state));
+
+    const { asked, run } = stand();
+    await go(run);
+    const signed = asked.findIndex(line => line.includes('presign.mjs'));
+    expect(asked.filter(line => line.includes('presign.mjs'))).toHaveLength(1);
+    expect(asked[signed]).toContain(
+      `--entitlement-key=${path.join('/elsewhere', 'config/keys/beta-agent-entitlement.private.pem')}`
+    );
+    // Before anything presents one: the upload, the hosted run and the local scenarios.
+    for (const later of ['fixtures-release.mjs create', 'gh workflow run', 'qualify.mjs run'])
+      expect(asked.findIndex(line => line.includes(later))).toBeGreaterThan(signed);
+    expect(typeof readState(file).tokensSignedAt).toBe('string');
+
+    // Within the day nothing is signed twice, whatever still has to be observed.
+    const again = readState(file);
+    again.phases.sweep.status = 'pending';
+    await writeFile(path.join(file, 'state.json'), JSON.stringify(again));
+    const fresh = stand();
+    await go(fresh.run);
+    expect(fresh.asked.some(line => line.includes('qualify.mjs run'))).toBe(true);
+    expect(fresh.asked.some(line => line.includes('presign.mjs'))).toBe(false);
+  });
+
   it('walks only the phases asked for, and does not call that a record', async () => {
     const { asked, run } = stand();
     const result = await go(run, { only: 'open,build' });
@@ -882,7 +1029,7 @@ describe('qualification of a release, as one command', () => {
       return undefined;
     });
     await runQualification({
-      options: { ...options, 'record-dir': path.join(root, 'records') },
+      options: { ...options, local: true, 'record-dir': path.join(root, 'records') },
       root: file,
       run: slow.run,
       log: quiet,

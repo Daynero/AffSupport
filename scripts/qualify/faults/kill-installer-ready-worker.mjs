@@ -28,7 +28,11 @@ while (Date.now() - started < 240_000) {
         process.kill(pid, 'SIGKILL');
         log({ event: 'killed', pid, name: command.split('/').pop(), atStage: stage });
       } catch (error) {
-        log({ event: 'kill-failed', pid, error: error.code });
+        log({
+          event: 'kill-failed',
+          pid,
+          error: /** @type {NodeJS.ErrnoException} */ (error).code
+        });
       }
     }
     if (!installers.length) log({ event: 'no-installer-alive', atStage: stage });
