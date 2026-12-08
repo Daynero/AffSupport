@@ -37,17 +37,24 @@ on:
 permissions:
   contents: write
 
+# A publishing run writes to the release tag, so there is only ever one of
+# those at a time. A build-only run writes nothing shared -- its installer and
+# its evidence are artifacts of the run itself -- and it is now started with the
+# release rather than ninth, so it must not queue behind another release's run:
+# a group holds one running and one waiting, and a third arrival cancels the
+# one waiting. Each release therefore gets a group of its own.
 concurrency:
-  group: release-windows-publish
+  group: ${{ inputs.publish && 'release-windows-publish' || format('release-windows-build-{0}', inputs.release_id || github.sha) }}
   cancel-in-progress: false
 
 jobs:
-  validate:
+  # The gates that read the code, beside the suite rather than in front of it:
+  # a formatting mistake is reported in three minutes whatever the tests do.
+  validate-static:
     runs-on: ubuntu-24.04
-    # The serial suite has a 60-minute deadline; allow setup and static gates too.
-    timeout-minutes: 75
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_sha || github.sha }}
 
@@ -59,7 +66,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -67,10 +74,128 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install media test dependencies
+      - name: Verify
+        run: node scripts/verify-all.mjs --form=fast --gates=static
+
+  # The whole suite, in four jobs of two shards each.
+  #
+  # One job ran all eight shards in turn and took thirty to forty minutes, which
+  # was the longest thing in a release and the last thing to report: a red test
+  # was learned of an hour in. The shards are the suite's own (`--shard=n/8`), so
+  # the four jobs together run exactly the files the one job ran, and each
+  # reports its failures without waiting for the others (`fail-fast: false` --
+  # one pass names every failure, not one per release).
+  #
+  # `SOTY_SUITE_SHARDS` is read by scripts/run-unit-suite.mjs. The runner starts
+  # this workflow from `main` whatever commit it releases, so this file also
+  # meets source commits from before that script learned the variable. Such a
+  # commit would run the whole suite in each of the four jobs: four times the
+  # minutes, and four chances for one unreliable test to turn a release red. So
+  # each job asks the source first (`plan`). A source that splits its suite gets
+  # its two shards; one that does not gets the whole suite in the first job, as
+  # it always ran, and the other three say so and run nothing. The timeout is
+  # sized for the whole suite in one job.
+  validate-suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shards: ['1,2', '3,4', '5,6', '7,8']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+
+      - name: Assert the checked out immutable source
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.source_sha || github.sha }}
         run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      # `runs` is `shards` (this job's two), `whole` (all of the suite, here) or
+      # `nothing`. A job that runs nothing is green: what it would have checked
+      # is checked by the first job, and a red here would stop the release for
+      # no test at all.
+      - name: Ask the source whether it splits its suite
+        id: plan
+        shell: bash
+        env:
+          SHARDS: ${{ matrix.shards }}
+        run: |
+          set -euo pipefail
+          if grep -qs 'SOTY_SUITE_SHARDS' scripts/run-unit-suite.mjs scripts/lib/unit-suite-shards.mjs; then
+            echo "runs=shards" >> "$GITHUB_OUTPUT"
+          elif [ "$SHARDS" = '1,2' ]; then
+            echo "runs=whole" >> "$GITHUB_OUTPUT"
+            echo "::notice title=The whole suite runs in this job::This source commit does not split its suite (it does not read SOTY_SUITE_SHARDS), so this job runs all of it."
+          else
+            echo "runs=nothing" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Nothing to run in this job::This source commit does not split its suite (it does not read SOTY_SUITE_SHARDS). The whole suite runs in the job for shards 1,2."
+          fi
+
+      - uses: actions/setup-node@v5
+        if: steps.plan.outputs.runs != 'nothing'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.plan.outputs.runs != 'nothing'
+        run: npm ci
+
+      # The packages come from a mirror that is sometimes slow: one job of the
+      # four spent six minutes here on 63 MB while the other three spent half a
+      # minute, and that one job was the length of the whole run. The downloaded
+      # .deb files are kept between runs. apt checks each of them against the
+      # package index before it installs it, so a file that is stale or was
+      # altered is downloaded again rather than trusted.
+      #
+      # The cache is a convenience and may not cost a run: restoring and saving
+      # are allowed to fail, and an install that fails with the kept files is
+      # done once more the way it always was.
+      - name: Restore the media test packages
+        id: media-cache
+        if: steps.plan.outputs.runs != 'nothing'
+        continue-on-error: true
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/apt-archives
+          key: apt-media-ubuntu-24.04
+          restore-keys: apt-media-ubuntu-24.04-
+
+      - name: Install media test dependencies
+        id: media
+        if: steps.plan.outputs.runs != 'nothing'
+        run: |
+          archives="$HOME/apt-archives"
+          mkdir -p "$archives/partial"
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends ffmpeg libarchive-tools
+          sudo apt-get install --yes --no-install-recommends \
+            -o Dir::Cache::Archives="$archives" -o APT::Keep-Downloaded-Packages=true \
+            ffmpeg libarchive-tools ||
+            sudo apt-get install --yes --no-install-recommends ffmpeg libarchive-tools
+          # What is kept is what this index still offers, readable by the cache.
+          # Nothing downloaded means nothing to keep, and no key to keep it under.
+          sudo apt-get autoclean --yes -o Dir::Cache::Archives="$archives" || true
+          sudo chown -R "$(id -u):$(id -g)" "$archives"
+          if ls "$archives"/*.deb > /dev/null 2>&1; then
+            digest=$(cd "$archives" && ls -- *.deb | sha256sum | cut -c1-16)
+            echo "key=apt-media-ubuntu-24.04-$digest" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The four jobs download the same files and would save them under the same
+      # key at the same moment: one is let in and the other three are told the
+      # key is taken, as a warning on a green run. So one job saves.
+      - name: Keep the media test packages for the next run
+        if: matrix.shards == '1,2' && steps.media.outputs.key != '' && steps.media-cache.outputs.cache-matched-key != steps.media.outputs.key
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: ~/apt-archives
+          key: ${{ steps.media.outputs.key }}
 
       # The whole suite, not a list of fifteen files.
       #
@@ -80,16 +205,43 @@ jobs:
       # fails the run, and the list's reason for being is gone. It is deleted
       # rather than corrected: a curated subset reports green for everything it
       # forgot to include.
+      #
+      # The variable is left empty unless the source said it splits its suite:
+      # empty is the whole suite, to a source that reads the variable as well as
+      # to one that does not, so a wrong answer above can cost time and never a
+      # test.
       - name: Verify
-        run: node scripts/verify-all.mjs --form=fast
+        if: steps.plan.outputs.runs != 'nothing'
+        env:
+          SOTY_SUITE_SHARDS: ${{ steps.plan.outputs.runs == 'shards' && matrix.shards || '' }}
+        run: node scripts/verify-all.mjs --form=fast --gates=suite
 
+      # A test that passed only on its second try leaves the job green, and the
+      # suite's own output is folded away, so nobody would see it. It is named
+      # on the run's page, where a green run is still looked at.
+      - name: Name the tests that passed only on retry
+        if: always()
+        run: |
+          [ -f verification-progress.log ] || exit 0
+          grep ' FLAKY ' verification-progress.log |
+            sed -E 's/^[^ ]+ FLAKY /::warning title=Passed only on retry::/' || true
+
+  # Beside the validation, not after it.
+  #
+  # The build waited for the suite to pass before it started, which made the run
+  # as long as the two added together. Nothing the build produces is used until
+  # the whole run is green: the installer and the record of how it was made are
+  # artifacts of this job, and it is `seal` below -- which needs the validation
+  # jobs as well as this one -- that publishes the record under the name the
+  # release reads and attaches the installer to the tag. A red suite therefore
+  # still means no evidence and no published asset; it only no longer means a
+  # build that never began.
   build:
-    needs: validate
     runs-on: windows-2022
     # The first run compiles FFmpeg from source; later runs restore it from cache.
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_sha || github.sha }}
 
@@ -123,7 +275,7 @@ jobs:
             fi
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -219,7 +371,7 @@ jobs:
 
       - name: Restore the compiled FFmpeg
         id: ffmpeg-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: release/windows/ffmpeg
           key: ffmpeg-win64-${{ steps.ffmpeg-key.outputs.key }}
@@ -284,7 +436,7 @@ jobs:
 
       - name: Save the compiled FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: release/windows/ffmpeg
           key: ffmpeg-win64-${{ steps.ffmpeg-key.outputs.key }}
@@ -471,19 +623,68 @@ jobs:
         shell: bash
         run: node scripts/record-windows-release-evidence.mjs final "release/windows/Output/$(node scripts/release-meta.mjs windows-artifact-name)"
 
+      # Not yet evidence: `validation` in this record is a claim about jobs that
+      # may still be running. `seal` republishes it as `windows-release-evidence`
+      # once they have passed.
+      - name: Upload the Windows build record
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-build-record
+          path: release/windows/release-evidence.json
+          if-no-files-found: error
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-installer
+          path: release/windows/Output/*.exe
+          if-no-files-found: error
+
+  # The run's verdict: the validation passed and the build passed.
+  #
+  # Only here does the build record become `windows-release-evidence`, the
+  # artifact the release runner reads, and only here is the installer attached
+  # to the tag. Both are bound again to this run and this source first, and the
+  # installer to the digest the record names.
+  seal:
+    needs: [validate-static, validate-suite, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+
+      - name: Download the Windows build record
+        uses: actions/download-artifact@v7
+        with:
+          name: windows-build-record
+          path: release/windows
+
+      - name: Bind the record to this run and source
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.source_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          record=release/windows/release-evidence.json
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(jq -r .sourceSha "$record")" = "$EXPECTED_SHA"
+          test "$(jq -r .workflowRunId "$record")" = "$GITHUB_RUN_ID"
+
       - name: Upload Windows execution evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-release-evidence
           path: release/windows/release-evidence.json
           if-no-files-found: error
 
-      - name: Upload the installer
-        uses: actions/upload-artifact@v4
+      - name: Download the installer
+        if: ${{ inputs.publish }}
+        uses: actions/download-artifact@v7
         with:
           name: windows-installer
-          path: release/windows/Output/*.exe
-          if-no-files-found: error
+          path: release/windows/Output
 
       # Publishing attaches the artifact to the existing immutable release tag.
       # A tag is never rebuilt and an existing asset is never overwritten.
@@ -494,13 +695,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="v$(node scripts/release-meta.mjs product-version)"
-          artifact="$(node scripts/release-meta.mjs windows-artifact-name)"
+          # Read rather than built: this job installs nothing.
+          version="$(sed -n "s/^export const PRODUCT_VERSION = '\(.*\)';$/\1/p" packages/shared/src/release.ts)"
+          test -n "$version"
+          tag="v$version"
+          shopt -s nullglob
+          installers=(release/windows/Output/*.exe)
+          test "${#installers[@]}" -eq 1
+          installer="${installers[0]}"
+          artifact="$(basename "$installer")"
+          # The bytes about to be published are the ones the record describes.
+          test "$(sha256sum "$installer" | cut -d' ' -f1)" = "$(jq -r .installerSha256 release/windows/release-evidence.json)"
           if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq "$artifact"; then
             echo "::error::$artifact is already published on $tag. Published releases are never rebuilt."
             exit 1
           fi
-          gh release upload "$tag" "release/windows/Output/$artifact"
+          gh release upload "$tag" "$installer"
           echo "Attached $artifact to $tag."
           echo "Next, on the maintainer's machine (the release signing key never enters CI):"
           echo "  node scripts/sign-release-manifest.mjs --dmg <downloaded installer> --platform windows-x64"

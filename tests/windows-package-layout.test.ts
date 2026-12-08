@@ -88,7 +88,11 @@ describe('required stage layout', () => {
   });
 
   it('installs the media tools used by the Ubuntu validation suite', () => {
-    const validateJob = workflow.slice(workflow.indexOf('validate:'), workflow.indexOf('  build:'));
+    // The suite runs in `validate-suite`; the static gates beside it need neither tool.
+    const validateJob = workflow.slice(
+      workflow.indexOf('  validate-suite:'),
+      workflow.indexOf('  build:')
+    );
     expect(validateJob).toContain('ffmpeg');
     expect(validateJob).toContain('libarchive-tools');
   });
