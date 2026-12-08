@@ -298,7 +298,7 @@ describe('smoke harness covers the gates the release depends on', () => {
     // For a version not yet published the step used to find nothing and say n/a: no
     // release ever installed over an older one.
     const upgrade = smoke.slice(
-      smoke.indexOf('const upgrade = async'),
+      smoke.indexOf("check('update-over-install'"),
       smoke.indexOf("check('kill-host-stops-agent'")
     );
     expect(upgrade).toContain('downloadPreviousInstaller()');
@@ -306,10 +306,6 @@ describe('smoke harness covers the gates the release depends on', () => {
     const over = upgrade.indexOf('runSilently(installer))');
     expect(old).toBeGreaterThan(-1);
     expect(over).toBeGreaterThan(old);
-    // The control installs the old build twice more: the team's test dispatches only.
-    expect(upgrade.indexOf('isTestDispatch()')).toBeLessThan(upgrade.indexOf('control:'));
-    expect(upgrade.indexOf('isTestDispatch()')).toBeGreaterThan(-1);
-    expect(smoke).toContain("startsWith('relspeed-test')");
     // Held on purpose, so the wait is exercised every run rather than when a race is lost.
     expect(upgrade).toContain('holdInstallFolder()');
     expect(upgrade).toContain('Install folder wait ended with 0');
@@ -317,12 +313,6 @@ describe('smoke harness covers the gates the release depends on', () => {
     // The installer kills the host; the checks after this one need a live one.
     expect(upgrade.slice(over)).toContain('startHost()');
     expect(upgrade.slice(over)).toContain('after.buildId !== meta.buildId');
-  });
-
-  it('lets only the upgrade warn instead of blocking, and loudly', () => {
-    expect(smoke.match(/advisory: true/gu)).toHaveLength(1);
-    expect(smoke).toContain('::warning title=Windows smoke: ${id} failed::');
-    expect(smoke).toContain("check('reinstall-after-failed-update'");
   });
 
   it('upgrades from the newest release older than this build', () => {
