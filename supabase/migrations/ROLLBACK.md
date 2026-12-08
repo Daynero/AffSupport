@@ -4930,12 +4930,13 @@ the previous one.
 
 ## 20261230610000 / 20261230630000 — the screens say when videos wait for a computer
 
-Add `private.video_sets_computer(uuid,uuid[])` and `private.catalog_executor_seen_at(uuid,uuid,uuid)`,
-two partial indexes on `private.catalog_video_sets` (`catalog_video_sets_unfinished_catalog_idx`,
+Add `private.video_sets_computer(uuid,uuid[])`, `private.catalog_executor_seen_at(uuid,uuid,uuid)`
+(an R2 space: its spare-video job and the space's live delegations), `private.space_sets_computer(uuid,uuid[])`
+and `private.request_videos_computer(uuid,uuid,text)` (Drive or R2 sets of a creation), two partial indexes on `private.catalog_video_sets` (`catalog_video_sets_unfinished_catalog_idx`,
 `catalog_video_sets_unfinished_executor_idx`), and patch at one seam each:
 `private.catalog_manager_runtime` (`executor_seen_at`), `public.get_launch`
 (`generation.computer`) and `private.quick_catalog_receipt` (each row's `computer`). All advisory.
-Undo: re-create the three functions without the blocks marked `perf-pickup`, then drop the two
+Undo: re-create the three functions without the blocks marked `perf-pickup`, then drop the four
 helper functions and the two indexes. Nothing stored changes.
 
 ## 20261230640000 — the deferred video catches up when the computer is back
@@ -4976,3 +4977,16 @@ patches `public.get_launch` (`generation.stoppedFor`) and `private.quick_catalog
 `select cron.unschedule('soty-launch-videos-silent-week')`; re-create the two functions without the
 `stoppedFor` blocks (or re-apply 20261230630000 over their 20261230620000-era definitions); drop the
 function and the two tables. Generations and rows already stopped stay cancelled.
+
+## 20261230680000 — an R2 variation whose computer slept mid-run keeps its attempt
+
+Adds `private.space_catalog_variants.silent_requeues`, the function
+`private.requeue_silent_space_variant(uuid,integer,uuid)`, and patches
+`private.sweep_space_catalog_variant_runs` and `public.service_claim_space_catalog_variant` at one
+seam each (a `perform private.requeue_silent_space_variant(…)` line marked `perf-pickup`): a run
+failed for silence (AGENT_STALLED by the sweep, PROCESS_FAILED by the lapsed-lease loop) puts its
+variation back on the same attempt under a new request id, 24 times at most, with
+`silent_retry_at` set 0, 1, 2, 4 … 30 minutes ahead; a third seam in the claim's pick (`and
+(v2.silent_retry_at is null or …)`) waits it out. Undo: re-create the two functions without those
+lines, then drop the helper. The columns may stay. Variations already requeued
+are ordinary pending ones.

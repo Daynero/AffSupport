@@ -12,9 +12,10 @@
 --
 -- private.stop_silent_launch_videos (every 15 minutes, a few per pass), for
 -- * a launch generation still running (accepted, running, waiting_dependency), created more than 7
---   days ago, whose catalog video sets are unfinished and whose computer (video_sets_computer: last
---   claim, probe or heartbeat; or since when they wait if it never showed) is 7 days silent: the
---   generation is cancelled exactly as public.cancel_launch_generation does;
+--   days ago, whose catalog video sets — Drive or R2 — are unfinished and whose computer
+--   (request_videos_computer, 20261230630000: last claim, probe or heartbeat; or since when they
+--   wait if it never showed) is 7 days silent: the generation is cancelled exactly as
+--   public.cancel_launch_generation does;
 -- * a quick-catalog row pending or running on the same terms: cancelled as
 --   public.cancel_quick_catalog_row does.
 -- The reason is kept apart (a cancel's settle rewrites the generation's error code) and read back as
@@ -44,10 +45,7 @@ begin
  -- Launches.
  for c in
   select g0.id,g0.team_id,g0.launch_id from public.team_launch_generations g0
-  cross join lateral (select private.video_sets_computer(g0.team_id, array(
-     select s.id from private.catalog_video_sets s
-       join private.catalog_generation_intents i on i.id=s.catalog_intent_id and i.team_id=s.team_id
-      where i.team_id=g0.team_id and i.request_key='launch:'||g0.id::text||':catalog')) pc) p
+  cross join lateral (select private.request_videos_computer(g0.team_id,null,'launch:'||g0.id::text||':catalog') pc) p
   where g0.state in('accepted','running','waiting_dependency') and g0.created_at<clock_timestamp()-week
     and p.pc is not null
     and coalesce((p.pc->>'seenAt')::timestamptz,(p.pc->>'waitingSince')::timestamptz)<clock_timestamp()-week
@@ -75,10 +73,7 @@ begin
  for c in
   select r.attempt_id,r.ordinal,r.child_key,a.team_id,a.actor_id from private.quick_catalog_rows r
   join private.quick_catalog_attempts a on a.id=r.attempt_id
-  cross join lateral (select private.video_sets_computer(a.team_id, array(
-     select s.id from private.catalog_generation_intents i
-       join private.catalog_video_sets s on s.catalog_intent_id=i.id and s.team_id=i.team_id
-      where i.team_id=a.team_id and i.actor_id=a.actor_id and i.request_key='product-catalog:'||r.child_key)) pc) p
+  cross join lateral (select private.request_videos_computer(a.team_id,a.actor_id,'product-catalog:'||r.child_key) pc) p
   where r.state in('pending','running') and r.canceled_at is null and a.created_at<clock_timestamp()-week
     and p.pc is not null
     and coalesce((p.pc->>'seenAt')::timestamptz,(p.pc->>'waitingSince')::timestamptz)<clock_timestamp()-week

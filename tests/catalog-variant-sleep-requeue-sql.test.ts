@@ -455,8 +455,8 @@ it('stops a launch generation after a week without its computer, and keeps the r
       owner
     ]);
     await db.root(
-      "insert into public.team_launch_generations(id,team_id,launch_id,revision_id,actor_id,request_key,request_digest,input_version,state,created_at)values($1,$2,$3,gen_random_uuid(),$4,'silent-week-'||$1::text,'d','1','running',clock_timestamp()-interval '8 days')",
-      [generation, team, launch, owner]
+      "insert into public.team_launch_generations(id,team_id,launch_id,revision_id,actor_id,request_key,request_digest,input_version,state,created_at)values($1,$2,$3,gen_random_uuid(),$4,$5,'d','1','running',clock_timestamp()-interval '8 days')",
+      [generation, team, launch, owner, 'silent-week-' + generation]
     );
   } finally {
     await db.root('set session_replication_role = origin');

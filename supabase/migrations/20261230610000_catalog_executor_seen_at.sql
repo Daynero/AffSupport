@@ -11,7 +11,12 @@
 -- (every 30–60 s while it is awake and idle), or a heartbeat of any variant it is making (every
 -- 30 s while it works, in the background or on an open page). The web reads a long silence as «the computer is
 -- not here» (asleep, off, or Soty quit). Absent when there is no such set or no live delegation
--- (an R2 space's variations, a round without videos), so the row keeps what it said before.
+-- (a round without videos), so the row keeps what it said before.
+--
+-- An R2 space's round has no variation sets: it waits for the catalog's spare video
+-- (private.catalog_restitch_jobs, 20261227200000), which the background work of any member's
+-- computer takes. There `executor_seen_at` is the last claim or probe of any live delegation of
+-- the space, or now while a lease on that job lives; absent when no job waits.
 --
 -- Advisory only, like the other runtime fields (20261224230000): an older web ignores it.
 -- Additive: catalog_manager_runtime is patched at one seam and refuses to apply if it moved;
@@ -51,12 +56,19 @@ revoke all on function private.video_sets_computer(uuid,uuid[]) from public,anon
 
 create or replace function private.catalog_executor_seen_at(p_team uuid,p_catalog uuid,p_set uuid)
 returns timestamptz language sql stable security definer set search_path='' as $$
- select (private.video_sets_computer(p_team,array(
+ select case when private.space_is_r2(p_team) then (
+  select greatest(
+    (select max(greatest(d.last_claim_at,d.last_probe_at)) from private.team_recovery_delegations d
+      where d.team_id=p_team and d.revoked_at is null and d.expires_at>clock_timestamp()),
+    case when j.state='leased' and j.lease_expires_at>clock_timestamp() then clock_timestamp() end)
+  from private.catalog_restitch_jobs j
+  where j.catalog_material_id=p_catalog and j.team_id=p_team and j.state in('queued','leased'))
+ else (private.video_sets_computer(p_team,array(
    select s.id from private.catalog_video_sets s
     where s.team_id=p_team and s.state in('accepted','preparing','unknown')
       -- A round's sets and a catalog's first videos carry the catalog; p_set covers an older set.
       and (s.catalog_material_id=p_catalog or s.id in(select x.set_id from private.catalog_round_sets(p_set) x))
- ))->>'seenAt')::timestamptz
+ ))->>'seenAt')::timestamptz end
 $$;
 revoke all on function private.catalog_executor_seen_at(uuid,uuid,uuid) from public,anon,authenticated,service_role;
 
