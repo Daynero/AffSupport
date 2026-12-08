@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  MAC_SCRATCH_FLOOR_BYTES,
   MAC_SCRATCH_IMAGE_BYTES,
   MAC_SCRATCH_SPARE_BYTES,
+  MAC_SCRATCH_START_BYTES,
   MAC_SCRATCH_TARGET_BYTES,
   clearMacScratchLeftovers,
   macScratchBase,
@@ -19,6 +21,7 @@ import { removeTemporaryDirectory } from './support/temp-dir.js';
 
 const zshHost = await requireBinaries('zsh', 'shasum');
 const GB = 1024 ** 3;
+const MB = 1024 ** 2;
 const made: string[] = [];
 const folder = async () => {
   const dir = await mkdtemp(join(tmpdir(), 'release-mac-scratch-'));
@@ -64,14 +67,29 @@ describe('where the Mac app is worked on', () => {
   });
 
   it('takes the internal disk only while a reserve is left on it', () => {
-    const enough = MAC_SCRATCH_TARGET_BYTES + MAC_SCRATCH_SPARE_BYTES;
+    const enough = MAC_SCRATCH_START_BYTES + MAC_SCRATCH_SPARE_BYTES;
     expect(macScratchVerdict({ freeBytes: enough })).toEqual({ use: true });
     const short = macScratchVerdict({ freeBytes: enough - 1 });
     expect(short.use).toBe(false);
     expect(short).toMatchObject({ reason: expect.stringContaining('3.0 GB are left alone') });
     // The reserve is the larger part of what is asked for: the disk is the owner's, not the release's.
     expect(MAC_SCRATCH_SPARE_BYTES).toBe(3 * GB);
-    expect(MAC_SCRATCH_TARGET_BYTES).toBeLessThan(GB);
+    // A target is decided once, for its app and its image together.
+    expect(MAC_SCRATCH_START_BYTES).toBe(MAC_SCRATCH_TARGET_BYTES + MAC_SCRATCH_IMAGE_BYTES);
+    expect(MAC_SCRATCH_START_BYTES).toBeLessThan(GB);
+  });
+
+  it('does not count as free what another target was promised for its image', () => {
+    const enough = MAC_SCRATCH_START_BYTES + MAC_SCRATCH_SPARE_BYTES;
+    const promisedBytes = MAC_SCRATCH_IMAGE_BYTES;
+    expect(macScratchVerdict({ freeBytes: enough + promisedBytes, promisedBytes })).toEqual({
+      use: true
+    });
+    const short = macScratchVerdict({ freeBytes: enough + promisedBytes - 1, promisedBytes });
+    expect(short).toMatchObject({
+      use: false,
+      reason: expect.stringContaining('promised to the image of another target')
+    });
   });
 
   it('gives each target a directory of its own and removes everything when the step ends', async () => {
@@ -110,8 +128,11 @@ describe('where the Mac app is worked on', () => {
       stepId: 'macos_package',
       dir: arm,
       freeBytes: 10 * GB,
-      neededBytes: MAC_SCRATCH_TARGET_BYTES
+      neededBytes: MAC_SCRATCH_START_BYTES
     });
+    // The first target has not made its image yet: its room is named to the second.
+    expect(told.events[0].payload).not.toHaveProperty('promisedBytes');
+    expect(told.events[1].payload).toMatchObject({ promisedBytes: MAC_SCRATCH_IMAGE_BYTES });
 
     await writeFile(join(arm as string, 'app'), 'signed');
     await scratch.release('arm64');
@@ -165,7 +186,7 @@ describe('where the Mac app is worked on', () => {
         target: 'macos-x64',
         where: 'release',
         freeBytes: 2 * GB,
-        neededBytes: MAC_SCRATCH_TARGET_BYTES,
+        neededBytes: MAC_SCRATCH_START_BYTES,
         reason: expect.stringContaining('2.0 GB free')
       }
     });
@@ -175,7 +196,7 @@ describe('where the Mac app is worked on', () => {
   it('asks the disk again for the second target', async () => {
     const base = await folder();
     const told = journal();
-    let free = MAC_SCRATCH_TARGET_BYTES + MAC_SCRATCH_SPARE_BYTES;
+    let free = MAC_SCRATCH_START_BYTES + MAC_SCRATCH_SPARE_BYTES;
     const scratch = openMacScratch({
       env: { SOTY_RELEASE_MAC_SCRATCH: base },
       runId: 'run-4',
@@ -188,6 +209,33 @@ describe('where the Mac app is worked on', () => {
     free -= 400 * 1024 ** 2;
     expect(await scratch.forTarget('x64')).toBeNull();
     expect(told.events.map(event => event.payload.where)).toEqual(['internal', 'release']);
+    await scratch.close();
+  });
+
+  it('keeps for the first target the room its image was promised', async () => {
+    const base = await folder();
+    const told = journal();
+    // A disk that would hold a second target, were the first one's image not still to come.
+    const free = MAC_SCRATCH_START_BYTES + MAC_SCRATCH_SPARE_BYTES + MAC_SCRATCH_IMAGE_BYTES - 1;
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: base },
+      runId: 'run-4b',
+      cwd: await folder(),
+      journal: told,
+      probe: machine(free)
+    });
+    expect(await scratch.forTarget('arm64')).not.toBeNull();
+    expect(await scratch.forTarget('x64')).toBeNull();
+    expect(told.events[1].payload).toMatchObject({
+      target: 'macos-x64',
+      where: 'release',
+      promisedBytes: MAC_SCRATCH_IMAGE_BYTES,
+      reason: expect.stringContaining('promised to the image of another target')
+    });
+    // Once the first has come to its image the promise is settled, here or not.
+    expect(await scratch.forImage('arm64')).not.toBeNull();
+    expect(await scratch.forTarget('x64')).not.toBeNull();
+    expect(told.events.at(-1)?.payload).not.toHaveProperty('promisedBytes');
     await scratch.close();
   });
 
@@ -310,7 +358,7 @@ describe('where the disk image is made', () => {
   it('is the release folder when the disk filled up meanwhile, and the journal says why', async () => {
     const base = await folder();
     const told = journal();
-    let free = MAC_SCRATCH_TARGET_BYTES + MAC_SCRATCH_SPARE_BYTES;
+    let free = MAC_SCRATCH_START_BYTES + MAC_SCRATCH_SPARE_BYTES;
     const scratch = openMacScratch({
       env: { SOTY_RELEASE_MAC_SCRATCH: base },
       runId: 'run-7',
@@ -319,9 +367,12 @@ describe('where the disk image is made', () => {
       probe: { ...machine(0), freeBytes: async () => free }
     });
     expect(await scratch.forTarget('arm64')).not.toBeNull();
-    // The image asks for less than the app did, and still the reserve is not touched for it.
-    expect(MAC_SCRATCH_IMAGE_BYTES).toBeLessThan(MAC_SCRATCH_TARGET_BYTES);
-    free = MAC_SCRATCH_IMAGE_BYTES + MAC_SCRATCH_SPARE_BYTES - 1;
+    // The image's room was asked for at the start; here the disk only has to be above
+    // a floor, which is lower than the reserve a target starts with.
+    expect(MAC_SCRATCH_FLOOR_BYTES).toBe(2 * GB);
+    expect(MAC_SCRATCH_FLOOR_BYTES).toBeLessThan(MAC_SCRATCH_SPARE_BYTES);
+    free = MAC_SCRATCH_IMAGE_BYTES + MAC_SCRATCH_FLOOR_BYTES - 1;
+    // Under the floor: the release folder, a reason in the journal, and nothing thrown.
     expect(await scratch.forImage('arm64')).toBeNull();
     expect(told.events.at(-1)?.payload).toMatchObject({
       target: 'macos-arm64',
@@ -331,9 +382,73 @@ describe('where the disk image is made', () => {
       neededBytes: MAC_SCRATCH_IMAGE_BYTES,
       reason: expect.stringContaining('the disk image needs')
     });
+    expect(String(told.events.at(-1)?.payload.reason)).toContain('2.0 GB are left alone');
     // One byte more and it is made there.
     free += 1;
     expect(await scratch.forImage('arm64')).not.toBeNull();
+    await scratch.close();
+  });
+
+  it('stays beside the app when a gigabyte went elsewhere between the start and the image', async () => {
+    const base = await folder();
+    const told = journal();
+    // The real run of 2026-12-08, as the disk answered it: 5388 MB when the first
+    // target started, 4806 when the second did, and -- the system's swap having
+    // taken a gigabyte meanwhile -- 3225 and 3301 when the images were due. Under
+    // the reserve a target starts with (3 GB) both images went to the external disk.
+    const answers = [5388, 4806, 3225, 3301].map(megabytes => megabytes * MB);
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: base },
+      runId: 'run-8',
+      cwd: await folder(),
+      journal: told,
+      probe: { ...machine(0), freeBytes: async () => answers.shift() ?? 0 }
+    });
+    const arm = await scratch.forTarget('arm64');
+    const intel = await scratch.forTarget('x64');
+    expect(arm).not.toBeNull();
+    expect(intel).not.toBeNull();
+    expect(await scratch.forImage('arm64')).toBe(arm);
+    expect(await scratch.forImage('x64')).toBe(intel);
+    expect(
+      told.events.map(event => [
+        event.payload.target,
+        event.payload.part ?? 'app',
+        event.payload.where
+      ])
+    ).toEqual([
+      ['macos-arm64', 'app', 'internal'],
+      ['macos-x64', 'app', 'internal'],
+      ['macos-arm64', 'image', 'internal'],
+      ['macos-x64', 'image', 'internal']
+    ]);
+    // What the old rule asked of the same disk, for the record of why it changed.
+    expect(3225 * MB).toBeLessThan(MAC_SCRATCH_IMAGE_BYTES + MAC_SCRATCH_SPARE_BYTES);
+    await scratch.close();
+  });
+
+  it('goes to the release folder when the disk came near full meanwhile, and the release goes on', async () => {
+    const base = await folder();
+    const told = journal();
+    // Two gigabytes and more went elsewhere: now the disk is short in earnest.
+    const answers = [5388 * MB, MAC_SCRATCH_IMAGE_BYTES + MAC_SCRATCH_FLOOR_BYTES - MB];
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: base },
+      runId: 'run-9',
+      cwd: await folder(),
+      journal: told,
+      probe: { ...machine(0), freeBytes: async () => answers.shift() ?? 0 }
+    });
+    const arm = await scratch.forTarget('arm64');
+    expect(arm).not.toBeNull();
+    expect(await scratch.forImage('arm64')).toBeNull();
+    expect(told.events.map(event => event.payload.where)).toEqual(['internal', 'release']);
+    expect(told.events[1].payload).toMatchObject({
+      part: 'image',
+      reason: expect.stringContaining('2.0 GB are left alone')
+    });
+    // The app stays where it is worked on: only the image is made elsewhere.
+    expect(existsSync(arm as string)).toBe(true);
     await scratch.close();
   });
 
