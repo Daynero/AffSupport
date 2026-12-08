@@ -749,8 +749,7 @@ async function rearrange(options: RearrangeOptions): Promise<BodyFirstResult> {
     const leadingBytes = options.body ? first.size + bodyHeader.length + bodyBytes : 0;
     if (options.body && (bodyBytes < 1 || leadingBytes < options.body.minLeadingBytes))
       return refuse('small');
-    if (!options.body && sharedBytes < (options.share?.minSharedBytes ?? 0))
-      return refuse('small');
+    if (!options.body && sharedBytes < (options.share?.minSharedBytes ?? 0)) return refuse('small');
     const restHeader = restBytes > 0 ? mediaDataHeader(restBytes) : Buffer.alloc(0);
 
     // Where every sample goes, counted from the first byte after the file's first box and,
