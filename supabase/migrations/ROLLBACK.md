@@ -5168,10 +5168,17 @@ digest to its ETag and, under `space-1`, the last MD5 to MD5 over the digests. U
 Adds `private.catalog_r2_spare_unserved(uuid)` and patches two functions at one seam each (marked
 `20261231760000`): `private.catalog_wants_restitch` (no spare is ordered for an R2 catalog of
 several creatives or variations) and `private.claim_catalog_updater_items` (a person's round of
-it is taken without waiting for a spare). Undo: recreate the two functions from their production
-bodies as they were before (saved with `pg_get_functiondef` on 2026-12-08), then drop the
-predicate. The migration writes no rows, so nothing else is to be put back; the next sync orders a
-spare for such catalogs again.
+it is taken without waiting for a spare). Undo: take out of the two bodies as they are now
+exactly the lines the migration put in — in the claim, the line
+`or private.catalog_r2_spare_unserved(item.catalog_material_id) -- 20261231760000: …`; in
+`catalog_wants_restitch`, the comment marked `20261231760000` and the line
+`and not private.catalog_r2_spare_unserved(p_catalog)` — then drop the predicate. Do not recreate
+the bodies from before: 1.8.2 also changes the claim (20261230660000), and an old body would undo
+that. Roll back `20261231761000` first if it is applied. The script, which refuses when a line is
+not found exactly once, is
+`/Volumes/LaCie/DevData/Soty/fleur/bill-hotfix-20261231760000/rollback-20261231760000.sql`. The
+migration writes no rows, so nothing else is to be put back; the next sync orders a spare for such
+catalogs again.
 
 ## 20261231800000 — the catalog manager finds every catalog's video set at once
 

@@ -29,6 +29,7 @@ import {
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
+import { catalogVariantMisplaced } from './catalogNamePreview';
 import { LaunchNameTemplateText, literalBlocks } from './LaunchNameTemplateText';
 
 type Templates = NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>;
@@ -961,6 +962,19 @@ export function LaunchNameSettings({
               {catalogNumbersRunTogether(catalog ?? defaultCatalogBlocks) && (
                 <Alert color="warning" live="status" className="mb-3">
                   {t('launchNameCatalogNumbersRunTogether')}
+                </Alert>
+              )}
+              {catalogVariantMisplaced(catalog ?? defaultCatalogBlocks) && (
+                <Alert color="warning" live="status" className="mb-3">
+                  {t('launchNameCatalogVariantAfterMarker', {
+                    example: catalogFileName(
+                      renderLaunchName(
+                        catalog ?? defaultCatalogBlocks,
+                        catalogExample,
+                        512
+                      ).name
+                    )
+                  })}
                 </Alert>
               )}
               <TemplateEditor

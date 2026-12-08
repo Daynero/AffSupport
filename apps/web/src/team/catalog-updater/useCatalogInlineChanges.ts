@@ -396,6 +396,25 @@ export function useCatalogInlineChanges({
   };
   const change = async (id: string, field: CatalogField, value: Value, undoEntry?: CatalogUndo) =>
     (await mutate(id, field, value, undoEntry)).confirmed;
+  /**
+   * A save started from a field of the settings window: a refusal belongs to that field and is
+   * thrown back to it, so it never stays on the catalog's row after the window closes (prod
+   * 2026-12-08: an out-of-range «Варіації відео» left its error on the row). An unknown outcome
+   * still stays on the row, where its check lives.
+   */
+  const changeFromField = async (id: string, field: CatalogField, value: Value) => {
+    const result = await mutate(id, field, value);
+    if (result.confirmed) return;
+    setStates(current => {
+      const state = current[id];
+      if (!state || state.field !== field || !['error', 'conflict'].includes(state.phase))
+        return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+    throw result.error ?? new TeamApiError('PROCESS_RESULT_UNCERTAIN', true);
+  };
   const saveSchedule = async (id: string, selection: CatalogScheduleSelection) => {
     const result = await mutate(id, 'schedule', selection);
     if (!result.confirmed) throw result.error;
@@ -517,6 +536,7 @@ export function useCatalogInlineChanges({
     states,
     undo: legacyImages ? undo : undo.filter(entry => entry.field !== 'refreshImages'),
     change,
+    changeFromField,
     saveSchedule,
     reconcile,
     blocked,

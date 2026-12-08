@@ -704,6 +704,8 @@ export const en = {
     'Without the «Creative» block, catalogs of different videos get the same name.',
   launchNameCatalogNumbersRunTogether:
     'A number stands right against another block, so the values run together: «+1» and «2» read «+12». Put text between them, such as «_v».',
+  launchNameCatalogVariantAfterMarker:
+    'The variation number is not right after «_v», so the name reads «{example}». Put the «Catalog variant» block after the «_v» text.',
   launchNameCatalog: 'Catalog name',
   launchNameExample: 'Name preview',
   launchNameMarker: 'Catalog marker',
@@ -981,6 +983,14 @@ export const en = {
   launchesPreserve: 'Keep original SUB',
   launchesInvalid: 'Check the value',
   launchesInvalidFields: 'Check these fields: {fields}.',
+  launchesCreativesShareMismatch:
+    'The creatives share {shared} products, but the catalog has {products}. Split the products between the creatives again.',
+  launchesCreativesMoreThanProducts:
+    'There are {count} creatives but {products} products. Each creative needs at least one product.',
+  launchesCreativesVariationsShort:
+    'There are {count} creatives but {variations} video variations. Raise the variations: at least one per creative.',
+  launchesCreativesVariationsOver:
+    'There are {variations} video variations but {products} products. Variations cannot exceed products.',
   launchesSourcesUnavailable:
     'The ad account, offer, buyer or creative could not be looked up. Choose «Refresh sources» and generate again.',
   launchesCampaignCountInvalid: 'Enter a whole number from 1 to 100.',

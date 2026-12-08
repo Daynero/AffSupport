@@ -1770,7 +1770,9 @@ describe('background recovery worker', () => {
       throw new Error(`unexpected recovery action ${action}`);
     });
     // A second complete finds no lease (service_complete_restitch_job answers false).
-    const drive = vi.fn(async () => ({ recorded: drive.mock.calls.length === 1 }));
+    const drive = vi.fn(async (_step: string, ..._args: unknown[]) => ({
+      recorded: drive.mock.calls.length === 1
+    }));
     const protocol: RecoveryHandlerDeps = {
       user: vi.fn(async () => TEAM),
       rpc,
@@ -1820,9 +1822,7 @@ describe('background recovery worker', () => {
       });
       expect(rpc.mock.calls.filter(([action]) => action === 'claim').length).toBeGreaterThan(0);
       // The repeat completed the job again, which finds no lease and records nothing.
-      expect(drive.mock.calls.filter(call => (call as unknown[])[0] === 'complete')).toHaveLength(
-        2
-      );
+      expect(drive.mock.calls.filter(([step]) => step === 'complete')).toHaveLength(2);
       expect(f.record).not.toHaveBeenCalledWith(
         'recovery_state',
         expect.objectContaining({ reason: 'needs_agent_setup' })

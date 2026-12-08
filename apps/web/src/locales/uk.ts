@@ -700,6 +700,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Без блоку «Креатив» каталоги з різних відео матимуть однакову назву.',
   launchNameCatalogNumbersRunTogether:
     'Номер стоїть упритул до іншого блоку, і числа злипаються: «+1» і «2» дають «+12». Поставте між ними текст, наприклад «_v».',
+  launchNameCatalogVariantAfterMarker:
+    'Номер варіації стоїть не одразу після «_v», тому назва буде «{example}». Поставте блок «Варіант каталогу» після тексту «_v».',
   launchNameCatalog: 'Назва каталогу',
   launchNameExample: 'Так виглядатиме назва',
   launchNameMarker: 'Позначка каталогу',
@@ -976,6 +978,14 @@ export const uk: Record<keyof typeof en, string> = {
   launchesPreserve: 'Залишити оригінальний SUB',
   launchesInvalid: 'Перевірте значення',
   launchesInvalidFields: 'Перевірте поля: {fields}.',
+  launchesCreativesShareMismatch:
+    'Креативи ділять {shared} товарів, а в каталозі {products}. Розподіліть товари між креативами ще раз.',
+  launchesCreativesMoreThanProducts:
+    'Креативів {count}, а товарів {products}. Потрібен щонайменше один товар на креатив.',
+  launchesCreativesVariationsShort:
+    'Креативів {count}, а варіацій відео {variations}. Збільште варіації: щонайменше одна на креатив.',
+  launchesCreativesVariationsOver:
+    'Варіацій відео {variations}, а товарів {products}. Варіацій не може бути більше, ніж товарів.',
   launchesSourcesUnavailable:
     'Не вдалося отримати дані РК, офера, баєра чи креативу. Натисніть «Оновити джерела» й згенеруйте ще раз.',
   launchesCampaignCountInvalid: 'Введіть ціле число від 1 до 100.',
