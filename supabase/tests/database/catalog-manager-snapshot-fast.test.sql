@@ -144,11 +144,12 @@ begin
   'profiles',coalesce((select jsonb_agg(to_jsonb(p)) from pg_temp.profiles_before_1231710(p_team)p),'[]'::jsonb));
 end;$function$;
 
--- The snapshot as an order-free value: catalogs by id, profiles by catalog, the clock left out.
+-- The snapshot as an order-free value: catalogs by id, profiles by catalog, the clock and
+-- executor_seen_at (clock_timestamp() while a copy runs, 20261230610000) left out.
 create function pg_temp.norm_1231710(p jsonb) returns jsonb language sql as $$
   select jsonb_build_object(
-    'catalogs', (select coalesce(jsonb_agg(x order by x->>'catalog_id'), '[]') from jsonb_array_elements(p->'catalogs') x),
-    'profiles', (select coalesce(jsonb_agg(x order by x->>'catalog_material_id'), '[]') from jsonb_array_elements(p->'profiles') x)) $$;
+    'catalogs', (select coalesce(jsonb_agg(x - 'executor_seen_at' order by x->>'catalog_id'), '[]') from jsonb_array_elements(p->'catalogs') x),
+    'profiles', (select coalesce(jsonb_agg(x - 'executor_seen_at' order by x->>'catalog_material_id'), '[]') from jsonb_array_elements(p->'profiles') x)) $$;
 -- Production's snapshot (before 20261231710000) and the new one, for every space and one member who
 -- may view it; an error counts as an answer too.
 create function pg_temp.compare_1231710() returns text language plpgsql as $$
