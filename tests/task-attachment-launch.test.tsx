@@ -90,7 +90,7 @@ const wrap = (ui: React.ReactElement, role: 'editor' | 'viewer' = 'editor') => (
 /** Where the launch went: the Launches page, and the files its seed carries. */
 function landed() {
   const route = parseTeamRoute(window.location.pathname + window.location.search);
-  const seed = readLaunchSeed(TEAM_ID, route?.query.launchSeed ?? null);
+  const seed = readLaunchSeed(TEAM_ID, (route && 'query' in route ? route.query.launchSeed : undefined) ?? null);
   return { route, seed };
 }
 
@@ -116,7 +116,7 @@ describe("a task's attachment", () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Quick launch' }));
     const { route, seed } = landed();
     expect(route).toMatchObject({ spaceId: TEAM_ID, section: 'launches' });
-    expect(route?.query.launchId ?? null).toBeNull();
+    expect((route && 'query' in route ? route.query.launchId : undefined) ?? null).toBeNull();
     expect(seed).toEqual({
       mode: 'quick',
       kind: 'video',
@@ -243,7 +243,7 @@ describe("a task's heading", () => {
     openTask([
       attachment(1, 'hook.mp4', 'video'),
       attachment(2, 'gone.mp4', 'video', { availability: 'trashed' }),
-      attachment(3, 'notes.txt', 'text')
+      attachment(3, 'notes.txt', 'other')
     ]);
     await screen.findAllByRole('button', { name: 'Quick launch' });
     await waitFor(() =>

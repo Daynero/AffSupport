@@ -586,7 +586,7 @@ describe('only the space’s real settings are drawn (owner 2026-12-07)', () => 
   const fiftyToSixty = { ...stored, finalDurationMode: 'random-50-60' as const };
 
   it('shows a skeleton, not Soty’s defaults, until the settings arrive — then the truth', async () => {
-    const row = deferred<typeof stored>();
+    const row = deferred<typeof fiftyToSixty>();
     const value = client({ getRestitchDefaults: vi.fn().mockReturnValue(row.promise) });
     const { container } = renderSection(value);
 

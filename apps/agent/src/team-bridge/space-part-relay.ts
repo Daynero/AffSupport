@@ -58,7 +58,7 @@ export async function relaySpacePart(
         'content-length': String(input.body.byteLength),
         'content-md5': input.contentMd5
       },
-      body: input.body,
+      body: input.body as unknown as BodyInit,
       cache: 'no-store',
       redirect: 'error',
       signal: input.signal
