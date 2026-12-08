@@ -49,6 +49,57 @@ export function buildVerifyProbeArgs(input: string): string[] {
   ];
 }
 
+/** A finished file at least this long is measured by its count and its last seconds. */
+export const VERIFY_TAIL_MIN_SECONDS = 120;
+/** How much of the end is read packet by packet: far more than B-frames are ever reordered. */
+export const VERIFY_TAIL_SECONDS = 10;
+
+/**
+ * The facts of `buildVerifyProbeArgs` without a line for every packet.
+ *
+ * A re-stitched creative is a short body under a held screen of forty-odd minutes at the
+ * body's frame rate: some 190 000 pictures and 150 000 audio frames. Listing them is 45 MB of
+ * JSON — a second and a half of ffprobe, and several times that size held in this process
+ * while it is parsed — and all the list is read for is where the last picture ends.
+ * `-count_packets` on its own still reads every packet, so the count is the one the full
+ * probe gives; it prints none of them.
+ */
+export function buildVerifyCountArgs(input: string): string[] {
+  return [
+    '-v',
+    'error',
+    '-count_packets',
+    '-show_entries',
+    'stream=index,codec_type,codec_name,width,height,pix_fmt,duration,nb_read_packets:format=duration,start_time',
+    '-of',
+    'json',
+    input
+  ];
+}
+
+/**
+ * The video packets from `fromSeconds` to the end of the file.
+ *
+ * The last picture is among them: presentation order differs from file order only inside
+ * the few frames B-frames are reordered over, and the read starts at the key frame before
+ * `fromSeconds`, which only adds packets.
+ */
+export function buildVerifyTailArgs(input: string, fromSeconds: number): string[] {
+  return [
+    '-v',
+    'error',
+    '-select_streams',
+    'v:0',
+    '-read_intervals',
+    `${Math.max(0, fromSeconds).toFixed(3)}%`,
+    '-show_entries',
+    'packet=stream_index,pts_time,duration_time',
+    '-of',
+    'json',
+    input
+  ];
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -224,14 +275,44 @@ export async function verifyOutput(
   profile: SourceProfile,
   options: { signal?: AbortSignal } = {}
 ): Promise<StitchVerification | null> {
-  const probe = await runTool(ffprobePath, buildVerifyProbeArgs(outputPath), options);
-  if (!toolSucceeded(probe)) return null;
-  let parsed: unknown;
+  // The plan says how long the file is meant to be; the short road declines by what the file
+  // itself says, and whatever it declines is measured packet by packet as before.
+  const measured =
+    plan.promisedDurationSeconds >= VERIFY_TAIL_MIN_SECONDS
+      ? ((await measureOutputByTail(outputPath, options)) ??
+        (await measureOutput(outputPath, options)))
+      : await measureOutput(outputPath, options);
+  return measured ? compareToPlan(measured, plan, profile) : null;
+}
+
+/**
+ * `measureOutput` for a long file: the same measurement from two small probes.
+ *
+ * The first gives everything but the packets, the second the packets of the last seconds;
+ * together they are read by `measurementFromProbe` exactly as the full list is, and the
+ * latest picture of the whole file is the latest picture of its end. Null — never a guess —
+ * when the file is short, when either probe fails or cannot be read, or when the end holds
+ * no video packet: the caller then measures the long way. The short road may only save time.
+ */
+export async function measureOutputByTail(
+  input: string,
+  options: { signal?: AbortSignal } = {}
+): Promise<MeasuredOutput | null> {
+  const counted = await runTool(ffprobePath, buildVerifyCountArgs(input), options);
+  if (!toolSucceeded(counted)) return null;
   try {
-    parsed = JSON.parse(probe.stdout);
+    const facts: unknown = JSON.parse(counted.stdout);
+    if (!isRecord(facts) || !isRecord(facts.format)) return null;
+    const duration = number(facts.format.duration);
+    if (duration === null || duration < VERIFY_TAIL_MIN_SECONDS) return null;
+    const from = (number(facts.format.start_time) ?? 0) + duration - VERIFY_TAIL_SECONDS;
+    const tail = await runTool(ffprobePath, buildVerifyTailArgs(input, from), options);
+    if (!toolSucceeded(tail)) return null;
+    const read: unknown = JSON.parse(tail.stdout);
+    const packets = isRecord(read) && Array.isArray(read.packets) ? read.packets : [];
+    if (!packets.some(packet => isRecord(packet) && number(packet.pts_time) !== null)) return null;
+    return measurementFromProbe({ ...facts, packets });
   } catch {
     return null;
   }
-  const measured = measurementFromProbe(parsed);
-  return measured ? compareToPlan(measured, plan, profile) : null;
 }

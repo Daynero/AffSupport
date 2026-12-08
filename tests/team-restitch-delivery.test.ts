@@ -311,6 +311,76 @@ describe('a re-stitched delivery', () => {
     expect(quick.discovered).toMatchObject({ detectedEndSeconds: 20, profile: { path: second } });
   });
 
+  it('lays the body first only for a result that goes up to an R2 space, and only when told to', async () => {
+    const input = await source('layout.mp4');
+    const asked = async (sourceVersion: string, bodyFirst?: () => boolean) => {
+      staging.mockClear();
+      const delegate = createRestitchDelegate({
+        embedding: () => library,
+        imagePathFor: async () => path.join(workspace, 'photo.png'),
+        pipeline: staging as never,
+        ...(bodyFirst ? { bodyFirst } : {})
+      });
+      await delegate({
+        operationId: 'op-layout',
+        workspace,
+        sourceFile: input,
+        sourceSizeBytes: 1_000,
+        sourceVersion,
+        sourceChecksum: 'c'.repeat(32),
+        options: { defaults, prepared: null },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        pausable: () => {}
+      });
+      return (staging.mock.calls[0]![0] as { bodyFirst?: unknown }).bodyFirst;
+    };
+    const contentId = 'd'.repeat(64);
+    // Nobody said so: the file stays as the join writes it, on every computer.
+    expect(await asked(contentId)).toBeNull();
+    expect(await asked(contentId, () => false)).toBeNull();
+    // Told to, and the source is named by a space's content id: one upload part is the least
+    // that can be copied.
+    expect(await asked(contentId, () => true)).toEqual({ minLeadingBytes: 16 * 1024 * 1024 });
+    // A Drive source is named by a version, and its result does not go to a storage that copies.
+    expect(await asked('7', () => true)).toBeNull();
+  });
+
+  it('stores repeats once only for a result of an R2 space, and only when told to', async () => {
+    const input = await source('repeats.mp4');
+    const asked = async (sourceVersion: string, sharedRepeats?: () => boolean) => {
+      staging.mockClear();
+      const delegate = createRestitchDelegate({
+        embedding: () => library,
+        imagePathFor: async () => path.join(workspace, 'photo.png'),
+        pipeline: staging as never,
+        ...(sharedRepeats ? { sharedRepeats } : {})
+      });
+      await delegate({
+        operationId: 'op-repeats',
+        workspace,
+        sourceFile: input,
+        sourceSizeBytes: 1_000,
+        sourceVersion,
+        sourceChecksum: 'e'.repeat(32),
+        options: { defaults, prepared: null },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        pausable: () => {}
+      });
+      return staging.mock.calls[0]![0] as { bodyFirst?: unknown; sharedRepeats?: unknown };
+    };
+    const contentId = 'f'.repeat(64);
+    expect((await asked(contentId)).sharedRepeats).toBeNull();
+    expect((await asked(contentId, () => false)).sharedRepeats).toBeNull();
+    // Told to: a megabyte is the least worth a file of an unusual shape. The other switch is
+    // its own: one does not turn the other on.
+    const context = await asked(contentId, () => true);
+    expect(context.sharedRepeats).toEqual({ minSharedBytes: 1024 * 1024 });
+    expect(context.bodyFirst).toBeNull();
+    expect((await asked('7', () => true)).sharedRepeats).toBeNull();
+  });
+
   it('reuses verified content inspection across workspaces without reusing their file paths', async () => {
     const first = await source('first-copy.mp4');
     const second = await source('second-copy.mp4');
