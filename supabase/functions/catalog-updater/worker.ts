@@ -1055,8 +1055,12 @@ async function updateOne(
     // 050: an R2 copy of the in-use video replaces the stored Drive link in the cells only;
     // current_video_link and the spare's shared_link stay Drive identities.
     // 057 T098: a feed of re-stitched variations keeps its rows' variations (null otherwise).
-    const feedVideoCells =
-      feeds && !nonVideo
+    // Valerii, 2026-12-08: a feed whose every segment has its fresh re-stitches ready swaps them
+    // all in this round: the rows take the new copies and the swap is the swapped copy.
+    const slot = feeds && !nonVideo ? ((await feeds.slotCells?.(item, count)) ?? null) : null;
+    const feedVideoCells = slot
+      ? slot.cells
+      : feeds && !nonVideo
         ? ((await feeds.variantCells?.(item, count)) ??
           (await feeds.creativeCells?.(item, count)) ??
           null)
@@ -1091,13 +1095,23 @@ async function updateOne(
         ? ((await feeds.keptVideoCells?.(item, count)) ?? null)
         : null;
     if (keptVideoCells) videoR2 = null;
-    const swappedCopy = nonVideo ? null : (spare?.materialId ?? null);
+    const swappedCopy = nonVideo ? null : slot ? slot.swapId : (spare?.materialId ?? null);
     await deps.progress(item.catalogId, 'building').catch(() => false);
     // Added rows belong to the last creative; growth is offered only to a single creative.
     if (layout && layout.creatives.length > 1 && count !== layout.rowCreatives.length)
       throw new TeamFunctionError('MULTI_CREATIVE_UNSUPPORTED', { retryable: false });
     const grownLayout: CatalogCreativeLayout | undefined = layout && {
       ...layout,
+      // Valerii: a slot swap moves each creative's own record to its first new copy.
+      ...(slot
+        ? {
+            creatives: layout.creatives.map((creative, k) => ({
+              ...creative,
+              link: slot.creativeLinks[k]!,
+              linkKind: 'r2' as const
+            }))
+          }
+        : {}),
       rowCreatives: Array.from(
         { length: count },
         (_, index) => layout.rowCreatives[index] ?? layout.creatives.length - 1
