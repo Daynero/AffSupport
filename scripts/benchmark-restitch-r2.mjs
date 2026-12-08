@@ -20,6 +20,8 @@
  * uploaded file (the directory must exist), to compare the bytes of two variations.
  *
  * `--shared-samples` stores every repeated run of samples of a result once.
+ * `--index-ahead <MiB>` (with `--body-first`) keeps the index in front and begins the body at
+ * that many MiB into the file: plan B, the copy of the body without the index at the end.
  * `--body-first` lays every result out with the body's bytes first, and `--part-copy` makes
  * the storage offer `/process/output/copy`: a part whose bytes an earlier output holds at the
  * same place is made there instead of uploaded. The time R2 takes to copy a part is not known
@@ -83,6 +85,7 @@ const PART = 16 * 1024 * 1024;
 const uploadNames = new Map();
 const bodyFirst = Boolean(options['body-first']);
 const sharedSamples = Boolean(options['shared-samples']);
+const indexAhead = options['index-ahead'] ? Number(options['index-ahead']) * 1024 * 1024 : null;
 const partCopy = Boolean(options['part-copy']);
 const copyMs = Number(options['copy-ms'] ?? 400);
 /** Outputs the storage holds, by content id: their parts' MD5s, as R2 would have them. */
@@ -362,6 +365,7 @@ const restitch = createRestitchDelegate({
   compatibility: new HevcCompatibility({ root: work }),
   threads: () => null,
   bodyFirst: () => bodyFirst,
+  bodyAt: () => indexAhead,
   sharedRepeats: () => sharedSamples
 });
 
@@ -546,6 +550,7 @@ const summary = {
   outputMBCopied: Math.round(counters.outputBytesCopied / 1e5) / 10,
   partsCopied: counters.partsCopied,
   bodyFirst,
+  indexAheadMiB: indexAhead === null ? null : indexAhead / (1024 * 1024),
   sharedSamples,
   claimIdleSeconds: (catalogs - 1) * CLAIM_IDLE_SECONDS,
   bodyRecoveries: recoveries,

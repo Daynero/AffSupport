@@ -106,6 +106,19 @@ export interface BodyFirstOptions {
   minLeadingBytes: number;
   /** Also store each repeated run of the screens' samples once. */
   shareRepeats?: boolean;
+  /**
+   * Keep the index in front and begin the body at exactly this byte of the file, the gap after
+   * the index filled with a `free` box:
+   *
+   *   ftyp · moov · free · mdat (the body's samples) · mdat (the screens' samples)
+   *
+   * The file keeps the shape a muxer gives it, index first. The body's bytes lie at the same
+   * place in every variation whose index fits before that byte, so every whole part inside
+   * the body is equal from one variation to the next — all of them but the first part, which
+   * holds the index. `minLeadingBytes` is then read as the size of a part: with no whole part
+   * inside the body there is nothing to gain, and the file is refused as `small`.
+   */
+  bodyAtBytes?: number;
   signal?: AbortSignal;
 }
 
@@ -123,7 +136,12 @@ interface RearrangeOptions {
   joined: string;
   output: string;
   /** The body's samples first and the index last; absent, the index stays in front. */
-  body: { segments: readonly string[]; bodyIndex: number; minLeadingBytes: number } | null;
+  body: {
+    segments: readonly string[];
+    bodyIndex: number;
+    minLeadingBytes: number;
+    bodyAtBytes?: number;
+  } | null;
   /** Repeated runs once; refused when it saves less than this. */
   share: { minSharedBytes: number } | null;
   signal?: AbortSignal;
@@ -449,6 +467,14 @@ function sizeOf(tracks: readonly Track[], order: Placement): number {
 }
 
 /** The header of a media-data box holding `payload` bytes. */
+/** Padding the readers skip: a `free` box of exactly `bytes` bytes, header included. */
+function freeBox(bytes: number): Buffer {
+  const box = Buffer.alloc(bytes);
+  box.writeUInt32BE(bytes, 0);
+  box.write('free', 4, 'latin1');
+  return box;
+}
+
 function mediaDataHeader(payload: number): Buffer {
   const header = Buffer.alloc(8);
   header.writeUInt32BE(payload + 8, 0);
@@ -746,9 +772,22 @@ async function rearrange(options: RearrangeOptions): Promise<BodyFirstResult> {
     const restBytes = sizeOf(tracks, kept);
     const sharedBytes = sizeOf(tracks, rest) - restBytes;
     const bodyHeader = options.body ? mediaDataHeader(bodyBytes) : Buffer.alloc(0);
-    const leadingBytes = options.body ? first.size + bodyHeader.length + bodyBytes : 0;
-    if (options.body && (bodyBytes < 1 || leadingBytes < options.body.minLeadingBytes))
-      return refuse('small');
+    const bodyAt = options.body?.bodyAtBytes ?? null;
+    const leadingBytes = !options.body
+      ? 0
+      : bodyAt === null
+        ? first.size + bodyHeader.length + bodyBytes
+        : bodyHeader.length + bodyBytes;
+    if (options.body && bodyAt === null) {
+      if (bodyBytes < 1 || leadingBytes < options.body.minLeadingBytes) return refuse('small');
+    } else if (options.body && bodyAt !== null) {
+      // The index is in the first part; what can be the same in two variations is every
+      // whole part that lies inside the body.
+      const part = options.body.minLeadingBytes;
+      const wholeParts = Math.floor((bodyAt + leadingBytes) / part) - Math.ceil(bodyAt / part);
+      if (bodyBytes < 1 || !Number.isSafeInteger(bodyAt) || bodyAt < 1 || wholeParts < 1)
+        return refuse('small');
+    }
     if (!options.body && sharedBytes < (options.share?.minSharedBytes ?? 0)) return refuse('small');
     const restHeader = restBytes > 0 ? mediaDataHeader(restBytes) : Buffer.alloc(0);
 
@@ -786,10 +825,18 @@ async function rearrange(options: RearrangeOptions): Promise<BodyFirstResult> {
       return rebuildIndex(joined.index, replaced);
     };
     // With the body first the index is last and the data begins right after the first box.
-    // Otherwise the data begins after the index, whose length does not depend on where.
-    const dataAt = options.body ? first.size : first.size + indexFor(0).length;
+    // Otherwise the data begins after the index, whose length does not depend on where — or,
+    // when the body has a place of its own, at that place, with padding up to it.
+    let dataAt = options.body ? first.size : first.size + indexFor(0).length;
+    let padding = 0;
+    if (bodyAt !== null) {
+      padding = bodyAt - first.size - indexFor(0).length;
+      // The index does not fit before the body's place, or leaves less than a box's header.
+      if (padding !== 0 && padding < 8) return refuse('layout');
+      dataAt = bodyAt;
+    }
     const index = indexFor(dataAt);
-    const sizeBytes = first.size + index.length + dataBytes;
+    const sizeBytes = first.size + index.length + padding + dataBytes;
 
     const target = await open(options.output, 'w');
     try {
@@ -809,7 +856,8 @@ async function rearrange(options: RearrangeOptions): Promise<BodyFirstResult> {
         }
       };
       await copy(first.start, first.size);
-      if (!options.body) await target.write(index);
+      if (!options.body || bodyAt !== null) await target.write(index);
+      if (padding > 0) await target.write(freeBox(padding));
       if (options.body) {
         await target.write(bodyHeader);
         await eachStretch(tracks, body, copy);
@@ -818,7 +866,7 @@ async function rearrange(options: RearrangeOptions): Promise<BodyFirstResult> {
         await target.write(restHeader);
         await eachStretch(tracks, kept, copy);
       }
-      if (options.body) await target.write(index);
+      if (options.body && bodyAt === null) await target.write(index);
     } finally {
       await target.close().catch(() => undefined);
     }
@@ -891,7 +939,8 @@ export async function writeBodyFirst(options: BodyFirstOptions): Promise<BodyFir
       body: {
         segments: options.segments,
         bodyIndex: options.bodyIndex,
-        minLeadingBytes: options.minLeadingBytes
+        minLeadingBytes: options.minLeadingBytes,
+        ...(options.bodyAtBytes === undefined ? {} : { bodyAtBytes: options.bodyAtBytes })
       },
       share: options.shareRepeats ? { minSharedBytes: 0 } : null,
       signal: options.signal

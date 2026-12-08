@@ -239,6 +239,77 @@ describeRequiring(ffmpegBinaries, 'a result with the body first', () => {
     expect(joinedA.subarray(0, 65_536).equals(joinedB.subarray(0, 65_536))).toBe(false);
   }, 120_000);
 
+  it('keeps the index in front with the body at a place of its own, the same in every variation', async () => {
+    // A part of 64 KiB and the body at 32 KiB: the shape of 16 MiB and 2 MiB, in small.
+    const part = 64 * 1024;
+    const bodyAt = 32 * 1024;
+    const laid = [];
+    for (const [index, { intro, outro, joined }] of variations.entries()) {
+      const output = path.join(directory, `index-ahead-${index}.mp4`);
+      const result = await writeBodyFirst({
+        joined,
+        output,
+        segments: [intro, body, outro],
+        bodyIndex: 1,
+        minLeadingBytes: part,
+        bodyAtBytes: bodyAt
+      });
+      if (!result.ok) throw new Error(result.reason);
+      laid.push({ output, joined, ...result });
+    }
+    const [first, second] = laid as [(typeof laid)[number], (typeof laid)[number]];
+    for (const { output, joined, sizeBytes } of laid) {
+      // The shape a muxer gives a file: the index, padding, then the samples.
+      expect(await topLevelLayout(output)).toEqual(['ftyp', 'moov', 'free', 'mdat', 'mdat']);
+      expect((await stat(output)).size).toBe(sizeBytes);
+      // Longer than the joined file by the padding at most.
+      expect(sizeBytes - (await stat(joined)).size).toBeLessThan(bodyAt);
+      expect(await streamFacts(output)).toBe(await streamFacts(joined));
+      for (const track of ['v:0', 'a:0']) {
+        expect(await packetTable(output, track)).toBe(await packetTable(joined, track));
+        for (const decoded of [false, true])
+          expect(await frameChecksums(output, track, decoded)).toBe(
+            await frameChecksums(joined, track, decoded)
+          );
+      }
+    }
+    // The body is the same bytes at the same place in both files…
+    expect(second.leadingBytes).toBe(first.leadingBytes);
+    const a = await readFile(first.output);
+    const b = await readFile(second.output);
+    const end = bodyAt + first.leadingBytes;
+    expect(a.subarray(bodyAt, end).equals(b.subarray(bodyAt, end))).toBe(true);
+    expect(a.subarray(bodyAt + 4, bodyAt + 8).toString('latin1')).toBe('mdat');
+    // …so every whole part inside it is equal, and only the first part, which holds each
+    // variation's own index, is not.
+    expect(a.subarray(0, part).equals(b.subarray(0, part))).toBe(false);
+    const wholeParts = Math.floor(end / part) - 1;
+    expect(wholeParts).toBeGreaterThan(1);
+    for (let n = 1; n <= wholeParts; n += 1)
+      expect(
+        a.subarray(n * part, (n + 1) * part).equals(b.subarray(n * part, (n + 1) * part))
+      ).toBe(true);
+  }, 120_000);
+
+  it('refuses a place for the body that the index does not fit before, or that leaves no whole part', async () => {
+    const { intro, outro, joined } = variations[0]!;
+    const output = path.join(directory, 'index-ahead-refused.mp4');
+    const ask = (bodyAtBytes: number, part: number) =>
+      writeBodyFirst({
+        joined,
+        output,
+        segments: [intro, body, outro],
+        bodyIndex: 1,
+        minLeadingBytes: part,
+        bodyAtBytes
+      });
+    // 64 bytes into the file is inside the index.
+    expect(await ask(64, 4 * 1024)).toEqual({ ok: false, reason: 'layout' });
+    // No whole part of 64 MiB lies inside a body of a few hundred kilobytes.
+    expect(await ask(32 * 1024, 64 * 1024 * 1024)).toEqual({ ok: false, reason: 'small' });
+    await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' });
+  }, 120_000);
+
   it('is the body alone when the screens were removed', async () => {
     const joined = await join('body-only', [body]);
     const output = path.join(directory, 'body-only-laid.mp4');

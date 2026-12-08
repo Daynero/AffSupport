@@ -94,6 +94,11 @@ export interface RestitchDelegateDeps {
    */
   bodyFirst?: () => boolean;
   /**
+   * Plan B, a stand-only prototype: with `bodyFirst`, keep the index in front and begin the
+   * body at this byte (stitcher/body-first.ts, `bodyAtBytes`). Null leaves the body first.
+   */
+  bodyAt?: () => number | null;
+  /**
    * Whether a result that goes up to an R2 space stores each repeated run of samples once
    * (stitcher/body-first.ts): a held screen is one key frame and one cycle of the frames
    * after it. Off unless a caller says otherwise; on its own or together with `bodyFirst`.
@@ -516,7 +521,10 @@ export function createRestitchDelegate(
       // parts of this size, and a part is copied whole or not at all.
       bodyFirst:
         deps.bodyFirst?.() && SPACE_CONTENT_ID.test(input.sourceVersion ?? '')
-          ? { minLeadingBytes: SPACE_STORAGE_LIMITS.defaultPartBytes }
+          ? {
+              minLeadingBytes: SPACE_STORAGE_LIMITS.defaultPartBytes,
+              ...(deps.bodyAt?.() ? { bodyAtBytes: deps.bodyAt() as number } : {})
+            }
           : null,
       sharedRepeats:
         deps.sharedRepeats?.() && SPACE_CONTENT_ID.test(input.sourceVersion ?? '')

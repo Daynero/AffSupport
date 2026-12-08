@@ -72,7 +72,7 @@ export interface PipelineContext {
    * Only for a result that is uploaded to a storage that can copy those bytes; absent, the
    * file stays as the join wrote it, index first.
    */
-  bodyFirst?: { minLeadingBytes: number } | null;
+  bodyFirst?: { minLeadingBytes: number; bodyAtBytes?: number } | null;
   /**
    * Store every repeated run of samples once (body-first.ts, "Repeats stored once"), when
    * that makes the file at least `minSharedBytes` shorter. With `bodyFirst` both are done in
@@ -433,6 +433,9 @@ export const runStitchPipeline: StitchPipeline = async context => {
         segments,
         bodyIndex: segments.indexOf(body.value.path),
         minLeadingBytes: context.bodyFirst.minLeadingBytes,
+        ...(context.bodyFirst.bodyAtBytes === undefined
+          ? {}
+          : { bodyAtBytes: context.bodyFirst.bodyAtBytes }),
         shareRepeats: Boolean(context.sharedRepeats),
         signal: context.signal
       });
