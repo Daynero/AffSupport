@@ -175,7 +175,7 @@ export function CatalogProfileGrowCount({
       {dirty && (
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            color="neutral"
+            color="primary"
             size="sm"
             disabled={disabled || pending || conflict || wanted === undefined}
             loading={pending}
@@ -183,7 +183,7 @@ export function CatalogProfileGrowCount({
           >
             {t('catalogUpdaterSaveProfile')}
           </Button>
-          <Button size="sm" variant="ghost" disabled={pending} onClick={reset}>
+          <Button color="neutral" size="sm" variant="ghost" disabled={pending} onClick={reset}>
             {t('cancel')}
           </Button>
         </div>
