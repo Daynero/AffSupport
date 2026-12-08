@@ -612,11 +612,25 @@ const teamScreenCache = new TeamScreenCache({
     }
   }
 });
+/**
+ * Off for everyone. The layout it turns on puts the index of a re-stitched video at the end of
+ * the file, and what Facebook makes of such a catalog video has not been seen yet; until it
+ * has, only a computer whose owner sets this makes one.
+ */
+const restitchBodyFirst = () => process.env.SOTY_RESTITCH_BODY_FIRST === '1';
+/**
+ * Off for everyone, for the same reason: a result whose repeated samples are stored once is a
+ * file of an unusual shape, and it is to be seen in Facebook and in a browser before anybody
+ * else's computer makes one. The two switches are apart so each can be tried without the other.
+ */
+const restitchSharedRepeats = () => process.env.SOTY_RESTITCH_SHARED_SAMPLES === '1';
 const restitchDelegate = createRestitchDelegate({
   embedding: () => queue.state().settings.imageEmbedding,
   imagePathFor: screenImagePath,
   screenCache: teamScreenCache,
-  threads: () => activeThreadBudget()
+  threads: () => activeThreadBudget(),
+  bodyFirst: restitchBodyFirst,
+  sharedRepeats: restitchSharedRepeats
 });
 const teamDelegates = {
   ...createTeamProcessDelegates({
@@ -733,6 +747,8 @@ const protectedCatalogVariantProcess: NonNullable<
           imagePathFor: screenImagePath,
           screenCache: teamScreenCache,
           threads: () => activeThreadBudget(),
+          bodyFirst: restitchBodyFirst,
+          sharedRepeats: restitchSharedRepeats,
           screenRecovery: async input => {
             if (
               input.sourceChecksum?.toLowerCase() !== context.source.checksum ||

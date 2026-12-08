@@ -61,6 +61,7 @@ import {
 import {
   acknowledgeProcessQuiesced,
   agentSource,
+  copyProcessOutputParts,
   finalizeProcessOutput,
   issueAgentDownloadGrant,
   parseProcessStartCommand,
@@ -224,6 +225,8 @@ Deno.serve(async request => {
         return successResponse(await startProcessOutput(body.value, agent), cors);
       if (route === '/process/output/parts')
         return successResponse(await signProcessOutputParts(body.value, agent), cors);
+      if (route === '/process/output/copy')
+        return successResponse(await copyProcessOutputParts(body.value, agent), cors);
       if (route === '/process/output/finalize')
         return successResponse(await finalizeProcessOutput(body.value, agent), cors);
       return successResponse(await acknowledgeProcessQuiesced(body.value, agent), cors);
