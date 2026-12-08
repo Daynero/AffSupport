@@ -23,6 +23,12 @@ export interface CatalogManagerRuntime {
   roundNextAttemptAt?: string | null;
   /** A worker holds the round right now. */
   roundWorkerLive?: boolean;
+  /**
+   * When the computer holding this row's unfinished videos last talked to the server (a claim or
+   * probe of its background work, or a variant beat); null when nothing waits or it never showed
+   * (migration 20261230610000).
+   */
+  executorSeenAt?: string | null;
   driveConnection?: CatalogDriveConnectionInfo | null;
 }
 
@@ -45,18 +51,30 @@ function connectionFrom(value: unknown): CatalogDriveConnectionInfo | null {
   };
 }
 
+/** The snapshot's runtime keys; the server drops each one that is null. */
+const RUNTIME_KEYS = [
+  'drive_connection',
+  'last_update_error_at',
+  'work_heartbeat_at',
+  'round_next_attempt_at',
+  'round_worker_live',
+  'executor_seen_at'
+] as const;
+
 /**
- * The runtime fields of one snapshot row. A server that knows them always sends
- * `drive_connection` for a catalog with a sheet, so its presence tells a new server's «no sign
- * of life» (null) from an old server's silence (undefined).
+ * The runtime fields of one snapshot row. Any of its keys tells a new server's «no sign of
+ * life» (a key it left out: null) from an old server's silence (undefined). Not
+ * `drive_connection` alone: an R2 catalog has no Drive connection, and its row used to lose the
+ * computer's last sighting with it (perf-bench, beta R2-A, 2026-12-08).
  */
 export function parseCatalogManagerRuntime(row: Record<string, unknown>): CatalogManagerRuntime {
-  if (!Object.prototype.hasOwnProperty.call(row, 'drive_connection')) return {};
+  if (!RUNTIME_KEYS.some(key => Object.prototype.hasOwnProperty.call(row, key))) return {};
   return {
     lastUpdateErrorAt: date(row.last_update_error_at),
     workHeartbeatAt: date(row.work_heartbeat_at),
     roundNextAttemptAt: date(row.round_next_attempt_at),
     roundWorkerLive: row.round_worker_live === true,
+    executorSeenAt: date(row.executor_seen_at),
     driveConnection: connectionFrom(row.drive_connection)
   };
 }

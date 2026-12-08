@@ -14,6 +14,7 @@ import { teamErrorMessageFor } from '../errors';
 import { CatalogFixButton, catalogCodeMessage } from '../catalogFixActions';
 import { CatalogBackgroundStalledNote } from './CatalogBackgroundStalledNote';
 import {
+  catalogComputerSilent,
   catalogDriveStanding,
   catalogRowActivity,
   catalogSettingsLock,
@@ -337,12 +338,14 @@ export function CatalogUpdaterRow({
               suffix={
                 activity.motion !== 'waiting'
                   ? null
-                  : (nextTry ??
-                    // «Waiting its turn» only before the round has started anything.
-                    (activity.stop === 'round' &&
-                    (!row.updateStage || row.updateStage === 'preparing')
-                      ? t('catalogWorkQueued')
-                      : null))
+                  : catalogComputerSilent(row, Date.now() + ctx.clockOffsetMs)
+                    ? t('catalogComputerSilent')
+                    : (nextTry ??
+                      // «Waiting its turn» only before the round has started anything.
+                      (activity.stop === 'round' &&
+                      (!row.updateStage || row.updateStage === 'preparing')
+                        ? t('catalogWorkQueued')
+                        : null))
               }
             />
           ) : row.profile?.reconciliationRequired ? (

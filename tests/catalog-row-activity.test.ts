@@ -3,6 +3,7 @@ import type { CatalogRegistryRow } from '../apps/web/src/api/team';
 import { parseCatalogManagerRuntime } from '../apps/web/src/api/catalog-manager-runtime';
 import {
   LIVE_WINDOW_MS,
+  catalogComputerSilent,
   catalogDriveStanding,
   catalogRowActivity,
   catalogVideosAutoStopped,
@@ -233,6 +234,39 @@ describe('catalogRowActivity', () => {
   });
 });
 
+describe('catalogComputerSilent', () => {
+  it('a round waiting for its video says so once the computer making it is silent', () => {
+    const waiting = { updateStage: 'waiting_video' } as const;
+    expect(
+      catalogComputerSilent(round({ ...waiting, executorSeenAt: ago(30 * 60_000) }), NOW)
+    ).toBe(true);
+    // Seen within the window, never seen (another state says why), or an older server: no.
+    expect(catalogComputerSilent(round({ ...waiting, executorSeenAt: ago(60_000) }), NOW)).toBe(
+      false
+    );
+    expect(catalogComputerSilent(round({ ...waiting, executorSeenAt: null }), NOW)).toBe(false);
+    expect(catalogComputerSilent(round(waiting), NOW)).toBe(false);
+    // Not waiting for a video, or no round at all.
+    expect(
+      catalogComputerSilent(
+        round({ updateStage: 'refreshing', executorSeenAt: ago(30 * 60_000) }),
+        NOW
+      )
+    ).toBe(false);
+    expect(catalogComputerSilent(row({ executorSeenAt: ago(30 * 60_000) }), NOW)).toBe(false);
+  });
+  it('an R2 catalog, whose row has no Drive connection, says so too (beta R2-A)', () => {
+    const runtime = parseCatalogManagerRuntime({
+      catalog_id: 'x',
+      executor_seen_at: ago(9 * 60_000)
+    });
+    expect(runtime).toMatchObject({ executorSeenAt: ago(9 * 60_000), driveConnection: null });
+    expect(catalogComputerSilent(round({ updateStage: 'waiting_video', ...runtime }), NOW)).toBe(
+      true
+    );
+  });
+});
+
 describe('catalogDriveStanding', () => {
   it('a catalog of a folder the space no longer uses is not a «reconnect Drive» case', () => {
     expect(
@@ -280,6 +314,7 @@ describe('parseCatalogManagerRuntime', () => {
       workHeartbeatAt: null,
       roundNextAttemptAt: '2026-11-25T12:01:00Z',
       roundWorkerLive: false,
+      executorSeenAt: null,
       driveConnection: { state: 'detached', folderName: 'Old' }
     });
     expect(
