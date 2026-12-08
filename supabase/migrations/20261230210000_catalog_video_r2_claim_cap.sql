@@ -1,20 +1,18 @@
--- R2 copies of catalog videos: a started copy resumes first, and copies run side by side
--- (perf/catalog-big, 2026-12-07).
+-- R2 copies of catalog videos: at most four in flight across all workers (perf/catalog-big,
+-- 2026-12-07; reworked 2026-12-08).
 --
--- Measured on beta (perf-bench, 3 variations): copies ran one at a time, and a copy that used its
--- 60 s invocation yielded with next_attempt_at = now, which put it behind every copy not yet begun
--- (claim orders by next_attempt_at, created_at). Its verification waited for all the others:
--- verifying at 123 s, ready at 236 s.
+-- The claim refuses a fifth copy while four hold live leases, so parallel invocations (the kick
+-- starts up to four, 20261230370000) do not stack on the source. Otherwise it is the claim of
+-- 20261226210000: copies are taken by next_attempt_at, then created_at.
 --
--- * The claim takes a started copy (an upload id or a state past planned) before any copy not yet
---   begun, then in the old order.
--- * A yielded copy keeps its place: next_attempt_at goes back to its creation, never later than
---   now.
--- * The worker now claims a second copy beside the first (Edge, same branch); the claim refuses
---   a fifth copy in flight across all workers, so parallel invocations do not stack on Drive.
+-- The first version also put a started copy first and kept a yielded copy's place
+-- (next_attempt_at back to its creation). Measured on beta with dbec7b7d (perf-bench,
+-- 2026-12-08): once every invocation moves at most 48 MiB and yields, that turned the copies of
+-- a launch from round robin into one after another — the yielded copy was taken again by every
+-- invocation while the others stayed planned for 16-33 s (launch 79.2 -> 101.4 s). The yield of
+-- 20261207193000 (next_attempt_at = now, behind the copies waiting) stands.
 --
--- Both functions are replaced in place with the same signatures and grants; an older worker
--- calls them unchanged.
+-- Replaced in place with the same signature and grants; an older worker calls it unchanged.
 
 begin;
 
@@ -32,8 +30,7 @@ begin
  end if;
  loop
   select * into c from private.catalog_video_r2_copies where state in ('planned','uploading','verifying') and next_attempt_at<=at and (lease_until is null or lease_until<=at)
-   -- perf/catalog-big: a copy already started resumes before any copy not yet begun.
-   order by (state='planned' and upload_id is null),next_attempt_at,created_at limit 1 for update skip locked;
+   order by next_attempt_at,created_at limit 1 for update skip locked;
   if not found then return null; end if;
   exit when not private.catalog_video_r2_unwanted(c) or skipped>=50;
   perform private.catalog_video_r2_cancel(c);
@@ -79,16 +76,5 @@ begin
 end $$;
 revoke all on function public.service_catalog_video_r2_claim(text) from public,anon,authenticated;
 grant execute on function public.service_catalog_video_r2_claim(text) to service_role;
-
-create or replace function public.service_catalog_video_r2_yield(p_copy uuid, p_worker text, p_fence bigint)
-returns void language plpgsql security definer set search_path to '' as $$
-begin
- update private.catalog_video_r2_copies
-    set lease_owner=null,lease_until=null,next_attempt_at=least(clock_timestamp(),created_at)
-  where id=p_copy and lease_owner=p_worker and fence=p_fence and state in ('planned','uploading','verifying');
- if not found then raise exception 'LEASE_MISMATCH'; end if;
-end $$;
-revoke all on function public.service_catalog_video_r2_yield(uuid,text,bigint) from public,anon,authenticated;
-grant execute on function public.service_catalog_video_r2_yield(uuid,text,bigint) to service_role;
 
 commit;

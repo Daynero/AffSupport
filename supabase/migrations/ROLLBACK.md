@@ -4854,12 +4854,13 @@ Rolling the Edge Function back while such a creation is in flight:
   where checkpoint->>'sheetRowsForm' = 'ids' and state not in ('registered','canceled');
   ```
 
-## 20261230210000 — R2 video copies: a started copy resumes first, four at once
+## 20261230210000 — R2 video copies: four at once at most
 
-Replaces `public.service_catalog_video_r2_claim` (a started copy ordered before copies not yet
-begun; no claim while four copies hold live leases) and `public.service_catalog_video_r2_yield`
-(`next_attempt_at` back to the copy's creation, never later than now). Undo: put back both bodies
-from 20261226210000 and 20261207193000. No data changes; an older worker works with either.
+Replaces `public.service_catalog_video_r2_claim` with the body of 20261226210000 behind one more
+check: no claim while four copies hold live leases. Undo: put back the body from 20261226210000.
+No data changes; an older worker works with either. (A first version on beta, 2026-12-07, also
+replaced `service_catalog_video_r2_yield`; where it was applied, put that back from
+20261207193000.)
 
 ## 20261230220000 — a catalog update completes from the snapshot its begin stored
 

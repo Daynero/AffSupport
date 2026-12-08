@@ -6,12 +6,12 @@ import {
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
 
 /**
- * perf/catalog-big (20261230210000): a copy that yielded resumes before copies not yet begun, at
- * most four copies are in flight, and one isolate runs two copies over one shared part budget.
+ * perf/catalog-big (20261230210000): at most four copies are in flight, and the part budget of an
+ * isolate never holds more than it allows.
  */
 
 const OWNER = '50000000-0000-4000-8000-0000000000a1';
-const MIGRATION = '20261230210000_catalog_video_r2_resume_first.sql';
+const MIGRATION = '20261230210000_catalog_video_r2_claim_cap.sql';
 let db: TeamTestDb;
 let team: string;
 let connection: string;
@@ -100,54 +100,40 @@ const free = () =>
     "update private.catalog_video_r2_copies set lease_owner=null,lease_until=null where state in ('planned','uploading','verifying')"
   );
 /** Every other due copy (a registered catalog plans its own) waits a day. */
-const parkAllBut = (id: string) =>
+const parkAllBut = (ids: string[]) =>
   db.root(
-    "update private.catalog_video_r2_copies set next_attempt_at=clock_timestamp()+interval '1 day' where id<>$1 and state in ('planned','uploading','verifying')",
-    [id]
+    "update private.catalog_video_r2_copies set next_attempt_at=clock_timestamp()+interval '1 day' where id<>all($1::uuid[]) and state in ('planned','uploading','verifying')",
+    [ids]
   );
 
-describe('catalog video R2 claim order (perf/catalog-big)', () => {
-  it('resumes a yielded copy before older copies not yet begun', async () => {
-    const older = await plannedCopy('strict-v1:resume-old-1');
-    const old2 = await plannedCopy('strict-v1:resume-old-2');
-    const started = await plannedCopy('strict-v1:resume-started');
-    await db.root(
-      "update private.catalog_video_r2_copies set created_at=clock_timestamp()-interval '3 minutes' where id=$1",
-      [older]
-    );
-    await db.root(
-      "update private.catalog_video_r2_copies set created_at=clock_timestamp()-interval '2 minutes' where id=$1",
-      [old2]
-    );
-    await parkAllBut(started);
-    const a = await claim('catalog-video-r2:worker-a');
-    expect(a!.copyId).toBe(started);
+describe('catalog video R2 claim cap (perf/catalog-big)', () => {
+  it('takes the copies waiting before one that has just yielded (round robin)', async () => {
+    const first = await plannedCopy('strict-v1:round-1');
+    const second = await plannedCopy('strict-v1:round-2');
+    await parkAllBut([first, second]);
+    const a = await claim('catalog-video-r2:round-worker-a');
+    expect(a!.copyId).toBe(first);
     await rpc('service_catalog_video_r2_begin_upload', [
-      started,
-      'catalog-video-r2:worker-a',
+      first,
+      'catalog-video-r2:round-worker-a',
       a!.fence,
-      'upload-a'
+      'upload-round'
     ]);
-    await rpc('service_catalog_video_r2_yield', [started, 'catalog-video-r2:worker-a', a!.fence]);
-    // The two older copies are due again, earlier than the started one by every timestamp.
-    await db.root(
-      'update private.catalog_video_r2_copies set next_attempt_at=created_at where id=any($1::uuid[])',
-      [[older, old2]]
-    );
-    const [kept] = await db.root<{ ok: boolean }>(
-      'select next_attempt_at<=created_at ok from private.catalog_video_r2_copies where id=$1',
-      [started]
-    );
-    expect(kept!.ok).toBe(true);
-    // Before 20261230210000 the claim took `older` here.
-    expect((await claim('catalog-video-r2:worker-b'))!.copyId).toBe(started);
-    expect((await claim('catalog-video-r2:worker-c'))!.copyId).toBe(older);
-    expect((await claim('catalog-video-r2:worker-d'))!.copyId).toBe(old2);
+    await rpc('service_catalog_video_r2_yield', [
+      first,
+      'catalog-video-r2:round-worker-a',
+      a!.fence
+    ]);
+    // dbec7b7d took `first` again here, and `second` waited until `first` was done uploading.
+    expect((await claim('catalog-video-r2:round-worker-b'))!.copyId).toBe(second);
+    expect((await claim('catalog-video-r2:round-worker-c'))!.copyId).toBe(first);
   });
 
   it('claims no fifth copy while four are in flight', async () => {
     await free();
-    for (let i = 1; i <= 5; i += 1) await plannedCopy(`strict-v1:cap-${i}`);
+    const copies: string[] = [];
+    for (let i = 1; i <= 5; i += 1) copies.push(await plannedCopy(`strict-v1:cap-${i}`));
+    await parkAllBut(copies);
     for (let i = 1; i <= 4; i += 1)
       expect(await claim(`catalog-video-r2:cap-worker-${i}`)).not.toBeNull();
     expect(await claim('catalog-video-r2:cap-worker-5')).toBeNull();
