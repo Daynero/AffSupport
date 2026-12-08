@@ -1345,6 +1345,14 @@ button.team-task-label-chip:hover:not(:disabled),
   min-width: 32px;
 }
 
+/* The attachments' count, and beside it «Створити запуск» for the task's videos (bug 1.8.1). */
+.team-task-attachments-acts {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /*
  * What is behind a count, on the count (024): small tiles in a popover — an
  * agent's tasks, a task's attachments — each opening its thing, some with a ×.

@@ -1,10 +1,10 @@
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useRestitchExecutor } from './useRestitchExecutor';
-import { Check, Copy, Pencil, RotateCcw, Split, Table2, Trash2, X } from 'lucide-react';
+import { Check, Copy, Pencil, RotateCcw, Split, Table2, Trash2 } from 'lucide-react';
 import { CatalogSheetEditor } from '../catalog-updater/CatalogSheetEditor';
 import { TeamApiError, launchApi, teamApi } from '../../api/team';
 import { requireCompletedFileOperation } from '../materials/file-operation-outcome';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import {
   CATALOG_VARIANT_COUNT_MAX,
   QUICK_CATALOG_BATCH_PRODUCTS_MAX,
@@ -36,6 +36,7 @@ import {
   type RestitchDurationValue
 } from '../../components/ui/index';
 import { LaunchCatalogVideoFields } from './LaunchCatalogVideoFields';
+import { variationFieldLabelKey, variationSplitHint } from '../product-catalog/variationSplitHint';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import {
   SPACE_VARIANTS_UNREACHABLE,
@@ -67,6 +68,7 @@ import {
   rememberQuickCatalogSettings,
   type QuickCatalogSettings
 } from './quickCatalogMemory';
+import { useDurationPreference } from '../product-catalog/useDurationPreference';
 import { clampedCountText } from '../product-catalog/limits';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 
@@ -329,7 +331,8 @@ export function QuickCatalogs({
   actorId: string;
   defaults: LaunchDraft['catalog'];
   canRename: boolean;
-  onClose: () => void;
+  /** `unsent`: closed before anything was sent, so the form leaves nothing behind. */
+  onClose: (result: { unsent: boolean }) => void;
 }) {
   const { t, language } = useI18n();
   /** A Drive space's catalogs hold 400, an R2 space's 2 500; the field never goes past it. */
@@ -381,6 +384,36 @@ export function QuickCatalogs({
   const [variationCount, setVariationCount] = useState(
     remembered.variationCount ?? defaults?.videoVariationCount ?? 1
   );
+  /** What is being typed in the field; null when it is not being edited (it shows the count). */
+  const [variationText, setVariationText] = useState<string | null>(null);
+  /**
+   * 1.8.2: over several videos the count is each catalog's total, handed to its videos in turn
+   * («3» over 3 videos read as 3 each, prod 2026-12-08). The rows' sizes decide the split: one
+   * size is said as numbers, rows of different sizes are said in general.
+   */
+  const variationHintId = useId();
+  const publicationRef = useRef<HTMLDivElement>(null);
+  const variationLabelKey =
+    minVariations > 1 ? variationFieldLabelKey(minVariations) : 'quickCatalogVariations';
+  const variationHint = (() => {
+    if (minVariations <= 1) return null;
+    const sizes = new Set(
+      rows
+        .filter(restitchApplies)
+        .map(row => draftCreatives(row.config).length)
+        .filter(size => size > 1)
+    );
+    if (sizes.size !== 1) return t('launchVariationsSplitRows');
+    const row = rows.find(
+      candidate =>
+        restitchApplies(candidate) && draftCreatives(candidate.config).length === minVariations
+    )!;
+    const copies = balanceCopies(
+      draftCreatives(row.config),
+      Math.max(productCount, minVariations)
+    ).map(creative => creative.copies);
+    return variationSplitHint(t, copies, Math.max(variationCount, minVariations), variationLimit);
+  })();
   // A selection brought from Explorer is a new batch: the remembered one stays in the list.
   const [attempt, setAttemptState] = useState<string | null>(
     () => openAttempt ?? (seed ? null : localStorage.getItem(storageKey))
@@ -411,8 +444,11 @@ export function QuickCatalogs({
   const [missing, setMissing] = useState(false);
   /** Set by the first refused «Згенерувати»: from then on a row says what it still lacks. */
   const [checked, setChecked] = useState(false);
+  /** What the user chose last wins over the space's defaults, in every launch and dialog. */
+  const rememberedDuration = useDurationPreference(teamId);
   const [duration, setDuration] = useState<RestitchDurationValue>(
     () =>
+      rememberedDuration.read() ??
       remembered.duration ?? {
         finalDurationMode: defaults?.finalDurationMode ?? 'random-30-40',
         customFinalDurationSeconds: defaults?.customFinalDurationSeconds ?? 2700,
@@ -586,8 +622,13 @@ export function QuickCatalogs({
         countInput.current?.focus();
         return;
       }
-      // The schedule's own field says what is wrong with it; nothing is sent meanwhile.
-      if (publicationInvalid) return;
+      // The schedule's own field says what is wrong with it; nothing is sent meanwhile. A
+      // schedule switched on with no date said nothing at all, and Generate seemed dead
+      // (1.8.2): `checked` now makes the field speak, and the view goes to it.
+      if (publicationInvalid) {
+        publicationRef.current?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
       const requestRows = nonempty.map(row => {
         const creativeKind = row.config.creativeKind ?? 'video';
         const picked = draftCreatives(row.config);
@@ -689,6 +730,7 @@ export function QuickCatalogs({
     }
   }
 
+  const closeWindow = () => onClose({ unsent: attempt === null });
   /** Forget the attempt and return to the (still filled) form. */
   function discardAttempt() {
     // A batch opened from the list is not the one this browser remembers.
@@ -820,7 +862,7 @@ export function QuickCatalogs({
       }
       className="launch-name-modal quick-catalogs-modal"
       size="xl"
-      onClose={onClose}
+      onClose={closeWindow}
       // Videos brought from Explorer, a typed link, a batch being sent: a click beside the
       // window closed it and all of that was gone (owner, 2026-12-05).
       closeOnBackdrop={!busy && !(attempt === null && rows.some(filled))}
@@ -855,14 +897,14 @@ export function QuickCatalogs({
                 variant="ghost"
                 onClick={() => {
                   cancelAttempt();
-                  onClose();
+                  closeWindow();
                 }}
               >
                 {readyCount > 0 ? t('quickCatalogCancelAll', { count: readyCount }) : t('cancel')}
               </Button>
             )}
             {/* Done too: links copied, the way out is plain, not only «another batch». */}
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={closeWindow}>
               {t('quickCatalogClose')}
             </Button>
             {terminal && (
@@ -879,7 +921,7 @@ export function QuickCatalogs({
                 {t('quickCatalogNameTemplate')}
               </Button>
             )}
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={closeWindow}>
               {t('cancel')}
             </Button>
             <span ref={generateSlot} className="contents">
@@ -1154,7 +1196,7 @@ export function QuickCatalogs({
                             label={t('quickCatalogRemoveRow', { number: row.ordinal })}
                             onClick={() => void cancelRow(row.ordinal)}
                           >
-                            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                            <Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
                           </IconButton>
                         )}
                       </div>
@@ -1362,17 +1404,23 @@ export function QuickCatalogs({
                   />
                   {restitch && (
                     <label className="flex items-center gap-2 text-caption">
-                      <span>{t('quickCatalogVariations')}</span>
+                      <span>{t(variationLabelKey)}</span>
                       <Input
                         type="number"
                         width="narrow"
-                        aria-label={t('quickCatalogVariations')}
+                        aria-label={t(variationLabelKey)}
+                        aria-describedby={variationHint ? variationHintId : undefined}
                         min={minVariations}
                         max={variationLimit}
-                        value={Math.max(variationCount, minVariations)}
+                        value={variationText ?? Math.max(variationCount, minVariations)}
                         onChange={event => {
-                          const value = event.currentTarget.valueAsNumber;
+                          // Typing may pass through an empty field: «1» must be erasable before
+                          // «3» is typed. The count only follows values that are valid.
+                          const text = event.currentTarget.value;
+                          setVariationText(text);
+                          const value = Number(text);
                           if (
+                            text !== '' &&
                             Number.isSafeInteger(value) &&
                             value >= minVariations &&
                             value <= variationLimit
@@ -1380,6 +1428,16 @@ export function QuickCatalogs({
                             setVariationCount(value);
                             chosen.current.variationCount = value;
                           }
+                        }}
+                        onBlur={() => {
+                          // Left empty: back to the least there can be (1, or one per video).
+                          if (variationText === '') {
+                            setVariationCount(minVariations);
+                            // Cleared is a choice too: the batch's memory must not bring the
+                            // earlier number back next time.
+                            chosen.current.variationCount = 1;
+                          }
+                          setVariationText(null);
                         }}
                       />
                       <span className="text-ink-muted">
@@ -1402,6 +1460,11 @@ export function QuickCatalogs({
                   )}
                 </div>
               </div>
+              {restitch && variationHint && (
+                <p id={variationHintId} className="m-0 text-caption text-ink-muted">
+                  {variationHint}
+                </p>
+              )}
               {restitch && (executor === 'none' || executor === 'background') && (
                 <p className="m-0 text-caption text-ink-muted" role="status">
                   {t(executor === 'none' ? 'restitchExecutorNone' : 'restitchExecutorBackground')}
@@ -1413,13 +1476,15 @@ export function QuickCatalogs({
                   onChange={value => {
                     setDuration(value);
                     chosen.current.duration = value;
+                    rememberedDuration.save(value);
                   }}
                   disabled={busy}
                 />
               )}
-              <div className="quick-catalog-settings-publication">
+              <div className="quick-catalog-settings-publication" ref={publicationRef}>
                 <LaunchCatalogVideoFields
                   part="publication"
+                  attempted={checked}
                   media={allImages ? 'image' : 'video'}
                   value={shared}
                   disabled={busy}

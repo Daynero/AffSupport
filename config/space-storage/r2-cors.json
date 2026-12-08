@@ -6,7 +6,9 @@
           "https://next.soty.pp.ua",
           "https://soty.pp.ua",
           "http://localhost:5173",
-          "http://127.0.0.1:5173"
+          "http://127.0.0.1:5173",
+          "http://127.0.0.1:43140",
+          "http://localhost:43140"
         ],
         "methods": ["GET", "HEAD", "PUT"],
         "headers": [

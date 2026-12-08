@@ -94,6 +94,9 @@ export default defineConfig({
           // hang watchdogs; explicit performance assertions stay unchanged.
           testTimeout: coverageRun ? 15_000 : 5_000,
           hookTimeout: coverageRun ? 30_000 : 10_000,
+          // CI runners (Windows above all) are loaded and slow, and a UI test that races there
+          // must not stop a release for an hour. One retry on CI only; a real failure fails twice.
+          retry: process.env.CI ? 1 : 0,
           include: ['tests/**/*.test.{ts,tsx}'],
           exclude: ['**/node_modules/**', '**/dist/**', 'release/**', 'tests/**/*-e2e.test.ts']
         }

@@ -20,6 +20,34 @@ export function useLaunchCopyMark(field: string | undefined, value: string) {
     remember: () => (field && history ? history.remember(field, value) : true)
   };
 }
+/**
+ * The marks of a result still being made (production 2026-12-07): kept by the launch's session per
+ * field, not by the row on screen, so a refresh of the launch, a remount or the switch to the
+ * finished result does not take «Copied» away. A mark holds while the value is the one copied.
+ */
+export function LaunchPreviewCopyMarks({
+  marks,
+  onRemember,
+  children
+}: {
+  marks: Readonly<Record<string, string>>;
+  onRemember: (field: string, value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <Context.Provider
+      value={{
+        seen: (field, value) => marks[field] === value,
+        remember: (field, value) => {
+          onRemember(field, value);
+          return true;
+        }
+      }}
+    >
+      {children}
+    </Context.Provider>
+  );
+}
 type Pending = { value: string; copied: boolean; epoch: number };
 /**
  * The marks last read for each launch, for as long as the page lives (058).

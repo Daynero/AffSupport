@@ -257,6 +257,44 @@ describe('an update of a feed catalog', () => {
     expect(f.deps.complete).toHaveBeenCalled();
   });
 
+  it('while the copy of its video’s new content is made, a round keeps the feed’s links and releases none', async () => {
+    // 20261231500000: the video's content changed (an overwrite); its new copy is not ready.
+    const f = setup();
+    const resolveVideoLink = vi.fn(async () => ({ kind: 'drive' as const }));
+    const confirmVideoLink = vi.fn(async () => undefined);
+    Object.assign(f.deps, { resolveVideoLink, confirmVideoLink });
+    const summary = await runCatalogUpdaterTick(f.deps, { budgetMs: 8000 });
+    expect(summary).toMatchObject({ updated: 1, failed: 0 });
+    expect(resolveVideoLink).toHaveBeenCalledWith('feed-catalog', null);
+    // The links the feed held, exactly: the copy they name stays in use, nothing is released.
+    expect(
+      f
+        .feedRows()
+        .slice(2)
+        .map(row => row[VIDEO_COLUMN])
+    ).toEqual([1, 2, 3].map(n => `${PUBLISHED}?p=${n}`));
+    expect(confirmVideoLink).not.toHaveBeenCalled();
+  });
+
+  it('the round after the new copy is ready links it and hands the old one back', async () => {
+    const fresh = 'https://catalog-videos-dev.test/v/' + 'e'.repeat(32) + '.mp4';
+    const f = setup();
+    const resolveVideoLink = vi.fn(async () => ({
+      kind: 'r2' as const,
+      url: fresh,
+      sourceMaterialId: 'video',
+      sourceVersion: 'b'.repeat(64)
+    }));
+    const confirmVideoLink = vi.fn(async () => undefined);
+    Object.assign(f.deps, { resolveVideoLink, confirmVideoLink });
+    await runCatalogUpdaterTick(f.deps, { budgetMs: 8000 });
+    for (const row of f.feedRows().slice(2))
+      expect(row[VIDEO_COLUMN]!.startsWith(fresh)).toBe(true);
+    expect(confirmVideoLink).toHaveBeenCalledWith('feed-catalog', 'r2', [
+      { sourceMaterialId: 'video', sourceVersion: 'b'.repeat(64) }
+    ]);
+  });
+
   it('a catalog of re-stitched variations keeps each row’s variation in a legacy round (T097)', async () => {
     const variations = [1, 2, 3].map(
       n => `https://catalog-videos-dev.test/v/${String(n).repeat(32)}.mp4`

@@ -442,9 +442,13 @@ describe('space-storage /process/start (057 T035)', () => {
   });
 
   it('refuses what an R2 space cannot do yet, before anything is opened', async () => {
-    // A run over its own source would be a new version; R2 spaces have none yet.
-    expect(() => parseProcessStartCommand({ ...startBody, versionOfMaterialId: SOURCE })).toThrow(
-      'STORAGE_BACKEND_MISMATCH'
+    // A run over its own source replaces it only when it compresses (20261231100000); any other
+    // tool has no versions in an R2 space yet, and an overwrite names only its own source.
+    expect(() =>
+      parseProcessStartCommand({ ...startBody, toolId: 'restitch', versionOfMaterialId: SOURCE })
+    ).toThrow('STORAGE_BACKEND_MISMATCH');
+    expect(() => parseProcessStartCommand({ ...startBody, versionOfMaterialId: ROOT })).toThrow(
+      'INVALID_INPUT'
     );
     expect(() =>
       parseProcessStartCommand({ ...startBody, idempotencyKey: 'catalog-variant:abc-123' })

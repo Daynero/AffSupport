@@ -27,6 +27,7 @@ import { isR2Space } from '../../../api/space-storage';
 import { teamApi } from '../../../api/team';
 import { listVideos } from '../../restitch/useRestitchPreparation';
 import { restitchSourceVersion } from '../../restitch/restitch-version';
+import { privateCacheEpoch, registerPrivateCache } from '../../private-cache-scope';
 
 export interface RestitchReadiness {
   total: number;
@@ -51,6 +52,24 @@ export function announceRestitchPrep(teamId: string): void {
   }
 }
 
+/**
+ * The last count read for each space this visit (owner 2026-12-07). The card used to offer
+ * "Speed up the space" until the count arrived, to a space that was already all but ready; now a
+ * second visit starts from the count it saw, and a first one says nothing until it knows.
+ */
+const remembered = new Map<string, RestitchReadiness>();
+const rememberedKey = (teamId: string) => `${privateCacheEpoch()}:${teamId}`;
+registerPrivateCache(() => remembered.clear());
+
+export interface RestitchReadinessState {
+  readiness: RestitchReadiness | null;
+  /**
+   * The count is known, or known to be unavailable (it could not be read, or the space cannot be
+   * prepared). Until then the card shows neither a count nor an offer to run.
+   */
+  settled: boolean;
+}
+
 export function useRestitchReadiness(
   teamId: string,
   enabled: boolean,
@@ -59,9 +78,22 @@ export function useRestitchReadiness(
   /** Changes whenever the space's realtime feed reports a change (see the header). */
   live?: unknown
 ): RestitchReadiness | null {
+  return useRestitchReadinessState(teamId, enabled, revision, live).readiness;
+}
+
+export function useRestitchReadinessState(
+  teamId: string,
+  enabled: boolean,
+  revision: unknown,
+  live?: unknown
+): RestitchReadinessState {
   const [snapshot, setSnapshot] = useState<{ teamId: string; readiness: RestitchReadiness } | null>(
-    null
+    () => {
+      const known = remembered.get(rememberedKey(teamId));
+      return known ? { teamId, readiness: known } : null;
+    }
   );
+  const [failedFor, setFailedFor] = useState<string | null>(null);
   const [pulse, setPulse] = useState(0);
   const lastRead = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -111,6 +143,9 @@ export function useRestitchReadiness(
       setSnapshot(null);
       return;
     }
+    const known = remembered.get(rememberedKey(teamId));
+    if (known)
+      setSnapshot(current => (current?.teamId === teamId ? current : { teamId, readiness: known }));
     const controller = new AbortController();
     const repeat = lastRead.current > 0;
     lastRead.current = Date.now();
@@ -136,16 +171,20 @@ export function useRestitchReadiness(
         if (prep && (!lastPreparedAt || prep.preparedAt > lastPreparedAt))
           lastPreparedAt = prep.preparedAt;
       }
-      setSnapshot({
-        teamId,
-        readiness: { total: videos.length, ready, unsupported, lastPreparedAt }
-      });
+      const readiness = { total: videos.length, ready, unsupported, lastPreparedAt };
+      remembered.set(rememberedKey(teamId), readiness);
+      setSnapshot({ teamId, readiness });
+      setFailedFor(null);
     })().catch(() => {
       // The count is a courtesy: without it the card still offers the run. A later read that
       // fails keeps the count already on screen rather than hiding it.
-      if (!controller.signal.aborted && !repeat) setSnapshot(null);
+      if (controller.signal.aborted) return;
+      if (!repeat && !remembered.has(rememberedKey(teamId))) setSnapshot(null);
+      setFailedFor(teamId);
     });
     return () => controller.abort();
   }, [teamId, enabled, revision, pulse]);
-  return enabled && snapshot?.teamId === teamId ? snapshot.readiness : null;
+  if (!enabled) return { readiness: null, settled: true };
+  const readiness = snapshot?.teamId === teamId ? snapshot.readiness : null;
+  return { readiness, settled: readiness !== null || failedFor === teamId };
 }

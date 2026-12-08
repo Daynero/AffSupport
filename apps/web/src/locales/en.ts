@@ -524,6 +524,8 @@ export const en = {
   catalogVideoR2ErrorDisabled: 'Copying videos to R2 is not available for this space yet.',
   catalogVideoR2ErrorSource:
     'The video on Drive is unavailable or changed; the catalog keeps its Drive link.',
+  catalogVideoR2ErrorFormatR2:
+    'The catalog needs an MP4 video. Compress this video in Soty to get an MP4, then build the catalog from it.',
   catalogVideoR2ErrorFormat: 'Only MP4 videos can be copied; the catalog keeps its Drive link.',
   catalogVideoR2ErrorQuota:
     'The space’s R2 video limit is reached; the catalog keeps its Drive link. Free space or raise the limit.',
@@ -700,6 +702,8 @@ export const en = {
   launchNameCampaign: 'Campaign name',
   launchNameCatalogWithoutCreative:
     'Without the «Creative» block, catalogs of different videos get the same name.',
+  launchNameCatalogNumbersRunTogether:
+    'A number stands right against another block, so the values run together: «+1» and «2» read «+12». Put text between them, such as «_v».',
   launchNameCatalog: 'Catalog name',
   launchNameExample: 'Name preview',
   launchNameMarker: 'Catalog marker',
@@ -805,7 +809,7 @@ export const en = {
     'The batch leaves the list, and catalogs not made yet will not be made. Catalogs already made stay in the catalog manager.',
   quickCatalogBatchDeleteBodyR2:
     'The batch leaves the list together with every catalog it made. Their links stop working. This cannot be undone.',
-  quickCatalogRemoveRow: 'Remove catalog {number}',
+  quickCatalogRemoveRow: 'Delete catalog {number}',
   quickCatalogClose: 'Close',
   quickCatalogCopyAll: 'Copy all links',
   quickCatalogCopyAllFailed: 'Could not copy',
@@ -1108,7 +1112,12 @@ export const en = {
   launchCreativesRemoveAll: 'Remove all',
   launchCreativesRemovedAll: 'Creatives removed: {count}',
   launchDistributionCopiesFor: 'Copies for {name}',
-  launchDistributionVariationHint: 'Variations go to videos in turn: {split}',
+  launchVariationsTotalLabel: 'Video variations — total',
+  launchVariationsSplitEven: 'Total {total}: {each} for each of the {count} creatives',
+  launchVariationsSplitUneven: 'Total {total}: {split} across the creatives',
+  launchVariationsSplitPerVideo: 'For {each} on each, enter {total}.',
+  launchVariationsSplitRows:
+    'The number is the total for each catalog, shared among its creatives in turn.',
   launchVariationsAtLeastCreatives: 'At least {count} variations — one per video',
   launchImagesScheduleHint:
     'White images stay in the catalog until publication, then yours replace them',
@@ -2673,13 +2682,15 @@ export const en = {
   teamCompressBeside: 'Beside the original',
   teamCompressToFolder: 'Into a folder',
   teamCompressLocal: 'Locally on this computer',
+  teamCompressKeptBesideCatalog:
+    '{name}: a catalog uses this video. The original is unchanged; the compressed copy is saved beside it.',
   teamCompressLocalSaved: 'Saved locally: {name}',
   teamCompressLocalAsk: 'Soty asks for a folder once, as the compression starts',
   teamCompressLocalChange: 'Choose another folder',
   teamCompressLocalTooOld: 'Needs a newer Soty app on this computer',
   teamCompressOverwrite: 'Overwrite the original',
   teamCompressOverwriteR2:
-    'Soty storage cannot replace a file yet — the compressed copy is saved beside it.',
+    'Replaced only after a successful compression. Tasks and transcripts stay attached. The old version is not kept. A video used by a catalog is not replaced: the copy is saved beside it.',
   teamCompressOverwriteHint:
     'Replaced only after a successful compression; transcripts stay attached, the modified date updates.',
   teamCompressStart: 'Compress ({count})',
@@ -2856,6 +2867,9 @@ export const en = {
   teamSettingsTabGeneral: 'General',
   teamSettingsTabRestitch: 'Re-stitching',
   teamRestitchSection: 'Re-stitching',
+  teamRestitchLoading: 'Reading the re-stitching settings…',
+  teamRestitchLoadFailed: 'Could not read the re-stitching settings.',
+  teamRestitchLoadRetry: 'Try again',
   teamRestitchUseOwner: "Use owner's settings",
   teamRestitchNotConfigured: 'Not set up yet',
   productCatalogRestitchLoadFailed: 'Could not load re-stitch settings.',
@@ -4885,6 +4899,8 @@ export const en = {
   spaceStorageErrorShareExpired: 'This link has expired.',
   spaceStorageErrorShareLimit: 'This link has reached its download limit.',
   spaceStorageErrorUnavailable: 'Soty storage is not answering right now. Try again in a minute.',
+  spaceStorageErrorUnreachable:
+    'The browser cannot reach Soty storage. Turn off the VPN or blocker, or start Soty, and try again.',
   tariffContactAdmin: 'Write to the administrator',
   tariffContactChoose: 'Where to write',
   tariffContactTelegram: 'Telegram',

@@ -1083,6 +1083,14 @@ async function updateOne(
       if (!feedVideoCells)
         videoR2 = await deps.resolveVideoLink?.(item.catalogId, null).catch(() => null);
     }
+    // 20261231500000: a feed has no Drive link to fall back to. While the copy of its video's
+    // new content is being made, the round keeps the video cells the feed has and confirms
+    // nothing, so the copy those cells link stays in use; the copy waits for the next round.
+    const keptVideoCells =
+      feeds && !nonVideo && !feedVideoCells && videoR2?.kind === 'drive'
+        ? ((await feeds.keptVideoCells?.(item, count)) ?? null)
+        : null;
+    if (keptVideoCells) videoR2 = null;
     const swappedCopy = nonVideo ? null : (spare?.materialId ?? null);
     await deps.progress(item.catalogId, 'building').catch(() => false);
     // Added rows belong to the last creative; growth is offered only to a single creative.
@@ -1112,7 +1120,9 @@ async function updateOne(
         ? { preservedVideoCells: nonVideo.videoCells }
         : feedVideoCells
           ? { preservedVideoCells: feedVideoCells }
-          : {}),
+          : keptVideoCells
+            ? { preservedVideoCells: keptVideoCells }
+            : {}),
       ...(nonVideo && grownLayout?.kind === 'image'
         ? { preservedImageCells: nonVideo.imageCells }
         : {}),

@@ -6,9 +6,14 @@ import {
 } from '../supabase/functions/_shared/catalog-feed';
 import { catalogVideoColumnIndices } from '../supabase/functions/_shared/catalog-updater';
 import { catalogFeedIdFor } from '../supabase/functions/drive-ops/catalog-feed-document';
-import { spaceCatalogDeps } from '../supabase/functions/drive-ops/catalog-space-source';
+import {
+  assertSpaceCatalogRequest,
+  spaceCatalogDeps,
+  spaceCatalogRequest
+} from '../supabase/functions/drive-ops/catalog-space-source';
 import {
   spaceCatalogVideoAuthority,
+  spaceVariantBindingSeam,
   type SpaceVariantBinding
 } from '../supabase/functions/drive-ops/catalog-space-variants';
 import {
@@ -607,6 +612,142 @@ describe('the catalog of several re-stitched R2 videos', () => {
       .p_record as Record<string, unknown>;
     expect(record.spaceVariantSetIds).toEqual([id(40), id(41)]);
     expect(record).not.toHaveProperty('spaceVariantSetId');
+    expect(record.videoLink).toBe(links[0]);
+  });
+});
+
+/**
+ * 1.8.2 (prod 2026-12-08): a quick catalog of 3 videos re-stitched, its link published later, was
+ * refused at once (MULTI_CREATIVE_UNSUPPORTED) in an R2 space, where a Launch of the same makes it.
+ * Its creation is the same generator and authority; it binds each video's set as a Launch does.
+ */
+describe('a quick catalog of several re-stitched R2 videos', () => {
+  const scheduled = {
+    mode: 'scheduled' as const,
+    localDateTime: '2030-12-01T10:00',
+    timeZone: 'Europe/Kyiv',
+    resolvedOffset: '+02:00',
+    dueAt: '2030-12-01T08:00:00.000Z'
+  };
+  const quick = (videoPublication: object) =>
+    parseCreateProductCatalogRequest({
+      teamId: TEAM,
+      videoMaterialId: FIRST,
+      sourceLink: 'https://offer.example.test/?sub=1',
+      productCount: 4,
+      replacesMaterialId: null,
+      idempotencyKey: 'product-catalog:05791070-0000-4000-8000-0000000000bb',
+      catalogVideoProtocolVersion: 1,
+      restitchEnabled: true,
+      videoVariationCount: 3,
+      videoPublication,
+      restitchDuration: duration,
+      creativeKind: 'video',
+      creatives: [
+        { materialId: FIRST, alias: 'IN10', copies: 3 },
+        { materialId: SECOND, alias: 'IN11', copies: 1 }
+      ]
+    });
+
+  it('is admitted published at once or later', () => {
+    for (const publication of [{ mode: 'immediate' }, scheduled])
+      expect(() =>
+        assertSpaceCatalogRequest(spaceCatalogRequest(quick(publication)))
+      ).not.toThrow();
+  });
+
+  it('published later, links every video’s set and names each video by its own variation', async () => {
+    const objects = new Map<string, Uint8Array>();
+    const feeds: CatalogFeedStore = {
+      feedUrl: key => `${ORIGIN}/${key}`,
+      putFeed: vi.fn(async (key: string, bytes: Uint8Array) => {
+        objects.set(key, bytes);
+        return { etag: '"e"' };
+      }),
+      readFeed: vi.fn(async () => null),
+      removeFeed: vi.fn(async () => undefined),
+      purgeUrls: vi.fn(async () => true)
+    };
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const rpc = vi.fn(
+      async (name: string, parameters: Record<string, unknown>): Promise<unknown> => {
+        calls.push([name, parameters]);
+        if (name === 'service_space_catalog_material')
+          return parameters.p_material === FOLDER
+            ? {
+                id: FOLDER,
+                name: 'Shop',
+                kind: 'folder',
+                category: null,
+                mimeType: null,
+                parentFolderId: null,
+                sizeBytes: null,
+                contentId: null
+              }
+            : {
+                id: parameters.p_material,
+                name: 'clip.mp4',
+                kind: 'file',
+                category: 'video',
+                mimeType: 'video/mp4',
+                parentFolderId: FOLDER,
+                sizeBytes: '5000',
+                contentId: 'a'.repeat(64)
+              };
+        if (name === 'service_space_catalog_names') return [];
+        if (name === 'service_commit_space_catalog_feed') return { materialId: FEED_ROW };
+        if (name === 'service_link_space_catalog_feed') return { linked: true, variant: 1 };
+        throw new Error(`unexpected rpc ${name}`);
+      }
+    );
+    const request = quick(scheduled);
+    // What the authority's `prepare` leaves once every set is ready (see above).
+    const links = [url(output(1)), url(output(0)), url(output(1)), url(output(10))];
+    const binding: SpaceVariantBinding = {
+      setId: null,
+      setIds: [id(40), id(41)],
+      videoLinks: links,
+      creativeLinks: { [FIRST]: links[0]!, [SECOND]: links[3]! }
+    };
+    const space = spaceCatalogDeps({
+      rpc,
+      feeds,
+      signal: new AbortController().signal,
+      log: vi.fn(),
+      ...spaceVariantBindingSeam(binding),
+      publicationKey: request.idempotencyKey
+    });
+    const deps = {
+      readSettings: vi.fn(async () => ({
+        title: 'Polo',
+        description: 'Knit',
+        imageLink: 'https://catalog-images.soty.pp.ua/i/a.jpg',
+        priceMin: 10,
+        priceMax: 10
+      })),
+      drawTexts: vi.fn(async () => []),
+      drawImages: vi.fn(async () => []),
+      readLiveCatalogs: vi.fn(async () => []),
+      nextVariant: vi.fn(async () => 1),
+      startOperation: vi.fn(async () => ({
+        operationId: OPERATION,
+        state: 'pending' as const,
+        reused: false
+      })),
+      markRunning: vi.fn(async () => undefined),
+      failOperation: vi.fn(async () => undefined),
+      log: vi.fn(),
+      ...space,
+      videoDelivery: { kind: 'deferred' }
+    } as ProductCatalogDeps;
+    await createProductCatalog(deps, request, ACTOR);
+    // No R2 copy of an original: each video is named by its own first variation.
+    expect(calls.map(([name]) => name)).not.toContain('service_space_catalog_video_link');
+    const record = calls.find(([name]) => name === 'service_link_space_catalog_feed')![1]
+      .p_record as Record<string, unknown>;
+    expect(record.spaceVariantSetIds).toEqual([id(40), id(41)]);
+    expect(record).not.toHaveProperty('spaceVariantSetId');
+    expect(record.spacePublicationKey).toBe(request.idempotencyKey);
     expect(record.videoLink).toBe(links[0]);
   });
 });

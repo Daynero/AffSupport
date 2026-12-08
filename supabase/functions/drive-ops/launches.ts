@@ -3,6 +3,7 @@ import {
   type CatalogVideoForegroundExecutor
 } from '../../../packages/shared/dist/team/catalog-video-foreground.js';
 import { prepareLaunchCatalogVideoAdmission } from './launch-catalog-video.ts';
+import { freezeLaunchCatalogName } from './launch-catalog-name.ts';
 import { campaignNameTemplate, type LaunchNameTemplateReader } from './launch-name-templates.ts';
 import { assertSpaceLaunchCatalog } from './launch-space-source.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
@@ -267,6 +268,15 @@ async function generateLaunchUnchecked(
   if (!isRecord(accepted) || typeof accepted.id !== 'string' || typeof accepted.fence !== 'string')
     throw new TeamFunctionError('INVALID_RESPONSE');
   if (parsed.value.method === 'catalog') {
+    // Named once, now: what the result shows while the videos are made is the catalog's name.
+    await freezeLaunchCatalogName(deps, {
+      teamId: input.teamId,
+      actorId: actor,
+      generationId: accepted.id,
+      date: parsed.value.launchDate,
+      offer: source.offer,
+      buyer: source.buyer
+    });
     if (
       deps.dispatchCatalog &&
       !parsed.value.catalog.restitchEnabled &&

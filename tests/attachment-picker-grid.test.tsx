@@ -91,3 +91,38 @@ it('shows the folder as tiles with pictures, ticks a file and keeps the choice',
   await screen.findByRole('button', { name: 'clip-1.mp4' });
   expect(document.querySelector('.team-task-picker-grid')).toBeTruthy();
 });
+
+// Bug 1.8.2 (prod): in tiles, a click on a picture did not tick it and several could not be
+// chosen. A tile press ticks and unticks exactly as a list row does, any number of them.
+it('ticks several tiles by clicking, and unticks one by clicking it again', async () => {
+  const onAdd = vi.fn();
+  renderPicker(onAdd);
+  fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
+  await screen.findByRole('button', { name: /clip-1\.mp4/u });
+  fireEvent.click(screen.getByRole('radio', { name: 'Tiles' }));
+  const grid = document.querySelector<HTMLElement>('.team-task-picker-grid')!;
+  const tile = await within(grid).findByRole('button', { name: 'clip-1.mp4' });
+  const folderTile = within(grid).getByRole('button', { name: 'Geo' });
+  fireEvent.click(tile);
+  expect(tile.getAttribute('aria-pressed')).toBe('true');
+  // The press on a tile never opens a folder or the picker's own menu.
+  expect(folderTile.getAttribute('aria-pressed')).toBeNull();
+  expect(grid.querySelectorAll('.is-checked')).toHaveLength(1);
+  fireEvent.click(tile);
+  expect(tile.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(tile);
+  expect(screen.getByRole('button', { name: /Add to task/u })).toBeTruthy();
+});
+
+it('ticks a tile by a press on its caption, not only on its picture', async () => {
+  renderPicker();
+  fireEvent.click(screen.getByRole('button', { name: 'Open picker' }));
+  await screen.findByRole('button', { name: /clip-1\.mp4/u });
+  fireEvent.click(screen.getByRole('radio', { name: 'Tiles' }));
+  const grid = document.querySelector<HTMLElement>('.team-task-picker-grid')!;
+  const tile = await within(grid).findByRole('button', { name: 'clip-1.mp4' });
+  fireEvent.click(within(grid).getByText('clip-1.mp4', { selector: '.team-explorer-tile-name' }));
+  expect(tile.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(within(grid).getByText('clip-1.mp4', { selector: '.team-explorer-tile-name' }));
+  expect(tile.getAttribute('aria-pressed')).toBe('false');
+});

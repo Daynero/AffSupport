@@ -5045,3 +5045,115 @@ generate on its third segment at row 600). Undo: put the three checks back to `b
 and delete the migration's row, in
 `/Volumes/LaCie/DevData/Soty/fleur/b7-segments/rollback-20261231730000.sql`. The undo fails while
 any segment starting past row 399 exists; such a catalog has to be removed first.
+
+## 20261230900000 — a person's round of an R2 catalog takes its re-stitched video
+
+Adds `private.catalog_has_linkable_spare`, `private.catalog_spare_source`,
+`private.catalog_r2_spare_takes_video` and `private.catalog_r2_spare_owns_video`, and patches seven
+functions at one seam each (marked `20261230900000`): `private.claim_catalog_updater_items`,
+`public.service_catalog_publication_allows_legacy_write`, `public.service_begin_catalog_update_write`,
+`public.service_space_catalog_variant_links`, `private.catalog_video_r2_reconcile`,
+`public.service_catalog_video_r2_confirm_use`, `public.list_team_catalog_update_profiles`. Undo:
+recreate the seven functions from their production bodies as they were before (saved with
+`pg_get_functiondef` on 2026-12-08), then drop the four helpers. A catalog whose video a spare
+took over keeps it (the old publication is not repeated by itself); publishing from the manager
+again writes the old target back.
+
+## 20261231100000 — «Перезаписати оригінал» in an R2 space
+
+Adds `public.service_bind_space_process_source` and four private functions
+(`space_upload_replacement`, `space_replacement_refusal`, `space_replace_material_object`,
+`space_replacement_credit`), and replaces `public.service_space_process_source` (one more key,
+`parentFolderId`), `public.service_admit_space_upload`, `public.service_complete_space_upload` and
+`public.service_finalize_space_process_output` with bodies whose non-overwrite branch is the
+previous one verbatim. Undo: deploy the space-storage function that refuses `versionOfMaterialId`
+first (nothing then opens an overwrite run), re-create the four replaced functions from
+20261226190000 (process source), 20261226150000 (admit), 20261226350000 (complete) and
+20261226250000 (finalize), then drop the five new functions. Nothing stored changes shape: a
+material that was overwritten keeps its new object, and an old object already queued for purge
+stays queued — do not re-point a material at it.
+
+## 20261231300000 — the catalog name shown during a launch is the name the catalog gets
+
+Adds the nullable column `private.launch_catalog_name_reservations.name`,
+`private.launch_frozen_catalog_name`, `public.service_launch_catalog_name` and
+`public.service_freeze_launch_catalog_name`, and patches `public.get_launch` at one seam: the
+stored name first, and no early name for a generation with a frozen catalog template and nothing
+stored. Undo: deploy the drive-ops function without `launch-catalog-name.ts` first, then put the
+seam back (`    if reserved is null and generation is not null then` alone, as 20261221100000
+wrote it), drop the three functions and the column. Catalogs already made keep their names.
+
+## 20261231400000 — an R2 overwrite keeps a catalog's video
+
+Adds `private.space_material_in_live_catalog`, `public.service_space_material_in_live_catalog`
+and `private.space_free_material_name`, and patches three bodies of 20261231100000 at one seam
+each (marker `r2_overwrite_catalog`): `service_complete_space_upload` and
+`service_admit_space_upload` keep an overwrite of a catalog's video beside it, and
+`service_finalize_space_process_output` finalizes such a run as a copy. Undo: deploy the
+space-storage function that does not call `service_space_material_in_live_catalog` first, then
+take each seam back out (the inserted block in complete and in the admit's known-content branch;
+`or private.space_material_in_live_catalog(...)` in the admit's quota credit; in finalize, put back
+`if i.version_of_material_id is not null then` with its `WRONG_STATE` check), and drop the three
+functions. Files already kept beside stay ordinary copies.
+
+## 20261231500000 — an R2 catalog's copy waits for its round
+
+Adds `private.catalog_video_r2_awaits_round` and patches
+`public.service_catalog_video_r2_retire_orphans` at one seam: a ready copy of a live space file's
+current content, whose file a live catalog links through another copy, is not an orphan. Undo:
+deploy the catalog-updater function without `keptVideoCells` first (a round then confirms «drive»
+again and releases the linked copy — only do this with no R2 catalog whose video changed), remove
+the `and not private.catalog_video_r2_awaits_round(...)` line from the orphan loop, drop the
+function. Waiting copies then retire after the usual grace.
+
+## 20261231700000 — a pilot space's members act on its storage while its owner is a pilot
+
+Replaces `private.require_space_actor`: `R2_PILOT_REQUIRED` is judged by the space's owner
+(`teams.owner_id`), as `private.team_workspace_allowed` does since 20261229710000, not by the acting
+member. Undo: recreate the function from its production body before the change, saved in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-pilot-owner/rollback-20261231700000.sql`.
+
+## 20261231710000 — the catalog manager's snapshot within its time limit
+
+Sets `private.catalog_round_sets(uuid)` to `rows 2`, and patches at anchored seams (marked
+`20261231710000`) `public.list_team_catalog_manager_snapshot` (the video generation once a
+catalog: `offset 0` in its lateral) and `public.list_team_catalog_update_profiles` (one
+`jsonb_to_record` of the settings snapshot, one lateral look at the spare, the visible re-stitch
+error asked only of a catalog with a job). Answers are unchanged. Undo: `alter function
+private.catalog_round_sets(uuid) rows 1000;` and recreate the two functions from their production
+bodies saved with `pg_get_functiondef` on 2026-12-08 (md5 `036d09ba…` and `90f72436…`).
+
+## 20261231720000 — a settle whose reply was lost is answered again
+
+Adds `private.recovery_settled_credentials` (a settle's replay record, 30 minutes) and patches at
+anchored seams (marked `20261231720000`) `private.service_team_recovery_core` (a settled
+credential answers `authorize_execute` and `settle` again while its operation is finished; a repeat
+changes nothing) and `public.service_begin_team_recovery_execution` (a credential authorized only
+from that record is refused `AUTH_REQUIRED`, as before). Undo: recreate the two functions from their
+production bodies saved with `pg_get_functiondef` on 2026-12-08 (md5 `3ac42397…` and
+`375468e5…`), then drop the table — all in
+`/Volumes/LaCie/DevData/Soty/fleur/cedric-settle/rollback-20261231720000.sql`. A settle whose reply
+is lost is then refused `AUTH_REQUIRED` again, as before.
+
+## 20261231730000 — a segment of several creatives may start past row 399
+
+Replaces the `row_start` check of `private.launch_catalog_video_segments`,
+`private.catalog_publication_target_segments` and `private.catalog_updater_variant_segments`:
+`between 0 and 399` becomes `between 0 and 2499`, as 20261227600000 already set `row_count` and
+`row_start + row_count` (production 2026-12-08: a Launch of three videos × 300 products failed every
+generate on its third segment at row 600). Undo: put the three checks back to `between 0 and 399`
+and delete the migration's row, in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-segments/rollback-20261231730000.sql`. The undo fails while
+any segment starting past row 399 exists; such a catalog has to be removed first.
+
+## 20261231800000 — the catalog manager finds every catalog's video set at once
+
+Adds `private.catalog_registry_video_set_ids(uuid)` (each catalog's set, found the four ways
+`catalog_registry_video_generation` looks, in its order, one pass over each source) and
+`private.catalog_registry_video_generation_of(uuid, uuid, uuid)` (the generation's body after its
+lookup, the set given); `private.catalog_registry_video_generation` keeps its lookup and answers
+through it, and `public.list_team_catalog_manager_snapshot` finds the sets together. Answers are
+unchanged. Undo: recreate `catalog_registry_video_generation` and the snapshot from their bodies
+before the change, then drop the two functions — all in
+`/Volumes/LaCie/DevData/Soty/fleur/bill-snapshot-hotfix/rollback-20261231800000.sql`. Undo
+20261231810000 first if it is undone too.

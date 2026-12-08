@@ -15,9 +15,14 @@ import { useOptionalAgent } from '../../AgentContext';
 import { useTeam } from '../TeamContext';
 import { spaceOf, type ActionContext, type MaterialRef } from '../materials/actions';
 import { useMaterialActionHost } from '../materials/MaterialActionHost';
-import { useMaterialActionList, withoutAction } from '../materials/useMaterialActionList';
+import {
+  useMaterialActionList,
+  withActionLabel,
+  withoutAction
+} from '../materials/useMaterialActionList';
 import { MaterialDetailDialog } from '../materials/MaterialDetailDialog';
 import { MaterialInlineActions } from '../materials/MaterialInlineActions';
+import { CatalogFeedAddress, useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
 import { CatalogSheetEditor } from './CatalogSheetEditor';
 
 /** 081: video publication states that write the catalog's sheet now. */
@@ -121,6 +126,7 @@ export function UpdaterRowActions({
    * could only fail; the item now says what it does, and asks first.
    */
   const foreverDelete = isR2Space(teamId) && !detached;
+  const feed = useCatalogFeedSpace(teamId);
 
   const ref: MaterialRef = {
     id: row.catalogId,
@@ -151,10 +157,12 @@ export function UpdaterRowActions({
     surface: 'catalog_manager',
     replaceMaterialId: row.catalogId,
     onChanged,
-    spaceCatalog: foreverDelete
+    spaceCatalog: foreverDelete,
+    // «Copy link» on a catalog is the catalog's address, not the file's own link.
+    catalogAddress: { url: row.sheetUrl, feed }
   });
 
-  const list = useMaterialActionList(
+  const plainList = useMaterialActionList(
     ref,
     context,
     {
@@ -170,6 +178,7 @@ export function UpdaterRowActions({
     },
     { maxInline: 0 }
   );
+  const list = withActionLabel(plainList, 'copyLink', 'productCatalogCopyLink');
 
   /**
    * A catalog whose video link is already in it has nothing left to schedule (owner,
@@ -304,6 +313,7 @@ export function UpdaterRowActions({
             modifiedAt: row.lastUpdatedAt
           }}
           folderName={row.folderName}
+          notes={feed ? <CatalogFeedAddress url={row.sheetUrl} /> : undefined}
           onClose={() => setDetailOpen(false)}
           actions={() => (
             <MaterialInlineActions list={withoutAction(list, 'detail')} name={row.name} />

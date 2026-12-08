@@ -9,6 +9,7 @@ import { ToastProvider } from '../apps/web/src/components/toast';
 import { rememberSpaceBackend } from '../apps/web/src/api/space-storage';
 import { teamApi } from '../apps/web/src/api/team';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
+import { useMaterialActionHost } from '../apps/web/src/team/materials/MaterialActionHost';
 import { UpdaterRowActions } from '../apps/web/src/team/catalog-updater/UpdaterRowActions';
 
 /**
@@ -93,7 +94,8 @@ describe('deleting a catalog from its row', () => {
     expect(body).not.toMatch(/has its video in R2/u);
     expect(signals).not.toHaveBeenCalled();
     expect(trash).not.toHaveBeenCalled();
-  });
+    // The first test of the file pays the menu's cold load; on a loaded Windows runner that is >5 s.
+  }, 20_000);
 
   it('a Drive space keeps «Move to trash»', async () => {
     localStorage.setItem('language', 'en');
@@ -133,5 +135,106 @@ describe('a catalog in the updater', () => {
       const names = screen.getAllByRole('menuitem').map(item => item.textContent ?? '');
       expect(names.some(name => name.startsWith('Details'))).toBe(false);
     }
+  });
+});
+
+// Production, 2026-12-07: «Copy link» in a catalog's menu copied Soty's link to the file's preview
+// in an R2 space and opened the sheet's sharing dialog on Drive. It copies the catalog's address.
+describe('copy link on a catalog row', () => {
+  const FEED = 'https://feed.soty.example/c/7.csv';
+
+  it('copies the CSV feed address in a space on Soty storage', async () => {
+    localStorage.setItem('language', 'en');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, 'writeText');
+    render(
+      <ToastProvider>
+        <TeamProvider realtime={false} initialTeams={[owned]}>
+          <UpdaterRowActions
+            row={{ ...row, sheetUrl: FEED }}
+            teamId={TEAM_ID}
+            permissions={DEFAULT_ROLE_PERMISSIONS.owner}
+            onChanged={vi.fn()}
+          />
+        </TeamProvider>
+      </ToastProvider>
+    );
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy catalog link' }));
+    expect(write).toHaveBeenCalledWith(FEED);
+    expect(await screen.findByText('Feed address copied')).toBeTruthy();
+  }, 20_000);
+
+  it('copies the sheet address on Drive, without opening the sharing dialog', async () => {
+    localStorage.setItem('language', 'en');
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, 'writeText');
+    const link = vi.spyOn(teamApi, 'shareLibraryMaterial').mockRejectedValue(new Error('not used'));
+    renderRow();
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy catalog link' }));
+    expect(write).toHaveBeenCalledWith(row.sheetUrl);
+    expect(link).not.toHaveBeenCalled();
+    expect(await screen.findByText('Catalog link copied')).toBeTruthy();
+  });
+
+  it('shows the feed address in the details of a catalog in a space on Soty storage', async () => {
+    localStorage.setItem('language', 'en');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <TeamProvider realtime={false} initialTeams={[owned]}>
+          <UpdaterRowActions
+            row={{ ...row, sheetUrl: FEED }}
+            teamId={TEAM_ID}
+            permissions={DEFAULT_ROLE_PERMISSIONS.owner}
+            onChanged={vi.fn()}
+          />
+        </TeamProvider>
+      </ToastProvider>
+    );
+    await user.click(screen.getByRole('button', { name: /^Actions for/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Details/ }));
+    const card = await screen.findByRole('dialog', { name: 'Details' });
+    expect((within(card).getByDisplayValue(FEED) as HTMLInputElement).readOnly).toBe(true);
+  }, 20_000);
+
+  it('leaves an ordinary file alone: Soty link in a space on Soty storage', async () => {
+    localStorage.setItem('language', 'en');
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, 'writeText');
+    function Probe() {
+      const host = useMaterialActionHost({
+        teamId: TEAM_ID,
+        material: {
+          id: 'file-1',
+          teamId: TEAM_ID,
+          name: 'a.mp4',
+          kind: 'file',
+          category: 'video',
+          availability: 'ready',
+          parentFolderId: 'folder-1'
+        },
+        permissions: DEFAULT_ROLE_PERMISSIONS.owner,
+        browseClient: teamApi,
+        onChanged: vi.fn()
+      });
+      return <button onClick={() => host.handlers.copyLink?.()}>copy</button>;
+    }
+    render(
+      <ToastProvider>
+        <TeamProvider realtime={false} initialTeams={[owned]}>
+          <Probe />
+        </TeamProvider>
+      </ToastProvider>
+    );
+    await user.click(screen.getByRole('button', { name: 'copy' }));
+    const copied = String(write.mock.calls[0]?.[0] ?? '');
+    expect(copied).toContain(window.location.origin);
+    expect(copied).toContain('file-1');
+    expect(copied).not.toContain('feed.soty.example');
   });
 });

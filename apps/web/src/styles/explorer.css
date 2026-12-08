@@ -1472,6 +1472,35 @@
   vertical-align: -3px;
   color: var(--color-text-muted);
 }
+/* A file's own picture in the list: the tile's frame in small, cut to cover it like the tile's.
+   The kind icon stands in the same box until the picture has decoded, so nothing moves. The
+   sprite's frames and their progress line are the tile's own layers, laid over it. */
+.team-explorer-row-thumb {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--explorer-row-thumb-width);
+  height: var(--explorer-row-thumb-height);
+  margin-right: var(--space-1);
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+}
+.team-explorer-row-thumb.is-icon {
+  background: none;
+}
+.team-explorer-row-name .team-explorer-row-thumb .team-kind-icon {
+  margin-right: 0;
+  vertical-align: baseline;
+}
+.team-explorer-row-thumb > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 .team-explorer-pane-visual .team-kind-icon {
   width: 44px;
   height: 44px;

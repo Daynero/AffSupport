@@ -375,6 +375,20 @@ describe('codes', () => {
     expect(r2).not.toMatch(/Drive/);
     expect(uk.teamRestitchSourcesInvalidR2).not.toMatch(/Drive|драйв/i);
   });
+
+  it('an R2 space told its video is not MP4 is not promised a Drive link', () => {
+    const t = (key: keyof typeof en) => en[key];
+    expect(teamErrorMessage('VIDEO_R2_UNSUPPORTED_FORMAT', t, 'drive')).toBe(
+      en.catalogVideoR2ErrorFormat
+    );
+    expect(teamErrorMessage('VIDEO_R2_UNSUPPORTED_FORMAT', t, 'r2')).toBe(
+      en.catalogVideoR2ErrorFormatR2
+    );
+    expect(uk.catalogVideoR2ErrorFormatR2).toBe(
+      'Для каталогу потрібне відео MP4. Стисніть це відео в Soty — вийде MP4 — і зберіть каталог із нього.'
+    );
+    expect(uk.catalogVideoR2ErrorFormatR2).not.toMatch(/Drive/);
+  });
 });
 
 describe('materials and mutations (T023, T025)', () => {

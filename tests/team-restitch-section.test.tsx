@@ -573,3 +573,130 @@ describe('the pools follow the catalog (030)', () => {
     await waitFor(() => expect(freshness.isFresh(TEAM_ID)).toBe(true));
   });
 });
+
+describe('only the space’s real settings are drawn (owner 2026-12-07)', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>(done => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  const fiftyToSixty = { ...stored, finalDurationMode: 'random-50-60' as const };
+
+  it('shows a skeleton, not Soty’s defaults, until the settings arrive — then the truth', async () => {
+    const row = deferred<typeof fiftyToSixty>();
+    const value = client({ getRestitchDefaults: vi.fn().mockReturnValue(row.promise) });
+    const { container } = renderSection(value);
+
+    // The strip keeps its shape, but nothing on it is a guess.
+    expect(container.querySelector('.restitch-timeline.is-loading')).toBeTruthy();
+    expect(screen.queryByText('Soty')).toBeNull();
+    expect(screen.queryByText('Soty’s standard picture')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/40–50/);
+    expect(screen.queryByRole('switch', { name: 'Start' })).toBeNull();
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Speed up the space/ })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Fill and crop' })).toHaveProperty('checked', false);
+    expect(container.querySelector('img')).toBeNull();
+
+    await act(async () => row.resolve(fiftyToSixty));
+    expect(await screen.findByText('Openers')).toBeTruthy();
+    expect(container.querySelector('.restitch-timeline.is-loading')).toBeNull();
+    expect(screen.getByText(/50–60 min of picture/)).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Fit completely' })).toHaveProperty('checked', true);
+  });
+
+  it('a second visit draws what was read at once, and refreshes underneath', async () => {
+    const value = client({
+      getRestitchDefaults: vi.fn().mockResolvedValue(fiftyToSixty)
+    });
+    // The settings dialog stays; the tab is left and opened again inside it.
+    const view = (open: boolean) => (
+      <AgentContextOverride value={agentContextStub({ capabilities: ['stitcher'] })}>
+        <TeamProvider initialTeams={[owned]} realtime={false}>
+          <ToastProvider>
+            {open && <RestitchDefaultsSection teamId={TEAM_ID} client={value} />}
+          </ToastProvider>
+        </TeamProvider>
+      </AgentContextOverride>
+    );
+    const { container, rerender } = render(view(true));
+    expect(await screen.findByText(/50–60 min of picture/)).toBeTruthy();
+    rerender(view(false));
+    expect(screen.queryByText('Openers')).toBeNull();
+
+    // The next read takes its time; the tab does not wait for it.
+    const later = deferred<typeof stored>();
+    vi.mocked(value.getRestitchDefaults).mockReturnValue(later.promise);
+    rerender(view(true));
+    expect(container.querySelector('.restitch-timeline.is-loading')).toBeNull();
+    expect(screen.getByText('Openers')).toBeTruthy();
+    expect(screen.getByText(/50–60 min of picture/)).toBeTruthy();
+    await act(async () => later.resolve({ ...fiftyToSixty, finalDurationMode: 'random-30-40' }));
+    expect(await screen.findByText(/30–40 min of picture/)).toBeTruthy();
+  });
+
+  it('says it could not read the settings, rather than show the defaults', async () => {
+    renderSection(client({ getRestitchDefaults: vi.fn().mockRejectedValue(new Error('down')) }));
+    expect(await screen.findByText('Could not read the re-stitching settings.')).toBeTruthy();
+    expect(screen.queryByText('Soty')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/40–50/);
+  });
+});
+
+describe('a connected folder shows its first picture (owner 2026-12-07)', () => {
+  const picture = (id: string, name: string) => ({
+    id,
+    teamId: TEAM_ID,
+    name,
+    kind: 'file' as const,
+    category: 'image' as const,
+    mimeType: 'image/png'
+  });
+
+  it('on the strip and on its card, from the explorer’s thumbnails', async () => {
+    const folder = deferred();
+    const value = client({
+      listMaterials: vi.fn().mockReturnValue(folder.promise),
+      mintThumbnailSession: vi.fn().mockResolvedValue({
+        token: 'session',
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        teamId: TEAM_ID,
+        endpoint: 'https://thumbs.example'
+      }),
+      thumbnailUrl: (_session, materialId) => `https://thumbs.example/${materialId}`
+    });
+    const { container } = renderSection(value);
+    expect(await screen.findByText('Openers')).toBeTruthy();
+
+    // While the folder is read: a neutral shimmer, neither Soty's picture nor a folder glyph.
+    const clip = () => container.querySelector('.restitch-timeline-clip.is-start');
+    expect(clip()?.querySelector('.restitch-timeline-shimmer')).toBeTruthy();
+    expect(clip()?.querySelector('img')).toBeNull();
+    expect(clip()?.querySelector('.lucide-folder')).toBeNull();
+
+    await act(async () =>
+      folder.resolve([
+        { id: 'sub', teamId: TEAM_ID, name: 'A folder', kind: 'folder', category: null },
+        picture('second', 'arrow 10.png'),
+        picture('first', 'arrow 2.png')
+      ])
+    );
+    await waitFor(() =>
+      expect(clip()?.querySelector('img')?.getAttribute('src')).toBe('https://thumbs.example/first')
+    );
+    expect(value.listMaterials).toHaveBeenCalledWith(TEAM_ID, 'folder-1');
+    const tile = container.querySelector('.team-restitch-tile .team-restitch-tile-picture img');
+    expect(tile?.getAttribute('src')).toBe('https://thumbs.example/first');
+  });
+
+  function deferred() {
+    let resolve!: (value: unknown[]) => void;
+    const promise = new Promise<unknown[]>(done => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+});

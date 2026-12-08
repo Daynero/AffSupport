@@ -1,11 +1,12 @@
 import { useId } from 'react';
-import { CATALOG_VARIANT_COUNT_MAX, distributeVariations } from '@video-compressor/shared';
+import { CATALOG_VARIANT_COUNT_MAX } from '@video-compressor/shared';
 import { FormField, Input } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import {
   CatalogPublicationFields,
   type CatalogPublicationFieldsValue
 } from './CatalogPublicationFields';
+import { variationFieldLabelKey, variationSplitHint } from './variationSplitHint';
 export interface CatalogCreationVideoDraft extends CatalogPublicationFieldsValue {
   variationCount: string;
 }
@@ -47,15 +48,17 @@ export function CatalogCreationVideoFields({
     (!Number.isInteger(count) ||
       count < minimum ||
       (productLimit !== null && count > productLimit));
+  // 1.8.2: over several videos the number is the catalog's total; the hint says the split in
+  // words and which number gives each video as many (prod 2026-12-08: «3» read as 3 per video).
   const split =
     minimum > 1 && !invalid && value.variationCount !== ''
-      ? distributeVariations(creativeCopies!, count).join(' · ')
+      ? variationSplitHint(t, creativeCopies!, count, productLimit ?? CATALOG_VARIANT_COUNT_MAX)
       : null;
   return (
     <>
       {part !== 'publication' && restitch && (
         <FormField
-          label={t('catalogVideoVariationCount')}
+          label={t(variationFieldLabelKey(minimum))}
           htmlFor={countId}
           error={
             tooFew
@@ -76,12 +79,17 @@ export function CatalogCreationVideoFields({
             onChange={event =>
               change({ variationCount: event.target.value.replace(/[^\d]/gu, '').slice(0, 3) })
             }
+            // Empty while typing, so «1» can be erased before «3»; leaving the field empty
+            // returns the least a launch accepts (1, or one per video).
+            onBlur={() => {
+              if (value.variationCount === '') change({ variationCount: String(minimum) });
+            }}
           />
           {/* Under the field, where its error would be: inside the label it ran on into the
               field's name — «Варіації відео Варіації роздаються…» (next, 2026-11-21). */}
           {split && (
             <p id={`${countId}-split`} className="ui-field-help">
-              {t('launchDistributionVariationHint', { split })}
+              {split}
             </p>
           )}
         </FormField>

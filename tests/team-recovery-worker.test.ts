@@ -27,6 +27,7 @@ import {
   handleRecovery,
   type RecoveryHandlerDeps
 } from '../supabase/functions/team-recovery/handler';
+import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 const ACTOR = '34000000-0000-4000-8000-000000000009';
 const TEAM = '34000000-0000-4000-8000-000000000001';
 const DELEGATION = '34000000-0000-4000-8000-000000000002';
@@ -1744,6 +1745,94 @@ describe('background recovery worker', () => {
       });
     }
   );
+  // Beta r2 2026-12-08 (20261231720000): the server settled the run, the reply never came back
+  // (BACKEND_UNREACHABLE), and the settle asked again with the same credential was refused
+  // AUTH_REQUIRED — the space parked for an hour as «потрібне налаштування». The database now
+  // answers the repeat as the first settle; this installed agent reads that answer as settled.
+  it.each([
+    ['answered again (20261231720000)', true],
+    ['refused AUTH_REQUIRED (before)', false]
+  ] as const)('a settle whose reply was lost, asked again and %s', async (_name, replay) => {
+    const f = await fixture('running');
+    f.setSecrets({ ...f.getSecrets(), active: brokerClaim() });
+    let settled = false;
+    const rpc = vi.fn(async (action: string) => {
+      if (action === 'authorize_execute') {
+        // The first settle closed the credential; only its replay record answers now.
+        if (settled && !replay) throw new TeamFunctionError('AUTH_REQUIRED');
+        return { operationState: 'succeeded', outputRecorded: true };
+      }
+      if (action === 'settle') {
+        settled = true;
+        return { operationState: 'succeeded', outputRecorded: true };
+      }
+      if (action === 'claim') return { replay: { job: null } };
+      throw new Error(`unexpected recovery action ${action}`);
+    });
+    // A second complete finds no lease (service_complete_restitch_job answers false).
+    const drive = vi.fn(async () => ({ recorded: drive.mock.calls.length === 1 }));
+    const protocol: RecoveryHandlerDeps = {
+      user: vi.fn(async () => TEAM),
+      rpc,
+      drive,
+      revoke: vi.fn(async () => undefined),
+      token: () => 'z'.repeat(43),
+      hash: async () => 'synthetic-digest'
+    };
+    const settles: string[] = [];
+    f.fetcher.mockImplementation(async (url, init) => {
+      const action = JSON.parse(String(init?.body)).action;
+      let value: unknown;
+      try {
+        value = await handleRecovery(new Request(String(url), init), protocol);
+      } catch (error) {
+        if (!(error instanceof TeamFunctionError)) throw error;
+        if (action === 'settle') settles.push(error.code);
+        return new Response(JSON.stringify({ ok: false, error: { code: error.code } }), {
+          status: 401
+        });
+      }
+      if (action === 'settle') {
+        settles.push('answered');
+        // The server carried out the first settle; its reply is lost on the way back.
+        if (settles.length === 1) throw new TypeError('fetch failed');
+      }
+      return new Response(JSON.stringify({ ok: true, value }));
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await f.worker.idle();
+    expect(f.record).toHaveBeenCalledWith(
+      'recovery_state',
+      expect.objectContaining({ reason: 'backend_unreachable' })
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    await f.worker.idle();
+    expect(f.process.process).not.toHaveBeenCalled();
+    if (replay) {
+      expect(settles).toEqual(['answered', 'answered']);
+      expect(f.getSecrets().active).toBeNull();
+      expect(f.worker.status(TEAM).state).not.toBe('blocked');
+      // Settled, and the space went on to its next claim.
+      expect((await f.journal.load()).checkpoints[0]).toMatchObject({
+        stage: 'settled',
+        reason: null
+      });
+      expect(rpc.mock.calls.filter(([action]) => action === 'claim').length).toBeGreaterThan(0);
+      // The repeat completed the job again, which finds no lease and records nothing.
+      expect(drive.mock.calls.filter(([step]) => step === 'complete')).toHaveLength(2);
+      expect(f.record).not.toHaveBeenCalledWith(
+        'recovery_state',
+        expect.objectContaining({ reason: 'needs_agent_setup' })
+      );
+    } else {
+      expect(settles).toEqual(['answered', 'AUTH_REQUIRED']);
+      expect(f.worker.status(TEAM)).toMatchObject({
+        state: 'blocked',
+        reason: 'needs_agent_setup'
+      });
+    }
+  });
   // Production 2026-11-24: a full Google storage refused the upload of one video, and the worker
   // parked the whole space as «permission revoked» — «У вас немає дозволу», for good.
   it.each(['DRIVE_STORAGE_FULL', 'PERMISSION_DENIED'])(
