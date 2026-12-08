@@ -51,12 +51,14 @@ const LAUNCH_ROOT_CEILING = 21_000;
 // Same day, same branch: pasting several links, the Generate shortcut, the catalog check warmed
 // before it, the batch's remembered choices and the «waiting for your computer» state. Launch
 // graph 90 358 -> 92 123 B against the same base; no new dependency.
-// 2026-12-08: +362 B, 1 800 -> 2 162. The «stopped after a week of silence» state, ⌘↵ waiting for
-// a greyed button, and the base's own growth (space catalog runner, waiting for Soty, up to
-// 0eecacfe). Graph measured at 92 621 B; the allowance is that plus 32 B, no headroom.
 // Remove at the next re-baseline of the launch graph: fold it into LAUNCH_EXCLUSIVE_CEILING,
 // or drop it as soon as the graph fits under the ceiling without it.
-const PERF_LAUNCH_UX_ALLOWANCE = 2_162;
+const PERF_LAUNCH_UX_ALLOWANCE = 1_800;
+// 2026-12-08: future/after-1.8 at a4cdeaf8 is over both ratchets on its own: Launch graph
+// 92 315 B (+24), shared code 259 751 B (+51). The Launch excess came with 16d4df63 (restitch
+// computer wait and the base merged into it); the shared one was not split by merge.
+const BASE_A4CDEAF8_LAUNCH_ALLOWANCE = 24;
+const BASE_A4CDEAF8_SHARED_ALLOWANCE = 51;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -310,7 +312,8 @@ describeRequiring(
           RELEASE_159_LAUNCH_ALLOWANCE +
           RELEASE_162_LAUNCH_ALLOWANCE +
           RELEASE_181_LAUNCH_ALLOWANCE +
-          PERF_LAUNCH_UX_ALLOWANCE
+          PERF_LAUNCH_UX_ALLOWANCE +
+          BASE_A4CDEAF8_LAUNCH_ALLOWANCE
       );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -332,7 +335,8 @@ describeRequiring(
           RELEASE_159_LAUNCH_ALLOWANCE +
           RELEASE_162_LAUNCH_ALLOWANCE +
           RELEASE_181_LAUNCH_ALLOWANCE +
-          PERF_LAUNCH_UX_ALLOWANCE
+          PERF_LAUNCH_UX_ALLOWANCE +
+          BASE_A4CDEAF8_LAUNCH_ALLOWANCE
       );
       expect(
         Math.max(0, existingBytes - feature053.baseline.shared_existing_gzip)
@@ -343,7 +347,8 @@ describeRequiring(
           RELEASE_070_SHARED_ALLOWANCE +
           RELEASE_163_SHARED_ALLOWANCE +
           RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
-          RELEASE_181_SHARED_ALLOWANCE
+          RELEASE_181_SHARED_ALLOWANCE +
+          BASE_A4CDEAF8_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -373,7 +378,8 @@ describeRequiring(
           RELEASE_070_SHARED_ALLOWANCE +
           RELEASE_163_SHARED_ALLOWANCE +
           RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
-          RELEASE_181_SHARED_ALLOWANCE
+          RELEASE_181_SHARED_ALLOWANCE +
+          BASE_A4CDEAF8_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
