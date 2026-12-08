@@ -388,12 +388,22 @@ export function quickCatalogLanes(): number {
  * 2 500-product row runs alone or beside small ones, two never together; rows of 100 still get
  * all eight lanes. A row larger than the budget runs alone. The database keeps the count, so a
  * cron pass and a batch's own request share it (migration 20261229100000).
+ *
+ * 10 000 since 2026-12-07 (perf/catalog-many): four 2 500-product rows at once. What the 4 000
+ * guarded against is gone: the checkpoint's big keys live in their own rows (20261228900000:
+ * 1.5 MB -> 101 KB a write at 2 500, a batch of four 39 -> 25 s on beta), a big R2 creation keeps
+ * only its ids (perf/catalog-big 60ae2ff8: sheetRows 3.8 -> ~0.1 MB), and an invocation takes at
+ * most QUICK_CATALOG_PRODUCTS_PER_INVOCATION (2 500), so the four run in four invocations, not on
+ * one CPU. Model (catalog-many-quick-schedule): eight 2 500 rows 55.5 -> 18.1 s, four 2 500 and
+ * four 300 27.7 -> 13.4 s; batches of small rows unchanged.
+ * The function secret still lowers it without a release.
  */
-export const QUICK_CATALOG_PRODUCTS_IN_FLIGHT = 4_000;
+export const QUICK_CATALOG_PRODUCTS_IN_FLIGHT = 10_000;
 
 /**
  * The budget in force: QUICK_CATALOG_PRODUCTS_IN_FLIGHT, or the function secret of that name,
- * so it can be raised and measured on next (7 500 = three 2 500 rows) without a release.
+ * so it can be set and measured on next without a release (7 500 = three 2 500 rows; 4 000 =
+ * the budget before 2026-12-07, one at a time).
  */
 export function quickCatalogProductsInFlight(): number {
   const raw = (
