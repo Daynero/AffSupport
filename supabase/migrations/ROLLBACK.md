@@ -5045,3 +5045,12 @@ generate on its third segment at row 600). Undo: put the three checks back to `b
 and delete the migration's row, in
 `/Volumes/LaCie/DevData/Soty/fleur/b7-segments/rollback-20261231730000.sql`. The undo fails while
 any segment starting past row 399 exists; such a catalog has to be removed first.
+
+## 20261230695000 — the two functions of 20261230650000 are no one's to call
+
+Revokes EXECUTE on `private.count_catalog_restitch_lease_lapses()` and
+`private.catalog_restitch_lapse_pause(smallint)` from public, anon, authenticated and service_role.
+The trigger and the security-definer callers (`service_claim_restitch_job`,
+`requeue_silent_space_variant`) run them as before. Undo (not advised: it reopens them to anon):
+`grant execute on function private.count_catalog_restitch_lease_lapses() to public;` and the same
+for `private.catalog_restitch_lapse_pause(smallint)`.

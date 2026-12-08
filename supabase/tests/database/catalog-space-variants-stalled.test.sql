@@ -1,5 +1,5 @@
 begin;
-select plan(30);
+select plan(35);
 
 -- 057 T112 (20261226290000): a variation run of an R2 space whose agent went silent is closed by
 -- the sweep, so the variation gets its next attempt; a run that shows life, a live lease and a
@@ -75,6 +75,11 @@ select public.service_admit_space_catalog_variants(pg_temp.team(), pg_temp.owner
  array['05791120-0000-4000-8000-0000000000c0','05791120-0000-4000-8000-0000000000c1']::uuid[],
  public.service_space_catalog_variant_defaults(pg_temp.team(), pg_temp.owner()), repeat('d',64));
 
+-- A run silent because its computer slept is requeued on the same attempt, 24 times at most
+-- (20261230680000, tests/space-variant-sleep-sql.test.ts). This file proves the sweep's and the
+-- claim's own rule, which applies past that bound: every variation here has used its requeues.
+update private.space_catalog_variants set silent_requeues = 24 where set_id = pg_temp.set1();
+
 -- 1. A page's run that shows life is left alone ------------------------------------------------
 insert into seen select 'op0', to_jsonb(pg_temp.page_run(0)::text);
 insert into seen select 'out0', pg_temp.admit('process_output_'||(pg_temp.v('op0')#>>'{}'), repeat('b',64), 150, 'Clip restitched.mp4', 'agent_output');
@@ -136,6 +141,20 @@ select is(private.sweep_space_catalog_variant_runs(interval '0 seconds'), 1, 'wh
 select is(private.space_catalog_variant_state(pg_temp.variant(0)), 'failed', 'three silent runs leave the variation failed');
 select is(pg_temp.read() - 'catalogIntentId' - 'videoSetId' - 'outcome' - 'requestedCount' - 'registeredCount',
  '{"state":"unknown","variantsFailed":true}'::jsonb, 'the dialog is told a variation used its attempts, not that it retries');
+
+-- 7. Below the bound: sleep does not spend the attempt, an error of the video does ------------
+update private.space_catalog_variants set silent_requeues = 0 where set_id = pg_temp.set1() and ordinal = 1;
+insert into seen select 'op1d', to_jsonb(pg_temp.page_run(1)::text);
+select is((pg_temp.variant(1)).attempt, 2, 'the second variation''s next run is its second attempt');
+-- Its agent was alive and said the video failed.
+select public.service_transition_team_operation((pg_temp.v('op1d')#>>'{}')::uuid, 'failed', 'failed', 100, null, 'PROCESS_FAILED', false);
+select is(private.sweep_space_catalog_variant_runs(interval '0 seconds'), 0, 'a run its agent failed is not the sweep''s');
+select is((pg_temp.variant(1)).attempt||':'||(pg_temp.variant(1)).silent_requeues, '2:0',
+ 'a run its agent failed spends its attempt: the next one is the third');
+insert into seen select 'op1e', to_jsonb(pg_temp.page_run(1)::text);
+select is(private.sweep_space_catalog_variant_runs(interval '0 seconds'), 1, 'the third run, silent, is swept');
+select is((pg_temp.variant(1)).attempt||':'||(pg_temp.variant(1)).silent_requeues||':'||private.space_catalog_variant_state(pg_temp.variant(1)),
+ '2:1:pending', 'a computer gone silent does not spend it: the variation is back on its third attempt, not failed');
 
 -- 6. Finished runs and the schedule ------------------------------------------------------------
 select is((select count(*)::integer from public.team_operations o join private.space_catalog_variants v on v.operation_id=o.id
