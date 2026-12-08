@@ -37,6 +37,17 @@ export interface CatalogFeedUpdater {
    */
   variantCells?(item: ClaimedCatalog, count: number): Promise<string[] | null>;
   /**
+   * Valerii, 2026-12-08: the video cells of a round that swaps every segment (video creative) of
+   * an R2 catalog to its fresh re-stitches (null: no swap, the round keeps the current path).
+   * Each segment's rows take its new links in turn; `creativeLinks[k]` is segment k's own record
+   * in the layout; `swapId` is what begin_write and complete take as the swapped copy. All
+   * segments or none: anything off refuses the swap whole.
+   */
+  slotCells?(
+    item: ClaimedCatalog,
+    count: number
+  ): Promise<{ cells: string[]; swapId: string; creativeLinks: string[] } | null>;
+  /**
    * 057 T104: the video cells of a Launch's catalog of several videos or of pictures (null for
    * any other feed). Each row keeps the video its creative's block links now — read back from
    * the feed; one link over every row would mix the creatives up. A picture catalog's video
@@ -98,6 +109,35 @@ async function withCurrentVideoCells(
         )
       : row
   );
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** service_catalog_r2_slot_swap's offer, checked; null for anything that is not one. */
+function parseSlotSwap(data: unknown): { swapId: string; segments: SlotSegment[] } | null {
+  if (!isRecord(data) || typeof data.swapId !== 'string' || !UUID.test(data.swapId)) return null;
+  const list = data.segments;
+  if (!Array.isArray(list) || list.length < 1) return null;
+  const segments: SlotSegment[] = [];
+  for (const [index, entry] of list.entries()) {
+    if (
+      !isRecord(entry) ||
+      entry.segment !== index ||
+      typeof entry.materialId !== 'string' ||
+      !UUID.test(entry.materialId) ||
+      !Array.isArray(entry.urls) ||
+      entry.urls.length < 1 ||
+      !entry.urls.every(url => isCatalogVideoR2PublicUrl(url))
+    )
+      return null;
+    segments.push({ materialId: entry.materialId, urls: entry.urls as string[] });
+  }
+  return { swapId: data.swapId, segments };
+}
+
+interface SlotSegment {
+  materialId: string;
+  urls: string[];
 }
 
 export function createCatalogFeedUpdater(deps: {
@@ -185,6 +225,47 @@ export function createCatalogFeedUpdater(deps: {
       return Array.from({ length: count }, (_, index) =>
         index < kept.length ? kept[index]! : (links[index % links.length] as string)
       );
+    },
+
+    async slotCells(item, count) {
+      feedOf(item);
+      const result = await deps.service.rpc('service_catalog_r2_slot_swap', {
+        p_catalog: item.catalogId,
+        p_worker: deps.workerId
+      });
+      if (result.error) {
+        // The edge function may be deployed before the database function: no swap yet.
+        if (result.error.code === 'PGRST202' || result.error.code === '42883') return null;
+        throw new TeamFunctionError('DELIVERY_UNAVAILABLE', { retryable: true });
+      }
+      if (result.data === null || result.data === undefined) return null;
+      const refuse = (reason: string) => {
+        deps.log('[catalog-updater] slot swap refused', `${item.catalogId} ${reason}`);
+        return null;
+      };
+      const offer = parseSlotSwap(result.data);
+      if (!offer) return refuse('offer');
+      if (count !== item.productCount) return refuse('growth');
+      const layout = item.creatives;
+      if (layout?.kind === 'image') return refuse('image');
+      if (offer.segments.length !== (layout?.creatives.length ?? 1)) return refuse('segments');
+      if (layout && layout.rowCreatives.length !== count) return refuse('rows');
+      // Segment k is the layout's creative k: a swap for another creative would mix them up.
+      if (layout?.creatives.some((c, k) => c.materialId !== offer.segments[k]!.materialId))
+        return refuse('creative');
+      const seen = offer.segments.map(() => 0);
+      const cells: string[] = [];
+      for (let index = 0; index < count; index++) {
+        const k = layout ? layout.rowCreatives[index]! : 0;
+        const segment = offer.segments[k];
+        if (!segment) return refuse('row');
+        cells.push(segment.urls[seen[k]!++ % segment.urls.length]!);
+      }
+      return {
+        cells,
+        swapId: offer.swapId,
+        creativeLinks: offer.segments.map(segment => segment.urls[0]!)
+      };
     },
 
     async creativeCells(item, count) {

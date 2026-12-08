@@ -120,12 +120,20 @@ function feedRow(overrides: Record<string, unknown> = {}) {
 }
 
 function setup(
-  options: { rows?: unknown[]; legacyVideo?: boolean; variantLinks?: string[] | null } = {}
+  options: {
+    rows?: unknown[];
+    legacyVideo?: boolean;
+    variantLinks?: string[] | null;
+    slotSwap?: { data: unknown; error: { code?: string; message?: string } | null };
+  } = {}
 ) {
   const store = bucket();
   seed(store);
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
     // 057 T097: only a catalog of re-stitched variations has links here; every other feed null.
+    // Valerii: only a catalog whose every slot has a ready spare is offered a swap.
+    if (name === 'service_catalog_r2_slot_swap')
+      return options.slotSwap ?? { data: null, error: null };
     if (name === 'service_space_catalog_variant_links')
       return { data: options.variantLinks ?? null, error: null };
     if (name === 'service_prepare_catalog_nonvideo_update_context')
@@ -323,6 +331,136 @@ describe('an update of a feed catalog', () => {
       imageLink: 'https://img.test/a.png',
       ...extra
     }
+  });
+
+  // Valerii, 2026-12-08: a manual round of an R2 catalog of several creatives (or V>1) swaps
+  // every segment (video creative) to its fresh re-stitches, all of them or none.
+  const r2 = (n: number) => `https://catalog-videos-dev.test/v/${n.toString(16).repeat(32)}.mp4`;
+  const SWAP = '0b0b0b0b-0000-4000-8000-000000000001';
+  const creativeId = (k: number) => `0579103${k}-0000-4000-8000-000000000001`;
+  const offer = (urls: number[][], ids = urls.map((_, k) => creativeId(k))) => ({
+    data: {
+      swapId: SWAP,
+      segments: urls.map((list, segment) => ({
+        segment,
+        materialId: ids[segment],
+        urls: list.map(r2)
+      }))
+    },
+    error: null
+  });
+  /** A video layout of `rows[k]` rows per creative k, as a claimed row's snapshot fields. */
+  const blocks = (rows: number[]) => ({
+    product_count: rows.reduce((sum, n) => sum + n, 0),
+    ...snapshot({
+      ...creatives('video', rows.length),
+      _catalogRowCreatives: rows.flatMap((n, k) => Array.from({ length: n }, () => k))
+    })
+  });
+
+  it('a slot swap spreads each segment’s new copies over its own rows (Valerii)', async () => {
+    const f = setup({ slotSwap: offer([[1], [2, 3], [4, 5, 6]]) });
+    const item = parseClaimedCatalog(feedRow(blocks([100, 100, 100])))!;
+    const slot = await f.deps.feeds!.slotCells!(item, 300);
+    expect(slot).not.toBeNull();
+    expect(slot!.swapId).toBe(SWAP);
+    expect(slot!.creativeLinks).toEqual([r2(1), r2(2), r2(4)]);
+    expect(slot!.cells).toEqual([
+      ...Array.from({ length: 100 }, () => r2(1)),
+      ...Array.from({ length: 100 }, (_, p) => r2(2 + (p % 2))),
+      ...Array.from({ length: 100 }, (_, p) => r2(4 + (p % 3)))
+    ]);
+    expect(f.rpc).toHaveBeenCalledWith('service_catalog_r2_slot_swap', {
+      p_catalog: 'feed-catalog',
+      p_worker: 'worker'
+    });
+  });
+
+  it('a catalog without a layout is one segment, its rows take the copies in turn (Valerii)', async () => {
+    const f = setup({ slotSwap: offer([[1, 2, 3]]) });
+    const item = parseClaimedCatalog(feedRow({ product_count: 5 }))!;
+    expect(await f.deps.feeds!.slotCells!(item, 5)).toEqual({
+      cells: [r2(1), r2(2), r2(3), r2(1), r2(2)],
+      swapId: SWAP,
+      creativeLinks: [r2(1)]
+    });
+  });
+
+  it('growth, another segment count, another creative or a bad link means no swap (Valerii)', async () => {
+    const three = parseClaimedCatalog(feedRow(blocks([1, 1, 1])))!;
+    const refused = async (swap: { data: unknown; error: null }, count = 3, item = three) => {
+      const log = vi.fn();
+      const f = setup({ slotSwap: swap });
+      const feeds = createCatalogFeedUpdater({
+        store: f.store.r2,
+        service: { rpc: f.rpc } as never,
+        workerId: 'worker',
+        signal: new AbortController().signal,
+        log
+      });
+      expect(await feeds.slotCells!(item, count)).toBeNull();
+      expect(log).toHaveBeenCalledWith('[catalog-updater] slot swap refused', expect.any(String));
+    };
+    await refused(offer([[1], [2], [3]]), 4);
+    await refused(offer([[1], [2]]));
+    await refused(offer([[1], [2], [3], [4]]));
+    await refused(offer([[1], [2], [3]], [creativeId(1), creativeId(0), creativeId(2)]));
+    const bad = offer([[1], [2], [3]]);
+    bad.data.segments[1]!.urls = [`${r2(2)}?p=1`];
+    await refused(bad);
+    await refused({ data: { ...offer([[1], [2], [3]]).data, swapId: 'not-a-uuid' }, error: null });
+    const empty = offer([[1], [2], [3]]);
+    empty.data.segments[2]!.urls = [];
+    await refused(empty);
+    const shuffled = offer([[1], [2], [3]]);
+    shuffled.data.segments.reverse();
+    await refused(shuffled);
+    const pictures = parseClaimedCatalog(feedRow(snapshot(creatives('image', 2))))!;
+    await refused(offer([[1], [2]]), 3, pictures);
+  });
+
+  it('no offer or no database function yet means no swap; a failed call retries (Valerii)', async () => {
+    const item = parseClaimedCatalog(feedRow())!;
+    expect(await setup().deps.feeds!.slotCells!(item, 3)).toBeNull();
+    for (const code of ['PGRST202', '42883']) {
+      const missing = setup({ slotSwap: { data: null, error: { code, message: 'missing' } } });
+      expect(await missing.deps.feeds!.slotCells!(item, 3)).toBeNull();
+    }
+    const failing = setup({ slotSwap: { data: null, error: { message: 'timeout' } } });
+    await expect(failing.deps.feeds!.slotCells!(item, 3)).rejects.toMatchObject({
+      code: 'DELIVERY_UNAVAILABLE'
+    });
+  });
+
+  it('a round with a slot swap writes its cells and passes the swap as the swapped copy (Valerii)', async () => {
+    const f = setup({
+      rows: [feedRow({ ...blocks([2, 1]), spare_material_id: 'spare', spare_link: r2(9) })],
+      slotSwap: offer([[1, 2], [3]])
+    });
+    const resolveVideoLink = vi.fn();
+    const confirmVideoLink = vi.fn();
+    Object.assign(f.deps, { resolveVideoLink, confirmVideoLink });
+    const summary = await runCatalogUpdaterTick(f.deps, { budgetMs: 8000 });
+    expect(summary).toMatchObject({ updated: 1, failed: 0 });
+    expect(resolveVideoLink).not.toHaveBeenCalled();
+    expect(confirmVideoLink).not.toHaveBeenCalled();
+    expect(f.rpc).not.toHaveBeenCalledWith(
+      'service_space_catalog_variant_links',
+      expect.anything()
+    );
+    expect(
+      f
+        .feedRows()
+        .slice(2)
+        .map(row => row[VIDEO_COLUMN])
+    ).toEqual([r2(1), r2(2), r2(3)]);
+    const begin = vi.mocked(f.deps.beginWrite).mock.calls[0]![1];
+    expect(begin.swappedCopy).toBe(SWAP);
+    expect(begin.became.snapshot._catalogCreatives).toMatchObject([
+      { materialId: creativeId(0), link: r2(1), linkKind: 'r2' },
+      { materialId: creativeId(1), link: r2(3), linkKind: 'r2' }
+    ]);
+    expect(f.deps.complete).toHaveBeenCalledWith('feed-catalog', 1, SWAP, expect.anything());
   });
 
   it('a catalog of several videos keeps each block’s own video in a round (T103)', async () => {
