@@ -8,7 +8,15 @@ import { readSpaceR2Config, SpaceR2 } from '../_shared/r2-space.ts';
 import { CatalogVideoSpaceReader } from './space-reader.ts';
 import { TeamFunctionError, errorResponse } from '../_shared/errors.ts';
 import { handleCatalogVideoR2 } from './handler.ts';
-import { runCatalogVideoR2Worker } from './worker.ts';
+import { answerCatalogVideoR2Worker } from './worker.ts';
+
+/** Keeps a worker step running after its call is answered (beta per_worker and prod). */
+const runtime = (
+  globalThis as typeof globalThis & {
+    EdgeRuntime?: { waitUntil(task: Promise<unknown>): void };
+  }
+).EdgeRuntime;
+const background = runtime?.waitUntil ? (task: Promise<unknown>) => runtime?.waitUntil(task) : null;
 
 const environmentValues: Readonly<Record<string, string | undefined>> = {
   SUPABASE_URL: Deno.env.get('SUPABASE_URL'),
@@ -109,33 +117,36 @@ Deno.serve(async request => {
       siteUrl: env('WISHLY_SITE_URL') ?? '',
       authorize: async req => (await authorizeCaller(req, client)).userId,
       authorizeWorker: req => requireNamedWorkerSecret(req),
-      runWorker: async route =>
+      runWorker: async (route, { wait }) =>
         r2
-          ? runCatalogVideoR2Worker({
-              service: client,
-              r2,
-              enabled,
-              route,
-              chainNext: async () => {
-                const { error } = await client.rpc('service_catalog_video_r2_kick', {
-                  p_route: 'claim'
-                });
-                if (error) throw error;
+          ? answerCatalogVideoR2Worker(
+              {
+                service: client,
+                r2,
+                enabled,
+                route,
+                chainNext: async () => {
+                  const { error } = await client.rpc('service_catalog_video_r2_kick', {
+                    p_route: 'claim'
+                  });
+                  if (error) throw error;
+                },
+                driveFor: async (credential, signal) =>
+                  new GoogleDriveClient(await token(credential), (input, init) =>
+                    fetch(input, {
+                      ...init,
+                      signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])])
+                    })
+                  ),
+                ...(spaceBucket
+                  ? {
+                      spaceFor: async (teamId: string) =>
+                        new CatalogVideoSpaceReader(spaceBucket, teamId)
+                    }
+                  : {})
               },
-              driveFor: async (credential, signal) =>
-                new GoogleDriveClient(await token(credential), (input, init) =>
-                  fetch(input, {
-                    ...init,
-                    signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])])
-                  })
-                ),
-              ...(spaceBucket
-                ? {
-                    spaceFor: async (teamId: string) =>
-                      new CatalogVideoSpaceReader(spaceBucket, teamId)
-                  }
-                : {})
-            })
+              wait ? null : background
+            )
           : { disabled: true }
     });
   } catch (error) {

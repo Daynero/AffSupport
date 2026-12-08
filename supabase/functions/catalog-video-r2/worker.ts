@@ -419,12 +419,90 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
-export async function runCatalogVideoR2Worker(deps: CatalogVideoR2WorkerDeps): Promise<unknown> {
+/** A worker call admitted to this isolate's permit runs a step; one that is not is busy. */
+export type CatalogVideoR2WorkerStart =
+  { busy: true; retryAfterSeconds: number } | { step: Promise<unknown> };
+
+/** Takes the permit at once, before any await, so the caller knows busy from a running step. */
+export function startCatalogVideoR2Worker(
+  deps: CatalogVideoR2WorkerDeps
+): CatalogVideoR2WorkerStart {
   const release = PERMIT.acquire();
   if (!release) {
     if (deps.route === 'claim') turnedAway += 1;
     return { busy: true, retryAfterSeconds: 5 };
   }
+  return { step: runAdmitted(deps, release) };
+}
+
+export async function runCatalogVideoR2Worker(deps: CatalogVideoR2WorkerDeps): Promise<unknown> {
+  const started = startCatalogVideoR2Worker(deps);
+  return 'step' in started ? await started.step : started;
+}
+
+/**
+ * perf/r2-copy-busy (2026-12-08): the answer to the HTTP call that woke the worker. The step goes
+ * on in the background (`background`, EdgeRuntime.waitUntil) and the call is answered at once.
+ *
+ * Every wake reaches the worker through pg_net, and pg_net (0.20.4, beta and prod) sends its queue
+ * in batches: it takes the next batch only when every request of the current one has answered.
+ * A step answered at its end held its whole batch, so the chain it kicked, the next copy's steps
+ * and a launch's wake all waited for the slowest step in flight (beta, launch busy-d2d78af9:
+ * every copy request began 4-8 ms after a batch's answers, 5.2-8.7 s apart; a copy took 25-27 s
+ * of 5 steps instead of ~17). Answered at once, a batch lasts milliseconds and each copy goes at
+ * its own pace. A busy isolate still answers busy at once. Without a runtime that keeps a
+ * background task (tests, a bare Deno, a call by hand with ?wait=1), the call waits for its step.
+ *
+ * The runtime ends a retired isolate (CPU soft limit) early only once its requests are answered
+ * AND its waitUntil promises have settled (edge-runtime v1.74.3, supervisor `can_early_drop`), so
+ * a background step runs to its end as an answered-at-end request did; the hard CPU limit, wall
+ * clock and memory cut both alike. Each step says "started" and "ended" (or "failed") in the log
+ * under one id: a "started" without its end is a step the isolate was killed in.
+ */
+export async function answerCatalogVideoR2Worker(
+  deps: CatalogVideoR2WorkerDeps,
+  background: ((task: Promise<unknown>) => void) | null
+): Promise<unknown> {
+  const started = startCatalogVideoR2Worker(deps);
+  if (!('step' in started)) return started;
+  if (!background) return await started.step;
+  const id = crypto.randomUUID().slice(0, 8);
+  console.info('[catalog-video-r2] background step started', deps.route, id);
+  background(
+    started.step.then(
+      result => {
+        console.info(
+          '[catalog-video-r2] background step ended',
+          deps.route,
+          id,
+          stepOutcome(result)
+        );
+      },
+      error => {
+        console.error(
+          '[catalog-video-r2] background step failed',
+          deps.route,
+          id,
+          error instanceof TeamFunctionError
+            ? error.code
+            : error instanceof Error
+              ? error.message
+              : String(error)
+        );
+      }
+    )
+  );
+  return { started: true };
+}
+
+function stepOutcome(result: unknown): string {
+  if (!isRecord(result)) return 'done';
+  if (typeof result.outcome === 'string')
+    return typeof result.stage === 'string' ? `${result.outcome}:${result.stage}` : result.outcome;
+  return Object.keys(result)[0] ?? 'done';
+}
+
+async function runAdmitted(deps: CatalogVideoR2WorkerDeps, release: () => void): Promise<unknown> {
   const abort = new AbortController();
   const now = deps.now ?? Date.now;
   const startedAt = now();

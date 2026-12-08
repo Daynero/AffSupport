@@ -281,6 +281,22 @@ describe('catalog video R2 handler', () => {
         .error?.code
     ).toBe('INVALID_INPUT');
     expect(h.runWorker).toHaveBeenCalledTimes(2);
+    // pg_net's calls are answered at once; a call by hand may ask to wait for the step.
+    expect(h.runWorker.mock.calls).toEqual([
+      ['claim', { wait: false }],
+      ['sweep', { wait: false }]
+    ]);
+    expect(
+      (
+        await h.call(
+          'POST',
+          '/worker?wait=1',
+          { route: 'claim' },
+          { 'x-catalog-sync-secret': 's'.repeat(40) }
+        )
+      ).body.value
+    ).toEqual({ route: 'claim' });
+    expect(h.runWorker).toHaveBeenLastCalledWith('claim', { wait: true });
     const browser = await handleCatalogVideoR2(
       new Request(`${BASE}/worker`, {
         method: 'POST',

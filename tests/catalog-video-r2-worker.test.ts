@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  answerCatalogVideoR2Worker,
   runCatalogVideoR2Worker,
   type CatalogVideoR2WorkerDeps,
   type CatalogVideoDriveReader
@@ -485,6 +486,79 @@ describe('catalog video R2 worker', () => {
       idle: true
     });
     expect(after).not.toHaveBeenCalled();
+  });
+
+  it('answers the waking call at once and runs the step in the background (perf/r2-copy-busy)', async () => {
+    const h = harness({ sourceMd5: 'match' });
+    type Service = typeof h.deps.service;
+    let open!: () => void;
+    const gate = new Promise<void>(resolve => (open = resolve));
+    const service = {
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        if (name === 'service_catalog_video_r2_claim') await gate;
+        return h.deps.service.rpc(name, args);
+      }
+    } as Service;
+    const tasks: Promise<unknown>[] = [];
+    const background = (task: Promise<unknown>) => void tasks.push(task);
+    const chainNext = vi.fn(async () => undefined);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+
+    // pg_net's batch is not held by the step: the call is answered while its claim still waits.
+    expect(await answerCatalogVideoR2Worker({ ...h.deps, service, chainNext }, background)).toEqual(
+      { started: true }
+    );
+    expect(tasks).toHaveLength(1);
+    // A call landing on the isolate meanwhile is busy at once, and leaves no task behind.
+    expect(await answerCatalogVideoR2Worker({ ...h.deps, chainNext }, background)).toEqual({
+      busy: true,
+      retryAfterSeconds: 5
+    });
+    expect(tasks).toHaveLength(1);
+    open();
+    await tasks[0];
+    // The step went on to the end and handed on: its own chain and the claim it turned away.
+    expect(h.names()).toContain('ready');
+    expect(chainNext).toHaveBeenCalledTimes(2);
+    // Started and ended under one id: a start without its end is a step cut short.
+    const [startedLine, endedLine] = info.mock.calls;
+    expect(startedLine).toEqual([
+      '[catalog-video-r2] background step started',
+      'claim',
+      expect.stringMatching(/^[0-9a-f]{8}$/u)
+    ]);
+    expect(endedLine).toEqual([
+      '[catalog-video-r2] background step ended',
+      'claim',
+      startedLine![2],
+      'ready'
+    ]);
+    info.mockRestore();
+
+    // A step that fails in the background is said in the log, not lost.
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failing = {
+      rpc: async () => ({ data: null, error: { message: 'claim broke' } })
+    } as unknown as Service;
+    expect(await answerCatalogVideoR2Worker({ ...h.deps, service: failing }, background)).toEqual({
+      started: true
+    });
+    await tasks[1];
+    expect(logged).toHaveBeenCalledWith(
+      '[catalog-video-r2] background step failed',
+      'claim',
+      expect.stringMatching(/^[0-9a-f]{8}$/u),
+      'VIDEO_R2_PROVIDER_UNAVAILABLE'
+    );
+    logged.mockRestore();
+    vi.mocked(console.info).mockRestore();
+
+    // Without a runtime that keeps background work (or ?wait=1), the call waits for its step.
+    const nothing = { rpc: async () => ({ data: null, error: null }) } as unknown as Service;
+    expect(await answerCatalogVideoR2Worker({ ...h.deps, service: nothing }, null)).toEqual({
+      idle: true
+    });
   });
 
   it('copies a video in parts, verifies it, promotes it and marks it ready with the full hash', async () => {

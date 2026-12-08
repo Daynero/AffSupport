@@ -21,7 +21,11 @@ export interface CatalogVideoR2HandlerDeps {
   service: CatalogVideoR2Rpc;
   authorize(request: Request): Promise<string>;
   authorizeWorker(request: Request): Promise<void>;
-  runWorker(route: 'claim' | 'sweep'): Promise<unknown>;
+  /**
+   * `wait`: answer with the step's outcome instead of `{started: true}` (perf/r2-copy-busy); for a
+   * call by hand, `POST /worker?wait=1`. pg_net's calls never wait.
+   */
+  runWorker(route: 'claim' | 'sweep', options: { wait: boolean }): Promise<unknown>;
   /** Runtime gate: env `CATALOG_VIDEOS_ENABLED` and a complete, confirmed bucket configuration. */
   enabled: boolean;
   configuredOrigin: string | null;
@@ -78,7 +82,8 @@ export async function handleCatalogVideoR2(
       await deps.authorizeWorker(request);
       const route = parseCatalogVideoR2WorkerRoute(await bodyOf(request));
       if (!route) throw new TeamFunctionError('INVALID_INPUT');
-      return successResponse(await deps.runWorker(route), headers);
+      const wait = url.searchParams.get('wait') === '1';
+      return successResponse(await deps.runWorker(route, { wait }), headers);
     }
     const actor = await deps.authorize(request);
     const rpc = (name: string, parameters: Record<string, unknown>) =>
