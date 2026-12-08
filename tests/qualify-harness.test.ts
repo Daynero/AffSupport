@@ -35,6 +35,7 @@ import {
   verifySealedCase
 } from '../scripts/qualify/record.mjs';
 import { setAsideUnobserved } from '../scripts/qualify/run-case.mjs';
+import { publishedFile } from '../scripts/qualify/trust.mjs';
 import { runtimeSource } from '../scripts/qualify/runtime-source.mjs';
 import { readProof } from '../scripts/qualify/trust.mjs';
 import {
@@ -873,6 +874,40 @@ describe('qualification of a release, as one command', () => {
     expect(done.phases.trust.error).toBeUndefined();
   });
 
+  it('strips the bundled node while it is still signed, as the production packager does', async () => {
+    // The second hosted fixture build stopped here on all five builds: on macOS 15 a file
+    // codesign has unsigned is one strip refuses. The production packager had met it first.
+    for (const script of ['scripts/package-beta-mac.sh', 'scripts/package-mac.sh']) {
+      const packager = await readFile(script, 'utf8');
+      const runtime = '"$app/Contents/Resources/runtime/node"';
+      const stripped = packager.indexOf(`/usr/bin/strip -x ${runtime}`);
+      const unsigned = packager.indexOf(`codesign --remove-signature ${runtime}`);
+      expect(stripped).toBeGreaterThan(-1);
+      expect(unsigned).toBeGreaterThan(stripped);
+    }
+  });
+
+  it('finds a published package where a release keeps it, and refuses to guess', async () => {
+    const packages = path.join(root, 'release');
+    await put('release/Soty-v1.9.0-macOS-arm64.zip', 'a');
+    await put('release/x64/Soty-v1.9.0-macOS-x64.zip', 'b');
+    await put('release/x64/Soty-v1.9.0-macOS-x64.dmg', 'c');
+    await put('release/.trust-old/Soty-v1.9.0-macOS-x64.dmg', 'stale');
+    expect(publishedFile(packages, 'Soty-v1.9.0-macOS-arm64.zip')).toMatch(
+      /release\/Soty-v1\.9\.0-macOS-arm64\.zip$/u
+    );
+    expect(publishedFile(packages, 'Soty-v1.9.0-macOS-x64.dmg')).toMatch(
+      /release\/x64\/Soty-v1\.9\.0-macOS-x64\.dmg$/u
+    );
+    expect(() => publishedFile(packages, 'Soty-v1.9.0-macOS-arm64.dmg')).toThrow(
+      'QUALIFY_TRUST_PACKAGE_MISSING Soty-v1.9.0-macOS-arm64.dmg'
+    );
+    await put('release/arm64/Soty-v1.9.0-macOS-arm64.zip', 'another');
+    expect(() => publishedFile(packages, 'Soty-v1.9.0-macOS-arm64.zip')).toThrow(
+      'QUALIFY_TRUST_PACKAGE_AMBIGUOUS Soty-v1.9.0-macOS-arm64.zip'
+    );
+  });
+
   it('does only the hosted builds while the release still works on this Mac', async () => {
     const first = stand();
     const early = await go(first.run, { local: false });
@@ -911,13 +946,16 @@ describe('qualification of a release, as one command', () => {
     const refused = stand();
     await expect(
       runQualification({
-        options: { ...options, local: true, 'record-dir': path.join(root, 'records') },
+        options: { ...options, 'record-dir': path.join(root, 'records') },
         root: file,
         run: refused.run,
         log: quiet,
         sleep: noWait,
         portBusy: async () => false,
-        walkerAlive: (pid: number) => pid === 4242
+        walkerAlive: (pid: number) => pid === 4242,
+        stopWalker: async () => {
+          throw new Error('a walk with as much as this one is never stopped');
+        }
       })
     ).rejects.toThrow('QUALIFY_RELEASE_ALREADY_WALKING 4242');
     expect(refused.asked).toEqual([]);
@@ -932,15 +970,97 @@ describe('qualification of a release, as one command', () => {
       log: quiet,
       sleep: noWait,
       portBusy: async () => false,
-      walkerAlive: () => false
+      walkerAlive: () => false,
+      stopWalker: async () => {
+        throw new Error('a dead walk is not stopped');
+      }
     });
     expect(result.failed).toEqual([]);
     expect(taken.asked.length).toBeGreaterThan(0);
     expect(evidenceReader(file).list('walk.lock')).toEqual([]);
     // And the lock itself: held is held, given back is free.
-    const giveBack = takeWalk(file, () => true);
+    const giveBack = await takeWalk(file, { alive: () => true, stop: async () => undefined });
     giveBack();
     expect(evidenceReader(file).list('walk.lock')).toEqual([]);
+  });
+
+  it('signals nothing that is not a walk of a qualification, whatever a lock file names', () => {
+    // The stop that is used outside tests looks at the process itself before any signal.
+    const source = readFileSync('scripts/qualify/qualify-release.mjs', 'utf8');
+    const stop = source.slice(
+      source.indexOf('async function realStopWalker(pid) {'),
+      source.indexOf('export async function takeWalk(')
+    );
+    expect(stop.indexOf('if (!alive(pid)) return;')).toBeGreaterThan(0);
+    expect(stop.indexOf('if (!alive(pid)) return;')).toBeLessThan(stop.indexOf('process.kill('));
+    expect(stop).toContain('const alive = realWalkerAlive;');
+  });
+
+  it('lets the walk that brings this Mac take the place of one that only waits for hosted Macs', async () => {
+    const file = path.join(root, 'q');
+    await go(stand().run, { only: 'open' });
+    const hold = async (local: boolean) => {
+      await mkdir(path.join(file, 'walk.lock'), { recursive: true });
+      await writeFile(path.join(file, 'walk.lock', 'pid'), '4242\n');
+      if (local) await writeFile(path.join(file, 'walk.lock', 'local'), '');
+    };
+    const walkers = new Set([4242]);
+    const stopped: number[] = [];
+    const walkAs = (local: boolean) =>
+      runQualification({
+        options: { ...options, local, 'record-dir': path.join(root, 'records') },
+        root: file,
+        run: stand().run,
+        log: quiet,
+        sleep: noWait,
+        portBusy: async () => false,
+        walkerAlive: (pid: number) => walkers.has(pid),
+        stopWalker: async (pid: number) => {
+          stopped.push(pid);
+          walkers.delete(pid);
+        }
+      });
+
+    // The release's first walk waits for hosted builds; its second comes with the Mac.
+    await hold(false);
+    const second = await walkAs(true);
+    expect(stopped).toEqual([4242]);
+    expect(second.failed).toEqual([]);
+    expect(readState(file).phases.finish.status).toBe('done');
+
+    // A walk without the Mac never stops anyone, and neither does one that brings no more.
+    walkers.add(4242);
+    await hold(true);
+    await expect(walkAs(false)).rejects.toThrow('QUALIFY_RELEASE_ALREADY_WALKING 4242');
+    await expect(walkAs(true)).rejects.toThrow('QUALIFY_RELEASE_ALREADY_WALKING 4242');
+    await rm(path.join(file, 'walk.lock'), { recursive: true });
+    await hold(false);
+    await expect(walkAs(false)).rejects.toThrow('QUALIFY_RELEASE_ALREADY_WALKING 4242');
+    expect(stopped).toEqual([4242]);
+  });
+
+  it('names who holds the beta port while the local scenarios wait for it', async () => {
+    const file = path.join(root, 'q');
+    let checks = 0;
+    const seen: string[] = [];
+    const { run } = stand();
+    await runQualification({
+      options: { ...options, local: true, 'record-dir': path.join(root, 'records') },
+      root: file,
+      run,
+      log: quiet,
+      sleep: async () => {
+        const waiting = readState(file)?.phases.local.waiting;
+        if (waiting) seen.push(waiting);
+      },
+      // Busy twice, then free: the scenarios start, and nothing was asked to end.
+      portBusy: async () => (checks += 1) <= 2,
+      portHolder: () => 'SotyBetaAgent (pid 777)'
+    });
+    expect(seen).toContain('the beta agent port (43140), held by SotyBetaAgent (pid 777)');
+    const local = readState(file).phases.local;
+    expect(local.status).toBe('done');
+    expect(local.waiting).toBeUndefined();
   });
 
   it('asks for the hosted scenarios again when their run left nothing to read', async () => {

@@ -60,16 +60,19 @@ const NOTES =
 
 /** The draft of this name, or null. Anything of this name that is not such a draft is refused. */
 function draft(tag) {
-  let release;
+  let said;
   try {
-    release = JSON.parse(
-      gh(['release', 'view', tag, '--json', 'isDraft,isPrerelease,tagName'], {
-        stdio: ['ignore', 'pipe', 'ignore']
-      })
-    );
-  } catch {
-    return null;
+    said = gh(['release', 'view', tag, '--json', 'isDraft,isPrerelease,tagName'], {
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+  } catch (error) {
+    // «There is none» is an answer. Anything else GitHub says is not: a lookup that could
+    // not be made must never read as a draft that is gone, or as one that may be made.
+    const stderr = String(/** @type {{stderr?: unknown}} */ (error).stderr ?? '').trim();
+    if (/^release not found$/imu.test(stderr)) return null;
+    throw new Error(`QUALIFY_FIXTURES_LOOKUP_FAILED ${stderr.slice(0, 200)}`, { cause: error });
   }
+  const release = JSON.parse(said);
   if (!release.isDraft || !release.isPrerelease || release.tagName !== tag)
     throw new Error('QUALIFY_FIXTURES_NOT_A_FIXTURE_DRAFT');
   return release;
@@ -242,8 +245,9 @@ function fetchFixtures(root, tag) {
 
 function remove(tag) {
   if (!TAG.test(tag)) throw new Error('QUALIFY_FIXTURES_TAG_INVALID');
-  // Only ever the thing `open` or `create` made: a draft prerelease of this name.
-  if (!draft(tag)) throw new Error('QUALIFY_FIXTURES_NOT_A_FIXTURE_DRAFT');
+  // Only ever the thing `open` or `create` made: a draft prerelease of this name. A draft
+  // that is already gone is what was asked for, so deleting twice is not a failure.
+  if (!draft(tag)) return { deleted: tag, already: true };
   gh(['release', 'delete', tag, '--yes', '--cleanup-tag']);
   return { deleted: tag };
 }
