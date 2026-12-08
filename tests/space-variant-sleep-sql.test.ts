@@ -11,6 +11,7 @@ import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db
  * * 20261230680000: a variation whose computer slept mid-run keeps its attempt.
  */
 const REQUEUE = '20261230680000_space_variant_silent_run_requeue.sql';
+const LISTED = '20261230690000_quick_silent_stop_stays_listed.sql';
 const OWNER = 'c8300000-0000-4000-8000-000000000001';
 let db: TeamTestDb, team: string, delegation: string;
 
@@ -24,7 +25,7 @@ async function replica<T>(run: () => Promise<T>): Promise<T> {
 }
 
 beforeAll(async () => {
-  db = await createTeamTestDb({ throughMigration: REQUEUE });
+  db = await createTeamTestDb({ throughMigration: LISTED });
   await createUser(db, { id: OWNER, email: 'space-sleep@example.invalid' });
   await db.root('insert into public.admin_users(user_id)values($1)', [OWNER]);
   team = (
@@ -119,8 +120,27 @@ it('stops an R2 quick catalog after a week without its computer, not after six d
   const row = await receiptRow(attempt);
   expect(row.stoppedFor).toMatchObject({ code: 'AGENT_STALLED', silentDays: 7 });
   expect(await stop()).toBe(0);
+  // Every row of the batch was stopped: its card stays in the history and says so (beta, 08.12).
+  expect(await listed(attempt)).toMatchObject({ total: 1, ready: 0, active: 0, stopped: 1 });
+  // A batch the person canceled whole is still left out.
+  const { attempt: canceled } = await quickRow();
+  await db.root(
+    "update private.quick_catalog_rows set state='canceled',canceled_at=clock_timestamp() where attempt_id=$1",
+    [canceled]
+  );
+  expect(await listed(canceled)).toBeUndefined();
   await seen(1);
 });
+
+/** The history item of a quick batch, as its creator's page reads it. */
+const listed = async (attempt: string) =>
+  (
+    await db.asUser<{ v: { items: { id: string }[] } }>(
+      OWNER,
+      'select public.list_quick_catalog_attempts($1,50) v',
+      [team]
+    )
+  )[0]!.v.items.find(item => item.id === attempt);
 
 it('tells an R2 catalog round waiting for its spare video when the space was last seen', async () => {
   const catalog = crypto.randomUUID();
@@ -308,14 +328,16 @@ it('applies twice without changing the sweep, the claim or the presence again', 
           ||pg_get_functiondef('public.service_claim_space_catalog_variant(uuid,uuid,bytea,integer)'::regprocedure)
           ||pg_get_functiondef('public.get_launch(uuid,uuid,uuid)'::regprocedure)
           ||pg_get_functiondef('private.quick_catalog_receipt(uuid)'::regprocedure)
-          ||pg_get_functiondef('public.service_admit_space_catalog_variants(uuid,uuid,uuid,uuid,uuid,uuid[],jsonb,text)'::regprocedure)) d`
+          ||pg_get_functiondef('public.service_admit_space_catalog_variants(uuid,uuid,uuid,uuid,uuid,uuid[],jsonb,text)'::regprocedure)
+          ||pg_get_functiondef('public.list_quick_catalog_attempts(uuid,integer,timestamptz,uuid)'::regprocedure)) d`
       )
     )[0]!.d;
   const before = await definition();
   for (const file of [
     '20261230630000_launch_computer_presence.sql',
     '20261230670000_launch_videos_silent_week_stop.sql',
-    REQUEUE
+    REQUEUE,
+    LISTED
   ])
     await db.db.exec(readFileSync('supabase/migrations/' + file, 'utf8'));
   expect(await definition()).toBe(before);
