@@ -5146,6 +5146,33 @@ and delete the migration's row, in
 `/Volumes/LaCie/DevData/Soty/fleur/b7-segments/rollback-20261231730000.sql`. The undo fails while
 any segment starting past row 399 exists; such a catalog has to be removed first.
 
+## 20261231750000 — a catalog video part copied inside R2
+
+`private.catalog_video_r2_parts` takes `verified_by = 'server_copy'` with a null `sha256` and a
+quoted part MD5 as `etag`; `public.service_catalog_video_r2_part` takes such a part only for a copy
+of a space file; `public.service_catalog_video_r2_verification_advance` holds each copied part's
+digest to its ETag and, under `space-1`, the last MD5 to MD5 over the digests. Undo, in order:
+
+1. Set `CATALOG_VIDEOS_R2_SERVER_COPY=off` and wait until no copy in `planned`, `uploading` or
+   `verifying` holds a part with `verified_by = 'server_copy'`. The new function still finishes
+   those copies; an older one cannot read a part without a SHA-256.
+2. Re-create the two functions from `20261208130000` (part) and `20261226210000` (advance).
+3. The relaxed constraints may stay: nothing writes a copied part any more. To tighten them too,
+   delete the copied parts' rows first (only history once their copy is ready), then put back
+   `sha256 not null` and the two checks (`verified_by in ('provider_checksum', 'readback')`,
+   `sha256 ~ '^[0-9a-f]{64}$'`).
+4. Delete the migration's row; only then deploy an older `catalog-video-r2`.
+
+## 20261231760000 — a round no R2 spare serves neither orders one nor waits for it
+
+Adds `private.catalog_r2_spare_unserved(uuid)` and patches two functions at one seam each (marked
+`20261231760000`): `private.catalog_wants_restitch` (no spare is ordered for an R2 catalog of
+several creatives or variations) and `private.claim_catalog_updater_items` (a person's round of
+it is taken without waiting for a spare). Undo: recreate the two functions from their production
+bodies as they were before (saved with `pg_get_functiondef` on 2026-12-08), then drop the
+predicate. The migration writes no rows, so nothing else is to be put back; the next sync orders a
+spare for such catalogs again.
+
 ## 20261231800000 — the catalog manager finds every catalog's video set at once
 
 Adds `private.catalog_registry_video_set_ids(uuid)` (each catalog's set, found the four ways
@@ -5157,3 +5184,15 @@ unchanged. Undo: recreate `catalog_registry_video_generation` and the snapshot f
 before the change, then drop the two functions — all in
 `/Volumes/LaCie/DevData/Soty/fleur/bill-snapshot-hotfix/rollback-20261231800000.sql`. Undo
 20261231810000 first if it is undone too.
+
+## 20261231650000 — a draw of rows with different garment-and-colour pairs is set-based
+
+Replaces the body of `public.service_catalog_global_allocate(uuid,uuid,uuid,uuid,integer,bigint,text,jsonb)`
+(same signature, grants and settings). The row-by-row path and its 750 ms bound are gone; rows
+are matched to pictures in one statement. A row whose pair no usable picture shows is
+IMAGE_TEXT_PAIRING_CONFLICT; pictures held by other transactions are
+GLOBAL_IMAGE_ALLOCATION_UNKNOWN; GLOBAL_IMAGE_POOL_UNAVAILABLE only when no usable picture is
+left. Undo: run the function as `20261229000000_catalog_image_draw_waits_its_turn.sql` left it
+(`pg_get_functiondef` of a database still on that version, or 20261208100000's body with
+20261229000000's patch applied) as `create or replace`. Nothing is stored differently: recipes,
+assignments, issued slots and the journal are written as before.

@@ -79,7 +79,12 @@ export type CatalogVideoR2CopyState = (typeof CATALOG_VIDEO_R2_COPY_STATES)[numb
 export const CATALOG_VIDEO_R2_LINK_KINDS = ['drive', 'r2'] as const;
 export type CatalogVideoR2LinkKind = (typeof CATALOG_VIDEO_R2_LINK_KINDS)[number];
 
-export const CATALOG_VIDEO_R2_PART_VERIFICATIONS = ['provider_checksum', 'readback'] as const;
+/** `server_copy`: copied inside R2 from a space object (feat/r2-server-copy); never read back. */
+export const CATALOG_VIDEO_R2_PART_VERIFICATIONS = [
+  'provider_checksum',
+  'readback',
+  'server_copy'
+] as const;
 export type CatalogVideoR2PartVerification = (typeof CATALOG_VIDEO_R2_PART_VERIFICATIONS)[number];
 
 export const CATALOG_VIDEO_R2_WORKER_ROUTES = ['claim', 'sweep'] as const;
