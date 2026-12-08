@@ -451,6 +451,38 @@ describe('the qualification beside a release', () => {
     expect(lane.current()).toBeNull();
   });
 
+  it('hears a command the system would not start, which unheard would end the worker', async () => {
+    // As Node does when there are no more processes or files: a child without a
+    // pid, and the reason a tick later as an `error` -- thrown if nobody listens.
+    const child = Object.assign(new EventEmitter(), { pid: undefined });
+    const { lane, told } = await laneFor({
+      spawnProcess: (() => {
+        process.nextTick(() => child.emit('error', new Error('spawn node EAGAIN')));
+        return child;
+      }) as never
+    });
+    expect(await lane.start('initial')).toEqual({ started: false, reason: 'could-not-start' });
+    expect(told.events.map(event => event.type)).toEqual([
+      'qualification_skipped',
+      'attention_needed'
+    ]);
+    expect(String(told.events[1].payload.reason)).toContain('spawn node EAGAIN');
+    expect(lane.current()).toBeNull();
+  });
+
+  it('is not stopped by a journal that throws instead of refusing', async () => {
+    const { lane, spawned } = await laneFor({
+      journal: {
+        append: () => {
+          throw new Error('journal closed');
+        }
+      }
+    });
+    expect(await lane.start('initial')).toMatchObject({ started: true });
+    // How the walk ended is said to the same journal; that must not throw either.
+    expect(() => spawned.children[0].emit('exit', 1, null)).not.toThrow();
+  });
+
   itRequiring(
     posixHost,
     'really starts the command the runner checkout holds, and hears how it ended',
@@ -545,6 +577,29 @@ describe('the lane riding along the steps of a release', () => {
     const failure = { ok: false, error: { code: 'GATE_FAILED' } };
     const execute = qualificationBeside(lane, { ...plan, files })(async () => failure);
     expect(await execute('live_verify')).toBe(failure);
+    expect(lane.asked).toEqual([]);
+  });
+
+  it('lets no step pay for a lane that broke its promise not to throw', async () => {
+    const broken = {
+      start: (async () => {
+        throw new Error('a fault in the lane');
+      }) as never
+    };
+    const said = { ok: true };
+    const execute = qualificationBeside(broken, { ...plan, files })(async () => said);
+    expect(await execute('deploy')).toBe(said);
+    expect(await execute('live_verify')).toBe(said);
+
+    // Nor for a list of packages that could not be made.
+    const lane = recording();
+    const unlisted = qualificationBeside(lane, {
+      ...plan,
+      files: () => {
+        throw new Error('no artifacts');
+      }
+    })(async () => said);
+    expect(await unlisted('live_verify')).toBe(said);
     expect(lane.asked).toEqual([]);
   });
 
