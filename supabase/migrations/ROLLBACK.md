@@ -4855,3 +4855,15 @@ catalog: `offset 0` in its lateral) and `public.list_team_catalog_update_profile
 error asked only of a catalog with a job). Answers are unchanged. Undo: `alter function
 private.catalog_round_sets(uuid) rows 1000;` and recreate the two functions from their production
 bodies saved with `pg_get_functiondef` on 2026-12-08 (md5 `036d09ba…` and `90f72436…`).
+
+## 20261231800000 — the catalog manager finds every catalog's video set at once
+
+Adds `private.catalog_registry_video_set_ids(uuid)` (each catalog's set, found the four ways
+`catalog_registry_video_generation` looks, in its order, one pass over each source) and
+`private.catalog_registry_video_generation_of(uuid, uuid, uuid)` (the generation's body after its
+lookup, the set given); `private.catalog_registry_video_generation` keeps its lookup and answers
+through it, and `public.list_team_catalog_manager_snapshot` finds the sets together. Answers are
+unchanged. Undo: recreate `catalog_registry_video_generation` and the snapshot from their bodies
+before the change, then drop the two functions — all in
+`/Volumes/LaCie/DevData/Soty/fleur/bill-snapshot-hotfix/rollback-20261231800000.sql`. Undo
+20261231810000 first if it is undone too.
