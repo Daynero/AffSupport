@@ -51,10 +51,12 @@ export function useTeamRealtime(input: {
     let refreshing = false;
     let failedReads = 0;
     let refetchTimer: number | null = null;
+    let lastFlushAt = 0;
     const flush = async () => {
       refetchTimer = null;
       if (!active || refreshing || !dirty) return;
       dirty = false;
+      lastFlushAt = Date.now();
       const requestedDomains = [...domains];
       domains.clear();
       urgentDirty = false;
@@ -93,7 +95,11 @@ export function useTeamRealtime(input: {
         refetchTimer = null;
       }
       if (!active || refetchTimer !== null) return;
-      refetchTimer = window.setTimeout(() => void flush(), urgent ? 0 : 1_000);
+      // A launch's step is what someone is watching: shown at once when the screen has been
+      // quiet, and gathered like every other change while steps follow each other.
+      const fresh =
+        domains.size === 1 && domains.has('launches') && Date.now() - lastFlushAt >= 1_000;
+      refetchTimer = window.setTimeout(() => void flush(), urgent ? 0 : fresh ? 150 : 1_000);
     };
     const refetch = (domain: TeamRealtimeDomain | readonly TeamRealtimeDomain[] = 'all') => {
       if (!active) return;

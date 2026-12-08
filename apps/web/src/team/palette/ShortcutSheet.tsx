@@ -15,12 +15,13 @@ import { WORKSPACE_SHORTCUTS, shortcutKeys, type Shortcut } from './shortcuts';
 const SCOPE_LABEL: Record<Shortcut['scope'], TranslationKey> = {
   workspace: 'shortcutScopeWorkspace',
   explorer: 'shortcutScopeExplorer',
-  task: 'shortcutScopeTask'
+  task: 'shortcutScopeTask',
+  launch: 'shortcutScopeLaunch'
 };
 
 export function ShortcutSheet({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
-  const scopes: Array<Shortcut['scope']> = ['workspace', 'explorer', 'task'];
+  const scopes: Array<Shortcut['scope']> = ['workspace', 'explorer', 'task', 'launch'];
 
   return (
     <Modal

@@ -276,6 +276,23 @@ describe('team Realtime invalidation', () => {
     view.unmount();
   });
 
+  it('shows a launch step at once after quiet, and gathers steps that follow each other', async () => {
+    const onRefetch = vi.fn(async () => {});
+    const view = renderHook(() => useTeamRealtime({ teamId: 'team-1', onRefetch }));
+    act(() => status('SUBSCRIBED'));
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    onRefetch.mockClear();
+    act(() => events.get('team_launch_signals')!());
+    await act(async () => vi.advanceTimersByTimeAsync(150));
+    expect(onRefetch).toHaveBeenCalledTimes(1);
+    act(() => events.get('team_launch_signals')!());
+    await act(async () => vi.advanceTimersByTimeAsync(150));
+    expect(onRefetch).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(850));
+    expect(onRefetch).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
   it('does not let an older catalog response clear a newer invalidation', async () => {
     const team: TeamContextSnapshot = {
       id: '21000000-0000-4000-8000-000000000002',

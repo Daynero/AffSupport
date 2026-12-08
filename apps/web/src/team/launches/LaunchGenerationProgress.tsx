@@ -16,6 +16,7 @@ import {
   rememberLaunchProgress
 } from './progress';
 import { restitchSettingsError, restitchMediaError } from './recovery';
+import { parseComputerPresence, useComputerWait } from './computerWait';
 import { useLaunchElapsed } from './useLaunchElapsed';
 import { useLaunchProgressWatch } from './useLaunchProgressWatch';
 import { useSustained } from '../../lib/useSustained';
@@ -58,10 +59,18 @@ export function LaunchGenerationProgress({
   requestErrorDefinitive = false,
   retryActions,
   creativeAliases,
-  space = false
+  space = false,
+  sotyAway = false
 }: {
   /** 057 T119: an R2 space's Launch: its variations' wait reason is said, with its door. */
   space?: boolean;
+  /**
+   * The open page's passes found no Soty on this computer, or lost it with runs in its hands
+   * (useSpaceCatalogVariantRunner), for five seconds by now. Known before the server has any
+   * word on the computer: the videos are said to wait for it instead of being counted as if
+   * they were made.
+   */
+  sotyAway?: boolean;
   /** 062: creatives in order, to name the video whose restitch failed. */
   creativeAliases?: readonly string[];
   onOpenRestitchSettings?: () => void;
@@ -239,6 +248,29 @@ export function LaunchGenerationProgress({
     canonicalCancellationPending && onRefresh ? `${teamId ?? ''}:${generation!.id}` : undefined,
     space && !activeRestitch && (current?.state === 'accepted' || current?.state === 'running')
   );
+  // The server's own reason («nothing makes them») is said as it is; short of one, a quiet
+  // computer is waited for out loud instead of spun for.
+  // The server names the computer for the sets it hands to one itself; a space's own sets are
+  // made from the open page and carry no word, so there the local sign of life counts.
+  const presence = parseComputerPresence((current as { computer?: unknown } | null)?.computer);
+  const videosPending = Boolean(
+    (space || presence) &&
+    teamId &&
+    !cancelling &&
+    videoGeneration &&
+    ['accepted', 'preparing'].includes(videoGeneration.state) &&
+    !videoGeneration.waitReason &&
+    videoGeneration.registeredCount < videoGeneration.requestedCount
+  );
+  const quietWait = useComputerWait({
+    teamId: teamId ?? '',
+    pending: videosPending,
+    made: `${videoGeneration?.setId ?? ''}:${videoGeneration?.registeredCount ?? 0}`,
+    presence
+  });
+  // The page's own passes are the first to know that Soty is not there (owner, 2026-12-07).
+  const computerWait = videosPending && sotyAway ? (quietWait ?? 'waiting') : quietWait;
+  const nobodyMaking = Boolean(computerWait || (space && videoGeneration?.waitReason));
   const lostTouch = disconnected || watch.readFailed;
   // A short outage clears by itself: keep the last confirmed state and say so calmly.
   // Only a sustained one asks the user to check and retry. A refused read gets the same
@@ -329,7 +361,9 @@ export function LaunchGenerationProgress({
       ? t('teamAuditCanceled')
       : uncertain || needsAttention
         ? t('launchesProgressLastConfirmed', { stage: confirmedAction })
-        : confirmedAction;
+        : computerWait
+          ? t('computerWaitTitle')
+          : confirmedAction;
   const currentIndex = stages.findIndex(
     entry => entry.state === 'active' || entry.state === 'attention'
   );
@@ -434,6 +468,7 @@ export function LaunchGenerationProgress({
           !cancelling &&
           !uncertain &&
           !needsAttention &&
+          !nobodyMaking &&
           (videoGeneration?.state !== 'unknown' || checkingVideoResult)
         }
         stepsLabel={t('launchesSteps')}
@@ -452,6 +487,14 @@ export function LaunchGenerationProgress({
                 ? ` · ${t('teamAuditCanceled')}`
                 : ''}
         </p>
+      )}
+      {computerWait && teamId && (
+        <div className="flex flex-col items-start gap-2" role="status">
+          <p className="team-inline-note m-0">
+            {t(computerWait === 'silent' ? 'computerSilent' : 'computerWaiting')}
+          </p>
+          <CatalogFixButton teamId={teamId} code="AGENT_REQUIRED" />
+        </div>
       )}
       {space && teamId && videoGeneration?.waitReason && videoGeneration.state === 'preparing' && (
         <div className="flex flex-col items-start gap-2" role="status">

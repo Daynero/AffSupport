@@ -39,6 +39,11 @@ const loadEditor: LaunchEditorLoader = () => {
   return loadingEditor;
 };
 
+/** A failure is left to the editor's own load, which reports it. */
+export function preloadLaunchEditor(): void {
+  void loadEditor().catch(() => undefined);
+}
+
 export function DeferredLaunchEditor({
   loader = loadEditor,
   ...props

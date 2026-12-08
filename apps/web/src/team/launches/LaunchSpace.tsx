@@ -60,7 +60,8 @@ import { TaskDateFilterControl } from '../tasks/TaskDateFilter';
 import { TaskFiltersButton } from '../tasks/TaskFiltersButton';
 import { encodeDateFilter, parseStoredDateFilter, type TaskDateFilter } from '../tasks/useTasks';
 import { boundedText, persistedViewKey, usePersistedState } from '../persistedView';
-import { QuickCatalogs, useQuickCatalogCancellation } from './QuickCatalogs';
+import { DeferredQuickCatalogs, preloadQuickCatalogs } from './DeferredQuickCatalogs';
+import { useQuickCatalogCancellation } from './quickCatalogCancel';
 import { QuickCatalogList } from './QuickCatalogList';
 import { LaunchNameSettings } from './LaunchNameSettings';
 import { LaunchCard } from './LaunchCard';
@@ -387,8 +388,11 @@ function LaunchSpaceContent({
   // does the answer the catalog shelf's R2 switch waits for, which otherwise appeared a beat
   // after the shelf (next QA 2026-11-21).
   useEffect(() => {
+    // Opened straight onto a launch, there is no board to read first.
+    if (open) preloadLaunchSession();
     const timer = window.setTimeout(() => {
       preloadLaunchSession();
+      preloadQuickCatalogs();
       prefetchCatalogVideoR2Availability(teamId, teamApi.catalogVideoR2);
     }, 1_500);
     return () => window.clearTimeout(timer);
@@ -1324,7 +1328,7 @@ function LaunchSpaceContent({
         )}
       </Reveal>
       {showQuickCatalogs !== false && actorId && (
-        <QuickCatalogs
+        <DeferredQuickCatalogs
           key={
             typeof showQuickCatalogs === 'string'
               ? showQuickCatalogs
