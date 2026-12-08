@@ -45,7 +45,8 @@ export function DeferredQuickCatalogs(props: ComponentProps<Dialog>) {
   }, [Dialog, attempt]);
   if (Dialog) return <Dialog {...props} />;
   return (
-    <Modal title={t('quickCatalogs')} onClose={props.onClose}>
+    // Closed before the form arrived: nothing was sent.
+    <Modal title={t('quickCatalogs')} onClose={() => props.onClose({ unsent: true })}>
       {failed ? (
         <ErrorState
           title={t('quickCatalogs')}
