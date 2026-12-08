@@ -4920,3 +4920,20 @@ that does not end in `/catalog-updater` is a warning too. Undo: run the
 `create function private.wake_quick_catalog_drain()` of
 `20261230310000_quick_catalog_drain_route.sql` again as `create or replace`. Nothing else
 changes; the callers never see either version fail.
+
+## 20261230390000 — a Launch wake is held back only while another one is on its way
+
+Adds `private.recovery_route_wakes.pass_started_at` and replaces three bodies (same signatures and
+grants): `public.service_wake_launch_recovery(boolean, boolean)` holds a wake back only while
+another one is on its way (until its pass begins, at most 10 s) instead of for 2 s;
+`public.service_settle_launch_authority_losses(integer)` (20261201175000's body) first marks the
+pass's start; `private.catalog_video_r2_ready_wakes_waiters()` no longer reads the 2 s window
+itself. Undo, in this order: run the `create function public.service_wake_launch_recovery` of
+`20261230300000_launch_catalog_drain_wake.sql` as `create or replace`, the
+`create function public.service_settle_launch_authority_losses` of
+`20261201175000_launch_authority_loss_settlement.sql` as `create or replace`, and the
+`create or replace function private.catalog_video_r2_ready_wakes_waiters()` of
+`20261230360000_copy_ready_wakes_waiting_launch.sql`; then
+`alter table private.recovery_route_wakes drop column pass_started_at`. After the undo, a copy
+that turns ready within 2 s of the last Launch wake waits for the 10 s safety net again (beta
+ab4: 13.1 s).

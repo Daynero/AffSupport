@@ -264,34 +264,52 @@ it('a row that yields after its variation landed during its pass is due again at
   expect(await rowWaits(quiet.attempt)).toBe(true);
 });
 
-it('wakes the next Launch pass only when a catalog is due, at most once per 2 s', async () => {
+const launchWake = async (args = '') =>
+  (
+    await db.root<{ woke: boolean }>(`select public.service_wake_launch_recovery(${args}) woke`)
+  )[0]!.woke;
+/** What every /launches/recover pass does first, before it lists the queue (20261230390000). */
+const passStarts = () => db.root('select public.service_settle_launch_authority_losses(3)');
+
+it('wakes the next Launch pass only when a catalog is due, one wake on its way at a time', async () => {
   const listing = async (due: boolean) =>
     db.root(
       `create or replace function public.service_list_launch_catalog_recovery(p_limit integer default 3) returns jsonb language sql stable set search_path='' as $$ select ${due ? `jsonb_build_array(jsonb_build_object('generationId', gen_random_uuid()))` : `'[]'::jsonb`} $$`
     );
-  const wake = async (args = '') =>
-    (
-      await db.root<{ woke: boolean }>(`select public.service_wake_launch_recovery(${args}) woke`)
-    )[0]!.woke;
+  await db.root("delete from private.recovery_route_wakes where route='launch'");
 
   await listing(false);
-  expect(await wake()).toBe(false);
-  expect(await wake('p_accepted => true')).toBe(false);
+  expect(await launchWake()).toBe(false);
+  expect(await launchWake('p_accepted => true')).toBe(false);
   expect(await wakes('launch')).toBe(0);
 
   await listing(true);
-  expect(await wake()).toBe(true);
-  // Passes ending together: one wake.
-  expect(await wake()).toBe(false);
+  expect(await launchWake()).toBe(true);
+  // Passes ending together: one wake, and none more while it is on its way.
+  expect(await launchWake()).toBe(false);
+  expect(await launchWake('p_fan_out => true')).toBe(false);
   // A Launch just accepted is never left to the cron.
-  expect(await wake('p_accepted => true')).toBe(true);
+  expect(await launchWake('p_accepted => true')).toBe(true);
+  expect(await launchWake()).toBe(false);
   expect(await wakes('launch')).toBe(2);
 
-  await db.root(
-    "update private.recovery_route_wakes set woken_at=clock_timestamp()-interval '3 seconds' where route='launch'"
-  );
-  expect(await wake('p_fan_out => true')).toBe(true);
+  // The pass begins: the next wake goes out at once, however soon after the last one.
+  await passStarts();
+  expect(await launchWake('p_fan_out => true')).toBe(true);
   expect(await wakes('launch')).toBe(3);
+
+  // A wake lost on its way (no pass began after it) holds the route back for 10 s, not until
+  // the safety net.
+  await db.root(
+    "update private.recovery_route_wakes set woken_at=clock_timestamp()-interval '9 seconds', pass_started_at=clock_timestamp()-interval '30 seconds' where route='launch'"
+  );
+  expect(await launchWake()).toBe(false);
+  await db.root(
+    "update private.recovery_route_wakes set woken_at=clock_timestamp()-interval '11 seconds' where route='launch'"
+  );
+  expect(await launchWake()).toBe(true);
+  expect(await wakes('launch')).toBe(4);
+  await listing(false);
 });
 
 async function batch(products: number[]) {
@@ -684,15 +702,16 @@ it('wakes the drain and the Launch route when a video copy turns ready, not the 
       1, 1, 0
     ]);
 
-    // Eight copies of one batch turning ready together: the drain at most once a second and the
-    // Launch route (still due here, nothing takes it) at most once in 2 s, not eight times each
-    // (the bounds follow how long this loop took, so a slow machine cannot fail them).
+    // Eight copies of one batch turning ready together: the drain at most once a second, and the
+    // Launch route (still due here, no pass begins) not again while its wake is on its way, up
+    // to 10 s (20261230390000), not eight times each. The bounds follow how long this loop
+    // took, so a slow machine cannot fail them.
     const started = Date.now();
     for (let i = 0; i < 8; i++) await ready(await copy());
     const seconds = (Date.now() - started) / 1000;
     expect((await wakes('quick')) - 1).toBeLessThanOrEqual(Math.min(8, Math.floor(seconds) + 1));
     expect((await wakes('launch')) - 1).toBeLessThanOrEqual(
-      Math.min(8, Math.floor(seconds / 2) + 1)
+      Math.min(8, Math.floor(seconds / 10))
     );
 
     // An update round of the space waiting (its spare's public copy): the updater, as before.
@@ -751,14 +770,15 @@ it('a Launch parked accepted for its videos is made due and woken when its copy 
     expect(await due()).toEqual({ [waiting]: true, [backingOff]: false, [held]: false });
     expect(await wakes('launch')).toBe(1);
 
-    // Due and free already (the wake was lost): the next copy wakes the route again once its
-    // 2 s have passed, and not before.
+    // Due and free already (the wake was lost): the next copy wakes the route again, and the
+    // one after it not while that wake is on its way (20261230390000: up to 10 s, or until a
+    // pass begins).
     await db.root("delete from private.recovery_route_wakes where route='launch'");
     await ready(await copy());
     expect(await wakes('launch')).toBe(2);
     const started = Date.now();
     await ready(await copy());
-    if (Date.now() - started < 1_500) expect(await wakes('launch')).toBe(2);
+    if (Date.now() - started < 9_000) expect(await wakes('launch')).toBe(2);
 
     // Nothing of the space waits: nothing is woken.
     await db.root('set session_replication_role = replica');
@@ -770,6 +790,71 @@ it('a Launch parked accepted for its videos is made due and woken when its copy 
     await db.root("delete from private.recovery_route_wakes where route='launch'");
     await ready(await copy());
     expect(await wakes('launch')).toBe(2);
+    await listRecovery(null);
+  });
+});
+
+/**
+ * 20261230390000. perf-bench on beta (pair a4b7da5c / 397b83cd, launch ab4): the pass woken for
+ * a launch's second copy (drive-ops 05:58:09.66) found the third still copying and parked the
+ * generation accepted for 15 s. The third turned ready at 05:58:11.289, 1.6 s after that wake,
+ * inside the route's 2 s throttle. The wake was dropped, and the next pass came from the 10 s
+ * safety net at 05:58:24.26: 13.1 s idle in a 92.6 s launch.
+ */
+it('a copy ready 1.6 s after the last Launch wake wakes the route when that pass has begun (ab4)', async () => {
+  await onlyTheWakeTrigger(async () => {
+    await db.root("delete from private.recovery_route_wakes where route='launch'");
+    const generation = await bareGeneration('accepted');
+    const park = async () => {
+      await db.root('set session_replication_role = replica');
+      try {
+        await db.root(
+          "update public.team_launch_generations set stage='catalog_planning',next_attempt_at=clock_timestamp()+interval '15 seconds' where id=$1",
+          [generation]
+        );
+      } finally {
+        await db.root('set session_replication_role = origin');
+      }
+    };
+    const due = async () =>
+      (
+        await db.root<{ due: boolean }>(
+          'select next_attempt_at<=clock_timestamp() due from public.team_launch_generations where id=$1',
+          [generation]
+        )
+      )[0]!.due;
+    await listRecovery(generation);
+
+    // The second copy turns ready: the parked Launch is made due and the route woken.
+    await park();
+    await ready(await copy());
+    expect(await due()).toBe(true);
+    expect(await wakes('launch')).toBe(1);
+
+    // Before its pass begins, another copy holds back: the pass on its way lists after it.
+    await park();
+    await ready(await copy());
+    expect(await due()).toBe(true);
+    expect(await wakes('launch')).toBe(1);
+
+    // 1.6 s later the pass has begun, found a copy still copying and parked the Launch again.
+    await db.root(
+      "update private.recovery_route_wakes set woken_at=clock_timestamp()-interval '1.6 seconds' where route='launch'"
+    );
+    await passStarts();
+    await park();
+
+    // The third copy turns ready: a pass now, not the safety net's 10-20 s later.
+    await ready(await copy());
+    expect(await due()).toBe(true);
+    expect(await wakes('launch')).toBe(2);
+
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root('delete from public.team_launch_generations where id=$1', [generation]);
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
     await listRecovery(null);
   });
 });

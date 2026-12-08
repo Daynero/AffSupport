@@ -511,14 +511,15 @@ type LaunchRecoveryItem = { teamId: string; generationId: string; actorId: strin
 
 /**
  * Wakes the recovery route now instead of leaving a due Launch catalog to the per-minute cron
- * (migration 20261230300000). The database wakes it only when a Launch catalog is due, at most
- * once per 2 s.
+ * (migration 20261230300000). The database wakes it only when a Launch catalog is due, and not
+ * while another wake is on its way: until that wake's pass begins
+ * (service_settle_launch_authority_losses), at most 10 s (20261230390000).
  * - `fanOut`: a second pass beside this one, for a backlog larger than this pass's lanes; refused
  *   while six generations already run.
  * - `accepted`: a Launch was just accepted (production, 14 days to 2026-12-07: the executor
  *   started p50 31 s, p90 62 s after acceptance — the cron's wait — and a Drive launch's
- *   re-stitch set is only made once it starts). Not held back by the 2 s throttle: acceptances
- *   are one per click.
+ *   re-stitch set is only made once it starts). Never held back by a wake on its way:
+ *   acceptances are one per click.
  * Best effort: the minute cron is still there.
  */
 export async function wakeLaunchRecovery(

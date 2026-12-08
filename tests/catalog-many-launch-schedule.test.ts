@@ -12,9 +12,10 @@ import { ScheduleSim } from './support/schedule-sim';
  * The world: N Launch catalogs due at once, each `WORK_MS` of work under its generation lease
  * (LAUNCH_BUSY to anyone else), every RPC 30 ms. Acceptance wakes one recovery pass at 0.5 s
  * (`invoke_catalog_updater_worker`); the per-minute cron fires at 30 s, 90 s, …; a wake is a
- * pass 0.5 s later, at most one per 2 s, a fan-out wake refused while six generations run
- * (20261230300000). `legacy` is the pass before this change: three listed, made one by one,
- * no wake after.
+ * pass 0.5 s later, a fan-out wake refused while six generations run (20261230300000), and a
+ * wake held back while another one is on its way: until its pass begins (the authority
+ * settlement every pass calls first), at most 10 s (20261230390000). `legacy` is the pass before
+ * this change: three listed, made one by one, no wake after.
  */
 const WORK_MS = 8_000;
 const RPC_MS = 30;
@@ -49,6 +50,7 @@ async function bulkLaunch(n: number, mode: 'legacy' | 'lanes') {
     finishedAt: null as number | null
   }));
   let lastWake = -Infinity;
+  let passStartedAt = -Infinity;
   let passes = 0;
   const due = () => generations.filter(g => g.finishedAt === null && g.leasedUntil <= sim.now);
   const running = () =>
@@ -56,7 +58,10 @@ async function bulkLaunch(n: number, mode: 'legacy' | 'lanes') {
   const service = {
     rpc: async (name: string, args: Record<string, unknown>) => {
       await sim.sleep(RPC_MS);
-      if (name === 'service_settle_launch_authority_losses') return { data: 0, error: null };
+      if (name === 'service_settle_launch_authority_losses') {
+        if (lastWake > passStartedAt) passStartedAt = sim.now;
+        return { data: 0, error: null };
+      }
       if (name === 'service_list_launch_catalog_recovery')
         return {
           data: due()
@@ -67,7 +72,8 @@ async function bulkLaunch(n: number, mode: 'legacy' | 'lanes') {
       if (name === 'service_wake_launch_recovery') {
         if (due().length === 0) return { data: false, error: null };
         if (args.p_fan_out === true && running() >= 6) return { data: false, error: null };
-        if (sim.now - lastWake < 2_000) return { data: false, error: null };
+        if (sim.now - lastWake < 10_000 && lastWake > passStartedAt)
+          return { data: false, error: null };
         lastWake = sim.now;
         sim.later(WAKE_MS, pass);
         return { data: true, error: null };
