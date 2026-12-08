@@ -2665,13 +2665,15 @@ export const en = {
   teamCompressBeside: 'Beside the original',
   teamCompressToFolder: 'Into a folder',
   teamCompressLocal: 'Locally on this computer',
+  teamCompressKeptBesideCatalog:
+    '{name}: a catalog uses this video. The original is unchanged; the compressed copy is saved beside it.',
   teamCompressLocalSaved: 'Saved locally: {name}',
   teamCompressLocalAsk: 'Soty asks for a folder once, as the compression starts',
   teamCompressLocalChange: 'Choose another folder',
   teamCompressLocalTooOld: 'Needs a newer Soty app on this computer',
   teamCompressOverwrite: 'Overwrite the original',
   teamCompressOverwriteR2:
-    'Replaced only after a successful compression. Tasks, catalogs and transcripts stay attached. The old version is not kept.',
+    'Replaced only after a successful compression. Tasks and transcripts stay attached. The old version is not kept. A video used by a catalog is not replaced: the copy is saved beside it.',
   teamCompressOverwriteHint:
     'Replaced only after a successful compression; transcripts stay attached, the modified date updates.',
   teamCompressStart: 'Compress ({count})',

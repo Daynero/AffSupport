@@ -45,6 +45,7 @@ function fakeWorld(
     commit?: Commit;
     versionOf?: string | null;
     folderNames?: string[];
+    inCatalog?: boolean;
   } = {}
 ) {
   const state = {
@@ -107,6 +108,8 @@ function fakeWorld(
               : ['Elsewhere.mp4']
         };
       }
+      case 'service_space_material_in_live_catalog':
+        return options.inCatalog === true;
       case 'service_start_team_operation':
         return [{ operation_id: OPERATION, state: 'pending', reused: false }];
       case 'service_set_team_operation_intent':
@@ -303,6 +306,22 @@ describe('R2 overwrite: /process/start', () => {
       order.indexOf('service_transition_team_operation')
     );
     expect(world.state.binds).toBe(1);
+  });
+
+  it('a video a live catalog needs is kept: the run opens as a copy beside it', async () => {
+    const world = fakeWorld({ inCatalog: true });
+    await startSpaceProcess(parseProcessStartCommand(overwriteBody), deps(world.rpc, null, ACTOR));
+    expect(
+      world.rpc.mock.calls.find(call => call[0] === 'service_space_material_in_live_catalog')?.[1]
+    ).toEqual({ p_team: TEAM, p_material: SOURCE, p_actor: ACTOR });
+    // Beside the source, named as the dialog names a copy, with no overwrite intent at all.
+    const start = world.rpc.mock.calls.find(call => call[0] === 'service_start_team_operation')!;
+    expect(start[1]).toMatchObject({ p_destination_folder: FOLDER });
+    expect(world.state.intents[0]).toMatchObject({
+      p_expected_name: 'Clip_1 (2).mp4',
+      p_version_of_material: null
+    });
+    expect(world.state.binds).toBe(0);
   });
 
   it('a name ending that another file holds takes a free name beside it', async () => {

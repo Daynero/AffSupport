@@ -35,6 +35,10 @@
  * moved on meanwhile (trashed, or replaced by another run) is SOURCE_CHANGED and keeps its bytes.
  * No agent change: the agent uploads and finalizes exactly as for a copy.
  *
+ * A video a live catalog needs is never overwritten (20261231400000): its catalog links a public
+ * copy of the content it has now. Such a run opens as a copy beside the source, named as the
+ * dialog names a copy; one whose catalog appeared while it ran is kept beside it by the commit.
+ *
  * Not on R2 yet, refused at start: a run of any other tool over its own source
  * (STORAGE_BACKEND_MISMATCH) and the retired translation. A catalog variation is opened by its own
  * route (`/catalog-variants/run`, catalog-variants.ts, T094), never here.
@@ -250,6 +254,13 @@ function parseSourceFacts(value: unknown): SourceFacts {
 }
 
 /** The source's folder's names without the source's own: the name it replaces is its to keep. */
+/** The name a compressed copy takes in the dialog: `<stem>_1.mp4`, when it asked for the source's own. */
+function copyNameBeside(outputName: string, sourceName: string): string {
+  if (outputName.toLowerCase() !== sourceName.toLowerCase()) return outputName;
+  const dot = outputName.lastIndexOf('.');
+  return dot > 0 ? `${outputName.slice(0, dot)}_1${outputName.slice(dot)}` : `${outputName}_1`;
+}
+
 function namesBesideSource(names: readonly string[], sourceName: string | null): string[] {
   const own = sourceName === null ? -1 : names.indexOf(sourceName);
   return own < 0 ? [...names] : [...names.slice(0, own), ...names.slice(own + 1)];
@@ -372,13 +383,25 @@ export async function openSpaceProcess(
       p_destination: destination,
       p_actor: actorId
     }).then(parseSourceFacts);
-  const versionOf = command.versionOfMaterialId ?? null;
+  let versionOf = command.versionOfMaterialId ?? null;
+  let outputName = command.outputName;
   let facts = await sourceFacts(command.destinationFolderId);
   if (versionOf !== null) {
     // An overwrite stays where its source is, whatever folder the page named.
     if (!facts.parentFolderId || facts.name === null) return refuse('INVALID_RESPONSE');
+    const sourceName = facts.name;
     if (facts.parentFolderId !== facts.destinationFolderId)
       facts = await sourceFacts(facts.parentFolderId);
+    // A video a live catalog needs keeps its bytes: the run is a copy beside it (20261231400000).
+    const inCatalog = await call(deps.rpc, 'service_space_material_in_live_catalog', {
+      p_team: command.teamId,
+      p_material: command.materialId,
+      p_actor: actorId
+    });
+    if (inCatalog === true) {
+      versionOf = null;
+      outputName = copyNameBeside(outputName, sourceName);
+    } else if (inCatalog !== false) return refuse('INVALID_RESPONSE');
   }
   if (!facts.category || !tool.categories.some(category => category === facts.category))
     return refuse('INVALID_INPUT');
@@ -387,11 +410,12 @@ export async function openSpaceProcess(
     {
       teamId: command.teamId,
       destinationFolderId: facts.destinationFolderId,
-      name: command.outputName,
+      name: outputName,
       mimeType: tool.outputMimeType,
       sizeBytes: 0,
-      // An overwrite may keep the source's own name, or take a free one beside it.
-      conflictMode: versionOf !== null ? 'keep_both' : command.conflictMode,
+      // An overwrite may keep the source's own name, or take a free one beside it; so does the
+      // copy an overwrite became.
+      conflictMode: command.versionOfMaterialId ? 'keep_both' : command.conflictMode,
       replaceMaterialId: null,
       versionOfMaterialId: null,
       idempotencyKey: command.idempotencyKey

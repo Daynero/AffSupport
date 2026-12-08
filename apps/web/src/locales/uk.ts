@@ -2649,13 +2649,15 @@ export const uk: Record<keyof typeof en, string> = {
   teamCompressBeside: 'Поруч з оригіналом',
   teamCompressToFolder: 'У папку',
   teamCompressLocal: 'Локально на компʼютері',
+  teamCompressKeptBesideCatalog:
+    '{name}: це відео використовує каталог. Оригінал не змінено, стиснена копія збережена поруч.',
   teamCompressLocalSaved: 'Збережено локально: {name}',
   teamCompressLocalAsk: 'Soty спитає папку один раз — на початку стиснення',
   teamCompressLocalChange: 'Вибрати іншу папку',
   teamCompressLocalTooOld: 'Потрібна новіша версія Soty на цьому компʼютері',
   teamCompressOverwrite: 'Перезаписати оригінал',
   teamCompressOverwriteR2:
-    'Заміна лише після успішного стиснення. Завдання, каталоги й транскрипції лишаються привʼязані. Стару версію не зберігаємо.',
+    'Заміна лише після успішного стиснення. Завдання й транскрипції лишаються привʼязані. Стару версію не зберігаємо. Відео з каталогу не замінюємо: копія збережеться поруч.',
   teamCompressOverwriteHint:
     'Заміна лише після успішного стиснення; транскрипції лишаються привʼязані, дата зміни оновлюється.',
   teamCompressStart: 'Стиснути ({count})',

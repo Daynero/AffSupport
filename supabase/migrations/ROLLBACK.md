@@ -4849,3 +4849,16 @@ stored name first, and no early name for a generation with a frozen catalog temp
 stored. Undo: deploy the drive-ops function without `launch-catalog-name.ts` first, then put the
 seam back (`    if reserved is null and generation is not null then` alone, as 20261221100000
 wrote it), drop the three functions and the column. Catalogs already made keep their names.
+
+## 20261231400000 — an R2 overwrite keeps a catalog's video
+
+Adds `private.space_material_in_live_catalog`, `public.service_space_material_in_live_catalog`
+and `private.space_free_material_name`, and patches three bodies of 20261231100000 at one seam
+each (marker `r2_overwrite_catalog`): `service_complete_space_upload` and
+`service_admit_space_upload` keep an overwrite of a catalog's video beside it, and
+`service_finalize_space_process_output` finalizes such a run as a copy. Undo: deploy the
+space-storage function that does not call `service_space_material_in_live_catalog` first, then
+take each seam back out (the inserted block in complete and in the admit's known-content branch;
+`or private.space_material_in_live_catalog(...)` in the admit's quota credit; in finalize, put back
+`if i.version_of_material_id is not null then` with its `WRONG_STATE` check), and drop the three
+functions. Files already kept beside stay ordinary copies.

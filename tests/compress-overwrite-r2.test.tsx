@@ -46,6 +46,8 @@ describe('replacing the original when compressing', () => {
     expect(screen.queryByText(/old version is not kept/u)).toBeNull();
     await userEvent.click(radio);
     expect(screen.getByText(/old version is not kept/u)).toBeTruthy();
+    // Said before the press: a catalog's video keeps its bytes (20261231400000).
+    expect(screen.getByText(/used by a catalog is not replaced/u)).toBeTruthy();
     expect(screen.queryByText(/cannot replace a file yet/u)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /Compress \(1\)/u }));
     const plan = onRun.mock.calls[0]![0] as CompressPlan;
