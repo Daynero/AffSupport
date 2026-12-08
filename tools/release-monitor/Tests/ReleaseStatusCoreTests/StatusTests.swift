@@ -479,6 +479,57 @@ final class CloudMacTests: XCTestCase {
       MacSegment(load: .medium, seconds: 120), MacSegment(load: .low, seconds: 300), MacSegment(load: .medium, seconds: 180)
     ])
   }
+
+  // Severus, 3634e5a1: the runner says where each architecture's app is processed.
+  private func scratch(_ m: Double, _ target: String, _ place: String) -> (Double, String, String?, [String: Any]) {
+    (m, "macos_scratch", "macos_package", ["target": target, "where": place])
+  }
+
+  func testTheInternalDiskShortensTheSigning() {
+    func left(_ place: String?) -> Double {
+      let said = place.map { [scratch(25, "macos-arm64", $0), scratch(25, "macos-x64", $0)] } ?? []
+      return run(
+        through: "macos_package", at: 26,
+        extra: [
+          sub(20, "substep_completed", "macos-ci", "cloud", "low"),
+          (25, "step_started", "macos_package", ["where": "mac", "load": "medium"])
+        ] + said
+      ).remainingSeconds ?? 0
+    }
+    let saves = StepCatalog.internalDiskSavesSeconds["macos_package"]!
+    XCTAssertEqual(left("release") - left("internal"), saves, accuracy: 1)
+    // Until the runner says, LaCie: what every run before 3634e5a1 used.
+    XCTAssertEqual(left(nil), left("release"), accuracy: 1)
+  }
+
+  func testOneArchitectureOnLaCieMakesTheWholeStepSlow() {
+    let events = journal([scratch(1, "macos-arm64", "internal"), scratch(1, "macos-x64", "release")])
+    XCTAssertEqual(ScratchPlace.of(events, step: "macos_package"), .releaseFolder)
+    // The image's own place does not decide.
+    let image = journal([
+      scratch(1, "macos-arm64", "internal"),
+      (1, "macos_scratch", "macos_package", ["target": "macos-arm64", "where": "release", "part": "image"])
+    ])
+    XCTAssertEqual(ScratchPlace.of(image, step: "macos_package"), .internalDisk)
+  }
+
+  func testEachDiskLearnsItsOwnSigningTime() {
+    func laned(_ minutes: Double, _ said: [(Double, String, String?, [String: Any])]) -> [JournalEvent] {
+      journal([
+        sub(0, "substep_started", "macos-ci", "cloud", "low"),
+        sub(18, "substep_completed", "macos-ci", "cloud", "low"),
+        (20, "step_started", "macos_package", ["where": "mac", "load": "medium"])
+      ] + said + [(20 + minutes, "step_completed", "macos_package", ["durationMs": minutes * 60_000])])
+    }
+    var history = DurationModel()
+    history.learn(from: laned(25, []))
+    XCTAssertEqual(history.expectedTail("macos_package", on: .internalDisk), StepCatalog.laneTail("macos_package", on: .internalDisk))
+    history.learn(from: laned(8, [scratch(20, "macos-arm64", "internal"), scratch(20, "macos-x64", "internal")]))
+    XCTAssertEqual(history.expectedTail("macos_package", on: .releaseFolder), 25 * 60)
+    XCTAssertEqual(history.expectedTail("macos_package", on: .internalDisk), 8 * 60)
+    // Before the run says where it works: where the latest one did.
+    XCTAssertEqual(history.expectedTail("macos_package"), 8 * 60)
+  }
 }
 
 final class ClauseTests: XCTestCase {
