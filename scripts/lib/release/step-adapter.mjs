@@ -1404,10 +1404,35 @@ export async function createStepAdapter({
         // Beside the app, when the app lies on the internal disk and that has
         // room for the image as well; in the release folder otherwise.
         const imageDir = imagedFrom.dir === root ? null : await scratch.forImage(arch);
+        // From its wait for Apple on, `package-dmg.sh` reads only the image: it
+        // has made it from the app, signed it, and found the app's own ticket
+        // stapled. The app on the internal disk is given back then, to a target
+        // that may be waiting for its room -- once the archive that ships, the
+        // one copy of the app left, is found whole beside its digest again. If
+        // it is not, the app stays, and is given back when the target is done.
+        // Held in an object, as in `secondDuringFirstWait`: it is set in a callback.
+        const freeing = { done: /** @type {Promise<void> | null} */ (null) };
+        const freeApp = async () => {
+          try {
+            if (await sealedFile(archive)) await scratch.freeApp(arch, imagedFrom.app);
+            else
+              await scratch.keepApp(
+                arch,
+                `${path.relative(cwd, archive)} is not whole beside its digest`
+              );
+          } catch (error) {
+            await scratch.keepApp(arch, messageOf(error)).catch(() => {});
+          }
+        };
+        const onImagePart = part => {
+          onPart(part);
+          if (part.substepId === `notarize-dmg-${arch}` && imagedFrom.dir !== root)
+            freeing.done ??= freeApp();
+        };
         const packaged = await substep(
           'macos_package',
           `package-dmg-${arch}`,
-          { load: 'medium', suffix: `-${arch}`, onPart },
+          { load: 'medium', suffix: `-${arch}`, onPart: onImagePart },
           onRaw =>
             run('macos_package', ['zsh', 'scripts/package-dmg.sh', `--arch=${arch}`], {
               cwd,
@@ -1418,6 +1443,7 @@ export async function createStepAdapter({
               onRaw
             })
         );
+        if (freeing.done) await freeing.done;
         if (!packaged.ok) return packaged;
         if (!(await sealedFile(image)))
           return fail(
@@ -1455,7 +1481,15 @@ export async function createStepAdapter({
 
     const [first, second] = MACOS_CLOUD_TARGETS;
     try {
-      return await secondDuringFirstWait(first, second, finishTarget);
+      return await secondDuringFirstWait(first, second, async (arch, onCloudWait) => {
+        try {
+          return await finishTarget(arch, onCloudWait);
+        } finally {
+          // However a target ended, it gives back no more room than it has: the
+          // other one, if it waits for that room, waits no longer.
+          scratch.settle(arch);
+        }
+      });
     } finally {
       // However the step ended, the internal disk gets its room back.
       await scratch.close();
