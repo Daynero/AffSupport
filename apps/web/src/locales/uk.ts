@@ -3270,6 +3270,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Пропущено каталогів, що зараз оновлюються: {count}. Їхні налаштування можна змінити після оновлення.',
   catalogNextTryAt: 'наступна спроба о {time}',
   catalogWorkQueued: 'чекає черги',
+  catalogComputerSilent: 'чекає ваш комп’ютер — відкрийте Soty, продовжимо самі',
   catalogOtherFolderRow: 'У попередній папці Drive',
   catalogOtherFolderRunHint:
     'Не оновлюється: каталог у папці «{folder}», яку простір більше не використовує',
