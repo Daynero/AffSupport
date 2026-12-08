@@ -63,11 +63,25 @@ export class CatalogVideoSpaceReader implements CatalogVideoDriveReader {
     return `t/${this.#teamId}/o/${contentId}`;
   }
 
-  /** The object's size and how a copy of it is proven; a missing object is unavailable. */
-  async describe(fileId: string): Promise<{ sizeBytes: number; proof: CatalogVideoSpaceProof }> {
+  /**
+   * The object's size, how a copy of it is proven, and its ETag (what a copy made inside R2 pins
+   * its source to); a missing object is unavailable.
+   */
+  async describe(
+    fileId: string
+  ): Promise<{ sizeBytes: number; proof: CatalogVideoSpaceProof; etag: string }> {
     const head = await this.#space.head(this.#key(fileId), new AbortController().signal);
     if (!head) throw new TeamFunctionError('VIDEO_R2_SOURCE_UNAVAILABLE');
-    return { sizeBytes: head.bytes, proof: catalogVideoSpaceProof(head.etag, head.bytes) };
+    return {
+      sizeBytes: head.bytes,
+      proof: catalogVideoSpaceProof(head.etag, head.bytes),
+      etag: head.etag
+    };
+  }
+
+  /** feat/r2-server-copy: the bucket and key a copy made inside R2 reads this object from. */
+  copySource(fileId: string): { bucket: string; key: string } {
+    return { bucket: this.#space.config.bucket, key: this.#key(fileId) };
   }
 
   async getFile(fileId: string) {

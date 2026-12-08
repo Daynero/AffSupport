@@ -540,6 +540,22 @@
       "note": "Part verification strategy; absent means readback. R2 answers 501 to part checksums (2026-11-10), so keep readback."
     },
     {
+      "name": "CATALOG_VIDEOS_R2_STEPS_PER_ISOLATE",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "enum:1|2|3",
+      "note": "Copy steps one catalog-video-r2 isolate runs side by side; absent or anything else means 3. Lower to 2 (or 1, the old behaviour) if WORKER_RESOURCE_LIMIT (546) answers reappear; takes effect in new isolates without a deploy."
+    },
+    {
+      "name": "CATALOG_VIDEOS_R2_SERVER_COPY",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "enum:on|off",
+      "note": "feat/r2-server-copy: off moves every byte of a catalog video copy through catalog-video-r2 again. Absent or anything else: a part of an R2 space source that needs no cleaning is copied inside R2 (UploadPartCopy), when the space bucket is read with the catalog video token."
+    },
+    {
       "name": "R2_CATALOG_VIDEO_STAGING_BUCKET",
       "surface": "functions",
       "required": [],
