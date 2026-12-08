@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
-import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { appendFile, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { readIntent } from './lib/release/intent.mjs';
 import { cancelRun, initialRun, resumeRun, transition } from './lib/release/state.mjs';
 import { preflight } from './lib/release/preflight.mjs';
 import { installedDependencies } from './lib/release/dependencies.mjs';
 import { acquireOwnership, registerChild } from './lib/release/ownership.mjs';
-import { loadSnapshot, runDirectory, saveSnapshot } from './lib/release/store.mjs';
+import { loadSnapshot, runDirectory, runnerRoot, saveSnapshot } from './lib/release/store.mjs';
+import { WORKER_EXIT, WORKER_LOG, workerHealth } from './lib/release/worker-health.mjs';
 import { releaseMetrics } from './lib/release/metrics.mjs';
 import { STEP_IDS, stepDefinition } from './lib/release/steps.mjs';
 import { startSupervisedWorker, waitForWorkerReady } from './lib/release/supervisor.mjs';
@@ -38,6 +40,69 @@ const EXIT = Object.freeze({
   ACTIVE: 3,
   CANCELLED: 4
 });
+
+/**
+ * Whether `start` checks the machine first.
+ *
+ * Always for a real target. A sandbox rehearsal and a dry run substitute their
+ * own destinations and need none of the keys, ports or inputs; forcing it
+ * either way is for tests and for a person who knows why.
+ */
+export function environmentPreflightApplies(intent, env = process.env) {
+  if (env.SOTY_RELEASE_ENV_PREFLIGHT === '1') return true;
+  if (env.SOTY_RELEASE_ENV_PREFLIGHT === '0') return false;
+  return intent.targetKind !== 'sandbox' && env.SOTY_RELEASE_DRY_RUN !== '1';
+}
+
+/** How long the worker has to acknowledge its start. */
+const READY_TIMEOUT_MS = Number(process.env.SOTY_RELEASE_READY_TIMEOUT_MS) || 10_000;
+/**
+ * How long `start` watches the worker through provisioning.
+ *
+ * The worker acknowledges on its first line, then builds its checkout: `git
+ * worktree add`, the dependency comparison, the private files, the shared
+ * build. Every death on 06.12 happened in there, minutes after "accepted". So
+ * `start` answers when the worker has reached its loop (its first heartbeat),
+ * or has died -- with its own sentence -- or when this bound runs out, in which
+ * case the run is accepted and still provisioning (`status` follows it).
+ *
+ * The bound fits inside the callers' own: a two-minute shell tool call, and the
+ * release controller's sixty-second `exec`, which passes a shorter one. The
+ * machine checks before the spawn already catch what used to kill the worker
+ * here; this catches what nobody predicted.
+ */
+const START_WATCH_MS = Number(process.env.SOTY_RELEASE_START_WATCH_MS ?? 90_000);
+
+/**
+ * Resolves with the worker's health if it dies before its first heartbeat,
+ * else null (it reached its loop, finished cleanly, or the bound ran out).
+ *
+ * @param {{exited?: () => object | null}} worker
+ * @param {string} directory
+ * @param {number} windowMs
+ */
+export async function watchEarlyExit(worker, directory, windowMs) {
+  const deadline = Date.now() + windowMs;
+  const heartbeat = path.join(directory, 'worker-heartbeat.json');
+  while (Date.now() < deadline) {
+    const status = /** @type {{code?: number | null} | null} */ (worker.exited?.() ?? null);
+    // A clean exit is a run that finished quickly, not one that died.
+    if (status && status.code === 0) return null;
+    if (status) {
+      // Give the exit handler's synchronous write a moment to land.
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const health = workerHealth(directory);
+      return {
+        ...health,
+        exitStatus: status,
+        reason: health.exit?.reason ?? health.lastLines.at(-1) ?? 'the worker exited without a word'
+      };
+    }
+    if (existsSync(heartbeat)) return null;
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  return null;
+}
 
 const ACTIVE_STATES = new Set([
   'draft',
@@ -100,7 +165,10 @@ export function statusProjection(snapshot) {
           }
         : null,
     publicationState: snapshot.publicationState ?? 'none',
-    resultLocation: path.join(runDirectory(snapshot.runId), 'snapshot.json')
+    resultLocation: path.join(runDirectory(snapshot.runId), 'snapshot.json'),
+    // Whether anybody is still driving the run, and if not, its last word.
+    worker: workerHealth(runDirectory(snapshot.runId), { state: snapshot.state }),
+    lastError: snapshot.lastError ?? null
   };
 }
 
@@ -176,18 +244,46 @@ async function main(argv) {
       const bindings = JSON.parse(await readFile(bindingsPath, 'utf8'));
       const { probe, bridge } = installedDependencies();
       const result = await preflight(intent, { bindings, probe, bridge });
+      // The same machine checks `start` makes, so a person can ask first.
+      const environment = environmentPreflightApplies(intent)
+        ? await import('./lib/release/preflight-env.mjs').then(module =>
+            module.inspectReleaseEnvironment({
+              cwd: process.cwd(),
+              sourceSha: intent.sourceSha,
+              runId: intent.runId,
+              runnerRoot: runnerRoot(),
+              unattended: true
+            })
+          )
+        : null;
+      const environmentFailures = (environment?.checks ?? [])
+        .filter(check => !check.ok)
+        .map(check => ({
+          code: 'PREFLIGHT_REFUSED',
+          subject: check.message,
+          fix: check.fix,
+          check: check.id
+        }));
+      const failures = [...result.failures, ...environmentFailures];
+      const ok = failures.length === 0;
       printEnvelope(
         envelope({
-          ok: result.ok,
+          ok,
           command,
           runId: intent.runId,
-          state: result.ok ? 'preflight' : 'blocked',
+          state: ok ? 'preflight' : 'blocked',
           // Heavy prerequisites are reported, never performed: preflight reads.
-          data: { ...result, scheduledWork: STEP_IDS.filter(id => stepDefinition(id).heavy) },
-          error: result.failures[0] ?? null
+          data: {
+            ...result,
+            ok,
+            failures,
+            environment,
+            scheduledWork: STEP_IDS.filter(id => stepDefinition(id).heavy)
+          },
+          error: failures[0] ?? null
         })
       );
-      process.exitCode = result.ok ? EXIT.ACCEPTED : EXIT.INVALID;
+      process.exitCode = ok ? EXIT.ACCEPTED : EXIT.INVALID;
       return;
     }
 
@@ -224,6 +320,9 @@ async function main(argv) {
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
     }
+    // Begun before start froze the updater decision: a run that exists and was
+    // not merely refused by the environment preflight (which freezes nothing).
+    const legacyRun = Boolean(previous) && previous.lastError?.code !== 'PREFLIGHT_REFUSED';
     if (
       previous &&
       (previous.sourceSha !== intent.sourceSha ||
@@ -232,12 +331,25 @@ async function main(argv) {
     )
       throw new Error('RUN_IDENTITY_CONFLICT');
     if (previous && previous.state !== 'completed') {
-      const heartbeat = JSON.parse(
-        await readFile(path.join(directory, 'worker-heartbeat.json'), 'utf8')
-      );
-      if (!heartbeat.identity) throw new Error('WORKER_OWNERSHIP_AMBIGUOUS');
-      const actual = await processIdentity(heartbeat.identity.pid);
+      /**
+       * No heartbeat is no worker, not an invalid intent.
+       *
+       * A worker that died before its first heartbeat -- the commonest death,
+       * on provisioning -- left a run nobody could start again: `start` read
+       * the file, got ENOENT, and reported `INTENT_INVALID`, so every retry
+       * needed a new run id and threw away everything the old one had built.
+       * Without a heartbeat there is nothing to adopt; the run is resumed.
+       */
+      const heartbeat = await readFile(path.join(directory, 'worker-heartbeat.json'), 'utf8')
+        .then(text => JSON.parse(text))
+        .catch(error => {
+          if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+          throw error;
+        });
+      if (heartbeat && !heartbeat.identity) throw new Error('WORKER_OWNERSHIP_AMBIGUOUS');
+      const actual = heartbeat ? await processIdentity(heartbeat.identity.pid) : null;
       if (
+        heartbeat &&
         actual &&
         actual.bootId === heartbeat.identity.bootId &&
         actual.startMarker === heartbeat.identity.startMarker
@@ -264,6 +376,107 @@ async function main(argv) {
       );
       return;
     }
+    /**
+     * The machine is checked before a worker is spent on it.
+     *
+     * Seconds of reads -- dependencies, keys, Intel inputs, the beta line,
+     * the beta ports, disk, another release -- that used to be discovered one
+     * per restart, hours apart. A refusal blocks the run with the first
+     * failing check's sentence and leaves `preflight.json` for the monitor;
+     * `start` again after the fix resumes the same run.
+     */
+    if (environmentPreflightApplies(intent)) {
+      const { inspectReleaseEnvironment, firstRefusal, writePreflightReport } =
+        await import('./lib/release/preflight-env.mjs');
+      const { createJournal } = await import('./lib/release/journal.mjs');
+      const journal = await createJournal(directory, intent.runId);
+      const report = await inspectReleaseEnvironment({
+        cwd: process.cwd(),
+        sourceSha: intent.sourceSha,
+        runId: intent.runId,
+        runnerRoot: runnerRoot(),
+        unattended: true,
+        intent,
+        resumedWithoutDecision: legacyRun,
+        // Anything preflight changes on the machine is recorded, with what.
+        onEvent: async ({ type, ...payload }) => {
+          await journal.append(type ?? 'preflight_effect', payload);
+        }
+      });
+      await journal.append('preflight_environment', {
+        ok: report.ok,
+        checks: report.checks.map(check => ({
+          id: check.id,
+          ok: check.ok,
+          severity: check.severity
+        }))
+      });
+      await writePreflightReport(directory, {
+        runId: intent.runId,
+        sourceSha: intent.sourceSha,
+        report
+      });
+      // A check that passes but needs a person later says so in the format the
+      // monitor already shows for stops (relspeed/runner `attention_needed`).
+      for (const check of report.checks.filter(item => item.attention))
+        await journal.append('attention_needed', {
+          code: check.id,
+          reason: check.message,
+          action: check.fix,
+          stepId: 'preflight',
+          phase: 1
+        });
+      const refusal = firstRefusal(report);
+      if (!refusal && report.nativeUpdates) {
+        // Frozen before the worker starts: every step, and every resume, sees one answer.
+        const { freezeNativeUpdates } = await import('./lib/release/native-updates-plan.mjs');
+        const decision = freezeNativeUpdates(directory, report.nativeUpdates, {
+          sourceSha: intent.sourceSha
+        });
+        await journal.append('native_updates', {
+          policy: decision.policy,
+          reason: decision.reason,
+          record: decision.record
+        });
+      }
+      if (refusal) {
+        // No worker is driving this run (a live one was adopted above), so
+        // blocked is simply true; a cancelled run stays cancelled.
+        const base = previous ?? initialRun(intent);
+        const blocked = {
+          ...base,
+          state: base.state === 'cancelled' ? 'cancelled' : 'blocked',
+          currentStep: null,
+          updatedAt: new Date().toISOString()
+        };
+        await saveSnapshot({
+          ...blocked,
+          lastError: {
+            code: 'PREFLIGHT_REFUSED',
+            subject: refusal.message,
+            fix: refusal.fix,
+            check: refusal.id
+          }
+        });
+        printEnvelope(
+          envelope({
+            ok: false,
+            command,
+            runId: intent.runId,
+            state: 'blocked',
+            error: {
+              code: 'PREFLIGHT_REFUSED',
+              subject: refusal.message,
+              fix: refusal.fix,
+              check: refusal.id
+            },
+            data: { checks: report.checks, preflight: path.join(directory, 'preflight.json') }
+          })
+        );
+        process.exitCode = EXIT.BLOCKED;
+        return;
+      }
+    }
     const queued = previous
       ? ['blocked', 'cancelled'].includes(previous.state)
         ? resumeRun(previous)
@@ -273,11 +486,40 @@ async function main(argv) {
     await import('./lib/release/task-store.mjs').then(({ atomicRecord }) =>
       atomicRecord(path.join(directory, 'worker-ready.json'), { runId: intent.runId, ready: false })
     );
+    // Runs without the environment preflight (sandbox, dry run) decide the
+    // updater here, from the intent the worker never sees; a frozen answer stands.
+    {
+      const plan = await import('./lib/release/native-updates-plan.mjs');
+      // A run begun before there was a frozen answer keeps what its env said
+      // rather than changing course halfway (see legacyRun).
+      if (!plan.readFrozenNativeUpdates(directory))
+        plan.freezeNativeUpdates(
+          directory,
+          legacyRun
+            ? plan.legacyNativeUpdates()
+            : await plan.resolveNativeUpdates({
+                intent,
+                directories: plan.qualificationDirectories(runnerRoot())
+              }),
+          { sourceSha: intent.sourceSha }
+        );
+    }
+    // A new attempt starts with no stale last word or heartbeat from the
+    // previous worker: their appearance is how `start` knows this one's fate.
+    await rm(path.join(directory, WORKER_EXIT), { force: true });
+    await rm(path.join(directory, 'worker-heartbeat.json'), { force: true });
+    const logFile = path.join(directory, WORKER_LOG);
+    await appendFile(
+      logFile,
+      `--- ${new Date().toISOString()} start ${intent.runId} from ${process.cwd()} ---\n`,
+      { mode: 0o600 }
+    );
     const worker = startSupervisedWorker({
       workerPath: path.resolve('scripts/release-worker.mjs'),
       cwd: process.cwd(),
       env: process.env,
-      args: ['--ready-file', path.join(directory, 'worker-ready.json'), intent.runId]
+      args: ['--ready-file', path.join(directory, 'worker-ready.json'), intent.runId],
+      logFile
     });
     await registerChild(directory, {
       pid: worker.pid,
@@ -287,7 +529,50 @@ async function main(argv) {
     });
     // The worker acknowledges durably before this command returns, so a closed
     // terminal cannot leave a release that nobody is driving.
-    const ready = await waitForWorkerReady(path.join(directory, 'worker-ready.json'), intent.runId);
+    const ready = await waitForWorkerReady(
+      path.join(directory, 'worker-ready.json'),
+      intent.runId,
+      READY_TIMEOUT_MS,
+      { pid: worker.pid, logFile, exited: worker.exited }
+    );
+    await import('./lib/release/release-mode.mjs')
+      .then(({ writeCurrentRelease }) =>
+        writeCurrentRelease({
+          runId: intent.runId,
+          runDirectory: directory,
+          runnerRoot: runnerRoot(),
+          sourceSha: intent.sourceSha,
+          version: 'version' in intent ? intent.version : null,
+          state: queued.state,
+          targetKind: intent.targetKind,
+          dryRun: process.env.SOTY_RELEASE_DRY_RUN === '1'
+        })
+      )
+      .catch(() => {});
+    /**
+     * Accepted is said only after the worker has survived its first seconds.
+     *
+     * The ready file is written on the worker's first line, before it builds
+     * its checkout, and the commonest death -- a dependency closure that does
+     * not match, a key that is missing -- comes right after. Waiting a few
+     * seconds more costs nothing and turns "accepted" followed by a silent
+     * night into a refusal with the worker's own sentence in it.
+     */
+    const early = await watchEarlyExit(worker, directory, START_WATCH_MS);
+    if (early) {
+      printEnvelope(
+        envelope({
+          ok: false,
+          command,
+          runId: intent.runId,
+          state: 'blocked',
+          error: { code: 'WORKER_EXITED', subject: early.reason },
+          data: { worker: early }
+        })
+      );
+      process.exitCode = EXIT.BLOCKED;
+      return;
+    }
     if (!ownership.release) throw new Error('Ownership release handle is unavailable');
     await ownership.release();
     releaseOwnership = null;
@@ -300,7 +585,13 @@ async function main(argv) {
         data: {
           ...statusProjection(queued),
           accepted: true,
-          worker: { pid: worker.pid, acknowledgedAt: ready.acknowledgedAt }
+          worker: {
+            pid: worker.pid,
+            acknowledgedAt: ready.acknowledgedAt,
+            logFile,
+            // Still building its checkout when `start` stopped watching.
+            provisioning: !existsSync(path.join(directory, 'worker-heartbeat.json'))
+          }
         }
       })
     );

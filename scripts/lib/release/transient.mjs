@@ -56,7 +56,16 @@ const NETWORK = new RegExp(
     'secondary rate',
     'temporarily unavailable',
     'could not connect to',
-    'failed to connect to'
+    'failed to connect to',
+    // Apple's tools, in the words of the system's own networking. `codesign`
+    // asks Apple for the time it signs at; `notarytool` uploads and then waits.
+    // A release whose owner has been told to go meets these with nobody there.
+    'timestamp service is not available',
+    'request timed out',
+    'network connection was lost',
+    'internet connection appears to be offline',
+    'server with the specified hostname could not be found',
+    'HTTP status code: (?:429|500|502|503|504)\\b'
   ].join('|'),
   'iu'
 );
@@ -71,6 +80,9 @@ const BUSY = new RegExp(
     // package-dmg.sh: a Soty image is open in Finder.
     'DMG volume is already mounted',
     'resource busy',
+    // package-dmg.sh: Finder did not lay the disk window out in three tries. On
+    // a loaded machine it answers late (an AppleEvent timeout, -1712), not never.
+    'DMG_LAYOUT_FAILED',
     // The packaged-beta smoke on a loaded machine: the agent was slow, not absent.
     'agent never became reachable'
   ].join('|'),

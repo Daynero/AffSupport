@@ -420,8 +420,12 @@ artifacts. On failure, fix and repeat the affected gate only.
   (`scripts/finish-mac-package.sh`), makes the disk images
   (`scripts/package-dmg.sh`) and asks Gatekeeper. Only then are they where
   `publish` looks, and the journal names both the built bytes and the shipped
-  ones (`macos_packaged`); in such a run `unattended_ready` comes after
-  `macos_package`. Signing on GitHub instead (`trust=developer-id`) is an
+  ones (`macos_packaged`). In such a run `unattended_ready` waits for the
+  hosted build as well as for Windows -- it is said once `windows_smoke` is
+  collected and the hosted build's sealed proof has been checked -- and the
+  signing follows it: a stop there is `attention_needed` with `phase: 2`, and a
+  failure of Apple's network (timestamp, notary upload) is retried like any
+  other transient one. Signing on GitHub instead (`trust=developer-id`) is an
   optional path the runner never asks for and no run has proved; the GitHub
   Environment `release` holds no secret, and if it ever does they are set up by
   the owner with `scripts/release-cloud-secrets.sh` -- never by an agent. The
@@ -431,6 +435,29 @@ artifacts. On failure, fix and repeat the affected gate only.
   once for both targets (`npm run package:mac:prepare` leaves a stamp
   the packagers verify), starting the Intel target while Apple notarizes the
   ARM one; `SOTY_RELEASE_MACOS_SERIAL=1` restores one target after the other.
+- The hosted Mac apps are worked on away from the release folder. A release
+  checkout lies on the external disk, which spins, and finishing an app goes
+  over its 3 500 files many times. `macos_package` therefore unpacks, signs
+  and stages each app in `/private/tmp/soty-mac-<run>-…` on the internal disk
+  (`scripts/lib/release/mac-scratch.mjs`) and writes only what ships --
+  archive, image, digests, `signing.json` -- to `release/`. A target takes its
+  place only while the internal disk has room for it (0.6 GB) and 3 GB to
+  spare; otherwise it is finished in `release/`, as before, and the journal
+  says why (`macos_scratch` with `where: 'release'`). The place is removed
+  when the step ends, however it ends, and a run removes one that a dead run
+  left behind (`macos_scratch_cleared`). So do not look for `release/Soty.app`
+  after such a step: the sealed archive holds the app. A resumed run does the
+  same. `SOTY_RELEASE_MAC_SCRATCH=off` keeps everything in `release/`.
+- The disk image is made without Finder. The window it opens with -- where the
+  app and Applications sit, the picture behind them -- is recorded once for
+  each volume name in `packaging/macos/dmg-window/` and copied into the image,
+  so `scripts/package-dmg.sh` attaches no image of its own and waits for no
+  AppleEvent. The layout has one source, `window.applescript`. After changing
+  it, run `zsh scripts/dmg-window.sh record` on a Mac with a screen: it asks
+  Finder about an image Finder laid out and about one made from the recording,
+  and keeps the recording only if Finder says the same of both. Until then
+  `tests/release-dmg-window.test.ts` is red and images are laid out by Finder,
+  as before. `SOTY_DMG_WINDOW=finder` asks for that way outright.
 - Keep the production entitlement private key out of CI. Sign `stable.json`
   from the exact published GitHub assets. A manifest-only commit needs fresh
   exact-SHA beta verification, never rebuilt binaries.

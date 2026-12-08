@@ -31,4 +31,20 @@ export default class SuiteProgressReporter {
   onTestModuleEnd(testModule) {
     record('END', testModule.moduleId);
   }
+
+  /**
+   * A test that passed only on retry left the run green. Name it where someone
+   * will see it — the log, and the run's summary page on GitHub — so the retry
+   * stays a safety net rather than a place for races to live.
+   *
+   * @param {import('vitest/node').TestCase} testCase
+   */
+  onTestCaseResult(testCase) {
+    if (!testCase.diagnostic()?.flaky) return;
+    const file = path.relative(process.cwd(), testCase.module.moduleId).replaceAll('\\', '/');
+    const name = `${file} > ${testCase.fullName}`;
+    record('FLAKY', name);
+    const summary = process.env.GITHUB_STEP_SUMMARY;
+    if (summary) appendFileSync(summary, `- passed only on retry: \`${name}\`\n`);
+  }
 }

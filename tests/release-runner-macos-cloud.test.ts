@@ -23,7 +23,6 @@ import {
   macosBuildMode,
   macosCloudPackageArtifact,
   macosCloudRecordArtifact,
-  missingCloudSecrets,
   validateMacosCloudEvidence
 } from '../scripts/lib/release/macos-cloud.mjs';
 import { createStepAdapter, neverGivenARunner } from '../scripts/lib/release/step-adapter.mjs';
@@ -206,7 +205,9 @@ if (a[0] === 'run' && a[1] === 'list') {
  * identity it says when it is waiting for Apple, and what it archives is no
  * longer the bytes it was given. `package-dmg.sh --arch=<arch>` leaves the
  * image beside its digest, and needs the app to make it from. Either can be
- * told to refuse one target (`fail-sign-<arch>`, `fail-dmg-<arch>`).
+ * told to refuse one target (`fail-sign-<arch>`, `fail-dmg-<arch>`). Both work
+ * on the app where the runner says (`SOTY_MAC_WORK_DIR`), and write what ships
+ * to the release folder.
  */
 const ZSH = (log: string) => `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -217,6 +218,7 @@ const identity = process.env.SOTY_SIGNING_IDENTITY || '-';
 fs.appendFileSync(${JSON.stringify(log)}, 'zsh ' + a.join(' ') + (identity === '-' ? '' : ' [' + identity + ']') + '\\n');
 const arch = a.includes('--arch=x64') ? 'x64' : 'arm64';
 const root = path.join(process.cwd(), 'release', arch === 'x64' ? 'x64' : '');
+const work = process.env.SOTY_MAC_WORK_DIR || root;
 const refuse = message => { process.stderr.write(message + '\\n'); process.exit(1); };
 const told = flag => fs.existsSync(path.join(process.cwd(), flag + '-' + arch));
 const seal = (file, content) => {
@@ -230,7 +232,7 @@ if (script === 'finish-mac-package.sh') {
   if (told('fail-sign')) refuse('SIGN_FAILED: the fixture was told to refuse');
   const archive = path.join(root, path.basename(a[1]));
   if (fs.existsSync(archive)) refuse(archive + ' already exists');
-  fs.mkdirSync(path.join(root, 'Soty.app'), { recursive: true });
+  fs.mkdirSync(path.join(work, 'Soty.app'), { recursive: true });
   if (identity === '-') {
     fs.copyFileSync(a[2], path.join(root, 'signing.json'));
     seal(archive, fs.readFileSync(a[1], 'utf8'));
@@ -243,7 +245,7 @@ if (script === 'finish-mac-package.sh') {
   }
 } else if (script === 'package-dmg.sh') {
   if (told('fail-dmg')) refuse('DMG_HDIUTIL_FAILED: the fixture was told to refuse');
-  if (!fs.existsSync(path.join(root, 'Soty.app'))) refuse('Build the app first with npm run package:mac');
+  if (!fs.existsSync(path.join(work, 'Soty.app'))) refuse('Build the app first with npm run package:mac');
   const archive = fs.readdirSync(root).find(name => name.endsWith('.zip'));
   const image = path.join(root, archive.replace(/\\.zip$/, '.dmg'));
   if (fs.existsSync(image)) refuse(image + ' already exists');
@@ -264,7 +266,12 @@ async function project(
     usedBinding = binding as { bindingId: string; kind: string; previewBranch?: string },
     existing = null as string | null,
     /** A keychain that holds the identity and a notary that answers, for a Developer ID release. */
-    signing = false
+    signing = false,
+    /**
+     * How much the internal disk has free, for a release that works on its Mac apps there.
+     * Null is a release told to stay in its own folder, as every release did before.
+     */
+    internalFreeBytes = null as number | null
   } = {}
 ) {
   const root = existing ?? (await mkdtemp(join(tmpdir(), 'release-macos-cloud-')));
@@ -347,6 +354,8 @@ async function project(
         `writeFileSync(process.argv[2] + '.native-update.json', '{}');\n`
     );
   }
+  const internal = join(root, 'internal-disk');
+  if (internalFreeBytes !== null) await mkdir(internal, { recursive: true });
   const journal = await createJournal(join(root, 'journal'), runId);
   const adapter = await createStepAdapter({
     runId,
@@ -362,15 +371,27 @@ async function project(
             SOTY_NOTARY_KEYCHAIN_PROFILE: 'soty-notary'
           }
         : {}),
+      // What the machine running the tests has free is not theirs to depend on.
+      SOTY_RELEASE_MAC_SCRATCH: internalFreeBytes === null ? 'off' : internal,
       ...env
     },
     binding: usedBinding,
     journal,
     allowRemote,
-    remotePollMs: 20
+    remotePollMs: 20,
+    ...(internalFreeBytes === null
+      ? {}
+      : {
+          macScratchProbe: {
+            freeBytes: async () => internalFreeBytes,
+            sameDisk: async () => false,
+            alive: () => false
+          }
+        })
   });
   return {
     root,
+    internal,
     bin,
     adapter,
     calls: async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean),
@@ -911,6 +932,102 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
   );
 
   itRequiring(
+    posixReleaseHost,
+    'works on the apps on the internal disk while it has room, and leaves nothing there',
+    async () => {
+      const { adapter, root, internal, events } = await fixture(built('201'), {
+        internalFreeBytes: 8 * 1024 ** 3
+      });
+      expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
+
+      const places = (await events())
+        .filter(event => event.type === 'macos_scratch')
+        .map(event => event.payload);
+      expect(places).toMatchObject([
+        { stepId: 'macos_package', target: 'macos-arm64', where: 'internal' },
+        { stepId: 'macos_package', target: 'macos-x64', where: 'internal' }
+      ]);
+      // Each target was given a directory of its own, under one place for the run.
+      const [arm, intel] = places.map(place => String(place.dir));
+      expect(arm.startsWith(join(internal, 'soty-mac-'))).toBe(true);
+      expect(arm.endsWith('/arm64')).toBe(true);
+      expect(intel).toBe(join(arm, '..', 'x64'));
+      for (const arch of ['arm64', 'x64'] as const) {
+        const directory = rootOf(root, arch);
+        // What ships lies in the release folder, whole and beside its digest ...
+        for (const name of [archiveOf(images[arch]), images[arch]])
+          for (const file of [name, `${name}.sha256`])
+            expect(`${file}:${existsSync(join(directory, file))}`).toBe(`${file}:true`);
+        // ... and the app it was made from never lay there.
+        expect(existsSync(join(directory, 'Soty.app'))).toBe(false);
+      }
+      // The step has ended, and the internal disk has its room back.
+      expect(await readdir(internal)).toEqual([]);
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'finishes the apps in the release folder when the internal disk is short, and says why',
+    async () => {
+      const { adapter, root, internal, events } = await fixture(built('201'), {
+        internalFreeBytes: 2 * 1024 ** 3
+      });
+      expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
+      expect(
+        (await events()).filter(event => event.type === 'macos_scratch').map(event => event.payload)
+      ).toMatchObject([
+        {
+          target: 'macos-arm64',
+          where: 'release',
+          freeBytes: 2 * 1024 ** 3,
+          reason: expect.stringContaining('2.0 GB free')
+        },
+        { target: 'macos-x64', where: 'release' }
+      ]);
+      for (const arch of ['arm64', 'x64'] as const)
+        expect(existsSync(join(rootOf(root, arch), 'Soty.app'))).toBe(true);
+      expect(await readdir(internal)).toEqual([]);
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'unpacks the archive it sealed when the place the app was signed in is gone',
+    async () => {
+      const room = { internalFreeBytes: 8 * 1024 ** 3 };
+      const first = await fixture(built('201'), room);
+      await writeFile(join(first.root, 'fail-dmg-arm64'), '');
+      const stopped = await first.adapter.execute('macos_package');
+      expect(stopped.error.subject).toContain('DMG_HDIUTIL_FAILED');
+      // The step failed, and still left nothing on the internal disk.
+      expect(await readdir(first.internal)).toEqual([]);
+      const before = await first.calls();
+      await rm(join(first.root, 'fail-dmg-arm64'));
+
+      const second = await fixture({}, { existing: first.root, ...room });
+      expect(await second.adapter.execute('macos_package')).toMatchObject({ ok: true });
+      const after = (await second.calls()).slice(before.length);
+      // ARM is not signed again: its archive is sealed, and the app comes out of it.
+      expect(finishing(after)).toEqual(['image arm64', 'sign x64', 'image x64']);
+      const arm = rootOf(first.root, 'arm64');
+      const unpacked = after.filter(call => call.startsWith('ditto -x -k '));
+      expect(unpacked).toHaveLength(1);
+      expect(
+        unpacked[0].startsWith(
+          `ditto -x -k ${join(arm, archiveOf(images.arm64))} ${join(second.internal, 'soty-mac-')}`
+        )
+      ).toBe(true);
+      expect(unpacked[0].endsWith('/arm64')).toBe(true);
+      expect(existsSync(join(arm, 'Soty.app'))).toBe(false);
+      expect(await readdir(second.internal)).toEqual([]);
+    },
+    30_000
+  );
+
+  itRequiring(
     signingFixtureHost,
     'signs the update descriptor here, where the seed is, over the archive that ships',
     async () => {
@@ -1056,7 +1173,7 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
   );
 });
 
-describe('a release that builds its Macs on GitHub waits for them before it may be left', () => {
+describe('a release that builds its Macs on GitHub waits for that build before it may be left', () => {
   it('names both hosted builds as the steps with a remote half to start early', () => {
     expect(earlySteps()).toEqual(['windows_smoke', 'macos_package']);
     expect(stepDefinition('macos_package')).toMatchObject({ early: true });
@@ -1074,23 +1191,149 @@ describe('a release that builds its Macs on GitHub waits for them before it may 
     expect(() => phaseOf('publish', 'nonsense')).toThrow('Unknown release step');
   });
 
-  it('gives the verdict after the Mac packages, and only once', async () => {
-    const verdicts: { stepId: string; checks: string[] }[] = [];
+  /** One walk of a run that builds its Macs on GitHub, with what it said and in which order. */
+  const walk = async (
+    adapter: {
+      early?: (stepId: string) => Promise<unknown>;
+      execute?: (stepId: string) => Promise<{ ok: boolean; error?: unknown }>;
+    },
+    options: { completed?: string[]; onVerdict?: () => void } = {}
+  ) => {
+    const order: string[] = [];
+    const verdicts: { stepId: string; checks: string[]; early: string[] }[] = [];
     const result = await executeReleaseFlow({
       run: { targetKind: 'sandbox' },
-      adapter: { execute: async () => ({ ok: true }) },
+      adapter: { execute: async () => ({ ok: true }), ...adapter } as never,
       attendedUntil: 'macos_package',
-      onStep: (event: { stepId: string; phase: string; checks?: string[] }) => {
-        if (event.phase === 'unattended_ready')
-          verdicts.push({ stepId: event.stepId, checks: event.checks ?? [] });
+      ...(options.completed ? { completed: options.completed } : {}),
+      onStep: (event: { stepId: string; phase: string; checks?: string[]; early?: string[] }) => {
+        order.push(`${event.stepId}:${event.phase}`);
+        if (event.phase !== 'unattended_ready') return;
+        verdicts.push({
+          stepId: event.stepId,
+          checks: event.checks ?? [],
+          early: event.early ?? []
+        });
+        options.onVerdict?.();
       }
     });
+    return { result, order, verdicts };
+  };
+
+  it('may be left once Windows is collected and the hosted Mac build is proven', async () => {
+    // Both hosted builds answer while the local steps run, as they usually do.
+    const { result, order, verdicts } = await walk({ early: async () => ({ ok: true }) });
     expect(result.ok).toBe(true);
     expect(verdicts).toHaveLength(1);
-    expect(verdicts[0].stepId).toBe('macos_package');
-    expect(verdicts[0].checks).toEqual(
-      expect.arrayContaining(['beta_verify', 'windows_smoke', 'macos_package'])
+    // Taken on the word of its early half: the Mac step itself is still to run.
+    expect(verdicts[0]).toMatchObject({ stepId: 'windows_smoke', early: ['macos_package'] });
+    expect(verdicts[0].checks).toEqual(expect.arrayContaining(['beta_verify', 'windows_smoke']));
+    expect(verdicts[0].checks).not.toContain('macos_package');
+    expect(order.indexOf('windows_smoke:unattended_ready')).toBe(
+      order.indexOf('windows_smoke:completed') + 1
     );
+    expect(order.indexOf('windows_smoke:unattended_ready')).toBeLessThan(
+      order.indexOf('macos_package:started')
+    );
+  });
+
+  it('says so the moment the hosted Mac build is proven, when that comes after Windows', async () => {
+    let proven = (_answer: { ok: boolean }) => {};
+    const hosted = new Promise<{ ok: boolean }>(resolve => {
+      proven = resolve;
+    });
+    let signed = () => {};
+    const signing = new Promise<void>(resolve => {
+      signed = resolve;
+    });
+    const { result, order, verdicts } = await walk(
+      {
+        early: stepId => (stepId === 'macos_package' ? hosted : Promise.resolve({ ok: true })),
+        execute: async stepId => {
+          if (stepId === 'macos_package') {
+            // The step is already waiting for the build when the build answers...
+            proven({ ok: true });
+            // ...and is still signing when the owner is told.
+            await signing;
+          }
+          return { ok: true };
+        }
+      },
+      { onVerdict: signed }
+    );
+    expect(result.ok).toBe(true);
+    expect(verdicts).toHaveLength(1);
+    expect(verdicts[0]).toMatchObject({ stepId: 'windows_smoke', early: ['macos_package'] });
+    const verdict = order.indexOf('windows_smoke:unattended_ready');
+    expect(order.indexOf('macos_package:started')).toBeLessThan(verdict);
+    expect(verdict).toBeLessThan(order.indexOf('macos_package:completed'));
+  });
+
+  it('with no word from the hosted build, gives the verdict after the Mac step, and only once', async () => {
+    // A watcher that broke, one that could not tell, one that was kept in, one
+    // that said nothing, and a run that has no watcher at all: none is a yes.
+    for (const early of [
+      async () => {
+        throw new Error('the watcher itself crashed');
+      },
+      async () => ({ ok: true, inconclusive: true }),
+      async () => ({ ok: true, skipped: true }),
+      async () => null,
+      undefined
+    ]) {
+      const { result, order, verdicts } = await walk(early ? { early } : {});
+      expect(result.ok).toBe(true);
+      expect(verdicts).toHaveLength(1);
+      expect(verdicts[0]).toMatchObject({ stepId: 'macos_package', early: [] });
+      expect(verdicts[0].checks).toEqual(
+        expect.arrayContaining(['beta_verify', 'windows_smoke', 'macos_package'])
+      );
+      expect(order.indexOf('macos_package:unattended_ready')).toBe(
+        order.indexOf('macos_package:completed') + 1
+      );
+    }
+  });
+
+  it('gives no verdict on a hosted Mac build that went red', async () => {
+    const { result, order, verdicts } = await walk({
+      early: async stepId =>
+        stepId === 'macos_package'
+          ? {
+              ok: false,
+              error: { code: 'GATE_FAILED', subject: 'macOS workflow run 9 ended failure' }
+            }
+          : { ok: true }
+    });
+    expect(result).toMatchObject({ ok: false, failedStep: 'macos_package', early: true });
+    expect(verdicts).toEqual([]);
+    expect(order).toContain('macos_package:early_failed');
+  });
+
+  it('says it again to a walk resumed between Windows and the Mac step, and never after both', async () => {
+    const through = (stepId: (typeof STEP_IDS)[number]) =>
+      STEP_IDS.slice(0, STEP_IDS.indexOf(stepId) + 1);
+    // Stopped while signing, repaired, resumed: the hosted build is adopted and
+    // is as proven as it was, and the owner may go as before.
+    const between = await walk(
+      { early: async () => ({ ok: true }) },
+      { completed: through('windows_smoke') }
+    );
+    expect(between.result.ok).toBe(true);
+    expect(between.verdicts).toHaveLength(1);
+    expect(between.verdicts[0]).toMatchObject({
+      stepId: 'windows_smoke',
+      early: ['macos_package']
+    });
+    expect(between.order.indexOf('windows_smoke:unattended_ready')).toBeLessThan(
+      between.order.indexOf('macos_package:completed')
+    );
+    // Beyond the Mac step there is nothing left for this walk to see.
+    const beyond = await walk(
+      { early: async () => ({ ok: true }) },
+      { completed: through('macos_package') }
+    );
+    expect(beyond.result.ok).toBe(true);
+    expect(beyond.verdicts).toEqual([]);
   });
 
   itRequiring(
@@ -1166,26 +1409,6 @@ describe('the names the hosted build is made of', () => {
     expect(() => macosBuildMode({ SOTY_RELEASE_MACOS_BUILD: 'Local' })).toThrow(
       'MACOS_BUILD_MODE_INVALID'
     );
-  });
-
-  it('names exactly the secrets to add', () => {
-    const identity = ['MACOS_CERTIFICATE_P12', 'MACOS_CERTIFICATE_PASSWORD'];
-    const apiKey = ['MACOS_NOTARY_KEY_P8', 'MACOS_NOTARY_KEY_ID', 'MACOS_NOTARY_ISSUER_ID'];
-    const appleId = ['MACOS_NOTARY_APPLE_ID', 'MACOS_NOTARY_TEAM_ID', 'MACOS_NOTARY_PASSWORD'];
-    expect(missingCloudSecrets([...identity, ...apiKey])).toEqual([]);
-    expect(missingCloudSecrets([...identity, ...appleId])).toEqual([]);
-    // Nothing started: the set Apple recommends for automation is named.
-    expect(missingCloudSecrets([])).toEqual([...identity, ...apiKey]);
-    // A set that was started is the one to finish.
-    expect(missingCloudSecrets([...identity, 'MACOS_NOTARY_APPLE_ID'])).toEqual([
-      'MACOS_NOTARY_TEAM_ID',
-      'MACOS_NOTARY_PASSWORD'
-    ]);
-    // Half of each is not a set.
-    expect(
-      missingCloudSecrets([...identity, 'MACOS_NOTARY_KEY_P8', 'MACOS_NOTARY_APPLE_ID'])
-    ).not.toEqual([]);
-    expect(missingCloudSecrets(apiKey)).toEqual(identity);
   });
 
   it('accepts a proof only for the commit, run, trust and policy it is asked about', () => {
@@ -1741,6 +1964,39 @@ describe('the release machine vouches for exactly what the hosted build made', (
     expect(finisher.trimEnd().split('\n').at(-1)).toContain('shasum -a 256');
     // The runner asks for the app alone.
     expect(MACOS_CLOUD_BUILD_TRUST).toBe('adhoc');
+  });
+
+  it('never leaves the scratch disk image mounted, however the imaging ends', async () => {
+    // A rehearsal on this machine: Finder timed out laying the window out
+    // (-1712), the script stopped with its image mounted, and the next thing to
+    // need a Soty volume -- a retry would have been the same -- was refused.
+    const imaging = await readFile(resolve('scripts/package-dmg.sh'), 'utf8');
+    const at = (text: string) => {
+      const index = imaging.indexOf(text);
+      expect(`${text}:${index >= 0}`).toBe(`${text}:true`);
+      return index;
+    };
+    // Whatever ends the script releases the image, and a signal ends it that way too.
+    const release = at('trap release_scratch EXIT');
+    expect(release).toBeLessThan(at("trap 'exit 130' INT TERM HUP"));
+    // Set up before anything is attached...
+    expect(release).toBeLessThan(at('hdiutil attach'));
+    // ...and an image a killed attempt left is released before the volume is
+    // called somebody else's. It is known by the scratch file that backs it.
+    const stale = at('if [[ -n "$(attached_scratch)" ]]; then');
+    expect(release).toBeLessThan(stale);
+    expect(stale).toBeLessThan(at('The target DMG volume is already mounted.'));
+    expect(imaging).toMatch(/awk -v image="\$\{rw:A\}"/u);
+    // Detached in the ordinary way before the image is compressed, with nothing
+    // then left for the exit to do; force is for an image nobody will read again.
+    const detached = at('hdiutil_patiently detach -quiet "$device"; device=""');
+    expect(detached).toBeLessThan(at('hdiutil convert'));
+    expect(imaging.match(/detach -force/gu)).toHaveLength(1);
+    expect(at('detach -force')).toBeLessThan(release);
+    // Finder is asked again before the step is given up, and the step says so
+    // in a word the run recognises as "busy" (release-runner-flow-early.test.ts).
+    expect(imaging).toMatch(/for attempt in 1 2 3; do\n {4}if lay_out; then/u);
+    expect(imaging).toContain('DMG_LAYOUT_FAILED');
   });
 });
 

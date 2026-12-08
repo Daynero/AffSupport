@@ -56,7 +56,9 @@ it('keeps waiting while staging is busy and finishes the folder', async () => {
   });
   let settled = false;
   void done.finally(() => (settled = true));
-  for (let waited = 0; !settled && waited < 5 * 60_000; waited += 1000) {
+  // Until it settles; the test's own timeout is the limit. A cap counted in fake seconds ran
+  // out on a busy runner while WebCrypto had not answered yet, and `done` then waited forever.
+  while (!settled) {
     await new Promise(resolve => setImmediate(resolve));
     await vi.advanceTimersByTimeAsync(1000);
   }

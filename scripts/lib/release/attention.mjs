@@ -109,12 +109,20 @@ const KNOWN = Object.freeze([
 ]);
 
 /**
- * @param {{stepId?: string | null, error?: {code?: string, subject?: string} | null, attendedUntil?: string}} failure
+ * @param {{stepId?: string | null, error?: {code?: string, subject?: string} | null, attendedUntil?: string, verdictGiven?: boolean}} failure
  *   `attendedUntil` is where this run's attended phase ends, when it is not the
- *   registry's default (see `phaseOf`).
+ *   registry's default (see `phaseOf`). `verdictGiven` says this walk has
+ *   already told its owner the release can be left: a step may straddle that
+ *   moment -- the Mac step of a run built on GitHub does -- and a stop after it
+ *   is the unattended kind whatever the step.
  * @returns {{code: string, reason: string, action: string, stepId: string | null, phase: 1 | 2}}
  */
-export function attentionFor({ stepId = null, error = null, attendedUntil = undefined }) {
+export function attentionFor({
+  stepId = null,
+  error = null,
+  attendedUntil = undefined,
+  verdictGiven = false
+}) {
   const code = String(error?.code ?? 'GATE_FAILED');
   // The code leads, so a rule may match on it or on the tool's words.
   const text = `${code} ${error?.subject ?? ''}`;
@@ -125,6 +133,7 @@ export function attentionFor({ stepId = null, error = null, attendedUntil = unde
   } catch {
     /* An unknown step is reported as the attended phase: the cautious reading. */
   }
+  if (verdictGiven) phase = 2;
   if (known) return { code: known.code, reason: known.reason, action: known.action, stepId, phase };
   const name = (stepId && STEP_NAMES[stepId]) || 'Реліз';
   return {

@@ -27,9 +27,16 @@
 # The disk image is scripts/package-dmg.sh, as for a local build: it reads the
 # app this leaves.
 #
+# The app is gone over many times here -- unpacked, measured, signed file by
+# file, verified, archived twice -- and a release checkout lies on a disk that
+# spins. The runner therefore names a directory on the internal disk for it
+# (SOTY_MAC_WORK_DIR, scripts/lib/release/mac-scratch.mjs). Only the app lies
+# there: the archive, its digest and the signing summary are written to the
+# release folder, as they are without it.
+#
 # Environment: what scripts/sign-mac-app.sh reads (SOTY_SIGNING_IDENTITY,
 # SOTY_SIGNING_KEYCHAIN, SOTY_NOTARY_KEYCHAIN_PROFILE, SOTY_NOTARY_TIMEOUT),
-# SOTY_MACOS_TRUST_POLICY and SOTY_NATIVE_UPDATES.
+# SOTY_MACOS_TRUST_POLICY, SOTY_NATIVE_UPDATES and SOTY_MAC_WORK_DIR.
 set -euo pipefail
 
 fail() { print -u2 -- "$1${2:+: $2}"; exit 1; }
@@ -46,7 +53,7 @@ release_require_admission
 [[ -f "$built_summary" ]] || fail FINISH_INPUT_INVALID "no signing summary at $built_summary"
 built=${built:A}; built_summary=${built_summary:A}
 
-root="$target_root"; app="$root/Soty.app"
+root="$target_root"; work="${SOTY_MAC_WORK_DIR:-$root}"; app="$work/Soty.app"
 dmg_name=$(node scripts/release-meta.mjs "$([[ "$arch" == x64 ]] && print intel-artifact-name || print artifact-name)")
 archive="$root/${dmg_name%.dmg}.zip"
 [[ "${built:t}" == "${archive:t}" ]] || fail FINISH_INPUT_INVALID "expected the hosted build's ${archive:t}, was given ${built:t}"
@@ -58,9 +65,12 @@ if [[ "$identity" == "-" && "${SOTY_MACOS_TRUST_POLICY:-}" != adhoc-pre-048 ]]; 
 fi
 [[ ! -e "$archive" ]] || { print -u2 "$archive already exists. Published build identities are immutable; bump PRODUCT_VERSION and BUILD_NUMBER."; exit 1; }
 
-mkdir -p "$root"
+mkdir -p "$root" "$work"
 rm -rf "$app"
-ditto -x -k "$built" "$root"
+# An app lying in the release folder is then not this release's, and
+# package-dmg.sh must not come upon it if a later attempt works there.
+[[ "$work" == "$root" ]] || rm -rf "$root/Soty.app"
+ditto -x -k "$built" "$work"
 [[ -d "$app" ]] || fail FINISH_INPUT_INVALID "${built:t} holds no Soty.app"
 node scripts/verify-macos-payload.mjs "$app" --arch="$arch"
 node scripts/chain-macos-signing.mjs check "$built_summary" "$app" >&2
@@ -79,9 +89,11 @@ if [[ "$identity" == "-" ]]; then
   # The signature the build left must still be whole; nothing here replaces it.
   codesign --verify --deep --strict "$app" 2>/dev/null || fail SIGN_VERIFY_FAILED "$app: the hosted build's signature does not verify"
   cp "$built_summary" "$root/signing.json"
-  cp "$built" "$archive"
+  # The same bytes under the name that ships: a clone where the disk makes one
+  # (APFS), a copy where it does not.
+  cp -c "$built" "$archive"
 else
-  finished="$root/signing.finished.json"
+  finished="$work/signing.finished.json"
   rm -f "$finished" "$root/signing.json"
   # Announces its own parts (`SOTY_SUBSTEP notarize-app ...`) on stderr.
   zsh scripts/sign-mac-app.sh "$app" > "$finished"

@@ -1,4 +1,7 @@
 import { inspectCatalogGlobalRelease } from './catalog-global-cutover.mjs';
+import { preflightGateIds, runFastGates } from './fast-gates.mjs';
+import { mergePreflightChecks } from './preflight-env.mjs';
+import { runDirectory, runnerRoot } from './store.mjs';
 import {
   nativeUpdateInputsPreflight,
   nativeUpdatePolicy,
@@ -15,6 +18,7 @@ import {
 import { macosTrustPolicy } from '../../verify-macos-release-trust.mjs';
 import { releaseArtifactName } from '../../../packages/shared/dist/release.js';
 import { macosPaths } from '../macos-target.mjs';
+import { openMacScratch } from './mac-scratch.mjs';
 import {
   assertMacosBetaEvidence,
   validateWindowsEvidence,
@@ -733,7 +737,8 @@ async function watchEarlyRun({
  *   journal?: {journalPath?: string, append: (type: string, payload: unknown) => Promise<unknown>} | null,
  *   admission?: object | null,
  *   allowRemote?: boolean,
- *   remotePollMs?: number | null
+ *   remotePollMs?: number | null,
+ *   macScratchProbe?: import('./mac-scratch.mjs').MacScratchProbe | null
  * }} options
  */
 export async function createStepAdapter({
@@ -750,7 +755,10 @@ export async function createStepAdapter({
   allowRemote = true,
   // How often the early watch asks GitHub. Null reads RELEASE_POLL_SECONDS, as
   // the step's own watcher does; a number is for a caller that knows better.
-  remotePollMs = null
+  remotePollMs = null,
+  // What the place the Mac apps are worked in is told about this machine
+  // (mac-scratch.mjs). Null asks the machine itself.
+  macScratchProbe = null
 }) {
   if (!version || !/^[a-f0-9]{40}$/u.test(sourceSha ?? ''))
     throw new Error('STEP_ADAPTER_IDENTITY_INVALID');
@@ -1112,8 +1120,8 @@ export async function createStepAdapter({
    *     ad-hoc policy, kept as it was built;
    *   - the disk image is made from that app, and signed and notarized too
    *     (`scripts/package-dmg.sh`, the script a local build uses);
-   *   - the image passes the Gatekeeper gate `publish` applies -- here, in the
-   *     attended phase, rather than as the first surprise of the unattended one.
+   *   - the image passes the Gatekeeper gate `publish` applies -- here, where
+   *     it was made, rather than as the first surprise of the next step.
    *
    * What ships is what was signed here, and its digests are written here, last.
    * The journal ties them to the bytes that were built (`macos_packaged`).
@@ -1121,6 +1129,12 @@ export async function createStepAdapter({
    * Finished work is kept. An archive beside its digest is not signed again and
    * an image beside its digest is not made again, so a resumed run downloads
    * nothing twice and asks Apple nothing twice.
+   *
+   * The app itself is not finished work. It is unpacked, signed and staged on
+   * the internal disk while that has room (`mac-scratch.mjs`), because the
+   * release folder lies on a disk that spins; nothing that ships is written
+   * there, and nothing is left there when the step ends. A resumed run that
+   * needs the app again unpacks the archive it sealed.
    */
   const collectHostedMacos = async () => {
     const request = hostedMacosRequest();
@@ -1173,6 +1187,14 @@ export async function createStepAdapter({
       macosCloud
     );
 
+    const scratch = openMacScratch({
+      env: childEnv,
+      runId,
+      cwd,
+      journal,
+      ...(macScratchProbe ? { probe: macScratchProbe } : {})
+    });
+
     /** @param {string} arch @param {() => void} [onCloudWait] */
     const finishTarget = async (arch, onCloudWait) => {
       const made = macosEvidence.targets[`macos-${arch}`];
@@ -1181,6 +1203,26 @@ export async function createStepAdapter({
       const image = archive.replace(/\.zip$/u, '.dmg');
       const staging = path.join(root, `hosted-${workflowRunId}-${arch}`);
       const packageEnv = targetEnv(arch);
+      /**
+       * Where this target's app lies while it is worked on, and the environment
+       * that tells the two scripts so. Asked for when the app is first needed:
+       * a target with nothing left to make takes no room.
+       * @type {{dir: string, app: string, env: NodeJS.ProcessEnv} | null}
+       */
+      let placed = null;
+      const place = async () => {
+        if (!placed) {
+          const dir = await scratch.forTarget(arch);
+          placed = dir
+            ? {
+                dir,
+                app: path.join(dir, path.basename(app)),
+                env: { ...packageEnv, SOTY_MAC_WORK_DIR: dir }
+              }
+            : { dir: root, app, env: packageEnv };
+        }
+        return placed;
+      };
       const onPart = part => {
         if (part.where === 'cloud') onCloudWait?.();
       };
@@ -1258,6 +1300,7 @@ export async function createStepAdapter({
         // over it, so it is set aside and made again from what was built.
         if (existsSync(archive))
           await discard(archive, 'unfinished archive from an interrupted attempt');
+        const signedAt = await place();
         const finished = await substep(
           'macos_package',
           `sign-${arch}`,
@@ -1266,7 +1309,7 @@ export async function createStepAdapter({
             run(
               'macos_package',
               ['zsh', 'scripts/finish-mac-package.sh', builtArchive, builtSummary, `--arch=${arch}`],
-              { cwd, env: packageEnv, admission, onRaw }
+              { cwd, env: signedAt.env, admission, onRaw }
             )
         );
         if (!finished.ok) return finished;
@@ -1276,24 +1319,29 @@ export async function createStepAdapter({
             `MACOS_PACKAGE_INCOMPLETE: ${path.relative(cwd, archive)} was not left whole beside its digest`
           );
         worked = true;
-      } else if (!existsSync(app)) {
-        // The sealed archive holds the app exactly as it ships -- signed and
-        // stapled. An image is made from that, never from the built one again.
-        const unpacked = await run('macos_package', ['ditto', '-x', '-k', archive, root], {
-          cwd,
-          env: childEnv,
-          admission
-        });
+      }
+      const descriptor = `${archive}.native-update.json`;
+      const undescribed =
+        request.releaseTrust === 'developer-id' &&
+        request.nativeUpdates !== 'disabled' &&
+        !existsSync(descriptor);
+      const imaged = await sealedFile(image);
+      // What is still to be made is made from the app. A run that sealed the
+      // archive and then stopped has none: the place it was signed in is gone.
+      // The sealed archive holds the app exactly as it ships -- signed and
+      // stapled -- so it is unpacked from that, never from the built one again.
+      if ((undescribed || !imaged) && !existsSync((await place()).app)) {
+        const unpacked = await run(
+          'macos_package',
+          ['ditto', '-x', '-k', archive, (await place()).dir],
+          { cwd, env: childEnv, admission }
+        );
         if (!unpacked.ok) return unpacked;
       }
       // The updater seed never left this machine, so the descriptor is signed
       // here, over the archive that ships and the app inside it.
-      const descriptor = `${archive}.native-update.json`;
-      if (
-        request.releaseTrust === 'developer-id' &&
-        request.nativeUpdates !== 'disabled' &&
-        !existsSync(descriptor)
-      ) {
+      if (undescribed) {
+        const describedApp = (await place()).app;
         const described = await substep(
           'macos_package',
           `native-update-${arch}`,
@@ -1305,7 +1353,7 @@ export async function createStepAdapter({
                 process.execPath,
                 'scripts/sign-native-update.mjs',
                 archive,
-                app,
+                describedApp,
                 `macos-${arch}`,
                 'stable'
               ],
@@ -1314,24 +1362,25 @@ export async function createStepAdapter({
         );
         if (!described.ok) return described;
       }
-      if (!(await sealedFile(image))) {
+      if (!imaged) {
         // The digest is the last thing `package-dmg.sh` writes, after signing
         // and stapling; an image without one was not finished.
         if (existsSync(image))
           await discard(image, 'unfinished disk image from an interrupted attempt');
-        const imaged = await substep(
+        const imagedFrom = await place();
+        const packaged = await substep(
           'macos_package',
           `package-dmg-${arch}`,
           { load: 'medium', suffix: `-${arch}`, onPart },
           onRaw =>
             run('macos_package', ['zsh', 'scripts/package-dmg.sh', `--arch=${arch}`], {
               cwd,
-              env: packageEnv,
+              env: imagedFrom.env,
               admission,
               onRaw
             })
         );
-        if (!imaged.ok) return imaged;
+        if (!packaged.ok) return packaged;
         if (!(await sealedFile(image)))
           return fail(
             'GATE_FAILED',
@@ -1339,8 +1388,10 @@ export async function createStepAdapter({
           );
         worked = true;
       }
-      // Nothing half-collected is left beside what ships.
+      // Nothing half-collected is left beside what ships, and nothing reads the
+      // app again: the gate below opens the image.
       await rm(staging, { recursive: true, force: true });
+      await scratch.release(arch);
       if (worked && journal)
         await journal.append('macos_packaged', {
           stepId: 'macos_package',
@@ -1365,7 +1416,12 @@ export async function createStepAdapter({
     };
 
     const [first, second] = MACOS_CLOUD_TARGETS;
-    return secondDuringFirstWait(first, second, finishTarget);
+    try {
+      return await secondDuringFirstWait(first, second, finishTarget);
+    } finally {
+      // However the step ended, the internal disk gets its room back.
+      await scratch.close();
+    }
   };
 
   /** Remembers the build-only run that passed, here and in the journal. */
@@ -1732,6 +1788,37 @@ export async function createStepAdapter({
         admission: null
       });
       if (!webEnv.ok) return webEnv;
+      /**
+       * CI's fast gates, before anything is packaged (relspeed/preflight).
+       *
+       * Windows CI runs them too, an hour and a half later; a formatting slip
+       * found there cost 1.8.1 a full restart. Cached per commit, so a resume
+       * pays nothing. They run when `SOTY_RELEASE_FAST_GATES=1`, which the
+       * worker sets for a production target; a sandbox, a rehearsal (`=0`) or
+       * an adapter driven by a test does not run the repository's gates.
+       */
+      if (/** @type {NodeJS.ProcessEnv} */ (childEnv).SOTY_RELEASE_FAST_GATES === '1') {
+        const gates = await runFastGates({
+          cwd,
+          sourceSha,
+          gateIds: await preflightGateIds(),
+          cacheDirectory: path.join(runnerRoot(), 'preflight-cache'),
+          env: childEnv
+        });
+        await mergePreflightChecks(runDirectory(runId), {
+          runId,
+          sourceSha,
+          checks: gates.checks
+        }).catch(() => {});
+        if (journal)
+          await journal.append('preflight_gates', {
+            ok: gates.ok,
+            cached: gates.cached,
+            base: gates.base,
+            checks: gates.checks.map(check => ({ id: check.id, ok: check.ok, durationMs: check.durationMs }))
+          });
+        if (!gates.ok) return fail('GATE_FAILED', gates.summary ?? 'fast gates failed');
+      }
       // The live half is a remote read. A dry configuration walks the whole
       // sequence without touching anything outside this machine, so it stops
       // here rather than reaching for a project it was told not to contact.
@@ -2540,13 +2627,18 @@ export async function createStepAdapter({
     },
 
     /**
-     * The last step that has to pass before the release may be left alone.
+     * The last step whose answer the verdict waits for.
      *
-     * With the Mac apps built on GitHub, their build and the signing that
-     * follows are things that can fail for a reason only a person can fix -- a
-     * red job, a keychain that wants its password, a notarization Apple
-     * refuses. The build runs from the first minute and the signing takes
-     * minutes, so their answer is waited for before anybody is told they can go.
+     * With the Mac apps built on GitHub, their build can fail for a reason only
+     * a person can fix -- a red job -- so the release may not be left before it
+     * has answered. It runs from the first minute, and its answer is the early
+     * half of `macos_package`: the flow gives the verdict once Windows is
+     * collected and that half has said yes, which it says only after the run's
+     * sealed proof was read and held to this release. The signing that follows
+     * is what a local build does after the verdict too; its inputs -- the
+     * identity, the notary's answer, a key that signs without a dialog -- were
+     * proven at the start. If the early half could not say, the verdict waits
+     * for the step itself.
      */
     attendedUntil() {
       return macosBuild === 'github' ? 'macos_package' : ATTENDED_UNTIL;
