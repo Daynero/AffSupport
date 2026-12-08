@@ -195,6 +195,73 @@ describe('multipart', () => {
     expect(await code(r2.signPart(STAGING, 'up', 3, MD5, now, 601))).toBe('INVALID_INPUT');
   });
 
+  it('copies a range of an object of the bucket into a part, and answers the ETag R2 gave it', async () => {
+    const { r2, signed, sent } = client([
+      xml(
+        `<CopyPartResult><ETag>&quot;${MD5.toUpperCase()}&quot;</ETag><LastModified>2026-12-07T10:00:00.000Z</LastModified></CopyPartResult>`
+      )
+    ]);
+    const signal = new AbortController().signal;
+    const source = { key: OBJECT, offset: 40, bytes: 16 * 1024 * 1024 };
+    expect(await r2.copyPart(STAGING, 'up 1/x', 2, source, signal)).toEqual({ etag: MD5 });
+    expect(signed[0]!.method).toBe('PUT');
+    // Both headers are inside the signature: a copy cannot be pointed elsewhere on the way.
+    expect(signed[0]!.options).toEqual({ aws: { allHeaders: true } });
+    expect(signed[0]!.headers['x-amz-copy-source']).toBe(`/soty-spaces-beta/${OBJECT}`);
+    expect(signed[0]!.headers['x-amz-copy-source-range']).toBe(
+      `bytes=40-${40 + 16 * 1024 * 1024 - 1}`
+    );
+    const url = new URL(signed[0]!.url);
+    expect(url.pathname).toBe(`/soty-spaces-beta/${STAGING}`);
+    expect(url.searchParams.get('partNumber')).toBe('2');
+    expect(url.searchParams.get('uploadId')).toBe('up 1/x');
+    expect(sent[0]!.headers.get('authorization')).toContain('AWS4-HMAC-SHA256');
+    expect(sent[0]!.body).toBeNull();
+  });
+
+  it('says there is nothing to copy rather than failing, and trusts no answer it cannot read', async () => {
+    const signal = new AbortController().signal;
+    const source = { key: OBJECT, offset: 0, bytes: 1024 };
+    // The object is gone, or the range is not in it.
+    for (const status of [404, 416, 400]) {
+      const { r2 } = client([xml('<Error><Code>NoSuchKey</Code></Error>', status)]);
+      expect(await r2.copyPart(STAGING, 'up', 1, source, signal)).toBeNull();
+    }
+    // A 200 that carries an error document, and a result without a usable ETag.
+    expect(
+      await code(
+        client([xml('<Error><Code>InternalError</Code></Error>')]).r2.copyPart(
+          STAGING,
+          'up',
+          1,
+          source,
+          signal
+        )
+      )
+    ).toBe('STORAGE_UNAVAILABLE');
+    expect(
+      await code(
+        client([
+          xml('<CopyPartResult><ETag>&quot;abc-2&quot;</ETag></CopyPartResult>')
+        ]).r2.copyPart(STAGING, 'up', 1, source, signal)
+      )
+    ).toBe('INVALID_RESPONSE');
+    expect(await code(client([xml('', 503)]).r2.copyPart(STAGING, 'up', 1, source, signal))).toBe(
+      'STORAGE_UNAVAILABLE'
+    );
+    // Only keys of the space shapes, and only a real range.
+    const { r2, sent } = client([]);
+    for (const bad of [
+      { key: 'elsewhere/object', offset: 0, bytes: 1024 },
+      { key: OBJECT, offset: -1, bytes: 1024 },
+      { key: OBJECT, offset: 0, bytes: 0 },
+      { key: OBJECT, offset: 0.5, bytes: 1024 }
+    ])
+      expect(await code(r2.copyPart(STAGING, 'up', 1, bad, signal))).toBe('INVALID_INPUT');
+    expect(await code(r2.copyPart(STAGING, 'up', 0, source, signal))).toBe('INVALID_INPUT');
+    expect(sent).toHaveLength(0);
+  });
+
   it('reads the part ETags R2 computed, across ListParts pages', async () => {
     const page = (parts: Array<[number, string, number]>, truncated: boolean, next?: number) =>
       xml(

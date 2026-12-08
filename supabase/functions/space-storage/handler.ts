@@ -56,6 +56,7 @@ export const SPACE_STORAGE_ROUTES = [
   '/agent/source',
   '/process/output/start',
   '/process/output/parts',
+  '/process/output/copy',
   '/process/output/finalize',
   '/process/output/quiesced',
   '/agent/derivatives/stage',
@@ -72,6 +73,7 @@ export const SPACE_STORAGE_TICKET_ROUTES: ReadonlySet<SpaceStorageRoute> = new S
   '/agent/source',
   '/process/output/start',
   '/process/output/parts',
+  '/process/output/copy',
   '/process/output/finalize',
   '/process/output/quiesced',
   // T047: the agent's derivative backfill, with the lease a member's page handed it.

@@ -455,6 +455,21 @@ describe('joining (D1)', () => {
     expect(args.join(' ')).not.toContain('mpegts');
   });
 
+  it('groups a second of each track to a chunk only in a file that ships', () => {
+    const plain = buildConcatArgs({ listPath: '/tmp/list.txt', output: '/out/body.mp4' });
+    expect(plain).not.toContain('-chunk_duration');
+    const shipped = buildConcatArgs({
+      listPath: '/tmp/list.txt',
+      output: '/out/result.mp4',
+      groupSamples: true
+    });
+    // Microseconds, and a muxer option: it has to stand after the input and before the output.
+    expect(valueAfter(shipped, '-chunk_duration')).toBe('1000000');
+    expect(shipped.indexOf('-chunk_duration')).toBeGreaterThan(shipped.indexOf('-i'));
+    expect(shipped.at(-1)).toBe('/out/result.mp4');
+    expect(valueAfter(shipped, '-movflags')).toBe('+faststart');
+  });
+
   it('writes a list whose quoting survives a path with a quote in it', () => {
     const contents = concatListContents(["/tmp/it's here/intro.mp4", '/tmp/body.mp4']);
     expect(contents.split('\n')[0]).toBe("file '/tmp/it'\\''s here/intro.mp4'");

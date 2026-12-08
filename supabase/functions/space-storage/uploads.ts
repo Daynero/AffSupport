@@ -27,6 +27,7 @@ import {
   SPACE_STORAGE_LIMITS,
   spaceContentId,
   spaceDerivativeSlotsFor,
+  spaceObjectKey,
   spacePartRange,
   type SpaceAdmitResult,
   type SpaceIngress,
@@ -73,6 +74,14 @@ export interface SpaceUploadBucket {
     key: string,
     signal: AbortSignal
   ): Promise<{ bytes: number; etag: string; contentType: string | null } | null>;
+  /** Present on the real bucket; without it no part is ever copied, only uploaded. */
+  copyPart?(
+    key: string,
+    uploadId: string,
+    partNumber: number,
+    source: { key: string; offset: number; bytes: number },
+    signal: AbortSignal
+  ): Promise<{ etag: string } | null>;
   /** Derivatives (T047): present on the real bucket; a fake without them stages nothing. */
   signPut?: SpaceDerivativeBucket['signPut'];
   rangeGet?: SpaceDerivativeBucket['rangeGet'];
@@ -507,6 +516,78 @@ export async function signUploadParts(
       );
       parts.push({ partNumber: signed.partNumber, url: signed.url, expiresAt: signed.expiresAt });
     }
+    return { parts };
+  });
+}
+
+// Parts the space already holds ------------------------------------------------------------
+
+/** Parts one call may ask to be copied. Each is a request to R2 made from here. */
+export const SPACE_PART_COPY_BATCH = 16;
+
+export interface CopyPartsCommand {
+  teamId: string;
+  parts: Array<{
+    partNumber: number;
+    /** The MD5 of the part as the uploader holds it. */
+    md5: string;
+    /** Where the uploader believes the same bytes lie: an object of this space, from `offset`. */
+    source: { contentId: string; offset: number };
+  }>;
+}
+
+/**
+ * Parts of an open upload made from bytes the space already holds, instead of receiving them
+ * again. Every variation of a re-stitched video carries the same body; laid out first in the
+ * file, that body is whole parts the bucket can copy from the variation uploaded before.
+ *
+ * Nothing is taken on the uploader's word. The source is an object of the same space, named by
+ * its content id. A part counts as copied only when the ETag R2 computed for it — the MD5 of
+ * the bytes the part now holds — is the MD5 the uploader declared for it; anything else is
+ * answered `copied: false`, and the uploader sends the part as usual, which replaces whatever
+ * the copy left. The completion is unchanged: it recomputes the content id from R2's own list
+ * of parts, so an upload whose parts are not the declared content is refused there as before.
+ *
+ * It gives nobody bytes they did not have: to have a part copied one must already know the
+ * MD5 of that exact range, and a member who knows the MD5s of a whole object is handed that
+ * object by the admission's own "this content is already here".
+ */
+export async function copyUploadParts(
+  uploadId: string,
+  command: CopyPartsCommand,
+  deps: UploadDeps
+): Promise<{ parts: Array<{ partNumber: number; copied: boolean }> }> {
+  const record = journalOf(deps, 'parts');
+  return recorded(record, command.teamId, null, async () => {
+    const facts = await loadSession(uploadId, command.teamId, deps);
+    if (facts.state !== 'open' || facts.r2UploadId === null) return refuse('WRONG_STATE');
+    if (command.parts.some(part => part.partNumber > facts.partCount))
+      return refuse('INVALID_INPUT');
+    const { bucket } = deps;
+    const r2UploadId = facts.r2UploadId;
+    const signal = signalOf(deps);
+    const parts = await Promise.all(
+      command.parts.map(async part => {
+        const sourceKey = spaceObjectKey(command.teamId, part.source.contentId);
+        // An object is not copied into itself: its own key holds nothing until completion.
+        if (!bucket.copyPart || sourceKey === facts.objectKey)
+          return { partNumber: part.partNumber, copied: false };
+        const { bytes } = spacePartRange(Number(facts.declaredBytes), part.partNumber);
+        try {
+          const made = await bucket.copyPart(
+            facts.objectKey,
+            r2UploadId,
+            part.partNumber,
+            { key: sourceKey, offset: part.source.offset, bytes },
+            signal
+          );
+          return { partNumber: part.partNumber, copied: made?.etag === part.md5 };
+        } catch {
+          // The bucket did not answer: the part is uploaded, which needs nothing from here.
+          return { partNumber: part.partNumber, copied: false };
+        }
+      })
+    );
     return { parts };
   });
 }
