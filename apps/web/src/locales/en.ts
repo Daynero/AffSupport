@@ -1049,6 +1049,8 @@ export const en = {
   launchesDefaultsRetryShort: 'Retry',
   launchesDefaultsOfferSaved: 'Offer settings saved',
   launchesDefaultsGeneralSaved: 'General settings saved',
+  launchesDefaultsOfferSaveFailed: 'The offer settings were not saved. Try again.',
+  launchesDefaultsGeneralSaveFailed: 'The general settings were not saved. Try again.',
   launchesDefaultsOfferConflict: 'Settings changed for offer “{value}”',
   launchesDefaultsOfferMissing: 'No settings are saved for this offer.',
   launchesConflictTitle: 'This launch changed in another session',
