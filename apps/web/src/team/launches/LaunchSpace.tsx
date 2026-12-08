@@ -268,11 +268,14 @@ function LaunchSpaceContent({
   );
   const [campaignTemplate, setCampaignTemplate] =
     useState<NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['campaign']>(null);
+  const [catalogTemplate, setCatalogTemplate] =
+    useState<NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['catalog']>(null);
   const nameRead = useRef(0);
   const [templateReadError, setTemplateReadError] = useState<unknown>();
   useEffect(() => {
     const read = ++nameRead.current;
     setCampaignTemplate(null);
+    setCatalogTemplate(null);
     setTemplateReadError(undefined);
     if (!open) return;
     const observation = observeLaunchDefaults('read', 'workspace_names');
@@ -280,7 +283,10 @@ function LaunchSpaceContent({
       .nameTemplates(teamId)
       .then(value => {
         observation.finish('success');
-        if (read === nameRead.current) setCampaignTemplate(value?.campaign ?? null);
+        if (read === nameRead.current) {
+          setCampaignTemplate(value?.campaign ?? null);
+          setCatalogTemplate(value?.catalog ?? null);
+        }
       })
       .catch(cause => {
         observation.finish('failure', cause);
@@ -1400,6 +1406,7 @@ function LaunchSpaceContent({
             onClose={() => route(null)}
             templateReadError={templateReadError}
             campaignTemplate={campaignTemplate}
+            catalogTemplate={catalogTemplate}
             onNameTemplate={() => setShowNameSettings('campaign')}
             closeRequestRef={closeRequestRef}
             onDictionaries={async () => {

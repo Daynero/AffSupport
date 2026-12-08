@@ -700,6 +700,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Без блоку «Креатив» каталоги з різних відео матимуть однакову назву.',
   launchNameCatalogNumbersRunTogether:
     'Номер стоїть упритул до іншого блоку, і числа злипаються: «+1» і «2» дають «+12». Поставте між ними текст, наприклад «_v».',
+  launchNameCatalogVariantAfterMarker:
+    'Номер варіації стоїть не одразу після «_v», тому назва буде «{example}». Поставте блок «Варіант каталогу» після тексту «_v».',
   launchNameCatalog: 'Назва каталогу',
   launchNameExample: 'Так виглядатиме назва',
   launchNameMarker: 'Позначка каталогу',

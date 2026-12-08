@@ -38,6 +38,7 @@ import {
 } from '../../components/ui/index';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useOptionalToasts } from '../../components/toast';
+import { previewCatalogName as previewCatalogNameFor } from './catalogNamePreview';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { buildTeamRoute, emptyTeamRouteQuery, parseTeamRoute } from '../routes';
@@ -105,6 +106,7 @@ const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
 export function LaunchSession({
   onNameTemplate,
   campaignTemplate,
+  catalogTemplate,
   templateReadError,
   teamId,
   detail,
@@ -129,6 +131,7 @@ export function LaunchSession({
 }: {
   templateReadError?: unknown;
   campaignTemplate?: NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['campaign'];
+  catalogTemplate?: NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['catalog'];
   onNameTemplate?: () => void;
   teamId: string;
   detail: LaunchDetail | null;
@@ -178,7 +181,16 @@ export function LaunchSession({
   const previewFlowId = previewCopies?.flowId ?? detail?.generation?.requestKey;
   const previewGeneration =
     detail?.generation?.requestKey === previewFlowId ? detail?.generation : null;
-  const previewCatalogName = previewGeneration ? detail?.pendingCatalogName : null;
+  const previewCatalogName = previewGeneration
+    ? previewCatalogNameFor({
+        pending: detail?.pendingCatalogName,
+        template: catalogTemplate,
+        creativeCount: draft.config.creatives?.length ?? 1,
+        date: draft.config.launchDate,
+        offer: draft.sources?.offer,
+        buyer: draft.sources?.buyer
+      })
+    : null;
   const reportPreviewCopy = (
     field: 'catalog_name' | 'campaign_name',
     outcome: 'success' | 'failure'
