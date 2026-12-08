@@ -329,7 +329,11 @@ export function openQualificationLane({
   let declined = false;
 
   const say = async (type, payload) => {
-    if (journal) await journal.append(type, payload).catch(() => {});
+    try {
+      await journal?.append(type, payload);
+    } catch {
+      // A journal that cannot be written is not a reason to stop a release either.
+    }
   };
 
   /** Why no walk is started for this release, or null when one should be. */
@@ -400,11 +404,22 @@ export function openQualificationLane({
         } finally {
           closeSync(out);
         }
+        // Heard before anything else is asked of it. What the system would not
+        // start (no more processes, no more files) comes back without a pid and
+        // says why a tick later, as an `error` -- and one that nobody hears ends
+        // the worker, which is the release.
+        /** @type {unknown} */
+        let refused = null;
+        child.once('error', error => {
+          refused = error;
+        });
         const pid = child.pid;
-        if (!pid) throw new Error('the command could not be started');
+        if (!pid) {
+          await new Promise(resolve => setImmediate(resolve));
+          throw new Error(refused ? messageOf(refused) : 'the command could not be started');
+        }
         const startedAt = new Date().toISOString();
         current = { run: which, pid, stateFile: paths.stateFile, root: paths.root };
-        child.once('error', () => {});
         // Seen only if this worker is still alive; the state file says it to everybody else.
         child.once('exit', (code, signal) => {
           const exitCode = code ?? (signal === 'SIGTERM' ? 143 : signal === 'SIGINT' ? 130 : null);
@@ -457,16 +472,30 @@ export function openQualificationLane({
  */
 export function qualificationBeside(lane, { preflight, lastStep, files }) {
   let begun = false;
+  /**
+   * The lane says its own failures and promises not to throw. No step pays if
+   * that promise is ever broken: a walk is beside the release, never in it.
+   *
+   * @param {'initial' | 'packages'} which
+   */
+  const start = async which => {
+    try {
+      if (which === 'packages') await lane.start(which, { files: files() });
+      else await lane.start(which);
+    } catch {
+      // Nothing to add: the step's own result is what the release goes by.
+    }
+  };
   return execute =>
     /** @type {any} */ (
       async stepId => {
         // A run resumed for its last step alone goes straight to the second walk.
         if (!begun && stepId !== preflight && stepId !== lastStep) {
           begun = true;
-          await lane.start('initial');
+          await start('initial');
         }
         const result = await execute(stepId);
-        if (stepId === lastStep && result?.ok) await lane.start('packages', { files: files() });
+        if (stepId === lastStep && result?.ok) await start('packages');
         return result;
       }
     );
