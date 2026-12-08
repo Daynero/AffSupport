@@ -22,6 +22,8 @@ interface QuickCatalogRowReceipt {
    * servers; an unknown word reads as none.
    */
   stage?: unknown;
+  /** Why the server stopped the row, when it was not the person (computerWait.ts reads it). */
+  stoppedFor?: unknown;
   /** The computer the row waits for (computerWait.ts reads it); absent from older servers. */
   computer?: unknown;
 }

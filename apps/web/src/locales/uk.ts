@@ -774,6 +774,7 @@ export const uk: Record<keyof typeof en, string> = {
   computerWaiting: 'Відкрийте Soty на своєму комп’ютері — продовжимо самі.',
   computerSilent:
     'Комп’ютер не відповідає понад 30 хвилин. Відкрийте на ньому Soty — зроблене не пропаде, продовжимо самі.',
+  computerStoppedTitle: 'Зупинено: 7 днів без комп’ютера',
   computerWaitRow: 'Чекає ваш комп’ютер · відео {done} з {total}',
   quickCatalogPasteHint: 'Вставте кілька посилань одразу — на кожне буде свій каталог.',
   quickCatalogSplitHint: 'Кожен креатив — окремий каталог із тим самим посиланням',

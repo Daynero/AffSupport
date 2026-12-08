@@ -16,7 +16,7 @@ import {
   rememberLaunchProgress
 } from './progress';
 import { restitchSettingsError, restitchMediaError } from './recovery';
-import { parseComputerPresence, useComputerWait } from './computerWait';
+import { parseComputerPresence, stoppedForSilence, useComputerWait } from './computerWait';
 import { useLaunchElapsed } from './useLaunchElapsed';
 import { useLaunchProgressWatch } from './useLaunchProgressWatch';
 import { useSustained } from '../../lib/useSustained';
@@ -250,8 +250,8 @@ export function LaunchGenerationProgress({
   );
   // The server's own reason («nothing makes them») is said as it is; short of one, a quiet
   // computer is waited for out loud instead of spun for.
-  // The server names the computer for the sets it hands to one itself; a space's own sets are
-  // made from the open page and carry no word, so there the local sign of life counts.
+  // The server names the computer its sets wait for; an older one says nothing about a space's
+  // own sets, made from the open page, so there the local sign of life counts.
   const presence = parseComputerPresence((current as { computer?: unknown } | null)?.computer);
   const videosPending = Boolean(
     (space || presence) &&
@@ -358,7 +358,7 @@ export function LaunchGenerationProgress({
   const statusLabel = cancelling
     ? t(cleanupPending ? 'launchesStageCleanup' : 'launchesStageCancel')
     : current?.state === 'canceled'
-      ? t('teamAuditCanceled')
+      ? t(stoppedForSilence(current) ? 'computerStoppedTitle' : 'teamAuditCanceled')
       : uncertain || needsAttention
         ? t('launchesProgressLastConfirmed', { stage: confirmedAction })
         : computerWait

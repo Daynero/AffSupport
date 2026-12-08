@@ -11,6 +11,7 @@ import {
   mergeComputerPresence,
   parseComputerPresence,
   serverWait,
+  stoppedForSilence,
   unchangedWait,
   useComputerWait
 } from '../apps/web/src/team/launches/computerWait';
@@ -60,6 +61,14 @@ describe('waiting for a person’s computer', () => {
       ])
     ).toEqual({ waitingSince: at(2), seenAt: at(39), now: at(40) });
     expect(mergeComputerPresence([{}])).toBeNull();
+  });
+
+  it('knows a week’s silence from a person’s own cancel', () => {
+    const stoppedFor = { code: 'AGENT_STALLED', silentDays: 7, at: at(0) };
+    expect(stoppedForSilence({ state: 'canceled', stoppedFor })).toBe(true);
+    expect([{ state: 'canceled' }, { stoppedFor: null }, undefined].map(stoppedForSilence)).toEqual(
+      [false, false, false]
+    );
   });
 
   it('says it waits after three quiet minutes, and that it is silent after thirty', () => {

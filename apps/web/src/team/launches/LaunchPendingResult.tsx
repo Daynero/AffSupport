@@ -55,12 +55,19 @@ export function launchResultStopped(
  * The Result tab of a launch that was canceled before it made anything: what happened and
  * the way on, instead of a preview of links that will never come.
  */
-export function LaunchStoppedResult({ onSettings }: { onSettings: () => void }) {
+export function LaunchStoppedResult({
+  onSettings,
+  silentComputer = false
+}: {
+  onSettings: () => void;
+  /** The server stopped it after a week without the person's computer. */
+  silentComputer?: boolean;
+}) {
   const { t } = useI18n();
   return (
     <Card>
       <div className="flex min-w-0 flex-col items-start gap-3">
-        <strong>{t('launchesStoppedTitle')}</strong>
+        <strong>{t(silentComputer ? 'computerStoppedTitle' : 'launchesStoppedTitle')}</strong>
         <p className="m-0 text-label text-ink-muted">{t('launchesStoppedHelp')}</p>
         <Button color="neutral" onClick={onSettings}>
           {t('launchesStoppedSettings')}

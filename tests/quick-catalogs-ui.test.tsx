@@ -410,6 +410,23 @@ it('a row that waits for its re-stitched videos says how many are ready', async 
   expect(await screen.findByText('Re-stitching videos: 1 of 3')).toBeTruthy();
 });
 
+it('says a row was stopped by a week of silence, not cancelled by the person', async () => {
+  localStorage.setItem(storageKey, KEY);
+  const row = { catalogId: null, state: 'canceled', name: null, url: null, errorCode: null };
+  api.read.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      { ...row, ordinal: 1, stoppedFor: { code: 'AGENT_STALLED', silentDays: 7 } },
+      { ...row, ordinal: 2 }
+    ]
+  });
+  renderCatalogs();
+  expect(await screen.findByText('Stopped: 7 days without your computer')).toBeTruthy();
+  expect(screen.getAllByText('Canceled')).toHaveLength(1);
+});
+
 it('a row says the stage the server names, and reads as before without one', () => {
   const sets = [{ setId: KEY, requestedCount: 3, registeredCount: 1 }];
   const say = (row: Parameters<typeof quickRowStatus>[0], state = 'running') =>

@@ -19,6 +19,11 @@ export const COMPUTER_UNHEARD_MS = 2 * 60_000;
 export const COMPUTER_UNCHANGED_MS = 3 * 60_000;
 export const COMPUTER_SILENT_MS = 30 * 60_000;
 
+/** The server stopped the work after a week without the computer (`stoppedFor`, 20261230670000). */
+export const stoppedForSilence = (work: unknown): boolean =>
+  (work as { stoppedFor?: { code?: unknown } | null } | null | undefined)?.stoppedFor?.code ===
+  'AGENT_STALLED';
+
 /** The server's word on that computer (20261230630000); absent from older servers. */
 export interface ComputerPresence {
   waitingSince: string | null;

@@ -71,6 +71,7 @@ import { useLaunchCopy } from './useLaunchCopy';
 import { useRestitchExecutor } from './useRestitchExecutor';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useGenerateShortcut } from './useGenerateShortcut';
+import { stoppedForSilence } from './computerWait';
 import { useLaunchAutosave } from './useLaunchAutosave';
 import { useExitAfterUpload } from './useExitAfterUpload';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
@@ -1963,7 +1964,10 @@ export function LaunchSession({
         </>
       )}
       {shownTab === 'result' && resultStopped ? (
-        <LaunchStoppedResult onSettings={() => onTab('settings')} />
+        <LaunchStoppedResult
+          onSettings={() => onTab('settings')}
+          silentComputer={stoppedForSilence(detail?.generation)}
+        />
       ) : shownTab === 'result' && !displayedRevision ? (
         resultPending ? (
           <LaunchPendingResult
