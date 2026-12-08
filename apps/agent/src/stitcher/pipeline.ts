@@ -9,7 +9,7 @@
  */
 
 import path from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { rename, writeFile } from 'node:fs/promises';
 import type { ChildProcess } from 'node:child_process';
 import type {
   SourceProfile,
@@ -20,9 +20,14 @@ import type {
   StitchVerification
 } from '@video-compressor/shared';
 import { ffmpegPath } from '../ffmpeg/tools.js';
-import { buildConcatArgs, concatListContents } from '../ffmpeg/stitch-presets.js';
+import {
+  buildConcatArgs,
+  buildRemovalCopyArgs,
+  concatListContents
+} from '../ffmpeg/stitch-presets.js';
 import { audioShapeDisagreements, measureAudioShape } from './audio-shape.js';
 import { PreparedBodyCache } from './body-cache.js';
+import { writeBodyFirst, writeSharedRepeats, type BodyFirstResult } from './body-first.js';
 import { buildScreenSegment } from './segments.js';
 import { ensureSilenceBank } from './silence.js';
 import { runTool, toolSucceeded } from './run.js';
@@ -65,6 +70,25 @@ export interface PipelineContext {
   bodies: PreparedBodyCache;
   /** The source's verified content identity, so equal bytes share one prepared body. */
   sourceIdentity?: string | null;
+  /**
+   * Lay the result out with the body's bytes first (body-first.ts), when that leaves at least
+   * `minLeadingBytes` at the head of the file the same for every variation of the source.
+   * Only for a result that is uploaded to a storage that can copy those bytes; absent, the
+   * file stays as the join wrote it, index first.
+   */
+  bodyFirst?: { minLeadingBytes: number } | null;
+  /**
+   * Store every repeated run of samples once (body-first.ts, "Repeats stored once"), when
+   * that makes the file at least `minSharedBytes` shorter. With `bodyFirst` both are done in
+   * one writing; alone, or when the body could not go first, the index stays in front.
+   */
+  sharedRepeats?: { minSharedBytes: number } | null;
+  /**
+   * Write a second of each track to a chunk of the result (stitch-presets.ts, GROUPED_SAMPLES):
+   * a smaller index, the same packets. Off unless asked, so the join lays a file out the way
+   * release 1.8.1 did. The two layouts above are made from a grouped join and always get one.
+   */
+  groupSamples?: boolean;
 }
 
 export type PipelineResult =
@@ -311,28 +335,18 @@ export const runStitchPipeline: StitchPipeline = async context => {
     context.onJoinProgress(Math.max(0, Math.min(1, seconds / total)));
   };
   const joinRun = { ...run, onLine: joinProgress };
+  const groupSamples = Boolean(context.groupSamples || context.bodyFirst || context.sharedRepeats);
   if (segments.length === 1) {
     // Removing the stitching: the prepared body *is* the result. Copied out rather than
     // used in place, so the cached body is never the file that gets renamed away.
     const copy = await runTool(
       ffmpegPath,
-      [
-        '-hide_banner',
-        '-nostdin',
-        '-y',
-        '-i',
-        segments[0] as string,
-        '-map',
-        '0',
-        '-c',
-        'copy',
-        '-movflags',
-        '+faststart',
-        '-progress',
-        'pipe:1',
-        '-nostats',
-        staged
-      ],
+      buildRemovalCopyArgs({
+        input: segments[0] as string,
+        output: staged,
+        progress: true,
+        groupSamples
+      }),
       joinRun
     );
     if (!toolSucceeded(copy)) return { ok: false, error: failureOf(copy, 'STITCH_JOIN') };
@@ -364,7 +378,7 @@ export const runStitchPipeline: StitchPipeline = async context => {
     );
     const joined = await runTool(
       ffmpegPath,
-      buildConcatArgs({ listPath, output: staged, progress: true }),
+      buildConcatArgs({ listPath, output: staged, progress: true, groupSamples }),
       joinRun
     );
     if (!toolSucceeded(joined)) return { ok: false, error: failureOf(joined, 'STITCH_JOIN') };
@@ -404,6 +418,54 @@ export const runStitchPipeline: StitchPipeline = async context => {
     // A missing file is the next step's to report (it is what installs the output).
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
       return { ok: false, error: 'STITCH_JOIN_FAILED' };
+  }
+  if (context.bodyFirst || context.sharedRepeats) {
+    // After the verification and the cleaning, so what is rearranged is exactly what was
+    // measured; the rearranging proves for itself that every sample came through.
+    const startedAt = performance.now();
+    const rearranged = path.join(workDir, 'result-rearranged.mp4');
+    let laid: BodyFirstResult | null = null;
+    if (context.bodyFirst) {
+      laid = await writeBodyFirst({
+        joined: staged,
+        output: rearranged,
+        segments,
+        bodyIndex: segments.indexOf(body.value.path),
+        minLeadingBytes: context.bodyFirst.minLeadingBytes,
+        shareRepeats: Boolean(context.sharedRepeats),
+        signal: context.signal
+      });
+      diagnostics.record('stitcher', 'result_body_first', {
+        ...identity,
+        applied: laid.ok,
+        ...(laid.ok
+          ? { leadingMiB: Math.floor(laid.leadingBytes / (1024 * 1024)) }
+          : { reason: laid.reason }),
+        durationBucket: durationBucket(performance.now() - startedAt)
+      });
+    }
+    if (context.sharedRepeats) {
+      // The body did not go first (not asked, or refused): the repeats alone, index in front.
+      if (!laid || (!laid.ok && laid.reason !== 'cancelled'))
+        laid = await writeSharedRepeats({
+          joined: staged,
+          output: rearranged,
+          minSharedBytes: context.sharedRepeats.minSharedBytes,
+          signal: context.signal
+        });
+      diagnostics.record('stitcher', 'result_repeats_shared', {
+        ...identity,
+        applied: laid.ok && laid.sharedBytes > 0,
+        ...(laid.ok
+          ? { sharedMiB: Math.floor(laid.sharedBytes / (1024 * 1024)) }
+          : { reason: laid.reason }),
+        durationBucket: durationBucket(performance.now() - startedAt)
+      });
+    }
+    if (laid && !laid.ok && laid.reason === 'cancelled')
+      return { ok: false, error: 'STITCH_CANCELLED' };
+    // A refusal costs nothing but the gain: the joined file is the result, as it always was.
+    if (laid?.ok) await rename(rearranged, staged);
   }
   completedPhase();
   return { ok: true, stagedPath: staged, verification };

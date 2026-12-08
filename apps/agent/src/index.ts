@@ -58,6 +58,7 @@ import {
 } from './runtime/launcher-watchdog.js';
 import { PowerGovernor } from './power/governor.js';
 import { KeepAwake } from './power/keep-awake.js';
+import { DarkWakeProbe } from './power/dark-wake.js';
 import { loadPowerState, savePowerLimit, powerStatePath } from './power/store.js';
 import { PowerSampler } from './power/sampler.js';
 import { activeThreadBudget, setActiveGovernor } from './power/spawn.js';
@@ -491,6 +492,8 @@ setActiveGovernor(powerGovernor);
  * before the producers that poke it; started below once the tool modules exist.
  * `SOTY_KEEP_AWAKE=0` turns it off for a machine whose owner wants it to sleep regardless.
  */
+/** Whether this Mac is in a dark wake; background work starts nothing new then. */
+const darkWakeProbe = new DarkWakeProbe();
 const keepAwake = new KeepAwake({
   working: () => modules.some(module => (module.working ? module.working() : module.busy())),
   enabled: () => process.env.SOTY_KEEP_AWAKE !== '0',
@@ -609,11 +612,32 @@ const teamScreenCache = new TeamScreenCache({
     }
   }
 });
+/**
+ * Off for everyone. The layout it turns on puts the index of a re-stitched video at the end of
+ * the file, and what Facebook makes of such a catalog video has not been seen yet; until it
+ * has, only a computer whose owner sets this makes one.
+ */
+const restitchBodyFirst = () => process.env.SOTY_RESTITCH_BODY_FIRST === '1';
+/**
+ * Off for everyone, for the same reason: a result whose repeated samples are stored once is a
+ * file of an unusual shape, and it is to be seen in Facebook and in a browser before anybody
+ * else's computer makes one. The two switches are apart so each can be tried without the other.
+ */
+const restitchSharedRepeats = () => process.env.SOTY_RESTITCH_SHARED_SAMPLES === '1';
+/**
+ * Off for everyone: a result is laid out the way release 1.8.1 laid it out. On, the join writes
+ * a second of each track to a chunk — the same packets under a smaller index — which has not
+ * been seen in Facebook on its own. The two layouts above always get it.
+ */
+const restitchGroupedChunks = () => process.env.SOTY_RESTITCH_GROUPED_CHUNKS === '1';
 const restitchDelegate = createRestitchDelegate({
   embedding: () => queue.state().settings.imageEmbedding,
   imagePathFor: screenImagePath,
   screenCache: teamScreenCache,
-  threads: () => activeThreadBudget()
+  threads: () => activeThreadBudget(),
+  bodyFirst: restitchBodyFirst,
+  sharedRepeats: restitchSharedRepeats,
+  groupSamples: restitchGroupedChunks
 });
 const teamDelegates = {
   ...createTeamProcessDelegates({
@@ -730,6 +754,9 @@ const protectedCatalogVariantProcess: NonNullable<
           imagePathFor: screenImagePath,
           screenCache: teamScreenCache,
           threads: () => activeThreadBudget(),
+          bodyFirst: restitchBodyFirst,
+          sharedRepeats: restitchSharedRepeats,
+          groupSamples: restitchGroupedChunks,
           screenRecovery: async input => {
             if (
               input.sourceChecksum?.toLowerCase() !== context.source.checksum ||
@@ -785,7 +812,10 @@ const teamRecoveryWorker = new TeamRecoveryWorker({
     run: request => spaceDerivativeBridge.run(request)
   },
   record: (code, props) => diagnosticsLog.record('team', code, props),
-  onWorkStarted: () => keepAwake.poke()
+  onWorkStarted: () => keepAwake.poke(),
+  // Nothing new in a dark wake (power/dark-wake.ts). Not bypassed by the keep-awake hold: its
+  // linger can outlast the sleep that froze it, and it does not keep a dark wake up anyway.
+  darkWake: () => darkWakeProbe.dark()
 });
 entitlementGate.onBeforeActorChange(actorId => teamRecoveryWorker.prepareActorChange(actorId));
 const teamPosterBridge = new TeamPosterBridge({ transfer: teamTransfer });

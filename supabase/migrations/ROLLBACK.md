@@ -4937,3 +4937,118 @@ itself. Undo, in this order: run the `create function public.service_wake_launch
 `alter table private.recovery_route_wakes drop column pass_started_at`. After the undo, a copy
 that turns ready within 2 s of the last Launch wake waits for the 10 s safety net again (beta
 ab4: 13.1 s).
+
+## 20261230600000 — a computer that went to sleep no longer spends a variant's retries
+
+Patches `private.retry_failed_catalog_video_variant` at one seam: before the abandoned run is
+failed, a run silent from the start (progress 0, no byte moved, no upload, no heartbeat later than
+two minutes after its admission) is requeued under a new request id with `unstarted_requeues+1`
+(bounded at 24; the column's check is widened from 8 to 24) and the answer `requeued`, instead of
+a retry. Undo: remove the block marked `sleep_requeue` (from its comment to its `end if;`) and
+re-create the function; to narrow the check back, first `update private.catalog_video_variants set
+unstarted_requeues=8 where unstarted_requeues>8`. Nothing stored
+needs to go back: a requeued variant is an ordinary queued one.
+
+
+## 20261230620000 — a scheduled round no longer waits hours for a sleeping computer
+
+Adds `private.catalog_variant_round_snapshots.video_deferred_at`, the function
+`private.defer_catalog_round_videos(integer)` and the cron job `soty-catalog-round-video-deadline`
+(every minute): a scheduled variant round with no variant heartbeat for 3 minutes after its first
+10 (or 45 minutes whatever moves), or one never adopted for want of a computer, has its request
+and sets cancelled and its regular write released with `video_deferred_at`. Patches at one seam
+each: `public.service_complete_catalog_update` (a deferred round ends `partial` with
+`round_due_at=null`), `public.service_list_catalog_variant_rounds` (`and not s.regular_released`)
+and `public.service_adopt_catalog_variant_round` (`snap.regular_released or` → WRONG_STATE).
+Undo: `select cron.unschedule('soty-catalog-round-video-deadline')`; drop the function; remove the
+block from `if r.video_deferred_at is not null then` to its `end if;` in the complete function and
+the two added conditions, and re-create the three functions. The column may stay (nothing reads it
+then). Rounds already ended `partial` stay as they are: their catalog was updated, their video is
+the previous one.
+
+## 20261230610000 / 20261230630000 — the screens say when videos wait for a computer
+
+Add `private.video_sets_computer(uuid,uuid[])`, `private.catalog_executor_seen_at(uuid,uuid,uuid)`
+(an R2 space: its spare-video job and the space's live delegations), `private.space_sets_computer(uuid,uuid[])`
+and `private.request_videos_computer(uuid,uuid,text)` (Drive or R2 sets of a creation), two partial indexes on `private.catalog_video_sets` (`catalog_video_sets_unfinished_catalog_idx`,
+`catalog_video_sets_unfinished_executor_idx`), and patch at one seam each:
+`private.catalog_manager_runtime` (`executor_seen_at`), `public.get_launch`
+(`generation.computer`) and `private.quick_catalog_receipt` (each row's `computer`). All advisory.
+Undo: re-create the three functions without the blocks marked `perf-pickup`, then drop the four
+helper functions and the two indexes. Nothing stored changes.
+
+## 20261230640000 — the deferred video catches up when the computer is back
+
+Adds `private.catalog_variant_round_snapshots.catchup_of`, the BEFORE INSERT trigger
+`catalog_round_video_catchup` on `public.team_catalog_update_attempts` (a no-op unless the
+transaction-local setting `soty.catalog_video_catchup` is `on`), the function
+`private.open_catalog_video_catchups(integer)` and the cron job `soty-catalog-round-video-catchup`
+(every minute). Undo: `select cron.unschedule('soty-catalog-round-video-catchup')`; drop the
+trigger and the two functions. The column may stay. A catch-up round already open finishes as an
+ordinary scheduled round.
+
+## 20261230650000 — a re-stitch job whose lease keeps lapsing waits before it is taken again
+
+Adds `private.catalog_restitch_jobs.lease_lapses`, the BEFORE UPDATE trigger
+`catalog_restitch_lease_lapses` (counts a lapsed lease taken over under a new token, resets when the
+job leaves 'leased'), the function `private.catalog_restitch_lapse_pause(smallint)`, and patches
+`public.service_claim_restitch_job` at one seam: a lapsed lease is claimable after
+`catalog_restitch_lapse_pause(lease_lapses)` (0, then 1, 2, 4 … 30 minutes). Undo: re-create the
+claim with `and (job.state='queued' or job.lease_expires_at <= clock_timestamp())`, then drop the
+trigger and the two functions. The column may stay.
+
+## 20261230660000 — manual and retry rounds stop waiting for a computer too
+
+Re-creates `private.defer_catalog_round_videos` (manual/retry: 30 minutes with no variant beat, or 2
+hours; scheduled unchanged) and patches `private.claim_catalog_updater_items` at one seam (marked
+`-- 20261230660000`): a legacy round of any trigger takes the video it has after 30 minutes when no
+copy runs, and after 2 hours regardless. Undo: re-apply the function from 20261230620000, and
+re-create the claim with `or (coalesce(attempt.trigger_kind, 'unknown') not in ('manual', 'retry')`
+in place of the two patched lines.
+
+## 20261230670000 — launch and quick-catalog videos stop after a week without their computer
+
+Adds `private.agent_silence_launch_stops`, `private.agent_silence_quick_stops`, the function
+`private.stop_silent_launch_videos(integer)` and the cron job `soty-launch-videos-silent-week`, and
+patches `public.get_launch` (`generation.stoppedFor`) and `private.quick_catalog_receipt`
+(`stoppedFor` on a row) at one seam each, after the 20261230630000 seams. Undo:
+`select cron.unschedule('soty-launch-videos-silent-week')`; re-create the two functions without the
+`stoppedFor` blocks (or re-apply 20261230630000 over their 20261230620000-era definitions); drop the
+function and the two tables. Generations and rows already stopped stay cancelled.
+
+## 20261230680000 — an R2 variation whose computer slept mid-run keeps its attempt
+
+Adds `private.space_catalog_variants.silent_requeues`, the function
+`private.requeue_silent_space_variant(uuid,integer,uuid)`, and patches
+`private.sweep_space_catalog_variant_runs` and `public.service_claim_space_catalog_variant` at one
+seam each (a `perform private.requeue_silent_space_variant(…)` line marked `perf-pickup`): a run
+failed for silence (AGENT_STALLED by the sweep, PROCESS_FAILED by the lapsed-lease loop) puts its
+variation back on the same attempt under a new request id, 24 times at most, with
+`silent_retry_at` set 0, 1, 2, 4 … 30 minutes ahead; a third seam in the claim's pick (`and
+(v2.silent_retry_at is null or …)`) waits it out. Undo: re-create the two functions without those
+lines, then drop the helper. The columns may stay. Variations already requeued
+are ordinary pending ones.
+
+A fourth seam patches `public.service_admit_space_catalog_variants`: a resumed creation's admission
+compares the plan's ids with `coalesce(v.plan_request_id, v.request_id)` (the column keeps a
+requeued variation's first request id). Leave this seam in place on undo while any variation has
+`plan_request_id` set (`select count(*) from private.space_catalog_variants where plan_request_id
+is not null`): without it such a creation is answered PROCESS_RESULT_UNCERTAIN when resumed.
+
+## 20261231700000 — a pilot space's members act on its storage while its owner is a pilot
+
+Replaces `private.require_space_actor`: `R2_PILOT_REQUIRED` is judged by the space's owner
+(`teams.owner_id`), as `private.team_workspace_allowed` does since 20261229710000, not by the acting
+member. Undo: recreate the function from its production body before the change, saved in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-pilot-owner/rollback-20261231700000.sql`.
+
+## 20261231730000 — a segment of several creatives may start past row 399
+
+Replaces the `row_start` check of `private.launch_catalog_video_segments`,
+`private.catalog_publication_target_segments` and `private.catalog_updater_variant_segments`:
+`between 0 and 399` becomes `between 0 and 2499`, as 20261227600000 already set `row_count` and
+`row_start + row_count` (production 2026-12-08: a Launch of three videos × 300 products failed every
+generate on its third segment at row 600). Undo: put the three checks back to `between 0 and 399`
+and delete the migration's row, in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-segments/rollback-20261231730000.sql`. The undo fails while
+any segment starting past row 399 exists; such a catalog has to be removed first.

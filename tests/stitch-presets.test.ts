@@ -5,6 +5,7 @@ import {
   buildBodyRemuxArgs,
   buildConcatArgs,
   buildHeadReencodeArgs,
+  buildRemovalCopyArgs,
   buildScreenVideoArgs,
   buildSegmentMuxArgs,
   buildSilenceBankArgs,
@@ -453,6 +454,94 @@ describe('joining (D1)', () => {
     expect(valueAfter(args, '-movflags')).toBe('+faststart');
     // The MPEG-TS intermediate route measured 21 decode errors and a wrong duration.
     expect(args.join(' ')).not.toContain('mpegts');
+  });
+
+  it('groups a second of each track to a chunk only when asked', () => {
+    const plain = buildConcatArgs({ listPath: '/tmp/list.txt', output: '/out/body.mp4' });
+    expect(plain).not.toContain('-chunk_duration');
+    const shipped = buildConcatArgs({
+      listPath: '/tmp/list.txt',
+      output: '/out/result.mp4',
+      groupSamples: true
+    });
+    // Microseconds, and a muxer option: it has to stand after the input and before the output.
+    expect(valueAfter(shipped, '-chunk_duration')).toBe('1000000');
+    expect(shipped.indexOf('-chunk_duration')).toBeGreaterThan(shipped.indexOf('-i'));
+    expect(shipped.at(-1)).toBe('/out/result.mp4');
+    expect(valueAfter(shipped, '-movflags')).toBe('+faststart');
+  });
+
+  // Release 1.8.1 is what every computer runs today, and a file of a new layout is to be seen in
+  // Facebook before it ships. These are its two commands as it wrote them, letter for letter.
+  it("joins with release 1.8.1's arguments unless grouping is asked for", () => {
+    expect(
+      buildConcatArgs({ listPath: '/w/segments.txt', output: '/w/result.mp4', progress: true })
+    ).toEqual([
+      '-hide_banner',
+      '-nostdin',
+      '-y',
+      '-f',
+      'concat',
+      '-safe',
+      '0',
+      '-i',
+      '/w/segments.txt',
+      '-map',
+      '0',
+      '-c',
+      'copy',
+      '-movie_timescale',
+      '1000',
+      '-movflags',
+      '+faststart',
+      '-progress',
+      'pipe:1',
+      '-nostats',
+      '/w/result.mp4'
+    ]);
+    expect(
+      buildConcatArgs({
+        listPath: '/w/segments.txt',
+        output: '/w/result.mp4',
+        progress: true,
+        groupSamples: false
+      })
+    ).toEqual(
+      buildConcatArgs({ listPath: '/w/segments.txt', output: '/w/result.mp4', progress: true })
+    );
+  });
+
+  it("copies a body out with release 1.8.1's arguments unless grouping is asked for", () => {
+    const released = [
+      '-hide_banner',
+      '-nostdin',
+      '-y',
+      '-i',
+      '/w/body.mp4',
+      '-map',
+      '0',
+      '-c',
+      'copy',
+      '-movflags',
+      '+faststart',
+      '-progress',
+      'pipe:1',
+      '-nostats',
+      '/w/result.mp4'
+    ];
+    expect(
+      buildRemovalCopyArgs({ input: '/w/body.mp4', output: '/w/result.mp4', progress: true })
+    ).toEqual(released);
+    const grouped = buildRemovalCopyArgs({
+      input: '/w/body.mp4',
+      output: '/w/result.mp4',
+      progress: true,
+      groupSamples: true
+    });
+    // Asked for, the grouping is the only difference, and it stands before the output's flags.
+    expect(grouped.filter(arg => arg !== '-chunk_duration' && arg !== '1000000')).toEqual(released);
+    expect(valueAfter(grouped, '-chunk_duration')).toBe('1000000');
+    expect(grouped.indexOf('-chunk_duration')).toBeLessThan(grouped.indexOf('-movflags'));
   });
 
   it('writes a list whose quoting survives a path with a quote in it', () => {
