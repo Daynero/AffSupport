@@ -350,6 +350,56 @@ export class SpaceR2 {
     if (!text.includes('<CopyObjectResult')) unavailable();
   }
 
+  /**
+   * One part of an open multipart upload, taken from an object the bucket already holds (S3
+   * UploadPartCopy with a range): `bytes` bytes of `source.key` from `source.offset`. No byte
+   * passes through here.
+   *
+   * Answers the ETag R2 gives the new part, which is the MD5 of the bytes it now holds, or null
+   * when there is nothing to copy — the source is gone or shorter than the range. The caller
+   * compares the ETag with what the uploader declared; nothing here vouches for the bytes.
+   */
+  async copyPart(
+    key: string,
+    uploadId: string,
+    partNumber: number,
+    source: { key: string; offset: number; bytes: number },
+    signal: AbortSignal
+  ): Promise<{ etag: string } | null> {
+    const url = this.endpoint(key);
+    validUploadId(uploadId);
+    validPartNumber(partNumber);
+    if (
+      !isSpaceKey(source.key) ||
+      !Number.isSafeInteger(source.offset) ||
+      source.offset < 0 ||
+      !Number.isSafeInteger(source.bytes) ||
+      source.bytes < 1
+    )
+      invalidInput();
+    url.searchParams.set('partNumber', String(partNumber));
+    url.searchParams.set('uploadId', uploadId);
+    const signed = await this.signer.sign(
+      new Request(url, {
+        method: 'PUT',
+        headers: {
+          'x-amz-copy-source': `/${this.config.bucket}/${source.key}`,
+          'x-amz-copy-source-range': `bytes=${source.offset}-${source.offset + source.bytes - 1}`
+        }
+      }),
+      { aws: { allHeaders: true } }
+    );
+    const response = await this.send(signed, signal);
+    const text = await this.text(response);
+    // No such object, or a range that is not in it: not an outage, and not worth repeating.
+    if (response.status === 400 || response.status === 404 || response.status === 416) return null;
+    if (!response.ok) providerFailure(response.status);
+    // Like CompleteMultipartUpload, a copy may answer 200 with an error document.
+    if (!text.includes('<CopyPartResult')) unavailable();
+    const etag = normalizePartEtag(xmlValue(text, 'ETag'));
+    return etag ? { etag } : invalidResponse();
+  }
+
   /** Every uploaded part with the ETag R2 computed from the bytes it received, in order. */
   async listParts(key: string, uploadId: string, signal: AbortSignal): Promise<SpaceListedPart[]> {
     validUploadId(uploadId);

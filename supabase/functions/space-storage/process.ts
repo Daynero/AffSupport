@@ -64,7 +64,9 @@ import {
   abortUpload,
   admitUpload,
   completeUpload,
+  copyUploadParts,
   signUploadParts,
+  SPACE_PART_COPY_BATCH,
   type SpaceUploadBucket
 } from './uploads.ts';
 
@@ -715,6 +717,13 @@ async function outputUploadOf(rpc: Rpc, grant: ConsumedGrant) {
   };
 }
 
+/**
+ * The version of `/process/output/copy` this function serves, named in the answer of the start
+ * so an agent asks for copies only where there is someone to make them. An agent that does not
+ * know the field uploads every part, as it always did.
+ */
+export const SPACE_OUTPUT_PART_COPY = 1;
+
 export type ProcessOutputSession =
   | {
       kind: 'session';
@@ -722,6 +731,8 @@ export type ProcessOutputSession =
       partBytes: number;
       partCount: number;
       expiresAt: string;
+      /** Absent when this bucket cannot copy parts. */
+      partCopy?: { version: number; batch: number };
     }
   | { kind: 'exists'; uploadId: string; materialId: string };
 
@@ -784,7 +795,10 @@ export async function startProcessOutput(
     uploadId: admitted.uploadId,
     partBytes: admitted.partBytes,
     partCount: admitted.partCount,
-    expiresAt: admitted.expiresAt
+    expiresAt: admitted.expiresAt,
+    ...(deps.bucket?.copyPart
+      ? { partCopy: { version: SPACE_OUTPUT_PART_COPY, batch: SPACE_PART_COPY_BATCH } }
+      : {})
   };
 }
 
@@ -816,6 +830,53 @@ export async function signProcessOutputParts(
   if (parts.length < 1 || parts.length > SPACE_STORAGE_LIMITS.partUrlBatch)
     return refuse('INVALID_INPUT');
   return signUploadParts(
+    body.uploadId as string,
+    { teamId: grant.teamId, parts },
+    uploadDeps(deps, grant)
+  );
+}
+
+/**
+ * `/process/output/copy`: parts of the run's output that the space already holds, copied
+ * inside the bucket instead of uploaded (see `copyUploadParts`). The answer says which parts
+ * were made; the agent uploads the others.
+ */
+export async function copyProcessOutputParts(
+  body: unknown,
+  deps: ProcessDeps
+): Promise<{ parts: { partNumber: number; copied: boolean }[] }> {
+  if (!isRecord(body) || !Array.isArray(body.parts)) return refuse('INVALID_INPUT');
+  if (body.parts.length < 1 || body.parts.length > SPACE_PART_COPY_BATCH)
+    return refuse('INVALID_INPUT');
+  const parts: {
+    partNumber: number;
+    md5: string;
+    source: { contentId: string; offset: number };
+  }[] = [];
+  for (const part of body.parts) {
+    if (
+      !isRecord(part) ||
+      !Number.isSafeInteger(part.partNumber) ||
+      (part.partNumber as number) < 1 ||
+      typeof part.md5 !== 'string' ||
+      !/^[0-9a-f]{32}$/u.test(part.md5) ||
+      !isRecord(part.source) ||
+      !isSpaceContentId(part.source.contentId) ||
+      !Number.isSafeInteger(part.source.offset) ||
+      (part.source.offset as number) < 0
+    )
+      return refuse('INVALID_INPUT');
+    parts.push({
+      partNumber: part.partNumber as number,
+      md5: part.md5,
+      source: { contentId: part.source.contentId, offset: part.source.offset as number }
+    });
+  }
+  if (new Set(parts.map(part => part.partNumber)).size !== parts.length)
+    return refuse('INVALID_INPUT');
+  const grant = await consumeTicket(deps.rpc, body, 'finalize');
+  await requireOwnUpload(deps.rpc, grant, body.uploadId);
+  return copyUploadParts(
     body.uploadId as string,
     { teamId: grant.teamId, parts },
     uploadDeps(deps, grant)
