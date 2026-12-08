@@ -255,6 +255,16 @@ describe('catalogComputerSilent', () => {
     ).toBe(false);
     expect(catalogComputerSilent(row({ executorSeenAt: ago(30 * 60_000) }), NOW)).toBe(false);
   });
+  it('an R2 catalog, whose row has no Drive connection, says so too (beta R2-A)', () => {
+    const runtime = parseCatalogManagerRuntime({
+      catalog_id: 'x',
+      executor_seen_at: ago(9 * 60_000)
+    });
+    expect(runtime).toMatchObject({ executorSeenAt: ago(9 * 60_000), driveConnection: null });
+    expect(catalogComputerSilent(round({ updateStage: 'waiting_video', ...runtime }), NOW)).toBe(
+      true
+    );
+  });
 });
 
 describe('catalogDriveStanding', () => {
