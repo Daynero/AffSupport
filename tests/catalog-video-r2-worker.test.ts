@@ -103,8 +103,7 @@ function fakeR2(store: Store, calls: string[]) {
           status: store.refuseCopy
         });
       const parts = store.uploads.get(url.searchParams.get('uploadId')!);
-      if (!parts)
-        return new Response('<Error><Code>NoSuchUpload</Code></Error>', { status: 404 });
+      if (!parts) return new Response('<Error><Code>NoSuchUpload</Code></Error>', { status: 404 });
       const space = store.space;
       if (!space || request.headers.get('x-amz-copy-source') !== `/${space.bucket}/${space.key}`)
         return new Response('<Error><Code>NoSuchKey</Code></Error>', { status: 404 });

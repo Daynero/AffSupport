@@ -22,7 +22,7 @@ insert into public.team_materials(id,team_id,name,kind) values
 update public.teams set storage_root_material_id='05750000-0000-4000-8000-000000000101'
  where id='05750000-0000-4000-8000-000000000011';
 insert into public.space_objects(id,team_id,content_id,byte_size,content_type,r2_key,state) values
- ('05750000-0000-4000-8000-000000000201','05750000-0000-4000-8000-000000000011',repeat('3',64),2000,'video/mp4',
+ ('05750000-0000-4000-8000-000000000201','05750000-0000-4000-8000-000000000011',repeat('3',64),16778216,'video/mp4',
   't/05750000-0000-4000-8000-000000000011/o/'||repeat('3',64),'committed');
 insert into public.team_materials(id,team_id,parent_folder_id,name,kind,category,mime_type,space_object_id) values
  ('05750000-0000-4000-8000-000000000103','05750000-0000-4000-8000-000000000011',
@@ -39,9 +39,9 @@ insert into public.team_materials(id,team_id,connection_id,drive_file_id,parent_
 update private.catalog_video_r2_config set enabled=true, public_origin='https://videos.test';
 insert into private.catalog_video_r2_copies(id,team_id,source_material_id,source_version,size_bytes,part_bytes,next_attempt_at) values
  ('05750000-0000-4000-8000-000000000301','05750000-0000-4000-8000-000000000011','05750000-0000-4000-8000-000000000103',
-  repeat('3',64),2000,1000,now()-interval '2 minutes'),
+  repeat('3',64),16778216,16777216,now()-interval '2 minutes'),
  ('05750000-0000-4000-8000-000000000302','05750000-0000-4000-8000-000000000012','05750000-0000-4000-8000-000000000142',
-  'drive-version-1',1000,1000,now()-interval '1 minute');
+  'drive-version-1',1000,16777216,now()-interval '1 minute');
 do $$
 declare r record;
 begin
@@ -62,15 +62,15 @@ insert into d values (1,repeat('1a',16)),(2,repeat('2b',16));
 
 -- 1. The part ----------------------------------------------------------------------------
 select lives_ok($$select public.service_catalog_video_r2_part('05750000-0000-4000-8000-000000000301','worker-server-copy',
-  (select fence from f where copy='05750000-0000-4000-8000-000000000301'),1,1000,null,'"'||(select md5 from d where n=1)||'"','server_copy',40)$$,
+  (select fence from f where copy='05750000-0000-4000-8000-000000000301'),1,16777216,null,'"'||(select md5 from d where n=1)||'"','server_copy',40)$$,
  'a space copy takes a part copied inside R2, with no SHA-256');
 select ok((select sha256 is null and verified_by='server_copy' from private.catalog_video_r2_parts
   where copy_id='05750000-0000-4000-8000-000000000301' and part_number=1),'stored as copied, without a SHA-256');
 select lives_ok($$select public.service_catalog_video_r2_part('05750000-0000-4000-8000-000000000301','worker-server-copy',
-  (select fence from f where copy='05750000-0000-4000-8000-000000000301'),1,1000,null,'"'||(select md5 from d where n=1)||'"','server_copy',40)$$,
+  (select fence from f where copy='05750000-0000-4000-8000-000000000301'),1,16777216,null,'"'||(select md5 from d where n=1)||'"','server_copy',40)$$,
  'the same part again is no change');
 select throws_ok($$select public.service_catalog_video_r2_part('05750000-0000-4000-8000-000000000301','worker-server-copy',
-  (select fence from f where copy='05750000-0000-4000-8000-000000000301'),1,1000,null,'"'||repeat('0',32)||'"','server_copy',40)$$,
+  (select fence from f where copy='05750000-0000-4000-8000-000000000301'),1,16777216,null,'"'||repeat('0',32)||'"','server_copy',40)$$,
  'VIDEO_R2_CHECKSUM_MISMATCH','another ETag for a stored part is refused');
 select throws_ok($$select public.service_catalog_video_r2_part('05750000-0000-4000-8000-000000000301','worker-server-copy',
   (select fence from f where copy='05750000-0000-4000-8000-000000000301'),2,1000,repeat('c',64),'"'||repeat('2b',16)||'"','server_copy',40)$$,
@@ -109,29 +109,29 @@ select lives_ok($$select public.service_catalog_video_r2_verification_open('0575
 select throws_ok($$select public.service_catalog_video_r2_verification_advance('05750000-0000-4000-8000-000000000301',
   'worker-server-copy',(select fence from f where copy='05750000-0000-4000-8000-000000000301'),
   '"staged"',private.catalog_video_r2_manifest('05750000-0000-4000-8000-000000000301'),0,
-  jsonb_build_object('version','space-1','bytes',1000,'digests',encode(decode(repeat('ff',16),'hex'),'base64')),null)$$,
+  jsonb_build_object('version','space-1','bytes',16777216,'digests',encode(decode(repeat('ff',16),'hex'),'base64')),null)$$,
  'VIDEO_R2_CHECKSUM_MISMATCH','a copied part proves nothing but the MD5 R2 gave it');
 select lives_ok($$select public.service_catalog_video_r2_verification_advance('05750000-0000-4000-8000-000000000301',
   'worker-server-copy',(select fence from f where copy='05750000-0000-4000-8000-000000000301'),
   '"staged"',private.catalog_video_r2_manifest('05750000-0000-4000-8000-000000000301'),0,
-  jsonb_build_object('version','space-1','bytes',1000,'digests',encode(decode((select md5 from d where n=1),'hex'),'base64')),null)$$,
+  jsonb_build_object('version','space-1','bytes',16777216,'digests',encode(decode((select md5 from d where n=1),'hex'),'base64')),null)$$,
  'its own MD5 proves it');
 select throws_ok($$select public.service_catalog_video_r2_verification_advance('05750000-0000-4000-8000-000000000301',
   'worker-server-copy',(select fence from f where copy='05750000-0000-4000-8000-000000000301'),
   '"staged"',private.catalog_video_r2_manifest('05750000-0000-4000-8000-000000000301'),1,
-  jsonb_build_object('version','space-1','bytes',2000,'digests',encode(decode(repeat('ff',16)||repeat('2b',16),'hex'),'base64')),
+  jsonb_build_object('version','space-1','bytes',16778216,'digests',encode(decode(repeat('ff',16)||repeat('2b',16),'hex'),'base64')),
   md5(decode((select string_agg(md5,'' order by n) from d),'hex')))$$,
  'VIDEO_R2_CHECKSUM_MISMATCH','a later advance cannot rewrite a copied part''s MD5');
 select throws_ok($$select public.service_catalog_video_r2_verification_advance('05750000-0000-4000-8000-000000000301',
   'worker-server-copy',(select fence from f where copy='05750000-0000-4000-8000-000000000301'),
   '"staged"',private.catalog_video_r2_manifest('05750000-0000-4000-8000-000000000301'),1,
-  jsonb_build_object('version','space-1','bytes',2000,'digests',encode(decode((select md5 from d where n=1)||repeat('ee',16),'hex'),'base64')),
+  jsonb_build_object('version','space-1','bytes',16778216,'digests',encode(decode((select md5 from d where n=1)||repeat('ee',16),'hex'),'base64')),
   md5(decode((select string_agg(md5,'' order by n) from d),'hex')))$$,
  'VIDEO_R2_CHECKSUM_MISMATCH','the final MD5 must be MD5 over the digests given');
 select lives_ok($$select public.service_catalog_video_r2_verification_advance('05750000-0000-4000-8000-000000000301',
   'worker-server-copy',(select fence from f where copy='05750000-0000-4000-8000-000000000301'),
   '"staged"',private.catalog_video_r2_manifest('05750000-0000-4000-8000-000000000301'),1,
-  jsonb_build_object('version','space-1','bytes',2000,'digests',encode(decode((select string_agg(md5,'' order by n) from d),'hex'),'base64')),
+  jsonb_build_object('version','space-1','bytes',16778216,'digests',encode(decode((select string_agg(md5,'' order by n) from d),'hex'),'base64')),
   md5(decode((select string_agg(md5,'' order by n) from d),'hex')))$$,
  'the part MD5s that give back the ETag MD5 prove the copy');
 select lives_ok($$select public.service_catalog_video_r2_ready('05750000-0000-4000-8000-000000000301','worker-server-copy',

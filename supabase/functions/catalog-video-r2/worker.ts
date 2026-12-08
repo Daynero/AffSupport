@@ -508,11 +508,14 @@ async function copyOne(
     const metadataPatches = async (): Promise<readonly MediaMetadataPatch[]> => {
       if (patches) return patches;
       const reader = await getDrive();
-      const plan = await planIsoBmffMetadataPatchesRemote(claim.sizeBytes, async (offset, length) => {
-        const bytes = await readRange(reader, claim, offset, offset + length - 1, signal);
-        planned.push({ offset, bytes });
-        return bytes;
-      });
+      const plan = await planIsoBmffMetadataPatchesRemote(
+        claim.sizeBytes,
+        async (offset, length) => {
+          const bytes = await readRange(reader, claim, offset, offset + length - 1, signal);
+          planned.push({ offset, bytes });
+          return bytes;
+        }
+      );
       // Not an MP4/MOV the stripper walks: copied as it is, as before.
       patches = plan.supported ? plan.patches : [];
       return patches;
@@ -797,10 +800,7 @@ async function copyOne(
       const part = claim.parts.get(n);
       if (!part) throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
       const inside = part.verifiedBy === 'server_copy';
-      if (
-        now() - startedAt > budget - PART_MARGIN_MS ||
-        (!inside && work.full(part.sizeBytes))
-      ) {
+      if (now() - startedAt > budget - PART_MARGIN_MS || (!inside && work.full(part.sizeBytes))) {
         await rpc('service_catalog_video_r2_yield', params);
         return { outcome: 'yielded', stage: 'verifying', partsChecked: n - 1, totalParts };
       }
