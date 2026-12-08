@@ -4867,3 +4867,15 @@ unchanged. Undo: recreate `catalog_registry_video_generation` and the snapshot f
 before the change, then drop the two functions — all in
 `/Volumes/LaCie/DevData/Soty/fleur/bill-snapshot-hotfix/rollback-20261231800000.sql`. Undo
 20261231810000 first if it is undone too.
+
+## 20261231720000 — a settle whose reply was lost is answered again
+
+Adds `private.recovery_settled_credentials` (a settle's replay record, 30 minutes) and patches at
+anchored seams (marked `20261231720000`) `private.service_team_recovery_core` (a settled
+credential answers `authorize_execute` and `settle` again while its operation is finished; a repeat
+changes nothing) and `public.service_begin_team_recovery_execution` (a credential authorized only
+from that record is refused `AUTH_REQUIRED`, as before). Undo: recreate the two functions from their
+production bodies saved with `pg_get_functiondef` on 2026-12-08 (md5 `3ac42397…` and
+`375468e5…`), then drop the table — all in
+`/Volumes/LaCie/DevData/Soty/fleur/cedric-settle/rollback-20261231720000.sql`. A settle whose reply
+is lost is then refused `AUTH_REQUIRED` again, as before.
