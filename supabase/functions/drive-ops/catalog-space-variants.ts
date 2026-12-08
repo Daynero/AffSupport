@@ -32,7 +32,9 @@ import {
  *   space-storage `/catalog-variants/run`; nothing here talks to an agent or to Drive.
  * - once every variation has its output, each output gets its public R2 copy (050, planned or
  *   ready: `service_space_catalog_video_link`). Immediate creation waits for the copies to
- *   become public before writing those addresses through the seeded row assignment.
+ *   become public before writing those addresses through the seeded row assignment. The copy
+ *   is usually under way already: each variation's copy is planned, and the worker kicked, the
+ *   moment that variation is registered (20261230391000), so here it is found, not started.
  * - the link (`service_link_space_catalog_feed` with the set id the binding carries) binds the
  *   set to the catalog and makes the catalog the copies' user; there is no Drive publication to
  *   verify afterwards, so `registerCreated` and the re-verification lane have nothing to do.

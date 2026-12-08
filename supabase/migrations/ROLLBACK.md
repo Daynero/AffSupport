@@ -4920,3 +4920,16 @@ that does not end in `/catalog-updater` is a warning too. Undo: run the
 `create function private.wake_quick_catalog_drain()` of
 `20261230310000_quick_catalog_drain_route.sql` again as `create or replace`. Nothing else
 changes; the callers never see either version fail.
+
+## 20261230391000 — a re-stitched variation's public copy starts when the variation is registered
+
+Adds one trigger, `space_variant_registered_plans_copy` on `private.space_catalog_variants`
+(after update of `output_material_id`), and its function
+`private.space_variant_registered_plans_copy()`. In an R2 space, a variation of a live creation
+plans its public copy (`public.service_space_catalog_video_link`) and kicks the copy worker as
+soon as its output is registered. Undo: `drop trigger space_variant_registered_plans_copy on
+private.space_catalog_variants; drop function private.space_variant_registered_plans_copy();`.
+Copies planned before the undo stay as they are: the creation's `prepare` finds them, and one
+whose creation never links it leaves as every unused copy does (claim after an hour, or
+`service_catalog_video_r2_retire_orphans` after the grace window). After the undo `prepare`
+plans the copies once every variation is registered, as before.
