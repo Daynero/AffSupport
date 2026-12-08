@@ -420,8 +420,12 @@ artifacts. On failure, fix and repeat the affected gate only.
   (`scripts/finish-mac-package.sh`), makes the disk images
   (`scripts/package-dmg.sh`) and asks Gatekeeper. Only then are they where
   `publish` looks, and the journal names both the built bytes and the shipped
-  ones (`macos_packaged`); in such a run `unattended_ready` comes after
-  `macos_package`. Signing on GitHub instead (`trust=developer-id`) is an
+  ones (`macos_packaged`). In such a run `unattended_ready` waits for the
+  hosted build as well as for Windows -- it is said once `windows_smoke` is
+  collected and the hosted build's sealed proof has been checked -- and the
+  signing follows it: a stop there is `attention_needed` with `phase: 2`, and a
+  failure of Apple's network (timestamp, notary upload) is retried like any
+  other transient one. Signing on GitHub instead (`trust=developer-id`) is an
   optional path the runner never asks for and no run has proved; the GitHub
   Environment `release` holds no secret, and if it ever does they are set up by
   the owner with `scripts/release-cloud-secrets.sh` -- never by an agent. The

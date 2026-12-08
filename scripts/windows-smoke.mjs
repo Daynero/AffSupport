@@ -59,9 +59,7 @@ function record(id, status, detail = '') {
         ? 'n/a '
         : status === 'skipped'
           ? 'SKIP'
-          : status === 'warn'
-            ? 'WARN'
-            : 'FAIL';
+          : 'FAIL';
   process.stdout.write(`${mark} ${id}${detail ? ` — ${detail}` : ''}\n`);
 }
 
@@ -76,7 +74,7 @@ function fail(message) {
  * which is different from a skipped check, and the only status besides `passed`
  * that does not block the release.
  */
-async function check(id, run, { advisory = false } = {}) {
+async function check(id, run) {
   try {
     const result = await run();
     if (result && typeof result === 'object' && result.status === 'n/a') {
@@ -85,12 +83,7 @@ async function check(id, run, { advisory = false } = {}) {
     }
     record(id, 'passed', result ?? '');
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    record(id, advisory ? 'warn' : 'failed', reason);
-    // An advisory failure blocks nothing, so it has to be impossible to miss.
-    if (advisory) {
-      process.stdout.write(`::warning title=Windows smoke: ${id} failed::${reason}\n`);
-    }
+    record(id, 'failed', error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -268,17 +261,6 @@ function holdInstallFolder() {
 }
 
 /**
- * A dispatch of the release team's own, told by its release id. The control run below is for
- * those only: it costs a release a minute and answers nothing a release asks.
- */
-function isTestDispatch() {
-  const event = process.env.GITHUB_EVENT_PATH;
-  if (!event || !existsSync(event)) return false;
-  const { inputs } = JSON.parse(readFileSync(event, 'utf8'));
-  return String(inputs?.release_id ?? '').startsWith('relspeed-test');
-}
-
-/**
  * Runs an installer or an uninstaller. On a refusal it prints the end of Inno's own log:
  * «Command failed» alone does not say which file or which rule stopped it.
  *
@@ -317,15 +299,34 @@ async function downloadPreviousInstaller() {
     .map(line => line.split('refs/tags/')[1] ?? '');
   for (const version of olderVersions(tags, meta.productVersion).slice(0, 5)) {
     const url = downloadUrlFor(meta.windowsDownloadUrl, meta.productVersion, version);
-    const response = await fetch(url);
+    const bytes = await download(url);
     // A tag without a Windows asset: try the one before it.
-    if (response.status === 404) continue;
-    if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+    if (!bytes) continue;
     const file = path.join(workDir, `previous-${version}.exe`);
-    await writeFile(file, Buffer.from(await response.arrayBuffer()));
+    await writeFile(file, bytes);
     return { version, file };
   }
   return null;
+}
+
+/**
+ * The bytes at `url`, or null for a 404. Tried three times: this step can stop a release,
+ * and a dropped connection says nothing about the build.
+ *
+ * @param {string} url
+ */
+async function download(url) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const response = await fetch(url);
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+      return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      if (attempt === 3) throw error;
+      await new Promise(resolve => setTimeout(resolve, attempt * 5000));
+    }
+  }
 }
 
 // ---- run -------------------------------------------------------------------
@@ -633,10 +634,7 @@ try {
     return 'host restarted the agent after it died';
   });
 
-  // Advisory until the installer's wait for the agent has proven itself over several runs:
-  // the first real upgrade this step ever made failed once in two. Then make it block again.
-  let upgradeFailed = false;
-  const upgrade = async () => {
+  await check('update-over-install', async () => {
     const previous = await downloadPreviousInstaller();
     if (!previous) {
       return { status: 'n/a', detail: 'no published Windows release is older than this build' };
@@ -655,28 +653,6 @@ try {
     const marker = path.join(supportDir, 'smoke-marker.json');
     await writeFile(marker, JSON.stringify({ seeded: true }));
 
-    if (isTestDispatch()) {
-      // Control, and only a report: the published installer has no wait of its own, so what it
-      // does with a held folder says whether that is what once broke an upgrade.
-      holdInstallFolder();
-      let control = 'succeeded';
-      try {
-        runSilently(previous.file);
-      } catch (error) {
-        control = error instanceof Error ? error.message : String(error);
-      }
-      process.stdout.write(`control: ${previous.version} over a held folder — ${control}\n`);
-      spawnSync('taskkill', ['/IM', 'SotyAgentHost.exe', '/F'], { shell: false });
-      powershell(
-        `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${installDir}\\*' } |` +
-          ' ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'
-      );
-      await installDirIdle();
-      runSilently(previous.file);
-      startHost();
-      await agentHealth();
-    }
-
     // The installer kills the running tray host and a silent run does not start it again.
     holdInstallFolder();
     const wait = /Install folder wait ended with \d+/u.exec(runSilently(installer))?.[0];
@@ -693,27 +669,7 @@ try {
     if (!after.ready) throw new Error('upgraded agent reports ready=false');
     if (!existsSync(marker)) throw new Error('an update wiped the per-user data directory');
     return `${previous.version} (build ${before.buildId}) → build ${after.buildId}, user data kept`;
-  };
-  await check(
-    'update-over-install',
-    () =>
-      upgrade().catch(error => {
-        upgradeFailed = true;
-        throw error;
-      }),
-    { advisory: true }
-  );
-  // The checks below are about this build: put it back, from a stopped state.
-  if (upgradeFailed) {
-    spawnSync('taskkill', ['/IM', 'SotyAgentHost.exe', '/F'], { shell: false });
-    await check('reinstall-after-failed-update', async () => {
-      await installDirIdle();
-      runSilently(installer);
-      startHost();
-      await agentHealth();
-      return 'this build is installed and running again';
-    });
-  }
+  });
 
   await check('kill-host-stops-agent', async () => {
     if (!host) throw new Error('host was never started');
@@ -783,7 +739,6 @@ try {
 const failed = checks.filter(entry => entry.status === 'failed');
 const skipped = checks.filter(entry => entry.status === 'skipped');
 const notApplicable = checks.filter(entry => entry.status === 'n/a');
-const warned = checks.filter(entry => entry.status === 'warn');
 
 process.stdout.write(
   '\nUnverified risks (need a human with Windows access before first release):\n'
@@ -792,15 +747,11 @@ for (const risk of UNVERIFIED_RISKS) process.stdout.write(`  - ${risk}\n`);
 
 process.stdout.write(
   `\n${checks.length} checks: ` +
-    `${checks.length - failed.length - skipped.length - notApplicable.length - warned.length} passed, ` +
-    `${warned.length} warned, ` +
+    `${checks.length - failed.length - skipped.length - notApplicable.length} passed, ` +
     `${failed.length} failed, ${skipped.length} skipped, ${notApplicable.length} not applicable.\n`
 );
 for (const entry of notApplicable) {
   process.stdout.write(`  n/a ${entry.id}: ${entry.detail}\n`);
-}
-for (const entry of warned) {
-  process.stdout.write(`  WARNING, not blocking — ${entry.id}: ${entry.detail}\n`);
 }
 
 if (failed.length > 0) fail(`${failed.map(entry => entry.id).join(', ')}`);

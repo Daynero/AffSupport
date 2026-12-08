@@ -303,6 +303,15 @@ describe('the release says when it can be left alone', () => {
     });
     expect(unknown).toMatchObject({ code: 'GATE_FAILED', phase: 2 });
     expect(unknown.reason).toContain('Викладка сайту');
+    // A step can straddle the verdict: the Mac step of a run built on GitHub is
+    // attended while its hosted build is out and unattended once that is proven.
+    const signing = {
+      stepId: 'macos_package',
+      attendedUntil: 'macos_package',
+      error: { code: 'GATE_FAILED', subject: 'zsh scripts/finish-mac-package.sh — NOTARIZE_FAILED' }
+    };
+    expect(attentionFor(signing)).toMatchObject({ stepId: 'macos_package', phase: 1 });
+    expect(attentionFor({ ...signing, verdictGiven: true })).toMatchObject({ phase: 2 });
     for (const said of [port, windows, ambiguous, unknown])
       for (const sentence of [said.reason, said.action]) {
         expect(sentence).toMatch(/^[А-ЯІЇЄҐ].*\.$/u);
@@ -319,14 +328,22 @@ describe("a failure that is the network's is tried again by the run itself", () 
       'gh run download 1 — error connecting to api.github.com: dial tcp: i/o timeout',
       'npm run package:mac — Error: read ECONNRESET',
       'node scripts/verify-production-config.mjs — HTTP 503 from the management API',
-      'xcrun notarytool submit — The operation timed out'
+      'xcrun notarytool submit — The operation timed out',
+      // Apple's tools, met after the owner was told the release can be left.
+      'zsh scripts/finish-mac-package.sh x.zip signing.json --arch=arm64 — Soty.app: The timestamp service is not available. SIGN_FAILED: Soty.app',
+      'zsh scripts/finish-mac-package.sh x.zip signing.json --arch=x64 — Error: HTTP status code: 503. Service Unavailable NOTARIZE_FAILED: submission did not complete',
+      'zsh scripts/package-dmg.sh --arch=arm64 — Error: The network connection was lost. NOTARIZE_FAILED: Soty.dmg submission did not complete',
+      'zsh scripts/package-dmg.sh --arch=x64 — Error: The Internet connection appears to be offline. NOTARIZE_FAILED: Soty.dmg submission did not complete',
+      'zsh scripts/finish-mac-package.sh x.zip signing.json --arch=arm64 — Error: The request timed out. NOTARIZE_FAILED: submission did not complete'
     ])
       expect(`${classifyTransient({ code: 'GATE_FAILED', subject })?.reason}:${subject}`).toBe(
         `network:${subject}`
       );
     for (const subject of [
       'npm run beta:package — The target environment is running on port 43140. Finish its work and quit it before rebuilding; packaging never stops another app.',
-      'npm run package:dmg — The target DMG volume is already mounted. Eject it before packaging.'
+      'npm run package:dmg — The target DMG volume is already mounted. Eject it before packaging.',
+      // Finder was asked three times and was busy each time; the script left nothing mounted.
+      'zsh scripts/package-dmg.sh --arch=arm64 — package-dmg: laying out the window package-dmg: Finder did not lay the window out (attempt 3 of 3) DMG_LAYOUT_FAILED: Finder did not lay out the disk window in 3 attempts'
     ])
       expect(`${classifyTransient({ code: 'GATE_FAILED', subject })?.reason}:${subject}`).toBe(
         `busy:${subject}`
@@ -337,6 +354,12 @@ describe("a failure that is the network's is tried again by the run itself", () 
     for (const error of [
       { code: 'GATE_FAILED', subject: 'npm run release:check — 3 tests failed in 1503 ms' },
       { code: 'GATE_FAILED', subject: 'verify-release: stable.json names version 1.2.3' },
+      // Apple looked at the app and refused it: asking again gets the same answer.
+      {
+        code: 'GATE_FAILED',
+        subject:
+          'zsh scripts/finish-mac-package.sh x.zip signing.json --arch=arm64 — status: Invalid NOTARIZE_FAILED: status is not Accepted'
+      },
       // An upload that may have landed is never repeated on a timer, whatever it says.
       { code: 'EFFECT_AMBIGUOUS', subject: 'gh release upload — connection reset by peer' },
       { code: 'RELEASE_CANCELLED', subject: 'the run was cancelled' },
