@@ -75,6 +75,23 @@ export function moveMeter(limitBytes = MOVE_BUDGET_BYTES) {
     }
   };
 }
+/**
+ * perf/r2-copy-soft-stop (2026-12-08): the runtime dispatches `beforeunload` when a worker reaches
+ * its soft CPU limit; the hard limit follows 1 s of CPU later and kills whatever still runs, and a
+ * killed copy waits out its 90 s lease. From then on a step takes no new part: the part in flight
+ * finishes and the copy yields, so the next invocation (in a fresh worker) takes it at once.
+ * Upload and readback stop alike; finalizing is a few requests and goes on.
+ */
+let softLimitReached = false;
+try {
+  (
+    globalThis as { addEventListener?: (type: string, listener: () => void) => void }
+  ).addEventListener?.('beforeunload', () => {
+    softLimitReached = true;
+  });
+} catch {
+  /* A runtime without the event keeps the byte budget alone. */
+}
 /** Stop taking new parts this far before the invocation deadline. */
 const PART_MARGIN_MS = 12_000;
 const PROBE_BYTES = 64 * 1024;
@@ -112,6 +129,8 @@ export interface CatalogVideoR2WorkerDeps {
   budgetMs?: number;
   /** perf/r2-copy-cpu: bytes one invocation may move before it yields; tests only. */
   moveBudgetBytes?: number;
+  /** perf/r2-copy-soft-stop: the worker reached its soft CPU limit; tests only. */
+  retiring?: () => boolean;
   /**
    * 079 US6: start the next claim as soon as this one is done. Without it the next
    * planned copy waited for the 30-second cron, so a launch with several new videos
@@ -465,6 +484,10 @@ async function copyOne(
   const params = { p_copy: claim.copyId, p_worker: worker, p_fence: claim.fence };
   const work = moveMeter(deps.moveBudgetBytes);
   let leaveVerify: (() => void) | null = null;
+  const retiring = deps.retiring ?? (() => softLimitReached);
+  /** Whether this step takes no further part of `bytes` moved. */
+  const stepDone = (bytes: number) =>
+    now() - startedAt > budget - PART_MARGIN_MS || retiring() || work.full(bytes);
   const lease = keepLease({
     renew: () => rpc('service_catalog_video_r2_renew', params),
     onLost: () => abort.abort(),
@@ -566,7 +589,7 @@ async function copyOne(
         for (let n = 1; n <= totalParts; n += 1) {
           if (claim.parts.has(n)) continue;
           // A part is read from the source and uploaded: its bytes move twice.
-          if (now() - startedAt > budget - PART_MARGIN_MS || work.full(2 * claim.partBytes)) {
+          if (stepDone(2 * claim.partBytes)) {
             await rpc('service_catalog_video_r2_yield', params);
             return { outcome: 'yielded', partsDone: claim.parts.size, totalParts };
           }
@@ -669,7 +692,7 @@ async function copyOne(
     for (let n = checked + 1; n <= totalParts; n += 1) {
       const part = claim.parts.get(n);
       if (!part) throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
-      if (now() - startedAt > budget - PART_MARGIN_MS || work.full(part.sizeBytes)) {
+      if (stepDone(part.sizeBytes)) {
         await rpc('service_catalog_video_r2_yield', params);
         return { outcome: 'yielded', stage: 'verifying', partsChecked: n - 1, totalParts };
       }
