@@ -2,7 +2,7 @@ begin;
 select plan(20);
 select ok(not has_table_privilege('authenticated', 'private.quick_catalog_rows', 'select,insert,update,delete'),
   'frozen commands are private');
-select ok(not has_function_privilege('authenticated', 'public.service_claim_quick_catalog_rows(uuid,integer,uuid)', 'execute'),
+select ok(not has_function_privilege('authenticated', 'public.service_claim_quick_catalog_rows(uuid,integer,uuid,integer,integer)', 'execute'),
   'only the worker can claim commands');
 select ok(private.task_cleanup_coverage_verified(), 'catalog batch command storage retains cleanup coverage');
 

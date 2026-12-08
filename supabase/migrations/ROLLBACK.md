@@ -5203,3 +5203,12 @@ left. Undo: run the function as `20261229000000_catalog_image_draw_waits_its_tur
 (`pg_get_functiondef` of a database still on that version, or 20261208100000's body with
 20261229000000's patch applied) as `create or replace`. Nothing is stored differently: recipes,
 assignments, issued slots and the journal are written as before.
+
+## 20261230695000 — the two functions of 20261230650000 are no one's to call
+
+Revokes EXECUTE on `private.count_catalog_restitch_lease_lapses()` and
+`private.catalog_restitch_lapse_pause(smallint)` from public, anon, authenticated and service_role.
+The trigger and the security-definer callers (`service_claim_restitch_job`,
+`requeue_silent_space_variant`) run them as before. Undo (not advised: it reopens them to anon):
+`grant execute on function private.count_catalog_restitch_lease_lapses() to public;` and the same
+for `private.catalog_restitch_lapse_pause(smallint)`.
