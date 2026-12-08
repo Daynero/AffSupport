@@ -450,7 +450,13 @@ artifacts. On failure, fix and repeat the affected gate only.
   that went elsewhere since the start -- the system's swap grows there a
   gigabyte at a time -- is no reason to image on the slow disk. Under the floor
   the image is made in `release/` and the journal says why; the release goes
-  on. `package-dmg.sh` brings an image made beside the app to `release/` whole:
+  on. A target that finds no room while the other one's app lies there waits
+  for that room (`macos_scratch_waiting`), six minutes at most: the other gives
+  its app back as soon as its image is made and with Apple -- from there on
+  only the image is read -- and only after the archive in `release/` is found
+  whole beside its digest again (`macos_scratch_app`, `released`). A target
+  that would wait longer is finished in `release/`, and says so.
+  `package-dmg.sh` brings an image made beside the app to `release/` whole:
   copied under another name, held to the digest of the one that was made, then
   renamed. The place is removed
   when the step ends, however it ends, and a run removes one that a dead run

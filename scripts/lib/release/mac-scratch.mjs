@@ -37,6 +37,12 @@ import path from 'node:path';
  * target is finished in the release folder, as it always was, and the journal
  * says why (`macos_scratch`).
  *
+ * A target that finds no room while the other target's app lies here waits for
+ * that room, a while (`MAC_SCRATCH_WAIT_MS`): the other gives it back as soon as
+ * its image is made and only Apple is left to answer (`freeApp`), and an app
+ * finished here a few minutes later is still done sooner than one finished on
+ * the external disk now.
+ *
  * A target is decided once, when it starts, for its app and its image together,
  * with the whole reserve in hand. When the image is about to be made the disk
  * is asked again, but only whether it has come near full in earnest: room that
@@ -90,6 +96,19 @@ export const MAC_SCRATCH_SPARE_BYTES = 3 * 1024 ** 3;
  * external disk for want of 103 and 27 MB of a 3 GB reserve.
  */
 export const MAC_SCRATCH_FLOOR_BYTES = 2 * 1024 ** 3;
+
+/**
+ * How long a target that found no room waits for the other target here to give
+ * its app's room back, before it is finished in the release folder.
+ *
+ * The other target gives it back when its image is made and only Apple is left
+ * to answer: about three minutes after the waiting one asks, in the run of
+ * 2026-12-08. Six minutes is where waiting stops paying: an app finished on the
+ * external disk, unloaded, takes about six minutes longer than one finished
+ * here. A target held up longer than that -- Apple slow with the first one --
+ * goes to the external disk, says so, and the release goes on.
+ */
+export const MAC_SCRATCH_WAIT_MS = 6 * 60 * 1000;
 
 const DEFAULT_BASE = '/private/tmp';
 const OWNER_FILE = 'owner.json';
@@ -236,6 +255,7 @@ export async function clearMacScratchLeftovers({ base, probe = machineProbe, now
  * @param {string} [options.stepId]
  * @param {Readonly<MacScratchProbe>} [options.probe]
  * @param {string} [options.platform]
+ * @param {number} [options.waitMs]  how long a target waits for another one's room
  */
 export function openMacScratch({
   env = {},
@@ -244,7 +264,8 @@ export function openMacScratch({
   journal = null,
   stepId = 'macos_package',
   probe = machineProbe,
-  platform = process.platform
+  platform = process.platform,
+  waitMs = MAC_SCRATCH_WAIT_MS
 }) {
   const wish = macScratchBase(env, platform);
   /** @type {string | null} */
@@ -261,10 +282,51 @@ export function openMacScratch({
    * @type {Set<string>}
    */
   const awaitingImage = new Set();
-
-  const say = async payload => {
-    if (journal) await journal.append('macos_scratch', { stepId, ...payload }).catch(() => {});
+  /**
+   * The targets whose app lies here and will give its room back: when the image
+   * is made (`freeApp`) or when the target is done (`release`). Only these are
+   * worth waiting for.
+   * @type {Set<string>}
+   */
+  const holding = new Set();
+  let closed = false;
+  /**
+   * How many times room may have changed. A target that decides to wait notes
+   * it before it asks the disk, so that a change while it asked or said so --
+   * before it waits -- is not lost on it.
+   */
+  let changes = 0;
+  /** Wakes whoever waits for room: some was given back, or will not be. */
+  let wake = () => {};
+  const roomChanged = () => {
+    changes += 1;
+    const waiting = wake;
+    wake = () => {};
+    waiting();
   };
+  /**
+   * Resolves when room may have changed since `seen`, or after `ms`, whichever is first.
+   * @param {number} ms
+   * @param {number} seen  `changes` as it was when the disk was asked
+   * @returns {Promise<void>}
+   */
+  const nextChange = (ms, seen) =>
+    seen !== changes
+      ? Promise.resolve()
+      : new Promise(done => {
+          const timer = setTimeout(() => done(), ms);
+          const before = wake;
+          wake = () => {
+            before();
+            clearTimeout(timer);
+            done();
+          };
+        });
+
+  const tell = async (type, payload) => {
+    if (journal) await journal.append(type, { stepId, ...payload }).catch(() => {});
+  };
+  const say = payload => tell('macos_scratch', payload);
   const removeOnExit = () => {
     if (!dir) return;
     try {
@@ -312,6 +374,12 @@ export function openMacScratch({
      * for its image is not counted as free either. The room asked for is the
      * app's and the image's together (`MAC_SCRATCH_START_BYTES`).
      *
+     * Short of that while another target's app lies here, it waits for that app
+     * to give its room back (`macos_scratch_waiting`), up to `waitMs`, and asks
+     * the disk again each time room may have changed. It stops waiting at once
+     * when no target here will give any more back. The verdict says how long it
+     * waited (`waitedMs`).
+     *
      * @param {string} arch
      * @returns {Promise<string | null>}
      */
@@ -325,30 +393,60 @@ export function openMacScratch({
       }
       try {
         awaitingImage.delete(arch);
-        const freeBytes = await probe.freeBytes(found.base);
-        const neededBytes = MAC_SCRATCH_START_BYTES;
-        const promisedBytes = awaitingImage.size * MAC_SCRATCH_IMAGE_BYTES;
-        const promised = promisedBytes ? { promisedBytes } : {};
-        const verdict = macScratchVerdict({ freeBytes, neededBytes, promisedBytes });
-        if (!verdict.use) {
-          await say({
-            target,
-            where: 'release',
-            reason: verdict.reason,
+        holding.delete(arch);
+        /** @type {number | null} */
+        let waitingSince = null;
+        for (;;) {
+          const seen = changes;
+          if (closed) return null;
+          const freeBytes = await probe.freeBytes(found.base);
+          const neededBytes = MAC_SCRATCH_START_BYTES;
+          const promisedBytes = awaitingImage.size * MAC_SCRATCH_IMAGE_BYTES;
+          const waitedMs = waitingSince === null ? 0 : Date.now() - waitingSince;
+          const facts = {
             freeBytes,
             neededBytes,
-            ...promised
-          });
+            ...(promisedBytes ? { promisedBytes } : {}),
+            ...(waitingSince === null ? {} : { waitedMs })
+          };
+          const verdict = macScratchVerdict({ freeBytes, neededBytes, promisedBytes });
+          if (verdict.use) {
+            made ??= make(found.base);
+            const place = path.join(await made, arch);
+            await rm(place, { recursive: true, force: true });
+            await mkdir(place);
+            places.set(arch, place);
+            awaitingImage.add(arch);
+            holding.add(arch);
+            await say({ target, where: 'internal', dir: place, ...facts });
+            return place;
+          }
+          const holders = [...holding].map(other => `macos-${other}`);
+          if (holders.length && waitedMs < waitMs) {
+            if (waitingSince === null) {
+              waitingSince = Date.now();
+              await tell('macos_scratch_waiting', {
+                target,
+                for: holders,
+                freeBytes,
+                neededBytes,
+                ...(promisedBytes ? { promisedBytes } : {}),
+                limitMs: waitMs
+              });
+            }
+            await nextChange(Math.max(0, waitMs - waitedMs), seen);
+            continue;
+          }
+          const seconds = Math.round(waitedMs / 1000);
+          const waited =
+            waitingSince === null
+              ? ''
+              : holders.length
+                ? `; waited ${seconds} s for ${holders.join(' and ')} to give its room back`
+                : `; waited ${seconds} s, and no target here gives any more room back`;
+          await say({ target, where: 'release', reason: `${verdict.reason}${waited}`, ...facts });
           return null;
         }
-        made ??= make(found.base);
-        const place = path.join(await made, arch);
-        await rm(place, { recursive: true, force: true });
-        await mkdir(place);
-        places.set(arch, place);
-        awaitingImage.add(arch);
-        await say({ target, where: 'internal', dir: place, freeBytes, neededBytes, ...promised });
-        return place;
       } catch (error) {
         await say({
           target,
@@ -377,7 +475,8 @@ export function openMacScratch({
     async forImage(arch) {
       const place = places.get(arch);
       if (!place) return null;
-      awaitingImage.delete(arch);
+      // Its promise is settled here, whatever the answer: a waiting target may count it now.
+      if (awaitingImage.delete(arch)) roomChanged();
       const target = `macos-${arch}`;
       try {
         const freeBytes = await probe.freeBytes(path.dirname(path.dirname(place)));
@@ -413,17 +512,84 @@ export function openMacScratch({
     },
 
     /**
+     * Gives back the room of one target's app before the target is done: once
+     * its image is made and only Apple is left to answer, nothing reads the app
+     * again -- `package-dmg.sh` says so with its `notarize-dmg` part, after it
+     * found the app's own ticket stapled. Only the app is removed, and only one
+     * in the target's own place: the image may lie beside it. A target waiting
+     * for room is woken. Says what was done (`macos_scratch_app`).
+     *
+     * @param {string} arch
+     * @param {string} app  the app's path, in the target's place
+     * @returns {Promise<boolean>} whether the app's room was given back
+     */
+    async freeApp(arch, app) {
+      const place = places.get(arch);
+      if (!place || !holding.has(arch) || path.dirname(app) !== place) return false;
+      const target = `macos-${arch}`;
+      try {
+        await rm(app, { recursive: true, force: true });
+        holding.delete(arch);
+        const freeBytes = await probe
+          .freeBytes(path.dirname(path.dirname(place)))
+          .catch(() => undefined);
+        await tell('macos_scratch_app', {
+          target,
+          released: true,
+          ...(freeBytes === undefined ? {} : { freeBytes })
+        });
+        return true;
+      } catch (error) {
+        await tell('macos_scratch_app', {
+          target,
+          released: false,
+          reason: `the app could not be removed: ${messageOf(error)}`
+        });
+        return false;
+      } finally {
+        roomChanged();
+      }
+    },
+
+    /**
+     * Says why one target's app was not given back early. It still is when the
+     * target is done (`release`), and a target waiting for it goes on waiting.
+     *
+     * @param {string} arch
+     * @param {string} reason
+     */
+    async keepApp(arch, reason) {
+      if (!places.has(arch)) return;
+      await tell('macos_scratch_app', { target: `macos-${arch}`, released: false, reason });
+    },
+
+    /**
+     * One target is over, however it ended: it gives back no more room than it
+     * has, so a target waiting for it waits no longer.
+     * @param {string} arch
+     */
+    settle(arch) {
+      const held = holding.delete(arch);
+      const promised = awaitingImage.delete(arch);
+      if (held || promised) roomChanged();
+    },
+
+    /**
      * Gives back one target's room as soon as nothing reads its app any more.
      * @param {string} arch
      */
     async release(arch) {
       places.delete(arch);
       awaitingImage.delete(arch);
+      holding.delete(arch);
       if (dir) await rm(path.join(dir, arch), { recursive: true, force: true }).catch(() => {});
+      roomChanged();
     },
 
     /** Removes the place. Safe to call when none was made, and twice. */
     async close() {
+      closed = true;
+      roomChanged();
       if (made) await made.catch(() => {});
       if (!dir) return;
       const gone = dir;

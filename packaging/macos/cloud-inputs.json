@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "release": "macos-inputs-1",
+  "release": "macos-inputs-2",
   "targets": {
     "arm64": {
       "asset": "soty-macos-arm64-inputs.tar.gz",
-      "source": "release/inputs-1.0.3",
-      "contentSha256": "34218fc24b50436c20900a901b3cd09f875b6bf1a3bb6b11d274a48da2cd9d48",
-      "files": 7,
-      "bytes": 154379336,
+      "source": "release/inputs-2",
+      "contentSha256": "05fa00591da237570cf21fd245f47bb133aff3b083f1501f3467f07446330f22",
+      "files": 8,
+      "bytes": 154382135,
       "env": {
         "NODE_BINARY": "bin/node",
         "FFMPEG_BINARY": "bin/ffmpeg",

@@ -11,6 +11,7 @@ import {
   MAC_SCRATCH_SPARE_BYTES,
   MAC_SCRATCH_START_BYTES,
   MAC_SCRATCH_TARGET_BYTES,
+  MAC_SCRATCH_WAIT_MS,
   clearMacScratchLeftovers,
   macScratchBase,
   macScratchVerdict,
@@ -28,14 +29,21 @@ const folder = async () => {
   made.push(dir);
   return dir;
 };
-/** A journal that keeps what it is told. */
+/** A journal that keeps what it is told, and can be waited on. */
 const journal = () => {
   const events: { type: string; payload: Record<string, unknown> }[] = [];
+  const waiting: { type: string; done: () => void }[] = [];
   return {
     events,
     append: async (type: string, payload: object) => {
       events.push({ type, payload: payload as Record<string, unknown> });
-    }
+      for (const entry of waiting.filter(candidate => candidate.type === type)) entry.done();
+    },
+    /** Resolves when an event of this type has been written. */
+    until: (type: string) =>
+      events.some(event => event.type === type)
+        ? Promise.resolve()
+        : new Promise<void>(done => waiting.push({ type, done }))
   };
 };
 /** A machine with this much room, where the release lies on another disk. */
@@ -202,6 +210,8 @@ describe('where the Mac app is worked on', () => {
       runId: 'run-4',
       cwd: await folder(),
       journal: told,
+      // The verdict as it is asked; waiting for the room is held below.
+      waitMs: 0,
       probe: { ...machine(0), freeBytes: async () => free }
     });
     expect(await scratch.forTarget('arm64')).not.toBeNull();
@@ -222,6 +232,7 @@ describe('where the Mac app is worked on', () => {
       runId: 'run-4b',
       cwd: await folder(),
       journal: told,
+      waitMs: 0,
       probe: machine(free)
     });
     expect(await scratch.forTarget('arm64')).not.toBeNull();
@@ -292,6 +303,201 @@ describe('where the Mac app is worked on', () => {
     expect(String(told.events[1].payload.reason)).toContain('could not be used');
     await scratch.close();
     await gone.close();
+  });
+});
+
+describe('a target that finds the room taken by the other one', () => {
+  /**
+   * A disk that has room for one target and its image, and for a second only
+   * once the first one's app is gone: what each app takes is no longer free.
+   */
+  const crowded = () => {
+    const apps: string[] = [];
+    const room = MAC_SCRATCH_START_BYTES + MAC_SCRATCH_SPARE_BYTES + MAC_SCRATCH_TARGET_BYTES - 1;
+    return {
+      apps,
+      probe: {
+        ...machine(0),
+        freeBytes: async () =>
+          room - apps.filter(app => existsSync(app)).length * MAC_SCRATCH_TARGET_BYTES
+      }
+    };
+  };
+
+  it('waits six minutes at most, so that a slow Apple does not hold it longer', () => {
+    expect(MAC_SCRATCH_WAIT_MS).toBe(6 * 60 * 1000);
+  });
+
+  it('waits for the app to give its room back, and then takes the internal disk', async () => {
+    const base = await folder();
+    const told = journal();
+    const disk = crowded();
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: base },
+      runId: 'run-w1',
+      cwd: await folder(),
+      journal: told,
+      probe: disk.probe
+    });
+    const arm = (await scratch.forTarget('arm64')) as string;
+    const armApp = join(arm, 'Soty.app');
+    await mkdir(armApp);
+    disk.apps.push(armApp);
+
+    const intel = scratch.forTarget('x64');
+    await told.until('macos_scratch_waiting');
+    expect(told.events.at(-1)?.payload).toMatchObject({
+      target: 'macos-x64',
+      for: ['macos-arm64'],
+      promisedBytes: MAC_SCRATCH_IMAGE_BYTES,
+      limitMs: MAC_SCRATCH_WAIT_MS
+    });
+    // The first one comes to its image: its promise is settled, but its app is still there.
+    expect(await scratch.forImage('arm64')).toBe(arm);
+    await writeFile(join(arm, 'Soty.dmg'), 'image');
+    // Its image is made and Apple has it: nothing reads the app again.
+    expect(await scratch.freeApp('arm64', armApp)).toBe(true);
+    const place = await intel;
+    expect(place).toBe(join(arm, '..', 'x64'));
+    // Only the app went: the image beside it is still on its way to the release folder.
+    expect(existsSync(armApp)).toBe(false);
+    expect(existsSync(join(arm, 'Soty.dmg'))).toBe(true);
+    const said = told.events.map(event => [
+      event.type,
+      event.payload.target,
+      event.payload.part ?? event.payload.where ?? event.payload.released
+    ]);
+    expect(said).toEqual([
+      ['macos_scratch', 'macos-arm64', 'internal'],
+      ['macos_scratch_waiting', 'macos-x64', undefined],
+      ['macos_scratch', 'macos-arm64', 'image'],
+      ['macos_scratch_app', 'macos-arm64', true],
+      ['macos_scratch', 'macos-x64', 'internal']
+    ]);
+    expect(told.events.at(-1)?.payload).toMatchObject({ waitedMs: expect.any(Number) });
+    await scratch.close();
+  });
+
+  it('waits no longer than it was told, and then finishes in the release folder', async () => {
+    const base = await folder();
+    const told = journal();
+    const disk = crowded();
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: base },
+      runId: 'run-w2',
+      cwd: await folder(),
+      journal: told,
+      probe: disk.probe,
+      waitMs: 40
+    });
+    const arm = (await scratch.forTarget('arm64')) as string;
+    disk.apps.push(join(arm, 'Soty.app'));
+    await mkdir(join(arm, 'Soty.app'));
+    // The first one never gives its app back: Apple is slow with it.
+    expect(await scratch.forTarget('x64')).toBeNull();
+    expect(told.events.at(-1)?.payload).toMatchObject({
+      target: 'macos-x64',
+      where: 'release',
+      waitedMs: expect.any(Number),
+      reason: expect.stringContaining('for macos-arm64 to give its room back')
+    });
+    expect(Number(told.events.at(-1)?.payload.waitedMs)).toBeGreaterThanOrEqual(40);
+    await scratch.close();
+  });
+
+  it('stops waiting at once when the other target ends without giving its app back', async () => {
+    const base = await folder();
+    const told = journal();
+    const disk = crowded();
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: base },
+      runId: 'run-w3',
+      cwd: await folder(),
+      journal: told,
+      probe: disk.probe
+    });
+    const arm = (await scratch.forTarget('arm64')) as string;
+    disk.apps.push(join(arm, 'Soty.app'));
+    await mkdir(join(arm, 'Soty.app'));
+    const intel = scratch.forTarget('x64');
+    await told.until('macos_scratch_waiting');
+    // The first one failed: its app stays where it is until the step ends.
+    scratch.settle('arm64');
+    expect(await intel).toBeNull();
+    expect(told.events.at(-1)?.payload).toMatchObject({
+      target: 'macos-x64',
+      where: 'release',
+      reason: expect.stringContaining('no target here gives any more room back')
+    });
+    expect(Number(told.events.at(-1)?.payload.waitedMs)).toBeLessThan(MAC_SCRATCH_WAIT_MS);
+    await scratch.close();
+  });
+
+  it('does not wait for a target whose app is not on the internal disk', async () => {
+    const told = journal();
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: await folder() },
+      runId: 'run-w4',
+      cwd: await folder(),
+      journal: told,
+      probe: machine(2 * GB)
+    });
+    expect(await scratch.forTarget('arm64')).toBeNull();
+    expect(await scratch.forTarget('x64')).toBeNull();
+    expect(told.events.map(event => event.type)).toEqual(['macos_scratch', 'macos_scratch']);
+    await scratch.close();
+  });
+
+  it('is woken by the end of the step, and makes nothing after it', async () => {
+    const base = await folder();
+    const told = journal();
+    const disk = crowded();
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: base },
+      runId: 'run-w5',
+      cwd: await folder(),
+      journal: told,
+      probe: disk.probe
+    });
+    const arm = (await scratch.forTarget('arm64')) as string;
+    disk.apps.push(join(arm, 'Soty.app'));
+    await mkdir(join(arm, 'Soty.app'));
+    const intel = scratch.forTarget('x64');
+    await told.until('macos_scratch_waiting');
+    await scratch.close();
+    expect(await intel).toBeNull();
+    expect(await readdir(base)).toEqual([]);
+  });
+
+  it('removes only the app, and only from the place of the target it belongs to', async () => {
+    const base = await folder();
+    const told = journal();
+    const scratch = openMacScratch({
+      env: { SOTY_RELEASE_MAC_SCRATCH: base },
+      runId: 'run-w6',
+      cwd: await folder(),
+      journal: told,
+      probe: machine(10 * GB)
+    });
+    const arm = (await scratch.forTarget('arm64')) as string;
+    const intel = (await scratch.forTarget('x64')) as string;
+    for (const place of [arm, intel]) await mkdir(join(place, 'Soty.app'));
+    // Not another target's app, and not anything outside its place.
+    expect(await scratch.freeApp('arm64', join(intel, 'Soty.app'))).toBe(false);
+    expect(await scratch.freeApp('arm64', join(base, 'Soty.app'))).toBe(false);
+    expect(existsSync(join(intel, 'Soty.app'))).toBe(true);
+    expect(await scratch.freeApp('arm64', join(arm, 'Soty.app'))).toBe(true);
+    // Given back once.
+    expect(await scratch.freeApp('arm64', join(arm, 'Soty.app'))).toBe(false);
+    expect(told.events.filter(event => event.type === 'macos_scratch_app')).toHaveLength(1);
+    // Kept, and said why: it is given back when the target is done.
+    await scratch.keepApp('x64', 'the archive is not whole beside its digest');
+    expect(told.events.at(-1)).toMatchObject({
+      type: 'macos_scratch_app',
+      payload: { target: 'macos-x64', released: false, reason: expect.stringContaining('archive') }
+    });
+    expect(existsSync(join(intel, 'Soty.app'))).toBe(true);
+    await scratch.close();
   });
 });
 

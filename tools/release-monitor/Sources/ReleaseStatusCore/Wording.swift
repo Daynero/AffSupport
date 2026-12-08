@@ -128,6 +128,35 @@ public enum Wording {
     }
   }
 
+  /// "ARM" or "Intel" for a Mac target ("macos-x64").
+  static func architecture(_ target: String) -> String {
+    target.hasSuffix("x64") ? "Intel" : target.hasSuffix("arm64") ? "ARM" : target
+  }
+
+  /// `macos_scratch_waiting`: one target waits for another's room on the internal disk.
+  public static func scratchWait(_ event: JournalEvent) -> String {
+    let holders = (event.waitingFor ?? []).map(architecture)
+    let me = event.target.map(architecture) ?? "Збірка"
+    return holders.isEmpty ? "\(me) чекає місця на диску" : "\(me) чекає, поки \(holders.joined(separator: " і ")) звільнить диск"
+  }
+
+  /// Why a target's app went to LaCie, from the runner's numbers; its own
+  /// `reason` is English and for people reading the journal.
+  public static func scratchSlowWhy(_ event: JournalEvent) -> String? {
+    guard let free = event.freeBytes else {
+      guard let reason = event.reason else { return nil }
+      return reason.contains("GB free") ? "на внутрішньому диску замало місця" : "внутрішній диск не вдалося використати"
+    }
+    let usable = max(0, free - (event.promisedBytes ?? 0))
+    let gb = String(format: "%.1f", usable / 1e9).replacingOccurrences(of: ".", with: ",")
+    let what = event.target.map { "збірки \(architecture($0))" } ?? "збірки"
+    var why = "на внутрішньому диску лише \(gb) ГБ вільно для \(what)"
+    if let waited = event.waitedMs, waited > 0 {
+      why += "; вона чекала місця \(duration(waited / 1000))"
+    }
+    return why
+  }
+
   /// "45 хв", "1 год 20 хв", "менше хвилини".
   public static func duration(_ seconds: Double) -> String {
     let minutes = Int((seconds / 60).rounded())

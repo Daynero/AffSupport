@@ -870,7 +870,47 @@ final class QualificationTests: XCTestCase {
     // The base time is the slow path's already: a note, not more minutes.
     XCTAssertEqual(slow.remainingSeconds!, fast.remainingSeconds!, accuracy: 1)
     XCTAssertEqual(slow.advisories.last?.code, "MACOS_SCRATCH_SLOW")
+    XCTAssertEqual(slow.advisories.last?.action, "Причина: на внутрішньому диску замало місця")
     XCTAssertNil(slow.phase == .attention ? "" : nil)
+  }
+
+  // Severus, 7ac45487: the second target waits up to 6 min for the first's room.
+  private func roomLines(_ more: [(Double, String, String?, [String: Any])]) -> ReleaseStatus {
+    let lines = through("macos_package") + [
+      (0.1, "substep_started", "macos_package", ["substepId": "macos-ci", "where": "cloud", "load": "low"] as [String: Any]),
+      (0.2, "substep_completed", "macos_package", ["substepId": "macos-ci", "where": "cloud", "load": "low"]),
+      (10, "step_started", "macos_package", ["where": "mac", "load": "medium"]),
+      (10.1, "macos_scratch", "macos_package", ["target": "macos-arm64", "where": "internal", "freeBytes": 9e9, "neededBytes": 4e9]),
+      (10.2, "substep_started", "macos_package", ["substepId": "sign-arm64", "where": "mac", "load": "medium"]),
+      (11, "substep_started", "macos_package", ["substepId": "notarize-app-arm64", "where": "cloud", "load": "low"]),
+      (11.1, "macos_scratch_waiting", "macos_package",
+       ["target": "macos-x64", "for": ["macos-arm64"], "freeBytes": 5.3e9, "neededBytes": 4e9, "limitMs": 360_000])
+    ] + more
+    return StatusDeriver.derive(files(journal(lines.sorted { $0.0 < $1.0 }), heartbeatAt: 18), model: DurationModel(), now: at(18))
+  }
+
+  func testAnArchitectureWaitingForRoomIsSaidWhileAppleChecksTheOther() {
+    let waiting = roomLines([])
+    XCTAssertEqual(waiting.detail, "Intel чекає, поки ARM звільнить диск")
+    XCTAssertNotEqual(waiting.phase, .attention)
+    // Room given: it signs on the internal disk.
+    let going = roomLines([
+      (14, "macos_scratch", "macos_package", ["target": "macos-x64", "where": "internal", "waitedMs": 174_000]),
+      (14.1, "substep_started", "macos_package", ["substepId": "sign-x64", "where": "mac", "load": "medium"])
+    ])
+    XCTAssertEqual(going.detail, "Підписую збірку Intel")
+    XCTAssertFalse(going.advisories.contains { $0.code == "MACOS_SCRATCH_SLOW" })
+  }
+
+  func testAWaitThatRanOutSaysWhyInTheOwnersWords() {
+    let s = roomLines([
+      (17.1, "macos_scratch", "macos_package",
+       ["target": "macos-x64", "where": "release", "freeBytes": 5.3e9, "neededBytes": 4e9, "promisedBytes": 1.5e9, "waitedMs": 360_000,
+        "reason": "the internal disk has 5.3 GB free; waited 360 s for macos-arm64 to give its room back"])
+    ])
+    XCTAssertEqual(s.detail, "Apple перевіряє збірку ARM")
+    XCTAssertEqual(
+      s.advisories.last?.action, "Причина: на внутрішньому диску лише 3,8 ГБ вільно для збірки Intel; вона чекала місця 6 хв")
   }
 
   func testTheReleaseShowsItsQualificationAndARefusalIsLoud() {
