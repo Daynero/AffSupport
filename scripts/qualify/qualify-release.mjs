@@ -36,6 +36,17 @@
  *   3  the record was refused: a case did not pass, or waits for its written
  *      review. Repeating changes nothing; a person reads `<root>/state.json`
  *
+ *   143  it was stopped by a signal: give the command again
+ *
+ * Whoever watches reads `<root>/state.json`, and only reads it:
+ *   updatedAt  written at least every 30 seconds while a walk is alive -- its pulse
+ *   walker     { pid, startedAt } of the walk that wrote it last
+ *   phases     every phase, in order: status (pending | running | done | failed),
+ *              waiting (why a pending phase cannot start), startedAt, endedAt,
+ *              expectedSeconds, error
+ *   result     null while a walk is alive; { exitCode, at, reason } when it ended.
+ *              No result and a pulse older than two minutes is a walk that died.
+ *
  * It never touches `next`, production, a tag or a real release. The only thing
  * it publishes is nothing: the draft it creates is deleted by `cleanup`.
  *
@@ -70,19 +81,23 @@ export const QUALIFY_WORKFLOWS = Object.freeze({
 /** What a hosted Mac can give a scenario; everything else needs this Mac. */
 export const HOSTED_CAPABILITIES = Object.freeze(['entitlement', 'apple-events']);
 
-/** Each phase, what must be done before it, and what it needs from outside. */
+/**
+ * Each phase, what must be done before it, what it needs from outside, and how long it
+ * is expected to take -- for whoever watches, never a limit. `hosted` and `trust` were
+ * measured (14.5 and 8 minutes); the rest are estimates until a whole qualification ran.
+ */
 export const PHASES = Object.freeze({
-  open: { after: [] },
-  build: { after: ['open'] },
-  finish: { after: ['build'] },
-  upload: { after: ['finish'] },
-  hosted: { after: ['upload'] },
-  local: { after: ['finish'] },
-  sweep: { after: ['hosted', 'local'] },
-  trust: { after: [], needs: 'packages' },
-  record: { after: ['sweep', 'trust'] },
+  open: { after: [], expectedSeconds: 30 },
+  build: { after: ['open'], expectedSeconds: 1800 },
+  finish: { after: ['build'], expectedSeconds: 1800 },
+  upload: { after: ['finish'], expectedSeconds: 600 },
+  hosted: { after: ['upload'], expectedSeconds: 900 },
+  local: { after: ['finish'], expectedSeconds: 4500 },
+  sweep: { after: ['hosted', 'local'], expectedSeconds: 300 },
+  trust: { after: [], needs: 'packages', expectedSeconds: 480 },
+  record: { after: ['sweep', 'trust'], expectedSeconds: 15 },
   // Once nothing can ask a hosted Mac again.
-  cleanup: { after: ['sweep'] }
+  cleanup: { after: ['sweep'], expectedSeconds: 30 }
 });
 
 /** The runs this Mac takes at once: those a hosted Mac cannot, the Intel one aside. */
@@ -307,14 +322,16 @@ export function phaseActions({
       ).taken.length;
     },
 
-    async local() {
+    async local(phase) {
       // The fixture app is a beta app: it takes the packaged beta's port. A release's own
       // beta steps hold it for a while; this waits its turn instead of failing.
       for (let waited = 0; await portBusy(43140); waited += 1) {
         if (waited >= 120) throw new Error('QUALIFY_RELEASE_BETA_PORT_NEVER_FREE');
         if (waited % 10 === 0) log('local: the beta agent port is in use; waiting for it');
+        phase.waiting = 'the beta agent port (43140) to be free';
         await sleep(60_000);
       }
+      delete phase.waiting;
       const only = [...new Set(localRuns().map(entry => entry.case))].join(',');
       await node(
         'scripts/qualify/qualify.mjs',
@@ -390,8 +407,34 @@ export function phaseActions({
   };
 }
 
-/** Starts every phase that can start, side by side, until none can. */
-export async function runQualification({ options, root, run, log = console.log, sleep, portBusy }) {
+/** Why a walk ended as it did, in one line. */
+function reason(outcome) {
+  const { phases } = outcome.state;
+  if (outcome.finished)
+    return phases.record?.status === 'done'
+      ? `record written: ${phases.record.record}`
+      : 'the phases asked for are done';
+  if (outcome.failed.length)
+    return outcome.failed.map(name => `${name}: ${phases[name].error}`).join('; ');
+  return Object.entries(outcome.waiting)
+    .map(([name, why]) => `${name} waits for ${why}`)
+    .join('; ');
+}
+
+/**
+ * Starts every phase that can start, side by side, until none can.
+ *
+ * @param {{pulseMs?: number}} [timing] how often the state is rewritten while nothing happens
+ */
+export async function runQualification({
+  options,
+  root,
+  run,
+  log = console.log,
+  sleep,
+  portBusy,
+  pulseMs = 30_000
+}) {
   if (!/^[a-f0-9]{40}$/u.test(options.sha ?? '')) throw new Error('QUALIFY_SHA_REQUIRED');
   for (const name of ['ref', 'version', 'build-id', 'record-dir'])
     if (typeof options[name] !== 'string' || !options[name])
@@ -399,52 +442,84 @@ export async function runQualification({ options, root, run, log = console.log, 
   mkdirSync(root, { recursive: true });
   const state = readState(root) ?? { schemaVersion: 1, sha: options.sha, phases: {} };
   if (state.sha !== options.sha) throw new Error('QUALIFY_RELEASE_ROOT_OF_ANOTHER_SOURCE');
-  const actions = phaseActions({
-    options,
-    root,
-    state,
-    run,
-    log,
-    sleep,
-    portBusy,
-    save: () => writeState(root, state)
-  });
   const only = typeof options.only === 'string' ? options.only.split(',') : [];
+  const have = { packages: Boolean(options.packages), only };
+  // Every phase is in the file from the first moment, in the order of the table.
+  state.phases = Object.fromEntries(
+    Object.entries(PHASES).map(([name, { expectedSeconds }]) => [
+      name,
+      Object.assign(state.phases[name] ?? { status: 'pending' }, { expectedSeconds })
+    ])
+  );
+  state.walker = { pid: process.pid, startedAt: new Date().toISOString() };
+  state.result = null;
+  const save = () => {
+    const { waiting } = planPhases(state.phases, have);
+    for (const [name, phase] of Object.entries(state.phases)) {
+      if (phase.status === 'running') continue;
+      if (phase.status !== 'done' && waiting[name]) phase.waiting = waiting[name];
+      else delete phase.waiting;
+    }
+    state.updatedAt = new Date().toISOString();
+    writeState(root, state);
+  };
+  const actions = phaseActions({ options, root, state, run, log, sleep, portBusy, save });
   const failed = new Set();
   const running = new Map();
-  for (;;) {
-    const plan = planPhases(state.phases, { packages: Boolean(options.packages), only });
-    for (const name of plan.start) {
-      if (running.has(name) || failed.has(name)) continue;
-      const phase = (state.phases[name] ??= {});
-      phase.status = 'running';
-      phase.startedAt = new Date().toISOString();
-      delete phase.error;
-      writeState(root, state);
-      log(`start ${name}`);
-      running.set(
-        name,
-        actions[name](phase).then(
-          () => ({ name, ok: true }),
-          error => ({ name, ok: false, error })
-        )
-      );
+  save();
+  const pulse = setInterval(save, pulseMs);
+  pulse.unref();
+  try {
+    for (;;) {
+      const plan = planPhases(state.phases, have);
+      for (const name of plan.start) {
+        if (running.has(name) || failed.has(name)) continue;
+        const phase = state.phases[name];
+        phase.status = 'running';
+        phase.startedAt = new Date().toISOString();
+        delete phase.endedAt;
+        delete phase.error;
+        delete phase.waiting;
+        save();
+        log(`start ${name}`);
+        running.set(
+          name,
+          actions[name](phase).then(
+            () => ({ name, ok: true }),
+            error => ({ name, ok: false, error })
+          )
+        );
+      }
+      if (!running.size) {
+        const outcome = {
+          finished: plan.finished,
+          failed: [...failed],
+          waiting: plan.waiting,
+          state
+        };
+        state.result = {
+          exitCode: exitCode(outcome),
+          at: new Date().toISOString(),
+          reason: reason(outcome)
+        };
+        save();
+        return outcome;
+      }
+      const ended = await Promise.race(running.values());
+      running.delete(ended.name);
+      const phase = state.phases[ended.name];
+      phase.endedAt = new Date().toISOString();
+      if (ended.ok) phase.status = 'done';
+      else {
+        phase.status = 'failed';
+        phase.error = ended.error instanceof Error ? ended.error.message : String(ended.error);
+        failed.add(ended.name);
+      }
+      save();
+      log(`${ended.ok ? 'done' : 'FAILED'} ${ended.name}${ended.ok ? '' : ` ${phase.error}`}`);
     }
-    if (!running.size) {
-      return { finished: plan.finished, failed: [...failed], waiting: plan.waiting, state };
-    }
-    const ended = await Promise.race(running.values());
-    running.delete(ended.name);
-    const phase = state.phases[ended.name];
-    phase.endedAt = new Date().toISOString();
-    if (ended.ok) phase.status = 'done';
-    else {
-      phase.status = 'failed';
-      phase.error = ended.error instanceof Error ? ended.error.message : String(ended.error);
-      failed.add(ended.name);
-    }
-    writeState(root, state);
-    log(`${ended.ok ? 'done' : 'FAILED'} ${ended.name}${ended.ok ? '' : ` ${phase.error}`}`);
+  } finally {
+    clearInterval(pulse);
   }
 }
 
@@ -472,7 +547,9 @@ export function describeState(state, have = { packages: false }) {
         : phase?.status === 'failed'
           ? `FAILED ${phase.error}`
           : phase?.status === 'running'
-            ? 'running (or stopped while running)'
+            ? state.result
+              ? 'stopped while running'
+              : 'running'
             : plan.waiting[name]
               ? `waiting: ${plan.waiting[name]}`
               : 'can start';
@@ -504,6 +581,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (action === 'status') {
     console.log(describeState(readState(root), { packages: Boolean(options.packages) }).join('\n'));
   } else if (action === 'run') {
+    // Stopped from outside: say so where the watcher reads, and leave the rest as it is.
+    for (const signal of ['SIGTERM', 'SIGINT'])
+      process.once(signal, () => {
+        const state = readState(root);
+        if (state && state.walker?.pid === process.pid && !state.result) {
+          const at = new Date().toISOString();
+          state.result = { exitCode: 143, at, reason: `stopped by ${signal}` };
+          state.updatedAt = at;
+          writeState(root, state);
+        }
+        process.exit(143);
+      });
     const result = await runQualification({ options, root, run: command });
     console.log(describeState(result.state, { packages: Boolean(options.packages) }).join('\n'));
     process.exitCode = exitCode(result);
