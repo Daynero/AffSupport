@@ -612,12 +612,13 @@ describe('qualification of a release, as one command', () => {
   const noWait = async () => undefined;
 
   /** Stands in for gh, node and zsh: answers as they do, and writes down what was asked. */
-  const stand = (overrides: (line: string) => string | Error | undefined = () => undefined) => {
+  type Said = string | Error | undefined;
+  const stand = (overrides: (line: string) => Said | Promise<Said> = () => undefined) => {
     const asked: string[] = [];
     const run = async (file: string, args: string[]) => {
       const line = [path.basename(file), ...args].join(' ');
       asked.push(line);
-      const special = overrides(line);
+      const special = await overrides(line);
       if (special instanceof Error) throw special;
       if (special !== undefined) return special;
       if (line.startsWith('gh run list')) {
@@ -806,6 +807,91 @@ describe('qualification of a release, as one command', () => {
         line => line.startsWith('gh workflow run') && line.includes(QUALIFY_WORKFLOWS.builds)
       )
     ).toHaveLength(1);
+  });
+
+  it('keeps a state file a watcher can read without knowing the phases', async () => {
+    const file = path.join(root, 'q');
+    // Seen from inside a phase: the walk is alive, and says what cannot start and why.
+    const snapshots: NonNullable<ReturnType<typeof readState>>[] = [];
+    const first = stand(line => {
+      if (line.includes('finish-fixtures.sh')) snapshots.push(readState(file));
+      return undefined;
+    });
+    const waited = await go(first.run);
+    expect(waited.finished).toBe(false);
+    const [during] = snapshots;
+    expect(Object.keys(during.phases)).toEqual(Object.keys(PHASES));
+    expect(during.result).toBeNull();
+    expect(during.walker.pid).toBe(process.pid);
+    expect(during.phases.finish.status).toBe('running');
+    expect(during.phases.finish.waiting).toBeUndefined();
+    expect(during.phases.upload).toMatchObject({ status: 'pending', waiting: 'after finish' });
+    expect(during.phases.trust).toMatchObject({
+      status: 'pending',
+      waiting: "the release's Mac packages (--packages)",
+      expectedSeconds: PHASES.trust.expectedSeconds
+    });
+
+    // After it: every phase is there, and the walk says how it ended and why.
+    const after = readState(file);
+    expect(Object.keys(after.phases)).toEqual(Object.keys(PHASES));
+    expect(after.phases.hosted.status).toBe('done');
+    expect(after.phases.hosted.waiting).toBeUndefined();
+    expect(after.phases.record).toMatchObject({ status: 'pending', waiting: 'after trust' });
+    expect(after.result.exitCode).toBe(2);
+    expect(after.result.reason).toContain('trust waits for');
+    expect(Date.parse(after.updatedAt)).toBeGreaterThanOrEqual(Date.parse(after.walker.startedAt));
+
+    // A phase that failed says so in the result; the next walk clears the result first.
+    const second = stand(line =>
+      line.includes('qualify.mjs trust') ? new Error('TRUST_PACKAGE_UNSIGNED') : undefined
+    );
+    await go(second.run, { packages: path.join(root, 'packages') });
+    expect(readState(file).result).toMatchObject({
+      exitCode: 1,
+      reason: 'trust: TRUST_PACKAGE_UNSIGNED'
+    });
+    const third = stand();
+    await go(third.run, { packages: path.join(root, 'packages') });
+    const done = readState(file);
+    expect(done.result.exitCode).toBe(0);
+    expect(done.result.reason).toContain(`qualification-${SHA.slice(0, 8)}.json`);
+    expect(done.phases.trust.error).toBeUndefined();
+  });
+
+  it('walks only the phases asked for, and does not call that a record', async () => {
+    const { asked, run } = stand();
+    const result = await go(run, { only: 'open,build' });
+    expect(result.finished).toBe(true);
+    expect(asked.some(line => line.includes('finish-fixtures.sh'))).toBe(false);
+    const state = readState(path.join(root, 'q'));
+    expect(state.phases.build.status).toBe('done');
+    expect(state.phases.finish.status).toBe('pending');
+    expect(state.result).toMatchObject({ exitCode: 0, reason: 'the phases asked for are done' });
+  });
+
+  it('rewrites the state while nothing happens, so a watcher can tell alive from dead', async () => {
+    const file = path.join(root, 'q');
+    const stamps: string[] = [];
+    const slow = stand(async line => {
+      if (!line.includes('finish-fixtures.sh')) return undefined;
+      const before = readState(file).updatedAt;
+      for (let tick = 0; tick < 100 && readState(file).updatedAt === before; tick += 1)
+        await new Promise(resolve => setTimeout(resolve, 10));
+      stamps.push(before, readState(file).updatedAt);
+      return undefined;
+    });
+    await runQualification({
+      options: { ...options, 'record-dir': path.join(root, 'records') },
+      root: file,
+      run: slow.run,
+      log: quiet,
+      sleep: noWait,
+      portBusy: async () => false,
+      pulseMs: 20
+    });
+    expect(stamps).toHaveLength(2);
+    expect(Date.parse(stamps[1])).toBeGreaterThan(Date.parse(stamps[0]));
   });
 
   it('says how it ended in a way a runner can act on', () => {
