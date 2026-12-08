@@ -1966,9 +1966,7 @@ export function LaunchSession({
       {shownTab === 'result' && resultStopped ? (
         <LaunchStoppedResult
           onSettings={() => onTab('settings')}
-          silentComputer={stoppedForSilence(
-            (detail?.generation as { stoppedFor?: unknown } | null | undefined)?.stoppedFor
-          )}
+          silentComputer={stoppedForSilence(detail?.generation)}
         />
       ) : shownTab === 'result' && !displayedRevision ? (
         resultPending ? (

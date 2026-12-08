@@ -1064,7 +1064,7 @@ export function QuickCatalogs({
                               : t('quickCatalogFailed')}
                           </Badge>
                         ) : state === 'canceled' ? (
-                          stoppedForSilence(row.stoppedFor) ? (
+                          stoppedForSilence(row) ? (
                             <Badge color="warning">{t('computerStoppedTitle')}</Badge>
                           ) : (
                             <Badge>{t('quickCatalogCanceled')}</Badge>

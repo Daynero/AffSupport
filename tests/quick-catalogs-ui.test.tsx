@@ -423,7 +423,7 @@ it('says a row was stopped by a week of silence, not cancelled by the person', a
     ]
   });
   renderCatalogs();
-  expect(await screen.findByText('Stopped: your computer did not answer for 7 days')).toBeTruthy();
+  expect(await screen.findByText('Stopped: 7 days without your computer')).toBeTruthy();
   expect(screen.getAllByText('Canceled')).toHaveLength(1);
 });
 

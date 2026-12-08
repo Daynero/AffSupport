@@ -64,8 +64,11 @@ describe('waiting for a person’s computer', () => {
   });
 
   it('knows a week’s silence from a person’s own cancel', () => {
-    expect(stoppedForSilence({ code: 'AGENT_STALLED', silentDays: 7, at: at(0) })).toBe(true);
-    expect([stoppedForSilence(undefined), stoppedForSilence(null)]).toEqual([false, false]);
+    const stoppedFor = { code: 'AGENT_STALLED', silentDays: 7, at: at(0) };
+    expect(stoppedForSilence({ state: 'canceled', stoppedFor })).toBe(true);
+    expect([{ state: 'canceled' }, { stoppedFor: null }, undefined].map(stoppedForSilence)).toEqual(
+      [false, false, false]
+    );
   });
 
   it('says it waits after three quiet minutes, and that it is silent after thirty', () => {

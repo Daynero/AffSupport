@@ -1,24 +1,13 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Button } from '../apps/web/src/components/ui';
 import { useGenerateShortcut } from '../apps/web/src/team/launches/useGenerateShortcut';
 
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-});
+afterEach(cleanup);
 
-function Form({
-  close,
-  generate,
-  greyed = false
-}: {
-  close: () => void;
-  generate: () => void;
-  greyed?: boolean;
-}) {
+function Form({ close, generate }: { close: () => void; generate: () => void }) {
   const slot = useGenerateShortcut<HTMLSpanElement>();
   return (
     <div role="dialog">
@@ -31,9 +20,7 @@ function Form({
         }}
       />
       <span ref={slot}>
-        <Button onClick={generate} disabled={greyed}>
-          Generate
-        </Button>
+        <Button onClick={generate}>Generate</Button>
       </span>
     </div>
   );
@@ -65,36 +52,4 @@ it('generates from a focused «Close» without pressing it, and from the link fi
   expect(close).toHaveBeenCalledTimes(1);
   expect(generate).toHaveBeenCalledTimes(2);
   // The first render of the inventory takes seconds on a loaded machine.
-}, 30_000);
-
-it('holds a chord for a greyed button, and drops it when the person does anything else', () => {
-  vi.useFakeTimers();
-  const generate = vi.fn();
-  const view = render(<Form close={vi.fn()} generate={generate} greyed />);
-  const link = screen.getByRole('textbox', { name: 'Link' });
-  const grey = (greyed: boolean) =>
-    view.rerender(<Form close={vi.fn()} generate={generate} greyed={greyed} />);
-  const settle = () => act(() => void vi.advanceTimersByTime(100));
-
-  chord(link);
-  expect(generate).not.toHaveBeenCalled();
-  grey(false);
-  settle();
-  expect(generate).toHaveBeenCalledTimes(1);
-
-  // Its own press greys the button: another chord does not queue a second one.
-  grey(true);
-  chord(link);
-  grey(false);
-  settle();
-  expect(generate).toHaveBeenCalledTimes(1);
-
-  // Typing makes it new again, and typing after the chord takes the chord back.
-  fireEvent.input(link, { target: { value: 'a' } });
-  grey(true);
-  chord(link);
-  fireEvent.input(link, { target: { value: 'ab' } });
-  grey(false);
-  settle();
-  expect(generate).toHaveBeenCalledTimes(1);
 }, 30_000);

@@ -358,11 +358,7 @@ export function LaunchGenerationProgress({
   const statusLabel = cancelling
     ? t(cleanupPending ? 'launchesStageCleanup' : 'launchesStageCancel')
     : current?.state === 'canceled'
-      ? t(
-          stoppedForSilence((current as { stoppedFor?: unknown }).stoppedFor)
-            ? 'computerStoppedTitle'
-            : 'teamAuditCanceled'
-        )
+      ? t(stoppedForSilence(current) ? 'computerStoppedTitle' : 'teamAuditCanceled')
       : uncertain || needsAttention
         ? t('launchesProgressLastConfirmed', { stage: confirmedAction })
         : computerWait
