@@ -90,7 +90,7 @@ function review(root, name) {
  * @param {string} root evidence root
  * @param {string} name case name
  * @param {string} sourceSha the source being qualified
- * @param {{now?: Date, origin?: string}} [options] `origin` says where the runs were observed
+ * @param {{now?: Date, origin?: string | null}} [options] `origin` says where the runs were observed
  */
 export function sealCase(root, name, sourceSha, { now = new Date(), origin = null } = {}) {
   const directory = path.join(root, name);

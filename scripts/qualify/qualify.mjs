@@ -154,6 +154,7 @@ async function run(options) {
       await sleep(30_000);
     }
     const started = Date.now();
+    /** @type {{run: string, skipped?: string, error?: string, captureExit?: unknown, directory?: string}} */
     let result;
     try {
       result = await runCase(entry, context);
@@ -265,6 +266,7 @@ async function record(options) {
   const trustFile = path.join(root, 'trust', 'trust.json');
   const trust = existsSync(trustFile) ? JSON.parse(readFileSync(trustFile, 'utf8')).proofs : [];
   const intel = judgeIntel(evidenceReader(root), sha);
+  /** @type {Record<string, string>} */
   let origins = {};
   try {
     origins = JSON.parse(readFileSync(path.join(root, 'origins.json'), 'utf8'));

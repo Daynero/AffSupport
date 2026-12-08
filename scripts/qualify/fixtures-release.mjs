@@ -277,12 +277,13 @@ function remove(tag) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2);
   const option = name => rest.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3);
-  const root = option('root') ? path.resolve(option('root')) : null;
+  const given = name => option(name) ?? '';
+  const root = option('root') ? path.resolve(given('root')) : null;
   let result;
   if (command === 'open' && option('run'))
     result = open(option('run'), path.resolve(option('env') ?? '.env.beta'));
   else if (command === 'build-env' && option('tag') && option('out'))
-    result = buildEnv(option('tag'), path.resolve(option('out')));
+    result = buildEnv(option('tag'), path.resolve(given('out')));
   else if (command === 'create' && root && option('run')) result = create(root, option('run'));
   else if (command === 'fetch' && root && option('tag'))
     result = fetchFixtures(root, option('tag'));

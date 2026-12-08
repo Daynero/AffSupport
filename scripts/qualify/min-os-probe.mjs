@@ -114,7 +114,8 @@ export function verdict({ osVersion, binaries, functional, app }) {
   };
 }
 
-function run(command, commandArgs, { timeout = 60_000, cwd } = {}) {
+function run(command, commandArgs, options = {}) {
+  const { timeout = 60_000, cwd } = /** @type {{timeout?: number, cwd?: string}} */ (options);
   return new Promise(resolve => {
     execFile(
       command,
@@ -151,7 +152,10 @@ async function download(url, file) {
   });
   if (!response.ok || !response.body)
     throw new Error(`MIN_OS_PROBE_DOWNLOAD_FAILED ${response.status}`);
-  await pipeline(Readable.fromWeb(response.body), createWriteStream(file, { flags: 'wx' }));
+  await pipeline(
+    Readable.fromWeb(/** @type {import('node:stream/web').ReadableStream} */ (response.body)),
+    createWriteStream(file, { flags: 'wx' })
+  );
 }
 
 /** Anything at all listening on the loopback port. */
@@ -244,19 +248,21 @@ async function main() {
 
   // Each bundled binary: what it declares, and whether this system starts it.
   const binaries = [];
-  for (const [label, relative, startArgs] of [
+  /** @type {Array<[string, string, string[] | null]>} */
+  const bundled = [
     ['launcher', path.join('Contents/MacOS', executable ?? ''), null],
     ['node', 'Contents/Resources/runtime/node', ['--version']],
     ['ffmpeg', 'Contents/Resources/runtime/bin/ffmpeg', ['-hide_banner', '-version']],
     ['ffprobe', 'Contents/Resources/runtime/bin/ffprobe', ['-hide_banner', '-version']],
     ['whisper-cli', 'Contents/Resources/runtime/bin/whisper-cli', ['--help']]
-  ]) {
+  ];
+  for (const [label, relative, startArgs] of bundled) {
     const file = path.join(app, relative);
     const load = await run('/usr/bin/otool', ['-arch', machine, '-l', file]);
     const entry = {
       name: label,
       minimum: highestMinimum(declaredMinimums(load.stdout)),
-      starts: null,
+      starts: /** @type {boolean | null} */ (null),
       timedOut: false,
       exitCode: null,
       signal: null,
@@ -409,7 +415,7 @@ async function main() {
       launcherSaid: null
     };
     try {
-      process.kill(-child.pid, 'SIGTERM');
+      if (child.pid) process.kill(-child.pid, 'SIGTERM');
     } catch {
       // Already gone.
     }

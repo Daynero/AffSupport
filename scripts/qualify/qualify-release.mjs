@@ -111,6 +111,7 @@ export const SIGNING_SOURCE = Object.freeze([
  * is expected to take -- for whoever watches, never a limit. `hosted` and `trust` were
  * measured (14.5 and 8 minutes); the rest are estimates until a whole qualification ran.
  */
+/** @type {Readonly<Record<string, {after: string[], needs?: 'local' | 'packages', expectedSeconds: number}>>} */
 export const PHASES = Object.freeze({
   open: { after: [], expectedSeconds: 30 },
   build: { after: ['open'], expectedSeconds: 1800 },
@@ -164,6 +165,7 @@ export function planPhases(phases, have) {
   const done = name => phases[name]?.status === 'done';
   const wanted = name => !have.only?.length || have.only.includes(name);
   const start = [];
+  /** @type {Record<string, string>} */
   const waiting = {};
   for (const [name, { after, needs }] of Object.entries(PHASES)) {
     if (done(name) || !wanted(name)) continue;
@@ -332,7 +334,7 @@ export function phaseActions({
   sleep = realSleep,
   portBusy = realPortBusy,
   portHolder = realPortHolder,
-  save = () => undefined
+  save = () => {}
 }) {
   const sha = state.sha;
   const node = (script, ...args) => run(process.execPath, [script, ...args], { cwd: repo });
@@ -683,7 +685,19 @@ function reason(outcome) {
 /**
  * Starts every phase that can start, side by side, until none can.
  *
- * @param {{pulseMs?: number}} [timing] how often the state is rewritten while nothing happens
+ * @param {{
+ *   options: Record<string, any>,
+ *   root: string,
+ *   run: any,
+ *   log?: any,
+ *   sleep?: any,
+ *   portBusy?: any,
+ *   portHolder?: any,
+ *   pulseMs?: number,
+ *   walkerAlive?: any,
+ *   stopWalker?: any
+ * }} stand the real commands or a test's stand-ins; `pulseMs` is how often the state is
+ *   rewritten while nothing happens
  */
 export async function runQualification({
   options,

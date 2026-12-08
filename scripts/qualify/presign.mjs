@@ -41,7 +41,10 @@ function archiveProfile(archive) {
 
 export function presign(
   root,
-  { repo = fileURLToPath(new URL('../..', import.meta.url)), entitlementKey = null } = {}
+  {
+    repo = fileURLToPath(new URL('../..', import.meta.url)),
+    entitlementKey = /** @type {string | null} */ (null)
+  } = {}
 ) {
   const builds = path.join(root, 'builds');
   const runs = allRuns();
@@ -52,7 +55,8 @@ export function presign(
       const { descriptor } = fixtureBuild(builds, role, run.arch);
       served.set(descriptor, role);
     }
-    if (/^(?:publisher|target)=/u.test(run.fault ?? '')) faults.add(run.fault);
+    const fault = /** @type {{fault?: string}} */ (run).fault ?? '';
+    if (/^(?:publisher|target)=/u.test(fault)) faults.add(fault);
   }
   const manifests = path.join(builds, 'manifests');
   const profile = archiveProfile(fixtureBuild(builds, 'A', 'arm64').archive);

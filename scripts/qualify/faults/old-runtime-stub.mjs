@@ -17,8 +17,9 @@ const body = JSON.stringify({
 const started = Date.now();
 const over = () => existsSync(stopFile) || Date.now() - started > 8 * 60_000;
 const server = http.createServer((request, response) => {
-  log({ event: 'request', method: request.method, path: request.url.split('?')[0] });
-  const health = request.url.startsWith('/health') || request.url.startsWith('/api/health');
+  const url = request.url ?? '';
+  log({ event: 'request', method: request.method, path: url.split('?')[0] });
+  const health = url.startsWith('/health') || url.startsWith('/api/health');
   response.writeHead(health ? 200 : 503, { 'content-type': 'application/json' });
   response.end(body);
 });

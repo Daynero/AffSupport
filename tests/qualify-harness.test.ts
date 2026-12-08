@@ -132,7 +132,9 @@ describe('qualification matrix', () => {
         allRuns().filter(run => run.case === name)
       );
     // Without the entitlement key, nothing that presents an entitlement.
-    expect(runsFor([]).some(run => run.steps.some(step => step.endsWith(':entitle')))).toBe(false);
+    expect(
+      runsFor([]).some(run => run.steps.some((step: string) => step.endsWith(':entitle')))
+    ).toBe(false);
     // The Intel run asks «does work resume» of the updated build, so it presents one too.
     expect(runsFor(['intel']).map(run => run.case)).not.toContain('_intel');
     expect(runsFor(['intel', 'entitlement']).map(run => run.case)).toContain('_intel');
@@ -1111,9 +1113,9 @@ describe('qualification of a release, as one command', () => {
     expect(evidenceReader(file).list('walk.lock')).toEqual([]);
   });
 
-  it('signals nothing that is not a walk of a qualification, whatever a lock file names', () => {
+  it('signals nothing that is not a walk of a qualification, whatever a lock file names', async () => {
     // The stop that is used outside tests looks at the process itself before any signal.
-    const source = readFileSync('scripts/qualify/qualify-release.mjs', 'utf8');
+    const source = await readFile('scripts/qualify/qualify-release.mjs', 'utf8');
     const stop = source.slice(
       source.indexOf('async function realStopWalker(pid) {'),
       source.indexOf('export async function takeWalk(')

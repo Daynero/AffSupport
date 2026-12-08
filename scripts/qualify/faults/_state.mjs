@@ -11,9 +11,10 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-export const app = process.env.SOTY_PROBE_APP;
-export const support = process.env.SOTY_PROBE_SUPPORT;
-if (!app || !support) throw new Error('QUALIFY_FAULT_OUTSIDE_CAPTURE');
+const { SOTY_PROBE_APP, SOTY_PROBE_SUPPORT } = process.env;
+if (!SOTY_PROBE_APP || !SOTY_PROBE_SUPPORT) throw new Error('QUALIFY_FAULT_OUTSIDE_CAPTURE');
+export const app = SOTY_PROBE_APP;
+export const support = SOTY_PROBE_SUPPORT;
 
 export const state = path.join(path.dirname(path.dirname(app)), 'state');
 mkdirSync(state, { recursive: true });
@@ -33,12 +34,19 @@ export const AGENT_PORT = 43140;
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Processes running from inside the owned bundle: `[pid, command]`. */
+/**
+ * Processes running from inside the owned bundle: `[pid, command]`.
+ *
+ * @returns {Promise<Array<[number, string]>>}
+ */
 export async function ownedProcesses(prefix = `${app}/Contents/`) {
   const { execFileSync } = await import('node:child_process');
   return execFileSync('/bin/ps', ['-axo', 'pid=,comm='], { encoding: 'utf8' })
     .split('\n')
-    .map(line => /^\s*(\d+)\s+(.+)$/u.exec(line))
-    .filter(match => match && match[2].startsWith(prefix))
-    .map(match => [Number(match[1]), match[2]]);
+    .flatMap(line => {
+      const match = /^\s*(\d+)\s+(.+)$/u.exec(line);
+      return match && match[2].startsWith(prefix)
+        ? [/** @type {[number, string]} */ ([Number(match[1]), match[2]])]
+        : [];
+    });
 }

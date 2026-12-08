@@ -166,6 +166,8 @@ const variantOf = change =>
 const manifestFile = (directory, index, variant) =>
   path.join(directory, `${path.basename(candidates[index].archive)}.${variant}.stable.json`);
 const signedManifest = (index, change) => {
+  // Only a machine that serves presigned files has no key, and it never signs.
+  if (!key) throw new Error('NATIVE_FIXTURE_KEY_NOT_LOADED');
   let candidate = candidates[index].candidate;
   let target = candidate.target;
   if (change?.publisher) candidate = { ...candidate, publisherTeamId: change.publisher };

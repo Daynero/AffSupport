@@ -651,6 +651,7 @@ export function shards(runs, count) {
   const groups = [...cases.values()]
     .map(group => ({ group, cost: group.reduce((sum, run) => sum + run.timeoutMs, 0) }))
     .sort((a, b) => b.cost - a.cost);
+  /** @type {Array<{runs: any[], cost: number}>} */
   const result = Array.from({ length: count }, () => ({ runs: [], cost: 0 }));
   for (const { group, cost } of groups) {
     const lightest = result.reduce((best, shard) => (shard.cost < best.cost ? shard : best));

@@ -41,7 +41,11 @@ const FIXTURE_PORT = 43141;
 const APP_NAME = 'Soty Beta.app';
 const FAULTS = fileURLToPath(new URL('./faults', import.meta.url));
 
-/** Where a qualification keeps its things; every path of a run comes from here. */
+/**
+ * Where a qualification keeps its things; every path of a run comes from here.
+ *
+ * @param {{root: string, runRoot?: string, evidence?: string}} where
+ */
 export function qualifyContext({
   root,
   runRoot = path.join(os.homedir(), 'SotyQualification'),
@@ -76,12 +80,16 @@ const portBusy = port =>
   });
 
 /** Processes running from inside the owned bundle: `[pid, command]`. */
+/** @returns {Array<[number, string]>} */
 function owned(app) {
   return execFileSync('/bin/ps', ['-axo', 'pid=,comm='], { encoding: 'utf8' })
     .split('\n')
-    .map(line => /^\s*(\d+)\s+(.+)$/u.exec(line))
-    .filter(match => match && match[2].startsWith(`${app}/Contents/`))
-    .map(match => [Number(match[1]), match[2]]);
+    .flatMap(line => {
+      const match = /^\s*(\d+)\s+(.+)$/u.exec(line);
+      return match && match[2].startsWith(`${app}/Contents/`)
+        ? [/** @type {[number, string]} */ ([Number(match[1]), match[2]])]
+        : [];
+    });
 }
 
 /** A run was observed when its capture ended, whatever it then said. */
@@ -159,6 +167,7 @@ export async function install(context, archive, { reset }) {
   rmSync(context.app, { recursive: true, force: true });
   execFileSync('/usr/bin/ditto', ['-x', '-k', archive, path.dirname(context.app)]);
   const profile = await readBetaUpdateProfile(context.app, { required: true });
+  if (!profile) throw new Error('QUALIFY_FIXTURE_WITHOUT_PROFILE');
   const support = path.join(
     os.homedir(),
     'Library/Application Support',
@@ -173,6 +182,7 @@ export async function install(context, archive, { reset }) {
 
 /** An ordinary quit of the owned copy; whatever still runs from it afterwards is ended. */
 export async function quit(context) {
+  /** @type {{asked: boolean, forced: string[]}} */
   const report = { asked: false, forced: [] };
   if (owned(context.app).length) {
     report.asked = true;
@@ -187,7 +197,7 @@ export async function quit(context) {
   for (const [pid, command] of owned(context.app)) {
     try {
       process.kill(pid, 'SIGKILL');
-      report.forced.push(command.split('/').pop());
+      report.forced.push(path.basename(command));
     } catch {
       // Gone between the listing and the signal.
     }
@@ -349,6 +359,7 @@ export async function runCase(run, context) {
     );
     if (run.continues) {
       const profile = await readBetaUpdateProfile(context.app, { required: true });
+      if (!profile) throw new Error('QUALIFY_FIXTURE_WITHOUT_PROFILE');
       support = path.join(
         os.homedir(),
         'Library/Application Support',
@@ -373,6 +384,7 @@ export async function runCase(run, context) {
     hook?.before?.(context, { support });
 
     const profile = await readBetaUpdateProfile(context.app, { required: true });
+    if (!profile) throw new Error('QUALIFY_FIXTURE_WITHOUT_PROFILE');
     const fixtureArgs = [
       'scripts/native-update-fixture.mjs',
       `--port=${FIXTURE_PORT}`,

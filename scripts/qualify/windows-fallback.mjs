@@ -57,6 +57,13 @@ export function writeWindowsStatic(manifest, evidence) {
  * they said and how they ended. A test file the source does not have is a failure said
  * by name: a filter that matches nothing would otherwise pass in silence.
  *
+ * @param {{
+ *   sha: string,
+ *   evidence: string,
+ *   cwd?: string,
+ *   spawn?: (command: string, args: string[], options: any) =>
+ *     {status: number | null, stdout?: unknown, stderr?: unknown}
+ * }} where `spawn` is a test's stand-in for the real command
  * @returns {{exit: number, file: string}}
  */
 export function runWindowsTests({ sha, evidence, cwd = process.cwd(), spawn = spawnSync }) {
