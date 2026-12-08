@@ -624,13 +624,20 @@ const restitchBodyFirst = () => process.env.SOTY_RESTITCH_BODY_FIRST === '1';
  * else's computer makes one. The two switches are apart so each can be tried without the other.
  */
 const restitchSharedRepeats = () => process.env.SOTY_RESTITCH_SHARED_SAMPLES === '1';
+/**
+ * Off for everyone: a result is laid out the way release 1.8.1 laid it out. On, the join writes
+ * a second of each track to a chunk — the same packets under a smaller index — which has not
+ * been seen in Facebook on its own. The two layouts above always get it.
+ */
+const restitchGroupedChunks = () => process.env.SOTY_RESTITCH_GROUPED_CHUNKS === '1';
 const restitchDelegate = createRestitchDelegate({
   embedding: () => queue.state().settings.imageEmbedding,
   imagePathFor: screenImagePath,
   screenCache: teamScreenCache,
   threads: () => activeThreadBudget(),
   bodyFirst: restitchBodyFirst,
-  sharedRepeats: restitchSharedRepeats
+  sharedRepeats: restitchSharedRepeats,
+  groupSamples: restitchGroupedChunks
 });
 const teamDelegates = {
   ...createTeamProcessDelegates({
@@ -749,6 +756,7 @@ const protectedCatalogVariantProcess: NonNullable<
           threads: () => activeThreadBudget(),
           bodyFirst: restitchBodyFirst,
           sharedRepeats: restitchSharedRepeats,
+          groupSamples: restitchGroupedChunks,
           screenRecovery: async input => {
             if (
               input.sourceChecksum?.toLowerCase() !== context.source.checksum ||
