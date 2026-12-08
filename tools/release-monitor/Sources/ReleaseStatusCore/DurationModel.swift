@@ -150,7 +150,8 @@ public struct DurationModel: Equatable {
   /// What a laned step does on this Mac after its cloud build is ready.
   public func expectedTail(_ stepId: String) -> Double {
     let typical = StepCatalog.laneTailSeconds[stepId] ?? 0
-    guard let values = tails[stepId], values.count >= 3 else { return typical }
+    // The tail is new and still changing (Severus is making it faster): the latest runs speak at once.
+    guard let values = tails[stepId], !values.isEmpty else { return typical }
     let sorted = values.sorted()
     return sorted[sorted.count / 2]
   }
