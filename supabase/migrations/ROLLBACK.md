@@ -4920,3 +4920,10 @@ that does not end in `/catalog-updater` is a warning too. Undo: run the
 `create function private.wake_quick_catalog_drain()` of
 `20261230310000_quick_catalog_drain_route.sql` again as `create or replace`. Nothing else
 changes; the callers never see either version fail.
+
+## 20261231700000 — a pilot space's members act on its storage while its owner is a pilot
+
+Replaces `private.require_space_actor`: `R2_PILOT_REQUIRED` is judged by the space's owner
+(`teams.owner_id`), as `private.team_workspace_allowed` does since 20261229710000, not by the acting
+member. Undo: recreate the function from its production body before the change, saved in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-pilot-owner/rollback-20261231700000.sql`.
