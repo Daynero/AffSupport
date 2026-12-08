@@ -840,6 +840,82 @@ describe('catalog video resumable integrity acceptance', () => {
     expect(h.trace.some(([name]) => name === 'service_catalog_video_r2_yield')).toBe(true);
   });
 
+  it('takes no new part once the worker reaches its soft CPU limit, and the next invocation goes on', async () => {
+    // perf/r2-copy-soft-stop: past the soft limit the hard kill is 1 s of CPU away.
+    const first = harness({ sourceMd5: 'match' });
+    let retired = false;
+    first.deps.retiring = () => retired;
+    const upload = first.deps.r2.uploadPart.bind(first.deps.r2);
+    vi.spyOn(first.deps.r2, 'uploadPart').mockImplementation(async (...args) => {
+      retired = true; // the soft limit arrives while part 1 is in flight
+      return upload(...args);
+    });
+    const yielded = await runCatalogVideoR2Worker(first.deps);
+    // The part in flight is recorded; no other part is started.
+    expect(yielded).toMatchObject({ outcome: 'yielded', partsDone: 1, totalParts: 4 });
+    expect(first.deps.r2.uploadPart).toHaveBeenCalledTimes(1);
+    const parts = first.trace.filter(([name]) => name === 'service_catalog_video_r2_part');
+    expect(parts.map(([, p]) => p.p_part)).toEqual([1]);
+    // The lease is handed back, not left to expire.
+    expect(first.names().at(-1)).toBe('yield');
+    const done = parts.map(([, p]) => ({
+      partNumber: p.p_part as number,
+      sizeBytes: p.p_size as number,
+      sha256: p.p_sha256 as string,
+      etag: p.p_etag as string,
+      verifiedBy: 'readback' as const
+    }));
+    const uploadId = first.trace.find(
+      ([name]) => name === 'service_catalog_video_r2_begin_upload'
+    )![1].p_upload_id as string;
+    const second = harness({ sourceMd5: 'match', state: 'uploading', uploadId, parts: done });
+    second.store.uploads = first.store.uploads;
+    expect(await runCatalogVideoR2Worker(second.deps)).toEqual({
+      outcome: 'ready',
+      fullHashVerified: true,
+      parts: 4
+    });
+    expect(
+      second.trace
+        .filter(([name]) => name === 'service_catalog_video_r2_part')
+        .map(([, p]) => p.p_part)
+    ).toEqual([2, 3, 4]);
+  });
+
+  it('stops reading staged parts back once the worker reaches its soft CPU limit', async () => {
+    const source = video(PART * 3 + 100);
+    const parts = [];
+    for (let n = 1; n <= 4; n++) {
+      const b = source.slice((n - 1) * PART, n * PART);
+      parts.push({
+        partNumber: n,
+        sizeBytes: b.length,
+        sha256: await sha256Hex(b),
+        etag: `"e${n}"`,
+        verifiedBy: 'readback' as const
+      });
+    }
+    const first = harness({ state: 'verifying', parts, sourceMd5: 'match' });
+    first.store.staging = source;
+    let retired = false;
+    first.deps.retiring = () => retired;
+    const readBack = first.deps.r2.readStagingRange.bind(first.deps.r2);
+    let readBacks = 0;
+    vi.spyOn(first.deps.r2, 'readStagingRange').mockImplementation(async (...args) => {
+      const [, start, end] = args;
+      // The 64-byte head is not a part; the soft limit arrives during the first part.
+      if (end - start + 1 > 64) {
+        readBacks += 1;
+        retired = true;
+      }
+      return readBack(...args);
+    });
+    const yielded = await runCatalogVideoR2Worker(first.deps);
+    expect(yielded).toMatchObject({ outcome: 'yielded', stage: 'verifying', partsChecked: 1 });
+    expect(readBacks).toBe(1);
+    expect(first.names().at(-1)).toBe('yield');
+  });
+
   it('completes a staged copy even when Drive disappears before final verification', async () => {
     const first = harness({ budgetMs: 12050, msPerRead: 20 });
     await runCatalogVideoR2Worker(first.deps);
