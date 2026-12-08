@@ -28,6 +28,18 @@ import {
   type RecoveryHandlerDeps
 } from '../supabase/functions/team-recovery/handler';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
+// The worker saves its journal several times a tick, and every save flushes to the platter
+// (on macOS, the whole drive cache). Nothing here is about surviving a power cut -- the
+// journal's own tests keep the real flush -- and it made each case here take seconds.
+vi.mock('node:fs/promises', async importOriginal => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  const open: typeof real.open = async (...args) => {
+    const handle = await real.open(...args);
+    handle.sync = async () => {};
+    return handle;
+  };
+  return { ...real, default: { ...real, open }, open };
+});
 const ACTOR = '34000000-0000-4000-8000-000000000009';
 const TEAM = '34000000-0000-4000-8000-000000000001';
 const DELEGATION = '34000000-0000-4000-8000-000000000002';
@@ -64,6 +76,24 @@ afterEach(async () => {
   vi.restoreAllMocks();
   for (const dir of dirs.splice(0)) await removeTemporaryDirectory(dir);
 });
+/**
+ * Waits for the thing itself, not for one second of it: the worker writes its journal before
+ * it acts, and `vi.waitFor`'s one second ran out on a slow disk while it was still writing. The
+ * fake clock does not move here (`waitFor` moved it). The bound, under the runner's own five
+ * seconds, only ends a wait that never will, and says what it was for.
+ */
+async function happens(check: () => void): Promise<void> {
+  const givesUp = performance.now() + 4_000;
+  for (;;) {
+    try {
+      return check();
+    } catch (failure) {
+      if (performance.now() > givesUp) throw failure;
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
+}
 async function fixture(
   stage: 'claiming' | 'running' = 'claiming',
   overrides: Partial<Pick<RecoveryWorkerOptions, 'catalogVariants' | 'allowed'>> = {}
@@ -458,7 +488,7 @@ describe('background recovery worker', () => {
     );
     const left = f.worker.enroll(first.enrollmentId, REQUEST);
     const right = f.worker.enroll(first.enrollmentId, REQUEST);
-    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledOnce());
+    await happens(() => expect(f.fetcher).toHaveBeenCalledOnce());
     respond(
       new Response(
         JSON.stringify({
@@ -696,7 +726,7 @@ describe('background recovery worker', () => {
     });
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
-    await vi.waitFor(() => expect(protectedProcess).toHaveBeenCalledOnce());
+    await happens(() => expect(protectedProcess).toHaveBeenCalledOnce());
     f.getSecrets().claim = 'n'.repeat(43);
     allowed = false;
     await f.worker.prepareActorChange(null);
@@ -772,7 +802,7 @@ describe('background recovery worker', () => {
     });
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
-    await vi.waitFor(() => expect(protectedProcess).toHaveBeenCalledOnce());
+    await happens(() => expect(protectedProcess).toHaveBeenCalledOnce());
     await f.worker.idle();
     expect(f.worker.status(TEAM)).toMatchObject({ state: 'blocked', reason: 'retry_exhausted' });
     const probes = () => bodies.filter(body => body.action === 'probe');
@@ -841,7 +871,7 @@ describe('background recovery worker', () => {
     });
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
-    await vi.waitFor(() => expect(claims).toBeGreaterThanOrEqual(2));
+    await happens(() => expect(claims).toBeGreaterThanOrEqual(2));
     await f.worker.idle();
     const checkpoint = (await f.journal.load()).checkpoints[0];
     expect(checkpoint?.stage).not.toBe('blocked');
@@ -1116,7 +1146,7 @@ describe('background recovery worker', () => {
     });
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
-    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    await happens(() => expect(finish).toHaveLength(1));
     // Twenty seconds of work on the first job.
     await vi.advanceTimersByTimeAsync(20_000);
     finish[0]!();
@@ -1126,10 +1156,8 @@ describe('background recovery worker', () => {
     await f.worker.idle();
     expect(claims).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
-    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    await happens(() => expect(finish).toHaveLength(2));
     // The second job is asked for half a second after the first was reported done, not thirty.
-    // (Not an exact number: the claim is written to disk first, and `waitFor` moves the fake
-    // clock while that real write is under way.)
     expect(settled).toHaveLength(1);
     expect(claims[1]! - settled[0]!).toBeGreaterThanOrEqual(CLAIM_AFTER_WORK_MS);
     expect(claims[1]! - settled[0]!).toBeLessThan(CLAIM_AFTER_WORK_MS + 1000);
@@ -1383,15 +1411,17 @@ describe('background recovery worker', () => {
       });
       await f.worker.load();
       await vi.advanceTimersByTimeAsync(0);
-      await vi.waitFor(() => expect(f.process.process).toHaveBeenCalledOnce());
+      await happens(() => expect(f.process.process).toHaveBeenCalledOnce());
       // First heartbeat at 30 s fails; a refusal stops at once, a transport
       // failure is retried 10 s later.
       await vi.advanceTimersByTimeAsync(30_000);
-      expect(f.process.cancel.mock.calls.length > 0).toBe(mode === 'refused');
+      if (mode === 'refused') await happens(() => expect(f.process.cancel).toHaveBeenCalled());
+      else expect(f.process.cancel).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(55_000);
       expect(f.process.cancel.mock.calls.length > 0).toBe(mode === 'refused');
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(f.process.cancel.mock.calls.length > 0).toBe(cancels);
+      if (cancels) await happens(() => expect(f.process.cancel).toHaveBeenCalled());
+      else expect(f.process.cancel).not.toHaveBeenCalled();
       if (mode === 'transient') expect(heartbeats).toBeGreaterThanOrEqual(3);
       finish();
       await f.worker.idle();
@@ -2369,7 +2399,7 @@ describe('one tick per space', () => {
     const requests = byHand(f);
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
-    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledOnce());
+    await happens(() => expect(f.fetcher).toHaveBeenCalledOnce());
     const resume = f.worker.pauseForUpdate();
     resume();
     // Well inside the request's own timeout: the first one is simply still unanswered.
@@ -2385,7 +2415,7 @@ describe('one tick per space', () => {
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(f.fetcher).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs * 2);
-    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledTimes(2));
+    await happens(() => expect(f.fetcher).toHaveBeenCalledTimes(2));
     expect(requests.most()).toBe(1);
     // Nothing is left unanswered for the teardown to wait on.
     requests.answer(nothingToDo());
@@ -2397,7 +2427,7 @@ describe('one tick per space', () => {
     const requests = byHand(f);
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
-    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledOnce());
+    await happens(() => expect(f.fetcher).toHaveBeenCalledOnce());
     for (let round = 0; round < 5; round += 1) {
       f.worker.pauseForUpdate()();
       await vi.advanceTimersByTimeAsync(200);
@@ -2407,7 +2437,7 @@ describe('one tick per space', () => {
       await f.worker.idle();
       // The next request is the tick's own next claim, after it — never one beside it.
       await vi.advanceTimersByTimeAsync(RECOVERY_BUDGET.claimMs * 2);
-      await vi.waitFor(() => expect(requests.unanswered()).toBe(1));
+      await happens(() => expect(requests.unanswered()).toBe(1));
     }
     expect(requests.most()).toBe(1);
     requests.answer(nothingToDo());
@@ -2419,7 +2449,7 @@ describe('one tick per space', () => {
     const requests = byHand(f);
     await f.worker.load();
     await vi.advanceTimersByTimeAsync(0);
-    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledOnce());
+    await happens(() => expect(f.fetcher).toHaveBeenCalledOnce());
     f.worker.pauseForUpdate()();
     await vi.advanceTimersByTimeAsync(0);
     // The app is closing: what was kept must not start anything afterwards.
