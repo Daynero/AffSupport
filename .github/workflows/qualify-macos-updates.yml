@@ -81,7 +81,7 @@ jobs:
           - {
               name: 'intel',
               runner: macos-15-intel,
-              select: '--capabilities=intel --only=_intel',
+              select: '--capabilities=intel,entitlement --only=_intel',
               id: intel
             }
     runs-on: ${{ matrix.runner }}

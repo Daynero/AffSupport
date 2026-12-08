@@ -103,8 +103,15 @@ function plan(options) {
 }
 
 async function run(options) {
-  const { deriveLateJournal, fixtureBuild, install, qualifyContext, quit, runCase } =
-    await import('./run-case.mjs');
+  const {
+    deriveLateJournal,
+    fixtureBuild,
+    install,
+    qualifyContext,
+    quit,
+    runCase,
+    setAsideUnobserved
+  } = await import('./run-case.mjs');
   const { makeMedia } = await import('./media.mjs');
   const sha = requireSha(options.sha);
   const context = qualifyContext({
@@ -117,6 +124,11 @@ async function run(options) {
   const runs = selectRuns(options);
   if (!runs.length) throw new Error('QUALIFY_NOTHING_TO_RUN');
   const maxLoad = options['max-load'] ? Number(options['max-load']) : null;
+
+  // A walk that was killed leaves its copy of the app running and a run half written.
+  await quit(context);
+  const aside = setAsideUnobserved(runs, context.evidence);
+  if (aside.length) console.log(`set aside, to run again: ${aside.join(' ')}`);
 
   // The installed build must be of the source being qualified, and its tools make the media.
   const arch = runs[0].arch;

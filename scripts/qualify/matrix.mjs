@@ -40,7 +40,19 @@ export const NEEDS = Object.freeze([
 ]);
 
 /** After a refused or failed attempt new work must be admitted again: one small upload. */
-const RESUMES = ['failed:upload=/api/files/upload@{media}/late-input.mp4', 'failed:wait=2000'];
+// «Work resumes» is asked by giving the app new work after the attempt. New work needs an
+// entitlement, and each run presents its own: on the first stand these runs passed only
+// because an earlier run had left the app entitled, which a fresh hosted Mac showed at once.
+const RESUMES = [
+  'failed:entitle',
+  'failed:upload=/api/files/upload@{media}/late-input.mp4',
+  'failed:wait=2000'
+];
+const RESUMES_UPDATED = [
+  'native_ready:entitle',
+  'native_ready:upload=/api/files/upload@{media}/late-input.mp4',
+  'native_ready:wait=2000'
+];
 const CHECK_IDLE = ['idle:wait=3000', 'idle:check'];
 const START_ENCODE = [
   'prepared:entitle',
@@ -491,8 +503,7 @@ export const MATRIX = Object.freeze(
         'install_committed:freeze-new-agent',
         'recovering:thaw-agent',
         'native_ready:wait=2000',
-        'native_ready:upload=/api/files/upload@{media}/late-input.mp4',
-        'native_ready:wait=2000'
+        ...RESUMES_UPDATED
       ],
       until: 'native_ready',
       settleMs: 1000,
@@ -519,10 +530,7 @@ export const MATRIX = Object.freeze(
       run: 'r2-reopen',
       continues: true,
       descriptors: ['B'],
-      steps: [
-        'native_ready:upload=/api/files/upload@{media}/late-input.mp4',
-        'native_ready:wait=2000'
-      ],
+      steps: RESUMES_UPDATED,
       until: 'native_ready',
       settleMs: 1000,
       timeoutMs: 90_000
@@ -531,7 +539,9 @@ export const MATRIX = Object.freeze(
       case: 'helper-budget-20',
       run: 'r1-limit-20',
       descriptors: ['B'],
+      // The power limit is a tool route: it answers only an entitled app.
       steps: [
+        'prepared:entitle',
         'prepared:power=20',
         'prepared:sample-helpers',
         'prepared:accept',
@@ -545,12 +555,30 @@ export const MATRIX = Object.freeze(
       case: 'helper-budget-100',
       run: 'r1-limit-100',
       descriptors: ['B'],
-      steps: ['prepared:power=100', 'prepared:sample-helpers', 'prepared:accept'],
+      steps: [
+        'prepared:entitle',
+        'prepared:power=100',
+        'prepared:sample-helpers',
+        'prepared:accept'
+      ],
       until: 'native_ready',
       settleMs: 1000,
       timeoutMs: 170_000
     }
-  ].map(run => Object.freeze({ arch: 'arm64', needs: [], collect: [], ...run }))
+  ].map(run =>
+    Object.freeze({
+      arch: 'arm64',
+      collect: [],
+      ...run,
+      // A run that presents an entitlement needs one, written beside it or not.
+      needs: [
+        ...new Set([
+          ...(run.needs ?? []),
+          ...(run.steps.some(step => step.endsWith(':entitle')) ? ['entitlement'] : [])
+        ])
+      ]
+    })
+  )
 );
 
 /**
@@ -564,16 +592,14 @@ export const INTEL_RUN = Object.freeze({
   arch: 'x64',
   scenario: 'successive-a-b-c',
   descriptors: ['XB'],
-  steps: [
-    'prepared:accept',
-    'native_ready:upload=/api/files/upload@{media}/late-input.mp4',
-    'native_ready:wait=2000'
-  ],
+  // The entitlement is presented to the updated build: «work resumes» is asked of B, and
+  // a hosted Mac has no signed-in page to have entitled it.
+  steps: ['prepared:accept', ...RESUMES_UPDATED],
   until: 'native_ready',
   settleMs: 1000,
   timeoutMs: 240_000,
   collect: [],
-  needs: ['intel']
+  needs: ['intel', 'entitlement']
 });
 
 export const LATENCY_SAMPLES = 20;

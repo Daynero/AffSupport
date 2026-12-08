@@ -5,17 +5,28 @@
  * nowhere private to put a gigabyte except a draft release: visible only to
  * people who can push, never published, with no tag while it is a draft.
  *
- *   create  on the release machine: one draft prerelease `qualify-fixtures-<run>`
- *           holding the builds, the pre-signed manifests and entitlements, and an
- *           index of where each file belongs. Nothing of a real release.
- *   fetch   on a hosted Mac: download that draft and lay the files out again.
- *   delete  on the release machine, after the run: remove the draft (and its tag,
- *           had it ever been published). Refuses anything that is not such a draft.
+ *   open       on the release machine, before the fixtures are built: the draft
+ *              prerelease `qualify-fixtures-<run>`, holding only `build-env.json` --
+ *              the two beta settings a hosted fixture build needs. They are public
+ *              halves, and still they travel here and not through a workflow's
+ *              inputs: nothing of `.env.beta` is written into a public log.
+ *   build-env  on a hosted Mac: read that file and write the `.env.beta` of a
+ *              fixture build. Says the names it wrote, never the values.
+ *   create     on the release machine: put the finished builds, the pre-signed
+ *              manifests and entitlements, and an index of where each file belongs
+ *              into the draft (making it, when `open` did not). Nothing of a real
+ *              release.
+ *   fetch      on a hosted Mac: download that draft and lay the files out again.
+ *   delete     on the release machine, after the run: remove the draft (and its
+ *              tag, had it ever been published). Refuses anything that is not such
+ *              a draft.
  *
  * Usage:
- *   node scripts/qualify/fixtures-release.mjs create --root=<dir> --run=<id>
- *   node scripts/qualify/fixtures-release.mjs fetch  --root=<dir> --tag=qualify-fixtures-<id>
- *   node scripts/qualify/fixtures-release.mjs delete --tag=qualify-fixtures-<id>
+ *   node scripts/qualify/fixtures-release.mjs open      --run=<id> [--env=<.env.beta>]
+ *   node scripts/qualify/fixtures-release.mjs build-env --tag=qualify-fixtures-<id> --out=<.env.beta>
+ *   node scripts/qualify/fixtures-release.mjs create    --root=<dir> --run=<id>
+ *   node scripts/qualify/fixtures-release.mjs fetch     --root=<dir> --tag=qualify-fixtures-<id>
+ *   node scripts/qualify/fixtures-release.mjs delete    --tag=qualify-fixtures-<id>
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -26,6 +37,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'node:fs';
 import os from 'node:os';
@@ -42,6 +54,58 @@ const BUILDS = [
 ];
 const gh = (args, options = {}) =>
   execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options });
+const TITLE = tag => `${tag} (test fixtures, not a release)`;
+const NOTES =
+  'Fixture builds of a native-update qualification run. Loopback-only beta builds; never published; deleted when the run ends.';
+
+/** The draft of this name, or null. Anything of this name that is not such a draft is refused. */
+function draft(tag) {
+  let release;
+  try {
+    release = JSON.parse(
+      gh(['release', 'view', tag, '--json', 'isDraft,isPrerelease,tagName'], {
+        stdio: ['ignore', 'pipe', 'ignore']
+      })
+    );
+  } catch {
+    return null;
+  }
+  if (!release.isDraft || !release.isPrerelease || release.tagName !== tag)
+    throw new Error('QUALIFY_FIXTURES_NOT_A_FIXTURE_DRAFT');
+  return release;
+}
+
+/** The two settings of the beta profile a hosted fixture build is given: public halves only. */
+const BUILD_SETTINGS = Object.freeze({
+  AGENT_ENTITLEMENT_PUBLIC_KEY: /^[A-Za-z0-9+/]{80,200}={0,2}$/u,
+  VITE_SUPABASE_PUBLISHABLE_KEY: /^[A-Za-z0-9._-]{20,400}$/u
+});
+
+/** Reads exactly those two names out of a `.env.beta`, whatever else it holds. */
+export function buildSettings(envText) {
+  const settings = {};
+  for (const [name, shape] of Object.entries(BUILD_SETTINGS)) {
+    const line = envText.split('\n').find(entry => entry.startsWith(`${name}=`));
+    const value = line?.slice(name.length + 1).trim() ?? '';
+    if (!shape.test(value)) throw new Error(`QUALIFY_BETA_SETTING_INVALID ${name}`);
+    settings[name] = value;
+  }
+  return settings;
+}
+
+/** The `.env.beta` of a hosted fixture build. The picker key is left out: no scenario opens one. */
+export function fixtureEnvFile(settings) {
+  for (const [name, shape] of Object.entries(BUILD_SETTINGS))
+    if (!shape.test(settings?.[name] ?? ''))
+      throw new Error(`QUALIFY_BETA_SETTING_INVALID ${name}`);
+  return [
+    'VITE_SUPABASE_URL=http://127.0.0.1:54321',
+    `VITE_SUPABASE_PUBLISHABLE_KEY=${settings.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+    'VITE_TEAM_DIRECT_ADD_MODE=disabled',
+    `AGENT_ENTITLEMENT_PUBLIC_KEY=${settings.AGENT_ENTITLEMENT_PUBLIC_KEY}`,
+    ''
+  ].join('\n');
+}
 
 /** Every file a hosted Mac needs, as `[path under builds/, absolute file]`. */
 export function fixtureFiles(root) {
@@ -64,6 +128,49 @@ export function fixtureFiles(root) {
   return files;
 }
 
+function open(run, envFile) {
+  const tag = `qualify-fixtures-${run}`;
+  if (!TAG.test(tag)) throw new Error('QUALIFY_FIXTURES_RUN_INVALID');
+  const settings = buildSettings(readFileSync(envFile, 'utf8'));
+  const work = mkdtempSync(path.join(os.tmpdir(), 'qualify-fixtures-'));
+  try {
+    const file = path.join(work, 'build-env.json');
+    writeFileSync(file, `${JSON.stringify({ schemaVersion: 1, tag, settings }, null, 2)}\n`);
+    if (draft(tag)) gh(['release', 'upload', tag, file, '--clobber']);
+    else
+      gh([
+        'release',
+        'create',
+        tag,
+        '--draft',
+        '--prerelease',
+        '--title',
+        TITLE(tag),
+        '--notes',
+        NOTES,
+        file
+      ]);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  return { tag, settings: Object.keys(settings) };
+}
+
+function buildEnv(tag, out) {
+  if (!TAG.test(tag)) throw new Error('QUALIFY_FIXTURES_TAG_INVALID');
+  const work = mkdtempSync(path.join(os.tmpdir(), 'qualify-fixtures-'));
+  try {
+    gh(['release', 'download', tag, '--pattern', 'build-env.json', '--dir', work]);
+    const given = JSON.parse(readFileSync(path.join(work, 'build-env.json'), 'utf8'));
+    if (given.schemaVersion !== 1 || given.tag !== tag)
+      throw new Error('QUALIFY_FIXTURES_BUILD_ENV_INVALID');
+    writeFileSync(out, fixtureEnvFile(given.settings), { mode: 0o600 });
+    return { tag, wrote: Object.keys(BUILD_SETTINGS) };
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 function create(root, run) {
   const tag = `qualify-fixtures-${run}`;
   if (!TAG.test(tag)) throw new Error('QUALIFY_FIXTURES_RUN_INVALID');
@@ -75,19 +182,35 @@ function create(root, run) {
       index,
       `${JSON.stringify({ schemaVersion: 1, tag, files: files.map(([relative]) => relative) }, null, 2)}\n`
     );
-    gh([
-      'release',
-      'create',
-      tag,
-      '--draft',
-      '--prerelease',
-      '--title',
-      `${tag} (test fixtures, not a release)`,
-      '--notes',
-      'Fixture builds of a native-update qualification run. Loopback-only beta builds; never published; deleted when the run ends.',
-      index,
-      ...files.map(([, file]) => file)
-    ]);
+    const assets = [index, ...files.map(([, file]) => file)];
+    // `open` may have made the draft already, for the builds; the fixtures join it. An
+    // archive that is there with its size is not sent again -- a gigabyte upload that
+    // broke off goes on from where it stopped. Everything small is always sent: a
+    // token signed again has the size of the one it replaces.
+    if (draft(tag)) {
+      const there = new Map(
+        JSON.parse(gh(['release', 'view', tag, '--json', 'assets'])).assets.map(asset => [
+          asset.name,
+          asset.size
+        ])
+      );
+      const missing = assets.filter(
+        file => !file.endsWith('.zip') || there.get(path.basename(file)) !== statSync(file).size
+      );
+      gh(['release', 'upload', tag, ...missing, '--clobber']);
+    } else
+      gh([
+        'release',
+        'create',
+        tag,
+        '--draft',
+        '--prerelease',
+        '--title',
+        TITLE(tag),
+        '--notes',
+        NOTES,
+        ...assets
+      ]);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -119,12 +242,8 @@ function fetchFixtures(root, tag) {
 
 function remove(tag) {
   if (!TAG.test(tag)) throw new Error('QUALIFY_FIXTURES_TAG_INVALID');
-  const release = JSON.parse(
-    gh(['release', 'view', tag, '--json', 'isDraft,isPrerelease,tagName'])
-  );
-  // Only ever the thing `create` made: a draft prerelease of this name.
-  if (!release.isDraft || !release.isPrerelease || release.tagName !== tag)
-    throw new Error('QUALIFY_FIXTURES_NOT_A_FIXTURE_DRAFT');
+  // Only ever the thing `open` or `create` made: a draft prerelease of this name.
+  if (!draft(tag)) throw new Error('QUALIFY_FIXTURES_NOT_A_FIXTURE_DRAFT');
   gh(['release', 'delete', tag, '--yes', '--cleanup-tag']);
   return { deleted: tag };
 }
@@ -134,10 +253,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const option = name => rest.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3);
   const root = option('root') ? path.resolve(option('root')) : null;
   let result;
-  if (command === 'create' && root && option('run')) result = create(root, option('run'));
+  if (command === 'open' && option('run'))
+    result = open(option('run'), path.resolve(option('env') ?? '.env.beta'));
+  else if (command === 'build-env' && option('tag') && option('out'))
+    result = buildEnv(option('tag'), path.resolve(option('out')));
+  else if (command === 'create' && root && option('run')) result = create(root, option('run'));
   else if (command === 'fetch' && root && option('tag'))
     result = fetchFixtures(root, option('tag'));
   else if (command === 'delete' && option('tag')) result = remove(option('tag'));
-  else throw new Error('QUALIFY_FIXTURES_USAGE (create | fetch | delete)');
+  else throw new Error('QUALIFY_FIXTURES_USAGE (open | build-env | create | fetch | delete)');
   console.log(JSON.stringify(result, null, 2));
 }
