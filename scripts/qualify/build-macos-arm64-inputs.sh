@@ -140,18 +140,28 @@ readonly MACOS13_LIBRARIES='/System/Library/Frameworks/AVFoundation.framework/Ve
 # An import turns weak when the SDK says the symbol is newer than the deployment
 # target. The program still starts on the older macOS; what happens next depends
 # on whether the caller asks before it calls. So every weak import is a claim
-# about macOS 13.0 that somebody has to have read. These two have been:
+# about macOS 13.0 that somebody has to have read. These have been:
 #
 #   MTLResidencySetDescriptor (macOS 15.0)  ggml asks `@available(macOS 15.0, *)`
 #                                           before each use.
 #   cblas_sgemm$NEWLAPACK$ILP64 (13.3)      ggml-blas does not ask. See the top
 #                                           of this file.
+#   _availability_version_check,            not newer APIs: they are how `@available`
+#   dispatch_once_f                         itself asks. The compiler's runtime
+#                                           (compiler-rt, os_version_check.c) links
+#                                           them weakly so that the question can be
+#                                           put on any macOS; both are in libSystem
+#                                           long before 13.0. They appear as soon as
+#                                           one `@available` is compiled in -- the
+#                                           first hosted build showed them.
 #
 # FFmpeg is expected to have none: its configure compiles with
 # -Werror=partial-availability, and the Intel engines built for 13.0 against
 # this SDK have none.
 readonly WHISPER_WEAK_IMPORTS='_OBJC_CLASS_$_MTLResidencySetDescriptor
-_cblas_sgemm$NEWLAPACK$ILP64'
+_cblas_sgemm$NEWLAPACK$ILP64
+__availability_version_check
+_dispatch_once_f'
 readonly FFMPEG_WEAK_IMPORTS=''
 
 # The commit ggml compiles in, as `git rev-parse --short` abbreviates it: seven
