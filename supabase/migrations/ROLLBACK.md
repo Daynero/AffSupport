@@ -4856,6 +4856,17 @@ error asked only of a catalog with a job). Answers are unchanged. Undo: `alter f
 private.catalog_round_sets(uuid) rows 1000;` and recreate the two functions from their production
 bodies saved with `pg_get_functiondef` on 2026-12-08 (md5 `036d09ba…` and `90f72436…`).
 
+## 20261231730000 — a segment of several creatives may start past row 399
+
+Replaces the `row_start` check of `private.launch_catalog_video_segments`,
+`private.catalog_publication_target_segments` and `private.catalog_updater_variant_segments`:
+`between 0 and 399` becomes `between 0 and 2499`, as 20261227600000 already set `row_count` and
+`row_start + row_count` (production 2026-12-08: a Launch of three videos × 300 products failed every
+generate on its third segment at row 600). Undo: put the three checks back to `between 0 and 399`
+and delete the migration's row, in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-segments/rollback-20261231730000.sql`. The undo fails while
+any segment starting past row 399 exists; such a catalog has to be removed first.
+
 ## 20261231800000 — the catalog manager finds every catalog's video set at once
 
 Adds `private.catalog_registry_video_set_ids(uuid)` (each catalog's set, found the four ways
