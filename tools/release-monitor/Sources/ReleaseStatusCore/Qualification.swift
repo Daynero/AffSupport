@@ -180,7 +180,7 @@ extension Wording {
     "local": ("сценарії на Mac", "сценарії на цьому Mac"),
     "sweep": ("добір сценаріїв", "добір сценаріїв: на Mac перезапускається те, що не дало доказу"),
     "trust": ("перевірка підпису", "перевірка підпису пакетів релізу"),
-    "record": ("запис", "запис кваліфікації"),
+    "record": ("запис", "запис результату перевірки"),
     "cleanup": ("видалення чернетки", "видалення чернетки з GitHub")
   ]
 
@@ -188,7 +188,7 @@ extension Wording {
   public static func skipReason(_ reason: String?) -> String {
     switch reason {
     case "remote-disallowed": return "запуск на GitHub не дозволено"
-    case "no-command": return "немає команди кваліфікації"
+    case "no-command": return "немає команди перевірки"
     case "could-not-start": return "процес не запустився"
     default: return reason ?? "причину не сказано"
     }
@@ -203,29 +203,40 @@ extension Wording {
     switch q.outcome {
     case .running:
       let left = q.remainingSeconds.map { " · ≈ \(duration(($0 / 300).rounded(.up) * 300))" } ?? ""
-      return "Кваліфікація оновлення · \(q.phaseNumber)/\(q.phaseCount)\(left)"
-    case .waiting(let why): return "Кваліфікація чекає: \(clause(why, characters: 26))"
-    case .stopped: return "Кваліфікація зупинилась: процес зник"
-    case .recorded: return "Кваліфікацію записано · promote можна"
-    case .partial: return "Кваліфікація: задані фази пройдено"
-    case .needsPackages: return "Кваліфікація чекає пакети релізу"
-    case .failed: return "Кваліфікація впала: \(qualificationPhase(q.phaseId))"
-    case .rejected: return "Кваліфікацію відхилено"
-    case .interrupted: return "Кваліфікацію зупинено"
+      return "Перевірка автооновлення · \(q.phaseNumber)/\(q.phaseCount)\(left)"
+    case .waiting(let why): return "Перевірка автооновлення чекає: \(clause(why, characters: 12))"
+    default: return qualificationEnd(q.outcome)
+    }
+  }
+
+  /// How it ended, in the owner's words: the card's line and the notice's title.
+  public static func qualificationEnd(_ outcome: Qualification.Outcome) -> String {
+    switch outcome {
+    case .recorded: return "Автооновлення перевірено — можна на всіх"
+    case .partial: return "Частину перевірки автооновлення пройдено"
+    case .needsPackages: return "Перевірка автооновлення чекає збірок"
+    case .failed: return "Перевірка автооновлення збилась"
+    case .rejected: return "Автооновлення не пройшло перевірку"
+    case .stopped: return "Перевірка автооновлення зупинилась"
+    case .interrupted: return "Перевірку автооновлення зупинено"
+    case .running, .waiting: return "Перевірка автооновлення"
     }
   }
 
   /// The longer word for a tooltip: the phase, and the process's own reason.
   public static func qualificationDetail(_ q: Qualification) -> String {
-    var parts = ["Фаза \(q.phaseNumber) з \(q.phaseCount): \(qualificationPhase(q.phaseId, long: true))."]
+    var parts = ["Крок \(q.phaseNumber) з \(q.phaseCount): \(qualificationPhase(q.phaseId, long: true))."]
+    let blocked = "Без неї реліз не можна випустити на всіх."
     switch q.outcome {
-    case .failed: parts.append("Повторний запуск продовжить з цієї фази.")
-    case .rejected: parts.append("Повтор не допоможе: причину має прочитати людина. Promote без запису відмовить.")
-    case .needsPackages: parts.append("Другий запуск після публікації збірок зробить решту.")
-    case .partial: parts.append("Це був частковий прогін: запису немає, promote без нього відмовить.")
-    case .stopped: parts.append("Від неї понад 2 хв немає пульсу. Promote без запису відмовить.")
-    case .running, .waiting: parts.append("Реліз її не чекає.")
-    default: break
+    case .running: parts.append("Реліз її не чекає.")
+    case .waiting(let why): parts.append("Чекає: \(why). Реліз її не чекає.")
+    case .failed: parts.append("Якщо запустити її знову, вона продовжить з цього кроку. \(blocked)")
+    case .rejected: parts.append("Повтор не допоможе: причину має прочитати людина. \(blocked)")
+    case .needsPackages: parts.append("Решту зробить друга перевірка, коли збірки буде опубліковано.")
+    case .partial: parts.append("Пройдено лише задані кроки, повної перевірки немає. \(blocked)")
+    case .stopped: parts.append("Процес перевірки зник: понад 2 хв від нього немає звістки. \(blocked)")
+    case .interrupted: parts.append(blocked)
+    case .recorded: break
     }
     if let reason = q.reason { parts.append(reason) }
     return parts.joined(separator: " ")

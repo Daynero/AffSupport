@@ -309,8 +309,8 @@ public enum StatusDeriver {
         advisories.removeAll { $0.code == "QUALIFICATION_SKIPPED" }
         advisories.append(Advisory(
           code: "QUALIFICATION_SKIPPED",
-          reason: "Кваліфікації оновлення не буде: \(Wording.skipReason(event.reason)).",
-          action: "Promote без запису кваліфікації відмовить."))
+          reason: "Перевірки автооновлення не буде: \(Wording.skipReason(event.reason)).",
+          action: "Без неї реліз не можна випустити на всіх."))
       case "run_completed":
         completedAt = event.timestamp
       default:

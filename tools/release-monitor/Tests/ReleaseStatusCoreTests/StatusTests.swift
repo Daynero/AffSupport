@@ -765,7 +765,7 @@ final class QualificationTests: XCTestCase {
     XCTAssertEqual(q.outcome, .running)
     XCTAssertEqual(q.phaseNumber, 2)
     XCTAssertEqual(q.remainingSeconds!, 300 + 480, accuracy: 1)
-    XCTAssertEqual(Wording.qualification(q), "Кваліфікація оновлення · 2/3 · ≈ 15 хв")
+    XCTAssertEqual(Wording.qualification(q), "Перевірка автооновлення · 2/3 · ≈ 15 хв")
   }
 
   func testAPhaseWaitingForAPortIsSaid() {
@@ -794,9 +794,8 @@ final class QualificationTests: XCTestCase {
       XCTAssertFalse(q.isActive)
       XCTAssertLessThanOrEqual(Wording.qualification(q).count, 40, Wording.qualification(q))
     }
-    for id in QualificationState.order {
-      XCTAssertLessThanOrEqual("Кваліфікація впала: \(Wording.qualificationPhase(id))".count, 40, id)
-    }
+    XCTAssertLessThanOrEqual(Wording.qualification(Qualification(
+      run: nil, outcome: .waiting("чекаю порт 43140 на цьому Mac"), phaseNumber: 6, phaseCount: 10, phaseId: "local")).count, 46)
   }
 
   func testAPartialRunIsNotARecord() {
@@ -835,7 +834,7 @@ final class QualificationTests: XCTestCase {
     XCTAssertEqual(s.qualification?.run, "initial")
     XCTAssertEqual(RunFileReader.qualificationFile(events, dir)?.path, "/q/state.json")
     let notice = Notices.facts(s, events: events, now: at(20)).first { $0.key.contains(":qualification:") }
-    XCTAssertEqual(notice?.title, "Кваліфікацію оновлення відхилено")
+    XCTAssertEqual(notice?.title, "Автооновлення не пройшло перевірку")
     XCTAssertTrue(notice?.isLoud ?? false)
   }
 }
@@ -884,6 +883,6 @@ final class QualificationLifeTests: XCTestCase {
   func testASkippedQualificationIsANote() {
     let events = journal(through("prepare") + [(0.5, "qualification_skipped", nil, ["run": "initial", "reason": "remote-disallowed"])])
     let s = StatusDeriver.derive(files(events, heartbeatAt: 1), model: DurationModel(), now: at(1))
-    XCTAssertEqual(s.advisories.last?.reason, "Кваліфікації оновлення не буде: запуск на GitHub не дозволено.")
+    XCTAssertEqual(s.advisories.last?.reason, "Перевірки автооновлення не буде: запуск на GitHub не дозволено.")
   }
 }
