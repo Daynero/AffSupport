@@ -1,0 +1,310 @@
+#!/usr/bin/env node
+/**
+ * The native-update qualification, as one tool.
+ *
+ *   plan    which runs a place with given capabilities takes, split over machines
+ *   run     runs them: install, fixture, capture, evidence -- one after another
+ *   judge   the verdict of every case from the evidence, by rule
+ *   collect brings evidence observed elsewhere under this machine's evidence root
+ *   trust   static trust proofs of the published Mac packages
+ *   record  seals the cases and writes the record promote asks for
+ *
+ * The same `run` serves a hosted Mac and the release machine: a hosted Mac
+ * takes what needs nothing but the fixture builds, the release machine takes
+ * what needs the beta backend and a desktop. `judge` and `record` always run on
+ * the release machine, over the files, whoever observed them.
+ *
+ * Usage:
+ *   node scripts/qualify/qualify.mjs plan [--capabilities=a,b] [--shards=N]
+ *   node scripts/qualify/qualify.mjs run --root=<dir> --sha=<40 hex> [--capabilities=a,b]
+ *        [--shard=<i>/<N>] [--only=<case>[/<run>],...] [--evidence=<dir>] [--max-load=<n>]
+ *   node scripts/qualify/qualify.mjs collect --from=<downloaded artifacts> --evidence=<dir> --origin=<text>
+ *   node scripts/qualify/qualify.mjs judge --evidence=<dir> --sha=<40 hex>
+ *   node scripts/qualify/qualify.mjs trust --packages=<dir> --evidence=<dir>
+ *   node scripts/qualify/qualify.mjs record --evidence=<dir> --sha=<40 hex> --out=<file>
+ *        --version=<x.y.z> --build-id=<id> [--channel=next] [--allow-incomplete]
+ */
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { INTEL_RUN, allRuns, matrixProblems, runsFor, shards } from './matrix.mjs';
+import { evidenceReader, judgeAll, judgeIntel } from './verdicts.mjs';
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+export function parseArguments(argv) {
+  const [command, ...rest] = argv;
+  const options = {};
+  for (const value of rest) {
+    const match = /^--([a-z-]+)(?:=(.*))?$/su.exec(value);
+    if (!match) throw new Error(`QUALIFY_ARGUMENT ${value}`);
+    options[match[1]] = match[2] ?? true;
+  }
+  return { command, options };
+}
+
+const list = value => (typeof value === 'string' && value ? value.split(',') : []);
+const requireSha = value => {
+  if (typeof value !== 'string' || !/^[a-f0-9]{40}$/u.test(value))
+    throw new Error('QUALIFY_SHA_REQUIRED');
+  return value;
+};
+const requirePath = (options, name) => {
+  if (typeof options[name] !== 'string' || !options[name])
+    throw new Error(`QUALIFY_${name.toUpperCase()}_REQUIRED`);
+  return path.resolve(options[name]);
+};
+
+/** The runs a `plan` or `run` call is about. */
+export function selectRuns(options) {
+  let runs = runsFor(list(options.capabilities));
+  const only = list(options.only);
+  if (only.length)
+    runs = runs.filter(run => only.includes(run.case) || only.includes(`${run.case}/${run.run}`));
+  if (typeof options.shard === 'string') {
+    const match = /^(\d+)\/(\d+)$/u.exec(options.shard);
+    if (!match || Number(match[1]) < 1 || Number(match[1]) > Number(match[2]))
+      throw new Error('QUALIFY_SHARD_INVALID');
+    runs = shards(runs, Number(match[2]))[Number(match[1]) - 1];
+  }
+  return runs;
+}
+
+function plan(options) {
+  const count = Number(options.shards ?? 1);
+  if (!Number.isInteger(count) || count < 1 || count > 16)
+    throw new Error('QUALIFY_SHARDS_INVALID');
+  const runs = selectRuns({ ...options, shard: undefined });
+  return {
+    capabilities: list(options.capabilities),
+    runs: runs.length,
+    shards: shards(runs, count).map((shard, index) => ({
+      shard: `${index + 1}/${count}`,
+      runs: shard.map(run => `${run.case}/${run.run}`),
+      boundMinutes: Math.ceil(shard.reduce((sum, run) => sum + run.timeoutMs, 0) / 60_000)
+    })),
+    notTaken: [
+      ...new Set(
+        allRuns()
+          .filter(run => !runs.includes(run))
+          .map(run => run.case)
+      )
+    ]
+  };
+}
+
+async function run(options) {
+  const { deriveLateJournal, fixtureBuild, install, qualifyContext, quit, runCase } =
+    await import('./run-case.mjs');
+  const { makeMedia } = await import('./media.mjs');
+  const sha = requireSha(options.sha);
+  const context = qualifyContext({
+    root: requirePath(options, 'root'),
+    ...(typeof options.evidence === 'string' ? { evidence: path.resolve(options.evidence) } : {}),
+    ...(typeof options['run-root'] === 'string'
+      ? { runRoot: path.resolve(options['run-root']) }
+      : {})
+  });
+  const runs = selectRuns(options);
+  if (!runs.length) throw new Error('QUALIFY_NOTHING_TO_RUN');
+  const maxLoad = options['max-load'] ? Number(options['max-load']) : null;
+
+  // The installed build must be of the source being qualified, and its tools make the media.
+  const arch = runs[0].arch;
+  const first = await install(context, fixtureBuild(context.builds, 'A', arch).archive, {
+    reset: false
+  });
+  if (first.release.sourceRevision !== sha) throw new Error('QUALIFY_BUILD_OF_ANOTHER_SOURCE');
+  const made = makeMedia(
+    context.media,
+    path.join(context.app, 'Contents/Resources/runtime/bin/ffmpeg'),
+    {
+      speech: runs.some(entry => entry.needs.includes('whisper-model'))
+    }
+  );
+  if (made.length) console.log(`media: ${made.join(' ')}`);
+  await quit(context);
+
+  const results = [];
+  for (const entry of runs) {
+    while (maxLoad !== null && os.loadavg()[0] >= maxLoad) {
+      console.log(`waiting: load ${os.loadavg()[0].toFixed(1)} ≥ ${maxLoad}`);
+      await sleep(30_000);
+    }
+    const started = Date.now();
+    let result;
+    try {
+      result = await runCase(entry, context);
+    } catch (error) {
+      result = {
+        run: `${entry.case}/${entry.run}`,
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
+    results.push(result);
+    console.log(
+      `${result.skipped ? 'skip' : result.error ? 'FAIL' : 'done'} ${result.run} ${Math.round((Date.now() - started) / 1000)}s` +
+        (result.error
+          ? ` ${result.error}`
+          : result.skipped
+            ? ` ${result.skipped}`
+            : ` capture=${result.captureExit}`)
+    );
+  }
+  const journals = deriveLateJournal(context);
+  if (journals.length) console.log(`late-journal: ${journals.join(' ')}`);
+  // A run that could not even start is the stand's failure; the verdicts are judge's to give.
+  return {
+    ran: results.length,
+    failedToRun: results.filter(result => result.error).map(result => result.run)
+  };
+}
+
+/**
+ * Brings runs observed on other machines under this evidence root. `from` holds
+ * one directory per machine (a downloaded workflow artifact), each laid out as
+ * an evidence root. A run already here is never replaced: two observations of
+ * one run are a question for a person, not something to settle by copy order.
+ * Where each case came from is written down, and ends up in the record.
+ */
+export function collectEvidence(from, evidence, origin) {
+  const directories = name => {
+    try {
+      return readdirSync(name)
+        .filter(entry => !entry.startsWith('.') && statSync(path.join(name, entry)).isDirectory())
+        .sort();
+    } catch {
+      return [];
+    }
+  };
+  const originsFile = path.join(evidence, 'origins.json');
+  let origins = {};
+  try {
+    origins = JSON.parse(readFileSync(originsFile, 'utf8'));
+  } catch {
+    // The first collection.
+  }
+  const taken = [];
+  const refused = [];
+  for (const machine of directories(from))
+    for (const name of directories(path.join(from, machine)))
+      for (const run of directories(path.join(from, machine, name))) {
+        const target = path.join(evidence, name, run);
+        if (existsSync(target)) {
+          refused.push(`${name}/${run}`);
+          continue;
+        }
+        mkdirSync(path.dirname(target), { recursive: true });
+        cpSync(path.join(from, machine, name, run), target, { recursive: true });
+        taken.push(`${name}/${run}`);
+        origins[name] = `${origin} (${machine})`;
+      }
+  mkdirSync(evidence, { recursive: true });
+  writeFileSync(originsFile, `${JSON.stringify(origins, null, 2)}\n`);
+  return { taken, refused };
+}
+
+function judge(options) {
+  const sha = requireSha(options.sha);
+  const root = requirePath(options, 'evidence');
+  const verdicts = judgeAll(root, sha);
+  const intel = judgeIntel(evidenceReader(root), sha);
+  const notPassed = Object.entries(verdicts)
+    .filter(([, verdict]) => verdict.status !== 'passed')
+    .map(([name, verdict]) => ({
+      case: name,
+      status: verdict.status,
+      why: [
+        ...verdict.failed,
+        ...verdict.missing.map(entry => `missing ${entry}`),
+        ...verdict.unbound.map(entry => `${entry} of another source`)
+      ]
+    }));
+  return {
+    passed: Object.values(verdicts).filter(verdict => verdict.status === 'passed').length,
+    of: Object.keys(verdicts).length,
+    notPassed,
+    intel
+  };
+}
+
+async function record(options) {
+  const { assembleRecord, writeRecord } = await import('./record.mjs');
+  const sha = requireSha(options.sha);
+  const root = requirePath(options, 'evidence');
+  const out = requirePath(options, 'out');
+  const trustFile = path.join(root, 'trust', 'trust.json');
+  const trust = existsSync(trustFile) ? JSON.parse(readFileSync(trustFile, 'utf8')).proofs : [];
+  const intel = judgeIntel(evidenceReader(root), sha);
+  let origins = {};
+  try {
+    origins = JSON.parse(readFileSync(path.join(root, 'origins.json'), 'utf8'));
+  } catch {
+    // Every run was observed on this machine.
+  }
+  const result = assembleRecord({
+    root,
+    sourceSha: sha,
+    release: {
+      version: String(options.version ?? ''),
+      buildId: String(options['build-id'] ?? ''),
+      channel: String(options.channel ?? 'next')
+    },
+    trust,
+    intelEvidence: intel.status === 'passed' ? 'native' : 'static-intel-user-feedback-v1',
+    intelObservation: { run: `${INTEL_RUN.case}/${INTEL_RUN.run}`, ...intel },
+    host: `${os.arch()} macOS ${os.release()}`,
+    origins,
+    allowIncomplete: options['allow-incomplete'] === true
+  });
+  // Only an accepted record is put where a release would find it.
+  if (result.accepted) writeRecord(out, result.record);
+  return {
+    accepted: result.accepted,
+    refusal: result.refusal,
+    notPassed: result.notPassed,
+    latencySamples: result.record.latencySamples.length,
+    p95ReadyMs: result.p95ReadyMs,
+    intelEvidence: result.record.intelEvidence,
+    trust: trust.map(proof => proof.target),
+    written: result.accepted ? out : null
+  };
+}
+
+async function main(argv) {
+  const { command, options } = parseArguments(argv);
+  const problems = matrixProblems();
+  if (problems.length) throw new Error(`QUALIFY_MATRIX_BROKEN ${problems.join('; ')}`);
+  let result;
+  if (command === 'plan') result = plan(options);
+  else if (command === 'run') result = await run(options);
+  else if (command === 'collect')
+    result = collectEvidence(
+      requirePath(options, 'from'),
+      requirePath(options, 'evidence'),
+      String(options.origin ?? 'another machine')
+    );
+  else if (command === 'judge') result = judge(options);
+  else if (command === 'trust')
+    result = (await import('./trust.mjs')).trustProofs(
+      requirePath(options, 'packages'),
+      requirePath(options, 'evidence')
+    );
+  else if (command === 'record') result = await record(options);
+  else throw new Error('QUALIFY_COMMAND (plan | run | collect | judge | trust | record)');
+  console.log(JSON.stringify(result, null, 2));
+  if (command === 'run' && result.failedToRun.length) process.exitCode = 1;
+  if (command === 'record' && !result.accepted) process.exitCode = 1;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+  await main(process.argv.slice(2));
