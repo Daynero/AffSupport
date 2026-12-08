@@ -121,7 +121,7 @@ export const PHASES = Object.freeze({
   local: { after: ['finish'], needs: 'local', expectedSeconds: 4500 },
   sweep: { after: ['hosted', 'local'], expectedSeconds: 300 },
   trust: { after: [], needs: 'packages', expectedSeconds: 480 },
-  record: { after: ['sweep', 'trust'], expectedSeconds: 15 },
+  record: { after: ['sweep', 'trust'], expectedSeconds: 60 },
   // Once nothing can ask a hosted Mac again.
   cleanup: { after: ['sweep'], expectedSeconds: 30 }
 });
@@ -633,7 +633,8 @@ export function phaseActions({
       );
       mkdirSync(path.dirname(out), { recursive: true });
       // A record that is refused is an answer, not a crash: it names the cases, and
-      // the phase stays open for the review or the rerun they need.
+      // the phase stays open for the review or the rerun they need. Asked to report, the
+      // command says what it refuses and why; it writes a record only when it accepts one.
       const said = await node(
         'scripts/qualify/qualify.mjs',
         'record',
@@ -641,13 +642,15 @@ export function phaseActions({
         `--sha=${sha}`,
         `--out=${out}`,
         `--version=${options.version}`,
-        `--build-id=${options['build-id']}`
+        `--build-id=${options['build-id']}`,
+        '--allow-incomplete'
       ).catch(error => error.stdout ?? '');
       const report = JSON.parse(said || '{}');
       phase.report = {
         accepted: report.accepted === true,
         notPassed: report.notPassed ?? [],
         refusal: report.refusal ?? null,
+        trustOfAnotherSource: report.trustOfAnotherSource ?? [],
         p95ReadyMs: report.p95ReadyMs ?? null,
         intelEvidence: report.intelEvidence ?? null
       };
@@ -658,12 +661,21 @@ export function phaseActions({
       phase.record = out;
     },
 
-    async cleanup() {
+    async cleanup(phase) {
       await node(
         'scripts/qualify/fixtures-release.mjs',
         'delete',
         `--tag=${state.phases.open.tag}`
       );
+      // The app the runs were made with has to live on the internal disk: 0.4 GB of a disk
+      // that ran full under this very walk on 08.12.2026. A copy that will not go is said,
+      // and is no reason to call the qualification unfinished.
+      try {
+        const said = await node('scripts/qualify/qualify.mjs', 'tidy', `--root=${root}`);
+        phase.runCopy = JSON.parse(said || '{}').runCopy ?? 'unknown';
+      } catch (error) {
+        phase.runCopy = `kept: ${error instanceof Error ? error.message : String(error)}`;
+      }
     }
   };
 }

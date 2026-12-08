@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseStep } from '../scripts/lib/native-update-capture.mjs';
 import { NATIVE_UPDATE_QUALIFICATION_CASES } from '../scripts/lib/native-update-qualification.mjs';
+import { NATIVE_UPDATE_LIMITS } from '../packages/shared/src/native-app-updates';
 import {
   INTEL_RUN,
   MATRIX,
@@ -34,9 +35,12 @@ import {
   runQualification
 } from '../scripts/qualify/qualify-release.mjs';
 import {
+  DISK_SWING_BYTES,
+  PRODUCT_UPDATE_RESERVE_BYTES,
   collectEvidence,
   needsBetaBackend,
   parseArguments,
+  runDiskNeed,
   selectRuns
 } from '../scripts/qualify/qualify.mjs';
 import {
@@ -173,6 +177,70 @@ describe('qualification matrix', () => {
       expect(entitled >= 0 && entitled < first, `${run.case}/${run.run}`).toBe(true);
       expect(run.needs, `${run.case}/${run.run}`).toContain('entitlement');
     }
+  });
+
+  it('asks for work once after an attempt ended, and looks at admission again only for the reader', () => {
+    // «Work resumes» is one upload, sent the instant the end is seen: a second upload would
+    // let a hold that is lifted late pass. What follows the wait is an entitlement request,
+    // which no rule reads as work. (An upload at «draining» or «deferred» asks another
+    // question, and its run goes on after it.)
+    const upload = (step: string) => step.includes('=/api/files/upload@{media}/late-input.mp4');
+    const late = (step: string) => /^(?:failed|native_ready):/u.test(step) && upload(step);
+    const resuming = allRuns().filter(run => run.steps.some(late));
+    expect(resuming.length).toBeGreaterThan(5);
+    for (const run of resuming) {
+      const name = `${run.case}/${run.run}`;
+      expect(run.steps.filter(upload), name).toHaveLength(1);
+      const at = run.steps.findIndex(late);
+      const [ended] = run.steps[at].split(':');
+      expect(run.steps[at - 1], name).toBe(`${ended}:entitle`);
+      expect(run.steps.slice(at + 1), name).toEqual([`${ended}:wait=2000`, `${ended}:entitle`]);
+    }
+  });
+
+  it('can only refuse the system prompt: one click, on the refusing button, and nothing typed', async () => {
+    const faults = 'scripts/qualify/faults';
+    const worker = await readFile(path.join(faults, 'refuse-os-dialog-worker.mjs'), 'utf8');
+    // Everything it says to the system's interface: read the prompt, press the refusal.
+    const said = [...worker.matchAll(/osa\(\s*`([^`]*)`/gu)]
+      .map(match => match[1].replace(/\$\{(\w+)\}/gu, '<$1>'))
+      .sort();
+    expect(said).toEqual([
+      '<prompt> to click button "<label>" of window 1',
+      '<prompt> to get value of every static text of window 1'
+    ]);
+    expect(worker).toContain("const REFUSALS = ['Скасувати', 'Cancel'];");
+    expect(worker).toContain('for (const label of REFUSALS)');
+    expect(worker).not.toMatch(/keystroke|key code|set value|perform action|AXPress|AXConfirm/u);
+    // A prompt that does not name the app under test is somebody else's.
+    expect(worker).toContain('if (!dialog.includes(NAME))');
+    // Nothing else in the harness speaks to the system's interface at all.
+    const others = [
+      ...(await readdir(faults)).map(name => path.join(faults, name)),
+      ...(await readdir('scripts/qualify'))
+        .filter(name => name.endsWith('.mjs') || name.endsWith('.sh'))
+        .map(name => path.join('scripts/qualify', name))
+    ].filter(file => !file.endsWith('refuse-os-dialog-worker.mjs'));
+    for (const file of others)
+      expect(await readFile(file, 'utf8'), file).not.toContain('System Events');
+  });
+
+  it('asks for the room one run takes: what the product reserves for an update, and a swing', async () => {
+    expect(runDiskNeed({ archiveBytes: 180e6 })).toBe(
+      3 * 180e6 + PRODUCT_UPDATE_RESERVE_BYTES + DISK_SWING_BYTES
+    );
+    // The product's own rule, where it is written.
+    expect(PRODUCT_UPDATE_RESERVE_BYTES).toBe(NATIVE_UPDATE_LIMITS.minimumFreeBytes);
+    expect(await readFile('apps/agent/src/update/preparation.ts', 'utf8')).toContain(
+      'candidate.archive.length * 3 + NATIVE_UPDATE_LIMITS.minimumFreeBytes'
+    );
+    // Said before the first run, and waited for before each one that is still to be made.
+    const source = await readFile('scripts/qualify/qualify.mjs', 'utf8');
+    expect(source).toContain('if (runs.some(todo) && freeBytes(home) < need)');
+    expect(source).toContain(
+      'for (let waited = 0; todo(entry) && freeBytes(home) < need; waited++)'
+    );
+    expect(source.match(/QUALIFY_DISK_LOW/gu)).toHaveLength(2);
   });
 
   it('runs again what was started and never observed, and a broken chain whole', async () => {
@@ -524,6 +592,42 @@ describe('qualification record', () => {
     expect(latency.rejected.map(entry => entry.run)).toEqual(['s02', 's03']);
   });
 
+  it('keeps a sample that was set aside in the record as rejected, with what it ended on and why', async () => {
+    const spoiled = '_interrupted/latency/s02-1796715236000';
+    await put(`${spoiled}/native/history/001.json`, { stage: 'install_committed' });
+    await put(`${spoiled}/native/history/002.json`, {
+      stage: 'failed',
+      code: 'APP_UPDATE_DISK_FULL'
+    });
+    await put(`${spoiled}/why-set-aside.txt`, 'The disk of this Mac ran full.\n');
+    await put(`${spoiled}/probe.json`, probe());
+    // What a killed stand left carries no note and no receipts, and is named all the same.
+    await put('_interrupted/latency/s05-1796715236001/run.txt', 'case=latency run=s05\n');
+    // Another case's leftovers are not latency samples.
+    await put('_interrupted/os-refusal/r1-cancel-prompt-1796715129000/run.txt', 'x\n');
+    const latency = latencySamples(root);
+    expect(latency.samples).toEqual([]);
+    expect(latency.p95ReadyMs).toBeNull();
+    expect(latency.rejected).toEqual([
+      {
+        run: 's02',
+        reason: 'set aside',
+        endedWith: 'failed APP_UPDATE_DISK_FULL',
+        why: 'The disk of this Mac ran full.',
+        evidence: path.join('_interrupted', 'latency', 's02-1796715236000'),
+        evidenceSha256: expect.stringMatching(/^[a-f0-9]{64}$/u)
+      },
+      {
+        run: 's05',
+        reason: 'set aside',
+        endedWith: 'no receipts',
+        why: null,
+        evidence: path.join('_interrupted', 'latency', 's05-1796715236001'),
+        evidenceSha256: null
+      }
+    ]);
+  });
+
   it('collects runs observed elsewhere without replacing one already here', async () => {
     await put('in/qualify-evidence-arm64-1/disk-full/r1-below-free-bound/probe.json', probe());
     await put(
@@ -583,6 +687,37 @@ describe('qualification record', () => {
     expect(report.notPassed).not.toContain('tampered-manifest');
   });
 
+  it('takes a trust proof only of a package built from the commit it qualifies', async () => {
+    await passingManifestCase();
+    const given = {
+      root,
+      sourceSha: SHA,
+      release: { version: '1.9.0', buildId: 'x', channel: 'next' },
+      trust: [
+        { target: 'macos-arm64', sourceRevision: SHA },
+        { target: 'macos-x64', sourceRevision: OTHER }
+      ],
+      intelEvidence: 'static-intel-user-feedback-v1' as const,
+      host: 'test'
+    };
+    // Said beside whatever else is wrong, so one look names everything.
+    expect(() => assembleRecord(given)).toThrow(
+      'NATIVE_UPDATE_QUALIFICATION_REQUIRED; QUALIFY_TRUST_OF_ANOTHER_SOURCE macos-x64'
+    );
+    const report = assembleRecord({ ...given, allowIncomplete: true });
+    expect(report.accepted).toBe(false);
+    expect(report.foreignTrust).toEqual(['macos-x64']);
+    // A proof made before proofs named their source is of no known source.
+    expect(
+      assembleRecord({ ...given, trust: [{ target: 'macos-arm64' }], allowIncomplete: true })
+        .foreignTrust
+    ).toEqual(['macos-arm64']);
+    expect(
+      assembleRecord({ ...given, trust: given.trust.slice(0, 1), allowIncomplete: true })
+        .foreignTrust
+    ).toEqual([]);
+  });
+
   it('reads a trust proof from what the system tools said, not from a claim', () => {
     const descriptor = { publisherTeamId: 'TEAM123456', archive: { sha256: 'c'.repeat(64) } };
     const text = [
@@ -593,14 +728,22 @@ describe('qualification record', () => {
       'Notarization Ticket=stapled',
       'source=Notarized Developer ID',
       'The validate action worked!',
-      'The validate action worked!'
+      'The validate action worked!',
+      '## release.json',
+      JSON.stringify({ channel: 'next', buildId: 'x', sourceRevision: SHA, target: 'macos-arm64' }),
+      ''
     ].join('\n');
     expect(readProof(text, descriptor, 'TEAM123456')).toEqual({
       developerId: true,
       notarized: true,
       stapled: true,
-      packageSha256: 'c'.repeat(64)
+      packageSha256: 'c'.repeat(64),
+      sourceRevision: SHA
     });
+    // A package that does not say what it was built from is nobody's.
+    expect(
+      readProof(text.replace('## release.json', '## other'), descriptor, 'T').sourceRevision
+    ).toBe('');
     expect(readProof(text, descriptor, 'OTHERTEAM1').developerId).toBe(false);
     expect(
       readProof(
@@ -816,6 +959,7 @@ describe('qualification of a release, as one command', () => {
         return JSON.stringify({ taken: ['a/r1'], refused: [] });
       if (line.includes('qualify.mjs record'))
         return JSON.stringify({ accepted: true, notPassed: [], refusal: null, p95ReadyMs: 14000 });
+      if (line.includes('qualify.mjs tidy')) return JSON.stringify({ runCopy: 'removed' });
       return '';
     };
     return { asked, run };
@@ -891,6 +1035,9 @@ describe('qualification of a release, as one command', () => {
     expect(position('fixtures-release.mjs delete')).toBeGreaterThan(
       position('qualify.mjs collect')
     );
+    // The copy of the app on the internal disk goes with it, and the state says so.
+    expect(position('qualify.mjs tidy')).toBeGreaterThan(position('fixtures-release.mjs delete'));
+    expect(state.phases.cleanup.runCopy).toBe('removed');
     expect(asked.filter(line => line.includes('qualify.mjs run'))).toHaveLength(2);
     // Given again, a finished qualification asks for nothing.
     const again = stand();
@@ -925,7 +1072,7 @@ describe('qualification of a release, as one command', () => {
   });
 
   it('leaves a refused record open and says which cases it names', async () => {
-    const { run } = stand(line =>
+    const { asked, run } = stand(line =>
       line.includes('qualify.mjs record')
         ? Object.assign(new Error('exit 1'), {
             stdout: JSON.stringify({
@@ -938,6 +1085,8 @@ describe('qualification of a release, as one command', () => {
     );
     const result = await go(run, { packages: path.join(root, 'packages') });
     expect(result.failed).toEqual(['record']);
+    // Asked to report: without that the command throws, and a refusal would name nothing.
+    expect(asked.find(line => line.includes('qualify.mjs record'))).toContain('--allow-incomplete');
     const state = readState(path.join(root, 'q'));
     expect(state.phases.record.report.notPassed).toEqual(['recovery-claim']);
     expect(state.phases.record.error).toContain('recovery-claim');

@@ -49,6 +49,16 @@ function both(command, args) {
   return say('/bin/sh', ['-c', 'exec "$0" "$@" 2>&1', command, ...args]);
 }
 
+/** The commit a package says it was built from, as the inspection quotes its release.json. */
+function builtFrom(text) {
+  try {
+    const said = JSON.parse(/^## release\.json\n(\{.*\})$/mu.exec(text)?.[1] ?? '');
+    return typeof said.sourceRevision === 'string' ? said.sourceRevision : '';
+  } catch {
+    return '';
+  }
+}
+
 /** What one inspection text proves. Exported so the reading has its own test. */
 export function readProof(text, descriptor, team) {
   return {
@@ -63,7 +73,9 @@ export function readProof(text, descriptor, team) {
       text.includes('Notarization Ticket=stapled'),
     packageSha256: text.includes(`archive ${descriptor.archive.sha256}`)
       ? descriptor.archive.sha256
-      : ''
+      : '',
+    // Whose package this is: the record takes a proof only of the commit it qualifies.
+    sourceRevision: builtFrom(text)
   };
 }
 

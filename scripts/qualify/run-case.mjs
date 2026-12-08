@@ -239,6 +239,38 @@ async function hostLock(context, waitMs = 60 * 60_000) {
   }
 }
 
+/**
+ * Removes the copy of the app the runs were made with, and the update the last run left
+ * downloaded beside its state. Both have to live on the internal disk, and nothing reads
+ * them once the last run is over: every run installs its own copy and starts from no
+ * update at all. A run that is going on keeps the host, and the copy with it.
+ */
+export async function removeRunCopy(context) {
+  const unlock = await hostLock(context, 60_000);
+  try {
+    await quit(context);
+    if (!existsSync(context.app)) return false;
+    // Only the app says which folder is its own; read before the app goes.
+    const profile = await readBetaUpdateProfile(context.app, { required: true }).catch(() => null);
+    if (profile)
+      rmSync(
+        path.join(
+          os.homedir(),
+          'Library/Application Support',
+          profile.supportDirectoryName,
+          'Updates'
+        ),
+        { recursive: true, force: true }
+      );
+    // A run that made the bundle immutable and died before undoing it.
+    execFileSync('/usr/bin/chflags', ['-R', 'nouchg', context.app], { stdio: 'ignore' });
+    rmSync(path.dirname(context.app), { recursive: true, force: true });
+    return true;
+  } finally {
+    unlock();
+  }
+}
+
 const HOOKS = {
   /** The stitcher takes a file by its place on this Mac, as a Finder drop gives it. */
   'stitch-input': {

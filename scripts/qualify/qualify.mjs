@@ -8,6 +8,7 @@
  *   collect brings evidence observed elsewhere under this machine's evidence root
  *   trust   static trust proofs of the published Mac packages
  *   record  seals the cases and writes the record promote asks for
+ *   tidy    removes the copy of the app the runs were made with, when all is over
  *
  * The same `run` serves a hosted Mac and the release machine: a hosted Mac
  * takes what needs nothing but the fixture builds, the release machine takes
@@ -23,6 +24,7 @@
  *   node scripts/qualify/qualify.mjs trust --packages=<dir> --evidence=<dir> [--manifest=<file>]
  *   node scripts/qualify/qualify.mjs record --evidence=<dir> --sha=<40 hex> --out=<file>
  *        --version=<x.y.z> --build-id=<id> [--channel=next] [--allow-incomplete]
+ *   node scripts/qualify/qualify.mjs tidy --root=<dir> [--run-root=<dir>]
  */
 import {
   cpSync,
@@ -31,6 +33,7 @@ import {
   readFileSync,
   readdirSync,
   statSync,
+  statfsSync,
   writeFileSync
 } from 'node:fs';
 import net from 'node:net';
@@ -120,6 +123,33 @@ export function needsBetaBackend(runs, evidence) {
   );
 }
 
+/** What the product keeps free before it downloads an update; a test pins it to the limit. */
+export const PRODUCT_UPDATE_RESERVE_BYTES = 512 * 1024 ** 2;
+/**
+ * What somebody else may take from the disk while one run goes: the largest change seen
+ * within one run on 08.12.2026, when the owner's own Soty encoded beside the walk -- free
+ * space read 2.6 GiB and, ten seconds later, 3.9 GiB. Two latency samples of that walk
+ * ended «disk full» instead of measuring anything.
+ */
+export const DISK_SWING_BYTES = 1_400_000_000;
+
+/**
+ * Free bytes one run needs where the app under test lives, the app already installed:
+ * what the product itself asks for before an update (three archives and its reserve,
+ * apps/agent/src/update/preparation.ts), and the swing above.
+ *
+ * @param {{archiveBytes: number}} sizes
+ */
+export function runDiskNeed({ archiveBytes }) {
+  return archiveBytes * 3 + PRODUCT_UPDATE_RESERVE_BYTES + DISK_SWING_BYTES;
+}
+
+const gigabytes = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
+const freeBytes = directory => {
+  const disk = statfsSync(directory);
+  return disk.bavail * disk.bsize;
+};
+
 /** Whether something accepts a connection where `url` points. */
 const listens = url =>
   new Promise(resolve => {
@@ -182,10 +212,38 @@ async function run(options) {
   if (made.length) console.log(`media: ${made.join(' ')}`);
   await quit(context);
 
+  // The app is installed by now, so what is free is free for the update: the largest
+  // fixture is the largest one a run downloads.
+  const archiveBytes = Math.max(
+    ...['A', 'B', 'C'].flatMap(role => {
+      try {
+        return [statSync(fixtureBuild(context.builds, role, arch).archive).size];
+      } catch {
+        return [];
+      }
+    })
+  );
+  const need = runDiskNeed({ archiveBytes });
+  const home = path.dirname(context.app);
+  console.log(`disk: ${gigabytes(freeBytes(home))} free, a run needs ${gigabytes(need)}`);
+  const todo = entry => !existsSync(path.join(context.evidence, entry.case, entry.run));
+  // Said before the first run, not by a sample that ends «disk full» an hour in.
+  if (runs.some(todo) && freeBytes(home) < need)
+    throw new Error(`QUALIFY_DISK_LOW ${gigabytes(freeBytes(home))} free of ${gigabytes(need)}`);
+
   const results = [];
   for (const entry of runs) {
     while (maxLoad !== null && os.loadavg()[0] >= maxLoad) {
       console.log(`waiting: load ${os.loadavg()[0].toFixed(1)} ≥ ${maxLoad}`);
+      await sleep(30_000);
+    }
+    // Room that somebody else took mid-walk usually comes back; ten minutes are given to it.
+    for (let waited = 0; todo(entry) && freeBytes(home) < need; waited++) {
+      if (waited >= 20)
+        throw new Error(
+          `QUALIFY_DISK_LOW ${gigabytes(freeBytes(home))} free of ${gigabytes(need)}`
+        );
+      console.log(`waiting: disk ${gigabytes(freeBytes(home))} free < ${gigabytes(need)}`);
       await sleep(30_000);
     }
     const started = Date.now();
@@ -333,6 +391,7 @@ async function record(options) {
     p95ReadyMs: result.p95ReadyMs,
     intelEvidence: result.record.intelEvidence,
     trust: trust.map(proof => proof.target),
+    trustOfAnotherSource: result.foreignTrust,
     written: result.accepted ? out : null
   };
 }
@@ -343,8 +402,11 @@ async function main(argv) {
   if (problems.length) throw new Error(`QUALIFY_MATRIX_BROKEN ${problems.join('; ')}`);
   let result;
   if (command === 'plan') result = plan(options);
-  else if (command === 'run') result = await run(options);
-  else if (command === 'collect')
+  else if (command === 'run') {
+    const ran = await run(options);
+    if (ran.failedToRun.length) process.exitCode = 1;
+    result = ran;
+  } else if (command === 'collect')
     result = collectEvidence(
       requirePath(options, 'from'),
       requirePath(options, 'evidence'),
@@ -361,11 +423,21 @@ async function main(argv) {
     // The same signed manifest says what the release leaves to Windows: the static half
     // of the one case that is not about a Mac.
     result.windowsStatic = writeWindowsStatic(trust.signedManifest(packages, given), evidence);
-  } else if (command === 'record') result = await record(options);
-  else throw new Error('QUALIFY_COMMAND (plan | run | collect | judge | trust | record)');
+  } else if (command === 'record') {
+    const recorded = await record(options);
+    if (!recorded.accepted) process.exitCode = 1;
+    result = recorded;
+  } else if (command === 'tidy') {
+    const { qualifyContext, removeRunCopy } = await import('./run-case.mjs');
+    const context = qualifyContext({
+      root: requirePath(options, 'root'),
+      ...(typeof options['run-root'] === 'string'
+        ? { runRoot: path.resolve(options['run-root']) }
+        : {})
+    });
+    result = { runCopy: (await removeRunCopy(context)) ? 'removed' : 'absent' };
+  } else throw new Error('QUALIFY_COMMAND (plan | run | collect | judge | trust | record | tidy)');
   console.log(JSON.stringify(result, null, 2));
-  if (command === 'run' && result.failedToRun.length) process.exitCode = 1;
-  if (command === 'record' && !result.accepted) process.exitCode = 1;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))

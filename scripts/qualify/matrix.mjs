@@ -43,15 +43,23 @@ export const NEEDS = Object.freeze([
 // «Work resumes» is asked by giving the app new work after the attempt. New work needs an
 // entitlement, and each run presents its own: on the first stand these runs passed only
 // because an earlier run had left the app entitled, which a fresh hosted Mac showed at once.
+//
+// The rule reads the one upload, sent the instant the attempt is seen to have ended: it has
+// to be admitted then, not a moment later. The entitlement asked for again after the wait
+// is no part of the rule -- it is there for whoever reads a run that failed, and tells a
+// hold that was lifted late from one that was never lifted (08.12.2026: an upload 25 ms
+// after «failed» was refused, and only another run could say that work did come back).
 const RESUMES = [
   'failed:entitle',
   'failed:upload=/api/files/upload@{media}/late-input.mp4',
-  'failed:wait=2000'
+  'failed:wait=2000',
+  'failed:entitle'
 ];
 const RESUMES_UPDATED = [
   'native_ready:entitle',
   'native_ready:upload=/api/files/upload@{media}/late-input.mp4',
-  'native_ready:wait=2000'
+  'native_ready:wait=2000',
+  'native_ready:entitle'
 ];
 const CHECK_IDLE = ['idle:wait=3000', 'idle:check'];
 const START_ENCODE = [

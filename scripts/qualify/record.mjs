@@ -237,6 +237,21 @@ export function latencySamples(root) {
       evidenceSha256: existsSync(probe) ? sha256(readFileSync(probe)) : null
     });
   }
+  // A sample that was measured again leaves its first attempt set aside. The record names
+  // it all the same: what the product said then, why it is no measurement, where it lies.
+  const aside = path.join('_interrupted', 'latency');
+  for (const name of evidence.list(aside).filter(entry => /^s\d\d-\d+$/u.test(entry))) {
+    const last = evidence.history(aside, name).at(-1);
+    const probe = path.join(root, aside, name, 'probe.json');
+    rejected.push({
+      run: name.slice(0, 3),
+      reason: 'set aside',
+      endedWith: last ? [last.stage, last.code].filter(Boolean).join(' ') : 'no receipts',
+      why: evidence.text(path.join(aside, name, 'why-set-aside.txt'))?.trim() ?? null,
+      evidence: path.join(aside, name),
+      evidenceSha256: existsSync(probe) ? sha256(readFileSync(probe)) : null
+    });
+  }
   const sorted = samples.map(sample => sample.readyMs).sort((a, b) => a - b);
   return {
     definition: LATENCY_DEFINITION,
@@ -255,7 +270,7 @@ export function latencySamples(root) {
  *   root: string,
  *   sourceSha: string,
  *   release: {version: string, buildId: string, channel: string, run?: string},
- *   trust: Array<object>,
+ *   trust: Array<Record<string, unknown>>,
  *   intelEvidence: 'native' | 'static-intel-user-feedback-v1',
  *   intelObservation?: object,
  *   host: string,
@@ -299,16 +314,23 @@ export function assembleRecord({
     ...(intelObservation ? { intelObservation } : {})
   };
   const notPassed = cases.filter(entry => entry.status !== 'passed').map(entry => entry.name);
-  let accepted = true;
-  let refusal = null;
+  // The gate reads that a package is signed, notarized and stapled. Whose package it has
+  // to be is known only here: one built from another commit proves nothing about this one.
+  const foreignTrust = trust
+    .filter(proof => proof.sourceRevision !== sourceSha)
+    .map(proof => String(proof.target));
+  const reasons = [];
   try {
     assertNativeUpdateQualification(record, sourceSha);
   } catch (error) {
-    accepted = false;
-    refusal = error instanceof Error ? error.message : String(error);
-    if (!allowIncomplete) throw error;
+    reasons.push(error instanceof Error ? error.message : String(error));
   }
-  return { record, accepted, refusal, notPassed, p95ReadyMs: latency.p95ReadyMs };
+  if (foreignTrust.length)
+    reasons.push(`QUALIFY_TRUST_OF_ANOTHER_SOURCE ${foreignTrust.join(' ')}`);
+  const accepted = reasons.length === 0;
+  const refusal = accepted ? null : reasons.join('; ');
+  if (refusal && !allowIncomplete) throw new Error(refusal);
+  return { record, accepted, refusal, notPassed, foreignTrust, p95ReadyMs: latency.p95ReadyMs };
 }
 
 /** Writes a record where the release runner and promote look for one, atomically. */
