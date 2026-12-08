@@ -4825,3 +4825,16 @@ functions and the table. Pages without the lease keep preparing one video at a t
 (it was: while the acting member is a pilot). Undo: put back
 `private.is_storage_r2_pilot_user(coalesce(auth.uid(), team.owner_id))` in the pilot branch.
 Also forces RLS on `public.team_catalog_sheet_pins` (undo: `no force row level security`).
+
+## 20261230900000 — a person's round of an R2 catalog takes its re-stitched video
+
+Adds `private.catalog_has_linkable_spare`, `private.catalog_spare_source`,
+`private.catalog_r2_spare_takes_video` and `private.catalog_r2_spare_owns_video`, and patches seven
+functions at one seam each (marked `20261230900000`): `private.claim_catalog_updater_items`,
+`public.service_catalog_publication_allows_legacy_write`, `public.service_begin_catalog_update_write`,
+`public.service_space_catalog_variant_links`, `private.catalog_video_r2_reconcile`,
+`public.service_catalog_video_r2_confirm_use`, `public.list_team_catalog_update_profiles`. Undo:
+recreate the seven functions from their production bodies as they were before (saved with
+`pg_get_functiondef` on 2026-12-08), then drop the four helpers. A catalog whose video a spare
+took over keeps it (the old publication is not repeated by itself); publishing from the manager
+again writes the old target back.
