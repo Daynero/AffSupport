@@ -2214,6 +2214,95 @@ describe('one tick per space', () => {
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(f.fetcher).toHaveBeenCalledOnce();
   });
+
+  const asked = (f: Awaited<ReturnType<typeof fixture>>) =>
+    f.fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).action as string);
+  const renewed = () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        value: {
+          refresh: 'r'.repeat(43),
+          claim: 'c'.repeat(43),
+          claimExpiresAt: new Date(Date.now() + 300000).toISOString()
+        }
+      })
+    );
+
+  it('ends a tick that an update hold overtook before it asks for new work', async () => {
+    // The hold stops timers. A tick already past its timer had none to stop: it went on from
+    // renewing its credential to a claim, and the update then waited for work taken under it.
+    const f = await fixture();
+    const requests = byHand(f);
+    // A claim credential about to run out: the tick renews it first, and is overtaken there.
+    f.setSecrets({
+      ...f.getSecrets(),
+      claimExpiresAt: new Date(Date.now() + 30_000).toISOString()
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledOnce());
+    expect(asked(f)).toEqual(['rotate']);
+    const resume = f.worker.pauseForUpdate();
+    requests.answer(renewed());
+    // The tick ends without a claim, so the update has nothing of this space to wait for.
+    await vi.waitFor(() => expect(f.worker.busyForUpdate()).toBe(false));
+    expect(asked(f)).toEqual(['rotate']);
+    await expect(f.worker.flushForUpdate()).resolves.toBeUndefined();
+    // Released, the space asks at once -- with the credential the overtaken tick renewed.
+    resume();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledTimes(2));
+    expect(asked(f)).toEqual(['rotate', 'claim']);
+    requests.answer(nothingToDo());
+    await f.worker.idle();
+  });
+
+  it('asks for no job after a set of variations that an update hold came in', async () => {
+    const f = await fixture('claiming', { catalogVariants: { nativeInstanceId: INSTALL } });
+    const requests = byHand(f);
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledOnce());
+    expect(asked(f)).toEqual(['variant_claim']);
+    const resume = f.worker.pauseForUpdate();
+    requests.answer(new Response(JSON.stringify({ ok: true, value: { setId: null } })));
+    await vi.waitFor(() => expect(f.worker.busyForUpdate()).toBe(false));
+    expect(asked(f)).toEqual(['variant_claim']);
+    resume();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledTimes(2));
+    requests.answer(new Response(JSON.stringify({ ok: true, value: { setId: null } })));
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledTimes(3));
+    expect(asked(f)).toEqual(['variant_claim', 'variant_claim', 'claim']);
+    requests.answer(nothingToDo());
+    await f.worker.idle();
+  });
+
+  it('goes on with a job it already holds when an update hold overtakes the tick', async () => {
+    // Work the server has handed this computer is not new: the update waits for it.
+    const f = await fixture();
+    const requests = byHand(f);
+    f.setSecrets({
+      ...f.getSecrets(),
+      claimExpiresAt: new Date(Date.now() + 30_000).toISOString(),
+      active: brokerClaim()
+    });
+    await f.worker.load();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledOnce());
+    f.worker.pauseForUpdate();
+    requests.answer(renewed());
+    await vi.waitFor(() => expect(f.fetcher).toHaveBeenCalledTimes(2));
+    // No claim: the held job is taken up where it was, and holds the update.
+    expect(asked(f)).toEqual(['rotate', 'checkpoint']);
+    expect(f.worker.busyForUpdate()).toBe(true);
+    expect(f.worker.status(TEAM)).toMatchObject({ state: 'accepted' });
+    // The app is closing: nothing is left unanswered for the teardown to wait on.
+    const closing = f.worker.shutdown();
+    requests.answer(serverUnavailable());
+    await closing;
+  });
 });
 
 describe('native app update scheduler quiescence', () => {

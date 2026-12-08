@@ -918,6 +918,10 @@ export class TeamRecoveryWorker {
       for (const r of this.#registrations) this.#schedule(r, 0);
     };
   }
+  /** Whether an update hold keeps a tick from asking the server for work it does not hold yet. */
+  #heldFromNewWork(secrets: RecoverySecrets) {
+    return this.#updatePaused && !secrets.active;
+  }
   /**
    * A claimed set is being worked on right now. Not `busyForUpdate`: asking the server for
    * work every thirty seconds is not work, and must not keep a computer awake for good.
@@ -1470,8 +1474,14 @@ export class TeamRecoveryWorker {
       await this.#rotate(r, secrets);
       if (!(await this.#checkIdentity(r))) return;
       if (!secrets.claim) throw new Error('AUTH_REQUIRED');
+      // An update hold stops the timers, and this tick had none left to stop: it began before
+      // the hold. What it would ask for now is new work, taken while the update waits for
+      // work to end -- and then the update waits for that, too. The tick ends here instead;
+      // the hold's release asks again. A job this computer already holds is not new: it
+      // goes on, and the update waits for it as for any other.
+      if (this.#heldFromNewWork(secrets)) return;
       const variants = this.options.catalogVariants;
-      if (variants && (variants.enabled?.() ?? true)) {
+      if (variants && (variants.enabled?.() ?? true) && !this.#updatePaused) {
         if (this.#variantControllers.has(r.delegationId)) {
           this.#schedule(r, RECOVERY_BUDGET.claimMs);
           return;
@@ -1593,6 +1603,8 @@ export class TeamRecoveryWorker {
           this.#variantControllers.delete(r.delegationId);
         }
       }
+      // Asked again: a set of variations takes minutes, and the hold may have come in them.
+      if (this.#heldFromNewWork(secrets)) return;
       if (saved?.stage !== 'claiming' && saved?.stage !== 'accepted') requestId = randomUUID();
       await this.#checkpoint(r, requestId, null, 'claiming');
       if (!(await this.#checkIdentity(r))) return;
