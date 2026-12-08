@@ -680,7 +680,7 @@ describe('catalog video R2 worker', () => {
 });
 
 /** ftyp, two parts of media, then a `moov` whose user data names a place (073). */
-function placeTaggedMovie(): { movie: Uint8Array; tagAt: number } {
+function placeTaggedMovie(media = PART * 2): { movie: Uint8Array; tagAt: number } {
   const box = (type: string, payload: Uint8Array) => {
     const out = new Uint8Array(8 + payload.length);
     new DataView(out.buffer).setUint32(0, out.length);
@@ -689,7 +689,7 @@ function placeTaggedMovie(): { movie: Uint8Array; tagAt: number } {
     return out;
   };
   const ftyp = box('ftyp', new TextEncoder().encode('isom\0\0\u0002\0isom'));
-  const mdat = box('mdat', video(PART * 2));
+  const mdat = box('mdat', video(media));
   const udta = box('udta', new TextEncoder().encode('\u00a9xyz+50.4501+030.5234/ GPS'));
   const moov = box('moov', udta);
   const movie = new Uint8Array(ftyp.length + mdat.length + moov.length);
@@ -1225,6 +1225,103 @@ describe('catalog video copied from an R2 space (057 T041)', { timeout: 60_000 }
     expect(
       second.trace.filter(([name]) => name === 'service_catalog_video_r2_verification_advance')
     ).toHaveLength(1);
+  });
+
+  /**
+   * perf/catalog-big: a copy uploaded by one invocation and verified by another. The first stops
+   * at its first verification step; the second gets the parts as the database recorded them.
+   */
+  async function verifiedByAnotherInvocation(
+    source: Uint8Array,
+    object: Awaited<ReturnType<typeof spaceObject>>,
+    recorded: (parts: PartRow[]) => PartRow[] = parts => parts
+  ) {
+    const first = harness({ source, space: object, realEtags: true });
+    const inner = first.rpc.getMockImplementation()!;
+    first.rpc.mockImplementation(async (name, params) => {
+      if (name === 'service_catalog_video_r2_verification_advance')
+        throw new TeamFunctionError('VIDEO_R2_PROVIDER_UNAVAILABLE', { retryable: true });
+      return inner(name, params);
+    });
+    expect(await runCatalogVideoR2Worker(first.deps)).toMatchObject({ outcome: 'retry' });
+    const parts = first.trace
+      .filter(([name]) => name === 'service_catalog_video_r2_part')
+      .map(([, p]) => ({
+        partNumber: p.p_part as number,
+        sizeBytes: p.p_size as number,
+        sha256: p.p_sha256 as string,
+        etag: p.p_etag as string,
+        verifiedBy: 'readback' as const
+      }))
+      .sort((a, b) => a.partNumber - b.partNumber);
+    const second = harness({
+      source,
+      space: object,
+      realEtags: true,
+      state: 'verifying',
+      parts: recorded(parts)
+    });
+    second.store.staging = first.store.staging;
+    second.store.stagingEtag = first.store.stagingEtag;
+    const result = await runCatalogVideoR2Worker(second.deps);
+    // Ranges of the staged object other than the probes' (each probe reads staging and public once).
+    const readBack =
+      second.calls.filter(c => c.startsWith('GET ') && c.includes('-staging/')).length -
+      second.calls.filter(c => c.startsWith('GET videos.test')).length;
+    return { result, second, readBack };
+  }
+  type PartRow = {
+    partNumber: number;
+    sizeBytes: number;
+    sha256: string;
+    etag: string;
+    verifiedBy: 'readback';
+  };
+
+  it('proves a copy verified by another invocation from the recorded ETags, reading no part back', async () => {
+    const source = video(SIZE);
+    const object = await spaceObject(source);
+    const { result, second, readBack } = await verifiedByAnotherInvocation(source, object);
+    expect(result).toEqual({ outcome: 'ready', fullHashVerified: true, parts: 2 });
+    // Only the 64-byte head that tells the format; no 16 MiB part.
+    expect(readBack).toBe(1);
+    const advances = second.trace
+      .filter(([name]) => name === 'service_catalog_video_r2_verification_advance')
+      .map(([, p]) => p);
+    expect(advances.map(p => p.p_final_md5)).toEqual([null, object.etag.slice(1, 33)]);
+    expect(advances.at(-1)!.p_hash_state).toEqual({
+      version: 'space-1',
+      bytes: SIZE,
+      digests: Buffer.concat(object.digests.map(hex => Buffer.from(hex, 'hex'))).toString('base64')
+    });
+    expect(Buffer.from(second.store.publicBytes!).equals(Buffer.from(source))).toBe(true);
+  });
+
+  it('reads the copy back as before when a recorded ETag is not the staged part', async () => {
+    const source = video(SIZE);
+    const object = await spaceObject(source);
+    const { result, readBack } = await verifiedByAnotherInvocation(source, object, parts =>
+      parts.map(p => (p.partNumber === 1 ? { ...p, etag: `"${'f'.repeat(32)}"` } : p))
+    );
+    // The staged object's ETag no longer matches the recorded ones: every part is read back.
+    expect(result).toEqual({ outcome: 'ready', fullHashVerified: true, parts: 2 });
+    expect(readBack).toBeGreaterThanOrEqual(2);
+  });
+
+  it('reads back only the part a metadata patch touches', async () => {
+    // The moov with a place tag sits in the second part; the first holds media only.
+    const { movie } = placeTaggedMovie(SPACE_PART + 4096);
+    const object = await spaceObject(movie);
+    const { result, second, readBack } = await verifiedByAnotherInvocation(movie, object);
+    expect(result).toEqual({ outcome: 'ready', fullHashVerified: true, parts: 2 });
+    const staged = second.calls.filter(c => c.startsWith('GET ') && c.includes('-staging/'));
+    expect(readBack).toBe(2); // the head, then the patched part
+    expect(staged.length).toBeGreaterThan(0);
+    expect(
+      second.trace
+        .filter(([name]) => name === 'service_catalog_video_r2_verification_advance')
+        .at(-1)![1].p_final_md5
+    ).toBe(object.etag.slice(1, 33));
   });
 
   it('copies a single-part space object as a Drive file: its ETag is the whole MD5', async () => {

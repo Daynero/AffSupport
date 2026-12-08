@@ -457,6 +457,20 @@ export async function inParallel<T>(
   return next < items.length;
 }
 
+/** A part's ETag as R2 gives it for a part it received whole: the hex MD5, or null. */
+function partEtagHex(etag: string | undefined): string | null {
+  return /^"?([0-9a-f]{32})"?$/iu.exec(etag ?? '')?.[1]?.toLowerCase() ?? null;
+}
+
+/** R2's ETag of a completed multipart upload: MD5 over the binary part MD5s, then the count. */
+function multipartEtag(partMd5s: readonly string[]): string {
+  const raw = new Uint8Array(partMd5s.length * 16);
+  partMd5s.forEach((hex, index) => {
+    for (let i = 0; i < 16; i += 1) raw[index * 16 + i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  });
+  return `"${md5Hex(raw)}-${partMd5s.length}"`;
+}
+
 /**
  * perf/catalog-big: what one invocation learned of the parts it uploaded, enough to prove the
  * copy without reading it back (`proof`). A part's ETag is R2's MD5 of the bytes it received
@@ -475,7 +489,7 @@ export function uploadDigests(totalParts: number, enabled: boolean, byParts: boo
   return {
     add(part: number, source: Uint8Array, sent: Uint8Array, partEtag: string) {
       if (!usable) return;
-      const etag = /^"?([0-9a-f]{32})"?$/iu.exec(partEtag)?.[1]?.toLowerCase();
+      const etag = partEtagHex(partEtag);
       // A part without metadata is sent as read: one MD5 serves both proofs.
       const sentMd5 = md5Hex(sent);
       if (!etag || etag !== sentMd5) {
@@ -503,15 +517,13 @@ export function uploadDigests(totalParts: number, enabled: boolean, byParts: boo
     ): { partDigests: string[]; md5: string | null; snapshots: unknown[] } | null {
       if (!usable || partEtags.size !== totalParts) return null;
       if (!byParts && hashedThrough !== totalParts) return null;
-      const raw = new Uint8Array(totalParts * 16);
+      const hexes: string[] = [];
       for (let n = 1; n <= totalParts; n += 1) {
         const hex = partEtags.get(n);
         if (!hex) return null;
-        for (let i = 0; i < 16; i += 1)
-          raw[(n - 1) * 16 + i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+        hexes.push(hex);
       }
-      // R2's multipart ETag: MD5 over the binary part MD5s, then the part count.
-      if (stagedEtag.toLowerCase() !== `"${md5Hex(raw)}-${totalParts}"`) return null;
+      if (stagedEtag.toLowerCase() !== multipartEtag(hexes)) return null;
       return {
         partDigests: byParts ? [...partDigests] : [],
         md5: byParts ? null : md5.digest(),
@@ -817,7 +829,75 @@ async function copyOne(
       verifyPatches = format === 'isobmff' || format === 'heif' ? await metadataPatches() : [];
       return verifyPatches;
     };
-    for (let n = fromUpload ? totalParts + 1 : checked + 1; n <= totalParts; n += 1) {
+    /*
+     * perf/catalog-big: the same proof across invocations, for a copy of a multipart space object.
+     * The ETag R2 gave each staged part (recorded by whichever invocation uploaded it) is the MD5
+     * of the bytes it holds, and the staged object's ETag, read just now, must be the MD5 of those
+     * recorded ETags with their count: the recorded ETags are the staged parts. A part no metadata
+     * patch touches holds the source's bytes as they are, so its ETag is the source part's MD5;
+     * only a part a patch touches is read back, to restore the blanked bytes from the source. The
+     * part MD5s must give back the source's content id and part-MD5 ETag before anything is
+     * recorded; when they do not, the readback below proves the copy as before.
+     */
+    const storeProof = async (): Promise<string[] | null> => {
+      const etags: string[] = [];
+      for (let n = 1; n <= totalParts; n += 1) {
+        const hex = partEtagHex(claim.parts.get(n)?.etag);
+        if (!hex) return null;
+        etags.push(hex);
+      }
+      if (staged.etag.toLowerCase() !== multipartEtag(etags)) return null;
+      const patches = await patchesFor(null);
+      const digests = [...partDigests];
+      let start = offset;
+      for (let n = checked + 1; n <= totalParts; n += 1) {
+        const part = claim.parts.get(n)!;
+        const end = start + part.sizeBytes;
+        if (mediaMetadataPatchesInWindow(start, end, patches).length === 0) {
+          digests.push(etags[n - 1]!);
+        } else {
+          // Out of budget: the readback below yields at its first part; the next invocation
+          // starts over here.
+          if (!work.take(part.sizeBytes)) return null;
+          const from = start;
+          digests.push(
+            await PART_MEMORY.run(part.sizeBytes, async () => {
+              const bytes = await deps.r2.readStagingRange(key, from, end - 1, signal, staged);
+              if ((await sha256Hex(bytes)) !== part.sha256)
+                throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
+              const view = await sourceView(bytes, from, patches, (a, b) =>
+                getDrive().then(reader => readRange(reader, claim, a, b, signal))
+              );
+              return md5Hex(view);
+            })
+          );
+        }
+        start = end;
+      }
+      try {
+        if ((await partsDigest(digests, claim.sizeBytes, claim.fileId)) !== sourceMd5) return null;
+      } catch {
+        return null;
+      }
+      return digests;
+    };
+    const fromStore = fromUpload || !byParts || checked >= totalParts ? null : await storeProof();
+    if (fromStore) {
+      let bytesSoFar = offset;
+      for (let n = checked + 1; n <= totalParts; n += 1) {
+        bytesSoFar += claim.parts.get(n)!.sizeBytes;
+        const last = n === totalParts;
+        await rpc('service_catalog_video_r2_verification_advance', {
+          ...proofParams,
+          p_previous_parts: n - 1,
+          p_hash_state: partDigestState(fromStore.slice(0, n), bytesSoFar),
+          p_final_md5: last ? sourceMd5 : null
+        });
+      }
+      offset = bytesSoFar;
+      partDigests = [...fromStore];
+    }
+    for (let n = fromUpload || fromStore ? totalParts + 1 : checked + 1; n <= totalParts; n += 1) {
       const part = claim.parts.get(n);
       if (!part) throw new TeamFunctionError('VIDEO_R2_CHECKSUM_MISMATCH');
       if (now() - startedAt > budget - PART_MARGIN_MS || !work.take(part.sizeBytes)) {

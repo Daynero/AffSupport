@@ -143,8 +143,13 @@ current permissions; the worker route accepts only the named secret.
   each part's ETag must be the MD5 of the bytes sent, the completed upload's ETag must be the MD5
   of those part MD5s with the part count, and the source MD5 (or a space object's part MD5s) is
   taken from the bytes read for the upload. The database receives the same per-part proof as
-  after a readback. Any part whose ETag disagrees, or a copy resumed across invocations, is read
-  back as before.
+  after a readback. Any part whose ETag disagrees, or a Drive copy resumed across invocations, is
+  read back as before.
+- perf/catalog-big-etag (2026-12-08): a space copy whose parts match the source's parts is proven
+  across invocations too. The recorded part ETags must give the staged object's ETag from a fresh
+  HEAD; a part no metadata patch (073) touches holds the source bytes, so its ETag is the source
+  part's MD5; a patched part is read back. The part MD5s must give the source's content id and
+  `md5OfParts`, or nothing is recorded and every part is read back.
 - Source changed on Drive during the copy → `SOURCE_CHANGED`, the copy fails, the next update
   retries against the new version.
 
