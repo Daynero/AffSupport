@@ -144,6 +144,7 @@ async function stitch(
   extra: {
     bodyFirst?: { minLeadingBytes: number };
     sharedRepeats?: { minSharedBytes: number };
+    groupSamples?: boolean;
   } = {}
 ) {
   const probed = await probeSource(source);
@@ -673,8 +674,32 @@ describeRequiring(ffmpegBinaries, 'stitching a real creative', () => {
     expect(shared.length).toBeGreaterThan(100);
   }, 120_000);
 
-  it('writes a second of each track to a chunk, and every packet stays the one it was', async () => {
+  it('lays the result out as the muxer does unless grouping is asked for, as release 1.8.1 did', async () => {
     const { produced } = await stitch(legacy);
+    if (!produced.ok) throw new Error(produced.error);
+    const remuxed = path.join(directory, 'remuxed.mp4');
+    await ffmpeg([
+      '-y',
+      '-i',
+      produced.stagedPath,
+      '-map',
+      '0',
+      '-c',
+      'copy',
+      '-movflags',
+      '+faststart',
+      remuxed
+    ]);
+    const made = await indexCounts(produced.stagedPath);
+    const left = await indexCounts(remuxed);
+    expect(made.samples).toBeGreaterThan(100);
+    expect(made.samples).toBe(left.samples);
+    // The tracks alternate sample by sample, as the muxer writes them left to itself.
+    expect(made.chunks).toBe(left.chunks);
+  }, 120_000);
+
+  it('writes a second of each track to a chunk, and every packet stays the one it was', async () => {
+    const { produced } = await stitch(legacy, SCREENS, { groupSamples: true });
     if (!produced.ok) throw new Error(produced.error);
     // The same file as the muxer lays it out left to itself: the tracks alternate sample by
     // sample, and every such run is a chunk with its own rows in the index.

@@ -20,7 +20,11 @@ import type {
   StitchVerification
 } from '@video-compressor/shared';
 import { ffmpegPath } from '../ffmpeg/tools.js';
-import { buildConcatArgs, concatListContents, GROUPED_SAMPLES } from '../ffmpeg/stitch-presets.js';
+import {
+  buildConcatArgs,
+  buildRemovalCopyArgs,
+  concatListContents
+} from '../ffmpeg/stitch-presets.js';
 import { audioShapeDisagreements, measureAudioShape } from './audio-shape.js';
 import { PreparedBodyCache } from './body-cache.js';
 import { writeBodyFirst, writeSharedRepeats, type BodyFirstResult } from './body-first.js';
@@ -79,6 +83,12 @@ export interface PipelineContext {
    * one writing; alone, or when the body could not go first, the index stays in front.
    */
   sharedRepeats?: { minSharedBytes: number } | null;
+  /**
+   * Write a second of each track to a chunk of the result (stitch-presets.ts, GROUPED_SAMPLES):
+   * a smaller index, the same packets. Off unless asked, so the join lays a file out the way
+   * release 1.8.1 did. The two layouts above are made from a grouped join and always get one.
+   */
+  groupSamples?: boolean;
 }
 
 export type PipelineResult =
@@ -325,29 +335,18 @@ export const runStitchPipeline: StitchPipeline = async context => {
     context.onJoinProgress(Math.max(0, Math.min(1, seconds / total)));
   };
   const joinRun = { ...run, onLine: joinProgress };
+  const groupSamples = Boolean(context.groupSamples || context.bodyFirst || context.sharedRepeats);
   if (segments.length === 1) {
     // Removing the stitching: the prepared body *is* the result. Copied out rather than
     // used in place, so the cached body is never the file that gets renamed away.
     const copy = await runTool(
       ffmpegPath,
-      [
-        '-hide_banner',
-        '-nostdin',
-        '-y',
-        '-i',
-        segments[0] as string,
-        '-map',
-        '0',
-        '-c',
-        'copy',
-        ...GROUPED_SAMPLES,
-        '-movflags',
-        '+faststart',
-        '-progress',
-        'pipe:1',
-        '-nostats',
-        staged
-      ],
+      buildRemovalCopyArgs({
+        input: segments[0] as string,
+        output: staged,
+        progress: true,
+        groupSamples
+      }),
       joinRun
     );
     if (!toolSucceeded(copy)) return { ok: false, error: failureOf(copy, 'STITCH_JOIN') };
@@ -379,7 +378,7 @@ export const runStitchPipeline: StitchPipeline = async context => {
     );
     const joined = await runTool(
       ffmpegPath,
-      buildConcatArgs({ listPath, output: staged, progress: true, groupSamples: true }),
+      buildConcatArgs({ listPath, output: staged, progress: true, groupSamples }),
       joinRun
     );
     if (!toolSucceeded(joined)) return { ok: false, error: failureOf(joined, 'STITCH_JOIN') };

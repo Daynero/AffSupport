@@ -381,6 +381,46 @@ describe('a re-stitched delivery', () => {
     expect((await asked('7', () => true)).sharedRepeats).toBeNull();
   });
 
+  it("lays a result out as release 1.8.1 did unless told to group a track's second to a chunk", async () => {
+    const input = await source('grouped.mp4');
+    const asked = async (sourceVersion: string, groupSamples?: () => boolean) => {
+      staging.mockClear();
+      const delegate = createRestitchDelegate({
+        embedding: () => library,
+        imagePathFor: async () => path.join(workspace, 'photo.png'),
+        pipeline: staging as never,
+        ...(groupSamples ? { groupSamples } : {})
+      });
+      await delegate({
+        operationId: 'op-grouped',
+        workspace,
+        sourceFile: input,
+        sourceSizeBytes: 1_000,
+        sourceVersion,
+        sourceChecksum: '9'.repeat(32),
+        options: { defaults, prepared: null },
+        signal: new AbortController().signal,
+        onProgress: () => {},
+        pausable: () => {}
+      });
+      return staging.mock.calls[0]![0] as {
+        bodyFirst?: unknown;
+        sharedRepeats?: unknown;
+        groupSamples?: unknown;
+      };
+    };
+    const contentId = '8'.repeat(64);
+    // Nobody said so: the join writes the file as it always did, and neither layout is asked.
+    const plain = await asked(contentId);
+    expect(plain.groupSamples).toBe(false);
+    expect(plain.bodyFirst).toBeNull();
+    expect(plain.sharedRepeats).toBeNull();
+    expect((await asked(contentId, () => false)).groupSamples).toBe(false);
+    // Told to: the same packets under a smaller index, wherever the result goes.
+    expect((await asked(contentId, () => true)).groupSamples).toBe(true);
+    expect((await asked('7', () => true)).groupSamples).toBe(true);
+  });
+
   it('reuses verified content inspection across workspaces without reusing their file paths', async () => {
     const first = await source('first-copy.mp4');
     const second = await source('second-copy.mp4');
