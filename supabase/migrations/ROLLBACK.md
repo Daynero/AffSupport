@@ -5007,7 +5007,6 @@ re-create the function; to narrow the check back, first `update private.catalog_
 unstarted_requeues=8 where unstarted_requeues>8`. Nothing stored
 needs to go back: a requeued variant is an ordinary queued one.
 
-
 ## 20261230620000 — a scheduled round no longer waits hours for a sleeping computer
 
 Adds `private.catalog_variant_round_snapshots.video_deferred_at`, the function
