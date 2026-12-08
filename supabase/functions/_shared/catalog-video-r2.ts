@@ -56,19 +56,44 @@ export async function videoR2Rpc(
 }
 
 /** Admission is shared by every request handled by this Deno isolate. */
-export function createCatalogVideoR2Permit() {
-  let held = false;
+export function createCatalogVideoR2Permit(slots = 1) {
+  let held = 0;
   return {
     acquire(): (() => void) | null {
-      if (held) return null;
-      held = true;
+      if (held >= slots) return null;
+      held += 1;
       let released = false;
       return () => {
         if (!released) {
           released = true;
-          held = false;
+          held -= 1;
         }
       };
+    }
+  };
+}
+
+/**
+ * perf/r2-copy-permit: one holder at a time, in arrival order; a later one waits (no CPU) until
+ * the earlier one leaves.
+ */
+export function createCatalogVideoR2Lane() {
+  let tail: Promise<void> = Promise.resolve();
+  return {
+    async enter(): Promise<() => void> {
+      let leave!: () => void;
+      const before = tail;
+      tail = new Promise<void>(resolve => {
+        let left = false;
+        leave = () => {
+          if (!left) {
+            left = true;
+            resolve();
+          }
+        };
+      });
+      await before;
+      return leave;
     }
   };
 }
