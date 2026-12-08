@@ -1877,7 +1877,7 @@ describe('the release machine vouches for exactly what the hosted build made', (
     expect(at('detach -force')).toBeLessThan(release);
     // Finder is asked again before the step is given up, and the step says so
     // in a word the run recognises as "busy" (release-runner-flow-early.test.ts).
-    expect(imaging).toMatch(/for attempt in 1 2 3; do\n {2}if lay_out; then/u);
+    expect(imaging).toMatch(/for attempt in 1 2 3; do\n {4}if lay_out; then/u);
     expect(imaging).toContain('DMG_LAYOUT_FAILED');
   });
 });

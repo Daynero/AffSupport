@@ -435,6 +435,16 @@ artifacts. On failure, fix and repeat the affected gate only.
   once for both targets (`npm run package:mac:prepare` leaves a stamp
   the packagers verify), starting the Intel target while Apple notarizes the
   ARM one; `SOTY_RELEASE_MACOS_SERIAL=1` restores one target after the other.
+- The disk image is made without Finder. The window it opens with -- where the
+  app and Applications sit, the picture behind them -- is recorded once for
+  each volume name in `packaging/macos/dmg-window/` and copied into the image,
+  so `scripts/package-dmg.sh` attaches no image of its own and waits for no
+  AppleEvent. The layout has one source, `window.applescript`. After changing
+  it, run `zsh scripts/dmg-window.sh record` on a Mac with a screen: it asks
+  Finder about an image Finder laid out and about one made from the recording,
+  and keeps the recording only if Finder says the same of both. Until then
+  `tests/release-dmg-window.test.ts` is red and images are laid out by Finder,
+  as before. `SOTY_DMG_WINDOW=finder` asks for that way outright.
 - Keep the production entitlement private key out of CI. Sign `stable.json`
   from the exact published GitHub assets. A manifest-only commit needs fresh
   exact-SHA beta verification, never rebuilt binaries.
