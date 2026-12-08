@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -15,6 +15,7 @@ import {
   openMacScratch
 } from '../scripts/lib/release/mac-scratch.mjs';
 import { itRequiring, requireBinaries } from './support/requires.js';
+import { removeTemporaryDirectory } from './support/temp-dir.js';
 
 const zshHost = await requireBinaries('zsh', 'shasum');
 const GB = 1024 ** 3;
@@ -42,7 +43,7 @@ const machine = (freeBytes: number, alive: (pid: number) => boolean = () => true
 });
 
 afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true });
+  for (const dir of made.splice(0)) await removeTemporaryDirectory(dir);
 });
 
 describe('where the Mac app is worked on', () => {
