@@ -75,7 +75,7 @@ export function trustProofs(packages, evidence) {
     const image = realpathSync(path.join(packages, path.basename(new URL(artifact.url).pathname)));
     const work = mkdtempSync(path.join(packages, `.trust-${target}-`));
     let text;
-    let team = null;
+    let team;
     try {
       execFileSync('/usr/bin/ditto', ['-x', '-k', archive, work]);
       const app = path.join(work, 'Soty.app');

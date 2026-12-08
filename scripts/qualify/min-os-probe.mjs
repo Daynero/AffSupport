@@ -17,7 +17,10 @@
  *   - the app itself, until its agent answers on the loopback port.
  *
  * It reads public bytes and writes two files (`min-os-probe.json`, `summary.md`).
- * It holds no secret and changes nothing outside its output directory.
+ * It holds no secret. The app is started only on a hosted runner (or with
+ * `--start-app`): a published build refuses to run anywhere but Applications, so
+ * for that one step a copy is put in `~/Applications/soty-min-os-probe/` and
+ * removed again, and the app writes its first-run state as on any new Mac.
  *
  * Without `--require-start` the exit status says only that the probe ran: the
  * verdict is in the files. With it, anything short of «usable» is a failure --
@@ -360,18 +363,35 @@ async function main() {
   // alone: the app is then not started, and the result says so instead of passing.
   const port = Number(option('port') ?? 43120);
   let appResult;
-  if (args.includes('--skip-app') || (await portInUse(port))) {
+  // A workstation has a person's own Soty state; only a hosted runner is a new Mac.
+  const startsHere = process.env.GITHUB_ACTIONS === 'true' || args.includes('--start-app');
+  if (args.includes('--skip-app') || !startsHere || (await portInUse(port))) {
     appResult = {
       ok: false,
-      skipped: args.includes('--skip-app') ? 'asked' : 'port-in-use',
+      skipped: args.includes('--skip-app')
+        ? 'asked'
+        : startsHere
+          ? 'port-in-use'
+          : 'not-a-hosted-runner',
       afterMs: 0,
       launcherExited: null,
-      toolsFound: null
+      toolsFound: null,
+      launcherSaid: null
     };
   } else {
+    // Where a person keeps it: a published build shows «Move Soty to Applications»
+    // and starts nothing from anywhere else (Launcher.swift, installedLocationAllowed).
+    const home = path.join(os.homedir(), 'Applications', 'soty-min-os-probe');
+    await rm(home, { recursive: true, force: true });
+    await mkdir(home, { recursive: true });
+    const installed = path.join(home, appName);
+    await run('/usr/bin/ditto', [app, installed], { timeout: 300_000 });
+    const launcherLog = path.join(out, 'launcher.log');
+    const said = createWriteStream(launcherLog);
+    await new Promise(resolve => said.once('open', resolve));
     const launchedAt = Date.now();
-    const child = spawn(path.join(app, 'Contents/MacOS', executable), [], {
-      stdio: 'ignore',
+    const child = spawn(path.join(installed, 'Contents/MacOS', executable), [], {
+      stdio: ['ignore', said, said],
       detached: true
     });
     let exited = null;
@@ -385,7 +405,8 @@ async function main() {
       afterMs: answered.afterMs,
       launcherExited: exited,
       // The agent's own account of the tools it found and could run.
-      toolsFound: answered.health?.tools ?? null
+      toolsFound: answered.health?.tools ?? null,
+      launcherSaid: null
     };
     try {
       process.kill(-child.pid, 'SIGTERM');
@@ -393,8 +414,13 @@ async function main() {
       // Already gone.
     }
     await new Promise(resolve => setTimeout(resolve, 2000));
-    // Only what runs from this probe's own unpacked copy.
-    await run('/usr/bin/pkill', ['-f', `${app}/Contents/`]);
+    // Only what runs from this probe's own installed copy.
+    await run('/usr/bin/pkill', ['-f', `${installed}/Contents/`]);
+    said.end();
+    // A start that failed has to say why, or the next run is a guess too.
+    if (!appResult.ok)
+      appResult.launcherSaid = tail(await readFile(launcherLog, 'utf8').catch(() => ''), 12);
+    await rm(home, { recursive: true, force: true });
   }
 
   const result = {
@@ -449,6 +475,9 @@ async function main() {
     appResult.skipped
       ? `| the app starts and its agent answers | yes | not run | ${appResult.skipped} |`
       : `| the app starts and its agent answers with its tools | yes | ${mark(appResult.ok)} | ${appResult.ok ? `${appResult.afterMs} ms` : `no answer of this build in ${appResult.afterMs} ms`} |`,
+    ...(appResult.launcherSaid
+      ? ['', 'What the launcher said:', '', '```', appResult.launcherSaid, '```']
+      : []),
     '',
     `**Verdict: ${result.verdict.usable === true ? 'usable' : result.verdict.usable === false ? 'NOT usable' : 'inconclusive'} on macOS ${osVersion}.**`,
     ''
