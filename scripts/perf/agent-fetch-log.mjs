@@ -24,7 +24,36 @@ if (file && original) {
           path: url.pathname,
           range: headers.get('range'),
           status: response.status,
-          bytes: Number(response.headers.get('content-length')) || null
+          bytes: Number(response.headers.get('content-length')) || null,
+          sent: method === 'PUT' ? (init?.body?.byteLength ?? init?.body?.size ?? null) : null
+        })}\n`
+      );
+    }
+    // Which parts of an output the server copied inside the bucket: counts and flags only.
+    const step = /\/space-storage(\/process\/output\/(?:start|copy))$/u.exec(url.pathname)?.[1];
+    if (step) {
+      const body = await response
+        .clone()
+        .json()
+        .catch(() => null);
+      // The answer is wrapped; take the first object that carries the fields, whatever the wrapper.
+      const find = value =>
+        !value || typeof value !== 'object'
+          ? null
+          : 'partCount' in value || 'parts' in value
+            ? value
+            : (Object.values(value).map(find).find(Boolean) ?? null);
+      const data = find(body) ?? {};
+      appendFileSync(
+        file,
+        `${JSON.stringify({
+          at: Date.now(),
+          method: 'EDGE',
+          path: step,
+          status: response.status,
+          partCount: data.partCount ?? null,
+          partCopy: data.partCopy ?? null,
+          parts: data.parts?.map(part => [part.partNumber, part.copied]) ?? null
         })}\n`
       );
     }

@@ -662,6 +662,9 @@ async function once(option, database, run) {
   try {
     if (option.name === 'cleanup') {
       if (!option.since) throw new Error('cleanup needs --since <ISO time>.');
+      // The space decides which trash route is used, and the app knows it only once open.
+      await page.goto(`${WEB}/team/${TEAM}`, { waitUntil: 'load', timeout: 600_000 });
+      await page.waitForTimeout(20_000);
       await trashSince(option.since);
       return;
     }
