@@ -1,0 +1,178 @@
+name: qualify fixture builds
+
+# The five fixture apps of a native-update qualification, built on hosted Macs.
+#
+# A qualification installs build A and updates it to B and to C, on both
+# architectures. Building those five on the release machine is about two and a
+# half hours of an M1 doing nothing else. Here they are built side by side, and
+# the release machine only finishes them.
+#
+# What is built here is unfinished on purpose. A fixture counts only when the
+# Developer ID signs it and its update descriptor is signed with the beta
+# updater key, and neither key is ever given to this repository: it is public.
+# So this builds ad hoc, exactly as the hosted production build does, and
+# scripts/qualify/finish-fixtures.sh signs, notarizes and describes the result
+# where the keys are.
+#
+# The build needs two settings of the release machine's beta profile, both
+# public halves: the beta entitlement PUBLIC key (so that entitlements signed on
+# the release machine are accepted by these builds) and the publishable key of a
+# beta stack on a loopback address. They do not come as inputs: an input is
+# printed in a public log, and nothing of `.env.beta` is. They come as a file in
+# the qualification's draft release (`fixtures-release.mjs open`), which only a
+# token that may write contents can see.
+#
+# Dispatch only. It publishes nothing and touches no release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Commit to build the fixtures from -- the source being qualified
+        required: true
+        type: string
+      fixtures:
+        description: The qualification's draft release (qualify-fixtures-<run>), holding build-env.json
+        required: true
+        type: string
+      profile:
+        description: Fixture profile -- names the support directory the fixture builds share
+        required: false
+        default: 16209422-c077-4616-8f56-c28449801829
+        type: string
+
+run-name: qualify fixtures ${{ inputs.source_sha }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualify-fixture-builds-${{ inputs.source_sha }}
+  cancel-in-progress: false
+
+jobs:
+  # B must be a later build than A, and C than B, whichever job finishes first:
+  # the order is decided once, here, and each build is given its place in it.
+  order:
+    name: order
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.base.outputs.base }}
+    env:
+      EXPECTED_SHA: ${{ inputs.source_sha }}
+      FIXTURES: ${{ inputs.fixtures }}
+      PROFILE: ${{ inputs.profile }}
+    steps:
+      - name: Refuse malformed inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::source_sha must be a full commit SHA"; exit 1; }
+          [[ "$FIXTURES" =~ ^qualify-fixtures-[a-z0-9][a-z0-9-]{0,62}$ ]] || { echo "::error::fixtures must be a qualify-fixtures-<run> draft"; exit 1; }
+          [[ "$PROFILE" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]] || { echo "::error::profile must be a UUID"; exit 1; }
+      - name: Decide the order of the builds
+        id: base
+        shell: bash
+        run: echo "base=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.arch }} ${{ matrix.role }}
+    needs: order
+    strategy:
+      fail-fast: false
+      # An account is given five hosted Macs at a time, and a release that started this
+      # qualification wants two of them for its own packages. Three here, the Intel
+      # builds first, never leave the release waiting behind its own qualification.
+      max-parallel: 3
+      matrix:
+        include:
+          - { arch: x64, role: A, runner: macos-15-intel, offset: 30 }
+          - { arch: x64, role: B, runner: macos-15-intel, offset: 90 }
+          - { arch: arm64, role: A, runner: macos-15, offset: 0 }
+          - { arch: arm64, role: B, runner: macos-15, offset: 60 }
+          - { arch: arm64, role: C, runner: macos-15, offset: 120 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    # A draft release is visible only to a token that may write contents. The token is
+    # handed to the two steps that download, and to nothing that builds.
+    permissions:
+      contents: write
+    env:
+      ARCH: ${{ matrix.arch }}
+      ROLE: ${{ matrix.role }}
+      EXPECTED_SHA: ${{ inputs.source_sha }}
+      FIXTURES: ${{ inputs.fixtures }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_sha }}
+
+      - name: Assert the source
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the shared package
+        run: npm run build -w @video-compressor/shared
+
+      # The same pinned, digest-checked runtime the hosted production build packages.
+      - name: Fetch and verify the approved runtime inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/macos-cloud-inputs.mjs fetch --arch="$ARCH" --dir="$RUNNER_TEMP/soty-inputs"
+
+      # Written by a tool that says the names and never the values; nothing here echoes.
+      - name: Write the beta settings of a fixture
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/qualify/fixtures-release.mjs build-env --tag="$FIXTURES" --out=.env.beta
+
+      - name: Package the fixture, ad hoc
+        shell: bash
+        env:
+          SOTY_UPDATE_FIXTURE_ORIGIN: http://127.0.0.1:43141
+          SOTY_UPDATE_FIXTURE_PROFILE: ${{ inputs.profile }}
+          SOTY_MACOS_FINAL_SIGNER: release-machine
+          BASE: ${{ needs.order.outputs.base }}
+          OFFSET: ${{ matrix.offset }}
+        run: |
+          set -euo pipefail
+          BETA_RUNTIME_SOURCE_APP="$(node scripts/qualify/runtime-source.mjs --out="$RUNNER_TEMP/soty-runtime-source")"
+          export BETA_RUNTIME_SOURCE_APP
+          export SOTY_FIXTURE_BUILD_NUMBER=$(( BASE + OFFSET ))
+          zsh scripts/package-beta-mac.sh --arch="$ARCH"
+
+      - name: Gather what the release machine finishes
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(node scripts/lib/macos-target.mjs root beta --arch="$ARCH")"
+          mkdir -p "$RUNNER_TEMP/fixture"
+          cp "$root"/Soty-Beta-*-macOS-"$ARCH".zip "$root"/Soty-Beta-*-macOS-"$ARCH".zip.sha256 "$root/signing.json" "$RUNNER_TEMP/fixture/"
+          {
+            echo "### fixture $ARCH $ROLE"
+            echo
+            echo '```'
+            cat "$root"/Soty-Beta-*-macOS-"$ARCH".zip.sha256
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$root/Soty Beta.app/Contents/Info.plist"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the unfinished fixture
+        uses: actions/upload-artifact@v6
+        with:
+          name: fixture-${{ matrix.arch }}-${{ matrix.role }}
+          path: ${{ runner.temp }}/fixture
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error

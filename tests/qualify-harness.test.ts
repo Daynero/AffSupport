@@ -1,0 +1,1408 @@
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parseStep } from '../scripts/lib/native-update-capture.mjs';
+import { NATIVE_UPDATE_QUALIFICATION_CASES } from '../scripts/lib/native-update-qualification.mjs';
+import {
+  INTEL_RUN,
+  MATRIX,
+  allRuns,
+  latencyRuns,
+  matrixProblems,
+  runsFor,
+  shards
+} from '../scripts/qualify/matrix.mjs';
+import { buildSettings, fixtureEnvFile } from '../scripts/qualify/fixtures-release.mjs';
+import {
+  HOSTED_CAPABILITIES,
+  PHASES,
+  QUALIFY_WORKFLOWS,
+  SIGNING_SOURCE,
+  takeWalk,
+  describeState,
+  exitCode,
+  localRuns,
+  ownedPackages,
+  planPhases,
+  readState,
+  runQualification
+} from '../scripts/qualify/qualify-release.mjs';
+import { collectEvidence, parseArguments, selectRuns } from '../scripts/qualify/qualify.mjs';
+import {
+  assembleRecord,
+  evidenceFiles,
+  latencySamples,
+  sealCase,
+  verifySealedCase
+} from '../scripts/qualify/record.mjs';
+import { setAsideUnobserved } from '../scripts/qualify/run-case.mjs';
+import { publishedFile } from '../scripts/qualify/trust.mjs';
+import {
+  WINDOWS_FALLBACK_TESTS,
+  runWindowsTests,
+  windowsStatic
+} from '../scripts/qualify/windows-fallback.mjs';
+import { runtimeSource } from '../scripts/qualify/runtime-source.mjs';
+import { readProof } from '../scripts/qualify/trust.mjs';
+import {
+  CASE_RUNS,
+  REVIEWED_CASES,
+  evidenceReader,
+  judgeAll,
+  judgeCase,
+  judgeIntel
+} from '../scripts/qualify/verdicts.mjs';
+
+/**
+ * The qualification harness decides whether a release may switch the native
+ * updater on. Its rules are the review a person used to do, so what they must
+ * never do is the contract here: pass a case with a condition missing, pass a
+ * run of another source, or let a record through with a case not judged.
+ */
+
+const SHA = 'a'.repeat(40);
+const OTHER = 'b'.repeat(40);
+const A = '1.9.0-beta.aaaaaaaa.1+1';
+const B = '1.9.0-beta.aaaaaaaa.2+2';
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), 'qualify-'));
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+const put = async (relative: string, value: unknown) => {
+  const file = path.join(root, relative);
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, typeof value === 'string' ? value : JSON.stringify(value));
+};
+const lines = (rows: unknown[]) => rows.map(row => JSON.stringify(row)).join('\n') + '\n';
+const stage = (name: string, at: number, code?: string) => ({ at, state: { stage: name, code } });
+const probe = (overrides: Record<string, unknown> = {}) => ({
+  schemaVersion: 1,
+  kind: 'native-update-observation',
+  sourceSha: SHA,
+  launchedBuildId: A,
+  finalBundleBuildId: A,
+  launches: 1,
+  actions: [],
+  observations: [],
+  ...overrides
+});
+
+describe('qualification matrix', () => {
+  it('plans exactly the runs the rules read', () => {
+    expect(matrixProblems()).toEqual([]);
+    for (const name of Object.keys(CASE_RUNS))
+      expect(NATIVE_UPDATE_QUALIFICATION_CASES).toContain(name);
+    for (const name of NATIVE_UPDATE_QUALIFICATION_CASES) expect(CASE_RUNS).toHaveProperty(name);
+  });
+
+  it('writes every step in the grammar the capture tool accepts', () => {
+    for (const run of [...MATRIX, INTEL_RUN, ...latencyRuns(1)])
+      for (const step of run.steps)
+        expect(() =>
+          parseStep(
+            step
+              .replaceAll('{media}', '/m')
+              .replaceAll('{faults}', '/f')
+              .replaceAll('{movies}', '/Users/x/Movies/Soty Qualification')
+          )
+        ).not.toThrow();
+  });
+
+  it('gives a place only the runs it can do, and never half a case', () => {
+    const hosted = runsFor(['entitlement', 'apple-events']);
+    const cases = new Set(hosted.map(run => run.case));
+    for (const local of [
+      'ui-visible',
+      'successive-a-b-c',
+      'os-refusal',
+      'active-transcription',
+      'latency'
+    ])
+      expect(cases.has(local)).toBe(false);
+    expect(cases.has('tampered-manifest')).toBe(true);
+    for (const name of cases)
+      expect(hosted.filter(run => run.case === name)).toEqual(
+        allRuns().filter(run => run.case === name)
+      );
+    // Without the entitlement key, nothing that presents an entitlement.
+    expect(
+      runsFor([]).some(run => run.steps.some((step: string) => step.endsWith(':entitle')))
+    ).toBe(false);
+    // The Intel run asks «does work resume» of the updated build, so it presents one too.
+    expect(runsFor(['intel']).map(run => run.case)).not.toContain('_intel');
+    expect(runsFor(['intel', 'entitlement']).map(run => run.case)).toContain('_intel');
+  });
+
+  it('lets no run lean on an entitlement an earlier run left behind', () => {
+    // Every tool route answers only an entitled app. The first stand had been entitled by
+    // earlier work, so runs that never presented an entitlement passed there and met
+    // ENTITLEMENT_REQUIRED on a fresh hosted Mac. A run asks for work only after its own
+    // entitlement, unless a signed-in page is what entitles it.
+    const exempt = /^\/api\/(?:health|diagnostics|entitlement|app-update)(?:\/|$)/u;
+    const asksForWork = (step: string) => {
+      const action = step.slice(step.indexOf(':') + 1);
+      const route = /^get=(\S+)$/u.exec(action)?.[1];
+      return (
+        /^(?:upload=|power=|queue-start)/u.test(action) ||
+        (route !== undefined && !exempt.test(route))
+      );
+    };
+    for (const run of allRuns()) {
+      if (run.needs.includes('sign-in')) continue;
+      const first = run.steps.findIndex(asksForWork);
+      if (first < 0) continue;
+      const entitled = run.steps.findIndex((step: string) => step.endsWith(':entitle'));
+      expect(entitled >= 0 && entitled < first, `${run.case}/${run.run}`).toBe(true);
+      expect(run.needs, `${run.case}/${run.run}`).toContain('entitlement');
+    }
+  });
+
+  it('runs again what was started and never observed, and a broken chain whole', async () => {
+    const chain = MATRIX.filter(run => run.case === 'old-runtime-on-port');
+    const single = MATRIX.filter(run => run.case === 'tampered-manifest');
+    const whole = MATRIX.filter(run => run.case === 'wrong-target');
+    expect(chain.some(run => run.continues)).toBe(true);
+    // The first half of a chain was observed; the stand was killed in the second.
+    await put(`old-runtime-on-port/${chain[0].run}/run.txt`, 'case=x\ncapture exit=0\n');
+    await put(`old-runtime-on-port/${chain[1].run}/run.txt`, 'case=x\n');
+    // A run that could not start, and a case observed in full.
+    await put(`tampered-manifest/${single[0].run}/run.txt`, 'case=x\nquit: {} finished=now\n');
+    for (const run of whole) await put(`wrong-target/${run.run}/run.txt`, 'capture exit=1\n');
+    const moved = setAsideUnobserved([...chain, ...single, ...whole], root);
+    expect(moved.sort()).toEqual(
+      [
+        ...chain.map(run => `old-runtime-on-port/${run.run}`),
+        `tampered-manifest/${single[0].run}`
+      ].sort()
+    );
+    // What was observed stays, whatever it observed; what was set aside is kept, elsewhere.
+    for (const run of whole)
+      expect(await readFile(path.join(root, 'wrong-target', run.run, 'run.txt'), 'utf8')).toContain(
+        'capture exit=1'
+      );
+    expect(evidenceReader(root).list('old-runtime-on-port')).toEqual([]);
+    expect(evidenceReader(root).list('_interrupted/old-runtime-on-port')).toHaveLength(2);
+    expect(setAsideUnobserved([...chain, ...single, ...whole], root)).toEqual([]);
+  });
+
+  it('keeps a continuation on the machine that ran its first half', () => {
+    const hosted = runsFor(['entitlement', 'apple-events']);
+    const split = shards(hosted, 4);
+    expect(split.flat()).toHaveLength(hosted.length);
+    for (const shard of split) {
+      const index = shard.findIndex(run => run.continues);
+      if (index < 0) continue;
+      expect(shard[index - 1]?.case).toBe(shard[index].case);
+    }
+    expect(selectRuns({ capabilities: 'entitlement,apple-events', shard: '2/4' })).toEqual(
+      split[1]
+    );
+    expect(() => selectRuns({ shard: '5/4' })).toThrow('QUALIFY_SHARD_INVALID');
+    expect(parseArguments(['run', '--sha=x', '--allow-incomplete'])).toEqual({
+      command: 'run',
+      options: { sha: 'x', 'allow-incomplete': true }
+    });
+  });
+});
+
+describe('qualification verdicts', () => {
+  const refusedManifest = () =>
+    probe({
+      actions: [{ action: 'check', status: 409, result: { error: 'APP_UPDATE_MANIFEST_INVALID' } }],
+      observations: [stage('idle', 1)]
+    });
+
+  it('passes a case only when every condition holds on its own evidence', async () => {
+    await put('tampered-manifest/r1-bad-signature/probe.json', refusedManifest());
+    await put(
+      'tampered-manifest/r1-bad-signature/fixture.ndjson',
+      lines([{ method: 'GET', path: '/stable.json' }])
+    );
+    expect(judgeCase('tampered-manifest', evidenceReader(root), SHA)).toMatchObject({
+      status: 'passed',
+      failed: []
+    });
+
+    // The same refusal, but the archive was fetched anyway.
+    await put(
+      'tampered-manifest/r1-bad-signature/fixture.ndjson',
+      lines([
+        { method: 'GET', path: '/stable.json' },
+        { method: 'GET', path: '/b.zip' }
+      ])
+    );
+    expect(judgeCase('tampered-manifest', evidenceReader(root), SHA)).toMatchObject({
+      status: 'not-passed',
+      failed: ['no_download']
+    });
+  });
+
+  it('refuses a run of another source and a run that never happened', async () => {
+    await put('tampered-manifest/r1-bad-signature/probe.json', {
+      ...refusedManifest(),
+      sourceSha: OTHER
+    });
+    expect(judgeCase('tampered-manifest', evidenceReader(root), SHA)).toMatchObject({
+      status: 'not-passed',
+      unbound: ['tampered-manifest/r1-bad-signature']
+    });
+    expect(judgeCase('disk-full', evidenceReader(root), SHA)).toMatchObject({
+      status: 'not-passed',
+      missing: ['disk-full/r1-below-free-bound']
+    });
+  });
+
+  it('judges the Windows case from the signed manifest and the regressions of this source', async () => {
+    const manifest = {
+      version: '1.9.0',
+      buildId: '1.9.0+200',
+      artifacts: {
+        'macos-arm64': { url: 'https://example.test/d/Soty-v1.9.0-macOS-arm64.dmg', sha256: 'a' },
+        'windows-x64': {
+          url: 'https://example.test/d/Soty-v1.9.0-Windows-x64.exe',
+          sha256: 'c'.repeat(64)
+        }
+      },
+      nativeUpdates: { 'macos-arm64': {}, 'macos-x64': {} }
+    };
+    const stated = windowsStatic(manifest, new Date(0));
+    expect(stated.split('\n')).toEqual([
+      '# windows-fallback static evidence 1970-01-01T00:00:00.000Z',
+      'release 1.9.0 1.9.0+200',
+      'artifacts: macos-arm64 windows-x64',
+      `windows artifact: Soty-v1.9.0-Windows-x64.exe ${'c'.repeat(64)}`,
+      'nativeUpdates targets: macos-arm64 macos-x64',
+      'windows in nativeUpdates: false',
+      ''
+    ]);
+    const judged = () => judgeCase('windows-fallback', evidenceReader(root), SHA);
+    await put('windows-fallback/static.txt', stated);
+    await put('windows-fallback/tests-windows.log', `5 passed\n\nexit=0 source=${SHA}\n`);
+    expect(judged()).toMatchObject({ status: 'passed', failed: [] });
+
+    // Regressions of another source, or failed ones, are not this release's.
+    await put('windows-fallback/tests-windows.log', `5 passed\n\nexit=0 source=${OTHER}\n`);
+    expect(judged().failed).toEqual(['regressions_pass']);
+    await put('windows-fallback/tests-windows.log', `1 failed\n\nexit=1 source=${SHA}\n`);
+    expect(judged().failed).toEqual(['regressions_pass']);
+    await put('windows-fallback/tests-windows.log', `5 passed\n\nexit=0 source=${SHA}\n`);
+
+    // A manifest that offers Windows a native update, or publishes no installer for it.
+    await put(
+      'windows-fallback/static.txt',
+      windowsStatic({ ...manifest, nativeUpdates: { 'windows-x64': {} } })
+    );
+    expect(judged().failed).toEqual(['no_native_update_for_windows']);
+    await put(
+      'windows-fallback/static.txt',
+      windowsStatic({
+        ...manifest,
+        artifacts: { 'macos-arm64': manifest.artifacts['macos-arm64'] }
+      })
+    );
+    expect(judged().failed).toEqual(['windows_installer_published']);
+  });
+
+  it('runs the Windows regressions on the source it stands in, and says how they ended', async () => {
+    const evidence = path.join(root, 'ev');
+    const asked: string[][] = [];
+    const spawn = (status: number) => (_command: string, args: string[]) => {
+      asked.push(args);
+      return { status, stdout: 'Tests  48 passed (48)\n', stderr: '' };
+    };
+    // A source without one of the files: said by name, and nothing is run.
+    for (const test of WINDOWS_FALLBACK_TESTS.slice(1)) await put(`src/${test}`, '');
+    const cwd = path.join(root, 'src');
+    expect(runWindowsTests({ sha: SHA, evidence, cwd, spawn: spawn(0) }).exit).toBe(1);
+    expect(asked).toEqual([]);
+    expect(await readFile(path.join(evidence, 'windows-fallback/tests-windows.log'), 'utf8')).toBe(
+      `missing ${WINDOWS_FALLBACK_TESTS[0]}\n\nexit=1 source=${SHA}\n`
+    );
+
+    await put(`src/${WINDOWS_FALLBACK_TESTS[0]}`, '');
+    expect(runWindowsTests({ sha: SHA, evidence, cwd, spawn: spawn(0) }).exit).toBe(0);
+    expect(asked[0].slice(0, 2 + WINDOWS_FALLBACK_TESTS.length)).toEqual([
+      'vitest',
+      'run',
+      ...WINDOWS_FALLBACK_TESTS
+    ]);
+    expect(await readFile(path.join(evidence, 'windows-fallback/tests-windows.log'), 'utf8')).toBe(
+      `Tests  48 passed (48)\n\nexit=0 source=${SHA}\n`
+    );
+    expect(runWindowsTests({ sha: SHA, evidence, cwd, spawn: spawn(1) }).exit).toBe(1);
+    expect(() => runWindowsTests({ sha: 'main', evidence, cwd, spawn: spawn(0) })).toThrow(
+      'QUALIFY_SHA_REQUIRED'
+    );
+
+    // Where it runs: a Linux machine, on the qualified source, with this ref's tool.
+    const workflow = await readFile('.github/workflows/qualify-macos-updates.yml', 'utf8');
+    const job = workflow.slice(workflow.indexOf('\n  windows-fallback:'));
+    expect(job).toContain('runs-on: ubuntu-latest');
+    expect(job).toContain('ref: ${{ inputs.source_sha }}');
+    expect(job).toContain(
+      'node ../harness/scripts/qualify/windows-fallback.mjs tests --sha="$SOURCE_SHA"'
+    );
+    expect(job).toContain('name: qualify-evidence-static');
+  });
+
+  it('never passes an empty evidence root, and leaves the reviewed case to a person', () => {
+    const verdicts = judgeAll(root, SHA);
+    expect(Object.keys(verdicts)).toEqual([...NATIVE_UPDATE_QUALIFICATION_CASES]);
+    for (const [name, verdict] of Object.entries(verdicts))
+      expect(verdict.status).toBe(REVIEWED_CASES.includes(name) ? 'review-required' : 'not-passed');
+  });
+
+  it('calls Intel evidence native only for an x64 build on an Intel processor', async () => {
+    const updated = probe({
+      finalBundleBuildId: B,
+      actions: [{ action: 'upload-finished', status: 200 }],
+      observations: [stage('native_ready', 5)]
+    });
+    await put('_intel/r1-x64-a-to-b/probe.json', updated);
+    await put(
+      '_intel/r1-x64-a-to-b/run.txt',
+      `host: arm64 macOS 15.5 load 1.00\ninstalled ${A} aaaaaaaa macos-x64\n`
+    );
+    expect(judgeIntel(evidenceReader(root), SHA)).toMatchObject({
+      status: 'not-passed',
+      failed: ['on_intel_processor']
+    });
+    await put(
+      '_intel/r1-x64-a-to-b/run.txt',
+      `host: x64 macOS 15.5 load 1.00\ninstalled ${A} aaaaaaaa macos-x64\n`
+    );
+    expect(judgeIntel(evidenceReader(root), SHA).status).toBe('passed');
+  });
+});
+
+describe('qualification record', () => {
+  const passingManifestCase = async () => {
+    await put(
+      'tampered-manifest/r1-bad-signature/probe.json',
+      probe({
+        actions: [
+          { action: 'check', status: 409, result: { error: 'APP_UPDATE_MANIFEST_INVALID' } }
+        ],
+        observations: [stage('idle', 1)]
+      })
+    );
+    await put(
+      'tampered-manifest/r1-bad-signature/fixture.ndjson',
+      lines([{ method: 'GET', path: '/stable.json' }])
+    );
+  };
+
+  it('seals what was judged and notices evidence changed or added afterwards', async () => {
+    await passingManifestCase();
+    await put('tampered-manifest/r1-bad-signature/.stop-fixture', '');
+    await put('tampered-manifest/r1-bad-signature/outputs/big.mp4', 'media');
+    const sealed = sealCase(root, 'tampered-manifest', SHA);
+    expect(sealed.status).toBe('passed');
+    expect(sealed.evidenceSha256).toMatch(/^[a-f0-9]{64}$/u);
+    expect(evidenceFiles(path.join(root, 'tampered-manifest'))).toEqual([
+      'r1-bad-signature/fixture.ndjson',
+      'r1-bad-signature/probe.json'
+    ]);
+    expect(verifySealedCase(root, 'tampered-manifest').ok).toBe(true);
+
+    await put('tampered-manifest/r1-bad-signature/fixture.ndjson', lines([]));
+    expect(verifySealedCase(root, 'tampered-manifest')).toMatchObject({
+      ok: false,
+      changed: ['r1-bad-signature/fixture.ndjson']
+    });
+    await passingManifestCase();
+    await put('tampered-manifest/r1-bad-signature/extra.txt', 'later');
+    expect(verifySealedCase(root, 'tampered-manifest')).toMatchObject({
+      ok: false,
+      added: ['r1-bad-signature/extra.txt']
+    });
+  });
+
+  it('takes the reviewed case only from a written review', async () => {
+    expect(sealCase(root, 'recovery-claim', SHA).status).toBe('not-passed');
+    await put('recovery-claim/r1-claimed-work/probe.json', probe());
+    await put('_reviews/recovery-claim.txt', 'looks fine to me');
+    expect(sealCase(root, 'recovery-claim', SHA).status).toBe('not-passed');
+    await put('_reviews/recovery-claim.txt', 'PASSED (review). Claimed work held the update.');
+    const sealed = sealCase(root, 'recovery-claim', SHA);
+    expect(sealed.status).toBe('passed');
+    const manifest = JSON.parse(
+      await readFile(path.join(root, 'recovery-claim/manifest.json'), 'utf8')
+    );
+    expect(manifest.judgedBy).toBe('review');
+    // A review of nothing is not a pass either.
+    await rm(path.join(root, 'recovery-claim/r1-claimed-work'), { recursive: true });
+    await rm(path.join(root, 'recovery-claim/manifest.json'));
+    expect(sealCase(root, 'recovery-claim', SHA).status).toBe('not-passed');
+  });
+
+  it('counts a latency sample only from one acknowledged attempt', async () => {
+    const receipts = (attempt: string) =>
+      [
+        ['preparing', 1000],
+        ['prepared', 4000],
+        ['consented', 5000],
+        ['drained', 5100],
+        ['native_ready', 15_000],
+        ['ui_visible', 16_100]
+      ].map(([name, at], index) => ({
+        stage: name,
+        recordedAtMs: at,
+        attemptId: index === 5 ? attempt : 'one',
+        ...(name === 'ui_visible' ? { uiSuccess: true } : {})
+      }));
+    const sample = async (run: string, attempt: string, acknowledged: boolean) => {
+      const history = receipts(attempt);
+      for (const [index, receipt] of history.entries())
+        await put(`latency/${run}/native/history/${String(index).padStart(3, '0')}.json`, receipt);
+      await put(
+        `latency/${run}/ui/ui-events.ndjson`,
+        lines(
+          acknowledged
+            ? [{ event: 'response', path: '/api/app-update/ack-visible', status: 202 }]
+            : []
+        )
+      );
+    };
+    await sample('s01', 'one', true);
+    await sample('s02', 'two', true);
+    await sample('s03', 'one', false);
+    const latency = latencySamples(root);
+    expect(latency.samples).toEqual([
+      expect.objectContaining({
+        run: 's01',
+        readyMs: 11_000,
+        workMs: 100,
+        downloadMs: 3000,
+        osConsentMs: 0
+      })
+    ]);
+    expect(latency.rejected.map(entry => entry.run)).toEqual(['s02', 's03']);
+  });
+
+  it('collects runs observed elsewhere without replacing one already here', async () => {
+    await put('in/qualify-evidence-arm64-1/disk-full/r1-below-free-bound/probe.json', probe());
+    await put(
+      'in/qualify-evidence-arm64-1/flush-failure/r1-state-dir-read-only/probe.json',
+      probe()
+    );
+    await put('ev/flush-failure/r1-state-dir-read-only/probe.json', probe({ launches: 7 }));
+    const result = collectEvidence(path.join(root, 'in'), path.join(root, 'ev'), 'hosted run 1');
+    expect(result).toEqual({
+      taken: ['disk-full/r1-below-free-bound'],
+      refused: ['flush-failure/r1-state-dir-read-only']
+    });
+    const kept = JSON.parse(
+      await readFile(path.join(root, 'ev/flush-failure/r1-state-dir-read-only/probe.json'), 'utf8')
+    );
+    expect(kept.launches).toBe(7);
+    expect(JSON.parse(await readFile(path.join(root, 'ev/origins.json'), 'utf8'))).toEqual({
+      'disk-full': 'hosted run 1 (qualify-evidence-arm64-1)'
+    });
+
+    // A case that rests on files, not runs, brings them loose: taken the same way.
+    await put('more/qualify-evidence-static/windows-fallback/tests-windows.log', 'exit=0\n');
+    await put('ev/windows-fallback/static.txt', 'kept');
+    await put('more/qualify-evidence-static/windows-fallback/static.txt', 'replaced?');
+    expect(collectEvidence(path.join(root, 'more'), path.join(root, 'ev'), 'hosted run 2')).toEqual(
+      { taken: ['windows-fallback/tests-windows.log'], refused: ['windows-fallback/static.txt'] }
+    );
+    expect(await readFile(path.join(root, 'ev/windows-fallback/static.txt'), 'utf8')).toBe('kept');
+    expect(await readFile(path.join(root, 'ev/windows-fallback/tests-windows.log'), 'utf8')).toBe(
+      'exit=0\n'
+    );
+  });
+
+  it('refuses to assemble a record with a case not passed', async () => {
+    await passingManifestCase();
+    expect(() =>
+      assembleRecord({
+        root,
+        sourceSha: SHA,
+        release: { version: '1.9.0', buildId: 'x', channel: 'next' },
+        trust: [],
+        intelEvidence: 'static-intel-user-feedback-v1',
+        host: 'test'
+      })
+    ).toThrow('NATIVE_UPDATE_QUALIFICATION_REQUIRED');
+    const report = assembleRecord({
+      root,
+      sourceSha: SHA,
+      release: { version: '1.9.0', buildId: 'x', channel: 'next' },
+      trust: [],
+      intelEvidence: 'static-intel-user-feedback-v1',
+      host: 'test',
+      allowIncomplete: true
+    });
+    expect(report.accepted).toBe(false);
+    expect(report.notPassed).toHaveLength(NATIVE_UPDATE_QUALIFICATION_CASES.length - 1);
+    expect(report.notPassed).not.toContain('tampered-manifest');
+  });
+
+  it('reads a trust proof from what the system tools said, not from a claim', () => {
+    const descriptor = { publisherTeamId: 'TEAM123456', archive: { sha256: 'c'.repeat(64) } };
+    const text = [
+      `archive ${'c'.repeat(64)}`,
+      'Soty.app: satisfies its Designated Requirement',
+      'CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+7',
+      'Authority=Developer ID Application: <redacted>',
+      'Notarization Ticket=stapled',
+      'source=Notarized Developer ID',
+      'The validate action worked!',
+      'The validate action worked!'
+    ].join('\n');
+    expect(readProof(text, descriptor, 'TEAM123456')).toEqual({
+      developerId: true,
+      notarized: true,
+      stapled: true,
+      packageSha256: 'c'.repeat(64)
+    });
+    expect(readProof(text, descriptor, 'OTHERTEAM1').developerId).toBe(false);
+    expect(
+      readProof(
+        text.replace('source=Notarized Developer ID', 'source=Developer ID'),
+        descriptor,
+        'TEAM123456'
+      ).notarized
+    ).toBe(false);
+    expect(
+      readProof(
+        text.replace(`archive ${'c'.repeat(64)}`, `archive ${'d'.repeat(64)}`),
+        descriptor,
+        'TEAM123456'
+      ).packageSha256
+    ).toBe('');
+  });
+});
+
+/**
+ * Fixture builds made on hosted Macs. The repository is public: what a hosted
+ * build is given is public halves only, and what it makes is unfinished until
+ * the release machine signs it.
+ */
+describe('hosted fixture builds', () => {
+  const entitlementKey = `${'A'.repeat(122)}==`;
+  const publishableKey = `eyJ${'a'.repeat(60)}.b-c_d`;
+
+  it('takes the two public beta settings and nothing else of the profile', () => {
+    const env = [
+      'SUPABASE_SERVICE_ROLE_KEY=never-read',
+      `AGENT_ENTITLEMENT_PUBLIC_KEY=${entitlementKey}`,
+      'VITE_GOOGLE_PICKER_API_KEY=never-read-either',
+      `VITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`
+    ].join('\n');
+    const settings = buildSettings(env);
+    expect(settings).toEqual({
+      AGENT_ENTITLEMENT_PUBLIC_KEY: entitlementKey,
+      VITE_SUPABASE_PUBLISHABLE_KEY: publishableKey
+    });
+    const file = fixtureEnvFile(settings);
+    expect(file).not.toContain('never-read');
+    expect(file.split('\n').map(line => line.split('=')[0])).toEqual([
+      'VITE_SUPABASE_URL',
+      'VITE_SUPABASE_PUBLISHABLE_KEY',
+      'VITE_TEAM_DIRECT_ADD_MODE',
+      'AGENT_ENTITLEMENT_PUBLIC_KEY',
+      ''
+    ]);
+    // A fixture talks to a loopback stack and to nothing else.
+    expect(file).toContain('VITE_SUPABASE_URL=http://127.0.0.1:54321\n');
+  });
+
+  it('refuses a profile without the public key, a private key in its place, and a file that is not settings', () => {
+    expect(() => buildSettings(`VITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`)).toThrow(
+      'QUALIFY_BETA_SETTING_INVALID AGENT_ENTITLEMENT_PUBLIC_KEY'
+    );
+    expect(() =>
+      buildSettings(
+        `AGENT_ENTITLEMENT_PUBLIC_KEY=-----BEGIN PRIVATE KEY-----\nVITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`
+      )
+    ).toThrow('QUALIFY_BETA_SETTING_INVALID AGENT_ENTITLEMENT_PUBLIC_KEY');
+    // What a hosted Mac writes into .env.beta is checked again there: a line break in a
+    // value would be a second setting.
+    expect(() =>
+      fixtureEnvFile({
+        AGENT_ENTITLEMENT_PUBLIC_KEY: entitlementKey,
+        VITE_SUPABASE_PUBLISHABLE_KEY: `${publishableKey}\nVITE_LOCAL_DEV_AUTH=true`
+      })
+    ).toThrow('QUALIFY_BETA_SETTING_INVALID VITE_SUPABASE_PUBLISHABLE_KEY');
+    expect(() => fixtureEnvFile(undefined)).toThrow('QUALIFY_BETA_SETTING_INVALID');
+  });
+
+  it('lays the flat runtime inputs out as the app the beta packager borrows from', async () => {
+    const names = {
+      NODE_BINARY: 'bin/node',
+      FFMPEG_BINARY: 'bin/ffmpeg',
+      FFPROBE_BINARY: 'bin/ffprobe',
+      WHISPER_BINARY: 'bin/whisper-cli',
+      WHISPER_VAD_MODEL: 'models/ggml-silero-v5.1.2.bin',
+      FFMPEG_SOURCE_ARCHIVE: 'sources/ffmpeg-7.1.1.tar.xz',
+      X264_SOURCE_ARCHIVE: 'sources/x264-source.tar.gz'
+    };
+    const env: Record<string, string> = {};
+    for (const [name, relative] of Object.entries(names)) {
+      await put(`inputs/${relative}`, name);
+      env[name] = path.join(root, 'inputs', relative);
+    }
+    const source = runtimeSource(env, path.join(root, 'source'));
+    expect(source).toBe(path.join(root, 'source'));
+    for (const relative of [
+      'runtime/node',
+      'runtime/bin/ffmpeg',
+      'runtime/bin/ffprobe',
+      'runtime/bin/whisper-cli',
+      'runtime/models/ggml-silero-v5.1.2.bin',
+      'licenses/sources/ffmpeg-7.1.1.tar.xz',
+      'licenses/sources/x264-source.tar.gz'
+    ])
+      expect(
+        (await readFile(path.join(source, 'Contents/Resources', relative), 'utf8')).length
+      ).toBeGreaterThan(0);
+    const partial = Object.fromEntries(
+      Object.entries(env).filter(([name]) => name !== 'NODE_BINARY')
+    );
+    expect(() => runtimeSource(partial, path.join(root, 'other'))).toThrow(
+      'QUALIFY_RUNTIME_INPUT_MISSING NODE_BINARY'
+    );
+    // An app-shaped set is used where it is, with its own provenance file.
+    expect(runtimeSource({ MACOS_RUNTIME_INPUT_ROOT: path.join(root, 'inputs') }, '/unused')).toBe(
+      path.join(root, 'inputs')
+    );
+  });
+
+  it('leaves a fixture unfinished only on a hosted Mac, and only when the release machine signs', async () => {
+    const packager = await readFile('scripts/package-beta-mac.sh', 'utf8');
+    expect(packager).toContain(
+      '[[ "${SOTY_MACOS_FINAL_SIGNER:-}" == release-machine && "${GITHUB_ACTIONS:-}" == true ]] && finished_elsewhere=true'
+    );
+    // Everywhere else a fixture is signed by the Developer ID and described, as before.
+    expect(packager).toContain(
+      'if [[ -n "${SOTY_UPDATE_FIXTURE_ORIGIN:-}" && "$finished_elsewhere" == false ]]; then\n  zsh scripts/sign-mac-app.sh "$app" > "$root/signing.json"'
+    );
+    expect(packager).toContain(
+      'if [[ -n "${SOTY_UPDATE_FIXTURE_ORIGIN:-}" && "$finished_elsewhere" == false ]]; then\n  node scripts/sign-native-update.mjs "$archive" "$app" "macos-$arch" beta'
+    );
+    // A given build number is for fixtures only.
+    expect(packager).toContain(
+      '[[ -n "${SOTY_UPDATE_FIXTURE_ORIGIN:-}" && "$SOTY_FIXTURE_BUILD_NUMBER" == <1700000000-4102444800> ]]'
+    );
+    const finisher = await readFile('scripts/qualify/finish-fixtures.sh', 'utf8');
+    for (const guard of [
+      'com.wishly.beta',
+      'SotyUpdateFixtureOrigin',
+      'SotyNativeUpdatesEnabled',
+      'FIXTURE_FINISH_FOREIGN_ENTITLEMENT_KEY'
+    ])
+      expect(finisher).toContain(guard);
+    // The settings of a hosted build never come as inputs: an input is printed in a public log.
+    const workflow = await readFile('.github/workflows/qualify-fixture-builds.yml', 'utf8');
+    expect(workflow).not.toMatch(/inputs\.(?:entitlement|supabase)/u);
+    expect(workflow).toContain('fixtures-release.mjs build-env --tag="$FIXTURES" --out=.env.beta');
+    expect(finisher.indexOf('chain-macos-signing.mjs check')).toBeGreaterThan(-1);
+    expect(finisher.indexOf('chain-macos-signing.mjs check')).toBeLessThan(
+      finisher.indexOf('zsh "$signing/scripts/sign-mac-app.sh"')
+    );
+  });
+});
+
+/**
+ * One command from nothing to the record. What it must never do: start a phase
+ * before what it stands on, dispatch a hosted run twice, or call a qualification
+ * finished with a phase failed.
+ */
+describe('qualification of a release, as one command', () => {
+  const options = {
+    sha: SHA,
+    ref: 'release/1.9.0',
+    version: '1.9.0',
+    'build-id': '1.9.0+200',
+    'record-dir': '',
+    env: '/elsewhere/.env.beta'
+  };
+  const quiet = () => undefined;
+  const noWait = async () => undefined;
+
+  /** Stands in for gh, node and zsh: answers as they do, and writes down what was asked. */
+  type Said = string | Error | undefined;
+  const stand = (overrides: (line: string) => Said | Promise<Said> = () => undefined) => {
+    const asked: string[] = [];
+    const run = async (file: string, args: string[]) => {
+      const line = [path.basename(file), ...args].join(' ');
+      asked.push(line);
+      const special = await overrides(line);
+      if (special instanceof Error) throw special;
+      if (special !== undefined) return special;
+      if (line.startsWith('gh run list')) {
+        const workflow = /--workflow=(\S+)/u.exec(line)?.[1];
+        // The run a dispatch started carries the name its workflow gives it.
+        const dispatched =
+          [...asked].reverse().find(entry => entry.startsWith('gh workflow run')) ?? '';
+        const tag = /fixtures=(\S+)/u.exec(dispatched)?.[1];
+        return JSON.stringify([
+          {
+            databaseId: workflow === 'qualify-fixture-builds.yml' ? 111 : 222,
+            createdAt: new Date().toISOString(),
+            displayTitle:
+              workflow === 'qualify-fixture-builds.yml'
+                ? `qualify fixtures ${SHA}`
+                : `qualify ${tag}`
+          }
+        ]);
+      }
+      if (line.startsWith('gh run view'))
+        return JSON.stringify({ status: 'completed', conclusion: 'success' });
+      if (line.startsWith('gh run download')) {
+        // As gh does: the artifacts appear in the directory it was given.
+        await mkdir(args[args.length - 1], { recursive: true });
+        return '';
+      }
+      if (line.includes('qualify.mjs collect'))
+        return JSON.stringify({ taken: ['a/r1'], refused: [] });
+      if (line.includes('qualify.mjs record'))
+        return JSON.stringify({ accepted: true, notPassed: [], refusal: null, p95ReadyMs: 14000 });
+      return '';
+    };
+    return { asked, run };
+  };
+  const go = (run: ReturnType<typeof stand>['run'], extra: Record<string, unknown> = {}) =>
+    runQualification({
+      // A Mac that is free for the local half, unless a test says otherwise.
+      options: { ...options, local: true, 'record-dir': path.join(root, 'records'), ...extra },
+      root: path.join(root, 'q'),
+      run,
+      log: quiet,
+      sleep: noWait,
+      portBusy: async () => false
+    });
+
+  it('starts only what stands on finished ground', () => {
+    expect(planPhases({}, { packages: false }).start).toEqual(['open']);
+    const built = {
+      open: { status: 'done' },
+      build: { status: 'done' },
+      finish: { status: 'done' }
+    };
+    // The hosted and the local scenarios run side by side, and so do the trust proofs.
+    const free = { packages: true, local: true };
+    expect(planPhases(built, free).start).toEqual(['upload', 'local', 'trust']);
+    expect(planPhases(built, { packages: false, local: true }).waiting.trust).toContain(
+      '--packages'
+    );
+    // While the release still works on this Mac, only what a hosted Mac does can start.
+    expect(planPhases({}, { packages: false }).start).toEqual(['open']);
+    const hostedBuilt = { open: { status: 'done' }, build: { status: 'done' } };
+    expect(planPhases(hostedBuilt, { packages: true })).toMatchObject({
+      start: ['trust'],
+      waiting: { finish: 'this Mac, free of the release (--local)' }
+    });
+    expect(planPhases(built, { packages: false }).start).toEqual(['upload']);
+    expect(planPhases(built, { packages: false }).waiting.local).toContain('--local');
+    // Every phase stands on phases that exist, and the order of the table can be walked.
+    const seen = new Set<string>();
+    for (const [name, { after }] of Object.entries(PHASES)) {
+      for (const other of after) expect(seen.has(other)).toBe(true);
+      seen.add(name);
+    }
+  });
+
+  it('gives this Mac exactly the runs a hosted Mac cannot take', () => {
+    const hosted = runsFor([...HOSTED_CAPABILITIES]);
+    const local = localRuns();
+    expect(local).not.toContain(INTEL_RUN);
+    expect(hosted.filter(run => local.includes(run))).toEqual([]);
+    expect(hosted.length + local.length + 1).toBe(allRuns().length);
+  });
+
+  it('walks every phase once, hosted and local side by side, and names the record', async () => {
+    const { asked, run } = stand();
+    const result = await go(run, { packages: path.join(root, 'packages') });
+    expect(result.finished).toBe(true);
+    expect(result.failed).toEqual([]);
+    const state = readState(path.join(root, 'q'));
+    expect(Object.keys(PHASES).every(name => state.phases[name].status === 'done')).toBe(true);
+    expect(state.phases.record.record).toBe(
+      path.join(root, 'records', `qualification-${SHA.slice(0, 8)}.json`)
+    );
+    // Each hosted workflow was dispatched once, with the draft the first phase opened.
+    const dispatches = asked.filter(line => line.startsWith('gh workflow run'));
+    expect(dispatches).toHaveLength(2);
+    expect(dispatches[0]).toContain(`-f source_sha=${SHA} -f fixtures=${state.phases.open.tag}`);
+    expect(dispatches[1]).toContain(`-f fixtures=${state.phases.open.tag} -f source_sha=${SHA}`);
+    // No setting of the beta profile travels in a dispatch.
+    expect(dispatches.join(' ')).not.toMatch(/entitlement|publishable/u);
+    // The draft is deleted only after the last run that could need it.
+    const position = (text: string) => asked.findIndex(line => line.includes(text));
+    expect(position('fixtures-release.mjs delete')).toBeGreaterThan(
+      position('qualify.mjs collect')
+    );
+    expect(asked.filter(line => line.includes('qualify.mjs run'))).toHaveLength(2);
+    // Given again, a finished qualification asks for nothing.
+    const again = stand();
+    expect((await go(again.run, { packages: path.join(root, 'packages') })).finished).toBe(true);
+    expect(again.asked).toEqual([]);
+  });
+
+  it('keeps what was done when a phase fails, and does not dispatch a run twice', async () => {
+    const first = stand(line =>
+      line.includes('finish-fixtures.sh') ? new Error('NOTARY_REJECTED') : undefined
+    );
+    const stopped = await go(first.run);
+    expect(stopped.finished).toBe(false);
+    expect(stopped.failed).toEqual(['finish']);
+    const state = readState(path.join(root, 'q'));
+    expect(state.phases.build).toMatchObject({ status: 'done', runId: '111' });
+    expect(state.phases.finish).toMatchObject({ status: 'failed', error: 'NOTARY_REJECTED' });
+    expect(describeState(state).join('\n')).toContain('finish   FAILED NOTARY_REJECTED');
+    // Nothing that stands on the failed phase was started.
+    expect(first.asked.some(line => line.includes('fixtures-release.mjs create'))).toBe(false);
+
+    const second = stand();
+    const resumed = await go(second.run);
+    // The builds are not asked for again; the walk goes on from the phase that failed.
+    expect(second.asked.filter(line => line.includes('qualify-fixture-builds.yml'))).toEqual([]);
+    expect(second.asked[0]).toContain('finish-fixtures.sh');
+    // Without the release's packages the trust proofs wait, and so does the record.
+    expect(resumed.finished).toBe(false);
+    expect(resumed.failed).toEqual([]);
+    expect(resumed.waiting.trust).toContain('--packages');
+    expect(resumed.waiting.record).toBe('after trust');
+  });
+
+  it('leaves a refused record open and says which cases it names', async () => {
+    const { run } = stand(line =>
+      line.includes('qualify.mjs record')
+        ? Object.assign(new Error('exit 1'), {
+            stdout: JSON.stringify({
+              accepted: false,
+              refusal: 'NATIVE_UPDATE_QUALIFICATION_CASE_NOT_PASSED',
+              notPassed: ['recovery-claim']
+            })
+          })
+        : undefined
+    );
+    const result = await go(run, { packages: path.join(root, 'packages') });
+    expect(result.failed).toEqual(['record']);
+    const state = readState(path.join(root, 'q'));
+    expect(state.phases.record.report.notPassed).toEqual(['recovery-claim']);
+    expect(state.phases.record.error).toContain('recovery-claim');
+    expect(state.phases.record.record).toBeUndefined();
+  });
+
+  it('asks GitHub once for a hosted run, even when it was killed between asking and finding', async () => {
+    // The first walk asks, and dies before the run shows up in the list.
+    const first = stand(line => (line.startsWith('gh run list') ? '[]' : undefined));
+    const stopped = await go(first.run);
+    expect(stopped.failed).toEqual(['build']);
+    expect(first.asked.filter(line => line.startsWith('gh workflow run'))).toHaveLength(1);
+    const asked = readState(path.join(root, 'q')).phases.build.askedAt;
+    expect(typeof asked).toBe('number');
+
+    // The second finds the run the first one started, and does not start another.
+    const second = stand();
+    await go(second.run);
+    expect(
+      second.asked.filter(
+        line => line.startsWith('gh workflow run') && line.includes(QUALIFY_WORKFLOWS.builds)
+      )
+    ).toEqual([]);
+    expect(readState(path.join(root, 'q')).phases.build).toMatchObject({
+      status: 'done',
+      runId: '111',
+      askedAt: asked
+    });
+  });
+
+  it('asks for new fixture builds when the hosted build itself failed', async () => {
+    const first = stand(line =>
+      line.startsWith('gh run view 111')
+        ? JSON.stringify({ status: 'completed', conclusion: 'failure' })
+        : undefined
+    );
+    const stopped = await go(first.run);
+    expect(stopped.failed).toEqual(['build']);
+    const build = readState(path.join(root, 'q')).phases.build;
+    expect(build.error).toBe('QUALIFY_RELEASE_BUILDS_FAILURE');
+    expect(build.failedRuns).toEqual(['111']);
+    expect(build.runId).toBeUndefined();
+    const second = stand();
+    await go(second.run);
+    expect(
+      second.asked.filter(
+        line => line.startsWith('gh workflow run') && line.includes(QUALIFY_WORKFLOWS.builds)
+      )
+    ).toHaveLength(1);
+  });
+
+  it('keeps a state file a watcher can read without knowing the phases', async () => {
+    const file = path.join(root, 'q');
+    // Seen from inside a phase: the walk is alive, and says what cannot start and why.
+    const snapshots: NonNullable<ReturnType<typeof readState>>[] = [];
+    const first = stand(line => {
+      if (line.includes('finish-fixtures.sh')) snapshots.push(readState(file));
+      return undefined;
+    });
+    const waited = await go(first.run);
+    expect(waited.finished).toBe(false);
+    const [during] = snapshots;
+    expect(Object.keys(during.phases)).toEqual(Object.keys(PHASES));
+    expect(during.result).toBeNull();
+    expect(during.walker.pid).toBe(process.pid);
+    expect(during.phases.finish.status).toBe('running');
+    expect(during.phases.finish.waiting).toBeUndefined();
+    expect(during.phases.upload).toMatchObject({ status: 'pending', waiting: 'after finish' });
+    expect(during.phases.trust).toMatchObject({
+      status: 'pending',
+      waiting: "the release's Mac packages (--packages)",
+      expectedSeconds: PHASES.trust.expectedSeconds
+    });
+
+    // After it: every phase is there, and the walk says how it ended and why.
+    const after = readState(file);
+    expect(Object.keys(after.phases)).toEqual(Object.keys(PHASES));
+    expect(after.phases.hosted.status).toBe('done');
+    expect(after.phases.hosted.waiting).toBeUndefined();
+    expect(after.phases.record).toMatchObject({ status: 'pending', waiting: 'after trust' });
+    expect(after.result.exitCode).toBe(2);
+    expect(after.result.reason).toContain('trust waits for');
+    expect(Date.parse(after.updatedAt)).toBeGreaterThanOrEqual(Date.parse(after.walker.startedAt));
+
+    // A phase that failed says so in the result; the next walk clears the result first.
+    const second = stand(line =>
+      line.includes('qualify.mjs trust') ? new Error('TRUST_PACKAGE_UNSIGNED') : undefined
+    );
+    await go(second.run, { packages: path.join(root, 'packages') });
+    expect(readState(file).result).toMatchObject({
+      exitCode: 1,
+      reason: 'trust: TRUST_PACKAGE_UNSIGNED'
+    });
+    const third = stand();
+    await go(third.run, { packages: path.join(root, 'packages') });
+    const done = readState(file);
+    expect(done.result.exitCode).toBe(0);
+    expect(done.result.reason).toContain(`qualification-${SHA.slice(0, 8)}.json`);
+    expect(done.phases.trust.error).toBeUndefined();
+  });
+
+  it('strips the bundled node while it is still signed, as the production packager does', async () => {
+    // The second hosted fixture build stopped here on all five builds: on macOS 15 a file
+    // codesign has unsigned is one strip refuses. The production packager had met it first.
+    for (const script of [
+      'scripts/package-beta-mac.sh',
+      'scripts/package-dev-mac.sh',
+      'scripts/package-mac.sh'
+    ]) {
+      const packager = await readFile(script, 'utf8');
+      const runtime = '"$app/Contents/Resources/runtime/node"';
+      const stripped = packager.indexOf(`/usr/bin/strip -x ${runtime}`);
+      const unsigned = packager.indexOf(`codesign --remove-signature ${runtime}`);
+      expect(stripped).toBeGreaterThan(-1);
+      expect(unsigned).toBeGreaterThan(stripped);
+    }
+  });
+
+  it('deletes a draft without asking gh to clean up a tag a draft never has', async () => {
+    // `gh release delete --cleanup-tag` deletes a draft and then fails on its missing tag:
+    // twice a qualification's draft was gone while its deletion was reported as failed.
+    const tool = await readFile('scripts/qualify/fixtures-release.mjs', 'utf8');
+    expect(tool).not.toContain("'--cleanup-tag'");
+    expect(tool).toContain("if (existed) gh(['release', 'delete', tag, '--yes']);");
+    expect(tool).toContain('const tagRemoved = removeTag(tag);');
+  });
+
+  it('finds a published package where a release keeps it, and refuses to guess', async () => {
+    const packages = path.join(root, 'release');
+    await put('release/Soty-v1.9.0-macOS-arm64.zip', 'a');
+    await put('release/x64/Soty-v1.9.0-macOS-x64.zip', 'b');
+    await put('release/x64/Soty-v1.9.0-macOS-x64.dmg', 'c');
+    await put('release/.trust-old/Soty-v1.9.0-macOS-x64.dmg', 'stale');
+    expect(publishedFile(packages, 'Soty-v1.9.0-macOS-arm64.zip')).toMatch(
+      /release\/Soty-v1\.9\.0-macOS-arm64\.zip$/u
+    );
+    expect(publishedFile(packages, 'Soty-v1.9.0-macOS-x64.dmg')).toMatch(
+      /release\/x64\/Soty-v1\.9\.0-macOS-x64\.dmg$/u
+    );
+    expect(() => publishedFile(packages, 'Soty-v1.9.0-macOS-arm64.dmg')).toThrow(
+      'QUALIFY_TRUST_PACKAGE_MISSING Soty-v1.9.0-macOS-arm64.dmg'
+    );
+    await put('release/arm64/Soty-v1.9.0-macOS-arm64.zip', 'another');
+    expect(() => publishedFile(packages, 'Soty-v1.9.0-macOS-arm64.zip')).toThrow(
+      'QUALIFY_TRUST_PACKAGE_AMBIGUOUS Soty-v1.9.0-macOS-arm64.zip'
+    );
+  });
+
+  it('does only the hosted builds while the release still works on this Mac', async () => {
+    const first = stand();
+    const early = await go(first.run, { local: false });
+    expect(early.failed).toEqual([]);
+    expect(first.asked.some(line => line.includes('finish-fixtures.sh'))).toBe(false);
+    expect(first.asked.some(line => line.includes('qualify.mjs'))).toBe(false);
+    const state = readState(path.join(root, 'q'));
+    expect(state.phases.build.status).toBe('done');
+    expect(state.phases.finish).toMatchObject({
+      status: 'pending',
+      waiting: 'this Mac, free of the release (--local)'
+    });
+    expect(state.result.exitCode).toBe(2);
+    expect(state.result.reason).toContain('finish waits for this Mac');
+
+    // The release is over: the same command, with what it now has, goes to the record.
+    const second = stand();
+    const late = await go(second.run, { packages: path.join(root, 'packages') });
+    expect(late.finished).toBe(true);
+    expect(second.asked.some(line => line.startsWith('gh workflow run'))).toBe(true);
+    expect(
+      second.asked.some(
+        line => line.startsWith('gh workflow run') && line.includes(QUALIFY_WORKFLOWS.builds)
+      )
+    ).toBe(false);
+  });
+
+  it('lets one walk of a qualification live, and takes over what a dead one left', async () => {
+    const file = path.join(root, 'q');
+    await go(stand().run, { only: 'open' });
+    const before = await readFile(path.join(file, 'state.json'), 'utf8');
+
+    // Another walk holds it, and is alive: nothing is asked, nothing is written.
+    await mkdir(path.join(file, 'walk.lock'), { recursive: true });
+    await writeFile(path.join(file, 'walk.lock', 'pid'), '4242\n');
+    const refused = stand();
+    await expect(
+      runQualification({
+        options: { ...options, 'record-dir': path.join(root, 'records') },
+        root: file,
+        run: refused.run,
+        log: quiet,
+        sleep: noWait,
+        portBusy: async () => false,
+        walkerAlive: (pid: number) => pid === 4242,
+        stopWalker: async () => {
+          throw new Error('a walk with as much as this one is never stopped');
+        }
+      })
+    ).rejects.toThrow('QUALIFY_RELEASE_ALREADY_WALKING 4242');
+    expect(refused.asked).toEqual([]);
+    expect(await readFile(path.join(file, 'state.json'), 'utf8')).toBe(before);
+
+    // That walk died: its lock is taken over, and given back at the end.
+    const taken = stand();
+    const result = await runQualification({
+      options: { ...options, local: true, 'record-dir': path.join(root, 'records') },
+      root: file,
+      run: taken.run,
+      log: quiet,
+      sleep: noWait,
+      portBusy: async () => false,
+      walkerAlive: () => false,
+      stopWalker: async () => {
+        throw new Error('a dead walk is not stopped');
+      }
+    });
+    expect(result.failed).toEqual([]);
+    expect(taken.asked.length).toBeGreaterThan(0);
+    expect(evidenceReader(file).list('walk.lock')).toEqual([]);
+    // And the lock itself: held is held, given back is free.
+    const giveBack = await takeWalk(file, { alive: () => true, stop: async () => undefined });
+    giveBack();
+    expect(evidenceReader(file).list('walk.lock')).toEqual([]);
+  });
+
+  it('signals nothing that is not a walk of a qualification, whatever a lock file names', async () => {
+    // The stop that is used outside tests looks at the process itself before any signal.
+    const source = await readFile('scripts/qualify/qualify-release.mjs', 'utf8');
+    const stop = source.slice(
+      source.indexOf('async function realStopWalker(pid) {'),
+      source.indexOf('export async function takeWalk(')
+    );
+    expect(stop.indexOf('if (!alive(pid)) return;')).toBeGreaterThan(0);
+    expect(stop.indexOf('if (!alive(pid)) return;')).toBeLessThan(stop.indexOf('process.kill('));
+    expect(stop).toContain('const alive = realWalkerAlive;');
+  });
+
+  it('lets the walk that brings this Mac take the place of one that only waits for hosted Macs', async () => {
+    const file = path.join(root, 'q');
+    await go(stand().run, { only: 'open' });
+    const hold = async (local: boolean) => {
+      await mkdir(path.join(file, 'walk.lock'), { recursive: true });
+      await writeFile(path.join(file, 'walk.lock', 'pid'), '4242\n');
+      if (local) await writeFile(path.join(file, 'walk.lock', 'local'), '');
+    };
+    const walkers = new Set([4242]);
+    const stopped: number[] = [];
+    const walkAs = (local: boolean) =>
+      runQualification({
+        options: { ...options, local, 'record-dir': path.join(root, 'records') },
+        root: file,
+        run: stand().run,
+        log: quiet,
+        sleep: noWait,
+        portBusy: async () => false,
+        walkerAlive: (pid: number) => walkers.has(pid),
+        stopWalker: async (pid: number) => {
+          stopped.push(pid);
+          walkers.delete(pid);
+        }
+      });
+
+    // The release's first walk waits for hosted builds; its second comes with the Mac.
+    await hold(false);
+    const second = await walkAs(true);
+    expect(stopped).toEqual([4242]);
+    expect(second.failed).toEqual([]);
+    expect(readState(file).phases.finish.status).toBe('done');
+
+    // A walk without the Mac never stops anyone, and neither does one that brings no more.
+    walkers.add(4242);
+    await hold(true);
+    await expect(walkAs(false)).rejects.toThrow('QUALIFY_RELEASE_ALREADY_WALKING 4242');
+    await expect(walkAs(true)).rejects.toThrow('QUALIFY_RELEASE_ALREADY_WALKING 4242');
+    await rm(path.join(file, 'walk.lock'), { recursive: true });
+    await hold(false);
+    await expect(walkAs(false)).rejects.toThrow('QUALIFY_RELEASE_ALREADY_WALKING 4242');
+    expect(stopped).toEqual([4242]);
+  });
+
+  it('names who holds the beta port while the local scenarios wait for it', async () => {
+    const file = path.join(root, 'q');
+    let checks = 0;
+    const seen: string[] = [];
+    const { run } = stand();
+    await runQualification({
+      options: { ...options, local: true, 'record-dir': path.join(root, 'records') },
+      root: file,
+      run,
+      log: quiet,
+      sleep: async () => {
+        const waiting = readState(file)?.phases.local.waiting;
+        if (waiting) seen.push(waiting);
+      },
+      // Busy twice, then free: the scenarios start, and nothing was asked to end.
+      portBusy: async () => (checks += 1) <= 2,
+      portHolder: () => 'SotyBetaAgent (pid 777)'
+    });
+    expect(seen).toContain('the beta agent port (43140), held by SotyBetaAgent (pid 777)');
+    const local = readState(file).phases.local;
+    expect(local.status).toBe('done');
+    expect(local.waiting).toBeUndefined();
+  });
+
+  it('asks for the hosted scenarios again when their run left nothing to read', async () => {
+    const first = stand(line => {
+      if (line.startsWith('gh run view 222'))
+        return JSON.stringify({ status: 'completed', conclusion: 'failure' });
+      if (line.startsWith('gh run download 222')) return new Error('no artifacts');
+      return undefined;
+    });
+    const stopped = await go(first.run);
+    expect(stopped.failed).toEqual(['hosted']);
+    const hosted = readState(path.join(root, 'q')).phases.hosted;
+    expect(hosted.error).toBe('QUALIFY_RELEASE_SCENARIOS_FAILURE');
+    expect(hosted.failedRuns).toEqual(['222']);
+    expect(hosted.runId).toBeUndefined();
+
+    // A run that ended red and still left evidence is read, not repeated.
+    const second = stand(line =>
+      line.startsWith('gh run view 222')
+        ? JSON.stringify({ status: 'completed', conclusion: 'failure' })
+        : undefined
+    );
+    await go(second.run);
+    expect(
+      second.asked.filter(
+        line => line.startsWith('gh workflow run') && line.includes(QUALIFY_WORKFLOWS.scenarios)
+      )
+    ).toHaveLength(1);
+    expect(readState(path.join(root, 'q')).phases.hosted).toMatchObject({
+      status: 'done',
+      conclusion: 'failure',
+      collected: 1
+    });
+  });
+
+  it('signs the scenario entitlements again when a qualification is taken up a day later', async () => {
+    const file = path.join(root, 'q');
+    await go(stand().run, { only: 'open,build,finish' });
+    // A day passes before the scenarios.
+    const state = readState(file);
+    state.phases.finish.endedAt = new Date(Date.now() - 25 * 3600_000).toISOString();
+    await writeFile(path.join(file, 'state.json'), JSON.stringify(state));
+
+    const { asked, run } = stand();
+    await go(run);
+    const signed = asked.findIndex(line => line.includes('presign.mjs'));
+    expect(asked.filter(line => line.includes('presign.mjs'))).toHaveLength(1);
+    expect(asked[signed]).toContain(
+      `--entitlement-key=${path.join('/elsewhere', 'config/keys/beta-agent-entitlement.private.pem')}`
+    );
+    // Before anything presents one: the upload, the hosted run and the local scenarios.
+    for (const later of ['fixtures-release.mjs create', 'gh workflow run', 'qualify.mjs run'])
+      expect(asked.findIndex(line => line.includes(later))).toBeGreaterThan(signed);
+    expect(typeof readState(file).tokensSignedAt).toBe('string');
+
+    // Within the day nothing is signed twice, whatever still has to be observed.
+    const again = readState(file);
+    again.phases.sweep.status = 'pending';
+    await writeFile(path.join(file, 'state.json'), JSON.stringify(again));
+    const fresh = stand();
+    await go(fresh.run);
+    expect(fresh.asked.some(line => line.includes('qualify.mjs run'))).toBe(true);
+    expect(fresh.asked.some(line => line.includes('presign.mjs'))).toBe(false);
+  });
+
+  it('walks only the phases asked for, and does not call that a record', async () => {
+    const { asked, run } = stand();
+    const result = await go(run, { only: 'open,build' });
+    expect(result.finished).toBe(true);
+    expect(asked.some(line => line.includes('finish-fixtures.sh'))).toBe(false);
+    const state = readState(path.join(root, 'q'));
+    expect(state.phases.build.status).toBe('done');
+    expect(state.phases.finish.status).toBe('pending');
+    expect(state.result).toMatchObject({ exitCode: 0, reason: 'the phases asked for are done' });
+  });
+
+  it('rewrites the state while nothing happens, so a watcher can tell alive from dead', async () => {
+    const file = path.join(root, 'q');
+    const stamps: string[] = [];
+    const slow = stand(async line => {
+      if (!line.includes('finish-fixtures.sh')) return undefined;
+      const before = readState(file).updatedAt;
+      for (let tick = 0; tick < 100 && readState(file).updatedAt === before; tick += 1)
+        await new Promise(resolve => setTimeout(resolve, 10));
+      stamps.push(before, readState(file).updatedAt);
+      return undefined;
+    });
+    await runQualification({
+      options: { ...options, local: true, 'record-dir': path.join(root, 'records') },
+      root: file,
+      run: slow.run,
+      log: quiet,
+      sleep: noWait,
+      portBusy: async () => false,
+      pulseMs: 20
+    });
+    expect(stamps).toHaveLength(2);
+    expect(Date.parse(stamps[1])).toBeGreaterThan(Date.parse(stamps[0]));
+  });
+
+  it('says how it ended in a way a runner can act on', () => {
+    const state = (record?: unknown) => ({ phases: record ? { record } : {} });
+    expect(exitCode({ finished: true, failed: [], state: state() })).toBe(0);
+    // Nothing failed; the release's packages are not there yet.
+    expect(exitCode({ finished: false, failed: [], state: state() })).toBe(2);
+    // A fault: give the command again.
+    expect(exitCode({ finished: false, failed: ['finish'], state: state() })).toBe(1);
+    // A verdict: repeating changes nothing.
+    const refused = { report: { accepted: false, notPassed: ['recovery-claim'] } };
+    expect(exitCode({ finished: false, failed: ['record'], state: state(refused) })).toBe(3);
+    // A record that could not even be asked for is a fault again.
+    expect(exitCode({ finished: false, failed: ['record'], state: state({}) })).toBe(1);
+    expect(exitCode({ finished: false, failed: ['trust', 'record'], state: state(refused) })).toBe(
+      1
+    );
+  });
+
+  it('signs the fixtures as the qualified commit says, whatever checkout it runs from', async () => {
+    // A release's runner works from wherever it was started. The signer, its profiles
+    // and the updater pins are read from the commit; the rest is this checkout's tooling.
+    expect(SIGNING_SOURCE).toEqual([
+      'scripts/sign-mac-app.sh',
+      'packaging',
+      'config/native-updates.json'
+    ]);
+    const source = path.join(root, 'q/signing-source');
+    const { asked, run } = stand();
+    await go(run, { only: 'open,build,finish' });
+    const archive = asked.findIndex(line => line.startsWith('git archive'));
+    const finish = asked.findIndex(line => line.includes('finish-fixtures.sh'));
+    expect(asked[archive]).toMatch(
+      new RegExp(`${SHA} scripts/sign-mac-app\\.sh packaging config/native-updates\\.json$`, 'u')
+    );
+    expect(asked[finish].endsWith(` ${source}`)).toBe(true);
+    expect(archive).toBeGreaterThan(-1);
+    expect(finish).toBeGreaterThan(archive);
+    expect(asked.some(line => line.startsWith('git fetch'))).toBe(false);
+
+    // A commit this checkout does not hold is fetched; the export is made once.
+    await rm(path.join(root, 'q'), { recursive: true });
+    const first = stand(line =>
+      line.startsWith('git cat-file')
+        ? new Error('missing')
+        : line.includes('finish-fixtures.sh')
+          ? new Error('NOTARY_REJECTED')
+          : undefined
+    );
+    await go(first.run, { only: 'open,build,finish' });
+    expect(first.asked).toContain(`git fetch --quiet origin ${SHA}`);
+    const second = stand();
+    await go(second.run, { only: 'open,build,finish' });
+    expect(second.asked.some(line => line.startsWith('git '))).toBe(false);
+    expect(second.asked.some(line => line.includes('finish-fixtures.sh'))).toBe(true);
+
+    const script = await readFile('scripts/qualify/finish-fixtures.sh', 'utf8');
+    expect(script).toContain('zsh "$signing/scripts/sign-mac-app.sh" "$app"');
+    expect(script).toContain('(cd "$signing"; node "$repo/scripts/sign-native-update.mjs"');
+  });
+
+  it('removes the packages only when they are a copy under its own root, and only after the proofs', async () => {
+    const mine = path.join(root, 'q/packages');
+    expect(ownedPackages(path.join(root, 'q'), mine)).toBe(true);
+    expect(ownedPackages(path.join(root, 'q'), path.join(root, 'q'))).toBe(false);
+    expect(ownedPackages(path.join(root, 'q'), path.join(root, 'release'))).toBe(false);
+    expect(ownedPackages(path.join(root, 'q'), path.join(root, 'q/../release'))).toBe(false);
+    expect(ownedPackages(path.join(root, 'q'), undefined)).toBe(false);
+
+    // A release's own directory is refused before anything is asked of anyone.
+    const refused = stand();
+    await put('release/stable.json', '{}');
+    await expect(
+      go(refused.run, { packages: path.join(root, 'release'), 'packages-owned': true })
+    ).rejects.toThrow('QUALIFY_RELEASE_PACKAGES_NOT_UNDER_ROOT');
+    expect(refused.asked).toEqual([]);
+    expect(existsSync(path.join(root, 'release/stable.json'))).toBe(true);
+
+    // Without the flag nothing is removed, though the proofs were made.
+    await put('q/packages/stable.json', '{}');
+    const kept = stand();
+    await go(kept.run, { packages: mine });
+    expect(kept.asked.some(line => line.includes('qualify.mjs trust'))).toBe(true);
+    expect(existsSync(mine)).toBe(true);
+    await rm(path.join(root, 'q/state.json'));
+
+    // With it: there while the proofs are made, gone when they are.
+    let seen = false;
+    const { run } = stand(line => {
+      if (line.includes('qualify.mjs trust')) seen = existsSync(mine);
+      return undefined;
+    });
+    const result = await go(run, { packages: mine, 'packages-owned': true });
+    expect(seen).toBe(true);
+    expect(result.finished).toBe(true);
+    expect(existsSync(mine)).toBe(false);
+    const state = JSON.parse(await readFile(path.join(root, 'q/state.json'), 'utf8'));
+    expect(state.phases.trust).toMatchObject({ status: 'done', packages: 'removed' });
+  });
+
+  it('refuses a root that holds another source, and a run without where to put the record', async () => {
+    const { run } = stand();
+    await go(run);
+    await expect(
+      runQualification({
+        options: { ...options, sha: OTHER, 'record-dir': path.join(root, 'records') },
+        root: path.join(root, 'q'),
+        run,
+        log: quiet,
+        sleep: noWait,
+        portBusy: async () => false
+      })
+    ).rejects.toThrow('QUALIFY_RELEASE_ROOT_OF_ANOTHER_SOURCE');
+    await expect(
+      runQualification({ options: { ...options }, root: path.join(root, 'other'), run, log: quiet })
+    ).rejects.toThrow('QUALIFY_RELEASE_RECORD_DIR_REQUIRED');
+  });
+});

@@ -88,8 +88,10 @@ node scripts/render-launcher.mjs packaging/Launcher.swift "$root/Launcher.genera
 zsh scripts/compile-native-launcher.sh "$root/Launcher.generated.swift" "$app/Contents/MacOS/SotyDevAgent" "$swift_target" "$app" "$arch"
 
 cp "$source_app/Contents/Resources/runtime/node" "$app/Contents/Resources/runtime/node"
+# Stripped while it is still signed, and only then unsigned: the order scripts/package-mac.sh
+# keeps. On macOS 15 a file codesign has unsigned is one strip refuses.
+/usr/bin/strip -x "$app/Contents/Resources/runtime/node" 2> >(grep -v 'will invalidate the code signature' >&2)
 codesign --remove-signature "$app/Contents/Resources/runtime/node" 2>/dev/null || true
-/usr/bin/strip -x "$app/Contents/Resources/runtime/node"
 cp "$source_app/Contents/Resources/runtime/bin/ffmpeg" "$app/Contents/Resources/runtime/bin/ffmpeg"
 cp "$source_app/Contents/Resources/runtime/bin/ffprobe" "$app/Contents/Resources/runtime/bin/ffprobe"
 cp "$source_app/Contents/Resources/runtime/bin/whisper-cli" "$app/Contents/Resources/runtime/bin/whisper-cli"

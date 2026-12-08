@@ -1,0 +1,210 @@
+name: Qualify macOS updates
+run-name: qualify ${{ inputs.fixtures }}
+
+# The native-update qualification scenarios that need nothing but the fixture
+# builds, run on hosted Macs side by side.
+#
+# A qualification is thirty-one scenarios against packaged fixture builds. On
+# the release machine they run one after another -- one Mac has one beta port --
+# and took a working day. Most of them need no account, no backend and no
+# desktop: an installed build, a loopback feed, and a script that pulls the
+# plug at the right moment. Those run here, four machines at once, plus the one
+# thing the release machine cannot do at all: the x64 build updating itself on a
+# real Intel processor.
+#
+# What this workflow is trusted with: nothing.
+#   - The fixture builds are signed and notarized on the release machine and
+#     arrive in a draft release (never published, deleted after the run).
+#   - Update manifests and beta entitlements arrive already signed
+#     (scripts/qualify/presign.mjs). No private key, not even a test one, is
+#     given to this repository or its runners.
+#   - A hosted Mac reports observations. The verdict of every scenario is
+#     derived again on the release machine from the evidence files
+#     (scripts/qualify/verdicts.mjs), and the record is written there.
+#
+# Dispatch only: nothing a fork can send starts it.
+on:
+  workflow_dispatch:
+    inputs:
+      fixtures:
+        description: 'Draft release holding the fixture builds (qualify-fixtures-<run>)'
+        required: true
+        type: string
+      source_sha:
+        description: 'The source the fixture builds were built from (40 hex)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualify-macos-updates-${{ inputs.fixtures }}
+  cancel-in-progress: true
+
+env:
+  FIXTURES: ${{ inputs.fixtures }}
+  SOURCE_SHA: ${{ inputs.source_sha }}
+
+jobs:
+  scenarios:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {
+              name: 'arm64 1/4',
+              runner: macos-15,
+              select: '--capabilities=entitlement,apple-events --shard=1/4',
+              id: arm64-1
+            }
+          - {
+              name: 'arm64 2/4',
+              runner: macos-15,
+              select: '--capabilities=entitlement,apple-events --shard=2/4',
+              id: arm64-2
+            }
+          - {
+              name: 'arm64 3/4',
+              runner: macos-15,
+              select: '--capabilities=entitlement,apple-events --shard=3/4',
+              id: arm64-3
+            }
+          - {
+              name: 'arm64 4/4',
+              runner: macos-15,
+              select: '--capabilities=entitlement,apple-events --shard=4/4',
+              id: arm64-4
+            }
+          # The x64 build on a real Intel processor: what lets the record say `native`.
+          - {
+              name: 'intel',
+              runner: macos-15-intel,
+              select: '--capabilities=intel,entitlement --only=_intel',
+              id: intel
+            }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    # A draft release is visible only to a token that may write contents. The token is
+    # handed to the one step that downloads the fixtures and to nothing else.
+    permissions:
+      contents: write
+    env:
+      MACOS_RUNNER_LABEL: ${{ matrix.runner }}
+      SELECT: ${{ matrix.select }}
+    steps:
+      - name: Refuse malformed inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$FIXTURES" =~ ^qualify-fixtures-[a-z0-9][a-z0-9-]{0,62}$ ]] || { echo "::error::fixtures must be a qualify-fixtures-<run> draft"; exit 1; }
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::source_sha must be 40 hex characters"; exit 1; }
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The capture tool and the fixture read the shared package's built constants.
+      - name: Build the shared package
+        run: npm run build -w @video-compressor/shared
+
+      - name: Fetch the fixture builds
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node scripts/qualify/fixtures-release.mjs fetch --tag="$FIXTURES" --root="$RUNNER_TEMP/qualify"
+
+      - name: Run the scenarios
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Several options in one variable: split on purpose.
+          # shellcheck disable=SC2086
+          node scripts/qualify/qualify.mjs run --root="$RUNNER_TEMP/qualify" --sha="$SOURCE_SHA" $SELECT
+
+      # What the release machine would be asked anyway, said here first: a hint, not a verdict.
+      - name: Preview the verdicts
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          {
+            echo '```json'
+            node scripts/qualify/qualify.mjs judge --evidence="$RUNNER_TEMP/qualify/evidence" --sha="$SOURCE_SHA" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: qualify-evidence-${{ matrix.id }}
+          path: ${{ runner.temp }}/qualify/evidence
+          include-hidden-files: false
+          if-no-files-found: warn
+          retention-days: 14
+
+  # The one case that is not about a Mac: a release that gives the Mac a native updater
+  # must leave Windows on its installer path. Its regressions need no Mac and no fixture,
+  # only the qualified source -- so they run here, beside the scenarios, on a Linux
+  # machine that waits for no hosted Mac. The other half of the case, what the signed
+  # manifest says, is written on the release machine with the trust proofs.
+  windows-fallback:
+    name: windows fallback
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Refuse malformed inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::source_sha must be 40 hex characters"; exit 1; }
+
+      # The tool, from the ref this workflow was dispatched on.
+      - uses: actions/checkout@v5
+        with:
+          path: harness
+
+      # What it runs: the tests of the qualified source itself.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_sha }}
+          path: source
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: source/.nvmrc
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+
+      - name: Install dependencies
+        working-directory: source
+        run: npm ci
+
+      - name: Build the shared package
+        working-directory: source
+        run: npm run build -w @video-compressor/shared
+
+      - name: Run the focused regressions
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          node ../harness/scripts/qualify/windows-fallback.mjs tests --sha="$SOURCE_SHA" --evidence="$RUNNER_TEMP/qualify/evidence"
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: qualify-evidence-static
+          path: ${{ runner.temp }}/qualify/evidence
+          include-hidden-files: false
+          if-no-files-found: warn
+          retention-days: 14

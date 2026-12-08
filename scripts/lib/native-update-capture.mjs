@@ -26,6 +26,7 @@
  *                      modification time, empty body), as the web sends for Finder drops
  *   stitch-start=<operation>  add the paths of the last drop to the stitcher and start them
  *   run=<absolute .mjs>       an external fault script; gets the app path, never a token
+ *                             (each run is limited to 10 min, then the steps go on)
  *   queue-start-all    start every ready or queued compressor job
  *   transcription-start-all  start every ready transcription in the fast mode
  *   get=<route>        record a bounded summary of one beta GET route
@@ -41,7 +42,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash, createPrivateKey, randomUUID, sign } from 'node:crypto';
-import { createReadStream, openSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, openSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -209,11 +210,15 @@ function uploadFile(url, headers, file, rate) {
   });
 }
 
-function betaEntitlementToken(subject, keyFile) {
+/** The subject a scenario's beta entitlement names. */
+export const entitlementSubject = scenario => `qualification-${scenario}`;
+
+/** A beta entitlement signed with the local beta key (never production's). */
+export function betaEntitlementToken(subject, keyFile, lifetimeSeconds = 3600) {
   const key = createPrivateKey(readFileSync(keyFile));
   const now = Math.floor(Date.now() / 1000);
   const payload = Buffer.from(
-    JSON.stringify({ v: 1, sub: subject, plan: 'pro', iat: now, exp: now + 3600 })
+    JSON.stringify({ v: 1, sub: subject, plan: 'pro', iat: now, exp: now + lifetimeSeconds })
   ).toString('base64url');
   const signature = sign('sha256', Buffer.from(`wat1.${payload}`), {
     key,
@@ -332,7 +337,9 @@ export async function capture(args) {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(30_000)
     });
-    const text = (await response.text()).slice(0, 4096);
+    // Parsed whole (bounded): a stitcher queue with a few finished rows outgrew 4 KiB and the
+    // cut-off JSON read as «no jobs», so stitch-start sent no ids (8689f286, 26.11).
+    const text = (await response.text()).slice(0, 262144);
     let json = null;
     try {
       json = JSON.parse(text);
@@ -450,9 +457,18 @@ export async function capture(args) {
         entry.pid = await startHost();
       } else if (step.action === 'entitle') {
         const health = await read('/api/health');
-        const keyFile = path.resolve('config/keys/beta-agent-entitlement.private.pem');
+        // A machine that must not hold the beta key presents a token signed where the key
+        // is (SOTY_PROBE_ENTITLEMENT_TOKENS/<subject>.token); this one signs its own.
+        const tokens = process.env.SOTY_PROBE_ENTITLEMENT_TOKENS;
+        const subject = entitlementSubject(scenario);
+        const token = tokens
+          ? readFileSync(path.join(tokens, `${subject}.token`), 'utf8').trim()
+          : betaEntitlementToken(
+              subject,
+              path.resolve('config/keys/beta-agent-entitlement.private.pem')
+            );
         const result = await post('/api/entitlement', {
-          token: betaEntitlementToken(`qualification-${scenario}`, keyFile),
+          token,
           revision: health.entitlementRevision
         });
         Object.assign(entry, { status: result.status, entitled: result.json?.entitled === true });
@@ -657,7 +673,14 @@ export async function capture(args) {
   let unavailable = false;
   let lastChange = Date.now();
   try {
+    // An orchestrator that has given up (and quit the host the normal way) ends the capture with
+    // this file instead of leaving it to poll — and act on — whatever host comes up next.
+    const stopFile = option('stop-file');
     while (Date.now() - started < timeoutMs && observations.length < 5000) {
+      if (stopFile && existsSync(stopFile)) {
+        actions.push({ at: Date.now(), action: 'stop-file' });
+        break;
+      }
       try {
         const health = await read('/api/health');
         if (health.environment !== 'beta' || health.channel !== 'beta')
@@ -729,8 +752,25 @@ export async function capture(args) {
       }
       while (pending < steps.length) {
         const step = steps[pending];
-        // A stage read from the native receipt while the agent is down matches too.
-        const ready = step.stage === '*' || current?.stage === step.stage;
+        // A stage read from the native receipt while the agent is down matches too — but only
+        // for steps that do not talk to the agent (host signals, scripts, waits). An API step
+        // fired then fails with «fetch failed» and is spent: successive-a-b-c r2 (26.11) reused
+        // the prepared receipt of r1 and lost its accept before the agent listened.
+        const offline = [
+          'run',
+          'wait',
+          'kill',
+          'kill-agent',
+          'kill-sparkle',
+          'quit',
+          'relaunch',
+          'freeze-new-agent',
+          'thaw-agent',
+          'sample-helpers'
+        ];
+        const ready =
+          (step.stage === '*' || current?.stage === step.stage) &&
+          (!unavailable || offline.includes(step.action));
         if (!ready) break;
         pending++;
         await perform(step);
