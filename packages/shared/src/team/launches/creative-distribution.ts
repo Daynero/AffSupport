@@ -322,14 +322,29 @@ export function launchCreativesOf(
 
 /**
  * 062 (R21): settings applied from a profile must fit the creatives already
- * chosen — no restitch for images, and at least one variation per video.
+ * chosen — the shares add up to the profile's product count (one product per
+ * creative at least), no restitch for images, and at least one variation per video.
+ *
+ * A profile's product count used to land beside shares made for the old one: five
+ * creatives of 20 under «Товарів 200», refused as «Перевірте поля: Креатив» (prod,
+ * Goor, 2026-12-08). The shares now follow the count as they do when it is typed.
  */
 export function fitCatalogToCreatives<
   T extends Partial<Pick<LaunchConfig, 'catalog' | 'creatives' | 'creativeKind'>>
->(draft: T): T {
-  const catalog = draft.catalog;
-  const k = draft.creatives?.length ?? 0;
-  if (!catalog || k === 0) return draft;
+>(input: T): T {
+  const k = input.creatives?.length ?? 0;
+  if (!input.catalog || !input.creatives || k === 0) return input;
+  const n = Math.max(input.catalog.productCount, k);
+  const shared = sum(input.creatives.map(creative => creative.copies)) === n;
+  const draft: T =
+    shared && n === input.catalog.productCount
+      ? input
+      : {
+          ...input,
+          catalog: { ...input.catalog, productCount: n },
+          creatives: shared ? input.creatives : rescaleCopies(input.creatives, n)
+        };
+  const catalog = draft.catalog!;
   if (draft.creativeKind === 'image' && catalog.restitchEnabled)
     return {
       ...draft,

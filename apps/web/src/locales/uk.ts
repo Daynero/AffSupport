@@ -968,6 +968,14 @@ export const uk: Record<keyof typeof en, string> = {
   launchesPreserve: 'Залишити оригінальний SUB',
   launchesInvalid: 'Перевірте значення',
   launchesInvalidFields: 'Перевірте поля: {fields}.',
+  launchesCreativesShareMismatch:
+    'Креативи ділять {shared} товарів, а в каталозі {products}. Розподіліть товари між креативами ще раз.',
+  launchesCreativesMoreThanProducts:
+    'Креативів {count}, а товарів {products}. Потрібен щонайменше один товар на креатив.',
+  launchesCreativesVariationsShort:
+    'Креативів {count}, а варіацій відео {variations}. Збільште варіації: щонайменше одна на креатив.',
+  launchesCreativesVariationsOver:
+    'Варіацій відео {variations}, а товарів {products}. Варіацій не може бути більше, ніж товарів.',
   launchesSourcesUnavailable:
     'Не вдалося отримати дані РК, офера, баєра чи креативу. Натисніть «Оновити джерела» й згенеруйте ще раз.',
   launchesCampaignCountInvalid: 'Введіть ціле число від 1 до 100.',

@@ -76,6 +76,7 @@ import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useLaunchAutosave } from './useLaunchAutosave';
 import { useExitAfterUpload } from './useExitAfterUpload';
 import { LaunchAssignmentControls } from './LaunchAssignmentControls';
+import { launchCreativesRefusal } from './launchCreativesRefusal';
 
 /** The editor label of each field a parse or preview refusal can name. */
 const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
@@ -979,6 +980,8 @@ export function LaunchSession({
    * same keys once submitted, and the message says which ones to look at.
    */
   const invalidFieldsMessage = (errors: Record<string, string>) => {
+    const creatives = launchCreativesRefusal(errors.creatives, draft.config);
+    if (creatives) return t(creatives.key, creatives.values);
     const labels = [
       ...new Set(
         Object.keys(errors)
