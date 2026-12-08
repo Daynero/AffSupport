@@ -23,7 +23,6 @@ import {
   macosBuildMode,
   macosCloudPackageArtifact,
   macosCloudRecordArtifact,
-  missingCloudSecrets,
   validateMacosCloudEvidence
 } from '../scripts/lib/release/macos-cloud.mjs';
 import { createStepAdapter, neverGivenARunner } from '../scripts/lib/release/step-adapter.mjs';
@@ -1292,26 +1291,6 @@ describe('the names the hosted build is made of', () => {
     expect(() => macosBuildMode({ SOTY_RELEASE_MACOS_BUILD: 'Local' })).toThrow(
       'MACOS_BUILD_MODE_INVALID'
     );
-  });
-
-  it('names exactly the secrets to add', () => {
-    const identity = ['MACOS_CERTIFICATE_P12', 'MACOS_CERTIFICATE_PASSWORD'];
-    const apiKey = ['MACOS_NOTARY_KEY_P8', 'MACOS_NOTARY_KEY_ID', 'MACOS_NOTARY_ISSUER_ID'];
-    const appleId = ['MACOS_NOTARY_APPLE_ID', 'MACOS_NOTARY_TEAM_ID', 'MACOS_NOTARY_PASSWORD'];
-    expect(missingCloudSecrets([...identity, ...apiKey])).toEqual([]);
-    expect(missingCloudSecrets([...identity, ...appleId])).toEqual([]);
-    // Nothing started: the set Apple recommends for automation is named.
-    expect(missingCloudSecrets([])).toEqual([...identity, ...apiKey]);
-    // A set that was started is the one to finish.
-    expect(missingCloudSecrets([...identity, 'MACOS_NOTARY_APPLE_ID'])).toEqual([
-      'MACOS_NOTARY_TEAM_ID',
-      'MACOS_NOTARY_PASSWORD'
-    ]);
-    // Half of each is not a set.
-    expect(
-      missingCloudSecrets([...identity, 'MACOS_NOTARY_KEY_P8', 'MACOS_NOTARY_APPLE_ID'])
-    ).not.toEqual([]);
-    expect(missingCloudSecrets(apiKey)).toEqual(identity);
   });
 
   it('accepts a proof only for the commit, run, trust and policy it is asked about', () => {

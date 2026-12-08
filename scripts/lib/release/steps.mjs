@@ -193,9 +193,12 @@ export const STEP_DEFINITIONS = Object.freeze(
 /**
  * Which phase a step belongs to when the attended phase ends at `boundary`.
  *
- * The registry's own `phase` is for the default boundary. A run whose Mac
- * packages are built on GitHub waits for them too before it may be left, so its
- * boundary is one step later; whoever reports on such a run asks here.
+ * The registry's own `phase` is for the default boundary. A run whose Mac apps
+ * are built on GitHub waits for that build too before it may be left, so its
+ * boundary is one step later; whoever reports on such a run asks here. That
+ * step straddles the verdict -- its hosted build is waited for, the signing
+ * that follows is not (flow.mjs) -- so a stop is placed by whether the verdict
+ * had been given, and by this only before it (attention.mjs `verdictGiven`).
  *
  * @param {string} stepId
  * @param {string} [boundary]
