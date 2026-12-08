@@ -13,6 +13,7 @@ import {
   runsFor,
   shards
 } from '../scripts/qualify/matrix.mjs';
+import { hostedBuildFlags } from '../scripts/qualify/hosted-build-flags.mjs';
 import { collectEvidence, parseArguments, selectRuns } from '../scripts/qualify/qualify.mjs';
 import {
   assembleRecord,
@@ -21,6 +22,7 @@ import {
   sealCase,
   verifySealedCase
 } from '../scripts/qualify/record.mjs';
+import { runtimeSource } from '../scripts/qualify/runtime-source.mjs';
 import { readProof } from '../scripts/qualify/trust.mjs';
 import {
   CASE_RUNS,
@@ -394,5 +396,112 @@ describe('qualification record', () => {
         'TEAM123456'
       ).packageSha256
     ).toBe('');
+  });
+});
+
+/**
+ * Fixture builds made on hosted Macs. The repository is public: what a hosted
+ * build is given is public halves only, and what it makes is unfinished until
+ * the release machine signs it.
+ */
+describe('hosted fixture builds', () => {
+  const entitlementKey = `${'A'.repeat(122)}==`;
+  const publishableKey = `eyJ${'a'.repeat(60)}.b-c_d`;
+
+  it('dispatches with the two public beta settings and nothing else of the profile', () => {
+    const env = [
+      'SUPABASE_SERVICE_ROLE_KEY=never-printed',
+      `AGENT_ENTITLEMENT_PUBLIC_KEY=${entitlementKey}`,
+      'VITE_GOOGLE_PICKER_API_KEY=never-printed-either',
+      `VITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`
+    ].join('\n');
+    const flags = hostedBuildFlags(env, SHA);
+    expect(flags).toEqual([
+      '-f',
+      `source_sha=${SHA}`,
+      '-f',
+      `entitlement_public_key=${entitlementKey}`,
+      '-f',
+      `supabase_publishable_key=${publishableKey}`
+    ]);
+    expect(flags.join(' ')).not.toContain('never-printed');
+  });
+
+  it('refuses a profile without the public key, a private key in its place, and a short sha', () => {
+    expect(() => hostedBuildFlags(`VITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`, SHA)).toThrow(
+      'QUALIFY_BETA_SETTING_INVALID AGENT_ENTITLEMENT_PUBLIC_KEY'
+    );
+    expect(() =>
+      hostedBuildFlags(
+        `AGENT_ENTITLEMENT_PUBLIC_KEY=-----BEGIN PRIVATE KEY-----\nVITE_SUPABASE_PUBLISHABLE_KEY=${publishableKey}`,
+        SHA
+      )
+    ).toThrow('QUALIFY_BETA_SETTING_INVALID AGENT_ENTITLEMENT_PUBLIC_KEY');
+    expect(() => hostedBuildFlags('', 'abc')).toThrow('QUALIFY_SHA_REQUIRED');
+  });
+
+  it('lays the flat runtime inputs out as the app the beta packager borrows from', async () => {
+    const names = {
+      NODE_BINARY: 'bin/node',
+      FFMPEG_BINARY: 'bin/ffmpeg',
+      FFPROBE_BINARY: 'bin/ffprobe',
+      WHISPER_BINARY: 'bin/whisper-cli',
+      WHISPER_VAD_MODEL: 'models/ggml-silero-v5.1.2.bin',
+      FFMPEG_SOURCE_ARCHIVE: 'sources/ffmpeg-7.1.1.tar.xz',
+      X264_SOURCE_ARCHIVE: 'sources/x264-source.tar.gz'
+    };
+    const env: Record<string, string> = {};
+    for (const [name, relative] of Object.entries(names)) {
+      await put(`inputs/${relative}`, name);
+      env[name] = path.join(root, 'inputs', relative);
+    }
+    const source = runtimeSource(env, path.join(root, 'source'));
+    expect(source).toBe(path.join(root, 'source'));
+    for (const relative of [
+      'runtime/node',
+      'runtime/bin/ffmpeg',
+      'runtime/bin/ffprobe',
+      'runtime/bin/whisper-cli',
+      'runtime/models/ggml-silero-v5.1.2.bin',
+      'licenses/sources/ffmpeg-7.1.1.tar.xz',
+      'licenses/sources/x264-source.tar.gz'
+    ])
+      expect(
+        (await readFile(path.join(source, 'Contents/Resources', relative), 'utf8')).length
+      ).toBeGreaterThan(0);
+    const partial = Object.fromEntries(
+      Object.entries(env).filter(([name]) => name !== 'NODE_BINARY')
+    );
+    expect(() => runtimeSource(partial, path.join(root, 'other'))).toThrow(
+      'QUALIFY_RUNTIME_INPUT_MISSING NODE_BINARY'
+    );
+    // An app-shaped set is used where it is, with its own provenance file.
+    expect(runtimeSource({ MACOS_RUNTIME_INPUT_ROOT: path.join(root, 'inputs') }, '/unused')).toBe(
+      path.join(root, 'inputs')
+    );
+  });
+
+  it('leaves a fixture unfinished only on a hosted Mac, and only when the release machine signs', async () => {
+    const packager = await readFile('scripts/package-beta-mac.sh', 'utf8');
+    expect(packager).toContain(
+      '[[ "${SOTY_MACOS_FINAL_SIGNER:-}" == release-machine && "${GITHUB_ACTIONS:-}" == true ]] && finished_elsewhere=true'
+    );
+    // Everywhere else a fixture is signed by the Developer ID and described, as before.
+    expect(packager).toContain(
+      'if [[ -n "${SOTY_UPDATE_FIXTURE_ORIGIN:-}" && "$finished_elsewhere" == false ]]; then\n  zsh scripts/sign-mac-app.sh "$app" > "$root/signing.json"'
+    );
+    expect(packager).toContain(
+      'if [[ -n "${SOTY_UPDATE_FIXTURE_ORIGIN:-}" && "$finished_elsewhere" == false ]]; then\n  node scripts/sign-native-update.mjs "$archive" "$app" "macos-$arch" beta'
+    );
+    // A given build number is for fixtures only.
+    expect(packager).toContain(
+      '[[ -n "${SOTY_UPDATE_FIXTURE_ORIGIN:-}" && "$SOTY_FIXTURE_BUILD_NUMBER" == <1700000000-4102444800> ]]'
+    );
+    const finisher = await readFile('scripts/qualify/finish-fixtures.sh', 'utf8');
+    for (const guard of ['com.wishly.beta', 'SotyUpdateFixtureOrigin', 'SotyNativeUpdatesEnabled'])
+      expect(finisher).toContain(guard);
+    expect(finisher.indexOf('chain-macos-signing.mjs check')).toBeLessThan(
+      finisher.indexOf('zsh scripts/sign-mac-app.sh')
+    );
   });
 });

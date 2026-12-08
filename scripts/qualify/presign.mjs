@@ -7,7 +7,7 @@
  * that are useless for anything but these fixture builds on a loopback port,
  * and that expire or are deleted with the qualification's draft release.
  *
- * Usage: node scripts/qualify/presign.mjs --root=<qualification root>
+ * Usage: node scripts/qualify/presign.mjs --root=<qualification root> [--entitlement-key=<pem>]
  *   reads  <root>/builds/{arm64,x64}/<A|B|C>/, <root>/builds/forged/
  *   writes <root>/builds/manifests/*.stable.json, <root>/builds/tokens/*.token
  */
@@ -22,7 +22,27 @@ import { fixtureBuild } from './run-case.mjs';
 /** A day: longer than any qualification, short enough to be worthless afterwards. */
 const TOKEN_LIFETIME_SECONDS = 24 * 3600;
 
-export function presign(root, repo = fileURLToPath(new URL('../..', import.meta.url))) {
+/** The fixture profile sealed in a build's archive: the one every build of a qualification shares. */
+function archiveProfile(archive) {
+  const plist = execFileSync(
+    '/usr/bin/unzip',
+    ['-p', archive, 'Soty Beta.app/Contents/Info.plist'],
+    { maxBuffer: 65536 }
+  );
+  const profile = JSON.parse(
+    execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '-'], {
+      input: plist,
+      encoding: 'utf8'
+    })
+  ).SotyUpdateFixtureProfile;
+  if (typeof profile !== 'string') throw new Error('QUALIFY_FIXTURE_WITHOUT_PROFILE');
+  return profile;
+}
+
+export function presign(
+  root,
+  { repo = fileURLToPath(new URL('../..', import.meta.url)), entitlementKey = null } = {}
+) {
   const builds = path.join(root, 'builds');
   const runs = allRuns();
   const served = new Map();
@@ -35,19 +55,26 @@ export function presign(root, repo = fileURLToPath(new URL('../..', import.meta.
     if (/^(?:publisher|target)=/u.test(run.fault ?? '')) faults.add(run.fault);
   }
   const manifests = path.join(builds, 'manifests');
-  const output = execFileSync(
-    process.execPath,
-    [
-      'scripts/native-update-fixture.mjs',
-      ...[...served.keys()].map(descriptor => `--descriptor=${descriptor}`),
-      `--emit-manifests=${manifests}`,
-      ...[...faults].map(fault => `--emit-fault=${fault}`)
-    ],
-    { cwd: repo, encoding: 'utf8' }
+  const profile = archiveProfile(fixtureBuild(builds, 'A', 'arm64').archive);
+  // One candidate at a time: the forged archive answers at the genuine one's address, and
+  // the fixture refuses to hold two candidates for one address.
+  const output = [...served.keys()].map(descriptor =>
+    execFileSync(
+      process.execPath,
+      [
+        'scripts/native-update-fixture.mjs',
+        `--descriptor=${descriptor}`,
+        `--profile=${profile}`,
+        `--emit-manifests=${manifests}`,
+        ...[...faults].map(fault => `--emit-fault=${fault}`)
+      ],
+      { cwd: repo, encoding: 'utf8' }
+    ).trim()
   );
   const tokens = path.join(builds, 'tokens');
   mkdirSync(tokens, { recursive: true });
-  const keyFile = path.join(repo, 'config/keys/beta-agent-entitlement.private.pem');
+  const keyFile =
+    entitlementKey ?? path.join(repo, 'config/keys/beta-agent-entitlement.private.pem');
   const subjects = [
     ...new Set(
       runs
@@ -61,11 +88,22 @@ export function presign(root, repo = fileURLToPath(new URL('../..', import.meta.
       `${betaEntitlementToken(subject, keyFile, TOKEN_LIFETIME_SECONDS)}\n`,
       { mode: 0o600 }
     );
-  return { manifests: output.trim(), tokens: subjects.length };
+  return { manifests: output, tokens: subjects.length };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const root = process.argv.find(value => value.startsWith('--root='))?.slice(7);
+  const option = name =>
+    process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const root = option('root');
   if (!root) throw new Error('QUALIFY_ROOT_REQUIRED');
-  console.log(JSON.stringify(presign(path.resolve(root)), null, 2));
+  const entitlementKey = option('entitlement-key');
+  console.log(
+    JSON.stringify(
+      presign(path.resolve(root), {
+        entitlementKey: entitlementKey ? path.resolve(entitlementKey) : null
+      }),
+      null,
+      2
+    )
+  );
 }
