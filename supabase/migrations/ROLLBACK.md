@@ -4825,3 +4825,11 @@ functions and the table. Pages without the lease keep preparing one video at a t
 (it was: while the acting member is a pilot). Undo: put back
 `private.is_storage_r2_pilot_user(coalesce(auth.uid(), team.owner_id))` in the pilot branch.
 Also forces RLS on `public.team_catalog_sheet_pins` (undo: `no force row level security`).
+
+## 20261229720000 — a segment may start past row 399
+
+Widens `row_start` to `0..2499` on `private.launch_catalog_video_segments`,
+`private.catalog_publication_target_segments` and `private.catalog_updater_variant_segments`.
+Undo: put `between 0 and 399` back — possible only while no stored segment starts at row 400 or
+later; such a catalog exists as soon as one long multi-creative launch is accepted, so prefer
+leaving it.
