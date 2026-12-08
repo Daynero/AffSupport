@@ -4839,10 +4839,17 @@ recreate the seven functions from their production bodies as they were before (s
 took over keeps it (the old publication is not repeated by itself); publishing from the manager
 again writes the old target back.
 
-## 20261231700000 — the catalog manager's snapshot within its time limit
+## 20261231700000 — a pilot space's members act on its storage while its owner is a pilot
+
+Replaces `private.require_space_actor`: `R2_PILOT_REQUIRED` is judged by the space's owner
+(`teams.owner_id`), as `private.team_workspace_allowed` does since 20261229710000, not by the acting
+member. Undo: recreate the function from its production body before the change, saved in
+`/Volumes/LaCie/DevData/Soty/fleur/b7-pilot-owner/rollback-20261231700000.sql`.
+
+## 20261231710000 — the catalog manager's snapshot within its time limit
 
 Sets `private.catalog_round_sets(uuid)` to `rows 2`, and patches at anchored seams (marked
-`20261231700000`) `public.list_team_catalog_manager_snapshot` (the video generation once a
+`20261231710000`) `public.list_team_catalog_manager_snapshot` (the video generation once a
 catalog: `offset 0` in its lateral) and `public.list_team_catalog_update_profiles` (one
 `jsonb_to_record` of the settings snapshot, one lateral look at the spare, the visible re-stitch
 error asked only of a catalog with a job). Answers are unchanged. Undo: `alter function

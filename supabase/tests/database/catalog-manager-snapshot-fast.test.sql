@@ -3,7 +3,7 @@ create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions;
 select plan(24);
 
--- 20261231700000 (production 2026-12-08, BenGAN, 461 catalogs): «Менеджер каталогів» timed out.
+-- 20261231710000 (production 2026-12-08, BenGAN, 461 catalogs): «Менеджер каталогів» timed out.
 -- The snapshot and the profile list are made cheaper; every answer must stay exactly as it was.
 -- Production's bodies before the migration are kept below under other names, and both are asked
 -- the same questions.
@@ -61,8 +61,8 @@ end $$;
 create function pg_temp.profile(p_catalog uuid) returns jsonb language sql as $$
   select to_jsonb(p) from public.list_team_catalog_update_profiles(pg_temp.team()) p where p.catalog_material_id=p_catalog $$;
 
--- Production's bodies before 20261231700000 (pg_get_functiondef, 2026-12-08), under other names.
-CREATE OR REPLACE FUNCTION pg_temp.profiles_before_1231700(p_team uuid)
+-- Production's bodies before 20261231710000 (pg_get_functiondef, 2026-12-08), under other names.
+CREATE OR REPLACE FUNCTION pg_temp.profiles_before_1231710(p_team uuid)
  RETURNS TABLE(catalog_material_id uuid, refresh_images boolean, refresh_texts boolean, grow_products boolean, random_link_variation boolean, restitch boolean, version bigint, updated_at timestamp with time zone, last_error_at timestamp with time zone, restitch_status text, restitch_blocked_code text, reconciliation_required boolean, last_result text, latest_attempt_at timestamp with time zone, last_successful_at timestamp with time zone, schedule jsonb, video_variant_count integer, creative_kind text, creatives jsonb, grow_count integer, change_ids boolean)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -123,7 +123,7 @@ begin
 end;
 $function$;
 
-CREATE OR REPLACE FUNCTION pg_temp.snapshot_before_1231700(p_team uuid)
+CREATE OR REPLACE FUNCTION pg_temp.snapshot_before_1231710(p_team uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -141,17 +141,17 @@ begin
      ||private.catalog_manager_runtime(p_team,c.catalog_id,(g.vg->>'setId')::uuid))
    from public.list_team_product_catalogs(p_team)c
    cross join lateral (select private.catalog_registry_video_generation(p_team,c.catalog_id) vg) g),'[]'::jsonb),
-  'profiles',coalesce((select jsonb_agg(to_jsonb(p)) from pg_temp.profiles_before_1231700(p_team)p),'[]'::jsonb));
+  'profiles',coalesce((select jsonb_agg(to_jsonb(p)) from pg_temp.profiles_before_1231710(p_team)p),'[]'::jsonb));
 end;$function$;
 
 -- The snapshot as an order-free value: catalogs by id, profiles by catalog, the clock left out.
-create function pg_temp.norm_1231700(p jsonb) returns jsonb language sql as $$
+create function pg_temp.norm_1231710(p jsonb) returns jsonb language sql as $$
   select jsonb_build_object(
     'catalogs', (select coalesce(jsonb_agg(x order by x->>'catalog_id'), '[]') from jsonb_array_elements(p->'catalogs') x),
     'profiles', (select coalesce(jsonb_agg(x order by x->>'catalog_material_id'), '[]') from jsonb_array_elements(p->'profiles') x)) $$;
--- Production's snapshot (before 20261231700000) and the new one, for every space and one member who
+-- Production's snapshot (before 20261231710000) and the new one, for every space and one member who
 -- may view it; an error counts as an answer too.
-create function pg_temp.compare_1231700() returns text language plpgsql as $$
+create function pg_temp.compare_1231710() returns text language plpgsql as $$
 declare t record; claims text := current_setting('request.jwt.claims', true); bad text := '';
   o jsonb; n jsonb; teams integer := 0; cats integer := 0; profs integer := 0;
 begin
@@ -159,9 +159,9 @@ begin
             where m.removed_at is null and private.can(m.team_id, 'view', m.user_id) is true
             order by m.team_id, m.user_id loop
     perform set_config('request.jwt.claims', json_build_object('sub', t.user_id, 'role', 'authenticated')::text, true);
-    begin o := pg_temp.norm_1231700(pg_temp.snapshot_before_1231700(t.team_id));
+    begin o := pg_temp.norm_1231710(pg_temp.snapshot_before_1231710(t.team_id));
     exception when others then o := jsonb_build_object('error', sqlerrm); end;
-    begin n := pg_temp.norm_1231700(public.list_team_catalog_manager_snapshot(t.team_id));
+    begin n := pg_temp.norm_1231710(public.list_team_catalog_manager_snapshot(t.team_id));
     exception when others then n := jsonb_build_object('error', sqlerrm); end;
     teams := teams + 1;
     cats := cats + coalesce(jsonb_array_length(n->'catalogs'), 0);
@@ -213,7 +213,7 @@ set local session_replication_role = origin;
 select is((select prorows from pg_proc where oid='private.catalog_round_sets(uuid)'::regprocedure), 2::real,
  'the rounds'' sets are planned for 2 rows, not 1000');
 select is(pg_get_function_result('public.list_team_catalog_update_profiles(uuid)'::regprocedure),
- pg_get_function_result('pg_temp.profiles_before_1231700(uuid)'::regprocedure), 'the profile rows keep their columns');
+ pg_get_function_result('pg_temp.profiles_before_1231710(uuid)'::regprocedure), 'the profile rows keep their columns');
 select is(pg_get_function_result('public.list_team_catalog_manager_snapshot(uuid)'::regprocedure), 'jsonb', 'the snapshot is still one value');
 select ok(has_function_privilege('authenticated','public.list_team_catalog_manager_snapshot(uuid)','execute')
    and has_function_privilege('authenticated','public.list_team_catalog_update_profiles(uuid)','execute')
@@ -223,9 +223,9 @@ select ok(has_function_privilege('authenticated','public.list_team_catalog_manag
 select ok(strpos(pg_get_functiondef('public.list_team_catalog_update_profiles(uuid)'::regprocedure), 'catalog.settings_snapshot->') = 0
    and strpos(pg_get_functiondef('public.list_team_catalog_update_profiles(uuid)'::regprocedure), 'jsonb_to_record(catalog.settings_snapshot)') > 0,
  'the profiles read the settings snapshot once');
-select ok(strpos(pg_get_functiondef('public.list_team_catalog_manager_snapshot(uuid)'::regprocedure), 'offset 0 /* 20261231700000') > 0,
+select ok(strpos(pg_get_functiondef('public.list_team_catalog_manager_snapshot(uuid)'::regprocedure), 'offset 0 /* 20261231710000') > 0,
  'the snapshot asks for the video generation once a catalog');
-select ok(to_regprocedure('private.patch_function_1231700(regprocedure,text[],text[])') is null, 'the patch helper is gone');
+select ok(to_regprocedure('private.patch_function_1231710(regprocedure,text[],text[])') is null, 'the patch helper is gone');
 
 -- 2. The answers, catalog by catalog -------------------------------------------------------------
 select is(pg_temp.profile(pg_temp.k(1))->>'restitch_status', 'preparing', 'a spare whose copy is made: preparing');
@@ -245,12 +245,12 @@ select is(pg_temp.profile(pg_temp.k(6))->>'restitch_status', 'ready', 'a Drive s
 
 -- 3. Exactly the answers production gave -----------------------------------------------------------
 select is((select jsonb_agg(to_jsonb(p) order by p.catalog_material_id) from public.list_team_catalog_update_profiles(pg_temp.team()) p),
- (select jsonb_agg(to_jsonb(p) order by p.catalog_material_id) from pg_temp.profiles_before_1231700(pg_temp.team()) p),
+ (select jsonb_agg(to_jsonb(p) order by p.catalog_material_id) from pg_temp.profiles_before_1231710(pg_temp.team()) p),
  'the profile list is the one production gave');
-select is(pg_temp.norm_1231700(public.list_team_catalog_manager_snapshot(pg_temp.team())),
- pg_temp.norm_1231700(pg_temp.snapshot_before_1231700(pg_temp.team())), 'the snapshot is the one production gave');
+select is(pg_temp.norm_1231710(public.list_team_catalog_manager_snapshot(pg_temp.team())),
+ pg_temp.norm_1231710(pg_temp.snapshot_before_1231710(pg_temp.team())), 'the snapshot is the one production gave');
 select is(jsonb_array_length(public.list_team_catalog_manager_snapshot(pg_temp.team())->'catalogs'), 6, 'with all six catalogs');
-select is(pg_temp.compare_1231700(), 'teams=1 catalogs=6 profiles=6 differing=[]', 'for every space in the database');
+select is(pg_temp.compare_1231710(), 'teams=1 catalogs=6 profiles=6 differing=[]', 'for every space in the database');
 -- A member who may not view the space is refused as before.
 select set_config('request.jwt.claims', json_build_object('sub', '05317000-0000-4000-8000-000000000009', 'role', 'authenticated')::text, true);
 select throws_ok($$ select public.list_team_catalog_manager_snapshot(pg_temp.team()) $$, '42501', 'PERMISSION_DENIED',

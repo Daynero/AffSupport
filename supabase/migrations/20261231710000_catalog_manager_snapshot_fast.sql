@@ -26,20 +26,20 @@
 -- nothing. Forward-only; ROLLBACK.md names the reverse steps.
 begin;
 
-create function private.patch_function_1231700(p_function regprocedure, p_find text[], p_replace text[])
+create function private.patch_function_1231710(p_function regprocedure, p_find text[], p_replace text[])
 returns void language plpgsql set search_path = '' as $$
 declare d text; n integer;
 begin
   d := pg_catalog.pg_get_functiondef(p_function);
-  if pg_catalog.strpos(d, '20261231700000') > 0 then return; end if;
+  if pg_catalog.strpos(d, '20261231710000') > 0 then return; end if;
   for i in 1 .. pg_catalog.array_length(p_find, 1) loop
     n := (pg_catalog.length(d) - pg_catalog.length(pg_catalog.replace(d, p_find[i], ''))) / pg_catalog.length(p_find[i]);
     if n <> 1 then
-      raise exception 'PATCH_1231700_ANCHOR % #% found % times', p_function, i, n;
+      raise exception 'PATCH_1231710_ANCHOR % #% found % times', p_function, i, n;
     end if;
     d := pg_catalog.replace(d, p_find[i], p_replace[i]);
   end loop;
-  if pg_catalog.strpos(d, '20261231700000') = 0 then raise exception 'PATCH_1231700_MARKER %', p_function; end if;
+  if pg_catalog.strpos(d, '20261231710000') = 0 then raise exception 'PATCH_1231710_MARKER %', p_function; end if;
   execute d;
 end $$;
 
@@ -47,14 +47,14 @@ end $$;
 alter function private.catalog_round_sets(uuid) rows 2;
 
 -- 2. The snapshot: the video generation once a catalog --------------------------------------------
-select private.patch_function_1231700(
+select private.patch_function_1231710(
   'public.list_team_catalog_manager_snapshot(uuid)'::regprocedure,
   array[$find$cross join lateral (select private.catalog_registry_video_generation(p_team,c.catalog_id) vg) g)$find$],
   array[$repl$cross join lateral (select private.catalog_registry_video_generation(p_team,c.catalog_id) vg
-     offset 0 /* 20261231700000: computed once, not once per use */) g)$repl$]);
+     offset 0 /* 20261231710000: computed once, not once per use */) g)$repl$]);
 
 -- 3. The profiles: one reading of the settings, one look at the spare and at the job ----------------
-select private.patch_function_1231700(
+select private.patch_function_1231710(
   'public.list_team_catalog_update_profiles(uuid)'::regprocedure,
   array[
 $find$           case when private.catalog_has_linkable_spare(profile.catalog_material_id) then 'ready'
@@ -75,7 +75,7 @@ $find$    left join public.team_catalog_updater_items as item
       on item.catalog_material_id = profile.catalog_material_id
 $find$],
   array[
-$repl$           -- 20261231700000: the spare is looked up once (spare.status below); 'preparing' is an R2
+$repl$           -- 20261231710000: the spare is looked up once (spare.status below); 'preparing' is an R2
            -- spare whose public copy is still being made (20261230900000).
            case when spare.status is not null then spare.status
 $repl$,
@@ -110,6 +110,6 @@ $repl$    -- The settings snapshot is read once (each reading of a key decompres
       on item.catalog_material_id = profile.catalog_material_id
 $repl$]);
 
-drop function private.patch_function_1231700(regprocedure, text[], text[]);
+drop function private.patch_function_1231710(regprocedure, text[], text[]);
 
 commit;
