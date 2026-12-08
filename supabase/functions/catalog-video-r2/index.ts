@@ -7,6 +7,7 @@ import { CatalogVideoR2, readCatalogVideoR2Config } from '../_shared/r2-catalog-
 import { readSpaceR2Config, SpaceR2 } from '../_shared/r2-space.ts';
 import { CatalogVideoSpaceReader } from './space-reader.ts';
 import { TeamFunctionError, errorResponse } from '../_shared/errors.ts';
+import { catalogVideoR2StepsPerIsolate } from '../_shared/catalog-video-r2.ts';
 import { handleCatalogVideoR2 } from './handler.ts';
 import { runCatalogVideoR2Worker } from './worker.ts';
 
@@ -20,6 +21,7 @@ const environmentValues: Readonly<Record<string, string | undefined>> = {
   CATALOG_IMAGES_ENVIRONMENT: Deno.env.get('CATALOG_IMAGES_ENVIRONMENT'),
   CATALOG_VIDEOS_ENABLED: Deno.env.get('CATALOG_VIDEOS_ENABLED'),
   CATALOG_VIDEOS_PART_VERIFICATION: Deno.env.get('CATALOG_VIDEOS_PART_VERIFICATION'),
+  CATALOG_VIDEOS_R2_STEPS_PER_ISOLATE: Deno.env.get('CATALOG_VIDEOS_R2_STEPS_PER_ISOLATE'),
   R2_CATALOG_ACCOUNT_ID: Deno.env.get('R2_CATALOG_ACCOUNT_ID'),
   R2_CATALOG_VIDEO_STAGING_BUCKET: Deno.env.get('R2_CATALOG_VIDEO_STAGING_BUCKET'),
   R2_CATALOG_VIDEO_PUBLIC_BUCKET: Deno.env.get('R2_CATALOG_VIDEO_PUBLIC_BUCKET'),
@@ -116,6 +118,9 @@ Deno.serve(async request => {
               r2,
               enabled,
               route,
+              stepsPerIsolate: catalogVideoR2StepsPerIsolate(
+                env('CATALOG_VIDEOS_R2_STEPS_PER_ISOLATE')
+              ),
               chainNext: async () => {
                 const { error } = await client.rpc('service_catalog_video_r2_kick', {
                   p_route: 'claim'

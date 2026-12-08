@@ -4,6 +4,7 @@ import {
   isCatalogVideoR2PartVerification
 } from '../../../packages/shared/dist/team/catalog-video-r2.js';
 import {
+  CATALOG_VIDEO_R2_STEPS_PER_ISOLATE_DEFAULT,
   createCatalogVideoR2Lane,
   createCatalogVideoR2Permit,
   videoR2Id,
@@ -47,8 +48,13 @@ import { catalogFeedKey, CATALOG_FEED_ID } from '../_shared/catalog-feed.ts';
  * so three at once add at most ~0.5 s past the soft limit, well inside the 2 s hard one. The
  * readback of a copy (verify) runs one at a time per isolate (VERIFY_LANE) until it is measured.
  */
-const STEPS_PER_ISOLATE = 3;
-const PERMIT = createCatalogVideoR2Permit(STEPS_PER_ISOLATE);
+/*
+ * hotfix/1.8.1-r2-copy-parallel: the slot count comes from `CATALOG_VIDEOS_R2_STEPS_PER_ISOLATE`
+ * (index.ts, 1-3, default 3), read when the isolate takes its first call, so it can be lowered by
+ * setting the secret, without a new build.
+ */
+let permit: ReturnType<typeof createCatalogVideoR2Permit> | null = null;
+const permitFor = (slots: number) => (permit ??= createCatalogVideoR2Permit(slots));
 const VERIFY_LANE = createCatalogVideoR2Lane();
 /**
  * perf/r2-copy-cpu (2026-12-07): bytes one invocation may move (read from the source, upload,
@@ -137,6 +143,8 @@ export interface CatalogVideoR2WorkerDeps {
    * got them one per half-minute (beta 2026-11-29: 3 MB copies ready after 20-50 s).
    */
   chainNext?: () => Promise<unknown>;
+  /** Steps this isolate runs side by side (`catalogVideoR2StepsPerIsolate`); fixed at its first call. */
+  stepsPerIsolate?: number;
   random?: () => number;
   now?: () => number;
 }
@@ -440,7 +448,9 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 export async function runCatalogVideoR2Worker(deps: CatalogVideoR2WorkerDeps): Promise<unknown> {
-  const release = PERMIT.acquire();
+  const release = permitFor(
+    deps.stepsPerIsolate ?? CATALOG_VIDEO_R2_STEPS_PER_ISOLATE_DEFAULT
+  ).acquire();
   if (!release) return { busy: true, retryAfterSeconds: 5 };
   const abort = new AbortController();
   const now = deps.now ?? Date.now;

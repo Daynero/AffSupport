@@ -88,6 +88,7 @@ For each environment (`production`, `beta`, `dev`), alongside the 045 variables,
 | `R2_CATALOG_VIDEO_ACCESS_KEY_ID`, `R2_CATALOG_VIDEO_SECRET_ACCESS_KEY` | Environment-scoped S3 credentials for these two video buckets only              |
 | `R2_CATALOG_ZONE_ID`, `R2_CATALOG_PURGE_TOKEN`                         | Shared with 045: CDN purge permission for the media zone                        |
 | `CATALOG_VIDEOS_PART_VERIFICATION`                                     | `readback` (default). `provider_checksum` is refused by R2 today (see below)    |
+| `CATALOG_VIDEOS_R2_STEPS_PER_ISOLATE`                                  | `1`–`3` copy steps side by side in one isolate (default `3`); no deploy needed  |
 
 `readCatalogVideoR2Config` refuses `.r2.dev` and `*.r2.cloudflarestorage.com` origins and any
 mismatch of the target confirmation. The database configuration

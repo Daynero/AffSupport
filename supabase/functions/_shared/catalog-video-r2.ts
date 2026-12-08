@@ -73,6 +73,20 @@ export function createCatalogVideoR2Permit(slots = 1) {
   };
 }
 
+/** hotfix/1.8.1-r2-copy-parallel: upload steps one isolate runs side by side unless configured. */
+export const CATALOG_VIDEO_R2_STEPS_PER_ISOLATE_DEFAULT = 3;
+
+/**
+ * `CATALOG_VIDEOS_R2_STEPS_PER_ISOLATE`: a whole number from 1 to 3; anything else is the default.
+ * Above 3 the CPU of the steps together is not measured, so it is not accepted.
+ */
+export function catalogVideoR2StepsPerIsolate(raw: string | undefined): number {
+  const value = raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw.trim());
+  return Number.isInteger(value) && value >= 1 && value <= 3
+    ? value
+    : CATALOG_VIDEO_R2_STEPS_PER_ISOLATE_DEFAULT;
+}
+
 /**
  * perf/r2-copy-permit: one holder at a time, in arrival order; a later one waits (no CPU) until
  * the earlier one leaves.
