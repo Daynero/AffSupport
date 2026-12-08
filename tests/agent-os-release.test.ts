@@ -24,4 +24,10 @@ describe('hostOsRelease', () => {
       expect(isSafeDiagnosticValue(hostOsRelease(release))).toBe(true);
     expect(isSafeDiagnosticValue(hostOsRelease())).toBe(true);
   });
+
+  it('leaves the boot record a value the journal accepts when there is no version to keep', () => {
+    // What the boot record writes then: undefined would cost the whole record.
+    expect(isSafeDiagnosticValue(hostOsRelease('rolling'))).toBe(false);
+    expect(isSafeDiagnosticValue(hostOsRelease('rolling') ?? 'unknown')).toBe(true);
+  });
 });

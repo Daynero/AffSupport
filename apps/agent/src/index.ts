@@ -136,7 +136,7 @@ diagnosticsLog.record('boot', 'started', {
   platform: currentPlatform(),
   // Which system and which processor: the two facts a refused update or a tool that will
   // not start are decided by, and neither was written down anywhere.
-  osRelease: hostOsRelease(),
+  osRelease: hostOsRelease() ?? 'unknown',
   arch: runtimeArchitecture(),
   environment: config.environment,
   // Whether the port is the one every client assumes, or one somebody configured.
