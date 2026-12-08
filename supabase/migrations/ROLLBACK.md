@@ -5011,3 +5011,9 @@ variation back on the same attempt under a new request id, 24 times at most, wit
 (v2.silent_retry_at is null or …)`) waits it out. Undo: re-create the two functions without those
 lines, then drop the helper. The columns may stay. Variations already requeued
 are ordinary pending ones.
+
+A fourth seam patches `public.service_admit_space_catalog_variants`: a resumed creation's admission
+compares the plan's ids with `coalesce(v.plan_request_id, v.request_id)` (the column keeps a
+requeued variation's first request id). Leave this seam in place on undo while any variation has
+`plan_request_id` set (`select count(*) from private.space_catalog_variants where plan_request_id
+is not null`): without it such a creation is answered PROCESS_RESULT_UNCERTAIN when resumed.

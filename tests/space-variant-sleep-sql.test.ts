@@ -245,6 +245,45 @@ it('does the same when the computer wakes and asks for work (the lapsed-lease lo
   await settle(run.attempt);
 });
 
+it('a resumed creation still admits its set after the requeue (beta R2-C)', async () => {
+  const run = await sleptRun(150, 'none');
+  // The creation as drive-ops resumes it: its intent says restitch, its set names the source.
+  await replica(async () => {
+    await db.root(
+      `update private.catalog_generation_intents i
+          set request_payload='{"catalogVideoProtocolVersion":"1","restitchEnabled":"true"}'
+         from private.space_catalog_variant_sets s where s.id=$1 and i.id=s.catalog_intent_id`,
+      [run.set]
+    );
+    await db.root(
+      `update private.space_catalog_variant_sets s set source_material_id=i.video_material_id
+         from private.catalog_generation_intents i where s.id=$1 and i.id=s.catalog_intent_id`,
+      [run.set]
+    );
+  });
+  const admit = async () => {
+    const { intent, source } = (
+      await db.root<{ intent: string; source: string }>(
+        'select catalog_intent_id intent,source_material_id source from private.space_catalog_variant_sets where id=$1',
+        [run.set]
+      )
+    )[0]!;
+    return (
+      await db.root<{ v: { requestedCount: number } }>(
+        'select public.service_admit_space_catalog_variants($1,$2,$3,$4,$5,$6::uuid[],null,null) v',
+        [team, OWNER, intent, run.set, source, [run.before]]
+      )
+    )[0]!.v;
+  };
+  expect(await admit()).toMatchObject({ requestedCount: 1 });
+  await sweep();
+  const after = await run.variant();
+  expect(after.request_id).not.toBe(run.before);
+  // The plan still names the variation by its first id: answered, not PROCESS_RESULT_UNCERTAIN.
+  expect(await admit()).toMatchObject({ requestedCount: 1 });
+  await settle(run.attempt);
+});
+
 it('is bounded: past 24 requeues the attempt is spent as before', async () => {
   const run = await sleptRun(150, 'none');
   await db.root('update private.space_catalog_variants set silent_requeues=24 where set_id=$1', [
@@ -268,7 +307,8 @@ it('applies twice without changing the sweep, the claim or the presence again', 
         `select md5(pg_get_functiondef('private.sweep_space_catalog_variant_runs(interval,interval,integer)'::regprocedure)
           ||pg_get_functiondef('public.service_claim_space_catalog_variant(uuid,uuid,bytea,integer)'::regprocedure)
           ||pg_get_functiondef('public.get_launch(uuid,uuid,uuid)'::regprocedure)
-          ||pg_get_functiondef('private.quick_catalog_receipt(uuid)'::regprocedure)) d`
+          ||pg_get_functiondef('private.quick_catalog_receipt(uuid)'::regprocedure)
+          ||pg_get_functiondef('public.service_admit_space_catalog_variants(uuid,uuid,uuid,uuid,uuid,uuid[],jsonb,text)'::regprocedure)) d`
       )
     )[0]!.d;
   const before = await definition();
@@ -279,4 +319,8 @@ it('applies twice without changing the sweep, the claim or the presence again', 
   ])
     await db.db.exec(readFileSync('supabase/migrations/' + file, 'utf8'));
   expect(await definition()).toBe(before);
+  // The new columns hold no jsonb and no material: task cleanup still covers the database.
+  expect(
+    (await db.root<{ v: boolean }>('select private.task_cleanup_coverage_verified() v'))[0]!.v
+  ).toBe(true);
 });

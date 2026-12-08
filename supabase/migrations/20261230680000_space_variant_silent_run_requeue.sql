@@ -25,21 +25,29 @@
 -- some 9 hours of pauses); past that the old rule applies. A run its agent fails — an error of the video — is not touched, and the 7-day stop
 -- (20261230670000) still ends a creation whose computer never comes back.
 --
--- Additive and idempotent: two columns, one function, three seams (each refuses to apply if moved).
+-- The plan still names the variation by its first request id: a resumed creation admits its set
+-- again with the plan's ids (service_admit_space_catalog_variants), and a set whose ids differ is
+-- answered PROCESS_RESULT_UNCERTAIN — the creation failed while its video was being made (perf-bench
+-- on beta, 2026-12-08: R2-C). So the first id is kept in `plan_request_id`, and the admission
+-- compares that.
+--
+-- Additive and idempotent: three columns, one function, four seams (each refuses to apply if moved).
 -- Rollback: ROLLBACK.md.
 begin;
 
 alter table private.space_catalog_variants
   add column if not exists silent_requeues smallint not null default 0
     check (silent_requeues between 0 and 24),
-  add column if not exists silent_retry_at timestamptz;
+  add column if not exists silent_retry_at timestamptz,
+  -- The request id the creation's plan names, once a requeue gave the variation a new one.
+  add column if not exists plan_request_id uuid;
 
 -- The variation whose run p_operation was just failed for silence goes back to its attempt.
 create or replace function private.requeue_silent_space_variant(p_set uuid,p_ordinal integer,p_operation uuid)
 returns boolean language plpgsql security definer set search_path='' as $$
 begin
  update private.space_catalog_variants v
-    set request_id=gen_random_uuid(),attempt=v.attempt-1,silent_requeues=v.silent_requeues+1,
+    set plan_request_id=coalesce(v.plan_request_id,v.request_id),request_id=gen_random_uuid(),attempt=v.attempt-1,silent_requeues=v.silent_requeues+1,
         silent_retry_at=clock_timestamp()+private.catalog_restitch_lapse_pause(v.silent_requeues),
         unstarted_handouts=0,updated_at=clock_timestamp()
   where v.set_id=p_set and v.ordinal=p_ordinal and v.operation_id=p_operation
@@ -100,5 +108,17 @@ begin
   order by s2.created_at, s2.id, v2.ordinal$add$);
  execute d;
 end $pick$;
+
+-- 4. A resumed creation's admission knows the variation by the plan's id ------------------------
+do $admit$
+declare d text;
+ needle text:=$find$(select array_agg(v.request_id order by v.ordinal) from private.space_catalog_variants v where v.set_id = s.id)$find$;
+begin
+ select pg_get_functiondef('public.service_admit_space_catalog_variants(uuid,uuid,uuid,uuid,uuid,uuid[],jsonb,text)'::regprocedure) into d;
+ if strpos(d,'plan_request_id')>0 then return;end if;
+ if (length(d)-length(replace(d,needle,'')))/length(needle)<>1 then raise exception 'SPACE_VARIANT_ADMIT_SEAM_CHANGED';end if;
+ d:=replace(d,needle,$add$(select array_agg(coalesce(v.plan_request_id, v.request_id) order by v.ordinal) from private.space_catalog_variants v where v.set_id = s.id)$add$);
+ execute d;
+end $admit$;
 
 commit;
