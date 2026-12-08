@@ -51,11 +51,12 @@ const LAUNCH_ROOT_CEILING = 21_000;
 // Same day, same branch: pasting several links, the Generate shortcut, the catalog check warmed
 // before it, the batch's remembered choices and the «waiting for your computer» state. Launch
 // graph 90 358 -> 92 123 B against the same base; no new dependency.
-// 2026-12-08: the «stopped after a week of silence» state, on top of the base merge at a4b7da5c
-// (its space catalog runner grew too): graph 92 393 B, so 1 800 -> 2 000.
+// 2026-12-08: +362 B, 1 800 -> 2 162. The «stopped after a week of silence» state, ⌘↵ waiting for
+// a greyed button, and the base's own growth (space catalog runner, waiting for Soty, up to
+// 0eecacfe). Graph measured at 92 621 B; the allowance is that plus 32 B, no headroom.
 // Remove at the next re-baseline of the launch graph: fold it into LAUNCH_EXCLUSIVE_CEILING,
 // or drop it as soon as the graph fits under the ceiling without it.
-const PERF_LAUNCH_UX_ALLOWANCE = 2_000;
+const PERF_LAUNCH_UX_ALLOWANCE = 2_162;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).

@@ -358,8 +358,7 @@ export const launchApi = {
     // The computer a re-stitch waits for, read as sent (computerWait.ts).
     if (parsed.generation && isRecord(data) && isRecord(data.generation)) {
       const { computer, stoppedFor } = data.generation;
-      if (computer) Object.assign(parsed.generation, { computer });
-      if (stoppedFor) Object.assign(parsed.generation, { stoppedFor });
+      Object.assign(parsed.generation, { computer, stoppedFor });
     }
     // The server read is the truth. A local agent that is down, restarting or
     // still refusing the set (the server hands a dead predecessor's variant over
