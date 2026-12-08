@@ -14,7 +14,11 @@ import {
   runsFor,
   shards
 } from '../scripts/qualify/matrix.mjs';
-import { buildSettings, fixtureEnvFile } from '../scripts/qualify/fixtures-release.mjs';
+import {
+  FIXTURE_BACKEND,
+  buildSettings,
+  fixtureEnvFile
+} from '../scripts/qualify/fixtures-release.mjs';
 import {
   HOSTED_CAPABILITIES,
   PHASES,
@@ -29,7 +33,12 @@ import {
   readState,
   runQualification
 } from '../scripts/qualify/qualify-release.mjs';
-import { collectEvidence, parseArguments, selectRuns } from '../scripts/qualify/qualify.mjs';
+import {
+  collectEvidence,
+  needsBetaBackend,
+  parseArguments,
+  selectRuns
+} from '../scripts/qualify/qualify.mjs';
 import {
   assembleRecord,
   evidenceFiles,
@@ -211,6 +220,32 @@ describe('qualification matrix', () => {
       command: 'run',
       options: { sha: 'x', 'allow-incomplete': true }
     });
+  });
+
+  it('asks for the beta backend only when a run still to be made signs in to it', async () => {
+    // The address the check knocks on is the one the fixtures were built to sign in to.
+    expect(FIXTURE_BACKEND).toBe('http://127.0.0.1:54321');
+    const source = await readFile('scripts/qualify/qualify.mjs', 'utf8');
+    expect(source).toContain(
+      'if (needsBetaBackend(runs, context.evidence) && !(await listens(FIXTURE_BACKEND)))'
+    );
+    expect(source.indexOf('QUALIFY_BETA_BACKEND_DOWN')).toBeLessThan(
+      source.indexOf("fixtureBuild(context.builds, 'A', arch)")
+    );
+
+    // A hosted Mac has no backend, and none of its runs asks for one.
+    expect(needsBetaBackend(runsFor([...HOSTED_CAPABILITIES]), root)).toBe(false);
+    expect(needsBetaBackend(allRuns(), root)).toBe(true);
+    // A run with evidence is skipped: once every such run has it, nothing is asked.
+    const signedIn = allRuns().filter(run =>
+      run.needs.some((need: string) => need === 'sign-in' || need === 'backend')
+    );
+    expect(signedIn.length).toBeGreaterThan(0);
+    for (const run of signedIn.slice(1))
+      await mkdir(path.join(root, run.case, run.run), { recursive: true });
+    expect(needsBetaBackend(allRuns(), root)).toBe(true);
+    await mkdir(path.join(root, signedIn[0].case, signedIn[0].run), { recursive: true });
+    expect(needsBetaBackend(allRuns(), root)).toBe(false);
   });
 });
 
@@ -710,6 +745,18 @@ describe('hosted fixture builds', () => {
     expect(finisher.indexOf('chain-macos-signing.mjs check')).toBeGreaterThan(-1);
     expect(finisher.indexOf('chain-macos-signing.mjs check')).toBeLessThan(
       finisher.indexOf('zsh "$signing/scripts/sign-mac-app.sh"')
+    );
+    // The sealing tool reads the signing summary beside the app it is given -- not in the
+    // directory the archive goes to. Without the copy the first fixture ended after its
+    // notarization (08.12).
+    const sealer = await readFile('scripts/sign-native-update.mjs', 'utf8');
+    expect(sealer).toContain("path.join(path.dirname(app), 'signing.json')");
+    const laid = finisher.indexOf('cp "$out/signing.json" "$work/signing.json"');
+    expect(laid).toBeGreaterThan(finisher.indexOf('chain-macos-signing.mjs merge'));
+    expect(laid).toBeLessThan(finisher.indexOf('scripts/sign-native-update.mjs'));
+    // An attempt that ended early leaves its unpacked app: the next one removes it first.
+    expect(finisher).toContain(
+      'for stale in "$root"/.finish-$arch-$role-*(N/); do rm -rf -- "$stale"; done'
     );
   });
 });
