@@ -62,6 +62,14 @@ const PERF_LAUNCH_UX_SHARED_ALLOWANCE = 203;
 // computer wait and the base merged into it); the shared one was not split by merge.
 const BASE_A4CDEAF8_LAUNCH_ALLOWANCE = 24;
 const BASE_A4CDEAF8_SHARED_ALLOWANCE = 51;
+// 1.8.2 (2026-12-09): the fixes of fix/1.8.2-bugs merged over future/after-1.8, measured on the
+// release head against 2a8711aa: Launch graph 92 416 -> 94 618 B, shared code
+// 260 065 -> 265 349 B (111 B of that base was already over on its own). No new dependency.
+// Approved for the release by its coordinator; to be cut back after it.
+// Margins: Launch 32 B. Shared 256 B, because the commit sha is built into the web and a
+// different sha alone moved this figure by about 60 B either way (three builds of one source).
+const RELEASE_182_LAUNCH_ALLOWANCE = 2_201;
+const RELEASE_182_SHARED_ALLOWANCE = 5_651;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -316,7 +324,8 @@ describeRequiring(
           RELEASE_162_LAUNCH_ALLOWANCE +
           RELEASE_181_LAUNCH_ALLOWANCE +
           PERF_LAUNCH_UX_ALLOWANCE +
-          BASE_A4CDEAF8_LAUNCH_ALLOWANCE
+          BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
+          RELEASE_182_LAUNCH_ALLOWANCE
       );
       const feature053 = JSON.parse(readFileSync(FEATURE_053_COMPARISON, 'utf8')) as {
         base_source: string;
@@ -339,7 +348,8 @@ describeRequiring(
           RELEASE_162_LAUNCH_ALLOWANCE +
           RELEASE_181_LAUNCH_ALLOWANCE +
           PERF_LAUNCH_UX_ALLOWANCE +
-          BASE_A4CDEAF8_LAUNCH_ALLOWANCE
+          BASE_A4CDEAF8_LAUNCH_ALLOWANCE +
+          RELEASE_182_LAUNCH_ALLOWANCE
       );
       expect(
         Math.max(0, existingBytes - feature053.baseline.shared_existing_gzip)
@@ -352,7 +362,8 @@ describeRequiring(
           RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
           RELEASE_181_SHARED_ALLOWANCE +
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
-          PERF_LAUNCH_UX_SHARED_ALLOWANCE
+          PERF_LAUNCH_UX_SHARED_ALLOWANCE +
+          RELEASE_182_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -384,7 +395,8 @@ describeRequiring(
           RELEASE_070_OWNER_PASS_SHARED_ALLOWANCE +
           RELEASE_181_SHARED_ALLOWANCE +
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
-          PERF_LAUNCH_UX_SHARED_ALLOWANCE
+          PERF_LAUNCH_UX_SHARED_ALLOWANCE +
+          RELEASE_182_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
