@@ -20,7 +20,7 @@
  *        [--shard=<i>/<N>] [--only=<case>[/<run>],...] [--evidence=<dir>] [--max-load=<n>]
  *   node scripts/qualify/qualify.mjs collect --from=<downloaded artifacts> --evidence=<dir> --origin=<text>
  *   node scripts/qualify/qualify.mjs judge --evidence=<dir> --sha=<40 hex>
- *   node scripts/qualify/qualify.mjs trust --packages=<dir> --evidence=<dir>
+ *   node scripts/qualify/qualify.mjs trust --packages=<dir> --evidence=<dir> [--manifest=<file>]
  *   node scripts/qualify/qualify.mjs record --evidence=<dir> --sha=<40 hex> --out=<file>
  *        --version=<x.y.z> --build-id=<id> [--channel=next] [--allow-incomplete]
  */
@@ -309,7 +309,8 @@ async function main(argv) {
   else if (command === 'trust')
     result = (await import('./trust.mjs')).trustProofs(
       requirePath(options, 'packages'),
-      requirePath(options, 'evidence')
+      requirePath(options, 'evidence'),
+      typeof options.manifest === 'string' ? { manifest: path.resolve(options.manifest) } : {}
     );
   else if (command === 'record') result = await record(options);
   else throw new Error('QUALIFY_COMMAND (plan | run | collect | judge | trust | record)');
