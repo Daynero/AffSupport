@@ -15,7 +15,8 @@ public struct Notice: Equatable {
   /// step running long, the end. They get a sound, and a fallback when
   /// notifications are off.
   public var isLoud: Bool {
-    [":verdict:", ":attention:", ":stalled:", ":overrun:"].contains { key.contains($0) } || key.hasSuffix(":done")
+    [":verdict:", ":attention:", ":stalled:", ":overrun:", ":qualification:alarm:"].contains { key.contains($0) }
+      || key.hasSuffix(":done")
   }
 
   public init(key: String, title: String, body: String, at: Date) {
@@ -69,6 +70,23 @@ public enum Notices {
         notices.append(Notice(key: "\(run):advisory:\(advisory.code)", title: "Реліз іде, але зверни увагу",
           body: [advisory.reason, advisory.action].compactMap { $0 }.joined(separator: " "), at: max(first, now)))
       }
+    }
+
+    if let q = status.qualification, !q.isActive {
+      let kind = q.isAlarm ? "alarm" : "end"
+      let title: String
+      switch q.outcome {
+      case .recorded: title = "Кваліфікацію оновлення записано"
+      case .needsPackages: title = "Кваліфікація чекає пакети релізу"
+      case .partial: title = "Кваліфікація: задані фази пройдено"
+      case .rejected: title = "Кваліфікацію оновлення відхилено"
+      case .stopped: title = "Кваліфікація оновлення зупинилась"
+      case .interrupted: title = "Кваліфікацію оновлення зупинено"
+      default: title = "Кваліфікація оновлення не вдалась"
+      }
+      let when = Int(q.endedAt?.timeIntervalSince1970 ?? 0)
+      notices.append(Notice(key: "\(run):qualification:\(kind):\(q.run ?? "-"):\(when)", title: title,
+        body: Wording.qualificationDetail(q), at: q.endedAt ?? now))
     }
 
     switch status.phase {

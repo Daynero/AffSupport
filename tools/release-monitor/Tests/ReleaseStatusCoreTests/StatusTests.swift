@@ -741,3 +741,100 @@ final class AloneReadTests: XCTestCase {
     XCTAssertEqual(engine.history(except: current).expectedSeconds("prepare"), 600, accuracy: 1)
   }
 }
+
+final class QualificationTests: XCTestCase {
+  // Voldemort, relspeed/qualify: state.json schemaVersion 1.
+  private func state(_ phases: String, updated: Double, result: String = "null") -> QualificationState? {
+    let json = """
+      {"schemaVersion":1,"sha":"\(String(repeating: "a", count: 40))","updatedAt":"\(ISODate.fractional.string(from: at(updated)))",
+       "walker":{"pid":7,"startedAt":"\(ISODate.fractional.string(from: at(0)))"},"phases":{\(phases)},"result":\(result)}
+      """
+    return QualificationState.parse(Data(json.utf8))
+  }
+  private func phase(_ id: String, _ status: String, started: Double? = nil, expected: Double = 600, extra: String = "") -> String {
+    let start = started.map { ",\"startedAt\":\"\(ISODate.fractional.string(from: at($0)))\"" } ?? ""
+    return "\"\(id)\":{\"status\":\"\(status)\",\"expectedSeconds\":\(expected)\(start)\(extra)}"
+  }
+
+  func testARunningQualificationSaysWhichPhaseAndHowLong() {
+    // Keys out of order on purpose: the phases keep the qualification's own order.
+    let s = state([phase("trust", "pending", expected: 480), phase("open", "done"), phase("build", "running", started: 10)]
+      .joined(separator: ","), updated: 15)!
+    XCTAssertEqual(s.phases.map(\.id), ["open", "build", "trust"])
+    let q = Qualification.from(s, run: "initial", now: at(15))
+    XCTAssertEqual(q.outcome, .running)
+    XCTAssertEqual(q.phaseNumber, 2)
+    XCTAssertEqual(q.remainingSeconds!, 300 + 480, accuracy: 1)
+    XCTAssertEqual(Wording.qualification(q), "Кваліфікація оновлення · 2/3 · ≈ 15 хв")
+  }
+
+  func testAPhaseWaitingForAPortIsSaid() {
+    let s = state([phase("open", "done"), phase("local", "pending", extra: ",\"waiting\":\"чекаю порт 43140\"")]
+      .joined(separator: ","), updated: 5)!
+    let q = Qualification.from(s, run: nil, now: at(5))
+    XCTAssertEqual(q.outcome, .waiting("чекаю порт 43140"))
+    XCTAssertTrue(q.isActive)
+  }
+
+  func testNoPulseForTwoMinutesMeansTheProcessDied() {
+    let s = state(phase("build", "running", started: 1), updated: 5)!
+    let q = Qualification.from(s, run: nil, now: at(8))
+    XCTAssertEqual(q.outcome, .stopped)
+    XCTAssertTrue(q.isAlarm)
+  }
+
+  func testEveryExitCodeHasItsWord() {
+    let phases = [phase("open", "done"), phase("trust", "failed", extra: ",\"error\":\"TRUST_PACKAGE_UNSIGNED\""),
+                  phase("record", "done"), phase("cleanup", "done")].joined(separator: ",")
+    let cases: [(Int, Qualification.Outcome)] = [(0, .recorded), (2, .needsPackages), (1, .failed), (3, .rejected), (143, .interrupted)]
+    for (code, outcome) in cases {
+      let s = state(phases, updated: 30, result: "{\"exitCode\":\(code),\"at\":\"\(ISODate.fractional.string(from: at(30)))\",\"reason\":\"trust: TRUST_PACKAGE_UNSIGNED\"}")!
+      let q = Qualification.from(s, run: "packages", now: at(90))
+      XCTAssertEqual(q.outcome, outcome, "exit \(code)")
+      XCTAssertFalse(q.isActive)
+      XCTAssertLessThanOrEqual(Wording.qualification(q).count, 40, Wording.qualification(q))
+    }
+    for id in QualificationState.order {
+      XCTAssertLessThanOrEqual("Кваліфікація впала: \(Wording.qualificationPhase(id))".count, 40, id)
+    }
+  }
+
+  func testAPartialRunIsNotARecord() {
+    let s = state([phase("open", "done"), phase("record", "pending")].joined(separator: ","), updated: 3,
+      result: "{\"exitCode\":0,\"at\":\"\(ISODate.fractional.string(from: at(3)))\",\"reason\":\"the phases asked for are done\"}")!
+    XCTAssertEqual(Qualification.from(s, run: nil, now: at(4)).outcome, .partial)
+  }
+
+  func testTheSlowMacPathIsANoteAndTakesLonger() {
+    let base = [
+      (0.1, "substep_started", "macos_package", ["substepId": "macos-ci", "where": "cloud", "load": "low"] as [String: Any]),
+      (0.2, "substep_completed", "macos_package", ["substepId": "macos-ci", "where": "cloud", "load": "low"]),
+      (10, "step_started", "macos_package", ["where": "mac", "load": "medium"])
+    ]
+    let fast = StatusDeriver.derive(files(journal((through("macos_package") + base).sorted { $0.0 < $1.0 }), heartbeatAt: 11),
+      model: DurationModel(), now: at(11))
+    let slowLines = through("macos_package") + base + [
+      (10.1, "macos_scratch", "macos_package", ["target": "macos-arm64", "where": "release", "reason": "internal disk has 3 GB free"])
+    ]
+    let slow = StatusDeriver.derive(files(journal(slowLines.sorted { $0.0 < $1.0 }), heartbeatAt: 11), model: DurationModel(), now: at(11))
+    XCTAssertEqual(slow.remainingSeconds! - fast.remainingSeconds!, 600, accuracy: 1)
+    XCTAssertEqual(slow.advisories.last?.code, "MACOS_SCRATCH_SLOW")
+    XCTAssertNil(slow.phase == .attention ? "" : nil)
+  }
+
+  func testTheReleaseShowsItsQualificationAndARefusalIsLoud() {
+    let events = journal(through("publish") + [
+      (0.2, "qualification_started", nil, ["run": "initial", "stateFile": "/q/state.json", "pid": 9])
+    ].sorted { $0.0 < $1.0 })
+    var f = files(events, heartbeatAt: 20)
+    f.qualification = state(phase("trust", "failed"), updated: 19,
+      result: "{\"exitCode\":3,\"at\":\"\(ISODate.fractional.string(from: at(19)))\",\"reason\":\"x\"}")
+    let s = StatusDeriver.derive(f, model: DurationModel(), now: at(20))
+    XCTAssertEqual(s.qualification?.outcome, .rejected)
+    XCTAssertEqual(s.qualification?.run, "initial")
+    XCTAssertEqual(RunFileReader.qualificationFile(events, dir)?.path, "/q/state.json")
+    let notice = Notices.facts(s, events: events, now: at(20)).first { $0.key.contains(":qualification:") }
+    XCTAssertEqual(notice?.title, "Кваліфікацію оновлення відхилено")
+    XCTAssertTrue(notice?.isLoud ?? false)
+  }
+}

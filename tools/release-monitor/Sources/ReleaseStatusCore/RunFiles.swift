@@ -45,13 +45,20 @@ public struct JournalEvent: Equatable {
   public var early: Bool
   /// `remote_progress`: picked up a run that already existed.
   public var adopted: Bool
+  /// `qualification_started`: the qualification's state file and which run
+  /// ("initial", or "packages" after publish).
+  public var stateFile: String?
+  public var run: String?
+  /// `macos_scratch`: which Mac target ("macos-arm64").
+  public var target: String?
 
   public init(
     sequence: Int, type: String, timestamp: Date, stepId: String? = nil,
     durationMs: Double? = nil, errorCode: String? = nil, errorSubject: String? = nil,
     waitCode: String? = nil, waitDetail: String? = nil, reason: String? = nil, action: String? = nil, afterStepId: String? = nil, cpuPercent: Double? = nil, memoryPressure: String? = nil, whereRuns: String? = nil,
     load: String? = nil, substepId: String? = nil, phase: Int? = nil, code: String? = nil, attempt: Int? = nil,
-    maxAttempts: Int? = nil, summary: String? = nil, early: Bool = false, adopted: Bool = false
+    maxAttempts: Int? = nil, summary: String? = nil, early: Bool = false, adopted: Bool = false,
+    stateFile: String? = nil, run: String? = nil, target: String? = nil
   ) {
     self.sequence = sequence
     self.type = type
@@ -77,6 +84,9 @@ public struct JournalEvent: Equatable {
     self.summary = summary
     self.early = early
     self.adopted = adopted
+    self.stateFile = stateFile
+    self.run = run
+    self.target = target
   }
 }
 
@@ -157,12 +167,14 @@ public struct RunFiles: Equatable {
   /// `resources.ndjson`: the Mac's load every 30 s while the worker lives,
   /// as `resource_sample` events (the probe the resource gate uses).
   public var resourceSamples: [JournalEvent] = []
+  /// The qualification's `state.json`, from the latest `qualification_started`.
+  public var qualification: QualificationState?
 
   public init(
     directory: URL, events: [JournalEvent], snapshot: RunSnapshot? = nil,
     heartbeat: WorkerHeartbeat? = nil, agentNote: AgentNote? = nil,
     workerExitReason: String? = nil, preflightProblem: PreflightProblem? = nil,
-    resourceSamples: [JournalEvent] = []
+    resourceSamples: [JournalEvent] = [], qualification: QualificationState? = nil
   ) {
     self.directory = directory
     self.events = events
@@ -172,6 +184,7 @@ public struct RunFiles: Equatable {
     self.workerExitReason = workerExitReason
     self.preflightProblem = preflightProblem
     self.resourceSamples = resourceSamples
+    self.qualification = qualification
   }
 
   public var runId: String { snapshot?.runId ?? directory.lastPathComponent }
@@ -200,6 +213,8 @@ public struct RunFiles: Equatable {
     copy.resourceSamples = resourceSamples.filter { $0.timestamp <= moment }
     copy.agentNote = nil
     copy.workerExitReason = nil
+    // The state file says "now", and replay has no record of it over time.
+    copy.qualification = nil
     return copy
   }
 }
@@ -225,17 +240,25 @@ enum ISODate {
 public enum RunFileReader {
   public static func read(_ directory: URL) -> RunFiles {
     let journal = (try? String(contentsOf: directory.appendingPathComponent("journal.ndjson"), encoding: .utf8)) ?? ""
+    let events = parseJournal(journal)
     return RunFiles(
       directory: directory,
-      events: parseJournal(journal),
+      events: events,
       snapshot: parseSnapshot(object(directory, "snapshot.json")),
       heartbeat: parseHeartbeat(object(directory, "worker-heartbeat.json")),
       agentNote: parseAgentNote(object(directory, "agent-status.json")),
       workerExitReason: workerExitReason(directory),
       preflightProblem: parsePreflight(object(directory, "preflight.json")),
       resourceSamples: parseResources(
-        (try? String(contentsOf: directory.appendingPathComponent("resources.ndjson"), encoding: .utf8)) ?? "")
+        (try? String(contentsOf: directory.appendingPathComponent("resources.ndjson"), encoding: .utf8)) ?? ""),
+      qualification: qualificationFile(events, directory).flatMap(QualificationState.read)
     )
+  }
+
+  /// The state file the latest `qualification_started` names; a relative path is the run's.
+  public static func qualificationFile(_ events: [JournalEvent], _ directory: URL) -> URL? {
+    guard let path = events.last(where: { $0.type == "qualification_started" })?.stateFile else { return nil }
+    return path.hasPrefix("/") ? URL(fileURLWithPath: path) : directory.appendingPathComponent(path)
   }
 
   /// `resources.ndjson` lines, as `resource_sample` events. Not part of the
@@ -293,7 +316,10 @@ public enum RunFileReader {
           maxAttempts: (payload["maxAttempts"] as? NSNumber)?.intValue,
           summary: payload["summary"] as? String,
           early: payload["early"] as? Bool ?? false,
-          adopted: payload["adopted"] as? Bool ?? false
+          adopted: payload["adopted"] as? Bool ?? false,
+          stateFile: payload["stateFile"] as? String,
+          run: payload["run"] as? String,
+          target: payload["target"] as? String
         ))
     }
     return events
