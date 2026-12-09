@@ -24,7 +24,7 @@
 <body>
 <main>
   <h1>Інваріанти store 083</h1>
-  <p class="muted">Випадкові послідовності дій <code>store.js</code> з undo/redo, експортом та імпортом. Після кожного кроку перевіряються I-1…I-5 з <code>data-model.md</code> і <code>CONTRACT.md</code>, незмінність знімка, «показ не чіпає фінанси», «undo повертає стан побайтно», «відмова нічого не змінює». Параметри: <code>?seed=1&amp;runs=24&amp;steps=300&amp;demo=small|big|reference</code> (демо — для непарних прогонів). Відкривати через <code>python3 -m http.server</code> на <b>окремому порту</b>: тест стирає localStorage пісочниці свого походження.</p>
+  <p class="muted">Випадкові послідовності дій <code>store.js</code> з undo/redo, експортом та імпортом. Після кожного кроку перевіряються I-1…I-5 з <code>data-model.md</code> і <code>CONTRACT.md</code>, незмінність знімка, невідомі поля й довжина в кодових точках (v1.2), старий експорт без <code>createdBy</code>, монотонний час подій, «показ не чіпає фінанси», «undo повертає стан побайтно», «відмова нічого не змінює». Параметри: <code>?seed=1&amp;runs=24&amp;steps=300&amp;demo=small|big|reference</code> (демо — для непарних прогонів). Відкривати через <code>python3 -m http.server</code> на <b>окремому порту</b>: тест стирає localStorage пісочниці свого походження.</p>
   <p id="summary">Чекаю store.js…</p>
   <p id="progress" class="muted"></p>
   <div id="warnings"></div>
@@ -47,6 +47,7 @@ const SEED = Number(params.get('seed') || 1);
 const RUNS = Number(params.get('runs') || 24);
 const STEPS = Number(params.get('steps') || 300);
 const UNDO_CAP = 100;
+const LEGACY_DROP = new Set(['createdBy', 'startedBy', 'endedBy']);
 const STATS = {}; // op → { ok, err: { code: n } }
 const tally = (op, code) => { const t = (STATS[op] ||= { ok: 0, err: {} }); if (code) t.err[code] = (t.err[code] || 0) + 1; else t.ok++; };
 const DEMO = params.get('demo') || 'small';
@@ -204,8 +205,11 @@ function makeGen(rng) {
   const int = (a, b) => a + Math.floor(rng() * (b - a + 1));
   const shuffle = a => { const x = [...a]; for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; };
   let nameN = 0;
+  const EMOJI = String.fromCodePoint(0x1f600);
   const name = (p, s, list) => {
     if (chance(0.06)) return pick(['', '   ', 'x'.repeat(130)]);
+    if (chance(0.03)) return EMOJI.repeat(pick([40, 41])) + (++nameN); // code points, not UTF-16 units
+
     if (chance(0.06) && list && list.length) return pick(list).name; // duplicate on purpose
     return p + '-' + (++nameN);
   };
@@ -288,6 +292,16 @@ function makeGen(rng) {
     deleteShop: [1, s => { const h = pick(s.shops || []); return h && ['deleteShop', [h.id]]; }],
     ensureAccountType: [1, () => ['ensureAccountType', [pick(['Фарм', 'фарм ', 'Кінг'])]]]
   };
+  // A typo in a field name must be refused (INVALID_VALUE), never ignored.
+  const TYPO = { createSocial: 'nmae', createBm: 'socialID', createRk: 'balance', updateRk: 'nmae', setPurchase: 'purchasedAt', updatePurchase: 'priceCent' };
+  for (const [op, key] of Object.entries(TYPO)) {
+    const [w, f] = G[op];
+    G[op] = [w, s => {
+      const r = f(s); if (!r || !chance(0.04)) return r;
+      const args = [...r[1]]; const i = op === 'createSocial' || op === 'createBm' || op === 'createRk' ? 0 : 1;
+      args[i] = { ...args[i], [key]: 1 }; return [r[0], args, { typo: key }];
+    }];
+  }
   const entries = Object.entries(G);
   const total = entries.reduce((t, [, [w]]) => t + w, 0);
   const one = s => {
@@ -303,6 +317,7 @@ function makeGen(rng) {
     if (u < 0.10) return { meta: 'undo' };
     if (u < 0.14) return { meta: 'redo' };
     if (u < 0.16) return { meta: 'roundtrip' };
+    if (u < 0.165) return { meta: 'legacyImport' };
     if (u < 0.17) return { meta: 'badImport', text: pick(['', 'not json', '{"format":"other"}', '{"format":"soty-083-sandbox","schema":99,"state":{}}']) };
     if (u < 0.22) return { meta: 'transact', ops: Array.from({ length: int(2, 3) }, () => one(s)) };
     return { op: one(s) };
@@ -348,7 +363,7 @@ function execute({ startDemo, steps, gen, replay, stopAt }) {
         entry = replay[i];
       } else {
         entry = gen(beforeState);
-        if (entry.op) entry = { op: [entry.op[0], al.enc(entry.op[1])] };
+        if (entry.op) entry = { op: [entry.op[0], al.enc(entry.op[1])], ...(entry.op[2] ? { typo: entry.op[2].typo } : {}) };
         if (entry.meta === 'transact') entry = { meta: 'transact', ops: entry.ops.map(([o, a]) => [o, al.enc(a)]) };
       }
       events = [];
@@ -379,6 +394,18 @@ function execute({ startDemo, steps, gen, replay, stopAt }) {
           label = 'exportJSON → importJSON';
           const got = snap();
           if (canon(JSON.parse(got)) !== canon(JSON.parse(before))) fail(i, 'roundtrip', 'експорт → імпорт змінив стан', { diff: firstDiff(before, got) });
+        } else if (entry.meta === 'legacyImport') {
+          label = 'importJSON(експорт без createdBy/startedBy/endedBy)';
+          const o = JSON.parse(store.exportJSON());
+          const strip = v => { if (Array.isArray(v)) return v.map(strip); if (v && typeof v === 'object') { const x = {}; for (const [k, y] of Object.entries(v)) if (!LEGACY_DROP.has(k)) x[k] = strip(y); return x; } return v; };
+          o.state = strip(o.state);
+          store.importJSON(JSON.stringify(o));
+          const got = JSON.parse(snap());
+          if (canon(strip(got)) !== canon(strip(JSON.parse(before)))) fail(i, 'legacyImport', 'старий експорт змінив щось, крім нових полів', { diff: firstDiff(plain(strip(JSON.parse(before))), plain(strip(got))) });
+          const leftovers = [];
+          const walk = (v, path) => { if (Array.isArray(v)) v.forEach((y, j) => walk(y, path + '[' + j + ']')); else if (v && typeof v === 'object') for (const [k, y] of Object.entries(v)) { if (LEGACY_DROP.has(k) && y !== null) leftovers.push(path + '.' + k); walk(y, path + '.' + k); } };
+          walk(got, 'state');
+          if (leftovers.length) fail(i, 'legacyImport', `після старого експорту поле не null: ${leftovers[0]}`);
         } else if (entry.meta === 'badImport') {
           label = 'importJSON(' + JSON.stringify(entry.text).slice(0, 40) + ')';
           store.importJSON(entry.text);
@@ -413,6 +440,27 @@ function execute({ startDemo, steps, gen, replay, stopAt }) {
           undoStack.push({ before, after }); if (undoStack.length > UNDO_CAP) undoStack.shift();
           redoStack.length = 0;
         } else if (after !== before) fail(i, 'silentChange', `${label} змінив стан без події store`, { diff: firstDiff(before, after) });
+      }
+
+      if (!failure && entry.typo) {
+        if (!threw) fail(i, 'unknownField', `${label} прийняв невідоме поле «${entry.typo}»`);
+        else if (threw.code !== 'INVALID_VALUE' && !['NAME_REQUIRED', 'NAME_TOO_LONG', 'NAME_TAKEN', 'NOT_FOUND', 'ARCHIVED', 'BM_SOCIAL_MISMATCH', 'AGENT_ID_TAKEN', 'INVALID_AMOUNT', 'INVALID_DATE', 'INVALID_URL', 'INVALID_WARRANTY'].includes(threw.code)) warnings.add(`${label} з невідомим полем → ${threw.code}`);
+      }
+      if (!failure && threw && threw.code === 'NAME_TOO_LONG' && entry.op) {
+        const LIMIT = { createSocial: 40, updateSocial: 40, createRk: 64, updateRk: 64, createBm: 120, updateBm: 120 }[entry.op[0]];
+        const raw = entry.op[1][entry.op[0].startsWith('create') ? 0 : 1];
+        const nm = raw && typeof raw.name === 'string' ? raw.name.trim() : null;
+        if (LIMIT && nm !== null && [...nm].length <= LIMIT) fail(i, 'codePoints', `${label}: «${nm.slice(0, 12)}…» має ${[...nm].length} символів (≤ ${LIMIT}), а відмовлено NAME_TOO_LONG`);
+      }
+      if (!failure && !threw) {
+        const B0 = JSON.parse(before);
+        const old = new Set([...(B0.markEvents || []), ...(B0.structureEvents || [])].map(e => e.id));
+        const maxOld = [...(B0.markEvents || []), ...(B0.structureEvents || [])].reduce((m, e) => (e.at > m ? e.at : m), '');
+        const fresh = [...(state.markEvents || []), ...(state.structureEvents || [])].filter(e => !old.has(e.id));
+        if (!['undo', 'redo', 'roundtrip', 'legacyImport'].includes(entry.meta)) {
+          const back = fresh.find(e => e.at < maxOld);
+          if (back) fail(i, 'monotonic', `${label}: нова подія ${back.kind || 'mark'} з часом ${back.at} раніше за попередню ${maxOld}`);
+        }
       }
 
       // invariants
@@ -528,6 +576,7 @@ function reproCode(trace) {
     else if (e.meta === 'undo' || e.meta === 'redo') lines.push(`store.${e.meta}();` + tail);
     else if (e.meta === 'roundtrip') lines.push('store.importJSON(store.exportJSON());' + tail);
     else if (e.meta === 'badImport') lines.push(`store.importJSON(${JSON.stringify(e.text)});` + tail);
+    else if (e.meta === 'legacyImport') lines.push("{ const o = JSON.parse(store.exportJSON()); const drop = new Set(['createdBy','startedBy','endedBy']); const strip = v => Array.isArray(v) ? v.map(strip) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !drop.has(k)).map(([k, y]) => [k, strip(y)])) : v; o.state = strip(o.state); store.importJSON(JSON.stringify(o)); }" + tail);
     else if (e.meta === 'transact') lines.push(t(`store.transact('combo', () => { ${e.ops.map(call).join('; ')}; })`) + tail);
     else lines.push(t(call(e.op)) + tail);
   }
