@@ -19,6 +19,7 @@ const IDLE_AFTER = 6000; // ms without input before the ambient wobble settles a
 // properties on the host. Shades for gradients are derived by mixing them.
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const clampMid = (v, a, b) => (a > b ? (a + b) / 2 : clamp(v, a, b));
 function parseColor(str) {
   if (!str) return null;
   let m = /^#([0-9a-f]{3,8})$/i.exec(str.trim());
@@ -244,6 +245,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   let narrow = false;
   let mode = 'state';
   let metricFn = null;
+  let groupFn = null;
   let MAXM = 1;
   let filter = { match: null, showGhosts: true, showArchive: false };
   let highlight = null; // Set of ids
@@ -258,6 +260,15 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const anchors = new Map();
+  // Space a panel covers on the host's edges; socials are laid out in the rest.
+  let inset = { top: 0, right: 0, bottom: 0, left: 0 };
+  const area = () => {
+    const l = clamp(inset.left, 0, Math.max(0, W - 160));
+    const r = clamp(inset.right, 0, Math.max(0, W - 160 - l));
+    const t = narrow ? inset.top : clamp(inset.top, 0, Math.max(0, H - 160));
+    const b = narrow ? 0 : clamp(inset.bottom, 0, Math.max(0, H - 160 - t));
+    return { x: l, y: t, w: W - l - r, h: H - t - b };
+  };
   const root = { kind: 'root', key: 'root', kids: [], x: 0, y: 0, r: 1e6, parent: null };
   const nodes = [];
   const byKey = new Map();
@@ -409,8 +420,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       for (const nd of fresh) {
         const p = nd.parent;
         if (p === root) {
-          nd.x = W / 2;
-          nd.y = H / 2;
+          const A = area();
+          nd.x = A.x + A.w / 2;
+          nd.y = A.y + A.h / 2;
         } else {
           const a = rnd() * TAU;
           const dd = rnd() * (p.r || 40) * 0.3;
@@ -452,7 +464,19 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       nd.metric = mode === 'analytics' && metricFn ? safeMetric(r) : null;
       if (nd.metric && !nd.hid) MAXM = Math.max(MAXM, nd.metric.v);
     }
-    for (const nd of nodes) nd.dim = dimmed(nd);
+    for (const nd of nodes) {
+      nd.dim = dimmed(nd);
+      nd.group = mode === 'analytics' && groupFn && (nd.kind === 'bm' || nd.kind === 'social') && !nd.hid ? safeGroup(nd) : null;
+    }
+  }
+  function safeGroup(nd) {
+    try {
+      const g = groupFn({ kind: nd.kind, id: nd.id });
+      return typeof g === 'string' && g ? g : null;
+    } catch (e) {
+      console.error('[map] group failed', e);
+      return null;
+    }
   }
   function safeMetric(r) {
     try {
@@ -514,7 +538,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
     if (nd.kind === 'social') {
       for (const k of nd.kids) if (!k.hid) s += (kr(k) + 8 * g) ** 2;
-      return Math.sqrt(s) * 1.2 + 50 * sc;
+      // room for the title: its type never shrinks below 0.92, so on dense maps it needs more than 50·sc
+      return Math.sqrt(s) * 1.2 + Math.max(50 * sc, 30 * Math.min(1.5, sc) + 27 * clamp(sc, 0.92, 1.45) - 10);
     }
     return 20;
   }
@@ -532,17 +557,18 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const socs = visibleSocials();
     anchors.clear();
     if (!socs.length || !W) return;
+    const A = area();
     const nr = socs.map((s) => Math.max(110, naturalAtUnit(s)));
     if (narrow) {
-      const R = W * 0.46;
-      let y = 12;
+      const R = A.w * 0.46;
+      let y = A.y + 12;
       socs.forEach((s, i) => {
         const r = Math.max(R * 0.55, Math.min(R, R * Math.sqrt(nr[i] / Math.max(...nr)) * 1.25));
         y += r;
-        anchors.set(s.key, { x: W / 2, y, r });
+        anchors.set(s.key, { x: A.x + A.w / 2, y, r });
         y += r + 22;
       });
-      const want = Math.max(y + 10, 0);
+      const want = Math.max(y + 10 + inset.bottom, 0);
       if (autoHeight && Math.abs(host.clientHeight - want) > 2) host.style.height = want + 'px';
       computeFit();
       return;
@@ -556,15 +582,15 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       const sumMax = rowMax.reduce((a, b) => a + b, 0);
       let k = Infinity;
       const place = [];
-      let y = 0;
+      let y = A.y;
       rows.forEach((row, j) => {
-        const rowH = (H * rowMax[j]) / sumMax;
+        const rowH = (A.h * rowMax[j]) / sumMax;
         const sumNr = row.reduce((a, x) => a + x.nr, 0);
-        const rowW = W * (row.length / c);
-        let x = (W - rowW) / 2;
+        const rowW = A.w * (row.length / c);
+        let x = A.x + (A.w - rowW) / 2;
         row.forEach((it, i) => {
           const w = (rowW * it.nr) / sumNr;
-          const r = Math.min(w * 0.465, rowH * (rows.length === 1 ? 0.42 : 0.46));
+          const r = Math.min(w * 0.465, w * 0.5 - 13, rowH * (rows.length === 1 ? 0.42 : 0.46));
           k = Math.min(k, r / it.nr);
           const stagger = row.length > 1 ? (i % 2 ? 0.03 : -0.03) * rowH : 0;
           place.push({ key: it.s.key, x: x + w / 2, y: y + rowH / 2 + stagger, r });
@@ -604,7 +630,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     relayout();
     S = fitS();
     for (const s of root.kids) {
-      const a = anchors.get(s.key) || { x: W / 2, y: H / 2, r: 120 };
+      const A = area();
+      const a = anchors.get(s.key) || { x: A.x + A.w / 2, y: A.y + A.h / 2, r: 120 };
       if (all || !s.x) {
         s.x = a.x;
         s.y = a.y;
@@ -752,7 +779,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         if (over > (c.kind === 'rk' ? c.r * 1.5 + 16 : c.r * 0.55 + 24)) pop(c);
       }
     } else {
-      move(c, Math.max(c.r, Math.min(W - c.r, c.x)) - c.x, Math.max(c.r, Math.min(H - c.r, c.y)) - c.y);
+      const A = area();
+      move(c, clamp(c.x, A.x + c.r, A.x + A.w - c.r) - c.x, clamp(c.y, A.y + c.r, A.y + A.h - c.r) - c.y);
     }
     for (const k of c.parent.kids) {
       if (k === c || !canEnter(c, k) || (only && k !== only)) continue;
@@ -797,7 +825,10 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         const dist = Math.hypot(dx, dy) || 1;
         const max = Pn.r - k.r - (Pn.kind === 'social' ? 10 : 5) * Math.min(1, S);
         if (Pn.kind === 'social') {
-          const top = Pn.y - Pn.r * Pn.sc + 60 * Math.min(1.5, S) + k.r;
+          // keep clear of the social's title and chips (and of a BM's own name above it)
+          const f = FS();
+          const header = 30 * Math.min(1.5, S) * (f / clamp(S, 0.92, 1.45)) + 27 * f + (k.kind === 'bm' && k.labelOutside ? 16 * f : 0);
+          const top = Pn.y - Pn.r * Pn.sc + header + k.r;
           if (k.y < top && Math.abs(k.x - Pn.x) < Pn.r * 0.55) move(k, 0, (top - k.y) * 0.12);
         }
         if (dist > max) {
@@ -850,6 +881,21 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       k.vy *= 0.86;
       move(k, k.vx, k.vy);
       e += Math.abs(k.vx) + Math.abs(k.vy);
+    }
+    if (Pn.kind === 'root') {
+      // a social never leaves the free area: neighbours may push, the edge holds
+      const A = area();
+      for (const k of ks) {
+        if (k === drag || k.seek) continue;
+        const R = k.r * Math.max(1, k.sc) + 3;
+        const nx = clampMid(k.x, A.x + R, A.x + A.w - R);
+        const ny = narrow ? k.y : clampMid(k.y, A.y + R, A.y + A.h - R);
+        if (nx !== k.x || ny !== k.y) {
+          move(k, nx - k.x, ny - k.y);
+          k.vx *= 0.5;
+          k.vy *= 0.5;
+        }
+      }
     }
     return e;
   }
@@ -980,10 +1026,11 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ripples = ripples.filter((r) => r.l > 0);
     // camera
     if (cam.target) {
-      cam.tx = cam.target.x;
-      cam.ty = cam.target.y;
-      const want = clamp((Math.min(W, H) * 0.46) / Math.max(20, cam.target.r * cam.target.sc), 1, 8);
+      const A = area();
+      const want = clamp((Math.min(A.w, A.h) * 0.46) / Math.max(20, cam.target.r * cam.target.sc), 1, 8);
       if (Math.abs(want - cam.tk) / cam.tk > 0.06) cam.tk = want;
+      cam.tx = cam.target.x - (A.x + A.w / 2 - W / 2) / cam.tk;
+      cam.ty = cam.target.y - (A.y + A.h / 2 - H / 2) / cam.tk;
     }
     const ease = RM ? 1 : 0.12;
     const dk = (cam.tk - cam.k) * ease;
@@ -1065,6 +1112,13 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.stroke();
     if (clip) ctx.restore();
   }
+  // A BM's name on the map: whole if it fits, else without the «БМ» prefix
+  // (the bubble already says it is a BM), else cut with «…».
+  function mapName(name, maxW) {
+    if (ctx.measureText(name).width <= maxW) return name;
+    const bare = name.replace(/^(бм|bm)[\s\-_.:#№]+/iu, '');
+    return fitText(bare || name, maxW);
+  }
   function fitText(text, maxW) {
     if (ctx.measureText(text).width <= maxW) return text;
     let lo = 0;
@@ -1145,7 +1199,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       const c = m ? P.tones[m.tone] || P.tones.secondary : P.tones.none;
       [c0, c1] = c;
       rim = m ? css(P.white, 0.25) : css(P.bd);
-      if (m && m.label && R * cam.k > 13) {
+      if (m && m.label && R * cam.k > 10.5) {
         txt = m.label;
         tc = c[2];
       }
@@ -1235,7 +1289,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
     if (txt) {
       ctx.fillStyle = tc;
-      ctx.font = `600 ${Math.min((12 * Math.min(1.4, S)) / Math.max(1, cam.k * 0.7), R * 0.5).toFixed(2)}px ${FONT}`;
+      ctx.font = `600 ${Math.max(Math.min((12 * Math.min(1.4, S)) / Math.max(1, cam.k * 0.7), R * 0.5), 7.5 / cam.k).toFixed(2)}px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(fitText(txt, R * 1.8), 0, 0.5);
@@ -1295,13 +1349,22 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
     ctx.font = F(600, 12.5);
-    const name = fitText(nd.data.name, R * 1.5 - (gs.length ? 20 * f : 0));
-    label(name, nd.x, y, css(P.ink), 4);
+    const keyW = gs.length ? 20 * f : 0;
+    const inside = R * 1.5 - keyW;
+    const enough = ctx.measureText('Великий').width; // about 7 letters
+    // A bubble too small for a readable name gets it above, outside the rim.
+    const outside = inside < enough && ctx.measureText(nd.data.name).width > inside;
+    nd.labelOutside = outside;
+    const ly = outside ? nd.y - R - 9 * f : y;
+    const name = mapName(nd.data.name, outside ? Math.max(R * 2.6, enough * 1.4) - keyW : inside);
+    label(name, nd.x, ly, css(P.ink), 4);
     if (gs.length) {
       const w = ctx.measureText(name).width;
-      keyIcon(nd.x + w / 2 + 9 * f, y, 6 * f, css(P.honeyText));
+      keyIcon(nd.x + w / 2 + 9 * f, ly, 6 * f, css(P.honeyText));
     }
-    if (R > 34 * S) chipsText(nd.x, y + 14 * f, [{ t: ks.length + ' РК' }, ...(on ? [{ t: String(on), dot: css(P.ok), c: P.chip.ok }] : []), ...(off ? [{ t: String(off), dot: css(P.err), c: P.chip.err }] : [])]);
+    const grp = mode === 'analytics' ? nd.group : null;
+    if (grp) chipsText(nd.x, outside ? nd.y - R + 6 * f : y + 14 * f, [{ t: grp, c: css(P.ink), dot: css(P.honey) }]);
+    else if (R > 34 * S) chipsText(nd.x, y + 14 * f, [{ t: ks.length + ' РК' }, ...(on ? [{ t: String(on), dot: css(P.ok), c: P.chip.ok }] : []), ...(off ? [{ t: String(off), dot: css(P.err), c: P.chip.err }] : [])]);
     if (s && down(s) && R > 34 * S) {
       const via = gs.find((g) => !down(g.parent));
       chipsText(nd.x, nd.y + R - 14 * f, [via ? { t: 'доступ через ' + via.parent.data.name, c: css(P.honeyText), dot: css(P.honey) } : { t: 'немає доступу', c: P.chip.err, dot: css(P.err) }]);
@@ -1389,7 +1452,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = F(600, 10.5);
-    label(fitText(b.data.name, R * 1.8), 0, R * 0.02, P.ghostLabel);
+    label(mapName(b.data.name, R * 1.8), 0, R * 0.02, P.ghostLabel);
     ctx.font = F(500, 9);
     ctx.fillStyle = act ? P.ghostKeyHot : css(P.honeyText, 0.75);
     ctx.fillText(act ? 'вхід тут' : dn ? 'теж на селфі' : 'пошарено', 0, R * 0.42);
@@ -1445,6 +1508,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.fillStyle = dn ? P.socSelfieInk : css(P.ink);
     ctx.fillText(fitText(nd.data.name, R * 1.3), nd.x, y);
     chipsText(nd.x, y + 19 * f, [
+      ...(mode === 'analytics' && nd.group ? [{ t: nd.group, c: css(P.ink), dot: css(P.honey) }] : []),
       ...(archived ? [{ t: 'в архіві', c: css(P.mut) }] : []),
       ...(dn ? [{ t: 'на селфі', dot: css(P.err), c: P.chip.err }] : []),
       { t: rks + ' РК', c: P.chip.violet },
@@ -2132,9 +2196,10 @@ export function createMap(host, store, { autoHeight = true } = {}) {
 
   /* ---- api */
   const api = {
-    setMode(m, { metric } = {}) {
+    setMode(m, { metric, group } = {}) {
       mode = m === 'analytics' ? 'analytics' : 'state';
       metricFn = mode === 'analytics' ? metric || null : null;
+      groupFn = mode === 'analytics' ? group || null : null;
       refreshDerived();
       for (const nd of nodes) if (nd.kind === 'rk') nd.sv += 0.05;
       relayout();
@@ -2169,6 +2234,23 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       setFocus(nd);
     },
     zoomTo,
+    // A panel opened over the map: pass the px it covers on each edge
+    // ({ right: 380 }, or { right: 0 } when it closes). Socials move into the
+    // free part and the scale eases to fit it; the canvas itself keeps its size.
+    setInsets(next = {}) {
+      const v = (x) => (Number.isFinite(x) && x > 0 ? x : 0);
+      const n = { top: v(next.top ?? inset.top), right: v(next.right ?? inset.right), bottom: v(next.bottom ?? inset.bottom), left: v(next.left ?? inset.left) };
+      if (n.top === inset.top && n.right === inset.right && n.bottom === inset.bottom && n.left === inset.left) return;
+      inset = n;
+      relayout();
+      if (RM) S = fitS();
+      wakeLoop();
+    },
+    // Re-measure the host now (ResizeObserver does it anyway, a frame later).
+    resize() {
+      resize();
+      wakeLoop();
+    },
     startKeyboardMove(t) {
       const nd = nodeOf(t);
       if (!nd) return;
@@ -2192,7 +2274,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         const a = anchors.get(n.key);
         return { id: n.id, x: Math.round(n.x), y: Math.round(n.y), r: Math.round(n.r), anchor: a ? { x: Math.round(a.x), y: Math.round(a.y), r: Math.round(a.r) } : null };
       });
-      return { fps, frameMs: +avg.toFixed(2), worstMs: +Math.max(0, ...frames).toFixed(2), nodes: nodes.length, sleeping, energy: +lastE.toFixed(3), scale: +S.toFixed(3), zoom: +cam.k.toFixed(2), size: { w: W, h: H, narrow }, layout };
+      return { fps, frameMs: +avg.toFixed(2), worstMs: +Math.max(0, ...frames).toFixed(2), nodes: nodes.length, sleeping, energy: +lastE.toFixed(3), scale: +S.toFixed(3), zoom: +cam.k.toFixed(2), size: { w: W, h: H, narrow }, inset: { ...inset }, layout };
     },
     on(type, fn) {
       if (!listeners.has(type)) listeners.set(type, new Set());
