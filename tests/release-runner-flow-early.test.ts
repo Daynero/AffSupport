@@ -503,7 +503,10 @@ describe('watching a hosted run', () => {
 });
 
 describe('the journal keeps its chain when two things write at once', () => {
-  it('orders appends that were asked for in the same moment', async () => {
+  // Forty appends, each fsynced, one after another by design: on a loaded Mac
+  // or a USB TMPDIR that is past the default 5 s, and the time is not what is
+  // tested here -- the order is. A bound against a hang only.
+  it('orders appends that were asked for in the same moment', { timeout: 60_000 }, async () => {
     const root = await mkdtemp(join(tmpdir(), 'release-journal-order-'));
     try {
       const journal = await createJournal(root, 'run');
@@ -625,9 +628,24 @@ describe('the worker records what the flow did beside the walk', () => {
     async () => {
       const { root, runId, restore } = await seed();
       const red = deferred<{ ok: boolean; error: Record<string, unknown> }>();
+      // The worker's own journal, told to say when the red run has been written
+      // down in full -- the failure and the sentence for the owner. The local
+      // gate waits for that instead of sleeping and hoping the disk was quick.
+      const written = deferred<void>();
+      const own = await createJournal(join(root, runId), runId);
+      const journal = {
+        journalPath: own.journalPath,
+        snapshot: (state: unknown) => own.snapshot(state),
+        append: async (type: string, payload: unknown) => {
+          const event = await own.append(type, payload);
+          if (type === 'attention_needed') written.resolve();
+          return event;
+        }
+      };
       try {
         const result = await runWorker({
           runId,
+          journal,
           retry: transientRetryPolicy(instant),
           adapter: {
             // The red run is the Windows one; the Mac build has no news yet.
@@ -647,8 +665,8 @@ describe('the worker records what the flow did beside the walk', () => {
                     url: 'https://example.test/runs/77'
                   }
                 });
-                // Long enough for the watcher's report to be written first.
-                await new Promise(resolve => setTimeout(resolve, 100));
+                // The gate is still running when the watcher's report lands.
+                await written.promise;
               }
               return { ok: true };
             }

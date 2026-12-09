@@ -88,7 +88,7 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
     'a delay before asserting a hidden tab claimed no further poster frame',
   'storage-meter-panel.test.tsx': 'a delay before asserting a Drive space read no storage summary',
   'release-runner-flow-early.test.ts':
-    'a fake early lane and a fake step that take time — their overlap, and the stop at a step boundary, are the assertions',
+    'a poll interval the watch is told to stop during — the abort cutting the sleep short is the assertion',
   'release-runner-windows-early.test.ts':
     'a stub packaging tool that takes time between the sub-steps it announces'
 };
