@@ -1551,6 +1551,13 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
   }
 
   /* ---- whole-state operations */
+  // Key order does not matter: a record built by an action and the same record
+  // read from a file compare equal.
+  function canon(v) {
+    if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`;
+    if (v && typeof v === 'object') return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}`;
+    return JSON.stringify(v) ?? 'null';
+  }
   function replaceAll(next, type, label) {
     setState(next, { type, action: type, label, via: null, touched: allTouched(state, next) });
   }
@@ -1615,11 +1622,14 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       lastMigrated = res.migrated;
       return res.state;
     },
+    // A file equal to the current data changes nothing: no undo step, no
+    // event; `unchanged: true` lets the UI say «Без змін».
     importJSON(text) {
       const next = api.parseImport(text);
       const migrated = lastMigrated;
-      replaceAll(next, 'import', 'Дані імпортовано');
-      return { counts: { socials: next.socials.length, bms: next.bms.length, rks: next.rks.length, purchases: next.purchases.length }, migrated };
+      const unchanged = canon(next) === canon(state);
+      if (!unchanged) replaceAll(next, 'import', 'Дані імпортовано');
+      return { counts: { socials: next.socials.length, bms: next.bms.length, rks: next.rks.length, purchases: next.purchases.length }, migrated, unchanged };
     },
     loadDemo(size = 'small') {
       const next = buildDemo(size, clock());
