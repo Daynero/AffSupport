@@ -2190,7 +2190,7 @@ function buildDemo(size, now) {
   function finish(st) {
     // The demo is built once; a validation failure here is a bug in this file.
     const res = normalize(st);
-    if (!res.state) throw new Error('demo data invalid: ' + res.problems.join('; '));
+    if (!res.state) throw new Error('demo data invalid: ' + res.problems.join(' '));
     return res.state;
   }
 }
