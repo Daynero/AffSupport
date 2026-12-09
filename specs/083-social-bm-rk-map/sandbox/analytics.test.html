@@ -31,7 +31,7 @@
   <div id="out"></div>
 </main>
 <script type="module">
-import { analyze, factsFromState, splitEvenly, purchaseShares, answer, QUESTIONS, formatMoneyBag, excludedNote } from './analytics.js';
+import { analyze, factsFromState, splitEvenly, purchaseShares, answer, QUESTIONS, formatMoneyBag, excludedNote, bmLabel } from './analytics.js';
 
 /* ---------------- еталонний стан (форма store.js, див. contracts/sandbox-mapping.md) ---------------- */
 const T = (d, h = '09:00') => `2026-${d}T${h}:00Z`;
@@ -103,6 +103,16 @@ function safely(title, fn) {
 const today = '2026-12-01';
 const run = (q, extra = {}) => analyze(FIXTURE, q, { today, ...extra });
 const row = (res, key) => res.rows.find(r => r.key === key || r.label === key);
+
+/* ---------------- підпис БМ ---------------- */
+safely('Підпис БМ: назва, інакше короткий ID', () => {
+  eq('з назвою', bmLabel({ id: 'bm_1', name: 'Основний', externalId: '1203570606310721' }), 'Основний');
+  eq('без назви', bmLabel({ id: 'bm_1', name: '', externalId: '1203570606310721' }), '…310721');
+  eq('короткий ID без «…»', bmLabel({ id: 'bm_1', name: '  ', externalId: '3107' }), '3107');
+  const st = structuredClone(FIXTURE);
+  const b = (st.bms || [])[0];
+  if (b) { b.name = ''; b.externalId = '99887766554433'; eq('factsFromState: names.bms', factsFromState(st, { today }).names.bms[b.id], '…554433'); }
+});
 
 /* ---------------- гроші й партія ---------------- */
 safely('Партія ділиться без втрати центів (R10, S6.4)', () => {

@@ -216,7 +216,7 @@ export function factsFromState(state, opts = {}) {
     accountTypes: (state.accountTypes || []).map(t => ({ id: t.id, name: t.name })),
     names: {
       agents: Object.fromEntries(rks.map(r => [r.id, r.name ?? r.agentId ?? r.id])),
-      bms: Object.fromEntries(bms.map(b => [b.id, b.name])),
+      bms: Object.fromEntries(bms.map(b => [b.id, bmLabel(b)])),
       socials: Object.fromEntries(socials.map(s => [s.id, s.name]))
     }
   };
@@ -230,6 +230,14 @@ const median = xs => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 const ratio = (a, b) => (b > 0 ? a / b : null);
+// BM label: the name if present, else the short ID «…310721» (same rule as sel.bmShort in store.js).
+export function bmLabel(b) {
+  const name = String(b?.name ?? '').trim();
+  if (name) return name;
+  const ext = String(b?.externalId ?? '').trim();
+  return ext ? (ext.length > 6 ? '…' + ext.slice(-6) : ext) : b?.id ?? '';
+}
+
 const nameOf = (list, id, fallback) => list.find(x => x.id === id)?.name ?? fallback;
 const NO_SHOP = 'Без магазину';
 const NO_TYPE = 'Без типу';
