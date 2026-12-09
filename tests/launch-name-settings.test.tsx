@@ -5,9 +5,17 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TeamApiError } from '../apps/web/src/api/team';
 import {
+  catalogFileName,
+  catalogNameValues,
+  renderLaunchName,
+  type CatalogNameField,
+  type LaunchNameBlock
+} from '@video-compressor/shared';
+import {
   LaunchNameSettings,
   catalogNumbersRunTogether
 } from '../apps/web/src/team/launches/LaunchNameSettings';
+import { catalogVariantAfterMarker } from '../apps/web/src/team/launches/catalogNamePreview';
 
 const api = vi.hoisted(() => ({
   nameTemplates: vi.fn(),
@@ -338,4 +346,50 @@ it('warns when a number of the catalog template runs into another value', () => 
       { kind: 'field', field: 'ordinal' }
     ])
   ).toBe(false);
+});
+
+// Goor, 2026-12-09: the number before «_v» made «BD_9» + «1» read «BD_91_v_catalog». One press puts
+// the number after the marker; saving stays the user's own action.
+const numberBeforeMarker: LaunchNameBlock<CatalogNameField>[] = [
+  { kind: 'field', field: 'creative' },
+  { kind: 'field', field: 'creativeCount' },
+  { kind: 'field', field: 'variant' },
+  { kind: 'text', text: '_v' },
+  { kind: 'text', text: '_catalog' }
+];
+const render_ = (blocks: LaunchNameBlock<CatalogNameField>[]) =>
+  catalogFileName(
+    renderLaunchName(
+      blocks,
+      catalogNameValues({ fileName: 'BD_9.mp4', creativeCount: 1, variant: 1 }),
+      512
+    ).name
+  );
+
+it('puts the variation number after «_v» and reads BD_9_v1_catalog', () => {
+  expect(render_(numberBeforeMarker)).toBe('BD_91_v_catalog');
+  const fixed = catalogVariantAfterMarker(numberBeforeMarker);
+  expect(fixed.map(block => (block.kind === 'field' ? block.field : block.text))).toEqual([
+    'creative',
+    'creativeCount',
+    '_v',
+    'variant',
+    '_catalog'
+  ]);
+  expect(render_(fixed)).toBe('BD_9_v1_catalog');
+});
+
+it('offers the fix in the editor and the warning goes once it is pressed', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  const fix = await screen.findByRole('button', { name: 'Put the number after «_v»' });
+  fireEvent.click(fix);
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Put the number after «_v»' })).toBeNull()
+  );
+  expect(api.setNameTemplates).not.toHaveBeenCalled();
 });
