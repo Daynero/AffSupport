@@ -48,6 +48,14 @@ on:
           - disabled
           - deferred
         default: disabled
+      beta:
+        description: 'Also build Soty Beta.app of the same commit, ad hoc, for the release machine to check (job beta)'
+        type: boolean
+        default: false
+      beta_env:
+        description: 'The draft holding the public beta settings, release-beta-env-<run> (scripts/release-beta-env.mjs open)'
+        type: string
+        default: ''
 
 # Nothing here writes to the repository: no tag, no release, no asset.
 permissions:
@@ -253,6 +261,115 @@ jobs:
           name: macos-${{ matrix.arch }}-record
           path: ${{ runner.temp }}/soty-record
           retention-days: 7
+          if-no-files-found: error
+
+  # Soty Beta.app of the same commit, for the release machine's beta check.
+  #
+  # The release runner's `beta_package` step used to build it on the release
+  # Mac, from that Mac's last production app and its node_modules, and in 1.8.2
+  # that stopped the release three times for the Mac's reasons, not the
+  # source's. Here it is built from a clean `npm ci` and the approved runtime
+  # inputs, by the same script (scripts/package-beta-mac.sh), signed ad hoc as
+  # it always is, and collected by `beta_package`; `beta_verify` still runs it
+  # on the release machine, against the beta stack there.
+  #
+  # It is not the production app with another name: its web build points at a
+  # loopback Supabase, its launcher carries the beta port, bundle id, channel
+  # and entitlement key. Those come from six public settings of the release
+  # machine's `.env.beta`, which reach this job through a draft release and
+  # never through an input (scripts/release-beta-env.mjs).
+  #
+  # A red beta never makes this run red: the release's own packages above are
+  # what `seal` vouches for, and the runner builds the beta itself when this
+  # job left nothing to collect.
+  beta:
+    name: beta (${{ matrix.arch }})
+    if: ${{ inputs.beta }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    # A draft release is visible only to a token that may write contents. The
+    # token is handed to the steps that download, the checkout does not keep it,
+    # and nothing that builds is given it.
+    permissions:
+      contents: write
+    env:
+      ARCH: ${{ matrix.arch }}
+      EXPECTED_SHA: ${{ inputs.source_sha }}
+      BETA_ENV: ${{ inputs.beta_env }}
+    steps:
+      - name: Refuse malformed inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::source_sha must be a full commit SHA"; exit 1; }
+          [[ "$BETA_ENV" =~ ^release-beta-env-[a-z0-9][a-z0-9-]{0,62}$ ]] || { echo "::error::beta_env must be a release-beta-env-<run> draft"; exit 1; }
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+
+      - name: Assert the source
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the shared package
+        run: npm run build -w @video-compressor/shared
+
+      - name: Fetch and verify the approved runtime inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/macos-cloud-inputs.mjs fetch --arch="$ARCH" --dir="$RUNNER_TEMP/soty-inputs"
+
+      # Written by a tool that says the names and never the values; nothing here echoes.
+      - name: Write the public beta settings
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-beta-env.mjs build-env --tag="$BETA_ENV" --out=.env.beta
+
+      - name: Package Soty Beta, ad hoc
+        shell: bash
+        run: |
+          set -euo pipefail
+          BETA_RUNTIME_SOURCE_APP="$(node scripts/qualify/runtime-source.mjs --out="$RUNNER_TEMP/soty-runtime-source")"
+          export BETA_RUNTIME_SOURCE_APP
+          zsh scripts/package-beta-mac.sh --arch="$ARCH"
+
+      - name: Record what was built
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(node scripts/lib/macos-target.mjs root beta --arch="$ARCH")"
+          mkdir -p "$RUNNER_TEMP/soty-beta"
+          node scripts/release-beta-env.mjs record --arch="$ARCH" --source="$EXPECTED_SHA" --out="$RUNNER_TEMP/soty-beta/beta-record.json"
+          cp "$root"/Soty-Beta-*-macOS-"$ARCH".zip "$root"/Soty-Beta-*-macOS-"$ARCH".zip.sha256 "$root/signing.json" "$RUNNER_TEMP/soty-beta/"
+
+      - name: Upload the beta package
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-${{ matrix.arch }}-beta
+          path: ${{ runner.temp }}/soty-beta
+          compression-level: 0
+          retention-days: 3
           if-no-files-found: error
 
   # The run's verdict: both targets were built, signed as asked and recorded.

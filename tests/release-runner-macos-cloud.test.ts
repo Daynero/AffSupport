@@ -14,6 +14,7 @@ import {
   parseSigningSummary
 } from '../scripts/lib/macos-signing-summary.mjs';
 import {
+  MACOS_CLOUD_BETA_RECORD,
   MACOS_CLOUD_BUILD_TRUST,
   MACOS_CLOUD_ENVIRONMENT,
   MACOS_CLOUD_EVIDENCE_ARTIFACT,
@@ -21,6 +22,7 @@ import {
   MACOS_CLOUD_TARGETS,
   MACOS_CLOUD_WORKFLOW,
   macosBuildMode,
+  macosCloudBetaArtifact,
   macosCloudPackageArtifact,
   macosCloudRecordArtifact,
   validateMacosCloudEvidence
@@ -2211,11 +2213,52 @@ describe('the hosted Mac workflow cannot be started or read by a stranger', () =
       'workflow_run'
     ])
       expect(`${trigger}:${code.includes(trigger)}`).toBe(`${trigger}:false`);
-    // It can write nothing to the repository: no tag, no release, no asset.
+    // It writes nothing to the repository: no tag, no release, no asset. The
+    // one write any job holds is the beta job's, because the draft that holds
+    // its public settings is visible to no lesser token (see the next case).
     expect(code).toMatch(/^permissions:\n {2}contents: read\n/mu);
-    expect(code.match(/^\s+[a-z-]+: write$/gmu)).toBeNull();
+    expect(code.match(/^\s+[a-z-]+: write$/gmu)).toEqual(['      contents: write']);
+    const beta = code.slice(code.indexOf('\n  beta:\n'), code.indexOf('\n  seal:\n'));
+    expect(beta).toContain('    permissions:\n      contents: write\n');
     // The name the runner finds its run by.
     expect(code).toContain('run-name: macOS ${{ inputs.release_id }} build-only');
+  });
+
+  it('builds the beta beside the release, never red for it, from a draft and no secret', async () => {
+    const workflow = await read(`.github/workflows/${MACOS_CLOUD_WORKFLOW}`);
+    const start = workflow.indexOf('\n  beta:\n');
+    expect(start).toBeGreaterThan(-1);
+    const beta = workflow.slice(start, workflow.indexOf('\n  seal:\n'));
+    // Asked for, or not there at all; and a red beta leaves the run green.
+    expect(beta).toContain('    if: ${{ inputs.beta }}\n');
+    expect(beta).toContain('    continue-on-error: true\n');
+    expect(workflow).toMatch(/\n {6}beta:\n(?: {8}.*\n)*? {8}type: boolean\n {8}default: false\n/u);
+    // `seal` vouches for the release's packages alone.
+    expect(workflow).toMatch(/\n {2}seal:\n {4}needs: package\n/u);
+    // No secret, and the token only where a draft or an input is downloaded.
+    expect(beta).not.toMatch(/secrets\./u);
+    expect(beta).toContain('persist-credentials: false');
+    const steps = beta.split(/\n {6}- /u);
+    const holders = steps
+      .filter(step => step.includes('GH_TOKEN'))
+      .map(step => /^name: (.+)/u.exec(step)?.[1]);
+    expect(holders).toEqual([
+      'Fetch and verify the approved runtime inputs',
+      'Write the public beta settings'
+    ]);
+    // The settings come from the draft, through the whitelist, never from an input.
+    expect(beta).toContain(
+      'node scripts/release-beta-env.mjs build-env --tag="$BETA_ENV" --out=.env.beta'
+    );
+    expect(workflow).not.toMatch(/inputs\.(?:beta_)?(?:supabase|entitlement|picker)/iu);
+    // The script the release machine runs, from the approved runtime inputs.
+    expect(beta).toContain('zsh scripts/package-beta-mac.sh --arch="$ARCH"');
+    expect(beta).toContain('node scripts/qualify/runtime-source.mjs');
+    // Named as the runner collects it.
+    for (const arch of MACOS_CLOUD_TARGETS)
+      expect(macosCloudBetaArtifact(arch)).toBe(`macos-${arch}-beta`);
+    expect(beta).toContain('name: macos-${{ matrix.arch }}-beta');
+    expect(beta).toContain(`/${MACOS_CLOUD_BETA_RECORD}"`);
   });
 
   it('gives the secrets to one step, by the names the runner and the owner use', async () => {

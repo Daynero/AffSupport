@@ -117,6 +117,15 @@ export const MACOS_CLOUD_NATIVE_UPDATE_POLICIES = Object.freeze(['disabled', 'de
 /** The artifact of one target's record, read by `seal` and by nobody else. */
 export const macosCloudRecordArtifact = arch => `macos-${arch}-record`;
 
+/**
+ * The hosted beta build of one target (job `beta`): Soty Beta.app's archive,
+ * its digest, the signing summary and {@link MACOS_CLOUD_BETA_RECORD}.
+ */
+export const macosCloudBetaArtifact = arch => `macos-${arch}-beta`;
+
+/** What a hosted beta job says it built (scripts/release-beta-env.mjs `record`). */
+export const MACOS_CLOUD_BETA_RECORD = 'beta-record.json';
+
 const DIGEST = /^[a-f0-9]{64}$/u;
 const sealedFile = file =>
   typeof file?.name === 'string' &&
