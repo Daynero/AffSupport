@@ -232,7 +232,7 @@ export async function rkForm(app, rk = null, preset = {}) {
       ${field('ID РК', nameInput(rk?.name, 'Повний ID РК', M.LIMITS.rkName, 'mono'))}
       ${rk ? '' : field('Скільки', html`<input name="count" class="input input-num" type="number" min="1" max="100" step="1" value="1">`)}
       ${rk ? '' : field('Де лежить', placeCombo(s, cur), { wide: true })}
-      ${rk ? '' : field('Баланс', affix(html`<input name="balance" class="input input-num" inputmode="decimal" placeholder="0.00" autocomplete="off">`, 'USD'))}
+      ${rk ? '' : field('Баланс', affix(html`<input name="balance" class="input input-num" inputmode="decimal" autocomplete="off">`, 'USD'))}
       ${noteInput(rk?.note)}
     </div>`,
     actions: [

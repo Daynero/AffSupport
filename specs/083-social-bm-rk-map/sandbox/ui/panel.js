@@ -425,7 +425,7 @@ export function createPanel(app) {
       err.hidden = !issue;
       if (issue) return;
       const c = M.toCents(t.value);
-      if (c !== M.sel.balanceOf(s, r.id)) app.act(() => app.store.setBalance(r.id, today(), c, VIA), c == null ? `Баланс ${nm} на сьогодні прибрано` : `Баланс ${nm}: ${M.money(c)}`);
+      A.setBalance(app, r.id, c, VIA.via);
     }
     if (t.matches('[data-reason-text]')) {
       const v = t.value.trim();

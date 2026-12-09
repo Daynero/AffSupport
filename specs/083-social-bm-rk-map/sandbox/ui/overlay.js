@@ -131,7 +131,7 @@ export function modal({ title, body = '', actions = [{ label: 'Закрити', 
             result = submit(el);
           } catch (e) {
             if (e?.name !== 'StoreError') throw e;
-            showError(e.message + (e.details?.length ? ` ${e.details.join('; ')}` : ''));
+            showError([e.message, ...(e.details ?? [])].join(' '));
             return;
           }
         }

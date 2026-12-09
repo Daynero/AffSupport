@@ -2,7 +2,7 @@
 // level). State and balance edit in place; every row has the same menu as its
 // bubble. Same filters and period as the map. Data comes from `sel` only.
 
-import { html, raw, count, today } from './dom.js';
+import { html, raw, count } from './dom.js';
 import { icon } from './icons.js';
 import { menu } from './overlay.js';
 import * as M from './model.js';
@@ -222,7 +222,7 @@ export function createTable(app, root) {
       }
       t.removeAttribute('aria-invalid');
       const c = M.toCents(t.value);
-      if (c !== M.sel.balanceOf(s, r.id)) app.act(() => app.store.setBalance(r.id, today(), c, VIA), c == null ? `Баланс ${M.sel.rkShort(r)} прибрано` : `Баланс ${M.sel.rkShort(r)}: ${M.money(c)}`);
+      A.setBalance(app, r.id, c, VIA.via);
     }
   });
   root.addEventListener('keydown', (e) => {
