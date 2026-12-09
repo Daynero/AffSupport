@@ -1,0 +1,185 @@
+# Contract: RPC і дії 083
+
+Усі нові мутації — у конверті 038 ([038 contracts/accounts.md](../../038-unified-accounts/contracts/accounts.md#shared-mutation-envelope)):
+
+- вхід: `p_team`, стабільні id, очікувані версії, `p_request_id uuid`;
+- вихід: `{ operationId, requestId, result, revisions }`;
+- той самий ключ і той самий вміст → повтор квитанції; інший вміст → `REQUEST_REPLAY_MISMATCH`;
+- права перевіряються до повтору квитанції;
+- `security definer`, `set search_path = ''`, `private.can(team, 'edit')` для запису, `'view'` для читання;
+- порядок блокувань — [data-model.md](../data-model.md#порядок-блокувань-розширює-038);
+- кожна успішна мутація збільшує `team_account_workspace_signals` (`change_kind = 'structure'`).
+
+Типізовані обгортки — `apps/web/src/api/team.ts`; парсери й закриті списки — `packages/shared/src/team/account-structure.ts` (новий). Коди помилок додаються в `ACCOUNT_ANALYTICS_CODES`.
+
+## Читання
+
+### `get_team_accounts_overview` (розширення 038)
+
+Додаткові поля в наявній відповіді (парсер ігнорує невідомі поля, старі клієнти не ламаються):
+
+```ts
+interface TeamAccountSummary {          // соц
+  accessState: 'working' | 'selfie';
+  accessStateChangedAt: string | null;
+  accessStateChangedBy: string | null;   // id учасника
+  accessStateVersion: string;
+  bms: TeamAccountBmSummary[];           // БМ, показані тут, за sortRank
+  // agents — лише РК прямо в соці (bmId = null)
+}
+
+interface TeamAccountBmSummary {
+  id: string;
+  name: string;
+  externalId: string | null;
+  note: string | null;
+  displayAccountId: string;
+  access: { accountId: string; addedAt: string }[];   // включно із соцом показу
+  sortRank: number;
+  version: string;
+  agents: TeamAccountAgentSummary[];      // РК цього БМ за sortRank
+}
+
+interface TeamAccountAgentSummary {      // РК, нові поля
+  bmId: string | null;
+  mark: 'disabled' | 'inactive' | null;
+  markReason: 'ban' | 'restricted' | 'stopped' | 'other' | null;
+  markNote: string | null;
+  markVersion: string;
+  markedAt: string | null;
+  markedBy: string | null;
+}
+```
+
+Похідні значення (стан РК, зведення БМ, «без резерву», «доступ через …») рахує shared, а не сервер:
+
+```ts
+type TeamAccountAgentState = 'archived' | 'disabled' | 'inactive' | 'running' | 'free';
+function teamAccountAgentState(agent, effectiveArchived: boolean): TeamAccountAgentState;
+function teamAccountAgentMismatch(agent): boolean;            // disabled + busy
+function teamAccountBmReserve(bm, socials): { reserve: string[]; working: string[] };
+function teamAccountBmReach(bm, socials): { kind: 'shown' } | { kind: 'via'; accountId: string } | { kind: 'none' };
+```
+
+### `get_team_account_structure_history(p_team, p_entity_kind, p_entity_id, p_cursor, p_limit)`
+
+`p_entity_kind`: `'social' | 'bm' | 'agent'`. Повертає записи `team_account_structure_events` і (для РК) `team_account_agent_mark_events` однією стрічкою, новіші першими, курсор `(occurred_at, id)`, ліміт ≤ 100. Назви соців і БМ — поточні; видалений БМ — `bmName: null`. Текст причини позначки (`note`) — лише учасникам простору, ніколи в аналітику.
+
+### `get_team_account_purchases(p_team)`
+
+```ts
+interface TeamAccountPurchase {
+  id: string;
+  shopId: string | null;
+  accountTypeId: string | null;
+  priceCents: number | null;      // null, якщо гейт фінансів не пройдено
+  currency: string | null;
+  priceVisible: boolean;          // false → ціни приховано правами, не «нема»
+  url: string | null;
+  purchasedOn: string | null;     // YYYY-MM-DD
+  orderRef: string | null;
+  warrantyDays: number | null;
+  note: string | null;
+  source: 'manual' | 'scanner';
+  version: string;
+  items: { kind: 'social' | 'bm' | 'agent'; id: string }[];
+}
+interface TeamAccountPurchasesRead {
+  purchases: TeamAccountPurchase[];
+  shops: { id: string; name: string; site: string | null; note: string | null }[];
+  accountTypes: { id: string; name: string }[];
+}
+```
+
+Гейт ціни: `private.can(team,'view')` і функція тарифу `finance` (R15).
+
+### `get_team_account_insight_facts(p_team, p_from, p_to, p_timezone)`
+
+Лише з гейтом фінансів, інакше `PERMISSION_DENIED`. По одному рядку на РК (включно з архівними):
+
+```ts
+interface TeamAccountInsightFact {
+  agentRowId: string;
+  accountId: string;
+  bmId: string | null;
+  purchaseId: string | null;          // покупка РК; якщо нема — покупка БМ, потім соца (FR «рівень покупки»)
+  purchaseLevel: 'agent' | 'bm' | 'social' | null;
+  priceShareCents: number | null;     // частка в партії (R10); лише при purchaseLevel = 'agent' —
+                                      // ціну БМ чи соца на РК не ділимо, вона рахується на своєму рівні
+  currency: string | null;
+  shopId: string | null;
+  accountTypeId: string | null;
+  purchasedOn: string | null;
+  bornOn: string;                     // purchasedOn ?? starts_on/created_at РК
+  bornApprox: boolean;                // true, якщо покупки нема (US6-6)
+  warrantyDays: number | null;
+  firstBanAt: string | null;          // перша mark_event disabled·ban
+  archivedAt: string | null;
+  mark: 'disabled' | 'inactive' | null;
+  markReason: string | null;
+  everRunning: boolean;               // мав запуск 017/044
+  spendInRangeCents: number | null;   // null = нема жодного значення, не 0
+  spendLifetimeCents: number | null;
+  balanceAtBanCents: number | null;   // останній баланс ≤ дня бану
+  financeCurrency: 'USD';
+}
+```
+
+Плюс по БМ: `{ bmId, purchaseId, priceShareCents, currency, agentCount }` — для A5 «порожні БМ і їхня ціна».
+
+Формули A1–A8 — `packages/shared/src/team/account-insights.ts` (R13). Кожна відповідь повертає `counted`, `excluded: { noPurchase, noFinance, otherCurrency }`.
+
+## Мутації — БМ
+
+| RPC | Вхід (крім `p_team`, `p_request_id`) | Результат | Коди відмови |
+|---|---|---|---|
+| `create_team_account_bm` | `p_account_id`, `p_name`, `p_external_id?`, `p_note?` | БМ (кінець області `'bms'`), доступ соца показу, `bm_created` | `ACCOUNT_ARCHIVED`, `INVALID_INPUT`, `PERMISSION_DENIED` |
+| `update_team_account_bm` | `p_bm_id`, `p_expected_version`, `p_name?`, `p_external_id?`, `p_note?` | нова версія; `bm_renamed` при зміні назви | `VERSION_CONFLICT`, `BM_NOT_FOUND` |
+| `delete_team_account_bm` | `p_bm_id`, `p_expected_version`, `p_expected_membership_revision` | РК → прямо в соц, `bm_deleted` | `VERSION_CONFLICT`, `ACCOUNT_CONTENT_CONFLICT` (РК змінились після показу підтвердження) |
+| `add_team_account_bm_access` | `p_bm_id`, `p_account_id` | доступ, `access_added`; вже є → `noop` | `ACCOUNT_ARCHIVED`, `BM_NOT_FOUND` |
+| `remove_team_account_bm_access` | `p_bm_id`, `p_account_id`, `p_expected_version` | `access_removed` | `BM_ACCESS_LAST`, `BM_DISPLAY_NOT_ACCESS` (спершу перенесіть показ) |
+| `set_team_account_bm_display` | `p_bm_id`, `p_account_id`, `p_expected_version` | показ + похідна синхронізація РК і відкритих placements (R4), **один** `display_moved` | `BM_DISPLAY_NOT_ACCESS`, `ACCOUNT_ARCHIVED`, `AGENT_ID_CONFLICT` (+ список `agentId`) |
+| `transfer_team_account_bm` | `p_bm_id`, `p_target_account_id`, `p_expected_version`, `p_timezone` | доступ цілі (якщо нема) + показ + прибрати доступ старого соца + перенос 038 кожного РК; `bm_transferred` | як вище + коди `move_team_account_agent` |
+
+`set_team_account_bm_display` **не** пише `team_agent_transfer_events` і не потребує підтвердження. Суми фінансів не змінюються. Відкритий placement кожного РК отримує новий `account_id` (внутрішня `private.team_bm_sync_agent_social`). Лічильники `content_revisions` старого й нового соца й БМ зростають.
+
+Перетягування БМ на соц без доступу (US4-7) — клієнт питає «Додати резервний доступ» (= `add_team_account_bm_access` + `set_team_account_bm_display` однією RPC `share_and_show_team_account_bm`) або «Перенести повністю» (= `transfer_team_account_bm`). Обидві атомарні.
+
+## Мутації — РК
+
+| RPC | Вхід | Результат | Коди |
+|---|---|---|---|
+| `move_team_account_agent_bm` | `p_agent_id`, `p_target_bm_id \| null`, `p_expected_scope_versions` | РК у кінець цілі того ж соца; `agent_moved` | `VERSION_CONFLICT` (вже перенесли — клієнт показує свіжий стан без помилки), `ACCOUNT_SCOPE_CHANGED`, `ACCOUNT_ARCHIVED` |
+| `move_team_account_agent` (038, розширено) | + `p_target_bm_id?` | перенос між соцами з підтвердженням; РК у кінець цільового БМ або прямо в соц | наявні коди 038 |
+| `set_team_account_agent_mark` | `p_agent_id`, `p_mark \| null`, `p_reason?`, `p_note?`, `p_expected_mark_version` | позначка + журнал; той самий стан і причина → `noop` | `VERSION_CONFLICT`, `ACCOUNT_ARCHIVED`, `INVALID_INPUT` |
+
+Цільовий БМ іншого соца в `move_team_account_agent_bm` → `ACCOUNT_SCOPE_CHANGED`: клієнт зобов'язаний іти через `move_team_account_agent` з підтвердженням (FR-017).
+
+## Мутації — соц
+
+| RPC | Вхід | Результат | Коди |
+|---|---|---|---|
+| `set_team_account_access_state` | `p_account_id`, `p_state`, `p_expected_version` | стан + `selfie_set`/`selfie_cleared` | `VERSION_CONFLICT`, `ACCOUNT_ARCHIVED` |
+| `set_team_account_archived` (038, розширено) | без змін сигнатури | + `movedBms: {bmId, from, to}[]` у результаті; restore повертає показ | + `ACCOUNT_LIFECYCLE_CONFLICT` для БМ, змінених після архіву |
+| `get_team_account_archive_preflight` (038, розширено) | без змін | + `shownBms: {bmId, agentCount, runningCount, moveTo: accountId \| null}[]`, `losesAccessTo: bmId[]` | |
+
+Ціль переїзду при архіві користувач може змінити: необов'язковий `p_bm_destinations jsonb` у новій перевантаженій сигнатурі `set_team_account_archived`; без нього — правило R6.
+
+## Мутації — покупки
+
+| RPC | Вхід | Результат | Коди |
+|---|---|---|---|
+| `upsert_team_account_purchase` | `p_purchase_id?`, `p_expected_version?`, поля, `p_items: {kind,id}[]` (≥1), `p_source` | покупка + елементи; елемент, що вже мав іншу покупку, переходить у цю (стара без елементів зникає) | `VERSION_CONFLICT`, `INVALID_INPUT`, `PERMISSION_DENIED` (ціна без гейту фінансів) |
+| `remove_team_account_purchase_item` | `p_purchase_id`, `p_item`, `p_expected_version` | елемент прибрано; останній — покупка зникає | `VERSION_CONFLICT` |
+| `ensure_team_account_shop` | `p_name`, `p_site?`, `p_note?` | наявний або новий запис (без дублікатів за `lower(name)`) | `INVALID_INPUT` |
+| `ensure_team_account_type` | `p_name` | так само | `INVALID_INPUT` |
+
+Без гейту фінансів редактор може змінювати поля покупки, але не ціну: `p_price_cents` має бути `null`, а наявна ціна лишається як є.
+
+Сканер 084 викликає `upsert_team_account_purchase` з `p_source = 'scanner'` (US6-4). Поля 084 «що куплено» → `note`, «кількість» → кількість елементів (партія).
+
+## Конфлікти й одночасна робота
+
+- Два редактори переносять один РК: перша транзакція бере блокування РК і змінює версію області. Друга бачить `VERSION_CONFLICT` і свіжий стан. Клієнт показує, куди РК вже переїхав, і не показує «невідома відповідь» (Edge Cases).
+- Перетягування на карті триває, а прийшов сигнал `structure`: перетягування скасовується, лише якщо змінилось членство зачепленої області (як у 038).
+- Невідомий результат мережі: `get_team_account_mutation(p_team, p_request_id)` 038.

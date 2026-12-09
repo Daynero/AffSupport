@@ -1,0 +1,55 @@
+# Contract: пісочниця → продукт
+
+Пісочниця (`specs/083-social-bm-rk-map/sandbox/`) — статичний HTML/JS без сервера. Її модель має переноситись у продукт без переробки. Тут — що чому відповідає і що при перенесенні змінюється.
+
+Точна форма стану й дій пісочниці — у `sandbox/CONTRACT.md` (власник — bm-core). Якщо він розходиться з цією таблицею, правду каже `CONTRACT.md` для пісочниці і [data-model.md](../data-model.md) для продукту. Розбіжність — задача для оркестратора.
+
+## Сутності
+
+| Пісочниця (`store.js`) | Продукт | Примітка |
+|---|---|---|
+| `social {id, name, accessState, accessStateAt, archivedAt, sortRank}` | `team_accounts` + колонки 083 | `accessState`: `'working' \| 'selfie'` |
+| `bm {id, name, externalId, note, displaySocialId, sortRank}` | `team_account_bms` (`display_account_id`) | |
+| `bmAccess [{bmId, socialId, addedAt}]` | `team_account_bm_access` | інваріант I-1 в обох |
+| `rk {id, socialId, bmId, name, mark, markReason, markText, archivedAt, sortRank, balance, busy}` | `team_account_agents` (`account_id`, `agent_id`, колонки 083) | `name` у пісочниці = `agent_id` у продукті; інваріант I-2 в обох |
+| `rk.busy` / запуски | `team_agent_runs` + `private.team_launch_assignments` → зайнятість 038 | у пісочниці — ручне поле |
+| `markEvents` | `team_account_agent_mark_events` | |
+| `structureEvents` | `team_account_structure_events` | ті самі `kind` |
+| `purchase {…, items}` | `team_account_purchases` + `team_account_purchase_items` | партія = ≥2 items |
+| `shops`, `accountTypes` | `team_account_shops`, `team_account_types` | |
+| `finance [{rkId, date, metric, amountCents}]` | `team_agent_finance_values` (USD) | |
+
+## Дії
+
+| Пісочниця | Продукт |
+|---|---|
+| створити/змінити/видалити БМ | `create_/update_/delete_team_account_bm` |
+| додати/прибрати доступ | `add_/remove_team_account_bm_access` |
+| показувати тут | `set_team_account_bm_display` — один запис історії, без переносу РК |
+| перенести повністю | `transfer_team_account_bm` |
+| перенести РК між БМ / у соц | `move_team_account_agent_bm` |
+| перенести РК в інший соц | `move_team_account_agent` (038) з підтвердженням |
+| позначка | `set_team_account_agent_mark` |
+| селфі / працює | `set_team_account_access_state` |
+| архів / відновити соц | `set_team_account_archived` (038, розширено) |
+| покупка | `upsert_team_account_purchase`, `remove_team_account_purchase_item` |
+| магазин / тип одним рядком | `ensure_team_account_shop`, `ensure_team_account_type` |
+| скасування (undo) | у продукті — зворотна дія з новим `request_id`; окремого журналу undo нема |
+
+## Що змінюється при перенесенні
+
+| Пісочниця | Продукт |
+|---|---|
+| `localStorage`, один користувач | сервер, RLS, кілька сеансів, реальний час через `team_account_workspace_signals` |
+| будь-який порядок через масив | `sort_rank` в областях `'bms'`, `'bm_agents'`, `'agents'` |
+| миттєві дії | конверт 038: `request_id`, CAS-версії, квитанції, коди відмов |
+| undo — знімок стану | undo — зворотна RPC з перевіркою версій; конфлікт → свіжий стан |
+| всі бачать ціни | ціни за гейтом фінансів 038 (R15) |
+| імпорт/експорт JSON | у продукті нема; лише як фікстура тестів `account-insights` |
+| кольори з `tokens.css`, скопійовані в `styles.css` | `map.js` читає CSS-змінні токен-шару; нових значень у коді нема |
+
+## Що переноситься без змін
+
+- `map.js`: фізика, малювання, жести — у `apps/web/src/team/accounts/map/` як модуль без React (R17).
+- Формули A1–A8 пісочниці → `packages/shared/src/team/account-insights.ts` (R13). Фікстура пісочниці (демо-дані) → тестова фікстура з очікуваними відповідями (SC-008).
+- Тексти інтерфейсу пісочниці → ключі локалей `apps/web/src/locales/uk.ts` і `en.ts` (українська — джерело).
