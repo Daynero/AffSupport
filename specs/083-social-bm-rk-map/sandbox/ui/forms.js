@@ -8,6 +8,8 @@ import { html, raw, esc, readForm, today, count } from './dom.js';
 import { icon } from './icons.js';
 import { modal, toast } from './overlay.js';
 import * as M from './model.js';
+import { combo, wireCombos } from './combo.js';
+import { sellerField, wireSeller, SELLER_MAX } from './seller.js';
 
 // Name rules (CONTRACT.md v1.1): a social is 1–40 characters without «[ ]»
 // and unique in the space; an RK name is its cabinet ID — 1–64, no spaces.
@@ -18,10 +20,10 @@ const RK_MAX = 64;
 export const field = (label, control, { id = '', wide = false } = {}) =>
   html`<label class="field ${wide ? 'is-wide' : ''}" ${raw(id ? `for="${id}"` : '')}><span class="field-label">${label}</span>${control}</label>`;
 
-const opt = (v, label, sel) => html`<option value="${v}" ${raw(sel ? 'selected' : '')}>${label}</option>`;
 
 export function invalid(form, name, msg) {
-  const el = form.elements[name];
+  let el = form.elements[name];
+  if (el?.type === 'hidden') el = el.closest('[data-combo]')?.querySelector('.combo-input');
   if (el) {
     el.setAttribute('aria-invalid', 'true');
     el.addEventListener('input', () => el.removeAttribute('aria-invalid'), { once: true });
@@ -51,8 +53,6 @@ function checkRkId(form) {
 const nameInput = (value = '', placeholder = '', max = NAME_MAX, cls = '') =>
   html`<input name="name" class="input ${cls}" maxlength="${max + 20}" value="${value}" placeholder="${placeholder}" autocomplete="off" spellcheck="false" autofocus required>`;
 const noteInput = (v) => field('Нотатка', html`<textarea name="note" class="input" rows="2" placeholder="Необов'язково">${v ?? ''}</textarea>`, { wide: true });
-const moneyInput = (name, cents, cur = 'USD', ph = '0') =>
-  html`<span class="input-suffix"><input name="${name}" class="input input-num" inputmode="decimal" value="${M.fromCents(cents)}" placeholder="${ph}" autocomplete="off"><span>${cur}</span></span>`;
 function checkMoney(f, name, what) {
   const c = M.toCents(f.elements[name]?.value);
   if (Number.isNaN(c)) return invalid(f, name, `${what} — число, не менше нуля.`);
@@ -60,16 +60,16 @@ function checkMoney(f, name, what) {
 }
 
 // Where an RK can live: every live social, directly or in a BM shown there.
-export function placeOptions(s, cur) {
+export function placeItems(s) {
   const out = [];
   for (const soc of M.sel.socials(s)) {
-    out.push(html`<optgroup label="${soc.name}">`);
-    out.push(opt(`${soc.id}|`, `${soc.name} — прямо в соці`, cur && cur.socialId === soc.id && !cur.bmId));
-    for (const b of M.sel.bmsIn(s, soc.id)) out.push(opt(`${soc.id}|${b.id}`, `${soc.name} › ${b.name}`, cur && cur.bmId === b.id));
-    out.push(raw('</optgroup>'));
+    out.push({ value: `${soc.id}|`, label: soc.name, hint: 'без БМ' });
+    for (const b of M.sel.bmsIn(s, soc.id)) out.push({ value: `${soc.id}|${b.id}`, label: `${soc.name} › ${M.bmLabel(b)}` });
   }
   return out;
 }
+const placeValue = (cur) => (cur ? `${cur.socialId}|${cur.bmId ?? ''}` : '');
+const placeCombo = (s, cur, autofocus = false) => combo({ name: 'place', items: placeItems(s), value: placeValue(cur), placeholder: 'Виберіть соц або БМ', label: 'Де лежить', autofocus });
 export const parsePlace = (v) => {
   const [socialId, bmId] = String(v).split('|');
   return { socialId, bmId: bmId || null };
@@ -180,7 +180,7 @@ export async function bmForm(app, bm = null, preset = {}) {
     body: html`<div class="form-grid">
       ${field('ID БМ', html`<input name="externalId" class="input mono" value="${bm?.externalId ?? ''}" placeholder="Повний ID БМ" maxlength="${BM_ID_MAX}" autofocus autocomplete="off" spellcheck="false">`)}
       ${field('Назва', nameInput(bm?.name, "Необов'язково"))}
-      ${bm ? '' : field('Соц', html`<select name="socialId" class="input">${socials.map((x) => opt(x.id, x.name, x.id === home))}</select>`, { wide: true })}
+      ${bm ? '' : field('Соц', combo({ name: 'socialId', items: socials.map((x) => ({ value: x.id, label: x.name, hint: x.accessState === 'selfie' ? 'селфі' : '' })), value: home, placeholder: 'Виберіть соц', label: 'Соц' }), { wide: true })}
       ${bm || socials.length < 2 ? '' : html`<fieldset class="field is-wide"><legend class="field-label">Резервний доступ у</legend>${socialPick('shareWith', socials)}</fieldset>`}
       ${noteInput(bm?.note)}
     </div>`,
@@ -189,9 +189,10 @@ export async function bmForm(app, bm = null, preset = {}) {
       { label: bm ? 'Зберегти' : 'Створити БМ', kind: 'primary', submit: true, value: 'save' },
     ],
     onMount(el) {
+      wireCombos(el);
       const sel = el.elements.socialId;
       const sync = wirePick(el, () => sel?.value ?? null);
-      sel?.addEventListener('change', sync);
+      el.querySelector('[data-combo]')?.addEventListener('change', sync);
     },
     validate(f) {
       const e = checkBmId(f, s, bm?.id);
@@ -235,8 +236,8 @@ export async function rkForm(app, rk = null, preset = {}) {
     body: html`<div class="form-grid">
       ${field('ID РК', nameInput(rk?.name, 'Повний ID РК', RK_MAX, 'mono'))}
       ${rk ? '' : field('Скільки', html`<input name="count" class="input input-num" type="number" min="1" max="100" step="1" value="1">`)}
-      ${rk ? '' : field('Де лежить', html`<select name="place" class="input">${placeOptions(s, cur)}</select>`, { wide: true })}
-      ${rk ? '' : field('Баланс', moneyInput('balance', null, 'USD', "Необов'язково"))}
+      ${rk ? '' : field('Де лежить', placeCombo(s, cur), { wide: true })}
+      ${rk ? '' : field('Баланс', affix(html`<input name="balance" class="input input-num" inputmode="decimal" placeholder="0.00" autocomplete="off">`, 'USD'))}
       ${noteInput(rk?.note)}
     </div>`,
     actions: [
@@ -244,6 +245,7 @@ export async function rkForm(app, rk = null, preset = {}) {
       { label: rk ? 'Зберегти' : 'Створити', kind: 'primary', submit: true, value: 'save' },
     ],
     onMount(el) {
+      wireCombos(el);
       const c = el.elements.count;
       const btn = el.querySelector('footer [type=submit]');
       c?.addEventListener('input', () => {
@@ -340,7 +342,7 @@ export async function spendForm(app, rk, rec = null) {
     form: true,
     body: html`<div class="form-grid">
       ${field('Дата', html`<input name="date" class="input" type="date" max="${today()}" value="${rec?.date ?? today()}">`)}
-      ${field('Сума', html`<span class="input-suffix"><input name="amount" class="input input-num" inputmode="decimal" value="${M.fromCents(rec?.amountCents)}" autofocus placeholder="0" autocomplete="off"><span>USD</span></span>`)}
+      ${field('Сума', affix(html`<input name="amount" class="input input-num" inputmode="decimal" value="${M.fromCents(rec?.amountCents)}" autofocus placeholder="0.00" autocomplete="off">`, 'USD'))}
     </div>`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
@@ -367,27 +369,36 @@ export async function spendForm(app, rk, rec = null) {
 }
 
 // ---------------------------------------------------------------- purchase
-const NEW = '__new__';
-function purchaseFields(s, p, size = 1) {
+function purchaseFields(s, p) {
+  const order = p?.order ?? p?.url ?? p?.orderRef ?? '';
   return html`<div class="form-grid">
-    ${field('Магазин', html`<select name="shopId" class="input" data-dict="shop"><option value="">— не вказано —</option>${s.shops.map((x) => opt(x.id, x.name, p?.shopId === x.id))}<option value="${NEW}">+ Новий магазин…</option></select><input name="shopName" class="input" placeholder="Назва нового магазину" hidden autocomplete="off">`)}
-    ${field('Ціна', html`<span class="input-row"><input name="price" class="input input-num" inputmode="decimal" value="${M.fromCents(p?.priceCents)}" placeholder="—" autocomplete="off"><select name="currency" class="input input-cur" aria-label="Валюта">${M.CURRENCIES.map((c) => opt(c, c, (p?.currency ?? 'USD') === c))}</select></span>`, { hint: size > 1 ? `Уся партія: ${size} шт., на кожен — порівну` : '' })}
+    ${field('Магазин', combo({ name: 'shopId', items: s.shops.map((x) => ({ value: x.id, label: x.name })), value: p?.shopId ?? '', placeholder: 'Виберіть магазин', create: true, label: 'Магазин' }), { wide: true })}
+    ${field('Тип покупки', combo({ name: 'accountTypeId', items: s.accountTypes.map((x) => ({ value: x.id, label: x.name })), value: p?.accountTypeId ?? '', placeholder: 'Виберіть тип', create: true, label: 'Тип покупки' }))}
+    ${field('Гарантія', affix(html`<input name="warrantyDays" class="input input-num" inputmode="numeric" value="${p?.warrantyDays ?? ''}" placeholder="0" autocomplete="off">`, 'днів'))}
+    ${field('Ціна', moneyField('price', p?.priceCents, p?.currency ?? 'USD'))}
     ${field('Дата покупки', html`<input name="purchasedOn" class="input" type="date" max="${today()}" value="${p?.purchasedOn ?? ''}">`)}
-    ${field('Гарантія', html`<span class="input-suffix"><input name="warrantyDays" class="input input-num" inputmode="numeric" value="${p?.warrantyDays ?? ''}" placeholder="—" autocomplete="off"><span>днів</span></span>`)}
-    ${field('Тип акаунта', html`<select name="accountTypeId" class="input" data-dict="type"><option value="">— не вказано —</option>${s.accountTypes.map((x) => opt(x.id, x.name, p?.accountTypeId === x.id))}<option value="${NEW}">+ Новий тип…</option></select><input name="accountTypeName" class="input" placeholder="Напр. Фарм" hidden autocomplete="off">`)}
-    ${field('Номер замовлення', html`<input name="orderRef" class="input mono" value="${p?.orderRef ?? ''}" placeholder="—" autocomplete="off">`)}
-    ${field('Посилання', html`<input name="url" class="input" type="url" inputmode="url" value="${p?.url ?? ''}" placeholder="https://…" autocomplete="off">`, { wide: true })}
-    ${noteInput(p?.note)}
+    ${field('Замовлення', html`<span class="order-field"><input name="order" class="input" value="${order}" placeholder="Номер або посилання" maxlength="${ORDER_MAX}" autocomplete="off" spellcheck="false"><a class="icon-btn order-open" target="_blank" rel="noopener noreferrer" aria-label="Відкрити замовлення" title="Відкрити" hidden>${icon('link', 18)}</a></span>`, { wide: true })}
+    ${sellerField(p?.sellerNote ?? p?.note ?? '')}
   </div>`;
 }
-function wireDicts(el) {
-  for (const sel of el.querySelectorAll('[data-dict]')) {
-    const input = sel.nextElementSibling;
-    sel.addEventListener('change', () => {
-      input.hidden = sel.value !== NEW;
-      if (!input.hidden) input.focus();
-    });
-  }
+const ORDER_MAX = 300;
+const isUrl = (v) => /^https?:\/\/\S+\.\S+/i.test(String(v).trim());
+// an amount with its currency inside one box, one height
+const moneyField = (name, cents, cur) =>
+  html`<span class="affix money"><input name="${name}" class="input input-num" inputmode="decimal" value="${M.fromCents(cents)}" placeholder="0.00" autocomplete="off" aria-label="Сума">${combo({ name: 'currency', items: M.CURRENCIES.map((c) => ({ value: c, label: c })), value: cur, search: false, label: 'Валюта' })}</span>`;
+const affix = (control, unit) => html`<span class="affix">${control}<span class="affix-unit">${unit}</span></span>`;
+function wirePurchase(el) {
+  wireCombos(el);
+  wireSeller(el);
+  const o = el.querySelector('[name=order]');
+  const a = el.querySelector('.order-open');
+  const sync = () => {
+    const v = o.value.trim();
+    a.hidden = !isUrl(v);
+    if (!a.hidden) a.href = v;
+  };
+  o.addEventListener('input', sync);
+  sync();
 }
 function validatePurchase(f) {
   const e = checkMoney(f, 'price', 'Ціна');
@@ -398,13 +409,11 @@ function validatePurchase(f) {
     if (!Number.isInteger(v) || v < 0 || v > 3650) return invalid(f, 'warrantyDays', 'Гарантія — ціле число днів.');
   }
   if (f.elements.purchasedOn.value && f.elements.purchasedOn.value > today()) return invalid(f, 'purchasedOn', 'Дата покупки не може бути в майбутньому.');
-  const url = f.elements.url.value.trim();
-  if (url && !/^https?:\/\/\S+\.\S+/i.test(url)) return invalid(f, 'url', 'Посилання має починатись з http:// або https://');
-  if (f.elements.shopId.value === NEW && !f.elements.shopName.value.trim()) return invalid(f, 'shopName', 'Вкажіть назву нового магазину або оберіть наявний.');
-  if (f.elements.accountTypeId.value === NEW && !f.elements.accountTypeName.value.trim()) return invalid(f, 'accountTypeName', 'Вкажіть новий тип або оберіть наявний.');
+  if (f.elements.sellerNote.value.length > SELLER_MAX) return invalid(f, 'sellerNote', `Дані від продавця — до ${SELLER_MAX.toLocaleString('uk-UA')} символів.`);
   return null;
 }
-// Contract fields; a new shop or type goes by name and the store ensures it.
+// Contract fields (v1.6); a new shop or type goes by name and the store
+// creates it in the same step.
 function purchaseValues(f) {
   const v = readForm(f);
   const o = {
@@ -412,13 +421,12 @@ function purchaseValues(f) {
     currency: v.currency || 'USD',
     purchasedOn: v.purchasedOn || null,
     warrantyDays: v.warrantyDays == null ? null : Number(v.warrantyDays),
-    orderRef: v.orderRef ?? '',
-    url: v.url ?? '',
-    note: v.note ?? '',
+    order: (v.order ?? '').trim(),
+    sellerNote: f.elements.sellerNote.value,
   };
-  if (v.shopId === NEW) o.shopName = v.shopName;
+  if (v.shopIdNew) o.shopName = v.shopIdNew;
   else o.shopId = v.shopId || null;
-  if (v.accountTypeId === NEW) o.accountTypeName = v.accountTypeName;
+  if (v.accountTypeIdNew) o.accountTypeName = v.accountTypeIdNew;
   else o.accountTypeId = v.accountTypeId || null;
   return o;
 }
@@ -431,14 +439,14 @@ export async function purchaseForm(app, target, name) {
     title: `Покупка · ${name}`,
     sub: sh?.size > 1 ? `Партія · ${count(sh.size, 'елемент', 'елементи', 'елементів')}` : '',
     form: true,
-    wide: true,
-    body: purchaseFields(s, p, sh?.size ?? 1),
+    wide: 'form',
+    body: purchaseFields(s, p),
     actions: [
       ...(p ? [{ label: sh.size > 1 ? 'Вийти з партії' : 'Прибрати покупку', kind: 'ghost', value: 'clear' }] : []),
       { label: 'Скасувати', kind: 'ghost', value: null },
       { label: 'Зберегти', kind: 'primary', submit: true, value: 'save' },
     ],
-    onMount: wireDicts,
+    onMount: wirePurchase,
     validate: validatePurchase,
     submit: (f) => app.store.setPurchase(target, purchaseValues(f), { via: 'panel' }),
   });
@@ -457,8 +465,8 @@ export async function batchForm(app, preset = []) {
   for (const soc of M.sel.socials(s)) {
     const items = [
       { kind: 'social', id: soc.id, label: soc.name, sub: 'соц' },
-      ...M.sel.bmsIn(s, soc.id).map((b) => ({ kind: 'bm', id: b.id, label: b.name, sub: 'БМ' })),
-      ...M.sel.allRksOfSocial(s, soc.id).map((r) => ({ kind: 'rk', id: r.id, label: r.name, sub: r.bmId ? M.sel.bm(s, r.bmId)?.name : 'без БМ' })),
+      ...M.sel.bmsIn(s, soc.id).map((b) => ({ kind: 'bm', id: b.id, label: M.bmLabel(b), sub: 'БМ' })),
+      ...M.sel.allRksOfSocial(s, soc.id).map((r) => ({ kind: 'rk', id: r.id, label: r.name, sub: r.bmId ? M.bmShort(M.sel.bm(s, r.bmId)) : 'без БМ' })),
     ];
     groups.push({ soc, items });
   }
@@ -481,7 +489,7 @@ export async function batchForm(app, preset = []) {
       { label: 'Записати партію', kind: 'primary', submit: true, value: 'save' },
     ],
     onMount(el) {
-      wireDicts(el);
+      wirePurchase(el);
       const flt = el.querySelector('[data-filter]');
       const picked = el.querySelector('[data-picked]');
       const btn = el.querySelector('footer [type=submit]');
@@ -583,11 +591,12 @@ export async function moveRkForm(app, rk) {
     title: `Перемістити ${M.sel.rkShort(rk)}`,
     sub: M.sel.placeLabel(s, rk),
     form: true,
-    body: field('Куди', html`<select name="place" class="input" autofocus>${placeOptions(s, rk)}</select>`, { wide: true }),
+    body: field('Куди', placeCombo(s, rk, true), { wide: true }),
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
       { label: 'Перемістити', kind: 'primary', submit: true, value: 'ok' },
     ],
+    onMount: wireCombos,
   });
   if (!res) return;
   const to = parsePlace(readForm(res.form).place);

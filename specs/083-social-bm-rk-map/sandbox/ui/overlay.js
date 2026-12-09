@@ -28,6 +28,8 @@ document.addEventListener(
   (e) => {
     const top = topLayer();
     if (!top) return;
+    // an open combobox list takes its own Escape first
+    if (e.key === 'Escape' && e.target.closest?.('[data-combo].is-open')) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -63,7 +65,7 @@ export function modal({ title, body = '', actions = [{ label: 'Закрити', 
     const back = document.createElement('div');
     back.className = 'modal-back';
     const tag = form ? 'form' : 'div';
-    back.innerHTML = String(html`<${raw(tag)} class="modal ${wide ? 'is-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="${id}" ${raw(form ? 'novalidate' : '')}>
+    back.innerHTML = String(html`<${raw(tag)} class="modal ${wide === 'form' ? 'is-form' : wide ? 'is-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="${id}" ${raw(form ? 'novalidate' : '')}>
       <header class="modal-head">
         <div><h2 id="${id}" class="modal-title">${title}</h2>${sub ? html`<p class="muted modal-sub">${sub}</p>` : ''}</div>
         <button type="button" class="icon-btn" data-x aria-label="Закрити" title="">${icon('x')}</button>

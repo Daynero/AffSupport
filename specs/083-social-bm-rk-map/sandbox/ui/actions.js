@@ -10,6 +10,7 @@ import { icon } from './icons.js';
 import { modal, confirm } from './overlay.js';
 import * as M from './model.js';
 import * as F from './forms.js';
+import { combo, wireCombos } from './combo.js';
 
 const rkCount = (n) => count(n, 'РК', 'РК', 'РК');
 const bmCount = (n) => count(n, 'БМ', 'БМ', 'БМ');
@@ -139,16 +140,17 @@ export async function archiveSocial(app, socialId) {
     // socials to move to
     body: html`<p>В архів: ${[plan.counts.bms && bmCount(plan.counts.bms), plan.counts.rks && rkCount(plan.counts.rks), running && `${running} запущено`].filter(Boolean).join(', ') || 'лише соц'}.</p>
       ${choices.map(
-        (m) => html`<div class="row-between"><span>${M.bmLabel(M.sel.bm(s, m.bmId))} →</span><select class="input input-sm" data-move="${m.bmId}" aria-label="Куди переїде ${M.bmLabel(M.sel.bm(s, m.bmId))}">${m.options.map((o) => html`<option value="${o}" ${raw(m.toSocialId === o ? 'selected' : '')}>${sName(s, o)}</option>`)}</select></div>`,
+        (m) => html`<div class="move-row"><span>${M.bmLabel(M.sel.bm(s, m.bmId))} →</span><span data-move="${m.bmId}">${combo({ name: `move-${m.bmId}`, items: m.options.map((o) => ({ value: o, label: sName(s, o) })), value: m.toSocialId, search: false, label: `Куди переїде ${M.bmLabel(M.sel.bm(s, m.bmId))}` })}</span></div>`,
       )}`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
       { label: 'Архівувати', kind: 'danger', value: 'archive' },
     ],
     onMount(el) {
+      wireCombos(el);
       el.addEventListener('change', (e) => {
-        const sel = e.target.closest('[data-move]');
-        if (sel) moves[sel.dataset.move] = sel.value;
+        const box = e.target.closest('[data-move]');
+        if (box) moves[box.dataset.move] = box.querySelector('input[type=hidden]').value;
       });
     },
   });

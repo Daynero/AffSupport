@@ -584,6 +584,209 @@ select.input {
   padding-right: var(--space-6);
 }
 
+/* combobox: an input with a caret and a fixed list over the dialog */
+.combo {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+.combo-input {
+  padding-right: calc(var(--space-6) + var(--space-3));
+  text-overflow: ellipsis;
+}
+.combo-input[readonly] {
+  cursor: pointer;
+}
+.combo-caret {
+  position: absolute;
+  right: var(--space-2);
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  color: var(--color-neutral-text-muted);
+  pointer-events: none;
+}
+.combo.is-open .combo-caret {
+  rotate: 180deg;
+}
+.combo-list {
+  position: fixed;
+  z-index: var(--layer-anchored);
+  overflow: auto;
+  padding: var(--space-1);
+  margin: 0;
+  list-style: none;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-neutral-border-strong);
+  background: var(--color-neutral-surface-raised);
+  box-shadow: var(--shadow-lg);
+}
+.combo-opt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.combo-opt > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.combo-opt.is-active {
+  background: var(--color-neutral-surface-muted);
+}
+.combo-opt[aria-selected='true'] {
+  color: var(--color-secondary-text);
+}
+.combo-opt.is-add {
+  color: var(--color-secondary-text);
+  font-weight: var(--weight-label);
+}
+.combo-hint {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+.combo-group {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-label);
+  color: var(--color-neutral-text-muted);
+  text-transform: uppercase;
+}
+.combo-empty {
+  padding: var(--space-2);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+/* a unit or a currency inside the field's own box */
+.affix {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--tap);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-neutral-border);
+  background: var(--color-neutral-surface-subtle);
+}
+.affix:focus-within {
+  border-color: var(--color-focus-ring);
+}
+.affix:has([aria-invalid='true']) {
+  border-color: var(--color-error-solid);
+}
+.affix > .input,
+.affix .combo-input {
+  border: 0;
+  background: transparent;
+  min-height: calc(var(--tap) - 2px);
+}
+.affix > .input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.affix-unit {
+  padding: 0 var(--space-3) 0 var(--space-1);
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+.money .combo {
+  width: 96px;
+  flex: none;
+  border-left: 1px solid var(--color-neutral-border);
+}
+.move-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+}
+.order-field {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.order-field .input {
+  flex: 1;
+}
+
+/* panel: the seller's text, folded to six lines */
+.seller-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+.seller-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface-subtle);
+  border: 1px solid var(--color-neutral-border);
+  max-height: 60dvh;
+  overflow: auto;
+}
+.seller-pre.is-folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  overflow: hidden;
+}
+.seller-view > .link {
+  align-self: flex-start;
+}
+/* «Дані від продавця»: the text and its drop zone in one box */
+.seller-box {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-neutral-border);
+  background: var(--color-neutral-surface-subtle);
+  transition: border-color var(--motion-fast) var(--ease-out-curve);
+}
+.seller-box:focus-within {
+  border-color: var(--color-focus-ring);
+}
+.seller-box.is-over {
+  border-color: var(--color-secondary-solid);
+  border-style: dashed;
+}
+.seller-text {
+  border: 0;
+  background: transparent;
+  min-height: 140px;
+  max-height: 50dvh;
+}
+.seller-drop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border-top: 1px dashed var(--color-neutral-border);
+}
+.seller-drop .muted {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1;
+}
+.seller.is-busy .seller-drop {
+  opacity: 0.6;
+}
+.seller-count {
+  color: var(--color-neutral-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* badges */
 .badge {
   display: inline-flex;
@@ -1770,6 +1973,9 @@ details > summary::-webkit-details-marker {
 }
 .modal.is-wide {
   width: min(680px, 100%);
+}
+.modal.is-form {
+  width: min(560px, 100%);
 }
 .modal-head {
   display: flex;

@@ -131,7 +131,7 @@ export function createPanel(app) {
 
       <section class="psec" aria-labelledby="ps-money"><h3 class="sec" id="ps-money">Гроші</h3>
         <div class="kv">
-          <label class="kv-cell"><span class="kv-k">Баланс сьогодні</span><span class="input-suffix"><input class="input input-num input-sm" data-balance data-key="balance" inputmode="decimal" value="${M.fromCents(balance)}" placeholder="—" aria-label="Баланс сьогодні" ${raw(archived ? 'disabled' : '')}><span>USD</span></span></label>
+          <label class="kv-cell"><span class="kv-k">Баланс сьогодні</span><span class="input-suffix"><input class="input input-num input-sm" data-balance data-key="balance" inputmode="decimal" value="${M.fromCents(balance)}" placeholder="0.00" aria-label="Баланс сьогодні" ${raw(archived ? 'disabled' : '')}><span>USD</span></span></label>
           ${per.key === 'all' ? '' : html`<div class="kv-cell"><span class="kv-k">Витрати · ${per.label}</span><b>${M.money(spendP)}</b></div>`}
           <div class="kv-cell"><span class="kv-k">Витрати за весь час</span><b>${M.money(spendAll)}</b></div>
           ${share?.shareCents && spendAll != null && (share.purchase.currency ?? 'USD') === 'USD' ? html`<div class="kv-cell"><span class="kv-k">Окупність</span><b>×${(spendAll / share.shareCents).toFixed(1)}</b></div>` : ''}
@@ -292,14 +292,33 @@ export function createPanel(app) {
           <div class="kv-cell"><span class="kv-k">Куплено</span>${p.purchasedOn ? `${fmtDate(p.purchasedOn)} · ${daysBetween(p.purchasedOn, today())} д тому` : '—'}</div>
           <div class="kv-cell"><span class="kv-k">Гарантія</span>${p.warrantyDays != null ? `${p.warrantyDays} д${warLeft == null ? '' : warLeft >= 0 ? ` · лишилось ${warLeft}` : ' · минула'}` : '—'}</div>
           ${type ? html`<div class="kv-cell"><span class="kv-k">Тип</span>${type.name}</div>` : ''}
-          ${p.orderRef ? html`<div class="kv-cell"><span class="kv-k">Замовлення</span><span class="mono">${p.orderRef}</span></div>` : ''}
-          ${p.url ? html`<div class="kv-cell is-wide"><span class="kv-k">Посилання</span><a class="link" href="${p.url}" target="_blank" rel="noopener">${icon('link', 14)} ${p.url.replace(/^https?:\/\//, '').slice(0, 42)}</a></div>` : ''}
+          ${orderCell(p)}
           ${sh.size > 1 ? html`<div class="kv-cell is-wide"><span class="kv-k">Партія · ${sh.size} шт.</span>${batchNames(s, p)}</div>` : ''}
-          ${p.note ? html`<div class="kv-cell is-wide"><span class="kv-k">Нотатка</span>${p.note}</div>` : ''}
-        </div><button type="button" class="btn btn-sm btn-ghost" data-act="buy">${icon('pencil', 16)} Змінити покупку</button>`
+        </div>${sellerView(p)}<button type="button" class="btn btn-sm btn-ghost" data-act="buy">${icon('pencil', 16)} Змінити покупку</button>`
           : html`<div class="empty-inline"><span class="muted">Покупку не записано.</span>
           <div class="row"><button type="button" class="btn btn-sm btn-secondary" data-act="buy">${icon('cart', 16)} Записати</button><button type="button" class="btn btn-sm btn-ghost" data-act="scan">${icon('scan', 16)} Сканувати скрін</button></div></div>`
       }</section>`;
+  }
+  // one «Замовлення»: a link opens, a number reads as text
+  function orderCell(p) {
+    const v = (p.order ?? p.url ?? p.orderRef ?? '').trim();
+    if (!v) return '';
+    return /^https?:\/\/\S+\.\S+/i.test(v)
+      ? html`<div class="kv-cell is-wide"><span class="kv-k">Замовлення</span><a class="link" href="${v}" target="_blank" rel="noopener noreferrer">${icon('link', 14)} ${v.replace(/^https?:\/\//, '').slice(0, 48)}</a></div>`
+      : html`<div class="kv-cell"><span class="kv-k">Замовлення</span><span class="mono">${v}</span></div>`;
+  }
+  // «Дані від продавця»: folded to six lines, copied whole
+  const unfolded = new Set();
+  function sellerView(p) {
+    const t = p.sellerNote ?? p.note ?? '';
+    if (!t.trim()) return '';
+    const long = t.split('\n').length > 6 || t.length > 480;
+    const open = unfolded.has(p.id);
+    return html`<div class="seller-view">
+      <div class="row-between"><span class="kv-k">Дані від продавця</span><button type="button" class="btn btn-xs btn-ghost" data-copyseller="${p.id}">${icon('copy', 14)} Копіювати</button></div>
+      <div class="seller-pre ${long && !open ? 'is-folded' : ''}">${t}</div>
+      ${long ? html`<button type="button" class="link small" data-foldseller="${p.id}">${open ? 'Згорнути' : 'Показати все'}</button>` : ''}
+    </div>`;
   }
   function batchNames(s, p) {
     return p.items.map((t, i) => {
@@ -356,10 +375,18 @@ export function createPanel(app) {
     if (d.act === 'addSpend') return F.spendForm(app, obj);
     if (d.editspend) return F.spendForm(app, obj, M.sel.financeOf(s, obj.id, { metric: 'spend', from: d.editspend, to: d.editspend })[0]);
     if (d.delspend) return app.act(() => app.store.setSpend(obj.id, d.delspend, null, VIA), `Витрати за ${fmtDate(d.delspend)} прибрано`);
-    if (d.act === 'buy') return F.purchaseForm(app, { kind: at.kind, id: at.id }, at.kind === 'rk' ? M.sel.rkShort(obj) : obj.name);
+    if (d.act === 'buy') return F.purchaseForm(app, { kind: at.kind, id: at.id }, at.kind === 'rk' ? M.sel.rkShort(obj) : at.kind === 'bm' ? M.bmSay(obj) : obj.name);
     if (d.act === 'scan') return app.toast('Скрін-сканера в пісочниці немає.');
     if (d.act === 'addReserve') return A.addReserve(app, obj.id);
     if (d.copyid) return copyId(d.copyid);
+    if (d.copyseller) {
+      const p = s.purchases.find((x) => x.id === d.copyseller);
+      return app.toast((await copyText(p?.sellerNote ?? p?.note ?? '')) ? 'Дані від продавця скопійовано' : 'Не вдалось скопіювати');
+    }
+    if (d.foldseller) {
+      unfolded.has(d.foldseller) ? unfolded.delete(d.foldseller) : unfolded.add(d.foldseller);
+      return render();
+    }
     if (d.moveto) {
       const [socialId, bmId] = d.moveto.split('|');
       return A.moveRk(app, obj.id, { socialId, bmId: bmId || null }, 'panel');
