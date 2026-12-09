@@ -603,10 +603,10 @@ function validate(s) {
   const x = ix(s);
   for (const t of TABLES) {
     if (!Array.isArray(s[t])) {
-      out.push(`Немає таблиці ${t}.`);
+      out.push(`Немає розділу «${SECTION_SAY[t]}».`);
       continue;
     }
-    if (x.byKey[t].size !== s[t].length) out.push(`Таблиця ${t}: повторені id.`);
+    if (x.byKey[t].size !== s[t].length) out.push(`Розділ «${SECTION_SAY[t]}»: два записи з одним внутрішнім ідентифікатором.`);
   }
   if (out.length) return out;
   const soc = x.byKey.socials;
@@ -620,8 +620,8 @@ function validate(s) {
     bmIds.set(foldId(b.externalId), b.id);
   }
   for (const a of s.bmAccess) {
-    if (!bms.has(a.bmId)) out.push(`Доступ до неіснуючого БМ ${a.bmId}.`);
-    if (!soc.has(a.socialId)) out.push(`Доступ неіснуючого соца ${a.socialId}.`);
+    if (!bms.has(a.bmId)) out.push(`${soc.has(a.socialId) ? `Соц «${soc.get(a.socialId).name}»` : 'Соц'}: доступ до БМ, якого немає.`);
+    if (!soc.has(a.socialId)) out.push(`${bms.has(a.bmId) ? bmTitle(bms.get(a.bmId)) : 'БМ'}: доступ у соца, якого немає.`);
   }
   for (const r of s.rks) {
     if (!soc.has(r.socialId)) out.push(`РК ${r.name}: соц не існує.`);
@@ -633,12 +633,14 @@ function validate(s) {
     if (r.markReason && r.mark !== 'disabled') out.push(`РК ${r.name}: причина без позначки «вимкнений».`);
   }
   const rks = x.byKey.rks;
-  for (const r of s.runs) if (!rks.has(r.rkId)) out.push(`Запуск ${r.id}: РК не існує.`);
+  s.runs.forEach((r, i) => {
+    if (!rks.has(r.rkId)) out.push(`Запуск ${quoted(r.text, 30) || `№${i + 1}`}: РК не існує.`);
+  });
   const fk = new Set();
-  for (const f of s.finance) {
-    if (!rks.has(f.rkId)) out.push(`Фінанси ${f.id}: РК не існує.`);
+  for (const [i, f] of s.finance.entries()) {
+    if (!rks.has(f.rkId)) out.push(`Запис фінансів №${i + 1} за ${daySay(f.date)}: РК не існує.`);
     const k = f.rkId + '|' + f.date + '|' + f.metric;
-    if (fk.has(k)) out.push(`РК ${rks.get(f.rkId)?.name ?? ''}: два записи «${{ balance: 'Баланс', topup: 'Поповнення', spend: 'Витрати' }[f.metric] ?? f.metric}» на ${f.date}.`);
+    if (fk.has(k)) out.push(`РК ${rks.get(f.rkId)?.name ?? ''}: два записи «${{ balance: 'Баланс', topup: 'Поповнення', spend: 'Витрати' }[f.metric] ?? f.metric}» за ${daySay(f.date)}.`);
     fk.add(k);
   }
   const seen = new Set();
@@ -656,7 +658,9 @@ function validate(s) {
       if (!row) out.push(`${say}: ${{ rk: 'РК', bm: 'БМ', social: 'соц' }[it.kind] ?? 'елемент'} з покупки не існує.`);
     }
   }
-  for (const e of s.markEvents) if (!rks.has(e.rkId)) out.push(`Позначка ${e.id}: РК не існує.`);
+  s.markEvents.forEach((e, i) => {
+    if (!rks.has(e.rkId)) out.push(`Запис історії позначок №${i + 1}: РК не існує.`);
+  });
   return out;
 }
 
@@ -805,13 +809,137 @@ const nameIn = (rows, id) => {
   const r = Array.isArray(rows) ? rows.find((x) => x && x.id === id) : null;
   return r && typeof r.name === 'string' ? r.name : '';
 };
+/* How a problem in a file names a record and a field to a person: by what
+   they know it by (a social's name, the tail of an ID), with its place in
+   the file when there is nothing else. Never a path into the JSON. */
+const SECTION_SAY = { socials: 'Соци', bms: 'БМ', bmAccess: 'Доступи', rks: 'РК', runs: 'Запуски', finance: 'Фінанси', purchases: 'Покупки', shops: 'Магазини', accountTypes: 'Типи покупок', markEvents: 'Історія позначок', structureEvents: 'Історія змін' };
+const ROW_SAY = { socials: 'Соц', bms: 'БМ', bmAccess: 'Доступ', rks: 'РК', runs: 'Запуск', finance: 'Запис фінансів', purchases: 'Покупка', shops: 'Магазин', accountTypes: 'Тип покупки', markEvents: 'Запис історії позначок', structureEvents: 'Запис історії змін' };
+const cutTo = (t, max) => (clen(t) > max ? [...t].slice(0, max).join('') + '…' : t);
+const quoted = (v, max = 40) => {
+  const t = typeof v === 'string' ? v.trim() : '';
+  return t ? `«${cutTo(t, max)}»` : '';
+};
+// «…721» for an ID of digits, a short name as it is, a long one cut.
+const idSay = (v) => {
+  const t = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+  if (!t) return '';
+  const sh = shortId(t);
+  return sh !== t ? sh : cutTo(t, 24);
+};
+const daySay = (v) => {
+  const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(typeof v === 'string' ? v : '');
+  return d ? `${d[3]}.${d[2]}.${d[1]}` : '';
+};
+const rawRow = (rows, id) => (Array.isArray(rows) && id != null ? rows.find((x) => x && x.id === id) : null) || null;
+function rowSay(raw, t, row, i) {
+  const n = `${ROW_SAY[t]} №${i + 1}`;
+  const rk = () => idSay(rawRow(raw.rks, row.rkId)?.name);
+  switch (t) {
+    case 'socials':
+      return quoted(row.name) ? `Соц ${quoted(row.name)}` : n;
+    case 'bms':
+      return idSay(row.externalId) ? `БМ ${idSay(row.externalId)}` : quoted(row.name) ? `БМ ${quoted(row.name)}` : n;
+    case 'rks':
+      return idSay(row.name) ? `${n} (${idSay(row.name)})` : n;
+    case 'bmAccess': {
+      const b = rawRow(raw.bms, row.bmId);
+      const so = quoted(rawRow(raw.socials, row.socialId)?.name);
+      const bm = b ? idSay(b.externalId) || quoted(b.name) : '';
+      return so && bm ? `Доступ соца ${so} до БМ ${bm}` : n;
+    }
+    case 'runs':
+      return rk() ? `Запуск ${quoted(row.text, 30) || `№${i + 1}`} (РК ${rk()})` : n;
+    case 'finance':
+      return rk() ? `Фінанси РК ${rk()}${daySay(row.date) ? ` за ${daySay(row.date)}` : ''}` : n;
+    case 'purchases': {
+      const say = purchaseSay(row, nameIn(raw.shops, row.shopId), nameIn(raw.accountTypes, row.accountTypeId));
+      return say === 'Покупка без магазину' ? n : say;
+    }
+    case 'shops':
+    case 'accountTypes':
+      return quoted(row.name) ? `${ROW_SAY[t]} ${quoted(row.name)}` : n;
+    case 'markEvents':
+      return rk() ? `Історія позначок РК ${rk()}` : n;
+    default:
+      return n;
+  }
+}
+// What is wrong with a field: [the value is bad, the field is missing].
+const AUTHOR = ['некоректний автор'];
+const FIELD_SAY = {
+  '*': {
+    id: ['некоректний внутрішній ідентифікатор', 'немає внутрішнього ідентифікатора'],
+    name: ['некоректна назва (до 120 символів)', 'немає назви'],
+    note: ['некоректна нотатка'],
+    sortRank: ['некоректний порядок у списку'],
+    createdAt: ['некоректна дата створення', 'немає дати створення'],
+    createdBy: AUTHOR,
+    archivedAt: ['некоректна дата архівації'],
+    socialId: ['некоректний соц', 'не вказано соц'],
+    bmId: ['некоректний БМ', 'не вказано БМ'],
+    rkId: ['некоректний РК', 'не вказано РК'],
+  },
+  socials: {
+    name: ['некоректна назва (до 40 символів, без «[» і «]»)', 'немає назви'],
+    accessState: ['некоректний стан доступу'],
+    accessStateAt: ['некоректна дата стану доступу'],
+    accessStateBy: AUTHOR,
+  },
+  bms: { externalId: ['некоректний ID'], displaySocialId: ['некоректний основний соц', 'не вказано основний соц'] },
+  bmAccess: { addedAt: ['некоректна дата доступу', 'немає дати доступу'], addedBy: AUTHOR },
+  rks: {
+    name: ['некоректний ID (до 64 символів, без пробілів)', 'немає ID'],
+    externalId: ['некоректний зовнішній ID'],
+    mark: ['некоректна позначка'],
+    markReason: ['некоректна причина позначки'],
+    markText: ['некоректне пояснення позначки'],
+    markAt: ['некоректна дата позначки'],
+    busy: ['некоректна ознака «зайнятий»'],
+    tags: ['некоректні мітки'],
+  },
+  runs: {
+    text: ['некоректний текст'],
+    marker: ['некоректний колір'],
+    active: ['некоректна ознака «запущений»'],
+    startedAt: ['некоректна дата початку', 'немає дати початку'],
+    startedBy: AUTHOR,
+    endedAt: ['некоректна дата завершення'],
+    endedBy: AUTHOR,
+  },
+  finance: { date: ['некоректна дата', 'немає дати'], metric: ['некоректний вид запису', 'не вказано вид запису'], amountCents: ['некоректна сума', 'немає суми'] },
+  purchases: {
+    shopId: ['некоректний магазин'],
+    priceCents: ['некоректна ціна'],
+    currency: ['некоректна валюта (три латинські літери)'],
+    order: [`некоректне замовлення (до ${LIMITS.order} символів)`],
+    purchasedOn: ['некоректна дата покупки'],
+    warrantyDays: ['некоректна гарантія'],
+    accountTypeId: ['некоректний тип покупки'],
+    sellerNote: ['некоректні дані від продавця'],
+    items: ['некоректний список купленого', 'немає списку купленого'],
+  },
+  shops: { site: ['некоректний сайт'] },
+  markEvents: {
+    from: ['некоректна попередня позначка'],
+    to: ['некоректна нова позначка'],
+    reason: ['некоректна причина'],
+    text: ['некоректне пояснення'],
+    at: ['некоректна дата', 'немає дати'],
+    by: AUTHOR,
+  },
+};
+const fieldSay = (t, f, missing) => {
+  const e = FIELD_SAY[t]?.[f] || FIELD_SAY['*'][f];
+  return e ? (missing && e[1]) || e[0] : missing ? 'бракує даних' : 'некоректні дані';
+};
+
 function normalize(raw) {
   const problems = [];
   const s = { schema: SCHEMA };
   for (const t of TABLES) {
     const rows = raw[t] == null ? [] : raw[t];
     if (!Array.isArray(rows)) {
-      problems.push(`«${t}» має бути списком.`);
+      problems.push(`Розділ «${SECTION_SAY[t]}» має бути списком.`);
       s[t] = [];
       continue;
     }
@@ -819,20 +947,20 @@ function normalize(raw) {
     s[t] = rows.map((row, i) => {
       if (t === 'purchases') row = legacyPurchase(row);
       if (!row || typeof row !== 'object') {
-        problems.push(`${t}[${i}]: не запис.`);
+        problems.push(`${ROW_SAY[t]} №${i + 1}: не запис.`);
         return null;
       }
       if (!spec) {
         // structure event
         if (!T.id(row.id) || !EVENT_KINDS.includes(row.kind) || !isIso(row.at)) {
-          problems.push(`${t}[${i}]: некоректна подія.`);
+          problems.push(`${ROW_SAY[t]} №${i + 1}: невідома подія або немає дати.`);
           return null;
         }
         const e = { id: row.id, kind: row.kind, at: row.at, by: typeof row.by === 'string' ? row.by : null, via: typeof row.via === 'string' ? row.via : null };
         for (const [f, check] of Object.entries(EVENT_FIELDS)) {
           if (!(f in row)) continue;
           const v = check(row[f]);
-          if (v === undefined) problems.push(`${t}[${i}].${f}: некоректне значення.`);
+          if (v === undefined) problems.push(`${ROW_SAY[t]} №${i + 1}: некоректні дані.`);
           else e[f] = v;
         }
         return e;
@@ -842,8 +970,8 @@ function normalize(raw) {
         let v = row[f];
         if (v === undefined && DEFAULTS[t]?.[f] !== undefined) v = DEFAULTS[t][f];
         const c = check(v);
-        if (c === undefined && t === 'purchases' && f === 'sellerNote' && typeof v === 'string') problems.push(`${purchaseSay(row, nameIn(raw.shops, row.shopId), nameIn(raw.accountTypes, row.accountTypeId))}: дані від продавця довші за 20 000 символів.`);
-        else if (c === undefined) problems.push(`${t}[${i}].${f}: некоректне значення${v === undefined ? ' (немає поля)' : ''}.`);
+        if (c === undefined && t === 'purchases' && f === 'sellerNote' && typeof v === 'string') problems.push(`${rowSay(raw, t, row, i)}: дані від продавця довші за 20 000 символів.`);
+        else if (c === undefined) problems.push(`${rowSay(raw, t, row, i)}: ${fieldSay(t, f, v == null)}.`);
         out[f] = c;
       }
       return out;
