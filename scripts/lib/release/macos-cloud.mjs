@@ -118,6 +118,26 @@ export const MACOS_CLOUD_NATIVE_UPDATE_POLICIES = Object.freeze(['disabled', 'de
 export const macosCloudRecordArtifact = arch => `macos-${arch}-record`;
 
 /**
+ * `SOTY_RELEASE_BETA_BUILD`: where `beta_package` gets Soty Beta.app.
+ *
+ * `github` asks the hosted macOS build (job `beta` of {@link MACOS_CLOUD_WORKFLOW})
+ * for it and collects it; `local` (the default) builds it on this Mac as
+ * before. The default stays local until the workflow with that job is on
+ * main: the runner dispatches with `--ref main`, and an input main's copy does
+ * not know would refuse the whole macOS dispatch. A hosted beta is only asked
+ * for when the Mac apps are built on GitHub too -- it is the same run.
+ *
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {'github' | 'local'}
+ */
+export function betaBuildMode(env = process.env) {
+  const value = env.SOTY_RELEASE_BETA_BUILD;
+  if (value === undefined || value === '') return 'local';
+  if (value === 'github' || value === 'local') return value;
+  throw new Error('BETA_BUILD_MODE_INVALID');
+}
+
+/**
  * The hosted beta build of one target (job `beta`): Soty Beta.app's archive,
  * its digest, the signing summary and {@link MACOS_CLOUD_BETA_RECORD}.
  */

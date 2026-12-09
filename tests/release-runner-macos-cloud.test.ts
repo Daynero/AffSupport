@@ -1366,6 +1366,207 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
   );
 });
 
+describe('Soty Beta.app comes from the hosted build, and is still checked and sealed here', () => {
+  const betaEnv = [
+    'VITE_SUPABASE_URL=http://127.0.0.1:54321',
+    `VITE_SUPABASE_PUBLISHABLE_KEY=${[
+      Buffer.from('{"alg":"HS256"}').toString('base64url'),
+      Buffer.from('{"role":"anon"}').toString('base64url'),
+      'c2lnbmF0dXJl'
+    ].join('.')}`,
+    `AGENT_ENTITLEMENT_PUBLIC_KEY=MCowBQYDK2VwAyEA${'A'.repeat(108)}`,
+    'VITE_TEAM_DIRECT_ADD_MODE=enabled',
+    `VITE_GOOGLE_PICKER_API_KEY=AIza${'b'.repeat(35)}`,
+    'VITE_GOOGLE_PROJECT_NUMBER=123456789012',
+    'RESEND_API_KEY=',
+    ''
+  ].join('\n');
+  const betaArchive = (arch: Arch) => `Soty-Beta-9.9.9-beta.aaaaaaaa.20261209-macOS-${arch}.zip`;
+  /** What the hosted `beta` job of run `id` uploads, bound to `config`. */
+  const hostedBeta = (config: string, sha = sourceSha) =>
+    Object.fromEntries(
+      (['arm64', 'x64'] as const).map(arch => {
+        const content = `beta archive ${arch}`;
+        return [
+          macosCloudBetaArtifact(arch),
+          {
+            [betaArchive(arch)]: content,
+            [`${betaArchive(arch)}.sha256`]: `${sha256(content)}  ${betaArchive(arch)}\n`,
+            'signing.json': summaryOf('adhoc'),
+            [MACOS_CLOUD_BETA_RECORD]: JSON.stringify({
+              schemaVersion: 1,
+              target: `macos-${arch}`,
+              sourceSha: sha,
+              publicConfigDigest: config,
+              archive: { name: betaArchive(arch), sha256: sha256(content) },
+              version: '9.9.9-beta.aaaaaaaa.20261209'
+            })
+          }
+        ];
+      })
+    );
+  /** The release machine's own scripts this path calls, logged; and a ditto that unpacks a beta. */
+  async function betaMachine(root: string, bin: string, { openFails = false } = {}) {
+    await writeFile(join(root, '.env.beta'), betaEnv);
+    const log = join(root, 'calls.log');
+    const logged = (script: string, tail = '') =>
+      `import { appendFileSync } from 'node:fs';\n` +
+      `appendFileSync(${JSON.stringify(log)}, 'node ${script} ' + process.argv.slice(2).join(' ') + '\\n');\n` +
+      tail;
+    await writeFile(
+      join(root, 'scripts/release-beta-env.mjs'),
+      logged(
+        'release-beta-env.mjs',
+        openFails
+          ? `process.stderr.write('BETA_SETTING_INVALID VITE_SUPABASE_URL\\n'); process.exit(1);\n`
+          : ''
+      )
+    );
+    await writeFile(
+      join(root, 'scripts/verify-macos-payload.mjs'),
+      logged('verify-macos-payload.mjs')
+    );
+    await writeFile(
+      join(root, 'scripts/beta-package-provenance.mjs'),
+      logged('beta-package-provenance.mjs')
+    );
+    await writeFile(
+      join(bin, 'ditto'),
+      `#!/bin/sh\necho "ditto $*" >> ${log}\n` +
+        `case "$3" in *-macOS-x64.zip) arch=x64 ;; *) arch=arm64 ;; esac\n` +
+        `if [ "$1" = -x ]; then mkdir -p "$4/Soty Beta.app/Contents/Resources" && ` +
+        `printf '{"sourceRevision":"${sourceSha}","channel":"beta","architecture":"%s"}' "$arch" > "$4/Soty Beta.app/Contents/Resources/release.json"; fi\nexit 0\n`
+    );
+    await chmod(join(bin, 'ditto'), 0o755);
+    const { betaPublicConfigDigest } = await import('../scripts/lib/release/platform-evidence.mjs');
+    return betaPublicConfigDigest(root);
+  }
+  const betaEnvironment = {
+    SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048',
+    SOTY_RELEASE_BETA_BUILD: 'github'
+  };
+
+  itRequiring(
+    posixReleaseHost,
+    'asks the release’s hosted run for the beta, and collects, checks and seals it here',
+    async () => {
+      const made = await fixture({}, { env: betaEnvironment });
+      const config = await betaMachine(made.root, made.bin);
+      await made.setState(state => {
+        Object.assign(state, built('201'));
+        state.packages['201'] = { ...state.packages['201'], ...hostedBeta(config) };
+      });
+      const early = made.adapter.early('macos_package', {}, {});
+      const step = await made.adapter.execute('beta_package');
+      expect(step).toEqual({ ok: true });
+      expect(await early).toMatchObject({ ok: true, workflowRunId: '201' });
+
+      const calls = await made.calls();
+      // The settings are in their draft before the run that reads them is asked for.
+      const opened = calls.indexOf('node release-beta-env.mjs open --run=run');
+      expect(opened).toBeGreaterThan(-1);
+      expect(opened).toBeLessThan(calls.findIndex(call => call.startsWith('gh workflow run')));
+      expect(dispatches(calls)).toHaveLength(1);
+      expect(dispatches(calls)[0]).toContain('beta=true');
+      expect(dispatches(calls)[0]).toContain('beta_env=release-beta-env-run');
+      // Nothing was built on this machine.
+      expect(calls.some(call => call.includes('beta:package'))).toBe(false);
+      for (const arch of ['arm64', 'x64'] as const) {
+        const { root, app } = macosPaths(made.root, 'beta', arch);
+        expect(calls).toContain(
+          `gh run download 201 --name ${macosCloudBetaArtifact(arch)} --dir ${join(root, `hosted-beta-201-${arch}`)}`
+        );
+        // Laid out where a local build leaves it, and nothing half-collected beside it.
+        for (const file of [betaArchive(arch), `${betaArchive(arch)}.sha256`, 'signing.json'])
+          expect(`${file}:${existsSync(join(root, file))}`).toBe(`${file}:true`);
+        expect(existsSync(join(app, 'Contents/Resources/release.json'))).toBe(true);
+        expect(existsSync(join(root, `hosted-beta-201-${arch}`))).toBe(false);
+        // Checked and sealed here, as a local build is.
+        expect(calls).toContain(`node verify-macos-payload.mjs ${app} --arch=${arch}`);
+        expect(calls).toContain(`node beta-package-provenance.mjs --record --arch=${arch}`);
+      }
+      // The draft is gone once nothing needs it.
+      expect(calls).toContain('node release-beta-env.mjs delete --tag=release-beta-env-run');
+      const journal = await made.events();
+      expect(journal.find(event => event.type === 'beta_build')?.payload).toEqual({
+        mode: 'github',
+        draft: 'release-beta-env-run'
+      });
+      expect(
+        journal.filter(event => event.type === 'beta_collected').map(event => event.payload)
+      ).toEqual(
+        (['arm64', 'x64'] as const).map(arch => ({
+          target: `macos-${arch}`,
+          workflowRunId: '201',
+          sha256: sha256(`beta archive ${arch}`)
+        }))
+      );
+      expect(journal.some(event => event.type === 'beta_build_fallback')).toBe(false);
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'builds the beta here, and says why, when the hosted one is not this Mac’s',
+    async () => {
+      const made = await fixture({}, { env: betaEnvironment });
+      await betaMachine(made.root, made.bin);
+      await made.setState(state => {
+        Object.assign(state, built('201'));
+        // Built with other beta settings than this Mac's .env.beta.
+        state.packages['201'] = { ...state.packages['201'], ...hostedBeta('f'.repeat(64)) };
+      });
+      const early = made.adapter.early('macos_package', {}, {});
+      expect(await made.adapter.execute('beta_package')).toEqual({ ok: true });
+      await early;
+      const calls = await made.calls();
+      for (const arch of ['arm64', 'x64'] as const)
+        expect(calls).toContain(`npm run beta:package -- --arch=${arch}`);
+      // Nothing of the refused archive was laid out.
+      const { root } = macosPaths(made.root, 'beta', 'arm64');
+      expect(existsSync(join(root, betaArchive('arm64')))).toBe(false);
+      const journal = await made.events();
+      expect(journal.find(event => event.type === 'beta_build_fallback')?.payload).toMatchObject({
+        stepId: 'beta_package',
+        reason: expect.stringContaining('BETA_HOSTED_CONFIG_MISMATCH')
+      });
+    },
+    30_000
+  );
+
+  itRequiring(
+    posixReleaseHost,
+    'does not ask for the beta when its settings could not be put in a draft, or by default',
+    async () => {
+      for (const [env, openFails] of [
+        [betaEnvironment, true],
+        [{ SOTY_MACOS_TRUST_POLICY: 'adhoc-pre-048' }, false]
+      ] as const) {
+        const made = await fixture({}, { env });
+        await betaMachine(made.root, made.bin, { openFails });
+        await made.setState(state => Object.assign(state, built('201')));
+        const early = made.adapter.early('macos_package', {}, {});
+        expect(await made.adapter.execute('beta_package')).toEqual({ ok: true });
+        await early;
+        const calls = await made.calls();
+        expect(dispatches(calls)).toHaveLength(1);
+        expect(dispatches(calls)[0]).not.toContain('beta');
+        for (const arch of ['arm64', 'x64'] as const)
+          expect(calls).toContain(`npm run beta:package -- --arch=${arch}`);
+        expect(
+          calls.some(call => call.startsWith('gh run download 201 --name macos-arm64-beta'))
+        ).toBe(false);
+        // Asked only by a release told to build the beta on GitHub.
+        expect(calls.some(call => call.startsWith('node release-beta-env.mjs open'))).toBe(
+          openFails
+        );
+      }
+    },
+    60_000
+  );
+});
+
 describe('a release that builds its Macs on GitHub waits for that build before it may be left', () => {
   it('names both hosted builds as the steps with a remote half to start early', () => {
     expect(earlySteps()).toEqual(['windows_smoke', 'macos_package']);

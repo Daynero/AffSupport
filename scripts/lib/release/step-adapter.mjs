@@ -23,14 +23,16 @@ import { openQualificationLane, qualificationBeside } from './qualification-lane
 import { readFrozenNativeUpdates } from './native-updates-plan.mjs';
 import {
   assertMacosBetaEvidence,
+  betaPublicConfigDigest,
   validateWindowsEvidence,
   readEvidenceJSON
 } from './platform-evidence.mjs';
+import { betaEnvTag } from '../../release-beta-env.mjs';
 import { betaPackageProvenance } from '../../beta-package-provenance.mjs';
 import { sha256File } from './adapters/package.mjs';
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { writeFile, mkdtemp, rm } from 'node:fs/promises';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,12 +49,16 @@ import { withLegacyBackendWriter, legacyBackendWriterAdapter } from '../mini-db-
 import { failedWorkflowStep, watchWorkflow } from './github-watch.mjs';
 import { BUILD_STAMP_FILE, verifyBuildStamp } from '../build-stamp.mjs';
 import {
+  MACOS_CLOUD_BETA_RECORD,
   MACOS_CLOUD_BUILD_TRUST,
   MACOS_CLOUD_EVIDENCE_ARTIFACT,
   MACOS_CLOUD_NATIVE_UPDATE_POLICIES,
   MACOS_CLOUD_TARGETS,
+  MACOS_CLOUD_SUMMARY,
   MACOS_CLOUD_WORKFLOW,
+  betaBuildMode,
   macosBuildMode,
+  macosCloudBetaArtifact,
   macosCloudPackageArtifact,
   validateMacosCloudEvidence
 } from './macos-cloud.mjs';
@@ -902,6 +908,65 @@ export async function createStepAdapter({
    */
   let earlyMacos = null;
 
+  /**
+   * Where `beta_package` gets Soty Beta.app: from the hosted macOS run
+   * (`SOTY_RELEASE_BETA_BUILD=github`, job `beta`) or built here (the default).
+   *
+   * Built here it stopped 1.8.2 three times for this Mac's reasons -- an old
+   * ffmpeg in the installed app it borrows a runtime from, a dependency tree
+   * past a buffer, a node_modules of symlinks -- while the hosted Macs were
+   * already building the same commit from a clean install. Hosted, the beta is
+   * asked of the run the release starts anyway, and this Mac only collects,
+   * checks and seals it; `beta_verify` still runs it here. Whatever the hosted
+   * build could not give, the step builds here as before, and says so.
+   * @type {'github' | 'local'}
+   */
+  let betaBuild = 'local';
+  try {
+    betaBuild = betaBuildMode(childEnv);
+  } catch {
+    // A typo is not a reason to stop a release: the beta is built here, as always.
+    betaBuild = 'local';
+  }
+  const hostedBeta = () => betaBuild === 'github' && macosBuild === 'github' && allowRemote;
+  /** The draft holding this run's public beta settings, once opened. @type {string | null} */
+  let betaEnvDraft = null;
+  /** @type {Promise<string | null> | null} */
+  let betaEnvOpening = null;
+  /** Once the beta is collected, a later dispatch does not ask for it again. */
+  let betaCollected = false;
+  /**
+   * Puts the public beta settings where the hosted job reads them, before the
+   * hosted build is dispatched (scripts/release-beta-env.mjs). A draft that
+   * could not be made means the hosted build is not asked for the beta.
+   */
+  const openBetaEnv = () => {
+    if (!hostedBeta()) return Promise.resolve(null);
+    betaEnvOpening ??= (async () => {
+      try {
+        const tag = betaEnvTag(runId);
+        await exec(process.execPath, ['scripts/release-beta-env.mjs', 'open', `--run=${runId}`], {
+          cwd,
+          env: childEnv,
+          timeout: 120_000,
+          shell: false
+        });
+        betaEnvDraft = tag;
+        await journal?.append('beta_build', { mode: 'github', draft: tag }).catch(() => {});
+        return tag;
+      } catch (error) {
+        await journal
+          ?.append('beta_build', {
+            mode: 'local',
+            reason: `the hosted build was not asked for the beta: ${messageOf(error).slice(0, 300)}`
+          })
+          .catch(() => {});
+        return null;
+      }
+    })();
+    return betaEnvOpening;
+  };
+
   /** The newest journal payload of one type, or null: what an earlier worker of this run left. */
   const lastJournaled = async type => {
     if (!journal?.journalPath) return null;
@@ -1064,7 +1129,12 @@ export async function createStepAdapter({
         trust: MACOS_CLOUD_BUILD_TRUST,
         releaseTrust,
         nativeUpdates,
-        fields: [`trust=${MACOS_CLOUD_BUILD_TRUST}`, `native_updates=${nativeUpdates}`],
+        fields: [
+          `trust=${MACOS_CLOUD_BUILD_TRUST}`,
+          `native_updates=${nativeUpdates}`,
+          // Soty Beta.app beside the release's apps, while it is still wanted.
+          ...(betaEnvDraft && !betaCollected ? ['beta=true', `beta_env=${betaEnvDraft}`] : [])
+        ],
         names: { 'macos-arm64': path.basename(dmg), 'macos-x64': path.basename(intelDmg) }
       };
     } catch (error) {
@@ -1170,6 +1240,7 @@ export async function createStepAdapter({
    * resumed run that needs the app again unpacks the archive it sealed.
    */
   const collectHostedMacos = async () => {
+    await openBetaEnv();
     const request = hostedMacosRequest();
     if (!request.ok) return request;
     const trusted = await trustInputs();
@@ -1811,6 +1882,185 @@ export async function createStepAdapter({
     }
     return next;
   };
+  /**
+   * Brings home the Soty Beta.app the hosted run built, and seals it here.
+   *
+   * The run is the one the release started for its Mac apps (job `beta`). Its
+   * verdict is about the release's packages; the beta is judged by what its
+   * job left: an archive whose digest matches the job's record, built from this
+   * commit, with the beta settings this Mac's `.env.beta` has (the digest the
+   * beta provenance binds), and an app that says so of itself. Then it is laid
+   * out where a local build leaves it, its payload is checked, and the
+   * provenance is recorded here -- `beta_verify` runs it next, as before.
+   *
+   * @param {string[]} archs the targets not sealed yet
+   * @returns {Promise<{ok: true} | {ok: false, error: {code: string, subject: string}}>}
+   */
+  const collectHostedBeta = async archs => {
+    const draft = await openBetaEnv();
+    if (!draft)
+      return /** @type {{ok: false, error: {code: string, subject: string}}} */ (
+        fail('ACCESS_UNAVAILABLE', 'the hosted build was not asked for the beta')
+      );
+    // The run's answer is waited for, not raced: the early watch follows it.
+    if (earlyMacos) await earlyMacos;
+    const listed = await findWorkflowRun({
+      cwd,
+      workflow: MACOS_CLOUD_WORKFLOW,
+      sourceSha,
+      releaseId,
+      publish: false,
+      dispatchedAt: 0
+    });
+    if (listed === RUNS_UNKNOWN || !listed)
+      return /** @type {{ok: false, error: {code: string, subject: string}}} */ (
+        fail('ACCESS_UNAVAILABLE', 'no hosted macOS run of this release to collect the beta from')
+      );
+    const id = String(listed.databaseId);
+    if (listed.status !== 'completed')
+      // Whatever it says of the release's packages, the beta is judged by its job's files.
+      await substep('beta_package', 'beta-ci', { where: 'cloud', load: 'low' }, () =>
+        run('beta_package', [process.execPath, 'scripts/watch-github-run.mjs', id], {
+          cwd,
+          env: childEnv,
+          admission
+        })
+      );
+    let config;
+    try {
+      config = await betaPublicConfigDigest(cwd);
+    } catch (error) {
+      return /** @type {{ok: false, error: {code: string, subject: string}}} */ (
+        fail('GATE_FAILED', messageOf(error))
+      );
+    }
+    for (const arch of archs) {
+      const collected = await substep(
+        'beta_package',
+        `collect-beta-${arch}`,
+        { where: 'mac', load: 'low' },
+        () => installHostedBeta(id, arch, config)
+      );
+      if (!collected.ok) return collected;
+    }
+    betaCollected = true;
+    // Nothing reads the draft any more; one left behind is harmless, so a
+    // failure to remove it is not the release's.
+    await exec(process.execPath, ['scripts/release-beta-env.mjs', 'delete', `--tag=${draft}`], {
+      cwd,
+      env: childEnv,
+      timeout: 120_000,
+      shell: false
+    }).catch(() => {});
+    return { ok: true };
+  };
+
+  /**
+   * One target of the hosted beta: downloaded, checked, laid out and sealed.
+   *
+   * @param {string} id the workflow run
+   * @param {string} arch
+   * @param {string} config this Mac's beta settings digest
+   * @returns {Promise<{ok: true} | {ok: false, error: {code: string, subject: string}}>}
+   */
+  const installHostedBeta = async (id, arch, config) => {
+    /** @param {string} subject */
+    const refuse = subject =>
+      /** @type {{ok: false, error: {code: string, subject: string}}} */ (fail('GATE_FAILED', subject));
+    const { root, app } = macosPaths(cwd, 'beta', arch);
+    const staging = path.join(root, `hosted-beta-${id}-${arch}`);
+    await rm(staging, { recursive: true, force: true });
+    await mkdir(root, { recursive: true });
+    const downloaded = await run(
+      'beta_package',
+      ['gh', 'run', 'download', id, '--name', macosCloudBetaArtifact(arch), '--dir', staging],
+      { cwd, env: childEnv, admission }
+    );
+    if (!downloaded.ok) {
+      await rm(staging, { recursive: true, force: true });
+      return refuse(
+        `the hosted beta (${arch}) left nothing to collect in run ${id}: ${downloaded.error?.subject ?? ''}`
+      );
+    }
+    let digest;
+    try {
+      const record = JSON.parse(await readFile(path.join(staging, MACOS_CLOUD_BETA_RECORD), 'utf8'));
+      if (
+        record?.schemaVersion !== 1 ||
+        record.target !== `macos-${arch}` ||
+        record.sourceSha !== sourceSha
+      )
+        throw new Error(
+          'BETA_HOSTED_RECORD_MISMATCH: built from another commit or for another target'
+        );
+      if (record.publicConfigDigest !== config)
+        throw new Error(
+          "BETA_HOSTED_CONFIG_MISMATCH: built with other beta settings than this Mac's .env.beta"
+        );
+      const name = record.archive?.name;
+      if (typeof name !== 'string' || !new RegExp(`^Soty-Beta-[^/]+-macOS-${arch}\\.zip$`, 'u').test(name))
+        throw new Error('BETA_HOSTED_RECORD_MISMATCH: no archive named');
+      const archive = path.join(staging, name);
+      digest = await sha256File(archive);
+      const said = readFileSync(`${archive}.sha256`, 'utf8').trim().split(/\s+/u)[0];
+      if (digest !== record.archive.sha256 || digest !== said)
+        throw new Error('BETA_HOSTED_ARCHIVE_CHANGED: the archive is not the one the job recorded');
+      if (!existsSync(path.join(staging, MACOS_CLOUD_SUMMARY)))
+        throw new Error('BETA_HOSTED_SUMMARY_MISSING');
+      // Whatever beta this Mac had for the target gives way to this one.
+      await rm(app, { recursive: true, force: true });
+      await rm(path.join(root, 'package-provenance.json'), { force: true });
+      const stale = new RegExp(`^Soty-Beta-.+-macOS-${arch}\\.zip(?:\\.sha256)?$`, 'u');
+      for (const file of readdirSync(root).filter(entry => stale.test(entry)))
+        await rm(path.join(root, file), { force: true });
+      const unpacked = await run('beta_package', ['ditto', '-x', '-k', archive, root], {
+        cwd,
+        env: childEnv,
+        admission
+      });
+      if (!unpacked.ok) throw new Error(unpacked.error?.subject ?? 'the archive did not unpack');
+      for (const file of [name, `${name}.sha256`, MACOS_CLOUD_SUMMARY])
+        await rename(path.join(staging, file), path.join(root, file));
+      const release = JSON.parse(
+        await readFile(path.join(app, 'Contents/Resources/release.json'), 'utf8')
+      );
+      if (
+        release.sourceRevision !== sourceSha ||
+        release.channel !== 'beta' ||
+        (release.architecture ?? 'arm64') !== arch
+      )
+        throw new Error('BETA_HOSTED_APP_MISMATCH: the app does not say it is this beta');
+    } catch (error) {
+      return refuse(messageOf(error));
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+    }
+    if (process.platform === 'darwin') {
+      const cleared = await run('beta_package', ['xattr', '-cr', app], {
+        cwd,
+        env: childEnv,
+        admission
+      });
+      if (!cleared.ok) return cleared;
+    }
+    const payload = await run(
+      'beta_package',
+      [process.execPath, 'scripts/verify-macos-payload.mjs', app, `--arch=${arch}`],
+      { cwd, env: childEnv, admission }
+    );
+    if (!payload.ok) return payload;
+    const sealed = await run(
+      'beta_package',
+      [process.execPath, 'scripts/beta-package-provenance.mjs', '--record', `--arch=${arch}`],
+      { cwd, env: childEnv, admission }
+    );
+    if (!sealed.ok) return sealed;
+    await journal
+      ?.append('beta_collected', { target: `macos-${arch}`, workflowRunId: id, sha256: digest })
+      .catch(() => {});
+    return { ok: true };
+  };
+
   const verifyNativeAndAggregate = async step => {
     // Every Mac target is re-verified at the current HEAD: the manifest commit moves
     // HEAD between beta_verify and manifest_beta_verify, and a proof recorded at the
@@ -1928,12 +2178,35 @@ export async function createStepAdapter({
       run('candidate_gate', npm('release:check'), { cwd, env: childEnv, admission }),
 
     beta_package: async () => {
+      /** @type {string[]} */
+      const unsealed = [];
       for (const arch of ['arm64', 'x64']) {
         try {
           await betaPackageProvenance({ cwd, action: 'verify', arch });
-          continue;
         } catch {
           /* Build only the unsealed target; never overwrite a verified sibling. */
+          unsealed.push(arch);
+        }
+      }
+      if (!unsealed.length) return { ok: true };
+      if (hostedBeta()) {
+        const hosted = await collectHostedBeta(unsealed);
+        if (hosted.ok) return hosted;
+        // What the hosted build could not give is built here, as before.
+        await journal
+          ?.append('beta_build_fallback', {
+            stepId: 'beta_package',
+            reason: hosted.error?.subject ?? 'the hosted beta could not be collected'
+          })
+          .catch(() => {});
+      }
+      for (const arch of unsealed) {
+        try {
+          // The hosted beta may have sealed one target before the other failed.
+          await betaPackageProvenance({ cwd, action: 'verify', arch });
+          continue;
+        } catch {
+          /* Not sealed: built here. */
         }
         const built = await substep('beta_package', `beta-package-${arch}`, {}, () =>
           run('beta_package', npm('beta:package', '--', `--arch=${arch}`), {
@@ -2670,6 +2943,8 @@ export async function createStepAdapter({
         return earlyWindows;
       }
       if (stepId === 'macos_package' && macosBuild === 'github') {
+        // The beta's settings are in place before the run that builds it is asked for.
+        await openBetaEnv();
         // A request the hosted build cannot honour is the step's to report,
         // with its reason; nothing is started for it.
         const request = hostedMacosRequest();
