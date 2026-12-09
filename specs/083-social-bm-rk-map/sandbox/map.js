@@ -12,7 +12,7 @@ const HOLD_SLOP = 8; // px a finger may tremble during the hold
 const MOUSE_SLOP = 4; // px a mouse moves to grab at once
 const NARROW = 700; // px: socials stack one under another below this width
 const MEMBRANE_POINTS = { social: 80, bm: 52, rk: 20, ghost: 40 };
-const IDLE_AFTER = 6000; // ms without input before the ambient wobble settles and the loop sleeps
+const IDLE_AFTER = 4000; // ms without input before the ambient wobble settles and the loop sleeps
 
 /* ------------------------------------------------------------------ colour */
 // Every colour comes from the token layer (tokens.css) through CSS custom
@@ -177,6 +177,7 @@ class Node {
     this.st = 'free';
     this.conflict = false;
     this.dim = false;
+    this.lit = 0; // 0..1, eased: part of a lit BM bond
     this.metric = null;
   }
 }
@@ -218,7 +219,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   cv.tabIndex = 0;
   cv.setAttribute('role', 'application');
   cv.setAttribute('aria-roledescription', 'карта');
-  cv.setAttribute('aria-label', 'Карта: соци, БМ і РК як вкладені бульбашки. Стрілки — сусідні бульбашки, Enter — усередину, Escape — рівнем вище, пробіл — відкрити панель, M — перенести.');
+  cv.setAttribute('aria-label', 'Карта акаунтів. Стрілки — вибір, M — перенести.');
   cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;outline:none';
   const hidden = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0';
   const live = document.createElement('div');
@@ -874,8 +875,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       if (Pn.kind === 'root') {
         const a = anchors.get(k.key);
         if (a) {
-          k.vx += (a.x - k.x) * 0.02;
-          k.vy += (a.y - k.y) * 0.02;
+          k.vx += (a.x - k.x) * 0.045;
+          k.vy += (a.y - k.y) * 0.045;
         }
       } else {
         const g = Pn.kind === 'social' ? 0.0014 : 0.0018;
@@ -948,8 +949,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     let e = 0;
     for (const k of ks) {
       if (k === drag || k.seek) continue;
-      k.vx *= 0.86;
-      k.vy *= 0.86;
+      k.vx *= 0.8;
+      k.vy *= 0.8;
       move(k, k.vx, k.vy);
       e += Math.abs(k.vx) + Math.abs(k.vy);
     }
@@ -998,10 +999,12 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       ty = Pn.y + Math.sin(a) * (Pn.r + c.r * 4);
     }
     c.seekNext = next;
-    c.vx = (c.vx + (tx - c.x) * 0.01) * 0.87;
-    c.vy = (c.vy + (ty - c.y) * 0.01) * 0.87;
+    // Time scaled by 2/3 against the prototype (owner, 09.12): stiffness x2.25,
+    // damping x1.5, so the same damping ratio and the same character.
+    c.vx = (c.vx + (tx - c.x) * 0.0225) * 0.81;
+    c.vy = (c.vy + (ty - c.y) * 0.0225) * 0.81;
     const sp = Math.hypot(c.vx, c.vy);
-    const cap = c.kind === 'rk' ? 7 : 5;
+    const cap = c.kind === 'rk' ? 10.5 : 7.5;
     if (sp > cap) {
       c.vx *= cap / sp;
       c.vy *= cap / sp;
@@ -1024,16 +1027,37 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       }
     }
   }
+  // A BM with reserve copies, its copies, their threads and their socials:
+  // lit together when the BM or any copy is hovered or selected, or when an
+  // RK is dragged into the BM (then the person sees where its access comes from).
+  function family() {
+    let b = null;
+    if (drag) {
+      if (drag.kind === 'rk' && drag.parent?.kind === 'bm' && drag.parent !== drag.origin) b = drag.parent;
+    } else if (hov && (hov.kind === 'bm' || hov.kind === 'ghost')) b = hov.kind === 'bm' ? hov : bmNodeOfGhost(hov);
+    else if (selected && selected.kind === 'bm') b = byKey.get(keyFor.bm(selected.id));
+    if (!b || b.hid) return null;
+    const gs = ghostsOf(b).filter((g) => !g.hid);
+    if (!gs.length || !filter.showGhosts) return null;
+    const out = new Set([b, ...gs, ...b.kids]);
+    const home = socOf(b);
+    if (home) out.add(home);
+    for (const g of gs) out.add(g.parent);
+    if (drag) out.add(drag);
+    return out;
+  }
+  let fam = null;
   function physics(t, warm) {
+    fam = family();
     if (W && !warm) {
       const f = fitS();
-      if (Math.abs(f - S) > 0.004) S += (f - S) * (RM ? 1 : 0.06);
+      if (Math.abs(f - S) > 0.004) S += (f - S) * (RM ? 1 : 0.09);
     }
     for (const nd of nodes) nd.tr = targetR(nd);
     const hk = hold && !drag && draggable(hold.nd) ? Math.min(1, (t - hold.t0) / HOLD) : 0;
     let e = 0;
     for (const nd of nodes) {
-      const dr = (nd.tr - nd.r) * (warm ? 1 : 0.1);
+      const dr = (nd.tr - nd.r) * (warm ? 1 : 0.15);
       nd.r += dr;
       e += Math.abs(dr);
       const tgt = nd === drag ? 1.12 : hold && nd === hold.nd && draggable(nd) ? 1 - 0.05 + 0.17 * hk : nd === hov && nd.kind === 'rk' ? 1.1 : nd === hov && (nd.kind === 'bm' || nd.kind === 'ghost') ? 1.03 : 1;
@@ -1041,10 +1065,14 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       nd.sv *= 0.8;
       nd.sc += nd.sv;
       e += Math.abs(nd.sv) * 20;
-      const ta = nd.hid ? 0 : nd.dim ? 0.28 : 1;
+      const inFam = fam && fam.has(nd);
+      const ta = nd.hid ? 0 : nd.dim ? 0.28 : fam && !inFam ? 0.6 : 1;
       const da = (ta - nd.a) * (warm ? 1 : 0.12);
       nd.a += da;
       e += Math.abs(da) * 20;
+      const dl = ((inFam ? 1 : 0) - nd.lit) * (warm || RM ? 1 : 0.15);
+      nd.lit += dl;
+      e += Math.abs(dl) * 20;
     }
     if (!warm && hold && !drag && t - hold.t0 >= HOLD) startDrag();
     if (drag) {
@@ -1097,13 +1125,14 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ripples = ripples.filter((r) => r.l > 0);
     // camera
     if (cam.target) {
-      const A = area();
-      const want = clamp((Math.min(A.w, A.h) * 0.46) / Math.max(20, cam.target.r * cam.target.sc), 1, 8);
+      const A = viewArea();
+      const fr = frameOf(cam.target, A);
+      const want = clamp((Math.min(A.w, A.h) * 0.38) / Math.max(20, fr.r * fr.sc), 1, 8);
       if (Math.abs(want - cam.tk) / cam.tk > 0.06) cam.tk = want;
       cam.tx = cam.target.x - (A.x + A.w / 2 - W / 2) / cam.tk;
       cam.ty = cam.target.y - (A.y + A.h / 2 - H / 2) / cam.tk;
     }
-    const ease = RM ? 1 : 0.12;
+    const ease = RM ? 1 : 0.12; // exponential ease-out: 90 % in ~0.3 s, 99 % in ~0.6 s
     const dk = (cam.tk - cam.k) * ease;
     cam.k += dk;
     cam.x += (cam.tx - cam.x) * ease;
@@ -1213,11 +1242,14 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.fillStyle = color;
     ctx.fillText(text, x, y);
   }
-  // Centre a text block of width w at x, but keep it inside the visible canvas.
+  // Centre a text block of width w at x, but keep it inside the visible
+  // canvas. A bubble whose centre is off screen keeps its text with it:
+  // otherwise the titles of several such bubbles pile up at the edge.
   function keepIn(x, w) {
     const pad = 4 / cam.k;
     const left = cam.x - W / 2 / cam.k + pad;
     const right = cam.x + W / 2 / cam.k - pad;
+    if (x < left || x > right) return x;
     return clampMid(x, left + w / 2, right - w / 2);
   }
   function chipsText(x, y, list) {
@@ -1407,11 +1439,13 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const tgt = drag && drag.kind === 'rk' && drag.parent === nd && drag.origin !== nd;
     const kbTgt = kbMove && kbMove.targets[kbMove.i] === nd;
     const press = nd.tnShow > 1.5 && ((drag && drag.kind === 'rk') || nodes.some((x) => x.seek && x.kind === 'rk'));
-    const lit = (selected && selected.kind === 'bm' && selected.id === nd.id) || (hov && hov.kind === 'ghost' && hov.data.bmId === nd.id) || (highlight && highlight.has(nd.id));
-    if (tgt || press || lit || kbTgt) {
+    const sel1 = selected && selected.kind === 'bm' && selected.id === nd.id;
+    const honey = tgt || press || kbTgt || (highlight && highlight.has(nd.id));
+    const L = honey || sel1 ? 1 : nd.lit;
+    if (L > 0.02) {
       blob(nd, 1);
+      ctx.globalAlpha = nd.a * L;
       ctx.lineWidth = 2.2;
-      const honey = tgt || press || kbTgt || (highlight && highlight.has(nd.id));
       ctx.strokeStyle = honey ? css(P.honey) : css(P.violetText);
       ctx.shadowColor = honey ? css(P.honey, 0.55) : css(P.violet, 0.55);
       ctx.shadowBlur = 16;
@@ -1467,6 +1501,62 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
     ctx.globalAlpha = 1;
   }
+  let dragLine = 0; // 0..1, eased in while the target differs from the origin
+  function drawDragLine() {
+    const on = drag && drag.origin && drag.parent !== drag.origin && drag.from;
+    dragLine += ((on ? 1 : 0) - dragLine) * (RM ? 1 : 0.2);
+    if (!drag || !drag.from || dragLine < 0.02) return;
+    const o = drag.origin;
+    const sx = o.x + drag.from.dx;
+    const sy = o.y + drag.from.dy;
+    const dx = drag.x - sx;
+    const dy = drag.y - sy;
+    const d = Math.hypot(dx, dy);
+    const R = drag.r * drag.sc;
+    if (d < R + 12) return;
+    const ux = dx / d;
+    const uy = dy / d;
+    const ex = drag.x - ux * (R + 4);
+    const ey = drag.y - uy * (R + 4);
+    const mx = (sx + ex) / 2 - uy * d * 0.1;
+    const my = (sy + ey) / 2 + ux * d * 0.1;
+    ctx.save();
+    ctx.globalAlpha = dragLine;
+    // the empty place it came from
+    ctx.beginPath();
+    ctx.arc(sx, sy, R, 0, TAU);
+    ctx.setLineDash([3, 4]);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = css(P.honey, 0.55);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(sx + ux * R, sy + uy * R);
+    ctx.quadraticCurveTo(mx, my, ex, ey);
+    ctx.setLineDash([6, 5]);
+    ctx.lineDashOffset = RM ? 0 : -T / 40;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = css(P.honey, 0.85);
+    ctx.shadowColor = css(P.honey, 0.5);
+    ctx.shadowBlur = 6;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
+    // arrow head along the curve's last tangent
+    const ax = ex - mx;
+    const ay = ey - my;
+    const al = Math.hypot(ax, ay) || 1;
+    const hx = ax / al;
+    const hy = ay / al;
+    const h = 8;
+    ctx.beginPath();
+    ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - hx * h - hy * h * 0.6, ey - hy * h + hx * h * 0.6);
+    ctx.lineTo(ex - hx * h + hy * h * 0.6, ey - hy * h - hx * h * 0.6);
+    ctx.closePath();
+    ctx.fillStyle = css(P.honey, 0.9);
+    ctx.fill();
+    ctx.restore();
+  }
   function drawThreads() {
     if (!filter.showGhosts) return;
     for (const g of nodes) {
@@ -1488,24 +1578,25 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       const mx = (sx + ex) / 2 - uy * d * 0.12;
       const my = (sy + ey) / 2 + ux * d * 0.12;
       const act = down(socOf(b)) && !down(g.parent);
-      const hl = act || (selected && selected.kind === 'bm' && selected.id === b.id) || hov === g || hov === b;
-      ctx.globalAlpha = Math.min(b.a, g.a);
+      const L = Math.max(act ? 1 : 0, g.lit);
+      const hl = L > 0.05;
+      ctx.globalAlpha = Math.max(Math.min(b.a, g.a), L);
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.quadraticCurveTo(mx, my, ex, ey);
       ctx.setLineDash([5, 6]);
       ctx.lineDashOffset = RM ? 0 : -T / (act ? 30 : 70);
-      ctx.lineWidth = hl ? 2 : 1.2;
-      ctx.strokeStyle = css(P.honey, hl ? 0.85 : 0.13);
+      ctx.lineWidth = 1.2 + 0.9 * L;
+      ctx.strokeStyle = css(P.honey, 0.13 + 0.77 * L);
       if (hl) {
-        ctx.shadowColor = css(P.honey, 0.6);
-        ctx.shadowBlur = 8;
+        ctx.shadowColor = css(P.honey, 0.6 * L);
+        ctx.shadowBlur = 8 * L;
       }
       ctx.stroke();
       ctx.shadowBlur = 0;
       ctx.setLineDash([]);
       ctx.lineDashOffset = 0;
-      ctx.fillStyle = css(P.honeyText, hl ? 0.95 : 0.3);
+      ctx.fillStyle = css(P.honeyText, 0.3 + 0.65 * L);
       ctx.beginPath();
       ctx.arc(sx, sy, 2.2, 0, TAU);
       ctx.fill();
@@ -1519,7 +1610,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const R = g.r * g.sc;
     const act = down(socOf(b)) && !down(g.parent);
     const dn = down(g.parent);
-    const hl = act || (selected && selected.kind === 'bm' && selected.id === b.id) || hov === g;
+    const L = Math.max(act ? 1 : 0, g.lit);
     const f = FS();
     ctx.save();
     ctx.translate(g.x, g.y);
@@ -1530,7 +1621,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.fill();
     ctx.setLineDash(act ? [] : [4, 4]);
     ctx.lineWidth = act ? 2 : 1.3;
-    ctx.strokeStyle = act ? css(P.honeyText, hl ? 0.95 : 0.6) : css(P.honey, hl ? 0.95 : 0.6);
+    ctx.lineWidth = (act ? 2 : 1.3) + 0.8 * g.lit;
+    ctx.strokeStyle = act ? css(P.honeyText, 0.6 + 0.35 * L) : css(P.honey, 0.6 + 0.35 * L);
     if (act) {
       ctx.shadowColor = css(P.honey, 0.7);
       ctx.shadowBlur = 14;
@@ -1581,6 +1673,17 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.strokeStyle = isSel ? (dn ? P.socSelfieInk : P.violetLight) : lg;
     ctx.stroke();
     ctx.setLineDash([]);
+    const dropHere = drag && drag.parent === nd && drag.origin !== nd;
+    if (dropHere || nd.lit > 0.02) {
+      ctx.globalAlpha = nd.a * (dropHere ? 1 : 0.45 * nd.lit);
+      ctx.lineWidth = dropHere ? 2.4 : 2;
+      ctx.strokeStyle = dropHere ? css(P.honey) : css(P.violetText);
+      ctx.shadowColor = dropHere ? css(P.honey, 0.5) : css(P.violet, 0.5);
+      ctx.shadowBlur = 14;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = nd.a * (archived ? 0.55 : 1);
+    }
     spec(nd, 0.06, 1.1, true);
     ctx.restore();
     // labels
@@ -1663,6 +1766,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
     for (const s of root.kids) drawSoc(s);
     drawThreads();
+    drawDragLine();
     for (const g of nodes) if (g.kind === 'ghost') drawGhost(g);
     const bmL = nodes.filter((x) => x.kind === 'bm' && !(x.hid && x.a < 0.02));
     for (const b of bmL) if (!moving(b)) drawBm(b);
@@ -1854,6 +1958,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     drag = nd;
     nd.seek = null;
     nd.origin = nd.parent;
+    // where it was taken, relative to its container (which may drift)
+    nd.from = { dx: nd.x - nd.parent.x, dy: nd.y - nd.parent.y };
+    dragLine = 0;
     nd.ox = hold.x0 - nd.x;
     nd.oy = hold.y0 - nd.y;
     nd.vx = nd.vy = 0;
@@ -2035,9 +2142,51 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       cam.ty = H / 2;
     }
   }
-  function zoomTo(t) {
+  // What the camera sizes itself by: a social; for a BM or an RK their
+  // social, or the BM when the social is already too big to zoom into.
+  function frameOf(nd, A) {
+    if (nd.kind === 'social') return nd;
+    const soc = socOf(nd);
+    if (!soc) return nd;
+    const k = (Math.min(A.w, A.h) * 0.38) / Math.max(20, soc.r * soc.sc);
+    if (k >= 1.3) return soc;
+    if (nd.kind === 'bm') return nd;
+    return nd.parent && nd.parent.kind === 'bm' ? nd.parent : soc;
+  }
+  // The part of the canvas a panel or a sheet leaves free (screen px).
+  let viewInset = { right: 0, bottom: 0 };
+  function viewArea() {
+    const A = area();
+    const w = Math.max(160, A.w - clamp(viewInset.right, 0, A.w));
+    const h = Math.max(160, A.h - clamp(viewInset.bottom, 0, A.h));
+    return { x: A.x, y: A.y, w, h };
+  }
+  // A phone column scrolls with the page: bring the bubble into view above the sheet.
+  let marker = null;
+  function scrollToNode(nd) {
+    if (!marker) {
+      marker = document.createElement('div');
+      marker.setAttribute('aria-hidden', 'true');
+      marker.style.cssText = 'position:absolute;pointer-events:none;visibility:hidden;left:0;width:1px';
+      host.appendChild(marker);
+    }
+    const R = nd.r * nd.sc;
+    marker.style.top = nd.y - R + 'px';
+    marker.style.height = 2 * R + 'px';
+    marker.style.scrollMarginBottom = viewInset.bottom + 'px';
+    marker.scrollIntoView({ block: 'center', behavior: RM ? 'auto' : 'smooth' });
+  }
+  function zoomTo(t, opts) {
+    if (opts && typeof opts === 'object') viewInset = { right: Math.max(0, +opts.insetRight || 0), bottom: Math.max(0, +opts.insetBottom || 0) };
     const nd = t ? nodeOf(t) : null;
-    if (!nd || nd.kind === 'rk') {
+    if (narrow) {
+      cam.target = null;
+      if (nd && nd.kind !== 'rk') scrollToNode(nd);
+      else if (nd) scrollToNode(nd.parent && nd.parent !== root ? nd.parent : nd);
+      emitPath();
+      return;
+    }
+    if (!nd) {
       cam.target = null;
       cam.tk = 1;
       cam.tx = W / 2;
@@ -2345,7 +2494,13 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       cv.focus({ preventScroll: true });
       setFocus(nd);
     },
+    // The camera frames the chosen bubble in the part a panel leaves free;
+    // the layout does not change (owner, 09.12). On a phone column the page
+    // scrolls to it instead, above a bottom sheet of `insetBottom` px.
     zoomTo,
+    overview() {
+      zoomTo(null, { insetRight: 0, insetBottom: 0 });
+    },
     // A panel opened over the map: pass the px it covers on each edge
     // ({ right: 380 }, or { right: 0 } when it closes). Socials move into the
     // free part and the scale eases to fit it; the canvas itself keeps its size.
