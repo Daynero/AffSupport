@@ -146,7 +146,7 @@ interface TeamAccountInsightFact {
 
 `set_team_account_bm_display` **не** пише `team_agent_transfer_events` і не потребує підтвердження. Суми фінансів не змінюються. Відкритий placement кожного РК отримує новий `account_id` (внутрішня `private.team_bm_sync_agent_social`). Лічильники `content_revisions` старого й нового соца й БМ зростають.
 
-Перетягування БМ на соц без доступу (US4-7) — клієнт питає «Додати резервний доступ» (= `add_team_account_bm_access` + `set_team_account_bm_display` однією RPC `share_and_show_team_account_bm`) або «Перенести повністю» (= `transfer_team_account_bm`). Обидві атомарні.
+Перетягування БМ на соц без доступу (US4-7) — клієнт питає «Додати резервний доступ» (= лише `add_team_account_bm_access`; соц показу не змінюється) або «Перенести» (= `transfer_team_account_bm`, атомарно). На соц, що вже має доступ, — лише «Перенести». Показ змінює тільки `set_team_account_bm_display` з панелі БМ.
 
 ## Мутації — РК
 

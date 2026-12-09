@@ -117,8 +117,8 @@
 - [ ] T043 [P] [US4] `tests/account-map-drag.test.ts`: машина станів перетягування; Escape / втрата захоплення / поза соцом нічого не пишуть; невдача повертає бульбашку
 - [ ] T044 [US4] Перетягування РК на карті → `move_team_account_agent_bm`; ціль в іншому соці → наявний діалог переносу 038 (`finance/MoveAgentDialog.tsx`) з цільовим БМ
 - [ ] T045 [US4] Клавіатурний перенос (дерево: вибрати РК, «перемістити», стрілками ціль, Enter)
-- [ ] T046 [US4] Міграція C: `share_and_show_team_account_bm`, `transfer_team_account_bm`
-- [ ] T047 [US4] `dialogs/BmDropDialog.tsx`: БМ на соц без доступу → «Додати резервний доступ / Перенести повністю / Скасувати»
+- [ ] T046 [US4] Міграція C: `transfer_team_account_bm` (резерв перетягом = наявна `add_team_account_bm_access`, без зміни показу)
+- [ ] T047 [US4] `dialogs/BmDropDialog.tsx`: БМ на соц без доступу → «Додати резервний доступ / Перенести / Скасувати»; на соц із доступом — «Перенести / Скасувати»; показ не змінює
 - [ ] T048 [US4] Міграція D, частина 3: `get_team_account_archive_preflight` і `set_team_account_archived` з БМ (переїзд показу, `movedBms`, undo повертає показ; необов'язкові цілі переїзду)
 - [ ] T049 [P] [US4] SQL `supabase/tests/database/account-bm-archive.test.sql` і `account-bm-locking.test.sql`
 - [ ] T050 [US4] `AccountArchiveDrawer.tsx` і підтвердження архіву: «1 БМ, 12 РК, з них 7 запущено», виділені запуски, куди переїде кожен БМ, чужі БМ без доступу, «Спершу зберегти БМ…»
