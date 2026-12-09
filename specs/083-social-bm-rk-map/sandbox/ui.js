@@ -129,6 +129,10 @@ const app = {
   },
   exportJSON,
   moveRk: (id, to, via) => A.moveRk(app, id, to, via),
+  /** The mounted map or null — for QA scripts (locate, stats). */
+  get map() {
+    return map;
+  },
 };
 window.__083app = app;
 
@@ -318,7 +322,7 @@ function about() {
   modal({
     title: 'Пісочниця 083 · Соц → БМ → РК',
     body: html`<ul class="plain about">
-      <li>${icon('info', 16)} Працює без сервера. Дані — лише в цьому браузері (localStorage).</li>
+      <li>${icon('info', 16)} Дані — лише в цьому браузері (localStorage), сервер нічого не зберігає. Відкривати через <code>python3 -m http.server</code>, не як файл.</li>
       <li>${icon('undo', 16)} ⌘Z / Ctrl+Z — скасувати, ⇧⌘Z / Ctrl+Y — повторити. «/» — пошук.</li>
       <li>${icon('map', 16)} На карті: клік — панель; затиснути й тягнути — перенести РК чи БМ; подвійний клік — наблизити.</li>
       <li>${icon('download', 16)} Експорт/імпорт JSON — щоб перенести дані в інший браузер.</li>
@@ -342,7 +346,9 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === '/' && !inField && !modalOpen) {
     e.preventDefault();
     $('#q').focus();
-  } else if (e.key === 'Escape' && !modalOpen && !document.querySelector('.menu') && panel.current() && !e.target.closest('canvas')) {
+  } else if (e.key === 'Escape' && !e.defaultPrevented && !modalOpen && !document.querySelector('.menu') && panel.current()) {
+    // The map handles its own Escape first (cancel a drag, zoom out) and
+    // marks it handled; anything else — wherever focus is — closes the panel.
     panel.close();
   }
 });

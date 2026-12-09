@@ -205,6 +205,10 @@ export function menu(anchor, items, { label = 'Дії', align = 'end' } = {}) {
       },
     };
     push(layer);
+    // Focus goes back to the button that opened the menu even when a click
+    // did not focus it (Safari, scripted clicks) — then a dialog opened from
+    // the menu also returns there.
+    layer.returnTo = anchor;
     const btns = [...el.querySelectorAll('.menu-item:not([disabled])')];
     btns[0]?.focus();
     let settled = false;

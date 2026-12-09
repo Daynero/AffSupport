@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Soty — акаунти, пісочниця 083</title>
-<meta name="description" content="Пісочниця розділу «Акаунти» Soty: соци, БМ і РК як вкладені бульбашки, таблиця й аналітика покупок. Працює без сервера.">
+<meta name="description" content="Пісочниця розділу «Акаунти» Soty: соци, БМ і РК як вкладені бульбашки, таблиця й аналітика покупок. Дані лише в браузері; відкривається через локальний сервер.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="tokens.css">
@@ -109,10 +109,15 @@ python3 -m http.server 8742</code></pre>
   <p>і відкрийте <code>http://localhost:8742</code>.</p>
 </div>
 <script>
-  // ES modules do not load from file:// in Chrome; say so instead of a blank page.
-  setTimeout(function () {
-    if (!window.__sandboxBooted) document.getElementById('bootFail').hidden = false;
-  }, 2500);
+  // ES modules do not load from file:// in Chrome; say so instead of a blank
+  // page — at once for a file, after a pause for any other failed start.
+  (function () {
+    var show = function () {
+      if (!window.__sandboxBooted) document.getElementById('bootFail').hidden = false;
+    };
+    if (location.protocol === 'file:') show();
+    else setTimeout(show, 2500);
+  })();
 </script>
 <script type="module" src="ui.js"></script>
 </body>
