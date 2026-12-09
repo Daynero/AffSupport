@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Інваріанти store 083</title>
+<link rel="stylesheet" href="./tokens.css">
+<style>
+  body { margin: 0; padding: 24px 16px; background: var(--color-bg); color: var(--color-text); font: 14px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; }
+  .muted { color: var(--color-text-muted); }
+  #summary { font-weight: 600; }
+  #summary.ok { color: var(--color-success-text); }
+  #summary.bad { color: var(--color-error-text); }
+  details { margin: 0 0 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md, 8px); padding: 8px 12px; background: var(--color-surface); }
+  summary { cursor: pointer; font-weight: 600; color: var(--color-error-text); }
+  pre { overflow-x: auto; font-size: 12px; line-height: 1.45; margin: 8px 0 0; white-space: pre-wrap; }
+  .warn { color: var(--color-warning-text); }
+  ul { margin: 0 0 12px; padding-left: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Інваріанти store 083</h1>
+  <p class="muted">Випадкові послідовності дій <code>store.js</code> з undo/redo, експортом та імпортом. Після кожного кроку перевіряються I-1…I-5 з <code>data-model.md</code> і <code>CONTRACT.md</code>, незмінність знімка, «показ не чіпає фінанси», «undo повертає стан побайтно», «відмова нічого не змінює». Параметри: <code>?seed=1&amp;runs=24&amp;steps=300</code>. Відкривати через <code>python3 -m http.server</code> на <b>окремому порту</b>: тест стирає localStorage пісочниці свого походження.</p>
+  <p id="summary">Чекаю store.js…</p>
+  <p id="progress" class="muted"></p>
+  <div id="warnings"></div>
+  <div id="out"></div>
+</main>
+<script type="module">
+let store, StoreError, sel;
+try {
+  ({ store, StoreError, sel } = await import('./store.js'));
+} catch (e) {
+  document.getElementById('summary').textContent = 'store.js не завантажився: ' + e.message;
+  document.getElementById('summary').className = 'bad';
+  throw e;
+}
+
+/* ================================================================ utilities */
+
+const params = new URLSearchParams(location.search);
+const SEED = Number(params.get('seed') || 1);
+const RUNS = Number(params.get('runs') || 24);
+const STEPS = Number(params.get('steps') || 300);
+const UNDO_CAP = 100;
+
+function mulberry32(a) {
+  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+/** Canonical JSON: object keys sorted, array order kept. */
+function canon(v) {
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+const plain = v => JSON.stringify(v);
+const COLLECTIONS = ['socials', 'bms', 'rks', 'runs', 'purchases', 'shops', 'accountTypes'];
+const PREFIX = { socials: 'S', bms: 'B', rks: 'R', runs: 'N', purchases: 'P', shops: 'H', accountTypes: 'T' };
+
+function firstDiff(a, b) {
+  const A = JSON.parse(a), B = JSON.parse(b);
+  for (const k of Object.keys({ ...A, ...B })) {
+    const x = canon(A[k]), y = canon(B[k]);
+    if (x !== y) {
+      if (Array.isArray(A[k]) && Array.isArray(B[k])) {
+        const len = Math.max(A[k].length, B[k].length);
+        for (let i = 0; i < len; i++) if (canon(A[k][i]) !== canon(B[k][i])) return `${k}[${i}]: ${canon(A[k][i]).slice(0, 220)} ≠ ${canon(B[k][i]).slice(0, 220)}`;
+      }
+      return `${k}: ${x.slice(0, 220)} ≠ ${y.slice(0, 220)}`;
+    }
+  }
+  return 'порядок ключів';
+}
+
+/* ================================================================ invariants */
+
+/** Independent re-statement of I-1…I-5 (does not trust sel.validate). Returns [message]. */
+function checkInvariants(s) {
+  const bad = [];
+  const ids = new Set();
+  for (const c of [...COLLECTIONS, 'finance', 'markEvents', 'structureEvents']) {
+    for (const x of s[c] || []) {
+      if (!x || typeof x.id !== 'string') { bad.push(`I-3: запис без id у ${c}`); continue; }
+      if (ids.has(x.id)) bad.push(`I-3: id ${x.id} повторюється`);
+      ids.add(x.id);
+    }
+  }
+  const soc = new Map((s.socials || []).map(x => [x.id, x]));
+  const bm = new Map((s.bms || []).map(x => [x.id, x]));
+  const rk = new Map((s.rks || []).map(x => [x.id, x]));
+  const access = new Map();
+  const pairs = new Set();
+  for (const a of s.bmAccess || []) {
+    if (!bm.has(a.bmId)) bad.push(`I-3: доступ до неіснуючого БМ ${a.bmId}`);
+    if (!soc.has(a.socialId)) bad.push(`I-3: доступ неіснуючого соца ${a.socialId}`);
+    const key = a.bmId + '|' + a.socialId;
+    if (pairs.has(key)) bad.push(`I-1: доступ ${key} двічі`);
+    pairs.add(key);
+    if (!access.has(a.bmId)) access.set(a.bmId, new Set());
+    access.get(a.bmId).add(a.socialId);
+  }
+  for (const b of s.bms || []) {
+    const acc = access.get(b.id);
+    if (!acc || !acc.size) bad.push(`I-1: БМ ${b.id} без жодного доступу`);
+    if (!soc.has(b.displaySocialId)) bad.push(`I-3: БМ ${b.id} показано в неіснуючому соці`);
+    if (!acc || !acc.has(b.displaySocialId)) bad.push(`I-1: соц показу ${b.displaySocialId} БМ ${b.id} не серед доступів`);
+  }
+  for (const r of s.rks || []) {
+    if (!soc.has(r.socialId)) bad.push(`I-3: РК ${r.id} у неіснуючому соці`);
+    if (r.bmId !== null) {
+      const b = bm.get(r.bmId);
+      if (!b) bad.push(`I-3: РК ${r.id} у неіснуючому БМ ${r.bmId}`);
+      else if (r.socialId !== b.displaySocialId) bad.push(`I-2: РК ${r.id} у соці ${r.socialId}, а його БМ ${b.id} показано в ${b.displaySocialId}`);
+    }
+    if (r.markReason != null && r.mark !== 'disabled') bad.push(`I-5: РК ${r.id} має причину «${r.markReason}» при позначці ${r.mark}`);
+    if (![null, 'disabled', 'inactive'].includes(r.mark)) bad.push(`РК ${r.id}: невідома позначка ${r.mark}`);
+  }
+  for (const run of s.runs || []) if (!rk.has(run.rkId)) bad.push(`I-3: запуск ${run.id} неіснуючого РК`);
+  const fin = new Set();
+  for (const f of s.finance || []) {
+    if (!rk.has(f.rkId)) bad.push(`I-3: фінанси ${f.id} неіснуючого РК`);
+    const key = f.rkId + '|' + f.date + '|' + f.metric;
+    if (fin.has(key)) bad.push(`I-4: два записи фінансів ${key}`);
+    fin.add(key);
+    if (!Number.isInteger(f.amountCents) || f.amountCents < 0) bad.push(`фінанси ${f.id}: сума ${f.amountCents}`);
+  }
+  const owned = new Map();
+  const exists = it => (it.kind === 'social' ? soc : it.kind === 'bm' ? bm : rk).has(it.id);
+  for (const p of s.purchases || []) {
+    if (!p.items || !p.items.length) bad.push(`покупка ${p.id} без елементів`);
+    for (const it of p.items || []) {
+      const key = it.kind + ':' + it.id;
+      if (owned.has(key)) bad.push(`I-4: ${key} у двох покупках (${owned.get(key)}, ${p.id})`);
+      owned.set(key, p.id);
+      if (!exists(it)) bad.push(`I-3: покупка ${p.id} посилається на неіснуючий ${key}`);
+    }
+    if (p.shopId && !(s.shops || []).some(x => x.id === p.shopId)) bad.push(`I-3: покупка ${p.id} — неіснуючий магазин`);
+    if (p.accountTypeId && !(s.accountTypes || []).some(x => x.id === p.accountTypeId)) bad.push(`I-3: покупка ${p.id} — неіснуючий тип`);
+    if (Number.isInteger(p.priceCents) && sel.purchaseShare) {
+      let sum = 0;
+      for (const it of p.items || []) sum += sel.purchaseShare(s, it.kind, it.id)?.shareCents ?? NaN;
+      if (sum !== p.priceCents) bad.push(`партія ${p.id}: сума часток ${sum} ≠ ціна ${p.priceCents}`);
+    }
+  }
+  const shopNames = new Set();
+  for (const h of s.shops || []) {
+    const k = String(h.name).trim().toLowerCase();
+    if (shopNames.has(k)) bad.push(`магазин «${h.name}» двічі`);
+    shopNames.add(k);
+  }
+  for (const e of s.markEvents || []) if (!rk.has(e.rkId)) bad.push(`I-3: подія позначки ${e.id} неіснуючого РК`);
+  return bad;
+}
+
+/* ================================================================ aliases (stable names across replays) */
+
+class Aliases {
+  constructor() { this.byId = new Map(); this.byAlias = new Map(); this.n = 0; }
+  /** Name every id that has no alias yet, in a fixed scan order. With `expected`, reuse recorded names. */
+  scan(state, expected) {
+    const fresh = [];
+    for (const c of COLLECTIONS) for (const x of state[c] || []) {
+      if (this.byId.has(x.id)) continue;
+      const alias = expected ? expected[fresh.length] : PREFIX[c] + (++this.n);
+      if (alias === undefined) return null; // diverged
+      this.byId.set(x.id, alias); this.byAlias.set(alias, x.id); fresh.push(alias);
+    }
+    if (expected && fresh.length !== expected.length) return null;
+    return fresh;
+  }
+  enc(v) {
+    if (typeof v === 'string' && this.byId.has(v)) return { $: this.byId.get(v) };
+    if (Array.isArray(v)) return v.map(x => this.enc(x));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, this.enc(x)]));
+    return v;
+  }
+  dec(v) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && '$' in v) {
+      if (!this.byAlias.has(v.$)) throw new Missing(v.$);
+      return this.byAlias.get(v.$);
+    }
+    if (Array.isArray(v)) return v.map(x => this.dec(x));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, this.dec(x)]));
+    return v;
+  }
+}
+class Missing extends Error {}
+
+/* ================================================================ generator */
+
+const DAYS = Array.from({ length: 38 }, (_, i) => new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10)); // 01.11–08.12
+const FUTURE = '2030-01-01';
+
+function makeGen(rng) {
+  const pick = a => (a.length ? a[Math.floor(rng() * a.length)] : undefined);
+  const chance = p => rng() < p;
+  const int = (a, b) => a + Math.floor(rng() * (b - a + 1));
+  const shuffle = a => { const x = [...a]; for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; };
+  let nameN = 0;
+  const name = (p, s, list) => {
+    if (chance(0.06)) return pick(['', '   ', 'x'.repeat(130)]);
+    if (chance(0.06) && list && list.length) return pick(list).name; // duplicate on purpose
+    return p + '-' + (++nameN);
+  };
+  const live = (s, c) => (s[c] || []).filter(x => !x.archivedAt);
+
+  const targets = s => [
+    ...(s.socials || []).map(x => ({ kind: 'social', id: x.id })),
+    ...(s.bms || []).map(x => ({ kind: 'bm', id: x.id })),
+    ...(s.rks || []).map(x => ({ kind: 'rk', id: x.id }))
+  ];
+  const purchaseFields = () => {
+    const f = {};
+    if (chance(0.7)) f.shopName = pick(['Shop A', 'shop a ', 'Shop B', 'Магазин В']);
+    if (chance(0.7)) f.priceCents = chance(0.05) ? -1 : int(0, 20000);
+    if (chance(0.7)) f.currency = pick(['USD', 'USD', 'EUR', chance(0.1) ? 'eur' : 'USD']);
+    if (chance(0.5)) f.purchasedOn = chance(0.05) ? FUTURE : pick(DAYS);
+    if (chance(0.4)) f.warrantyDays = chance(0.05) ? -3 : int(0, 30);
+    if (chance(0.3)) f.url = chance(0.1) ? 'not a url' : 'https://shop.example/o/' + int(1, 999);
+    if (chance(0.3)) f.accountTypeName = pick(['Фарм', 'Автореги', 'Кінг']);
+    return f;
+  };
+
+  // Each generator: (s) → [op, args] | null. Weights roughly follow real use.
+  const G = {
+    createSocial: [6, s => ['createSocial', [{ name: name('soc', s, s.socials), note: chance(0.2) ? 'нотатка' : undefined }]]],
+    updateSocial: [2, s => { const x = pick(s.socials || []); return x && ['updateSocial', [x.id, { name: name('soc', s, s.socials) }]]; }],
+    setSocialState: [4, s => { const x = pick(s.socials || []); return x && ['setSocialState', [x.id, pick(['working', 'selfie'])]]; }],
+    archiveSocial: [3, s => {
+      const x = pick(live(s, 'socials')); if (!x) return null;
+      const plan = sel.archivePlan ? sel.archivePlan(s, x.id) : null;
+      const moves = {};
+      if (plan && chance(0.5)) for (const m of plan.moves || []) if (m.options && m.options.length) moves[m.bmId] = pick(m.options);
+      return ['archiveSocial', Object.keys(moves).length ? [x.id, { moves }] : [x.id]];
+    }],
+    restoreSocial: [2, s => { const x = pick((s.socials || []).filter(x => x.archivedAt)); return x && ['restoreSocial', [x.id]]; }],
+    deleteSocial: [1, s => { const x = pick(s.socials || []); return x && ['deleteSocial', [x.id, { cascade: chance(0.6) }]]; }],
+    reorderSocials: [1, s => { const ids = (s.socials || []).map(x => x.id); return ids.length > 1 && ['reorderSocials', [shuffle(ids)]]; }],
+    createBm: [6, s => { const x = pick(chance(0.9) ? live(s, 'socials') : s.socials || []); return x && ['createBm', [{ name: name('bm', s, s.bms), socialId: x.id, externalId: chance(0.3) ? String(int(1e9, 9e9)) : undefined }]]; }],
+    updateBm: [2, s => { const x = pick(s.bms || []); return x && ['updateBm', [x.id, { name: name('bm', s, s.bms), note: chance(0.3) ? 'нотатка' : undefined }]]; }],
+    deleteBm: [2, s => { const x = pick(s.bms || []); return x && ['deleteBm', [x.id]]; }],
+    shareBm: [5, s => { const b = pick(s.bms || []), x = pick(s.socials || []); return b && x && ['shareBm', [b.id, x.id, { show: chance(0.3) }]]; }],
+    unshareBm: [3, s => { const a = pick(s.bmAccess || []); return a && ['unshareBm', [a.bmId, a.socialId]]; }],
+    setBmHome: [6, s => {
+      const b = pick(s.bms || []); if (!b) return null;
+      const acc = (s.bmAccess || []).filter(a => a.bmId === b.id).map(a => a.socialId);
+      const to = chance(0.85) ? pick(acc) : pick(s.socials || []).id;
+      return ['setBmHome', [b.id, to]];
+    }],
+    moveBmFull: [3, s => { const b = pick(s.bms || []), x = pick(s.socials || []); return b && x && ['moveBmFull', [b.id, x.id]]; }],
+    reorderBms: [1, s => { const x = pick(s.socials || []); if (!x) return null; const ids = (s.bms || []).filter(b => b.displaySocialId === x.id).map(b => b.id); return ids.length > 1 && ['reorderBms', [x.id, shuffle(ids)]]; }],
+    createRk: [9, s => {
+      const x = pick(chance(0.9) ? live(s, 'socials') : s.socials || []); if (!x) return null;
+      const bms = (s.bms || []).filter(b => b.displaySocialId === x.id);
+      const bmId = chance(0.92) ? (chance(0.7) ? pick(bms)?.id ?? null : null) : pick(s.bms || [])?.id ?? null; // sometimes a foreign BM
+      return ['createRk', [{ name: name('rk', s, (s.rks || []).filter(r => r.socialId === x.id)), socialId: x.id, bmId, busy: chance(0.3), balanceCents: chance(0.4) ? int(0, 50000) : undefined }]];
+    }],
+    updateRk: [2, s => { const r = pick(s.rks || []); return r && ['updateRk', [r.id, { name: chance(0.5) ? name('rk', s, s.rks) : undefined, busy: chance(0.5), note: chance(0.2) ? 'нотатка' : undefined }]]; }],
+    moveRk: [8, s => {
+      const r = pick(s.rks || []), x = pick(s.socials || []); if (!r || !x) return null;
+      const bms = (s.bms || []).filter(b => b.displaySocialId === x.id);
+      const bmId = chance(0.9) ? (chance(0.7) ? pick(bms)?.id ?? null : null) : pick(s.bms || [])?.id ?? null;
+      return ['moveRk', [r.id, { socialId: chance(0.6) ? r.socialId : x.id, bmId }, { via: pick(['drag', 'menu', 'keyboard']) }]];
+    }],
+    setRkMark: [6, s => { const r = pick(s.rks || []); if (!r) return null; const mark = pick([null, 'disabled', 'inactive']); return ['setRkMark', [r.id, mark, mark === 'disabled' || chance(0.1) ? { reason: pick(['ban', 'restricted', 'stopped', 'other', null]), text: chance(0.3) ? 'причина' : undefined } : {}]]; }],
+    archiveRk: [2, s => { const r = pick(live(s, 'rks')); return r && ['archiveRk', [r.id]]; }],
+    restoreRk: [2, s => { const r = pick((s.rks || []).filter(x => x.archivedAt)); return r && ['restoreRk', [r.id]]; }],
+    deleteRk: [1, s => { const r = pick(s.rks || []); return r && ['deleteRk', [r.id]]; }],
+    reorderRks: [1, s => { const r = pick(s.rks || []); if (!r) return null; const ids = (s.rks || []).filter(x => x.socialId === r.socialId && x.bmId === r.bmId).map(x => x.id); return ids.length > 1 && ['reorderRks', [{ socialId: r.socialId, bmId: r.bmId }, shuffle(ids)]]; }],
+    addRun: [4, s => { const r = pick(s.rks || []); return r && ['addRun', [r.id, { text: 'Офер · гео', marker: pick(['', 'green', 'red']), active: chance(0.8) }]]; }],
+    endRun: [2, s => { const x = pick((s.runs || []).filter(x => x.active)); return x && ['endRun', [x.id]]; }],
+    removeRun: [1, s => { const x = pick(s.runs || []); return x && ['removeRun', [x.id]]; }],
+    setFinance: [7, s => { const r = pick(s.rks || []); return r && ['setFinance', [r.id, pick(DAYS), pick(['balance', 'topup', 'spend']), chance(0.1) ? null : chance(0.04) ? -5 : int(0, 30000)]]; }],
+    setPurchase: [4, s => { const t = pick(targets(s)); return t && ['setPurchase', [t, purchaseFields()]]; }],
+    clearPurchase: [1, s => { const p = pick(s.purchases || []); const it = p && pick(p.items); return it && ['clearPurchase', [it]]; }],
+    createBatch: [2, s => { const ts = shuffle(targets(s)).slice(0, int(1, 4)); return ts.length && ['createBatch', [ts, purchaseFields()]]; }],
+    addToBatch: [1, s => { const p = pick(s.purchases || []), t = pick(targets(s)); return p && t && ['addToBatch', [p.id, t]]; }],
+    removeFromBatch: [1, s => { const p = pick((s.purchases || []).filter(p => p.items.length > 1)); const it = p && pick(p.items); return it && ['removeFromBatch', [it]]; }],
+    updatePurchase: [1, s => { const p = pick(s.purchases || []); return p && ['updatePurchase', [p.id, purchaseFields()]]; }],
+    ensureShop: [1, () => ['ensureShop', [pick(['Shop A', ' shop a', 'Shop C', ''])]]],
+    deleteShop: [1, s => { const h = pick(s.shops || []); return h && ['deleteShop', [h.id]]; }],
+    ensureAccountType: [1, () => ['ensureAccountType', [pick(['Фарм', 'фарм ', 'Кінг'])]]]
+  };
+  const entries = Object.entries(G);
+  const total = entries.reduce((t, [, [w]]) => t + w, 0);
+  const one = s => {
+    for (let tries = 0; tries < 20; tries++) {
+      let x = rng() * total;
+      for (const [, [w, f]] of entries) { if ((x -= w) <= 0) { const r = f(s); if (r) return r; break; } }
+    }
+    return ['createSocial', [{ name: 'soc-' + (++nameN) }]];
+  };
+  /** One step: a store action, a transaction of several, or a meta-operation. */
+  return s => {
+    const u = rng();
+    if (u < 0.10) return { meta: 'undo' };
+    if (u < 0.14) return { meta: 'redo' };
+    if (u < 0.16) return { meta: 'roundtrip' };
+    if (u < 0.17) return { meta: 'badImport', text: pick(['', 'not json', '{"format":"other"}', '{"format":"soty-083-sandbox","schema":99,"state":{}}']) };
+    if (u < 0.22) return { meta: 'transact', ops: Array.from({ length: int(2, 3) }, () => one(s)) };
+    return { op: one(s) };
+  };
+}
+
+/* ================================================================ runner */
+
+const isStoreError = e => (StoreError && e instanceof StoreError) || e?.name === 'StoreError';
+
+/**
+ * Execute a recorded or generated trace. Returns { failure, trace, warnings }.
+ * `replay` — trace entries with aliases; `gen` — generator for fresh runs.
+ */
+function execute({ startDemo, steps, gen, replay, stopAt }) {
+  const al = new Aliases();
+  const trace = [];
+  const warnings = new Set();
+  const undoStack = [], redoStack = [];
+  let events = [];
+  const off = store.subscribe(c => { if (c.type !== 'persist') events.push(c.type); });
+  const snap = () => plain(store.getState());
+  let failure = null;
+  const fail = (step, check, message, extra) => { if (!failure) failure = { step, check, message, ...extra }; };
+
+  try {
+    store.reset();
+    events = [];
+    let start = { meta: 'start', demo: !!startDemo };
+    if (startDemo) store.loadDemo('small');
+    start.creates = al.scan(store.getState(), replay ? replay[0].creates : undefined);
+    if (start.creates === null) return { diverged: true };
+    trace.push(start);
+    undoStack.length = 0; redoStack.length = 0; events = [];
+
+    const n = replay ? replay.length - 1 : steps;
+    for (let i = 1; i <= n && !failure; i++) {
+      if (stopAt && i > stopAt) break;
+      const beforeState = store.getState();
+      const before = snap();
+      let entry;
+      if (replay) {
+        entry = replay[i];
+      } else {
+        entry = gen(beforeState);
+        if (entry.op) entry = { op: [entry.op[0], al.enc(entry.op[1])] };
+        if (entry.meta === 'transact') entry = { meta: 'transact', ops: entry.ops.map(([o, a]) => [o, al.enc(a)]) };
+      }
+      events = [];
+      let threw = null, label = '';
+      const structBefore = (beforeState.structureEvents || []).length;
+
+      try {
+        if (entry.meta === 'undo' || entry.meta === 'redo') {
+          const res = store[entry.meta]();
+          label = entry.meta + ' → ' + res;
+          const mine = entry.meta === 'undo' ? undoStack : redoStack;
+          if (res == null) {
+            if (mine.length && entry.meta === 'undo') fail(i, 'undo', `undo() повернув null, але кроків для скасування ${mine.length}`);
+            if (mine.length && entry.meta === 'redo') warnings.add('redo() повернув null при непорожньому тіньовому стеку (можливо, відмова очистила «Повторити»)');
+          } else if (!mine.length) {
+            undoStack.length = 0; redoStack.length = 0; // cannot verify further steps
+          } else {
+            const top = mine.pop();
+            const want = entry.meta === 'undo' ? top.before : top.after;
+            const got = snap();
+            if (canon(JSON.parse(got)) !== canon(JSON.parse(want))) fail(i, entry.meta, `${entry.meta} не повернув стан`, { diff: firstDiff(want, got) });
+            else if (got !== want) warnings.add(`${entry.meta}: стан той самий, але порядок ключів інший (не побайтно)`);
+            (entry.meta === 'undo' ? redoStack : undoStack).push(top);
+          }
+        } else if (entry.meta === 'roundtrip') {
+          const text = store.exportJSON();
+          store.importJSON(text);
+          label = 'exportJSON → importJSON';
+          const got = snap();
+          if (canon(JSON.parse(got)) !== canon(JSON.parse(before))) fail(i, 'roundtrip', 'експорт → імпорт змінив стан', { diff: firstDiff(before, got) });
+        } else if (entry.meta === 'badImport') {
+          label = 'importJSON(' + JSON.stringify(entry.text).slice(0, 40) + ')';
+          store.importJSON(entry.text);
+          fail(i, 'badImport', 'битий імпорт прийнято без помилки');
+        } else if (entry.meta === 'transact') {
+          const ops = entry.ops.map(([o, a]) => [o, al.dec(a)]);
+          label = 'transact(' + entry.ops.map(o => o[0]).join(', ') + ')';
+          store.transact('combo', () => { for (const [o, a] of ops) store[o](...a); });
+        } else {
+          const [o, a] = entry.op;
+          label = o;
+          store[o](...al.dec(a));
+        }
+      } catch (e) {
+        if (e instanceof Missing) { if (replay) { trace.push({ ...entry, skipped: true }); continue; } throw e; }
+        threw = e;
+      }
+
+      if (threw && !isStoreError(threw)) fail(i, 'exception', `${label}: не StoreError — ${threw && threw.message}`, { stack: String(threw && threw.stack).split('\n').slice(0, 4).join('\n') });
+      const after = snap();
+      const state = store.getState();
+
+      if (threw) {
+        if (after !== before) fail(i, 'failedNoChange', `${label} кинув ${threw.code} і змінив стан`, { diff: firstDiff(before, after) });
+        if (events.length) fail(i, 'failedNoEvent', `${label} кинув ${threw.code}, але надіслав подію ${events.join(',')}`);
+      } else if (!['undo', 'redo', 'badImport'].includes(entry.meta)) {
+        // a successful step: one undo step iff the store announced a change
+        if (events.length > 1) warnings.add(`${label}: ${events.length} подій на одну дію`);
+        if (events.length) {
+          if (after === before) warnings.add(`${label}: дія без змін створила крок скасування`);
+          undoStack.push({ before, after }); if (undoStack.length > UNDO_CAP) undoStack.shift();
+          redoStack.length = 0;
+        } else if (after !== before) fail(i, 'silentChange', `${label} змінив стан без події store`, { diff: firstDiff(before, after) });
+      }
+
+      // invariants
+      if (!failure) {
+        const mine = checkInvariants(state);
+        if (mine.length) fail(i, 'invariant', `${label}: ${mine[0]}`, { all: mine.slice(0, 6) });
+      }
+      if (!failure && sel.validate) {
+        const theirs = sel.validate(state);
+        if (theirs.length) fail(i, 'validate', `${label}: sel.validate — ${theirs[0]}`);
+      }
+      if (!failure && !Object.isFrozen(state)) fail(i, 'frozen', 'getState() не заморожений');
+      if (!failure && state.rks && state.rks[0] && !Object.isFrozen(state.rks[0])) fail(i, 'frozen', 'запис РК у знімку не заморожений');
+
+      // action-specific properties
+      if (!failure && !threw && entry.op) {
+        const [o, raw] = entry.op;
+        const a = (() => { try { return al.dec(raw); } catch { return []; } })();
+        const B = JSON.parse(before);
+        if (['setBmHome', 'moveBmFull', 'moveRk', 'shareBm', 'unshareBm', 'reorderBms', 'reorderRks', 'setSocialState'].includes(o)) {
+          if (canon(B.finance) !== canon(state.finance)) fail(i, 'financeStable', `${o} змінив фінанси`, { diff: firstDiff(plain({ finance: B.finance }), plain({ finance: state.finance })) });
+          if (canon(B.runs) !== canon(state.runs)) fail(i, 'runsStable', `${o} змінив запуски`);
+          if (canon(B.purchases) !== canon(state.purchases)) fail(i, 'purchasesStable', `${o} змінив покупки`);
+        }
+        if (o === 'setBmHome' && after !== before) {
+          const [bmId, to] = a;
+          const added = (state.structureEvents || []).slice(structBefore);
+          const kinds = added.map(e => e.kind);
+          if (kinds.filter(k => k === 'display_moved').length !== 1 || kinds.includes('rk_moved')) fail(i, 'displayOneEvent', `setBmHome записав події [${kinds.join(', ')}], очікувався один display_moved`);
+          const b = state.bms.find(x => x.id === bmId);
+          if (b && b.displaySocialId !== to) fail(i, 'displayApplied', 'setBmHome не змінив соц показу');
+          for (const r of state.rks) if (r.bmId === bmId && r.socialId !== to) fail(i, 'displayRks', `РК ${r.id} не переїхав за показом`);
+          const accBefore = canon((B.bmAccess || []).map(x => x.bmId + '|' + x.socialId).sort());
+          const accAfter = canon((state.bmAccess || []).map(x => x.bmId + '|' + x.socialId).sort());
+          if (accBefore !== accAfter) fail(i, 'displayAccess', 'setBmHome змінив доступи (показ не впливає на права)');
+        }
+        if (o === 'deleteBm') {
+          const [bmId] = a;
+          const was = (B.rks || []).filter(r => r.bmId === bmId);
+          for (const r of was) {
+            const now = state.rks.find(x => x.id === r.id);
+            if (!now) fail(i, 'deleteBmKeepsRks', `deleteBm видалив РК ${r.id}`);
+            else if (now.bmId !== null || now.socialId !== r.socialId) fail(i, 'deleteBmKeepsRks', `РК ${r.id} після deleteBm не прямо в соці показу`);
+          }
+        }
+        if (o === 'archiveSocial') {
+          const [sid, opt] = a;
+          const plan = sel.archivePlan ? sel.archivePlan(B, sid) : null;
+          for (const m of plan?.moves || []) {
+            const want = opt?.moves?.[m.bmId] ?? m.toSocialId;
+            const b = state.bms.find(x => x.id === m.bmId);
+            if (b && b.displaySocialId !== want) fail(i, 'archiveMoves', `після архіву БМ ${m.bmId} показано в ${b.displaySocialId}, план — ${want}`);
+          }
+        }
+      }
+
+      // persistence: what localStorage holds is the state
+      if (!failure && store.persistStatus?.().ok) {
+        try {
+          const raw = JSON.parse(localStorage.getItem('soty.083.sandbox'));
+          const held = raw && (raw.state || raw);
+          if (held && canon(held) !== canon(state)) fail(i, 'persist', 'localStorage не збігається зі станом', { diff: firstDiff(plain(held), plain(state)) });
+        } catch (e) { warnings.add('localStorage не прочитано: ' + e.message); }
+      }
+
+      const creates = al.scan(store.getState(), replay ? entry.creates || [] : undefined);
+      if (replay && creates === null) return { diverged: true };
+      trace.push({ ...entry, creates, label });
+    }
+  } finally {
+    off();
+  }
+  return { failure, trace, warnings: [...warnings] };
+}
+
+/** Delta debugging: drop chunks (halves, quarters, … single steps) while the same check still fails. */
+async function shrink(trace, check) {
+  let cur = trace, budget = 2500;
+  const tryCut = cand => {
+    budget--;
+    const r = execute({ startDemo: cand[0].demo, replay: cand });
+    if (!r.diverged && r.failure && r.failure.check === check) return r.trace.slice(0, r.failure.step + 1).filter(e => !e.skipped);
+    return null;
+  };
+  for (let size = Math.max(1, (cur.length - 1) >> 1); size >= 1 && budget > 0; size = size >> 1) {
+    let changed = true;
+    while (changed && budget > 0) {
+      changed = false;
+      for (let i = cur.length - size; i >= 1 && budget > 0; i -= size) {
+        const got = tryCut([...cur.slice(0, i), ...cur.slice(i + size)]);
+        if (got && got.length < cur.length) { cur = got; changed = true; i = Math.min(i, cur.length - size + 1); }
+        if (budget % 25 === 0) await tick();
+      }
+    }
+  }
+  return cur;
+}
+
+/** The trace as runnable code for bm-core. */
+function reproCode(trace) {
+  const lit = v => JSON.stringify(v).replace(/\{"\$":"([A-Z]\d+)"\}/g, 'ids.$1');
+  const call = ([o, a]) => `store.${o}(${a.map(lit).join(', ')})`;
+  const lines = [
+    "import { store } from './store.js';",
+    'const ids = {}; const known = new Set();',
+    "const track = names => { const s = store.getState(); const fresh = []; for (const c of ['socials','bms','rks','runs','purchases','shops','accountTypes']) for (const x of s[c] || []) if (!known.has(x.id)) { known.add(x.id); fresh.push(x.id); } names.forEach((n, i) => (ids[n] = fresh[i])); };",
+    'store.reset();'
+  ];
+  for (const e of trace) {
+    const tail = e.creates && e.creates.length ? ` track(${JSON.stringify(e.creates)});` : ' track([]);';
+    const t = s => `try { ${s}; } catch (e) { console.log('${(e.label || '').replace(/'/g, '')}', e.code); }`;
+    if (e.meta === 'start') lines.push((e.demo ? "store.loadDemo('small');" : '') + tail);
+    else if (e.meta === 'undo' || e.meta === 'redo') lines.push(`store.${e.meta}();` + tail);
+    else if (e.meta === 'roundtrip') lines.push('store.importJSON(store.exportJSON());' + tail);
+    else if (e.meta === 'badImport') lines.push(`store.importJSON(${JSON.stringify(e.text)});` + tail);
+    else if (e.meta === 'transact') lines.push(t(`store.transact('combo', () => { ${e.ops.map(call).join('; ')}; })`) + tail);
+    else lines.push(t(call(e.op)) + tail);
+  }
+  lines.push("// після останнього рядка: sel.validate(store.getState()) і перевірка з повідомлення");
+  return lines.join('\n');
+}
+
+/* ================================================================ UI */
+
+const tick = () => new Promise(r => setTimeout(r, 0));
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const failures = [], allWarnings = new Set();
+
+for (let run = 0; run < RUNS; run++) {
+  const seed = SEED * 1000 + run;
+  const startDemo = run % 2 === 1;
+  $('progress').textContent = `Прогін ${run + 1} з ${RUNS} · зерно ${seed} · ${startDemo ? 'демо' : 'порожній старт'}`;
+  await tick();
+  const r = execute({ startDemo, steps: STEPS, gen: makeGen(mulberry32(seed)) });
+  r.warnings.forEach(w => allWarnings.add(w));
+  if (r.failure) {
+    $('progress').textContent = `Зменшую відтворення (зерно ${seed})…`;
+    await tick();
+    const small = await shrink(r.trace.slice(0, r.failure.step + 1), r.failure.check);
+    const again = execute({ startDemo: small[0].demo, replay: small });
+    const f = again.failure || r.failure;
+    failures.push({ seed, startDemo, ...f, steps: small.length - 1, code: reproCode(small) });
+    const d = document.createElement('details');
+    d.open = failures.length === 1;
+    d.innerHTML = `<summary>[${esc(f.check)}] ${esc(f.message)}</summary>
+      <p class="muted">зерно ${seed}, ${startDemo ? 'демо' : 'порожній старт'}, вихідний крок ${r.failure.step} → мінімально ${small.length - 1} кроків</p>
+      ${f.diff ? `<pre>${esc(f.diff)}</pre>` : ''}${f.all ? `<pre>${esc(f.all.join('\n'))}</pre>` : ''}${f.stack ? `<pre>${esc(f.stack)}</pre>` : ''}
+      <pre>${esc(failures.at(-1).code)}</pre>`;
+    $('out').append(d);
+  }
+}
+store.reset();
+
+if (allWarnings.size) $('warnings').innerHTML = '<p class="warn">Зауваження (не падіння):</p><ul>' + [...allWarnings].map(w => `<li class="warn">${esc(w)}</li>`).join('') + '</ul>';
+const byCheck = failures.reduce((m, f) => ((m[f.check] = (m[f.check] || 0) + 1), m), {});
+$('summary').textContent = failures.length
+  ? `Знайдено ${failures.length} прогонів з порушеннями з ${RUNS}: ` + Object.entries(byCheck).map(([k, v]) => `${k} × ${v}`).join(', ')
+  : `Усі ${RUNS} прогонів по ${STEPS} кроків — без порушень`;
+$('summary').className = failures.length ? 'bad' : 'ok';
+$('progress').textContent = `Зерно ${SEED}, прогонів ${RUNS}, кроків ${STEPS}.`;
+window.__invariants = { runs: RUNS, steps: STEPS, failures, warnings: [...allWarnings] };
+</script>
+</body>
+</html>
