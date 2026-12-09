@@ -5212,3 +5212,14 @@ The trigger and the security-definer callers (`service_claim_restitch_job`,
 `requeue_silent_space_variant`) run them as before. Undo (not advised: it reopens them to anon):
 `grant execute on function private.count_catalog_restitch_lease_lapses() to public;` and the same
 for `private.catalog_restitch_lapse_pause(smallint)`.
+
+## 20261231810000 — a 'source' catalog that grows gets its recipe with re-stitching on
+
+Patches one fragment of `private.prepare_catalog_growth_video_recipe(uuid,text)`: the early return
+for a re-stitching round is kept only when the catalog's publication target is not 'source'.
+Production md5 of `pg_get_functiondef` before: `de2b8316aa6e4500ef97e3761c862c13`, after:
+`f0c165f770b5c27df2f3c8c302bf7046` (applied to production 2026-12-09 08:44 UTC). Undo: replace the
+two lines marked `20261231810000` with the original single line
+`if coalesce((a.profile_snapshot->>'restitch')::boolean,false)or not coalesce((a.profile_snapshot->>'growProducts')::boolean,false)then return;end if;`
+and run the body as `create or replace`. Not advised: such a round then fails with
+CATALOG_PUBLICATION_PENDING without end. Growth recipes already written stay valid.
