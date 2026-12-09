@@ -3,7 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RestitchSourcesListing } from '@video-compressor/shared';
 
-const CONTENT = 'a'.repeat(43);
+const CONTENT = 'a'.repeat(64);
 const readMaterials = vi.hoisted(() => vi.fn());
 
 vi.mock('../apps/web/src/api/space-storage', async importActual => {
