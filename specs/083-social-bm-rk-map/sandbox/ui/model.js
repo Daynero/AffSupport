@@ -58,6 +58,7 @@ export const bmLabel = (bm) => (!bm ? '' : sel.bmLabel ? sel.bmLabel(bm) : bm.na
 export const bmShort = (bm) => (!bm ? '' : sel.bmShort ? sel.bmShort(bm) : bm.name || tail(bm.externalId));
 /** «БМ …310721» / «БМ Альфа»: a name that already says «БМ» is kept as is. */
 export const bmSay = (bm) => {
+  if (sel.bmTitle && bm) return sel.bmTitle(bm);
   const t = bmShort(bm);
   return bm?.name && /^(БМ|BM)(\s|$)/i.test(bm.name) ? t : `БМ ${t}`;
 };

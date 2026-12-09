@@ -120,7 +120,7 @@ function checkBmId(form, s, selfId) {
   if (/\s/.test(v)) return invalid(form, 'externalId', 'ID БМ без пробілів.');
   if ([...v].length > BM_ID_MAX) return invalid(form, 'externalId', `Задовгий ID: до ${BM_ID_MAX} символів.`);
   const twin = s.bms.find((b) => b.id !== selfId && (b.externalId || '').toLowerCase() === v.toLowerCase());
-  if (twin) return invalid(form, 'externalId', `БМ з ID ${v} уже є в ${M.sel.social(s, twin.displaySocialId)?.name ?? 'іншому соці'}.`);
+  if (twin || M.sel.bmIdTaken?.(s, v, selfId)) return invalid(form, 'externalId', `БМ з ID ${v} уже є${twin ? ` в ${M.sel.social(s, twin.displaySocialId)?.name}` : ''}.`);
   return null;
 }
 

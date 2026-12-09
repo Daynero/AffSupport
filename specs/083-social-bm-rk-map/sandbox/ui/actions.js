@@ -50,15 +50,16 @@ export async function bmToSocial(app, bmId, socialId, via = 'menu') {
   const to = M.sel.social(s, socialId);
   if (!bm || !to || bm.displaySocialId === socialId) return false;
   const from = M.sel.social(s, bm.displaySocialId);
-  if (M.sel.accessOf(s, bmId).some((a) => a.socialId === socialId)) return app.act(() => app.store.setBmHome(bmId, socialId, { via }), `${M.bmSay(bm)}: основний соц — ${to.name}`);
   const n = M.sel.bmSummary(s, bmId).total;
+  // the target already has access: only a full move is left to ask about
+  const has = M.sel.accessOf(s, bmId).some((a) => a.socialId === socialId);
   const choice = await modal({
     title: `${M.bmSay(bm)} → ${to.name}`,
     body: html`<p class="muted">Перенести: ${from.name} втратить доступ${n ? `, ${rkCount(n)} переїдуть` : ''}.</p>`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
-      { label: 'Перенести', kind: 'secondary', value: 'full' },
-      { label: 'Додати резервний доступ', kind: 'primary', value: 'share' },
+      { label: 'Перенести', kind: has ? 'primary' : 'secondary', value: 'full' },
+      ...(has ? [] : [{ label: 'Додати резервний доступ', kind: 'primary', value: 'share' }]),
     ],
   });
   app.signal('bm_drop', { via, result: choice ?? 'cancelled' });

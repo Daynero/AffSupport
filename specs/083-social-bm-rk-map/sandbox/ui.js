@@ -653,5 +653,10 @@ $('#staleBar').addEventListener('click', (e) => {
 
 matchMedia('(max-width: 700px)').addEventListener('change', () => renderAll());
 mountMap();
+{
+  // saved data where a BM had no valid ID: the store gave it a temporary one
+  const mig = store.persistStatus?.().migrated ?? [];
+  if (mig.length) toast(`${count(mig.length, 'БМ', 'БМ', 'БМ')} з тимчасовим ID — вкажіть ID у панелі БМ.`, { ms: 10000 });
+}
 renderAll();
 document.body.classList.add('is-ready');
