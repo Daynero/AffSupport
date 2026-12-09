@@ -623,7 +623,15 @@ function pushMapView() {
   if (metric) map.setMode('analytics', { metric, group: AN.groupFor(app.state(), ui.aq, app.period()) });
   else map.setMode('state');
   map.highlight(ui.hlIds.size ? [...ui.hlIds] : null);
+  // spend for the period, drawn on a close zoom (CONTRACT, map.setPeriod)
+  const per = app.period();
+  const pk = `${per.from}|${per.to}`;
+  if (map.setPeriod && pk !== sentPeriod) {
+    sentPeriod = pk;
+    map.setPeriod({ from: per.from, to: per.to });
+  }
 }
+let sentPeriod = null;
 
 // ---------------------------------------------------------------- empty state
 function renderEmpty(s) {
