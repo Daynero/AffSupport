@@ -174,7 +174,7 @@ export function createPanel(app) {
     return html`
       ${
         reach.status === 'via'
-          ? html`<div class="note note-secondary">${icon('key', 16)}<span><b>${home.name} на селфі.</b> Доступ через ${acc.filter((a) => !a.display && !a.selfie && !a.archived).map((a) => sName(s, a.socialId)).join(', ')}.<br><button type="button" class="btn btn-sm btn-primary" data-home="${reach.viaSocialId}">Показувати в ${sName(s, reach.viaSocialId)}</button></span></div>`
+          ? html`<div class="note note-secondary">${icon('key', 16)}<span><b>${home.name} на селфі.</b> Доступ через ${acc.filter((a) => !a.display && !a.selfie && !a.archived).map((a) => sName(s, a.socialId)).join(', ')}.<br><button type="button" class="btn btn-sm btn-primary" data-home="${reach.viaSocialId}">Зробити основним ${sName(s, reach.viaSocialId)}</button></span></div>`
           : reach.status === 'none'
             ? html`<div class="note note-error" role="alert">${icon('alert', 16)}<span><b>Немає доступу.</b> ${home.accessState === 'selfie' ? `${home.name} на селфі.` : ''}</span></div>`
             : ''
@@ -184,8 +184,8 @@ export function createPanel(app) {
 
       <section class="psec" aria-labelledby="ps-acc"><h3 class="sec" id="ps-acc">Доступ · ${count(acc.length, 'соц', 'соци', 'соців')}</h3>
         <ul class="acc-list">${acc.map(
-          (a) => html`<li class="acc-row"><span class="acc-name">${a.display ? '' : icon('key', 16, 'text-secondary')}<button type="button" class="link" data-open="social:${a.socialId}">${sName(s, a.socialId)}</button>${a.selfie ? html` <span class="badge badge-error">на селфі</span>` : ''}${a.archived ? html` <span class="badge badge-neutral">в архіві</span>` : ''}</span>
-            ${a.display ? html`<span class="muted small">свій соц</span>` : html`<span class="acc-acts">${a.archived ? '' : html`<button type="button" class="btn btn-xs btn-ghost" data-home="${a.socialId}">Зробити своїм</button>`}<button type="button" class="icon-btn icon-btn-sm" data-unshare="${a.socialId}" aria-label="Прибрати доступ ${sName(s, a.socialId)}" title="Прибрати доступ">${icon('x', 16)}</button></span>`}</li>`,
+          (a) => html`<li class="acc-row"><span class="acc-name">${a.display ? '' : icon('key', 16, 'text-secondary')}<button type="button" class="link" data-open="social:${a.socialId}">${sName(s, a.socialId)}</button>${a.selfie ? html` <span class="badge badge-error">на селфі</span>` : ''}${a.archived ? html` <span class="badge badge-neutral">в архіві</span>` : ''}<span class="muted small">${a.display ? 'Основний соц' : 'Резерв'}</span></span>
+            ${a.display ? '' : html`<span class="acc-acts">${a.archived ? '' : html`<button type="button" class="btn btn-xs btn-ghost" data-home="${a.socialId}">Зробити основним</button>`}<button type="button" class="icon-btn icon-btn-sm" data-unshare="${a.socialId}" aria-label="Прибрати доступ ${sName(s, a.socialId)}" title="Прибрати доступ">${icon('x', 16)}</button></span>`}</li>`,
         )}</ul>
         ${M.sel.hasReserve(s, b.id) ? '' : html`<div class="note note-warning">${icon('alert', 16)}<span>Без резерву.</span></div>`}
         ${others.length ? html`<button type="button" class="btn btn-sm btn-secondary" data-act="addReserve">${icon('key', 16)} Додати резервний доступ…</button>` : ''}
@@ -356,7 +356,7 @@ export function createPanel(app) {
     }
     if (d.act === 'moveAny') return F.moveRkForm(app, obj);
     if (d.act === 'restoreRk') return app.act(() => app.store.restoreRk(obj.id, VIA), `${nm} відновлено`);
-    if (d.home) return app.act(() => app.store.setBmHome(obj.id, d.home, VIA), `${nm} → ${sName(s, d.home)}`);
+    if (d.home) return app.act(() => app.store.setBmHome(obj.id, d.home, VIA), `${nm}: основний соц — ${sName(s, d.home)}`);
     if (d.unshare) return A.unshare(app, obj.id, d.unshare);
     if (d.share) return A.share(app, obj.id, d.share);
     if (d.full) return A.moveBmFull(app, obj.id, d.full);

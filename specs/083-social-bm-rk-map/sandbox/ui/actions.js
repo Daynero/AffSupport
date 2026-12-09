@@ -50,7 +50,7 @@ export async function bmToSocial(app, bmId, socialId, via = 'menu') {
   const to = M.sel.social(s, socialId);
   if (!bm || !to || bm.displaySocialId === socialId) return false;
   const from = M.sel.social(s, bm.displaySocialId);
-  if (M.sel.accessOf(s, bmId).some((a) => a.socialId === socialId)) return app.act(() => app.store.setBmHome(bmId, socialId, { via }), `${M.bmSay(bm)} → ${to.name}`);
+  if (M.sel.accessOf(s, bmId).some((a) => a.socialId === socialId)) return app.act(() => app.store.setBmHome(bmId, socialId, { via }), `${M.bmSay(bm)}: основний соц — ${to.name}`);
   const n = M.sel.bmSummary(s, bmId).total;
   const choice = await modal({
     title: `${M.bmSay(bm)} → ${to.name}`,
