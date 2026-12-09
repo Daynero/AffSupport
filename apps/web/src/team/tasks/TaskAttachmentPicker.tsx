@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -33,6 +33,7 @@ import {
   SearchField,
   SegmentedControl
 } from '../../components/ui/index';
+import { retryTileOnce } from '../explorer/tileRetry';
 import { useThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import { r2ResultPicture, useR2ResultFacts } from '../explorer/r2ResultPictures';
 import { oneOf, persistedViewKey, usePersistedState } from '../persistedView';
@@ -268,6 +269,8 @@ export function TaskAttachmentPicker({
     shown as unknown as CatalogMaterialItem[]
   );
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+  const tileRetried = useRef<Set<string>>(new Set());
+  const [, setRetry] = useState(0);
   const pictureOf = (material: TeamMaterialSummary): string | null =>
     pictureFor(thumbnailClient, session, material, broken);
 
@@ -590,9 +593,21 @@ export function TaskAttachmentPicker({
                               alt=""
                               loading="lazy"
                               decoding="async"
-                              onError={() =>
-                                setBroken(current => new Set(current).add(material.id))
-                              }
+                              onError={() => {
+                                // One more try under a fresh address, as the explorer's tiles do.
+                                if (
+                                  retryTileOnce(
+                                    teamId,
+                                    material.id,
+                                    `${material.id}:${session?.expiresAt ?? ''}`,
+                                    tileRetried
+                                  )
+                                ) {
+                                  setRetry(value => value + 1);
+                                  return;
+                                }
+                                setBroken(current => new Set(current).add(material.id));
+                              }}
                             />
                           ) : (
                             <span className="team-explorer-tile-icon" aria-hidden="true">

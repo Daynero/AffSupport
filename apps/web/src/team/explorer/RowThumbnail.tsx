@@ -3,6 +3,7 @@ import type { TeamMaterialRow, ThumbnailSession } from '@video-compressor/shared
 import { FadeImage } from '../../components/ui/index';
 import { isR2Space, spaceMaterialOf, spaceMaterialUrl } from '../../api/space-storage';
 import { forgetSpaceMediaUrl } from '../storage/spaceMediaUrls';
+import { retryTileOnce } from './tileRetry';
 import { useSpriteRecipesVersion } from '../storage/spriteRecipes';
 import { KindIcon } from './KindIcon';
 import { TileHoverFrames } from './TileHoverFrames';
@@ -99,13 +100,7 @@ export function RowThumbnail({
           onError={() => {
             // An R2 picture's kept address may carry a grant the browser's cache no longer
             // covers: forget it once and take the next from the current grant, as the tile does.
-            const contentId = onR2 ? spaceMaterialOf(row.teamId, row.id)?.contentId : null;
-            if (
-              contentId &&
-              tileRetried.current !== pictureKey &&
-              forgetSpaceMediaUrl(row.teamId, contentId, 'tile')
-            ) {
-              tileRetried.current = pictureKey;
+            if (retryTileOnce(row.teamId, row.id, pictureKey, tileRetried)) {
               setRetry(value => value + 1);
               return;
             }
