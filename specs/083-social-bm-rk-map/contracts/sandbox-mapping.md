@@ -9,7 +9,7 @@
 | Пісочниця (`store.js`) | Продукт | Примітка |
 |---|---|---|
 | `social {id, name, note, accessState, accessStateAt, accessStateBy, archivedAt, sortRank}` | `team_accounts` + колонки 083 | `accessState`: `'working' \| 'selfie'` |
-| `bm {id, externalId, name, note, displaySocialId, sortRank}` | `team_account_bms` (`external_id`, `display_account_id`) | `externalId` — ID БМ, головне поле: обов'язковий, 1–64 без пробілів, унікальний у просторі без регістру (`BM_ID_TAKEN` в обох). `name` — необов'язкова (`''` у пісочниці = `null` у продукті), 1–120 |
+| `bm {id, externalId, name, note, displaySocialId, sortRank}` | `team_account_bms` (`external_id`, `display_account_id`) | Підпис — `sel.bmLabel`: назва, якщо є, інакше ID. `externalId` — ID БМ, головне поле: обов'язковий, 1–64 без пробілів, унікальний у просторі без регістру (`BM_ID_TAKEN` в обох). `name` — необов'язкова (`''` у пісочниці = `null` у продукті), 1–120 |
 | `bmAccess [{bmId, socialId, addedAt}]` | `team_account_bm_access` | інваріант I-1 в обох |
 | `rk {id, socialId, bmId, name, externalId, mark, markReason, markText, markAt, busy, tags, archivedAt, sortRank}` | `team_account_agents` (`account_id`, `agent_id`, колонки 083) | `name` у пісочниці = `agent_id` у продукті; інваріант I-2 в обох |
 | `rk.busy` + `runs [{rkId, text, marker, active, startedAt, endedAt}]` | `team_agent_runs` + `private.team_launch_assignments` → зайнятість 038 | у пісочниці запуск має `active` і лишається після завершення |
@@ -25,8 +25,9 @@
 |---|---|
 | створити/змінити/видалити БМ | `create_/update_/delete_team_account_bm` |
 | додати/прибрати доступ | `add_/remove_team_account_bm_access` |
-| показувати тут | `set_team_account_bm_display` — один запис історії, без переносу РК |
-| перенести повністю | `transfer_team_account_bm` |
+| перетяг БМ на соц → «Додати резервний доступ» | `add_team_account_bm_access` — показ не змінюється (рішення власника 09.12) |
+| показувати тут (лише панель БМ) | `set_team_account_bm_display` — один запис історії, без переносу РК |
+| перенести (перетяг або панель) | `transfer_team_account_bm` |
 | перенести РК між БМ / у соц | `move_team_account_agent_bm` |
 | перенести РК в інший соц | `move_team_account_agent` (038) з підтвердженням |
 | позначка | `set_team_account_agent_mark` |
