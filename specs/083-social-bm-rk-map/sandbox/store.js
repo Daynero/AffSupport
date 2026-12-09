@@ -38,7 +38,7 @@ const MESSAGES = {
   ACCESS_MISSING: 'У цього соца немає доступу до БМ. Спершу додайте резервний доступ.',
   DISPLAY_ACCESS: 'Це основний соц БМ. Спершу зробіть основним інший соц.',
   LAST_ACCESS: 'Це останній соц із доступом. БМ має бути хоча б в одному соці.',
-  AGENT_ID_TAKEN: 'У цьому соці вже є РК з такою назвою.',
+  AGENT_ID_TAKEN: 'У цьому соці вже є РК з таким ID.',
   SOCIAL_NOT_EMPTY: 'У соці є БМ або РК. Краще архівувати соц.',
   SHOP_IN_USE: 'Магазин записано в покупках. Спершу змініть магазин у них.',
   TYPE_IN_USE: 'Тип записано в покупках. Спершу змініть тип у них.',
@@ -613,8 +613,8 @@ function validate(s) {
   const bms = x.byKey.bms;
   const bmIds = new Map();
   for (const b of s.bms) {
-    if (!soc.has(b.displaySocialId)) out.push(`${bmTitle(b)}: соц показу не існує.`);
-    if (!x.byKey.bmAccess.has(b.id + '|' + b.displaySocialId)) out.push(`${bmTitle(b)}: соц показу не має доступу (I-1).`);
+    if (!soc.has(b.displaySocialId)) out.push(`${bmTitle(b)}: основний соц не існує.`);
+    if (!x.byKey.bmAccess.has(b.id + '|' + b.displaySocialId)) out.push(`${bmTitle(b)}: немає доступу до основного соца.`);
     if (!isBmId(b.externalId)) out.push(`${bmTitle(b)}: немає коректного ID.`);
     else if (bmIds.has(foldId(b.externalId))) out.push(`Два БМ з ID ${b.externalId}.`);
     bmIds.set(foldId(b.externalId), b.id);
@@ -628,9 +628,9 @@ function validate(s) {
     if (r.bmId) {
       const b = bms.get(r.bmId);
       if (!b) out.push(`РК ${r.name}: БМ не існує.`);
-      else if (b.displaySocialId !== r.socialId) out.push(`РК ${r.name}: соц не збігається із соцом показу БМ (I-2).`);
+      else if (b.displaySocialId !== r.socialId) out.push(`РК ${r.name}: соц не збігається з основним соцом БМ.`);
     }
-    if (r.markReason && r.mark !== 'disabled') out.push(`РК ${r.name}: причина без позначки «вимкнений» (I-5).`);
+    if (r.markReason && r.mark !== 'disabled') out.push(`РК ${r.name}: причина без позначки «вимкнений».`);
   }
   const rks = x.byKey.rks;
   for (const r of s.runs) if (!rks.has(r.rkId)) out.push(`Запуск ${r.id}: РК не існує.`);
@@ -638,7 +638,7 @@ function validate(s) {
   for (const f of s.finance) {
     if (!rks.has(f.rkId)) out.push(`Фінанси ${f.id}: РК не існує.`);
     const k = f.rkId + '|' + f.date + '|' + f.metric;
-    if (fk.has(k)) out.push(`Фінанси: два записи ${f.metric} на ${f.date} (I-4).`);
+    if (fk.has(k)) out.push(`РК ${rks.get(f.rkId)?.name ?? ''}: два записи «${{ balance: 'Баланс', topup: 'Поповнення', spend: 'Витрати' }[f.metric] ?? f.metric}» на ${f.date}.`);
     fk.add(k);
   }
   const seen = new Set();
@@ -651,7 +651,7 @@ function validate(s) {
       const k = it.kind + ':' + it.id;
       const row = x.byKey[KIND_TABLE[it.kind]]?.get(it.id);
       const itemSay = !row ? null : it.kind === 'rk' ? `РК ${row.name}` : it.kind === 'bm' ? bmTitle(row) : row.name;
-      if (seen.has(k)) out.push(`${itemSay ?? 'Елемент'} у двох покупках (I-4).`);
+      if (seen.has(k)) out.push(`${itemSay ?? 'Елемент'} у двох покупках.`);
       seen.add(k);
       if (!row) out.push(`${say}: ${{ rk: 'РК', bm: 'БМ', social: 'соц' }[it.kind] ?? 'елемент'} з покупки не існує.`);
     }
@@ -1811,9 +1811,10 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       state = next;
       undoStack = [];
       redoStack = [];
+      // Which page wrote is for whoever debugs (the console, `writer`); the text people read does not carry a path.
       const elsewhere = from && from.page && from.page !== writer.page ? ` (${from.page})` : '';
-      if (typeof console !== 'undefined') console.info(`[store] Дані змінила інша вкладка${elsewhere || ''}.`, from ?? { page: 'невідомо — запис без підпису (старий store.js?)' });
-      emit({ type: 'external', action: 'external', label: `Дані змінено в іншій вкладці${elsewhere}`, writer: from, touched: allTouched(prev, next), state: next, prev });
+      if (typeof console !== 'undefined') console.info(`[store] Дані змінила інша вкладка${elsewhere}.`, from ?? { page: 'невідомо — запис без підпису (старий store.js?)' });
+      emit({ type: 'external', action: 'external', label: 'Дані змінено в іншій вкладці', writer: from, touched: allTouched(prev, next), state: next, prev });
     });
   }
 
