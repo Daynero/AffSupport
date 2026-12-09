@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="uk" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Soty — акаунти, пісочниця 083</title>
+<meta name="description" content="Пісочниця розділу «Акаунти» Soty: соци, БМ і РК як вкладені бульбашки, таблиця й аналітика покупок. Працює без сервера.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-view="map" data-mode="state">
+<a class="skip" href="#workspace">До вмісту</a>
+
+<header class="topbar">
+  <div class="logo" aria-label="Soty"><svg width="26" height="30" viewBox="0 0 30 34" aria-hidden="true"><path d="M15 1l13 7.5v17L15 33 2 25.5v-17z" class="logo-hex"/><path d="M19.5 11.5c-1-1.4-2.6-2-4.5-2-2.6 0-4.5 1.4-4.5 3.5 0 4.6 9 2.6 9 7 0 2-1.9 3.5-4.5 3.5-2 0-3.7-.8-4.7-2.2" class="logo-s"/></svg><span>SOTY</span></div>
+  <span class="topbar-tag">Пісочниця 083 · дані лише в цьому браузері</span>
+  <span class="avatar" aria-hidden="true">В</span>
+</header>
+
+<main class="page">
+  <section class="space-card" aria-label="Простір">
+    <h1 class="space-title">Мій простір</h1>
+    <nav class="tabs" aria-label="Розділи простору"><a href="#" aria-disabled="true">Провідник</a><a href="#" aria-disabled="true">Завдання</a><a href="#" aria-disabled="true">Запуски</a><a href="#" class="is-on" aria-current="page">Акаунти</a><a href="#" aria-disabled="true">Учасники</a></nav>
+  </section>
+
+  <section class="acc-card" aria-labelledby="accTitle">
+    <div class="bar bar-top">
+      <h2 id="accTitle" class="acc-title">Акаунти</h2>
+      <div class="seg" id="viewSeg" role="radiogroup" aria-label="Вигляд">
+        <button type="button" role="radio" data-view="map" title="Карта"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="8" cy="9" r="5"/><circle cx="17" cy="15" r="4"/><circle cx="7" cy="19" r="2"/></svg><span>Карта</span></button>
+        <button type="button" role="radio" data-view="table" title="Таблиця"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></svg><span>Таблиця</span></button>
+      </div>
+      <div class="seg" id="modeSeg" role="radiogroup" aria-label="Режим">
+        <button type="button" role="radio" data-mode="state">Стан</button>
+        <button type="button" role="radio" data-mode="an">Аналітика</button>
+      </div>
+      <span class="grow"></span>
+      <div class="bar-acts">
+        <button type="button" class="icon-btn" id="undoBtn" aria-label="Скасувати" disabled><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
+        <button type="button" class="icon-btn" id="redoBtn" aria-label="Повторити" disabled><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg></button>
+        <button type="button" class="icon-btn" id="moreBtn" aria-label="Ще дії" aria-haspopup="menu" aria-expanded="false" title=""><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
+        <button type="button" class="btn btn-primary" id="addBtn" aria-haspopup="menu" aria-expanded="false"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Додати</span></button>
+      </div>
+    </div>
+
+    <div class="bar bar-filters" id="filters">
+      <label class="search"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="q" type="search" placeholder="Назва, ID, БМ чи соц" aria-label="Пошук РК" autocomplete="off"><kbd class="kbd" aria-hidden="true">/</kbd></label>
+      <div class="seg seg-scroll" id="stateSeg" role="radiogroup" aria-label="Стан РК">
+        <button type="button" role="radio" data-st="all">Усі</button>
+        <button type="button" role="radio" data-st="on"><i class="state-dot" data-st="on" aria-hidden="true"></i>Запущені</button>
+        <button type="button" role="radio" data-st="free"><i class="state-dot" data-st="free" aria-hidden="true"></i>Вільні</button>
+        <button type="button" role="radio" data-st="off"><i class="state-dot" data-st="off" aria-hidden="true"></i>Вимкнені</button>
+        <button type="button" role="radio" data-st="idle"><i class="state-dot" data-st="idle" aria-hidden="true"></i>Неактивні</button>
+      </div>
+      <div class="seg seg-scroll" id="periodSeg" role="radiogroup" aria-label="Період">
+        <button type="button" role="radio" data-period="today">Сьогодні</button>
+        <button type="button" role="radio" data-period="7d">7 днів</button>
+        <button type="button" role="radio" data-period="month">Цей місяць</button>
+        <button type="button" role="radio" data-period="all">Весь час</button>
+      </div>
+      <label class="switch"><input type="checkbox" id="ghosts" role="switch"><span class="switch-track" aria-hidden="true"></span><span>Резервні доступи</span></label>
+      <label class="switch"><input type="checkbox" id="archive" role="switch"><span class="switch-track" aria-hidden="true"></span><span>Архів</span></label>
+    </div>
+
+    <div class="an-bar" id="anBar" hidden>
+      <div class="qs" id="qs" role="radiogroup" aria-label="Питання аналітики"></div>
+    </div>
+
+    <div class="stale" id="staleBar" role="alert" hidden><span>Дані змінено в іншій вкладці.</span><button type="button" class="btn btn-sm btn-primary" data-reload>Оновити</button><button type="button" class="btn btn-sm btn-ghost" data-dismiss>Пізніше</button></div>
+
+    <div class="empty-host" id="empty" hidden></div>
+
+    <div class="workspace" id="workspace">
+      <div class="stage">
+        <div class="map-box" id="mapView">
+          <div class="map-host" id="mapHost"><canvas id="cv" role="img" aria-label="Карта: соци, БМ і РК як вкладені бульбашки"></canvas></div>
+        </div>
+        <div class="table-host" id="tableView"></div>
+        <aside class="panel" id="panel" role="dialog" aria-modal="false" aria-labelledby="panel-title" hidden></aside>
+      </div>
+      <aside class="an-sum" id="anSum" aria-label="Відповідь аналітики" aria-live="polite"></aside>
+      <div class="foot">
+        <div class="legend" id="legend" aria-label="Легенда">
+          <span><i class="lg lg-on" aria-hidden="true"></i>Запущений</span>
+          <span><i class="lg lg-free" aria-hidden="true"></i>Вільний</span>
+          <span><i class="lg lg-off" aria-hidden="true"></i>Вимкнений</span>
+          <span><i class="lg lg-idle" aria-hidden="true"></i>Неактивний</span>
+          <span><i class="lg lg-conflict" aria-hidden="true"></i>Вимкнений, але має запуск</span>
+          <span><i class="lg lg-ghost" aria-hidden="true"></i>БМ, пошарений з іншого соца</span>
+          <span><i class="lg lg-selfie" aria-hidden="true"></i>Соц на селфі</span>
+        </div>
+        <div class="stats" id="stats" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<input type="file" id="importFile" accept="application/json,.json" hidden>
+
+<div class="boot-fail" id="bootFail" hidden>
+  <h2>Пісочниця не запустилась</h2>
+  <p>Chrome не вантажить модулі з файлу (<code>file://</code>). Запустіть локальний сервер у теці пісочниці:</p>
+  <pre><code>cd specs/083-social-bm-rk-map/sandbox
+python3 -m http.server 8742</code></pre>
+  <p>і відкрийте <code>http://localhost:8742</code>.</p>
+</div>
+<script>
+  // ES modules do not load from file:// in Chrome; say so instead of a blank page.
+  setTimeout(function () {
+    if (!window.__sandboxBooted) document.getElementById('bootFail').hidden = false;
+  }, 2500);
+</script>
+<script type="module" src="ui.js"></script>
+</body>
+</html>
