@@ -1,0 +1,449 @@
+# CONTRACT — `store.js` і `map.js` пісочниці 083
+
+Власник — bm-core. Це API між `store.js`, `map.js` і рештою пісочниці (`ui.js`, `ui/*.js`, `analytics.js`).
+Модель збігається з `data-model.md` і `contracts/sandbox-mapping.md` (bm-plan). Якщо вони розходяться, для пісочниці правду каже цей файл. Розбіжність — задача оркестратору.
+
+Версія контракту: **1** (`state.schema === 1`).
+
+---
+
+## 1. Головне
+
+- **Одне джерело правди — store.** Карта, таблиця й аналітика читають лише знімок стану. Карта нічого не зберігає сама: після кожної зміни вона звіряє свої бульбашки зі станом.
+- **Знімок незмінний.** `store.getState()` повертає заморожені об'єкти. Мутувати не можна: змінюють лише дії.
+- **Кожна дія — один крок скасування.** Складену дію загортають у `store.transact()`.
+- **Помилка — виняток `StoreError`.** Дія або виконується повністю, або нічого не змінює.
+- **Гроші — цілі центи.** Дати дня — `'YYYY-MM-DD'`. Моменти часу — ISO-рядок (`'2026-12-09T10:42:00.000Z'`).
+- **Стан РК, зведення й доступи — похідні.** Їх рахують чисті функції з розділу 5, а не поля стану.
+
+```js
+import { store, StoreError, sel } from './store.js';   // store — готовий екземпляр на localStorage
+import { createMap } from './map.js';
+```
+
+---
+
+## 2. Форма стану
+
+```js
+{
+  schema: 1,
+  socials:         [Social],
+  bms:             [Bm],
+  bmAccess:        [BmAccess],
+  rks:             [Rk],
+  runs:            [Run],
+  finance:         [FinanceValue],
+  purchases:       [Purchase],
+  shops:           [Shop],
+  accountTypes:    [AccountType],
+  markEvents:      [MarkEvent],
+  structureEvents: [StructureEvent],
+}
+```
+
+Порядок у масивах нічого не означає. Порядок показу задає `sortRank` (зростання). Селектори розділу 5 повертають уже відсортовані списки.
+
+### Social — соц (профіль)
+
+| Поле | Тип | Опис |
+|---|---|---|
+| `id` | `'soc_…'` | |
+| `name` | string | 1–120 символів після обрізання пробілів. Однакові назви дозволено. |
+| `note` | string | `''`, якщо немає |
+| `accessState` | `'working' \| 'selfie'` | ручний стан «Працює» / «Вилетів на селфі» |
+| `accessStateAt` | ISO \| null | коли змінено стан |
+| `accessStateBy` | string \| null | хто змінив |
+| `archivedAt` | ISO \| null | |
+| `sortRank` | number | порядок соців у просторі |
+| `createdAt` | ISO | |
+
+Поля «платформа» немає ніде.
+
+### Bm — бізнес-менеджер
+
+| Поле | Тип | Опис |
+|---|---|---|
+| `id` | `'bm_…'` | |
+| `name` | string | 1–120. Дубль назви в одному соці дозволено; `sel.bmNameTaken()` — для попередження. |
+| `externalId` | string | `''`, якщо немає |
+| `note` | string | |
+| `displaySocialId` | soc id | соц показу: де БМ намальовано. На права не впливає. |
+| `sortRank` | number | порядок усередині соца показу |
+| `createdAt` | ISO | |
+
+Власного архіву в БМ немає: він в архіві, коли архівний його соц показу.
+
+### BmAccess — доступ соца до БМ (багато до багатьох)
+
+`{ bmId, socialId, addedAt: ISO, addedBy: string }`. Права всіх соців рівні; «основного» немає.
+
+### Rk — рекламний кабінет
+
+| Поле | Тип | Опис |
+|---|---|---|
+| `id` | `'rk_…'` | |
+| `name` | string | 1–120. У продукті це `agent_id`. Унікальна в межах соца (без регістру) — `AGENT_ID_TAKEN`. |
+| `externalId` | string | `''`, якщо немає |
+| `note` | string | |
+| `socialId` | soc id | |
+| `bmId` | bm id \| null | `null` — РК лежить прямо в соці |
+| `mark` | `null \| 'disabled' \| 'inactive'` | ручна позначка |
+| `markReason` | `null \| 'ban' \| 'restricted' \| 'stopped' \| 'other'` | лише при `mark === 'disabled'` |
+| `markText` | string | коротке пояснення, `''` |
+| `markAt` | ISO \| null | |
+| `busy` | boolean | ручна зайнятість 038 («зайнятий») |
+| `tags` | string[] | мітки |
+| `archivedAt` | ISO \| null | |
+| `sortRank` | number | порядок усередині БМ або прямо в соці |
+| `createdAt` | ISO | |
+
+Балансу в РК немає: він у `finance` (метрика `'balance'`).
+
+### Run — де запущений
+
+`{ id: 'run_…', rkId, text, marker, active: boolean, startedAt: ISO, endedAt: ISO | null }`.
+`text` — нотатка («Офер · гео»), `marker` — `''` або колір-маркер 038 (`'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'grey'`).
+Журнал зберігається й після завершення запуску. Це відповідь на «чи РК колись запускали».
+
+### FinanceValue — ручні фінанси 038
+
+`{ id: 'fin_…', rkId, date: 'YYYY-MM-DD', metric: 'balance' | 'topup' | 'spend', amountCents: integer ≥ 0 }`.
+Валюта — USD простору. На `(rkId, date, metric)` щонайбільше один запис. Немає запису — немає даних (не нуль). Явно введений `0` — це дані.
+
+### Purchase — покупка (необов'язкова)
+
+| Поле | Тип | Опис |
+|---|---|---|
+| `id` | `'pur_…'` | |
+| `shopId` | shop id \| null | |
+| `priceCents` | integer ≥ 0 \| null | загальна сума покупки; `0` — подарунок |
+| `currency` | string \| null | `'USD'`, `'EUR'`, … (3 великі літери) |
+| `url` | string | `''` або `http(s)://…` |
+| `purchasedOn` | `'YYYY-MM-DD'` \| null | не в майбутньому |
+| `orderRef` | string | номер замовлення |
+| `warrantyDays` | integer ≥ 0 \| null | |
+| `accountTypeId` | type id \| null | |
+| `note` | string | |
+| `items` | `[{ kind: 'social' \| 'bm' \| 'rk', id }]` | ≥ 1. **Партія — це покупка з ≥ 2 елементами**, окремої сутності немає. |
+| `createdAt` | ISO | |
+
+Елемент належить щонайбільше одній покупці. Ціна ділиться порівну без втрати центів: кожен отримує `floor(price / n)`, перші `price % n` елементів (за порядком `items`) — ще +1 цент. Частку дає `sel.purchaseShare()`.
+
+### Shop, AccountType — довідники простору
+
+`Shop { id: 'shop_…', name, site, note, createdAt }`, `AccountType { id: 'type_…', name, createdAt }`.
+Назва унікальна без регістру й без крайових пробілів. Створення наявної назви повертає наявний id (дубля немає).
+
+### MarkEvent — історія позначок
+
+`{ id: 'ev_…', rkId, from: mark, to: mark, reason: markReason | null, text, at: ISO, by }`.
+`from`/`to` — значення `mark` (`null | 'disabled' | 'inactive'`). Для A1: перший запис `to === 'disabled' && reason === 'ban'`.
+
+### StructureEvent — історія структури
+
+`{ id: 'ev_…', kind, at: ISO, by, via, …поля kind }`. `via` — звідки дія: `'drag' | 'menu' | 'keyboard' | 'panel' | 'table' | 'import' | null`.
+
+| `kind` | Поля |
+|---|---|
+| `rk_moved` | `rkId, fromSocialId, fromBmId, toSocialId, toBmId` |
+| `rk_archived`, `rk_restored` | `rkId` |
+| `access_added`, `access_removed` | `bmId, socialId` |
+| `display_moved` | `bmId, fromSocialId, toSocialId, rkIds` — «Показувати тут»: один запис на весь БМ |
+| `bm_transferred` | `bmId, fromSocialId, toSocialId, rkIds` — «Перенести повністю» |
+| `bm_created`, `bm_deleted` | `bmId, socialId, name, rkIds` (для видалення — які РК лишились у соці) |
+| `selfie_set`, `selfie_cleared` | `socialId` |
+| `social_archived` | `socialId, moves: [{ bmId, toSocialId }], archivedBmIds, rkIds` |
+| `social_restored` | `socialId` |
+
+`rkIds` у подіях БМ дає запис в історії кожного РК без окремих `rk_moved` (`sel.historyOf('rk', id)` їх підхоплює).
+
+### Інваріанти (перевіряє `sel.validate(state)` після кожної дії й під час імпорту)
+
+- **I-1.** У кожного БМ ≥ 1 доступ, і соц показу завжди є серед доступів.
+- **I-2.** `rk.bmId !== null` ⇒ `rk.socialId === bm.displaySocialId`.
+- **I-3.** Усі посилання ведуть на наявні записи; id унікальні.
+- **I-4.** Елемент — щонайбільше в одній покупці; один запис `finance` на `(rkId, date, metric)`.
+- **I-5.** `markReason !== null` лише при `mark === 'disabled'`.
+
+---
+
+## 3. Дії
+
+Кожна дія — метод `store`. Останній необов'язковий аргумент — `opts = { via }` (див. `StructureEvent.via`). Дія повертає id створеного запису або `undefined`. Помилка — `StoreError` (розділ 6).
+
+### Соци
+
+| Дія | Що робить |
+|---|---|
+| `createSocial({ name, note? }) → id` | у кінець списку |
+| `updateSocial(id, { name?, note? })` | |
+| `setSocialState(id, 'working' \| 'selfie')` | пише `selfie_set` / `selfie_cleared` |
+| `archiveSocial(id, { moves? })` | за `sel.archivePlan()`. БМ з іншим доступом переїжджають (показ → інший соц), решта йде в архів із соцом. `moves: { [bmId]: socialId }` перевизначає ціль. |
+| `restoreSocial(id)` | соц і його архівні БМ і РК повертаються. Переїхалі БМ лишаються, де є. |
+| `deleteSocial(id, { cascade? })` | без `cascade` — лише порожній (`SOCIAL_NOT_EMPTY`). З `cascade` — видаляє його БМ, РК, їхні запуски, фінанси, частки покупок і доступи. Чужі БМ, пошарені сюди, лише втрачають доступ. |
+| `reorderSocials(ids)` | новий порядок |
+
+### БМ
+
+| Дія | Що робить |
+|---|---|
+| `createBm({ name, socialId, externalId?, note? }) → id` | доступ соцу показу додається сам |
+| `updateBm(id, { name?, externalId?, note? })` | |
+| `deleteBm(id)` | РК лишаються прямо в соці показу; доступи й частка покупки зникають |
+| `shareBm(bmId, socialId, { show? })` | додає доступ. `show: true` — одразу й показ туди (кидок БМ на соц → «Додати резервний доступ») |
+| `unshareBm(bmId, socialId)` | прибирає доступ. Соц показу — `DISPLAY_ACCESS`; останній — `LAST_ACCESS` |
+| `setBmHome(bmId, socialId)` | «Показувати тут». Потрібен доступ (`ACCESS_MISSING`). РК БМ переходять у цей соц. Один запис `display_moved`. |
+| `moveBmFull(bmId, socialId)` | «Перенести повністю»: доступ цілі (якщо не було), показ туди, колишній соц показу втрачає доступ. `bm_transferred`. |
+| `reorderBms(socialId, ids)` | порядок БМ у соці показу |
+
+`setBmHome` і `moveBmFull` відмовляють `AGENT_ID_TAKEN`, якщо в цілі вже є РК з тією самою назвою.
+
+### РК
+
+| Дія | Що робить |
+|---|---|
+| `createRk({ name, socialId, bmId?, externalId?, note?, busy?, tags?, balanceCents? }) → id` | у кінець БМ чи соца. `balanceCents` — запис `finance` на сьогодні. |
+| `updateRk(id, { name?, externalId?, note?, busy?, tags? })` | |
+| `moveRk(id, { socialId, bmId }, { via })` | `bmId: null` — прямо в соц. Інший соц — теж ця дія (UI питає підтвердження до виклику). У кінець цілі. `rk_moved`. |
+| `setRkMark(id, mark, { reason?, text? })` | `mark`: `null \| 'disabled' \| 'inactive'`. Запуск не чіпає. `MarkEvent`. |
+| `archiveRk(id)`, `restoreRk(id)` | відновлення — на те саме місце, якщо воно є; інакше прямо в соц |
+| `deleteRk(id)` | разом із запусками, фінансами, часткою покупки й подіями РК |
+| `reorderRks({ socialId, bmId }, ids)` | порядок усередині БМ / прямо в соці |
+
+### Запуски й фінанси
+
+| Дія | Що робить |
+|---|---|
+| `addRun(rkId, { text, marker?, active? = true }) → id` | |
+| `updateRun(id, { text?, marker? })` | |
+| `endRun(id)` | `active: false`, `endedAt` — зараз |
+| `removeRun(id)` | |
+| `setFinance(rkId, date, metric, amountCents \| null)` | `null` прибирає запис. Від'ємне чи не ціле — `INVALID_AMOUNT`. |
+| `setBalance(rkId, date, cents)`, `setTopup(…)`, `setSpend(…)` | скорочення `setFinance` |
+
+### Покупки й довідники
+
+| Дія | Що робить |
+|---|---|
+| `setPurchase({ kind, id }, fields) → purchaseId` | створює або оновлює покупку елемента. Якщо елемент у партії — оновлює всю партію. |
+| `clearPurchase({ kind, id })` | одиночна покупка зникає; з партії елемент виходить (партія з 1 елемента стає звичайною покупкою) |
+| `createBatch(targets, fields) → purchaseId` | `targets` ≥ 2 (`BATCH_TOO_SMALL`). Елементи виходять із попередніх покупок. |
+| `updatePurchase(purchaseId, fields)` | |
+| `addToBatch(purchaseId, target)`, `removeFromBatch(target)` | |
+| `ensureShop(name) → id`, `updateShop(id, { name?, site?, note? })`, `deleteShop(id)` | видалити використаний — `SHOP_IN_USE` |
+| `ensureAccountType(name) → id`, `renameAccountType(id, name)`, `deleteAccountType(id)` | видалити використаний — `TYPE_IN_USE` |
+
+`fields`: будь-яка підмножина полів `Purchase`, крім `id`, `items`, `createdAt`. Замість `shopId` можна дати `shopName` — store сам викличе `ensureShop` (так само `accountTypeName`). Перевірки: `INVALID_AMOUNT`, `INVALID_CURRENCY`, `INVALID_URL`, `INVALID_DATE` (не дата або в майбутньому), `INVALID_WARRANTY`.
+
+### Складені дії, скасування, файли
+
+| Метод | Що робить |
+|---|---|
+| `transact(label, fn, { via? })` | усе, що `fn()` викликає на `store`, — один крок скасування з підписом `label`. Виняток у `fn` скасовує все. |
+| `undo() → label \| null`, `redo() → label \| null` | |
+| `canUndo()`, `canRedo()`, `undoLabel()`, `redoLabel()` | для кнопок і тосту |
+| `getState()` | заморожений знімок |
+| `subscribe(fn) → unsubscribe` | розділ 4 |
+| `exportJSON() → string` | `{ format: 'soty-083-sandbox', schema: 1, exportedAt, state }`, з відступами |
+| `importJSON(text) → { counts }` | атомарно: або весь стан замінено, або нічого. Один крок скасування. Помилки — розділ 6. |
+| `loadDemo('small' \| 'big')` | `small` — набір прототипу + еталонний набір частини 9 SCENARIOS. `big` — 300 РК (200 в одному соці) для S7.8. Один крок скасування. |
+| `reset()` | порожній стан. Один крок скасування. |
+| `persistStatus() → { ok, at, error }` | чи вдалось записати в localStorage |
+| `setActor(name)` | ім'я автора записів історії, за замовчуванням `'Ви'` |
+| `dev.failNext(code = 'SAVE_FAILED')` | наступна дія кине цю помилку й нічого не змінить — щоб перевірити «Повторити» (S4.10) |
+
+**Скасування** тримає 100 кроків у пам'яті. Після F5 історія скасування порожня, а дані — на місці. Нова дія очищує «Повторити».
+
+**Збереження.** Після кожної дії стан пишеться в `localStorage['soty.083.sandbox']`. Якщо запис не вдався (сховище повне чи заблоковане), дія лишається в силі в сесії, а store шле подію `persist` з `ok: false` — UI показує «Не вдалось зберегти. Зробіть експорт» (S0.9). Наступна дія пробує записати знову.
+
+**Дві вкладки.** Store слухає подію `storage`. Коли інша вкладка записала новий стан, store бере його й шле `external` (історія скасування очищується). Мовчазного затирання немає (S0.8).
+
+**Порожній стан.** Без запису в localStorage store стартує з порожнього стану (`sel.isEmpty(state) === true`), демо не підставляє.
+
+---
+
+## 4. Події store
+
+```js
+const off = store.subscribe(change => { … });
+```
+
+```js
+change = {
+  type: 'action' | 'undo' | 'redo' | 'import' | 'demo' | 'reset' | 'external' | 'persist',
+  action: 'moveRk' | 'transact' | …,   // для 'action' — ім'я методу; для undo/redo — ім'я скасованої дії
+  label: 'РК 07 → BM Alpha',            // українською, готово для тосту
+  via: 'drag' | 'menu' | 'keyboard' | 'panel' | 'table' | null,
+  touched: { socials: [id], bms: [id], rks: [id] },   // що змінилось
+  state, prev,                           // новий і попередній знімки
+  ok, error,                             // лише для 'persist'
+}
+```
+
+Підписник викликається синхронно після зміни. Кидати з підписника не можна.
+
+---
+
+## 5. Похідні — `sel.*` (чисті функції над знімком)
+
+Перший аргумент — завжди `state`. Індекси кешуються на знімок, тож виклики дешеві.
+
+**Пошук і списки**
+- `sel.social(s, id)`, `sel.bm(s, id)`, `sel.rk(s, id)`, `sel.shop(s, id)`, `sel.accountType(s, id)`
+- `sel.socials(s, { archived = false })` — за `sortRank`; `archived: true` — разом з архівними
+- `sel.bmsIn(s, socialId)` — БМ, показані в соці
+- `sel.rksIn(s, { socialId, bmId }, { archived = false })` — `bmId: null` — прямо в соці
+- `sel.allRksOfSocial(s, socialId, { archived })` — прямі й у його БМ
+- `sel.sharedInto(s, socialId)` — чужі БМ, до яких соц має доступ (двійники)
+- `sel.isEmpty(s)`
+
+**Стан РК (FR-012)**
+- `sel.stateOf(s, rk) → 'archived' | 'disabled' | 'inactive' | 'running' | 'free'`. Порядок: архів (свій або соца) > вимкнений > неактивний > запущений > вільний.
+- `sel.isRunning(s, rk)` — `rk.busy` або є активний запуск
+- `sel.hasConflict(s, rk)` — вимкнений, але має запуск (US3-3)
+- `sel.activeRuns(s, rkId)`, `sel.runsOf(s, rkId)` — новіші зверху
+
+**Зведення**
+- `sel.bmSummary(s, bmId) → { total, running, disabled, inactive, free, conflict, archived }` — `total` без архівних
+- `sel.socialSummary(s, socialId) → { bms, rks, direct, running, disabled, inactive, free, conflict, archivedRks, sharedIn, ownShared, ownWithoutReserve }`
+
+**Доступ і селфі**
+- `sel.accessOf(s, bmId) → [{ socialId, addedAt, addedBy, display, selfie, archived }]` — соц показу першим
+- `sel.hasReserve(s, bmId)` — ≥ 2 неархівні соци з доступом
+- `sel.bmsWithoutReserve(s)` — id
+- `sel.reachOf(s, bmId) → { status: 'ok' | 'via' | 'none', viaSocialId }` — `ok`: соц показу працює; `via`: він на селфі, але є інший робочий соц; `none`: робочого соца з доступом немає
+- `sel.archivePlan(s, socialId) → { moves: [{ bmId, toSocialId, options: [socialId] }], archiveBmIds, archiveRkIds, runningRkIds, lostAccessBmIds, counts: { bms, rks, running } }`
+
+**Гроші й покупки**
+- `sel.financeOf(s, rkId, { from?, to?, metric? })` — записи за датою
+- `sel.balanceOf(s, rkId, onDate?) → cents | null` — останній `balance` на дату або раніше
+- `sel.sumFinance(s, rkId, metric, { from?, to? }) → cents | null` — `null`, якщо записів немає
+- `sel.purchaseOf(s, kind, id) → Purchase | null`
+- `sel.purchaseShare(s, kind, id) → { purchase, shareCents, index, size } | null`
+
+**Історія й текст**
+- `sel.historyOf(s, kind, id) → [{ at, by, kind, text }]` — новіші зверху, `text` українською. Для РК: позначки, переноси, події його БМ (`rkIds`), запуски, створення. Для БМ: доступи, показ, перенос, створення. Для соца: селфі, архів, доступи.
+- `sel.bmNameTaken(s, socialId, name, exceptId?)`, `sel.rkNameTaken(s, socialId, name, exceptId?)`
+- `sel.placeLabel(s, rk)` — «Соц Олена › BM Alpha» або «Соц Олена · без БМ»
+- `sel.validate(s) → [string]` — порушення інваріантів, порожньо — добре
+
+Константи: `MARKS`, `MARK_REASONS` (`{ ban: 'бан', restricted: 'обмеження', stopped: 'зупинено вручну', other: 'інше' }`), `RK_STATES` (`{ running: 'Запущений', free: 'Вільний', disabled: 'Вимкнений', inactive: 'Неактивний', archived: 'В архіві' }`), `RUN_MARKERS`.
+
+Аналітику A1–A8 store не рахує. Її рахує `analytics.js` (bm-plan) поверх знімка; поточну дату передають як `opts.today`.
+
+---
+
+## 6. Помилки — `StoreError`
+
+```js
+try { store.moveRk(id, to, { via: 'menu' }); }
+catch (e) { if (e instanceof StoreError) toast(e.message, e.retryable ? retry : null); else throw e; }
+```
+
+`{ name: 'StoreError', code, message /* українською, для людини */, details /* [string] або undefined */, retryable }`
+
+| Код | Коли |
+|---|---|
+| `NAME_REQUIRED`, `NAME_TOO_LONG` | порожня назва / понад 120 символів |
+| `NOT_FOUND` | id не існує |
+| `ARCHIVED` | дія над архівним соцом чи РК, яка цього не дозволяє |
+| `BM_SOCIAL_MISMATCH` | `bmId` не показаний у `socialId` |
+| `SAME_SOCIAL` | пошарити БМ у соц, де він уже є |
+| `ACCESS_MISSING` | показ у соці без доступу |
+| `DISPLAY_ACCESS` | прибрати доступ соца показу |
+| `LAST_ACCESS` | прибрати останній доступ |
+| `AGENT_ID_TAKEN` | у цілі вже є РК з тією ж назвою |
+| `SOCIAL_NOT_EMPTY` | видалення непорожнього соца без `cascade` |
+| `SHOP_IN_USE`, `TYPE_IN_USE` | видалення використаного довідника |
+| `BATCH_TOO_SMALL` | партія з менш ніж 2 елементів |
+| `INVALID_AMOUNT`, `INVALID_CURRENCY`, `INVALID_URL`, `INVALID_DATE`, `INVALID_WARRANTY`, `INVALID_VALUE` | перевірка полів |
+| `IMPORT_EMPTY`, `IMPORT_NOT_JSON`, `IMPORT_WRONG_FORMAT`, `IMPORT_FUTURE_SCHEMA`, `IMPORT_INVALID` | імпорт. `IMPORT_INVALID` має `details` — список порушень. |
+| `SAVE_FAILED` | `retryable: true`. Імітація збою збереження (`dev.failNext`). |
+
+---
+
+## 7. Карта — `map.js`
+
+```js
+const map = createMap(host, store, { autoHeight: true });
+```
+
+`host` — порожній `div`. Його ширину й висоту задає `styles.css`: карта займає все місце під панеллю фільтрів (FR-019а). Карта сама створює в ньому `<canvas>` і приховану ділянку `aria-live`, сама стежить за розміром (`ResizeObserver`), темою (`data-theme`, `prefers-color-scheme`) і «Зменшити рух». При ширині < 700 px соци стоять один під одним, і з `autoHeight` карта сама виставляє `host.style.height`.
+
+**Кольори й шрифт — з токенів.** Карта читає з `host` CSS-змінні токен-шару: `--color-primary-solid`, `--color-primary-text`, `--color-secondary-solid`, `--color-secondary-text`, `--color-success-solid`, `--color-error-solid`, `--color-warning-solid`, `--color-info-solid`, `--color-text`, `--color-text-muted`, `--color-surface`, `--color-surface-raised`, `--color-surface-muted`, `--color-border`, `--color-border-strong`, `--color-bg`, `--color-focus-ring` і `font-family` хоста. Якщо змінної немає, бере значення темної теми з `tokens.css`. Відтінки градієнтів рахує змішуванням цих кольорів. **`styles.css` має оголосити ці змінні** (як `--color-*` з `tokens.css`).
+
+### Методи
+
+| Метод | Що робить |
+|---|---|
+| `map.setMode('state')` | режим «Стан»: РК однакового розміру (FR-019) |
+| `map.setMode('analytics', { metric })` | `metric(rk) → { v: number ≥ 0, label: string, tone? } \| null`. Розмір РК — `√v`, підпис — `label`. `null` — немає даних: бульбашка мала й тьмяна. `tone`: `'secondary' \| 'success' \| 'primary' \| 'error' \| 'muted'`. |
+| `map.setFilter({ match, showGhosts, showArchive })` | `match(rk) → boolean` — невідповідні РК тьмяніють, структура на місці. `showGhosts: false` ховає двійники й нитки. `showArchive: true` показує архівні соци й РК (пригаслими). Будь-яке поле можна пропустити. |
+| `map.highlight(ids \| null)` | підсвітити РК, БМ чи соци за id (рядок зведення аналітики); решта тьмяніє |
+| `map.select(target \| null)` | кільце вибору без події. `target = { kind: 'social' \| 'bm' \| 'rk', id }` |
+| `map.focus(target)` | фокус клавіатури на бульбашку |
+| `map.zoomTo(target \| null)` | наблизити соц чи БМ; `null` — уся карта |
+| `map.startKeyboardMove(target)` | перенос клавіатурою (для пункту меню) |
+| `map.revert(id)` | відкликати кидок, що чекає рішення: бульбашка повертається на місце |
+| `map.stats() → { fps, nodes, sleeping }` | для S7.8 |
+| `map.destroy()` | |
+| `map.on(type, fn) → off` | події нижче |
+
+### Події карти
+
+| Подія | Дані | Коли |
+|---|---|---|
+| `select` | `{ kind, id } \| null` | клік без руху, Space, Enter на РК. Клік по двійнику — `{ kind: 'bm', id: bmId, ghostOf: socialId }`. Клік по порожньому — `null`. |
+| `hover` | `{ target, clientX, clientY } \| null` | миша над бульбашкою — для підказки UI. Двійник — `{ kind: 'ghost', bmId, socialId }`. |
+| `dropRequest` | `{ kind: 'rk' \| 'bm', id, from: { socialId, bmId }, to: { socialId, bmId }, crossSocial: true, targetHasAccess, via: 'drag' \| 'keyboard' }` | кидок, що потребує рішення людини (див. нижче) |
+| `error` | `{ error: StoreError, retry() }` | карта сама виконала дію, і store відмовив. Бульбашка вже повертається. |
+| `path` | `[{ kind, id, name }]` | змінилось наближення: шлях «Соц › БМ» для хлібних крихт |
+| `focus` | `{ kind, id } \| null` | змінився фокус клавіатури |
+
+### Хто виконує кидок
+
+Карта **сама** викликає store, коли питати нема про що:
+- РК → БМ того ж соца або прямо в той самий соц: `store.moveRk(id, to, { via })`.
+- БМ → соц, де в нього вже є доступ: `store.setBmHome(id, socialId, { via })`.
+
+Карта шле **`dropRequest`** і чекає, коли рішення за людиною:
+- РК → БМ чи соц **іншого** соца (US4-3): UI питає й викликає `store.moveRk(…)` або `map.revert(id)`.
+- БМ → соц **без** доступу (US4-7): UI питає «Додати резервний доступ» → `store.shareBm(id, socialId, { show: true, via })`, «Перенести повністю» → `store.moveBmFull(id, socialId, { via })`, «Скасувати» → `map.revert(id)`.
+
+Поки рішення немає, бульбашка стоїть там, куди її кинули. Щойно стан зміниться так, як кинуто, кидок закрито. `map.revert(id)` повертає бульбашку.
+
+Escape, втрата захоплення чи кидок поза соцом — бульбашка плавно повертається, у store нічого не пишеться (US4-4).
+
+### Жести (як у прототипі, без змін)
+
+- Дотик: утримання **260 мс** у межах тремтіння **8 px**, кільце показує час. Миша: захоплення одразу після зсуву на **4 px**. Клік без руху — `select`.
+- Тягнуть лише РК і БМ. Двійники й соци не тягнуться.
+- Подвійний клік по соцу чи БМ — `zoomTo`. Ctrl/⌘ + колесо чи щипок — масштаб; при наближенні порожнє місце тягне карту.
+
+### Клавіатура й читач екрана (US2-8, S4.3, S7.9)
+
+- Canvas у порядку Tab (`tabindex=0`), фокус видно кільцем `--color-focus-ring`.
+- Стрілки — до найближчої бульбашки того ж рівня в цьому напрямку. Enter — усередину (соц → його БМ і РК, БМ → його РК); на РК — `select`. Space — `select`. Escape — рівнем вище.
+- `M` на РК чи БМ — режим переносу: стрілки перебирають цілі, Enter — кинути (далі як кидок мишею з `via: 'keyboard'`), Escape — скасувати.
+- Кожна зміна фокусу оголошується: «РК 17, вимкнений, БМ Gamma, Соц Олена». Перенос: «РК 17 захоплено. Ціль: BM Beta».
+
+### Продуктивність (S7.8)
+
+300 РК без підвисань: градієнти кешуються, фізика й малювання засинають, коли ніщо не рухається, і прокидаються від вказівника, клавіатури чи зміни стану. Ледь помітне «дихання» оболонок лишається, поки вказівник над картою.
+
+---
+
+## 8. Що за ким
+
+| Частина | Хто |
+|---|---|
+| `store.js`, `map.js`, цей файл | bm-core |
+| форми, панелі, тости, модалки, таблиця, підказки, хлібні крихти, налаштування вигляду (вигляд, режим, період, «Резервні доступи» — у власному ключі localStorage UI) | bm-ui |
+| `analytics.js` (A1–A8 поверх знімка) | bm-plan |
+
+Зміни контракту — лише через bm-core, з рядком у «Журналі» нижче й повідомленням bm-ui та оркестратору.
+
+## Журнал
+
+- **v1** (2026-12-09) — перша версія.
