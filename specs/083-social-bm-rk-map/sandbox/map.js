@@ -525,7 +525,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       }
     }
     if (focusNode && !byKey.has(focusNode.key)) focusNode = null;
-    if (cam.target && !byKey.has(cam.target.key)) zoomTo(null);
+    if (cam.target && (!byKey.has(cam.target.key) || cam.target.hid)) zoomTo(cam.target.hid ? targetOf(cam.target) : null);
     relayout();
     // Other data is another map: it opens whole, at once.
     if (change && (change.type === 'import' || change.type === 'demo' || change.type === 'reset')) {
@@ -3609,7 +3609,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   // the bubble in the free part and follows it until the person moves the view.
   function zoomTo(t, opts) {
     if (opts && typeof opts === 'object') setInsets({ right: +opts.insetRight || 0, bottom: +opts.insetBottom || 0 });
-    const nd = t ? nodeOf(t) : null;
+    let nd = t ? nodeOf(t) : null;
+    // A bubble the filter hides is not on the map: the nearest one that is, or the whole map.
+    while (nd && nd.hid) nd = nd.parent && nd.parent !== root ? nd.parent : null;
     if (!nd) return overview();
     if (pageScrolls()) {
       cam.target = null;
