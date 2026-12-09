@@ -29,7 +29,9 @@ import {
   unformattedFiles
 } from '../scripts/lib/release/fast-gates.mjs';
 import { gateIdsFor, parseArgs } from '../scripts/verify-all.mjs';
-import { environmentPreflightApplies } from '../scripts/release-runner.mjs';
+import { environmentPreflightApplies, runPreflight } from '../scripts/release-runner.mjs';
+import { resolveIntent } from '../scripts/lib/release/intent.mjs';
+import { sandboxIntent } from './support/release-runner/fixtures';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
 const GIB = 1024 ** 3;
@@ -350,6 +352,83 @@ describe('release preflight: CI fast gates', () => {
       // A different gate list is a different question.
       expect(cacheKey(sha, ['format'])).not.toBe(cacheKey(sha, ['format', 'lint']));
     } finally {
+      await removeTemporaryDirectory(directory);
+    }
+  });
+});
+
+describe('preflight answers what start will act on', () => {
+  it('asks the machine with the intent, and reads the backend plan the worker will apply', async () => {
+    // 1.8.2: preflight asked without the intent and without the plan, and said
+    // "no updater" and an empty plan for a release with both.
+    const directory = await mkdtemp(join(tmpdir(), 'preflight-parity-'));
+    const previous = process.env.SOTY_RELEASE_RUNNER_DIR;
+    process.env.SOTY_RELEASE_RUNNER_DIR = directory;
+    try {
+      const planPath = join(directory, 'backend-plan.json');
+      await writeFile(
+        planPath,
+        JSON.stringify({
+          changes: [
+            {
+              id: '20261209000000_parity',
+              kind: 'migration',
+              digest: 'c'.repeat(64),
+              targetId: sandboxIntent.targetId,
+              position: 'before-readiness',
+              compatibleWithPrevious: true
+            }
+          ]
+        })
+      );
+      const intent = resolveIntent({ ...sandboxIntent, nativeUpdates: 'qualify' });
+      const requests: Array<Record<string, unknown>> = [];
+      const available = { inspect: async () => ({ ok: true }) };
+      const { ok, data } = await runPreflight(intent, {
+        bindings: {
+          [sandboxIntent.targetId]: {
+            kind: 'sandbox',
+            bindingId: sandboxIntent.targetId,
+            repository: 'example/sandbox',
+            releaseRepository: 'example/sandbox-releases',
+            siteOrigin: 'https://sandbox.example.test',
+            cloudflareProject: 'sandbox-pages',
+            supabaseProject: 'sandbox-db',
+            signingKeyFingerprint: 'sandbox-public',
+            artifactUrlBase: 'https://example.test/sandbox'
+          }
+        },
+        env: {
+          ...process.env,
+          SOTY_RELEASE_ENV_PREFLIGHT: '1',
+          SOTY_RELEASE_BACKEND_PLAN: planPath
+        },
+        dependencies: () => ({ probe: available, bridge: available }),
+        inspect: async request => {
+          requests.push(request);
+          return {
+            ok: true,
+            checks: [],
+            nativeUpdates: { policy: 'deferred', reason: 'intent-qualify' }
+          };
+        }
+      });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({
+        intent: { nativeUpdates: 'qualify', runId: sandboxIntent.runId },
+        sourceSha: sandboxIntent.sourceSha,
+        unattended: true,
+        resumedWithoutDecision: false
+      });
+      expect(data.backendPlan.changes.map((change: { id: string }) => change.id)).toEqual([
+        '20261209000000_parity'
+      ]);
+      expect(data.environment).toMatchObject({ nativeUpdates: { reason: 'intent-qualify' } });
+      expect(data.failures).toEqual([]);
+      expect(ok).toBe(true);
+    } finally {
+      if (previous === undefined) delete process.env.SOTY_RELEASE_RUNNER_DIR;
+      else process.env.SOTY_RELEASE_RUNNER_DIR = previous;
       await removeTemporaryDirectory(directory);
     }
   });

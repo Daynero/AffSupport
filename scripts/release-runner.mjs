@@ -54,6 +54,120 @@ export function environmentPreflightApplies(intent, env = process.env) {
   return intent.targetKind !== 'sandbox' && env.SOTY_RELEASE_DRY_RUN !== '1';
 }
 
+/**
+ * Begun before start froze the updater decision: a run that exists and was
+ * not merely refused by the environment preflight (which freezes nothing).
+ *
+ * @param {{lastError?: {code?: string} | null} | null | undefined} previous
+ */
+export function legacyRunOf(previous) {
+  return Boolean(previous) && previous?.lastError?.code !== 'PREFLIGHT_REFUSED';
+}
+
+/**
+ * What `start` and `preflight` both ask the machine, built in one place.
+ *
+ * `preflight` used to ask without the intent, so it answered for a release
+ * that does not qualify the macOS updater ("без автооновлення") while `start`,
+ * with the intent, froze `deferred/intent-qualify` (1.8.2).
+ *
+ * @param {any} intent
+ * @param {{previous?: any, cwd?: string, env?: NodeJS.ProcessEnv}} [options]
+ */
+export function environmentRequest(
+  intent,
+  { previous = null, cwd = process.cwd(), env = process.env } = {}
+) {
+  return {
+    cwd,
+    env,
+    sourceSha: intent.sourceSha,
+    runId: intent.runId,
+    runnerRoot: runnerRoot(),
+    unattended: true,
+    intent,
+    resumedWithoutDecision: legacyRunOf(previous)
+  };
+}
+
+/**
+ * The backend plan the worker will apply, read the way the worker reads it
+ * (`SOTY_RELEASE_BACKEND_PLAN`, relative to the working directory both share).
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export async function readBackendPlan(env = process.env) {
+  return env.SOTY_RELEASE_BACKEND_PLAN
+    ? JSON.parse(await readFile(env.SOTY_RELEASE_BACKEND_PLAN, 'utf8'))
+    : null;
+}
+
+/**
+ * `preflight`: the answer `start` would act on, without acting.
+ *
+ * Same intent, same backend plan, same machine checks. It read neither the
+ * plan nor the intent before 1.8.2 and showed an empty plan and no updater for
+ * a release with 25 migrations, 24 functions and a planned qualification.
+ *
+ * @param {any} intent
+ * @param {{
+ *   bindings: unknown,
+ *   env?: NodeJS.ProcessEnv,
+ *   cwd?: string,
+ *   dependencies?: () => {probe: {inspect: () => Promise<any>}, bridge: {inspect: () => Promise<any>}},
+ *   inspect?: (request: ReturnType<typeof environmentRequest>) => Promise<{ok: boolean, checks: any[], nativeUpdates?: unknown}>
+ * }} options
+ */
+export async function runPreflight(
+  intent,
+  {
+    bindings,
+    env = process.env,
+    cwd = process.cwd(),
+    dependencies = () => installedDependencies(env),
+    inspect
+  }
+) {
+  const { probe, bridge } = dependencies();
+  const backendPlan = await readBackendPlan(env);
+  const result = await preflight(intent, { bindings, probe, bridge, backendPlan });
+  const previous = await loadSnapshot(intent.runId).catch(error => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    throw error;
+  });
+  const ask =
+    inspect ??
+    (request =>
+      import('./lib/release/preflight-env.mjs').then(module =>
+        module.inspectReleaseEnvironment(request)
+      ));
+  // The same machine checks `start` makes, so a person can ask first.
+  const environment = environmentPreflightApplies(intent, env)
+    ? await ask(environmentRequest(intent, { previous, cwd, env }))
+    : null;
+  const environmentFailures = (environment?.checks ?? [])
+    .filter(check => !check.ok)
+    .map(check => ({
+      code: 'PREFLIGHT_REFUSED',
+      subject: check.message,
+      fix: check.fix,
+      check: check.id
+    }));
+  const failures = [...result.failures, ...environmentFailures];
+  const ok = failures.length === 0;
+  return {
+    ok,
+    // Heavy prerequisites are reported, never performed: preflight reads.
+    data: {
+      ...result,
+      ok,
+      failures,
+      environment,
+      scheduledWork: STEP_IDS.filter(id => stepDefinition(id).heavy)
+    }
+  };
+}
+
 /** How long the worker has to acknowledge its start. */
 const READY_TIMEOUT_MS = Number(process.env.SOTY_RELEASE_READY_TIMEOUT_MS) || 10_000;
 /**
@@ -286,45 +400,15 @@ async function main(argv) {
       const bindingsPath = flag('bindings');
       if (!bindingsPath) throw new Error('preflight requires --bindings <absolute-json-path>');
       const bindings = JSON.parse(await readFile(bindingsPath, 'utf8'));
-      const { probe, bridge } = installedDependencies();
-      const result = await preflight(intent, { bindings, probe, bridge });
-      // The same machine checks `start` makes, so a person can ask first.
-      const environment = environmentPreflightApplies(intent)
-        ? await import('./lib/release/preflight-env.mjs').then(module =>
-            module.inspectReleaseEnvironment({
-              cwd: process.cwd(),
-              sourceSha: intent.sourceSha,
-              runId: intent.runId,
-              runnerRoot: runnerRoot(),
-              unattended: true
-            })
-          )
-        : null;
-      const environmentFailures = (environment?.checks ?? [])
-        .filter(check => !check.ok)
-        .map(check => ({
-          code: 'PREFLIGHT_REFUSED',
-          subject: check.message,
-          fix: check.fix,
-          check: check.id
-        }));
-      const failures = [...result.failures, ...environmentFailures];
-      const ok = failures.length === 0;
+      const { ok, data } = await runPreflight(intent, { bindings });
       printEnvelope(
         envelope({
           ok,
           command,
           runId: intent.runId,
           state: ok ? 'preflight' : 'blocked',
-          // Heavy prerequisites are reported, never performed: preflight reads.
-          data: {
-            ...result,
-            ok,
-            failures,
-            environment,
-            scheduledWork: STEP_IDS.filter(id => stepDefinition(id).heavy)
-          },
-          error: failures[0] ?? null
+          data,
+          error: data.failures[0] ?? null
         })
       );
       process.exitCode = ok ? EXIT.ACCEPTED : EXIT.INVALID;
@@ -364,9 +448,7 @@ async function main(argv) {
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
     }
-    // Begun before start froze the updater decision: a run that exists and was
-    // not merely refused by the environment preflight (which freezes nothing).
-    const legacyRun = Boolean(previous) && previous.lastError?.code !== 'PREFLIGHT_REFUSED';
+    const legacyRun = legacyRunOf(previous);
     if (
       previous &&
       (previous.sourceSha !== intent.sourceSha ||
@@ -435,13 +517,7 @@ async function main(argv) {
       const { createJournal } = await import('./lib/release/journal.mjs');
       const journal = await createJournal(directory, intent.runId);
       const report = await inspectReleaseEnvironment({
-        cwd: process.cwd(),
-        sourceSha: intent.sourceSha,
-        runId: intent.runId,
-        runnerRoot: runnerRoot(),
-        unattended: true,
-        intent,
-        resumedWithoutDecision: legacyRun,
+        ...environmentRequest(intent, { previous }),
         // Anything preflight changes on the machine is recorded, with what.
         onEvent: async ({ type, ...payload }) => {
           await journal.append(type ?? 'preflight_effect', payload);
