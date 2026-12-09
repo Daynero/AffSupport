@@ -158,6 +158,74 @@ export function analyze(state, q, per) {
 }
 export const metricFor = (res) => (A && res ? A.metricFor(res) : null);
 
+/**
+ * Map chips on socials and BMs (CONTRACT §7, `group`): the question's value
+ * for that group alone, counted by analytics.js over the group's own RKs and
+ * BMs — the same formulas as the summary. null = nothing to say there.
+ */
+export function groupFor(state, q, per) {
+  if (!A) return null;
+  const facts = A.factsFromState(state, { today: per.today, from: per.from ?? undefined, to: per.to ?? undefined });
+  const cache = new Map();
+  return ({ kind, id }) => {
+    const key = `${kind}:${id}`;
+    if (!cache.has(key)) cache.set(key, groupLabel(q, scoped(facts, kind, id)));
+    return cache.get(key);
+  };
+}
+function scoped(facts, kind, id) {
+  const mine = kind === 'bm' ? (x) => x.bmId === id : (x) => x.accountId === id;
+  return { ...facts, agents: facts.agents.filter(mine), bms: facts.bms.filter(mine) };
+}
+const median = (xs) => {
+  if (!xs.length) return null;
+  const v = [...xs].sort((a, b) => a - b);
+  const m = v.length >> 1;
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+function groupLabel(q, f) {
+  if (!f.agents.length && !f.bms.length) return null;
+  if (q === 'A1') {
+    // the summary's median, over every banned RK the answer counted for the
+    // group (period included), not per shop
+    const ids = new Set(A.answer('A1', f).rows.flatMap((r) => r.agentIds));
+    const usable = f.agents.filter((a) => ids.has(a.agentRowId));
+    if (!usable.length) return null;
+    const m = median(usable.filter((a) => a.firstBanOn).map((a) => A.daysBetween(a.bornOn, a.firstBanOn)));
+    return m == null ? 'без банів' : `медіана ${Math.round(m)} д`;
+  }
+  if (q === 'A8') {
+    // A8 is space-wide by month; for a group: its own USD purchase shares in
+    // the period ÷ its RKs' spend in the period
+    const sc = (d) => d && (!f.from || d >= f.from) && (!f.to || d <= f.to);
+    const bought = [...f.agents, ...f.bms].filter((x) => x.priceShareCents != null && x.currency === A.FINANCE_CURRENCY && sc(x.purchasedOn)).reduce((t, x) => t + x.priceShareCents, 0);
+    const spend = f.agents.reduce((t, a) => t + (a.spendInRangeCents || 0), 0);
+    return spend > 0 && bought > 0 ? A.formatShare(bought / spend) : null;
+  }
+  const res = A.answer(q, f);
+  const t = res.totals;
+  switch (q) {
+    case 'A2':
+      return t.payback != null ? `×${t.payback.toFixed(1)}` : null;
+    case 'A3':
+      return t.openCount ? `${t.openCount} на заміну` : null;
+    case 'A4':
+      return t.burnedCents > 0 ? A.formatMoney(t.burnedCents) : null;
+    case 'A5': {
+      const n = (t.idleAgents || 0) + (t.emptyBms || 0);
+      return n ? `${n} без діла` : null;
+    }
+    case 'A6': {
+      const size = res.rows.reduce((x, r) => x + r.cells.size, 0);
+      const alive = res.rows.reduce((x, r) => x + r.cells.alive, 0);
+      return size ? `живі ${A.formatShare(alive / size)}` : null;
+    }
+    case 'A7':
+      return t.total ? `${t.total} вимкн.` : null;
+  }
+  return null;
+}
+
 export function renderSummary(el, app, st) {
   const s = app.state();
   if (!A) {

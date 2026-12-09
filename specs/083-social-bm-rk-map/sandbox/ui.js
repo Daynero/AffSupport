@@ -486,7 +486,7 @@ function pushMapView() {
   if (!map) return;
   map.setFilter({ match: (rk) => matches(rk), showGhosts: ui.ghosts, showArchive: ui.archive });
   const metric = ui.mode === 'an' ? AN.metricFor(anRes) : null;
-  if (metric) map.setMode('analytics', { metric });
+  if (metric) map.setMode('analytics', { metric, group: AN.groupFor(app.state(), ui.aq, app.period()) });
   else map.setMode('state');
   map.highlight(ui.hlIds.size ? [...ui.hlIds] : null);
 }
