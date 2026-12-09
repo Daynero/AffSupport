@@ -411,6 +411,39 @@ it('closes a clean new draft without an unsaved-change prompt', async () => {
     window.history.replaceState({}, '', '/');
   }
 });
+it('a new full launch starts from the stitch duration chosen earlier, in a space without saved defaults', async () => {
+  // 1.8.2 (next click test): the choice reached the quick catalogs but not a new full launch,
+  // because the form only took the remembered value when the space had a defaults profile.
+  const { buildTeamRoute } = await import('../apps/web/src/team/routes');
+  const { catalogDurationPreferenceKey } =
+    await import('../apps/web/src/team/product-catalog/duration-preference');
+  seams.edit = true;
+  const key = catalogDurationPreferenceKey(seams.actor, TEAM)!;
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      finalDurationMode: 'random-centered',
+      customFinalDurationSeconds: 2400,
+      finalDurationRangeSeconds: [1800, 3000]
+    })
+  );
+  const newQuery = { ...query, launchId: 'new', launchTab: 'settings' as const };
+  window.history.replaceState(
+    {},
+    '',
+    buildTeamRoute({ spaceId: TEAM, section: 'launches', query: newQuery })
+  );
+  try {
+    render(<LaunchSpace teamId={TEAM} query={newQuery} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Restitch video' }));
+    const label = await screen.findByText(/Stitch duration/u);
+    expect(label.textContent).toContain('30–50');
+    expect(label.textContent).not.toContain('30–40');
+  } finally {
+    localStorage.removeItem(key);
+    window.history.replaceState({}, '', '/');
+  }
+});
 it('saves an edited new draft when clicking outside the dialog', async () => {
   const { buildTeamRoute } = await import('../apps/web/src/team/routes');
   seams.edit = true;

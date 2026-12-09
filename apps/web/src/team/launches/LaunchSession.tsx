@@ -555,10 +555,15 @@ export function LaunchSession({
   useEffect(() => {
     if (initial.current) return;
     initial.current = true;
-    if (!detail && defaults) {
+    // A space with no saved defaults profile still starts from what the user chose last for the
+    // stitch duration (1.8.2): `defaults` is null there, and the form used to keep the built-in 30-40.
+    const remembered = rememberedDuration.read();
+    if (!detail && (defaults || remembered)) {
       const blank = withRememberedDuration(
-        applyProfileValues(newLaunchDraft(), resolvedLaunchDefaults(defaults)),
-        rememberedDuration.read()
+        defaults
+          ? applyProfileValues(newLaunchDraft(), resolvedLaunchDefaults(defaults))
+          : newLaunchDraft(),
+        remembered
       );
       if (blank.buyerId && !buyers.some(buyer => buyer.id === blank.buyerId)) {
         delete blank.buyerId;
