@@ -131,7 +131,7 @@ export function createPanel(app) {
 
       <section class="psec" aria-labelledby="ps-money"><h3 class="sec" id="ps-money">Гроші</h3>
         <div class="kv">
-          <label class="kv-cell"><span class="kv-k">Баланс сьогодні</span><span class="affix"><input class="input input-num" data-balance data-key="balance" inputmode="decimal" value="${M.fromCents(balance)}" placeholder="0.00" aria-label="Баланс сьогодні" aria-describedby="bal-err" autocomplete="off" ${raw(archived ? 'disabled' : '')}><span class="affix-unit">USD</span></span><span class="field-error" id="bal-err" role="alert" hidden></span></label>
+          <label class="kv-cell"><span class="kv-k">Баланс сьогодні</span><span class="affix"><input class="input input-num" data-balance data-key="balance" inputmode="decimal" value="${M.fromCents(balance)}" placeholder="—" aria-label="Баланс сьогодні" aria-describedby="bal-err" autocomplete="off" ${raw(archived ? 'disabled' : '')}><span class="affix-unit">USD</span></span><span class="field-error" id="bal-err" role="alert" hidden></span></label>
           ${per.key === 'all' ? '' : html`<div class="kv-cell"><span class="kv-k">Витрати · ${per.label}</span><b>${M.money(spendP)}</b></div>`}
           <div class="kv-cell"><span class="kv-k">Витрати за весь час</span><b>${M.money(spendAll)}</b></div>
           ${share?.shareCents && spendAll != null && (share.purchase.currency ?? 'USD') === 'USD' ? html`<div class="kv-cell"><span class="kv-k">Окупність</span><b>×${(spendAll / share.shareCents).toFixed(1)}</b></div>` : ''}
