@@ -1801,7 +1801,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
     d.touch('rks', rkId);
     if (amountCents == null) {
       if (existing) d.del('finance', existing.id);
-      d.label = `${rkShort(r)}: ${word} за ${date} прибрано`;
+      d.label = `${rkShort(r)}: ${word} за ${daySay(date)} прибрано`;
       return;
     }
     checkCents(amountCents);
