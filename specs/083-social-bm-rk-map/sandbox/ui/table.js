@@ -30,7 +30,35 @@ export function createTable(app, root) {
   };
   const sName = (s, id) => M.sel.social(s, id)?.name ?? '—';
 
+  // Big spaces build the table in parts (QA: no frame over 100 ms). Most of
+  // the cost is the browser's style and layout of the new rows, not the
+  // strings, so the parts are counted in rows: a screenful goes in at once,
+  // the rest follow a part per task. A row is a thunk until its part is due,
+  // so its sums are not computed ahead of time. A newer render cancels the
+  // parts still queued.
+  const ROW_PX = 40;
+  const PART_ROWS = 16;
+  const screenRows = () => Math.ceil(window.innerHeight / ROW_PX) + 2;
+  let gen = 0;
+  const out = (r) => String(typeof r === 'function' ? r() : r);
+  function appendRest(my, rows, from) {
+    let i = from;
+    const step = () => {
+      const body = root.querySelector('tbody');
+      if (my !== gen || !body) return;
+      let chunk = '';
+      for (const end = Math.min(rows.length, i + PART_ROWS); i < end; i++) chunk += out(rows[i]);
+      body.insertAdjacentHTML('beforeend', chunk);
+      // after the browser has drawn this part
+      if (i < rows.length) requestAnimationFrame(() => setTimeout(step, 0));
+    };
+    requestAnimationFrame(() => setTimeout(step, 0));
+  }
+
   function render() {
+    const my = ++gen;
+    const was = root.querySelector('.table-wrap');
+    const keep = was ? { top: was.scrollTop, left: was.scrollLeft, h: was.clientHeight } : null;
     const s = app.state();
     const f = app.filters();
     const per = app.period();
@@ -64,7 +92,7 @@ export function createTable(app, root) {
       if (shared.length && f.ghosts)
         rows.push(html`<tr class="grp-note"><td colspan="${COLS}"><span class="text-secondary">${icon('key', 14)} Резервний доступ:</span> ${shared.map((b, i) => html`${i ? ', ' : ''}<button type="button" class="link" data-open="bm:${b.id}">${M.bmLabel(b)}</button> <span class="muted">· ${sName(s, b.displaySocialId)}</span>`)}</td></tr>`);
       const direct = M.sel.rksIn(s, { socialId: soc.id, bmId: null }, arch);
-      for (const r of direct) if (pass(r)) rows.push(rkRow(s, r, per, 1));
+      for (const r of direct) if (pass(r)) rows.push(() => rkRow(s, r, per, 1));
       const bms = M.sel.bmsIn(s, soc.id);
       for (const b of bms) {
         const rks = M.sel.rksIn(s, { socialId: soc.id, bmId: b.id }, arch);
@@ -92,16 +120,24 @@ export function createTable(app, root) {
           <span class="grp-acts"><button type="button" class="icon-btn icon-btn-sm" data-gmenu="bm:${b.id}" aria-label="Дії для ${M.bmLabel(b)}" aria-haspopup="menu" title="">${icon('more', 18)}</button></span>
         </div></th></tr>`);
         if (fb) continue;
-        for (const r of rks) if (pass(r)) rows.push(rkRow(s, r, per, 2));
+        for (const r of rks) if (pass(r)) rows.push(() => rkRow(s, r, per, 2));
         if (!rks.length) rows.push(html`<tr class="row-empty"><td colspan="${COLS}" class="lvl-2 muted small">Немає РК.${socArch ? '' : html` <button type="button" class="link" data-addrk="${soc.id}|${b.id}">Додати РК</button>`}</td></tr>`);
       }
       if (!direct.length && !bms.length && !socArch) rows.push(html`<tr class="row-empty"><td colspan="${COLS}" class="lvl-1 muted small">Порожньо. <button type="button" class="link" data-addbm="${soc.id}">Додати БМ</button> · <button type="button" class="link" data-addrk="${soc.id}|">Додати РК</button></td></tr>`);
     }
+    // a re-render keeps the scroll: rows down to the old view go in at once
+    const first = Math.max(screenRows(), keep ? Math.ceil((keep.top + keep.h) / ROW_PX) + 20 : 0);
     root.innerHTML = String(html`${hidden ? html`<p class="muted small filter-note">${icon('search', 14)} Фільтр сховав ${rkCount(hidden)}. <button type="button" class="link" data-clearfilter>Показати всі</button></p>` : ''}
       <div class="table-wrap"><table class="tbl tbl-acc">
         <caption class="sr-only">Соци, БМ і РК</caption>
         <thead><tr><th scope="col">РК</th><th scope="col">Стан</th><th scope="col">Де запущений</th><th scope="col" class="n">Баланс</th><th scope="col" class="n">Витрати · ${per.label}</th><th scope="col">Покупка</th><th scope="col">Гарантія</th><th scope="col"><span class="sr-only">Дії</span></th></tr></thead>
-        <tbody>${rows}</tbody></table></div>`);
+        <tbody>${raw(rows.slice(0, first).map(out).join(''))}</tbody></table></div>`);
+    if (keep) {
+      const wrap = root.querySelector('.table-wrap');
+      wrap.scrollTop = keep.top;
+      wrap.scrollLeft = keep.left;
+    }
+    if (rows.length > first) appendRest(my, rows, first);
   }
 
   function rkRow(s, r, per, lvl) {

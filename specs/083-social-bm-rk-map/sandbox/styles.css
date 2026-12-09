@@ -678,25 +678,28 @@ select.input {
 
 /* a unit or a currency inside the field's own box */
 .affix {
+  /* the frame is an inset shadow, not a border: the field inside keeps the
+     whole --tap height (QA: 44 px on a phone, not 42) */
+  --affix-line: var(--color-neutral-border);
   display: flex;
   align-items: center;
   width: 100%;
   min-height: var(--tap);
   border-radius: var(--radius-md);
-  border: 1px solid var(--color-neutral-border);
+  box-shadow: inset 0 0 0 1px var(--affix-line);
   background: var(--color-neutral-surface-subtle);
 }
 .affix:focus-within {
-  border-color: var(--color-focus-ring);
+  --affix-line: var(--color-focus-ring);
 }
 .affix:has([aria-invalid='true']) {
-  border-color: var(--color-error-solid);
+  --affix-line: var(--color-error-solid);
 }
 .affix > .input,
 .affix .combo-input {
   border: 0;
   background: transparent;
-  min-height: calc(var(--tap) - 2px);
+  min-height: var(--tap);
 }
 .affix > .input {
   flex: 1;
@@ -2344,11 +2347,17 @@ body.has-modal .toast.is-on {
   /* 44 px targets on a phone (QA 11): segments and inline links in the panel */
   .seg button {
     min-height: var(--tap);
+    min-width: var(--tap);
   }
   .panel-sub .link,
+  .panel .run-text,
+  .panel .acc-name .link,
   .crumbs .link {
     display: inline-flex;
     align-items: center;
+    min-height: var(--tap);
+  }
+  .panel .mini-btn {
     min-height: var(--tap);
   }
   .form-grid {
@@ -2380,6 +2389,7 @@ body.has-modal .toast.is-on {
   }
   .panel-grip {
     display: block;
+    flex-shrink: 0;
     width: 100%;
     height: var(--space-5);
     padding: 0;
