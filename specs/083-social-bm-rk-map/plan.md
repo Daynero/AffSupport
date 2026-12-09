@@ -25,7 +25,7 @@
 
 **Primary Dependencies**: наявні HeroUI v3 / React Aria, токен-шар і Tailwind v4, Supabase JS. Карта — `<canvas>` 2D без бібліотек. **Нових залежностей нема.**
 
-**Storage**: наявні `team_accounts`, `team_account_agents`, запуски, фінанси 027, порядок і архів 038. Нові таблиці: `team_account_bms`, `team_account_bm_access`, `team_account_agent_mark_events`, `team_account_structure_events`, `team_account_shops`, `team_account_types`, `team_account_purchases`, `team_account_purchase_items`. Див. [data-model.md](data-model.md).
+**Storage**: наявні `team_accounts`, `team_account_agents`, запуски, фінанси 027, порядок і архів 038. Нові таблиці: `team_account_bms`, `team_account_bm_access`, `team_account_agent_mark_events`, `team_account_structure_events`, `team_account_shops`, `team_account_purchase_types`, `team_account_purchases`, `team_account_purchase_items`. Див. [data-model.md](data-model.md).
 
 **Testing**: Vitest одним воркером (`--pool=forks --poolOptions.forks.singleFork=true`), SQL-тести `supabase/tests/database/`, браузерна перевірка карти наявним Playwright-драйвером, фікстури аналітики з пісочниці. Загальна перевірка — `npm run verify` (на цій машині лише під замком `heavy.sh` і при load ≤ 8).
 
@@ -175,9 +175,12 @@ US1 — MVP після фундаменту. US3 не залежить від US
 | FR-022 | `store.js`: `archiveSocial`, `sel.archivePlan`; `ui/actions.js` `archiveSocial` | ч. 1, 5 | T048, T049, T050 |
 | FR-023 | `store.js`: `setPurchase`, `createBatch`, `addToBatch`; `ui/forms.js` картка покупки | ч. 6 | T006, T062, T063, T064, T065, T067 |
 | FR-024 | `store.js`: магазини, типи, `sel.purchaseShare`; `ui/forms.js` довідник | ч. 6 | T006, T062, T063, T066 |
+| FR-023а | `store.js` `purchase.sellerData` (відкритий текст, лише вигадані дані) — попрошено bm-core | — | T093, T094, T096, T097, T098 |
+| FR-023б | — (лише продукт: гейт, шифрування, журнал) | — | T093, T094, T095, T098, T099 |
 | FR-025 | `analytics.js` `analyze`, `metricFor`; `ui/analytics.js`; `map.js` режим «Аналітика» | ч. 9; `analytics.test.html` | T069, T070, T072, T073, T074 |
 | FR-026 | `analytics.js` `factsFromState`: життя, спенд, «приблизно» | ч. 9; `analytics.test.html` | T070, T071 |
 | FR-027 | `analytics.js` `excluded`, `excludedNote`; `ui/analytics.js` | ч. 9; `analytics.test.html` | T070, T073 |
+| FR-028–FR-030 (US8) | — (наступна фаза) | — | T100–T104 |
 
 Стан на 09.12: `store.js` і `analytics.js` злиті в `feat/083-sandbox`; `map.js` і `ui/*.js` у роботі. Задачі без FR (T001–T004, T023, T024, T031, T042, T052, T061, T068, T075–T078, T080, T082–T084) — підготовка, тексти, аналітика подій, приватність і перевірка.
 
