@@ -11,13 +11,15 @@
 //   node specs/083-social-bm-rk-map/sandbox/tools/prod-to-sandbox.mjs \
 //     [--team-name Goor | --team-id <uuid>] [--days 7] \
 //     [--out /Volumes/LaCie/DevData/Soty/083-team/data/goor-week.json] \
-//     [--keys-dir <dir with supabase-release-cli.env>]
+//     [--keys-dir <dir with supabase-release-cli.env>] [--repo <checkout with a built packages/shared>]
 //
 //   --raw-in <file>   convert rows saved earlier (or a synthetic fixture) instead of reading production
 //   --raw-out <file>  also keep the raw rows (outside the repository) to convert again without production
 //
 // Token: SUPABASE_ACCESS_TOKEN from the environment, else from <keys-dir>/supabase-release-cli.env.
 // Project: activeBinding().supabaseProject (scripts/lib/release/bindings.mjs), production pinned.
+// bindings.mjs needs packages/shared/dist; a worktree without a build points --repo at a checkout
+// that has one (the main checkout). --keys-dir then defaults to <repo>/config/keys.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, resolve, relative, isAbsolute } from 'node:path';
@@ -38,7 +40,9 @@ const TEAM_NAME = opt('team-name', 'Goor');
 const TEAM_ID = opt('team-id', null);
 const DAYS = Number(opt('days', 7));
 const OUT = resolve(opt('out', '/Volumes/LaCie/DevData/Soty/083-team/data/goor-week.json'));
-const KEYS_DIR = resolve(opt('keys-dir', resolve(REPO, 'config/keys')));
+const BINDING_REPO = resolve(opt('repo', REPO));
+const KEYS_DIR = resolve(opt('keys-dir', resolve(BINDING_REPO, 'config/keys')));
+const BINDINGS = resolve(BINDING_REPO, 'scripts/lib/release/bindings.mjs');
 const RAW_IN = opt('raw-in', null);
 const RAW_OUT = opt('raw-out', null);
 
@@ -85,7 +89,9 @@ async function managementCredentials() {
     token = /^SUPABASE_ACCESS_TOKEN=(.+)$/mu.exec(readFileSync(file, 'utf8'))?.[1]?.trim();
   }
   if (!token) fail('Supabase management token is unavailable.');
-  const { activeBinding } = await import(resolve(REPO, 'scripts/lib/release/bindings.mjs'));
+  if (!existsSync(resolve(BINDING_REPO, 'packages/shared/dist/release.js')))
+    fail(`${BINDING_REPO} has no packages/shared/dist — build it there or pass --repo <checkout with a build>`);
+  const { activeBinding } = await import(BINDINGS);
   credentials = { token, ref: activeBinding().supabaseProject };
   return credentials;
 }
