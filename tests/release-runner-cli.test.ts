@@ -117,6 +117,34 @@ describe('release runner CLI', () => {
         expect(run('cancel', sandboxIntent.runId).status).toBe(4);
         expect(run('report', sandboxIntent.runId).status).toBe(4);
 
+        // `resume` alone starts no worker, so it says so and changes nothing:
+        // in 1.8.2 its "accepted" was read as a release that was moving again.
+        const bare = run('resume', sandboxIntent.runId);
+        expect(bare.status).toBe(2);
+        expect(JSON.parse(bare.stdout)).toMatchObject({
+          ok: false,
+          state: 'cancelled',
+          error: { code: 'INTENT_REQUIRED', fix: expect.stringContaining('start --intent') }
+        });
+        expect(run('report', sandboxIntent.runId).status).toBe(4);
+
+        // With the intent it is `start`: a worker is started (and refuses here,
+        // with its own sentence), not a snapshot quietly marked reconciling.
+        const resumed = run('resume', sandboxIntent.runId, '--intent', intentPath);
+        expect(resumed.status).toBe(1);
+        expect(JSON.parse(resumed.stdout)).toMatchObject({
+          ok: false,
+          command: 'resume',
+          error: { code: 'WORKER_EXITED' }
+        });
+        expect(JSON.parse(run('report', sandboxIntent.runId).stdout).data.lastError).toMatchObject({
+          code: 'WORKER_REFUSED'
+        });
+        // An intent for another run is refused before anything is touched.
+        const mismatch = run('resume', queuedId, '--intent', intentPath);
+        expect(mismatch.status).toBe(2);
+        expect(JSON.parse(mismatch.stdout).error.subject).toContain('RUN_ID_MISMATCH');
+
         // Invalid input is a category of its own, never a blocked release.
         expect(run('start', '--intent', path.join(directory, 'absent.json')).status).toBe(2);
         expect(run('nonsense').status).toBe(2);

@@ -172,9 +172,14 @@ export function statusProjection(snapshot) {
   };
 }
 
+/** Flags that take the next argument as their value, which is then not a positional. */
+const VALUE_FLAGS = new Set(['--intent', '--bindings']);
+
 /** `--json` is accepted and is also the only output shape; the flag is for callers' scripts. */
 function parseArguments(argv) {
-  const positional = argv.filter(value => !value.startsWith('--'));
+  const positional = argv.filter(
+    (value, index) => !value.startsWith('--') && !VALUE_FLAGS.has(argv[index - 1])
+  );
   const flag = name => {
     const index = argv.indexOf(`--${name}`);
     return index >= 0 ? (argv[index + 1] ?? null) : null;
@@ -214,11 +219,11 @@ async function main(argv) {
       return;
     }
 
-    if (command === 'cancel' || command === 'resume') {
+    if (command === 'cancel') {
       const runId = positional[0];
       if (!runId) throw new Error(`Usage: release ${command} <run-id>`);
       const snapshot = await loadSnapshot(runId);
-      const next = command === 'cancel' ? cancelRun(snapshot) : resumeRun(snapshot);
+      const next = cancelRun(snapshot);
       await saveSnapshot(next);
       printEnvelope(
         envelope({
@@ -229,14 +234,53 @@ async function main(argv) {
           data: { ...next, ...statusProjection(next) }
         })
       );
-      process.exitCode = command === 'cancel' ? EXIT.CANCELLED : EXIT.ACCEPTED;
+      process.exitCode = EXIT.CANCELLED;
+      return;
+    }
+
+    /**
+     * `resume` is `start` for a run that exists, or it says that it is not.
+     *
+     * It used to move the snapshot to `reconciling` and answer "accepted" --
+     * with no worker started, so nothing moved, and in 1.8.2 a person read the
+     * answer as "the release is going again". Only `start` starts a worker, and
+     * it needs the intent (the run directory does not keep one). So `resume
+     * <run-id> --intent <file>` runs exactly the `start` path below, and
+     * `resume <run-id>` alone changes nothing and names the command that does.
+     */
+    if (command === 'resume' && !flag('intent')) {
+      const runId = positional[0];
+      if (!runId) throw new Error('Usage: release resume <run-id> --intent <intent.json>');
+      const snapshot = await loadSnapshot(runId);
+      printEnvelope(
+        envelope({
+          ok: false,
+          command,
+          runId,
+          state: snapshot.state,
+          error: {
+            code: 'INTENT_REQUIRED',
+            subject:
+              'resume without --intent starts no worker; the run was not changed and is not moving.',
+            fix: `npm run release -- start --intent <intent.json of this run> (or resume ${runId} --intent <intent.json>): only these start a worker, and start continues a blocked or cancelled run.`
+          },
+          data: { ...snapshot, ...statusProjection(snapshot) }
+        })
+      );
+      process.exitCode = EXIT.INVALID;
       return;
     }
 
     const intentPath = flag('intent');
-    if (!['preflight', 'start'].includes(command) || !intentPath)
-      throw new Error('Usage: release <preflight|start> --intent <absolute-json-path> [--json]');
+    if (!['preflight', 'start', 'resume'].includes(command) || !intentPath)
+      throw new Error(
+        'Usage: release <preflight|start> --intent <absolute-json-path> [--json] | release resume <run-id> --intent <absolute-json-path>'
+      );
     const intent = await readIntent(intentPath);
+    if (command === 'resume' && positional[0] !== intent.runId)
+      throw new Error(
+        `RUN_ID_MISMATCH: the intent is for run ${intent.runId}, not ${positional[0]}`
+      );
 
     if (command === 'preflight') {
       const bindingsPath = flag('bindings');

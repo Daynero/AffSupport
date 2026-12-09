@@ -219,7 +219,7 @@ async function handOffFailure({ directory, runId, sourceSha, failedStep, error, 
     lines: [error?.subject ?? ''].filter(Boolean),
     error: error?.code ?? 'GATE_FAILED',
     evidenceRefs: [journal.journalPath],
-    resumePredicate: `release resume ${runId}`
+    resumePredicate: `release resume ${runId} --intent <intent.json>`
   });
   const job = await enqueueHandoff(path.join(directory, 'handoff'), {
     jobId: `${runId}:${fingerprint.slice(0, 16)}`,
