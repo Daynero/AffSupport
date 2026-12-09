@@ -2021,4 +2021,23 @@ describe('work claimed from a team space', () => {
     expect(collectJournal(path.join(root, 'nobody'), path.join(root, 'run'), began)).toBe(false);
     expect(existsSync(path.join(root, 'run/diagnostics.jsonl'))).toBe(false);
   });
+
+  it('copies the journal only once the app has quit', async () => {
+    // The agent writes its journal every five seconds and whole only as it closes. A copy
+    // taken while it ran lost the updated app's `settled` (1.8.2, recovery-claim), and the
+    // rule read finished work as unfinished.
+    const runner = await readFile('scripts/qualify/run-case.mjs', 'utf8');
+    const body = runner.slice(runner.indexOf('export async function runCase('));
+    const calls = body.split('collectJournal(').length - 1;
+    expect(calls).toBe(1);
+    const quitAt = body.indexOf('const ended = await quit(context);');
+    const copyAt = body.indexOf('collectJournal(support, directory, began)');
+    const afterAt = body.indexOf('hook?.after?.(context, { support })');
+    expect(quitAt).toBeGreaterThan(0);
+    expect(copyAt).toBeGreaterThan(quitAt);
+    expect(afterAt).toBeGreaterThan(copyAt);
+    // Only a run that got as far as its capture has a journal to keep.
+    expect(body).toContain('if (journalDue && collectJournal(support, directory, began))');
+    expect(body.indexOf('journalDue = true;')).toBeGreaterThan(body.indexOf('note(`capture exit='));
+  });
 });
