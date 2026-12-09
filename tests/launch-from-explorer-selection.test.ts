@@ -152,12 +152,24 @@ it('remembers the Explorer address a quick launch was started from', () => {
   expect(route).toContain('folder-7');
 });
 
-it('remembers nothing for a full launch or a launch started outside Explorer', () => {
+it('remembers the task a quick launch was started from, attachment tile and all', () => {
+  const route = buildTeamRoute({
+    spaceId: TEAM,
+    section: 'tasks',
+    query: { ...emptyTeamRouteQuery(), taskId: 'task-9' }
+  });
+  window.history.replaceState(null, '', route);
+  startLaunchWith(TEAM, 'quick', 'video', files(1));
+  expect(seedStored()?.returnTo).toBe(route);
+  expect(route).toContain('task-9');
+});
+
+it('remembers nothing for a full launch or a launch started outside Explorer and Tasks', () => {
   window.history.replaceState(null, '', buildTeamRoute({ spaceId: TEAM, section: 'explorer' }));
   startLaunchWith(TEAM, 'full', 'video', files(1));
   expect(seedStored()?.returnTo).toBeUndefined();
   sessionStorage.clear();
-  window.history.replaceState(null, '', buildTeamRoute({ spaceId: TEAM, section: 'tasks' }));
+  window.history.replaceState(null, '', buildTeamRoute({ spaceId: TEAM, section: 'accounts' }));
   startLaunchWith(TEAM, 'quick', 'video', files(1));
   expect(seedStored()?.returnTo).toBeUndefined();
 });
@@ -168,6 +180,7 @@ it('never follows a stored return address that is not this space’s Explorer', 
     '//evil.example',
     '/\\evil',
     buildTeamRoute({ spaceId: 'other-team', section: 'explorer' }),
+    buildTeamRoute({ spaceId: 'other-team', section: 'tasks' }),
     buildTeamRoute({ spaceId: TEAM, section: 'launches' }),
     42
   ]) {
