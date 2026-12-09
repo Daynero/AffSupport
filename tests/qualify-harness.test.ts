@@ -897,6 +897,28 @@ describe('hosted fixture builds', () => {
       'for stale in "$root"/.finish-$arch-$role-*(N/); do rm -rf -- "$stale"; done'
     );
   });
+
+  it('never pipes a check into a grep that leaves early, where pipefail is on', async () => {
+    // 1.8.2's qualification: `strings … | grep -qF key` read a key that was there as a foreign
+    // one. grep -q (or -m) leaves at the first match, the writer is killed by SIGPIPE, and
+    // pipefail makes the whole check false -- at random, by where the match falls.
+    const directory = 'scripts/qualify';
+    for (const name of (await readdir(directory)).filter(file => file.endsWith('.sh'))) {
+      const source = await readFile(path.join(directory, name), 'utf8');
+      if (!/\bpipefail\b/u.test(source)) continue;
+      for (const line of source.split('\n')) {
+        if (line.trimStart().startsWith('#')) continue;
+        expect(line, `${name}: ${line.trim()}`).not.toMatch(
+          /\|\s*(?:\/usr\/bin\/)?grep\b[^|]*\s-[A-Za-z]*[qm]/u
+        );
+      }
+    }
+    const finisher = await readFile('scripts/qualify/finish-fixtures.sh', 'utf8');
+    expect(finisher).toContain(
+      'agent_strings=$(/usr/bin/strings -a "$app/Contents/MacOS/SotyBetaAgent")'
+    );
+    expect(finisher).toContain('[[ "$agent_strings" == *"$entitlement_key"* ]]');
+  });
 });
 
 /**
