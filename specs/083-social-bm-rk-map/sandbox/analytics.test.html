@@ -107,11 +107,11 @@ const row = (res, key) => res.rows.find(r => r.key === key || r.label === key);
 /* ---------------- підпис БМ ---------------- */
 safely('Підпис БМ: назва, інакше короткий ID', () => {
   eq('з назвою', bmLabel({ id: 'bm_1', name: 'Основний', externalId: '1203570606310721' }), 'Основний');
-  eq('без назви', bmLabel({ id: 'bm_1', name: '', externalId: '1203570606310721' }), '…310721');
-  eq('короткий ID без «…»', bmLabel({ id: 'bm_1', name: '  ', externalId: '3107' }), '3107');
+  eq('без назви — 3 останні цифри', bmLabel({ id: 'bm_1', name: '', externalId: '1203570606310721' }), '…721');
+  eq('ID з 3 символів без «…»', bmLabel({ id: 'bm_1', name: '  ', externalId: '310' }), '310');
   const st = structuredClone(FIXTURE);
   const b = (st.bms || [])[0];
-  if (b) { b.name = ''; b.externalId = '99887766554433'; eq('factsFromState: names.bms', factsFromState(st, { today }).names.bms[b.id], '…554433'); }
+  if (b) { b.name = ''; b.externalId = '99887766554433'; eq('factsFromState: names.bms', factsFromState(st, { today }).names.bms[b.id], '…433'); }
 });
 
 /* ---------------- гроші й партія ---------------- */

@@ -230,12 +230,12 @@ const median = xs => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 const ratio = (a, b) => (b > 0 ? a / b : null);
-// BM label: the name if present, else the short ID «…310721» (same rule as sel.bmShort in store.js).
+// BM label: the name if present, else the short ID — the last 3 digits «…721» (FR-007б, as sel.bmShort).
 export function bmLabel(b) {
   const name = String(b?.name ?? '').trim();
   if (name) return name;
   const ext = String(b?.externalId ?? '').trim();
-  return ext ? (ext.length > 6 ? '…' + ext.slice(-6) : ext) : b?.id ?? '';
+  return ext ? (ext.length > 3 ? '…' + ext.slice(-3) : ext) : b?.id ?? '';
 }
 
 const nameOf = (list, id, fallback) => list.find(x => x.id === id)?.name ?? fallback;
