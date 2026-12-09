@@ -426,12 +426,15 @@ function archivePlan(s, socialId, overrides = {}) {
 function financeOf(s, rkId, { from, to, metric } = {}) {
   return (ix(s).finByRk.get(rkId) || EMPTY).filter((f) => (!metric || f.metric === metric) && (!from || f.date >= from) && (!to || f.date <= to));
 }
+// The balance known on a day: the last record on it or before. A record
+// without a sum says «not known from this day on» (the balance was cleared):
+// then nothing is known, however much was written before.
 function balanceOf(s, rkId, onDate) {
   const list = financeOf(s, rkId, { metric: 'balance', to: onDate });
   return list.length ? list[list.length - 1].amountCents : null;
 }
 function sumFinance(s, rkId, metric, range = {}) {
-  const list = financeOf(s, rkId, { ...range, metric });
+  const list = financeOf(s, rkId, { ...range, metric }).filter((f) => f.amountCents != null);
   return list.length ? list.reduce((a, f) => a + f.amountCents, 0) : null;
 }
 const purchaseOf = (s, kind, id) => ix(s).purchaseByItem.get(kind + ':' + id) || null;
@@ -639,6 +642,7 @@ function validate(s) {
   const fk = new Set();
   for (const [i, f] of s.finance.entries()) {
     if (!rks.has(f.rkId)) out.push(`Запис фінансів №${i + 1} за ${daySay(f.date)}: РК не існує.`);
+    if (f.amountCents === null && f.metric !== 'balance') out.push(`РК ${rks.get(f.rkId)?.name ?? ''}: запис без суми за ${daySay(f.date)}.`);
     const k = f.rkId + '|' + f.date + '|' + f.metric;
     if (fk.has(k)) out.push(`РК ${rks.get(f.rkId)?.name ?? ''}: два записи «${{ balance: 'Баланс', topup: 'Поповнення', spend: 'Витрати' }[f.metric] ?? f.metric}» за ${daySay(f.date)}.`);
     fk.add(k);
@@ -969,7 +973,8 @@ function normalize(raw) {
       for (const [f, check] of Object.entries(spec)) {
         let v = row[f];
         if (v === undefined && DEFAULTS[t]?.[f] !== undefined) v = DEFAULTS[t][f];
-        const c = check(v);
+        // a balance record with `amountCents: null` written out: «not known from this day on»
+        const c = t === 'finance' && f === 'amountCents' && v === null && row.metric === 'balance' ? null : check(v);
         if (c === undefined && t === 'purchases' && f === 'sellerNote' && typeof v === 'string') problems.push(`${rowSay(raw, t, row, i)}: дані від продавця довші за 20 000 символів.`);
         else if (c === undefined) problems.push(`${rowSay(raw, t, row, i)}: ${fieldSay(t, f, v == null)}.`);
         out[f] = c;
@@ -1644,6 +1649,27 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
     setBalance: act('setBalance', 3, (d, rkId, date, cents) => setFinanceIn(d, rkId, date, 'balance', cents)),
     setTopup: act('setTopup', 3, (d, rkId, date, cents) => setFinanceIn(d, rkId, date, 'topup', cents)),
     setSpend: act('setSpend', 3, (d, rkId, date, cents) => setFinanceIn(d, rkId, date, 'spend', cents)),
+    // «The balance is not known from this day on.» Earlier records stay: what
+    // the balance was on past days is history, and deleting them one by one
+    // (or all) would rewrite it.
+    clearBalance: act('clearBalance', 2, (d, rkId, date) => {
+      const r = must(d, 'rks', rkId);
+      const day = typeof date === 'string' ? date : d.today;
+      if (!isDate(day)) fail('INVALID_DATE', 'Дата некоректна.');
+      const rows = d
+        .all('finance')
+        .filter((f) => f.rkId === rkId && f.metric === 'balance' && f.date <= day)
+        .sort((p, q) => (p.date < q.date ? -1 : p.date > q.date ? 1 : 0));
+      const last = rows[rows.length - 1];
+      if (!last || last.amountCents === null) return; // nothing is known on that day already
+      const existing = last.date === day ? last : null;
+      const before = existing ? rows[rows.length - 2] : last;
+      d.touch('rks', rkId);
+      // With no sum before that day there is nothing to hide: the day's record just goes.
+      if (!before || before.amountCents === null) d.del('finance', existing.id);
+      else d.put('finance', { id: existing?.id ?? newId('fin'), rkId, date: day, metric: 'balance', amountCents: null });
+      d.label = `${rkShort(r)}: баланс очищено`;
+    }),
 
     /* ---- purchases */
     setPurchase: act('setPurchase', 2, (d, target, fields = {}) => {
@@ -1801,7 +1827,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
     d.touch('rks', rkId);
     if (amountCents == null) {
       if (existing) d.del('finance', existing.id);
-      d.label = `${rkShort(r)}: ${word} за ${date} прибрано`;
+      d.label = `${rkShort(r)}: ${word} за ${daySay(date)} прибрано`;
       return;
     }
     checkCents(amountCents);
