@@ -33,7 +33,7 @@
 - [ ] T008 [P] SQL-тест `supabase/tests/database/account-bm-migration.test.sql`: SC-001 і `private.task_cleanup_coverage_verified()` = true
 - [ ] T009 [P] Типи, парсери, закриті списки `packages/shared/src/team/account-structure.ts`: БМ, доступ, позначка, селфі, історія; `teamAccountAgentState`, `teamAccountAgentMismatch`, `teamAccountBmReserve`, `teamAccountBmReach`
 - [ ] T010 [P] Тест `tests/account-structure.test.ts`: парсери (невідоме поле, невідомий код → `UNKNOWN`), пріоритет станів FR-012, резерв і «доступ через» на сітці з пісочниці
-- [ ] T011 Нові коди `BM_NOT_FOUND`, `BM_ACCESS_LAST`, `BM_DISPLAY_NOT_ACCESS` у `packages/shared/src/team/analytics.ts` (`ACCOUNT_ANALYTICS_CODES`) і мапа кодів у `apps/web/src/api/team.ts`
+- [ ] T011 Нові коди `BM_NOT_FOUND`, `BM_ID_TAKEN`, `BM_ACCESS_LAST`, `BM_DISPLAY_NOT_ACCESS` у `packages/shared/src/team/analytics.ts` (`ACCOUNT_ANALYTICS_CODES`) і мапа кодів у `apps/web/src/api/team.ts`
 - [ ] T012 Міграція D, частина 1: `get_team_accounts_overview` віддає БМ, доступи, `bm_id`, позначки, стан соца (rpc.md «Читання»); старий парсер не ламається
 - [ ] T013 Розширити `packages/shared/src/team/account-overview.ts` і `apps/web/src/team/accounts/useAccounts.ts`: БМ у тому самому знімку, сигнал `structure` інвалідує його через `useTeamRealtime`
 - [ ] T014 [P] Аліаси карти в `apps/web/src/styles/tokens.css` (`--map-*` → наявні ролі, R17); `scripts/check-design-tokens.mjs` і `scripts/verify-styles.mjs` проходять
@@ -50,7 +50,7 @@
 
 ### Тести
 
-- [ ] T015 [P] [US1] SQL `supabase/tests/database/account-bm-crud.test.sql`: створити, змінити, видалити (РК → прямо в соц, кінець області), `move_team_account_agent_bm` у межах соца, `ACCOUNT_SCOPE_CHANGED` для іншого соца, `VERSION_CONFLICT` на другий конкурентний перенос
+- [ ] T015 [P] [US1] SQL `supabase/tests/database/account-bm-crud.test.sql`: створити, змінити, видалити (РК → прямо в соц, кінець області), `move_team_account_agent_bm` у межах соца, `BM_ID_TAKEN` без регістру й між соцами, назва `null`, `ACCOUNT_SCOPE_CHANGED` для іншого соца, `VERSION_CONFLICT` на другий конкурентний перенос
 - [ ] T016 [P] [US1] `tests/account-bm-table.test.tsx`: групи БМ у таблиці, РК без БМ над БМ, лічильники в заголовку, згортання, учасник `view` без дій
 
 ### Реалізація
@@ -60,7 +60,7 @@
 - [ ] T019 [P] [US1] Обгортки RPC у `apps/web/src/api/team.ts`
 - [ ] T020 [US1] `apps/web/src/team/accounts/BmGroup.tsx` і правка `AccountGroup.tsx`: заголовок БМ (назва, «N РК · M запущено»), згортання, утримання 500 мс для порядку
 - [ ] T021 [US1] `agentActions.tsx`: «Перемістити до БМ…» (діалог вибору БМ того ж соца або «прямо в соц»)
-- [ ] T022 [US1] Діалоги створення, зміни й видалення БМ (з кількістю РК; попередження про однакову назву)
+- [ ] T022 [US1] Діалоги створення, зміни й видалення БМ: ID БМ — перше й обов'язкове поле, назва необов'язкова; `BM_ID_TAKEN` — помилка під полем ID з соцом наявного БМ; видалення — з кількістю РК
 - [ ] T023 [P] [US1] Тексти `apps/web/src/locales/uk.ts`, `en.ts`
 - [ ] T024 [US1] Події `bm_edit`, `agent_place` (шлях `menu`) у `apps/web/src/team/accounts/analytics.ts`
 

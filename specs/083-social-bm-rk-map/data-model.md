@@ -40,14 +40,16 @@
 | `id` | uuid pk | |
 | `team_id` | uuid → `teams` on delete cascade | `unique(id, team_id)` |
 | `display_account_id` | uuid not null | соц показу; FK `(display_account_id, team_id) → team_accounts(id, team_id)` |
-| `name` | text not null | 1–120 символів після `btrim`; дублікати в соці дозволені (попередження в UI) |
-| `external_id` | text null | 1–64, без пробілів; зовнішній ID БМ у Meta, вводять руками |
+| `external_id` | text not null | **ID БМ — головне поле.** 1–64 символи, без пробілів; ID БМ у Meta, вводять руками. Унікальний у просторі без регістру: `unique index (team_id, lower(external_id))` → `BM_ID_TAKEN` |
+| `name` | text null | необов'язкова, другорядна: `null` або 1–120 символів після `btrim`. Дублікати дозволені без попередження |
 | `note` | text null | 1–500 |
 | `sort_rank` | integer not null default 0 | порядок в області `'bms'` соца показу |
-| `version` | bigint not null default 1 | CAS для перейменування/видалення/показу |
+| `version` | bigint not null default 1 | CAS для зміни ID і назви, видалення, показу |
 | `created_by`, `created_at`, `updated_at` | | як у 017 |
 
 Інваріант **I-1**: `(id, display_account_id)` є в `team_account_bm_access` — складений FK, `deferrable initially deferred`.
+
+Підпис БМ в інтерфейсі — ID (на карті й у таблиці коротка форма, як у РК), назва — другим рядком, якщо є. Пошук знаходить БМ і за ID, і за назвою.
 
 Власного архіву нема (R5). Ефективно в архіві, якщо архівний соц показу.
 
@@ -159,7 +161,7 @@ free      — інакше
 - `team_account_order_scopes.scope`: check розширено до `('socials', 'agents', 'bms', 'bm_agents')`. `parent_id`: соц для `'agents'` і `'bms'`, БМ для `'bm_agents'`.
 - `team_account_content_revisions.entity_kind`: додається `'bm'`. Лічильник членства БМ росте при вході/виході РК і зміні доступу.
 - `team_account_workspace_signals.change_kind`: нове значення `'structure'`. Сигнал без вмісту, як і раніше.
-- Закритий список кодів `ACCOUNT_ANALYTICS_CODES` (shared): додаються `BM_NOT_FOUND`, `BM_ACCESS_LAST` (спроба прибрати останній доступ), `BM_DISPLAY_NOT_ACCESS` (показ у соці без доступу), `AGENT_ID_CONFLICT` уже є.
+- Закритий список кодів `ACCOUNT_ANALYTICS_CODES` (shared): додаються `BM_NOT_FOUND`, `BM_ID_TAKEN` (ID БМ уже є в просторі), `BM_ACCESS_LAST` (спроба прибрати останній доступ), `BM_DISPLAY_NOT_ACCESS` (показ у соці без доступу), `AGENT_ID_CONFLICT` уже є.
 
 ## Порядок блокувань (розширює 038)
 
