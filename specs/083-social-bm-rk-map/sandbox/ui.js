@@ -129,6 +129,10 @@ const app = {
   },
   exportJSON,
   moveRk: (id, to, via) => A.moveRk(app, id, to, via),
+  /** The mounted map or null — for QA scripts (locate, stats). */
+  get map() {
+    return map;
+  },
 };
 window.__083app = app;
 
