@@ -1025,6 +1025,39 @@ export function LaunchSession({
       ? t('launchesInvalidFields', { fields: labels.join(', ') })
       : t('launchesInvalid');
   };
+  /** The refusal of the fields as the draft stands now, or null when they pass. */
+  const fieldsRefusalFor = (config: LaunchDraft, sources: typeof draft.sources) => {
+    const parsed = parseLaunchConfig(config);
+    if (!parsed.ok) return invalidFieldsMessage(parsed.errors);
+    if (!sources) return null;
+    const waitForCatalog =
+      parsed.value.method === 'catalog' &&
+      campaignTemplate?.some(block => block.kind === 'field' && block.field === 'catalogName');
+    const preview = launchPreview(
+      parsed.value,
+      sources,
+      undefined,
+      campaignTemplate && !waitForCatalog
+        ? { blocks: campaignTemplate, maxLength: 2000 }
+        : undefined
+    );
+    return preview.ok ? null : invalidFieldsMessage(preview.errors);
+  };
+  /* «Перевірте поля: РК, Баєр, URL» is said once at the press, then follows the draft: it
+     names what is still wrong and goes away when the fields pass, as the captions under them
+     do (1.8.2 click test — it stayed after every field was filled). */
+  const fieldsRefusal = useRef<string | null>(null);
+  const showFieldsRefusal = (message: string) => {
+    fieldsRefusal.current = message;
+    setError(message);
+  };
+  useEffect(() => {
+    const shown = fieldsRefusal.current;
+    if (!shown) return;
+    const next = fieldsRefusalFor(draft.config, draft.sources);
+    fieldsRefusal.current = next;
+    setError(current => (current === shown ? next : current));
+  }, [draft.config, draft.sources]);
   const generate = async (silent = false) => {
     if (generationClick.current || generation.busy || offerDefaults.loading) return;
     if (!silent) silentRegenerations.current = 1;
@@ -1089,7 +1122,7 @@ export function LaunchSession({
     const parsed = parseLaunchConfig(draft.config);
     if (!parsed.ok) {
       generation.blocked('INVALID_INPUT');
-      setError(invalidFieldsMessage(parsed.errors));
+      showFieldsRefusal(invalidFieldsMessage(parsed.errors));
       return;
     }
     // Sources are looked up, not typed: when they are missing, look them up now
@@ -1114,7 +1147,7 @@ export function LaunchSession({
     );
     if (!preview.ok) {
       generation.blocked('INVALID_INPUT');
-      setError(invalidFieldsMessage(preview.errors));
+      showFieldsRefusal(invalidFieldsMessage(preview.errors));
       return;
     }
     if (parsed.value.method === 'catalog') {

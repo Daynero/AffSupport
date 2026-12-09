@@ -2301,6 +2301,39 @@ it.each(['section', 'outside while saving', 'save failure'] as const)(
   }
 );
 
+it('keeps every typed character of a fast search while the board crossfades (1.8.2)', async () => {
+  const { resetNavigationForTests } = await import('../apps/web/src/lib/navigation');
+  resetNavigationForTests();
+  // As a browser does: the update runs a frame later, after the old picture is taken.
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  Object.defineProperty(document, 'startViewTransition', {
+    configurable: true,
+    value: (update: () => Promise<void> | void) => {
+      let finish!: () => void;
+      const finished = new Promise<void>(resolve => {
+        finish = resolve;
+      });
+      setTimeout(() => void Promise.resolve(update()).finally(finish), 16);
+      return { finished, ready: Promise.resolve(), updateCallbackDone: finished };
+    }
+  });
+  try {
+    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
+    const box = (await screen.findByRole('searchbox', { name: 'Search' })) as HTMLInputElement;
+    for (const value of ['q', 'qa', 'qa-', 'qa-p', 'qa-pe', 'qa-per', 'qa-perc', 'qa-percy'])
+      fireEvent.change(box, { target: { value } });
+    await waitFor(() =>
+      expect(seams.list).toHaveBeenCalledWith(TEAM, { sort: 'created', search: 'qa-percy' })
+    );
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(box.value).toBe('qa-percy');
+  } finally {
+    Reflect.deleteProperty(document, 'startViewTransition');
+    Reflect.deleteProperty(document, 'visibilityState');
+    resetNavigationForTests();
+  }
+});
+
 it('keeps the date filter and reports where to find a scheduled copy', async () => {
   const { ToastContextOverride } = await import('../apps/web/src/components/toast');
   seams.edit = true;
@@ -2444,6 +2477,32 @@ it('names what is missing instead of a bare «check the value» when sources can
   ).toBeTruthy();
   expect(seams.generate).not.toHaveBeenCalled();
   expect(screen.queryByText('Check the value')).toBeNull();
+});
+
+it('drops «Check these fields» once the named field passes, as its caption does (1.8.2)', async () => {
+  seams.edit = true;
+  seams.realGeneration = true;
+  const config = launchConfig({ originalUrl: 'not a link' });
+  // The autosave stays in flight: the banner must follow the draft, not a later read.
+  seams.save.mockReturnValue(new Promise(() => {}));
+  seams.saveWorkingCopy.mockReturnValue(new Promise(() => {}));
+  seams.detail.mockResolvedValue({
+    ...detail(config.originalUrl),
+    draft: config,
+    expectedSourceSnapshot: null
+  });
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Generate launch' })).toHaveProperty(
+      'disabled',
+      false
+    )
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Generate launch' }));
+  expect(await screen.findByText('Check these fields: URL.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic URL' }));
+  await waitFor(() => expect(screen.queryByText('Check these fields: URL.')).toBeNull());
+  expect(seams.generate).not.toHaveBeenCalled();
 });
 
 it('correlates a copied regeneration preview with its new request, not the previous generation', async () => {
