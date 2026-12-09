@@ -590,9 +590,10 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         let x = A.x + (A.w - rowW) / 2;
         row.forEach((it, i) => {
           const w = (rowW * it.nr) / sumNr;
-          const r = Math.min(w * 0.465, w * 0.5 - 13, rowH * (rows.length === 1 ? 0.42 : 0.46));
-          k = Math.min(k, r / it.nr);
           const stagger = row.length > 1 ? (i % 2 ? 0.03 : -0.03) * rowH : 0;
+          // neighbours in a row and in the next row keep the gap socials push for
+          const r = Math.max(8, Math.min(w * 0.465, w * 0.5 - 13, rows.length === 1 ? rowH * 0.42 : rowH * 0.5 - 13 - Math.abs(stagger)));
+          k = Math.min(k, r / it.nr);
           place.push({ key: it.s.key, x: x + w / 2, y: y + rowH / 2 + stagger, r });
           x += w;
         });
@@ -602,11 +603,54 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
     for (const p of best.place) anchors.set(p.key, p);
     computeFit();
+    spreadAnchors(socs, A);
+  }
+  // At the readable floor (S_MIN) some socials can be larger than their
+  // slots. Grow those anchors to the real size and push them apart with the
+  // same gap and edge the physics uses, so every social can rest exactly on
+  // its anchor instead of being jostled off it.
+  function spreadAnchors(socs, A) {
+    const list = socs.map((s) => anchors.get(s.key)).filter(Boolean);
+    let grown = false;
+    socs.forEach((s) => {
+      const a = anchors.get(s.key);
+      const r = a && radiusAt(s, fitK, false);
+      if (a && r > a.r + 0.5) {
+        a.r = r;
+        grown = true;
+      }
+    });
+    if (!grown) return;
+    for (let it = 0; it < 400; it++) {
+      let moved = 0;
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const a = list[i];
+          const b = list[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy) || 0.01;
+          const ov = a.r + b.r + ROOT_GAP + 1 - dist;
+          if (ov <= 0) continue;
+          a.x -= (dx / dist) * ov * 0.5;
+          a.y -= (dy / dist) * ov * 0.5;
+          b.x += (dx / dist) * ov * 0.5;
+          b.y += (dy / dist) * ov * 0.5;
+          moved += ov;
+        }
+      }
+      for (const a of list) {
+        a.x = clampMid(a.x, A.x + a.r + 4, A.x + A.w - a.r - 4);
+        a.y = clampMid(a.y, A.y + a.r + 4, A.y + A.h - a.r - 4);
+      }
+      if (moved < 0.05) break;
+    }
   }
   // The largest scale at which every social fits its anchor. Gaps between
   // bubbles do not scale, so the radius is not proportional to the scale:
   // search for it instead of dividing.
-  const S_MIN = 0.25;
+  const S_MIN = 0.25; // below this the labels outgrow the bubbles
+  const ROOT_GAP = 24; // between socials
   const S_MAX = 2.4;
   let fitK = 1;
   function computeFit() {
@@ -851,7 +895,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         }
       }
     }
-    const gap = Pn.kind === 'root' ? 24 : (Pn.kind === 'social' ? 9 : 3) * Math.min(1, S);
+    const gap = Pn.kind === 'root' ? ROOT_GAP : (Pn.kind === 'social' ? 9 : 3) * Math.min(1, S);
     for (let it = 0; it < 3; it++) {
       for (let i = 0; i < ks.length; i++) {
         const a = ks[i];
