@@ -49,6 +49,9 @@ export async function stageAgentRuntime(destination, options = {}) {
         cwd: repositoryRoot,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'inherit'],
+        // The --long tree of a developer checkout is past 2 MB (1.8.2: 2.1 MB), and
+        // Node's 1 MB default cut it mid-string, so the parse below failed.
+        maxBuffer: 256 * 1024 * 1024,
         // npm is npm.cmd on Windows; shell resolution handles both spellings.
         shell: process.platform === 'win32'
       }
