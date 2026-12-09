@@ -8,13 +8,13 @@
 
 | Пісочниця (`store.js`) | Продукт | Примітка |
 |---|---|---|
-| `social {id, name, accessState, accessStateAt, archivedAt, sortRank}` | `team_accounts` + колонки 083 | `accessState`: `'working' \| 'selfie'` |
+| `social {id, name, note, accessState, accessStateAt, accessStateBy, archivedAt, sortRank}` | `team_accounts` + колонки 083 | `accessState`: `'working' \| 'selfie'` |
 | `bm {id, name, externalId, note, displaySocialId, sortRank}` | `team_account_bms` (`display_account_id`) | |
 | `bmAccess [{bmId, socialId, addedAt}]` | `team_account_bm_access` | інваріант I-1 в обох |
-| `rk {id, socialId, bmId, name, mark, markReason, markText, archivedAt, sortRank, balance, busy}` | `team_account_agents` (`account_id`, `agent_id`, колонки 083) | `name` у пісочниці = `agent_id` у продукті; інваріант I-2 в обох |
-| `rk.busy` / запуски | `team_agent_runs` + `private.team_launch_assignments` → зайнятість 038 | у пісочниці — ручне поле |
+| `rk {id, socialId, bmId, name, externalId, mark, markReason, markText, markAt, busy, tags, archivedAt, sortRank}` | `team_account_agents` (`account_id`, `agent_id`, колонки 083) | `name` у пісочниці = `agent_id` у продукті; інваріант I-2 в обох |
+| `rk.busy` + `runs [{rkId, text, marker, active, startedAt, endedAt}]` | `team_agent_runs` + `private.team_launch_assignments` → зайнятість 038 | у пісочниці запуск має `active` і лишається після завершення |
 | `markEvents` | `team_account_agent_mark_events` | |
-| `structureEvents` | `team_account_structure_events` | ті самі `kind` |
+| `structureEvents` | `team_account_structure_events` | назви `kind` різняться, див. нижче |
 | `purchase {…, items}` | `team_account_purchases` + `team_account_purchase_items` | партія = ≥2 items |
 | `shops`, `accountTypes` | `team_account_shops`, `team_account_types` | |
 | `finance [{rkId, date, metric, amountCents}]` | `team_agent_finance_values` (USD) | |
@@ -53,3 +53,20 @@
 - `map.js`: фізика, малювання, жести — у `apps/web/src/team/accounts/map/` як модуль без React (R17).
 - Формули A1–A8 пісочниці → `packages/shared/src/team/account-insights.ts` (R13). Фікстура пісочниці (демо-дані) → тестова фікстура з очікуваними відповідями (SC-008).
 - Тексти інтерфейсу пісочниці → ключі локалей `apps/web/src/locales/uk.ts` і `en.ts` (українська — джерело).
+
+## Звірка з `sandbox/CONTRACT.md` v1 (T001, 2026-12-09)
+
+Модель збігається: сутності, інваріанти I-1 і I-2, похідний показ (`setBmHome` = один `display_moved`), партія як покупка з ≥2 елементами, ціни в центах, фінанси USD. Розбіжності й що з ними робити:
+
+| # | Пісочниця | Продукт | Рішення |
+|---|---|---|---|
+| 1 | Партія: +1 цент першим елементам **за порядком `items`** | Таблиця елементів не має порядку; +1 цент першим за `(kind, id)` (R10) | Пісочниця сортує `items` за `(kind, id)` у `sel.purchaseShare()`. `analytics.js` уже так рахує. Попрошено bm-core |
+| 2 | Назва соца 1–120, дублі дозволено | `team_accounts.name` 1–40, без `[` `]`, унікальна без регістру в просторі (мітки задач `v31-434` мусять вказувати на один соц) | Пісочниця: ті самі межі й `NAME_TAKEN`. Попрошено bm-core |
+| 3 | Назва РК 1–120, з пробілами («РК 01») | `agent_id` 1–64, без пробілів, унікальний у соці | Пісочниця: ті самі межі. Демо-назви без пробілів (`rk-01`). Попрошено bm-core |
+| 4 | Назва БМ 1–120 | `team_account_bms.name` 1–80 (data-model) | Продукт бере 120: БМ не потрапляє в мітки, довша назва нічого не ламає. Правка data-model і db-schema |
+| 5 | Код `AGENT_ID_TAKEN` | Наявний код 038 `AGENT_ID_CONFLICT` | Лише назва коду; UI мапить. Без змін |
+| 6 | `rk_moved`, `rk_archived/restored`, `social_archived/restored`, `bm_deleted` з `name` | `agent_moved`; архів пишеться в `team_account_lifecycle_events` 038; назв у журналі нема (R9) | Без змін: пісочниця локальна, назва в історії там не витікає. У продукті історія бере поточні назви |
+| 7 | `display_moved` / `bm_transferred` мають `rkIds` | Один рядок на БМ; РК дістаються запитом за `bm_id` на момент події | Продукт: додати в історію РК записи БМ, у якому РК був на той час (через `agent_moved` і `bm_created`) |
+| 8 | `restoreSocial`: переїхалі БМ лишаються, де є | Undo архіву в тості повертає показ за квитанцією (R6) | Узгоджено: «Відновити» в тості = `undo()` пісочниці (повертає все); окреме «Відновити соц» з архіву — без повернення показу. Так само в продукті |
+| 9 | Позначка: `markAt`, `markText` | `marked_at`, `mark_note` | Лише назви полів |
+| 10 | `everRunning` = є `run` | Є запуск 017/044 | Обидва + `busy` + спенд > 0 (`analytics.js`) |

@@ -40,7 +40,7 @@
 | `id` | uuid pk | |
 | `team_id` | uuid → `teams` on delete cascade | `unique(id, team_id)` |
 | `display_account_id` | uuid not null | соц показу; FK `(display_account_id, team_id) → team_accounts(id, team_id)` |
-| `name` | text not null | 1–80 символів після `btrim`; дублікати в соці дозволені (попередження в UI) |
+| `name` | text not null | 1–120 символів після `btrim`; дублікати в соці дозволені (попередження в UI) |
 | `external_id` | text null | 1–64, без пробілів; зовнішній ID БМ у Meta, вводять руками |
 | `note` | text null | 1–500 |
 | `sort_rank` | integer not null default 0 | порядок в області `'bms'` соца показу |

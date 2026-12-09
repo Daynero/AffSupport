@@ -102,30 +102,33 @@ interface TeamAccountInsightFact {
   agentRowId: string;
   accountId: string;
   bmId: string | null;
-  purchaseId: string | null;          // покупка РК; якщо нема — покупка БМ, потім соца (FR «рівень покупки»)
+  // успадковуються РК → БМ → соц («рівень, де покупку записано»)
   purchaseLevel: 'agent' | 'bm' | 'social' | null;
-  priceShareCents: number | null;     // частка в партії (R10); лише при purchaseLevel = 'agent' —
-                                      // ціну БМ чи соца на РК не ділимо, вона рахується на своєму рівні
-  currency: string | null;
   shopId: string | null;
   accountTypeId: string | null;
-  purchasedOn: string | null;
-  bornOn: string;                     // purchasedOn ?? starts_on/created_at РК
-  bornApprox: boolean;                // true, якщо покупки нема (US6-6)
+  // лише ВЛАСНА покупка РК: ціну, дату й гарантію БМ чи соца на РК не переносимо
+  purchaseId: string | null;
+  priceShareCents: number | null;     // частка в партії (R10)
+  currency: string | null;
+  purchasedOn: string | null;         // YYYY-MM-DD
   warrantyDays: number | null;
-  firstBanAt: string | null;          // перша mark_event disabled·ban
-  archivedAt: string | null;
+  bornOn: string;                     // purchasedOn ?? день створення РК
+  bornApprox: boolean;                // true без власної дати покупки (US6-6)
+  firstBanOn: string | null;          // перша mark_event disabled·ban, день у p_timezone
+  markedOn: string | null;            // день поточної позначки
+  archivedOn: string | null;          // свій або ефективний архів
   mark: 'disabled' | 'inactive' | null;
   markReason: string | null;
-  everRunning: boolean;               // мав запуск 017/044
+  everRunning: boolean;               // був запуск 017/044, зайнятість або спенд > 0
   spendInRangeCents: number | null;   // null = нема жодного значення, не 0
   spendLifetimeCents: number | null;
   balanceAtBanCents: number | null;   // останній баланс ≤ дня бану
-  financeCurrency: 'USD';
 }
 ```
 
-Плюс по БМ: `{ bmId, purchaseId, priceShareCents, currency, agentCount }` — для A5 «порожні БМ і їхня ціна».
+Плюс `bms: { bmId, accountId, purchaseId, priceShareCents, currency, purchasedOn, agentCount, archivedOn }[]` (A5 «порожні БМ»), `purchases[]` (без елементів-соців і БМ ціни не ділимо), `spendByMonthCents: Record<'YYYY-MM', number>` у межах періоду (A8).
+
+Форма фактів збігається з `factsFromState()` у `sandbox/analytics.js`. Формули над ними — `answer()` звідти ж; у продукті вони переїжджають у `account-insights.ts` без змін логіки.
 
 Формули A1–A8 — `packages/shared/src/team/account-insights.ts` (R13). Кожна відповідь повертає `counted`, `excluded: { noPurchase, noFinance, otherCurrency }`.
 

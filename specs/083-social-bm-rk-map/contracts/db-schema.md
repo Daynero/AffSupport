@@ -22,7 +22,7 @@ create table public.team_account_bms (
   id uuid primary key default gen_random_uuid(),
   team_id uuid not null references public.teams on delete cascade,
   display_account_id uuid not null,
-  name text not null check (char_length(btrim(name)) between 1 and 80 and name = btrim(name)),
+  name text not null check (char_length(btrim(name)) between 1 and 120 and name = btrim(name)),
   external_id text check (external_id is null or (char_length(external_id) between 1 and 64 and external_id !~ '\s')),
   note text check (note is null or char_length(note) between 1 and 500),
   sort_rank integer not null default 0,
