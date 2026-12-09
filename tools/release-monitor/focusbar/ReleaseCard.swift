@@ -1,15 +1,15 @@
 // Soty release progress for FocusBar. Copied in by tools/release-monitor/focusbar/sync.sh
 // from the AffSupport repository; edit it there, not in FocusBar.
 import AppKit
+import Core
 import ReleaseStatusCore
 import SwiftUI
 import UserNotifications
 
 /// What happened to each notification, for when one does not arrive:
-/// `~/Library/Application Support/FocusBar/notify.log`, kept under 256 KB.
+/// `notify.log` in FocusBar's data directory, kept under 256 KB.
 enum NotifyLog {
-    static let url = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
-        .appendingPathComponent("FocusBar/notify.log")
+    static let url = AppData.directory.appendingPathComponent("notify.log")
     static func write(_ line: String) {
         let text = ISO8601DateFormatter().string(from:Date()) + " " + line + "\n"
         let fm = FileManager.default
