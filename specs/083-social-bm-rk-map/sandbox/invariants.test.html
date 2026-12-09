@@ -54,9 +54,11 @@ const RUNS = Number(params.get('runs') || 24);
 const STEPS = Number(params.get('steps') || 300);
 const UNDO_CAP = 100;
 const LEGACY_DROP = new Set(['createdBy', 'startedBy', 'endedBy']);
+const flipCaseOf = v => [...String(v)].map(ch => (ch === ch.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase())).join('');
 const STATS = {}; // op → { ok, err: { code: n } }
 const tally = (op, code) => { const t = (STATS[op] ||= { ok: 0, err: {} }); if (code) t.err[code] = (t.err[code] || 0) + 1; else t.ok++; };
 const DEMO = params.get('demo') || 'small';
+const SHRINK = params.get('shrink') !== '0'; // ?shrink=0 reports the failure at once, without delta debugging
 
 function mulberry32(a) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -98,6 +100,13 @@ function checkInvariants(s) {
       if (ids.has(x.id)) bad.push(`I-3: id ${x.id} повторюється`);
       ids.add(x.id);
     }
+  }
+  const bmIds = new Set();
+  for (const b of s.bms || []) {
+    const v = b.externalId;
+    if (typeof v !== 'string' || !v || /\s/.test(v) || [...v].length > 64) bad.push(`I-6: БМ ${b.id} без коректного ID`);
+    else if (bmIds.has(v.toLowerCase())) bad.push(`I-6: ID БМ ${v} повторюється`);
+    else bmIds.add(v.toLowerCase());
   }
   const soc = new Map((s.socials || []).map(x => [x.id, x]));
   const bm = new Map((s.bms || []).map(x => [x.id, x]));
@@ -220,6 +229,21 @@ function makeGen(rng) {
     return p + '-' + (++nameN);
   };
   const live = (s, c) => (s[c] || []).filter(x => !x.archivedAt);
+  // BM ID (v1.4): required, 1–64 without whitespace, unique in the space without case.
+  let bmIdN = 0;
+  const flipCase = v => [...v].map(ch => (ch === ch.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase())).join('');
+  const bmId = s => {
+    const u = rng();
+    const ids = (s.bms || []).map(b => b.externalId).filter(Boolean);
+    if (u < 0.07 && ids.length) return { v: flipCase(pick(ids)), expect: 'BM_ID_TAKEN' };
+    if (u < 0.11) return { v: 'bm ' + (++bmIdN), expect: 'BM_ID_INVALID' };
+    if (u < 0.14) return { v: 'B'.repeat(65), expect: 'BM_ID_INVALID' };
+    if (u < 0.17) return { v: pick(['', '   ', undefined]), expect: 'BM_ID_REQUIRED' };
+    if (u < 0.20) return { v: '  Bm' + (++bmIdN) + 'x  ' }; // trimmed, still valid
+    if (u < 0.22) return { v: 'b'.repeat(60) + String(++bmIdN).padStart(4, '0').slice(-4) }; // exactly 64
+    return { v: 'Bm' + (++bmIdN) + 'x' + int(100, 999) };
+  };
+  const bmName = (s) => (chance(0.25) ? pick(['', undefined]) : name('bm', s, s.bms));
 
   const targets = s => [
     ...(s.socials || []).map(x => ({ kind: 'social', id: x.id })),
@@ -253,10 +277,10 @@ function makeGen(rng) {
     restoreSocial: [2, s => { const x = pick((s.socials || []).filter(x => x.archivedAt)); return x && ['restoreSocial', [x.id]]; }],
     deleteSocial: [1, s => { const x = pick(s.socials || []); return x && ['deleteSocial', [x.id, { cascade: chance(0.6) }]]; }],
     reorderSocials: [1, s => { const ids = (s.socials || []).map(x => x.id); return ids.length > 1 && ['reorderSocials', [shuffle(ids)]]; }],
-    createBm: [6, s => { const x = pick(chance(0.9) ? live(s, 'socials') : s.socials || []); return x && ['createBm', [{ name: name('bm', s, s.bms), socialId: x.id, externalId: chance(0.3) ? String(int(1e9, 9e9)) : undefined }]]; }],
-    updateBm: [2, s => { const x = pick(s.bms || []); return x && ['updateBm', [x.id, { name: name('bm', s, s.bms), note: chance(0.3) ? 'нотатка' : undefined }]]; }],
+    createBm: [6, s => { const x = pick(chance(0.9) ? live(s, 'socials') : s.socials || []); if (!x) return null; const id = bmId(s); const r = ['createBm', [{ name: bmName(s), socialId: x.id, externalId: id.v }]]; if (id.expect && x.archivedAt == null) r.push({ expect: id.expect }); return r; }],
+    updateBm: [2, s => { const x = pick(s.bms || []); if (!x) return null; const patch = { name: bmName(s), note: chance(0.3) ? 'нотатка' : undefined }; let expect; if (chance(0.4)) { const id = bmId(s); patch.externalId = id.v; expect = id.expect; if (expect === 'BM_ID_TAKEN' && String(id.v).toLowerCase() === String(x.externalId).toLowerCase()) expect = undefined; if (expect === 'BM_ID_REQUIRED' && id.v === undefined) expect = undefined; if (expect) delete patch.name; } const r = ['updateBm', [x.id, patch]]; if (expect) r.push({ expect }); return r; }],
     deleteBm: [2, s => { const x = pick(s.bms || []); return x && ['deleteBm', [x.id]]; }],
-    shareBm: [5, s => { const b = pick(s.bms || []), x = pick(s.socials || []); return b && x && ['shareBm', [b.id, x.id, { show: chance(0.3) }]]; }],
+    shareBm: [5, s => { const b = pick(s.bms || []), x = pick(s.socials || []); return b && x && ['shareBm', [b.id, x.id]]; }],
     unshareBm: [3, s => { const a = pick(s.bmAccess || []); return a && ['unshareBm', [a.bmId, a.socialId]]; }],
     setBmHome: [6, s => {
       const b = pick(s.bms || []); if (!b) return null;
@@ -324,6 +348,7 @@ function makeGen(rng) {
     if (u < 0.14) return { meta: 'redo' };
     if (u < 0.16) return { meta: 'roundtrip' };
     if (u < 0.165) return { meta: 'legacyImport' };
+    if (u < 0.168) return { meta: 'legacyBmId' };
     if (u < 0.17) return { meta: 'badImport', text: pick(['', 'not json', '{"format":"other"}', '{"format":"soty-083-sandbox","schema":99,"state":{}}']) };
     if (u < 0.22) return { meta: 'transact', ops: Array.from({ length: int(2, 3) }, () => one(s)) };
     return { op: one(s) };
@@ -369,7 +394,7 @@ function execute({ startDemo, steps, gen, replay, stopAt }) {
         entry = replay[i];
       } else {
         entry = gen(beforeState);
-        if (entry.op) entry = { op: [entry.op[0], al.enc(entry.op[1])], ...(entry.op[2] ? { typo: entry.op[2].typo } : {}) };
+        if (entry.op) entry = { op: [entry.op[0], al.enc(entry.op[1])], ...(entry.op[2]?.typo ? { typo: entry.op[2].typo } : {}), ...(entry.op[2]?.expect ? { expect: entry.op[2].expect } : {}) };
         if (entry.meta === 'transact') entry = { meta: 'transact', ops: entry.ops.map(([o, a]) => [o, al.enc(a)]) };
       }
       events = [];
@@ -412,6 +437,27 @@ function execute({ startDemo, steps, gen, replay, stopAt }) {
           const walk = (v, path) => { if (Array.isArray(v)) v.forEach((y, j) => walk(y, path + '[' + j + ']')); else if (v && typeof v === 'object') for (const [k, y] of Object.entries(v)) { if (LEGACY_DROP.has(k) && y !== null) leftovers.push(path + '.' + k); walk(y, path + '.' + k); } };
           walk(got, 'state');
           if (leftovers.length) fail(i, 'legacyImport', `після старого експорту поле не null: ${leftovers[0]}`);
+        } else if (entry.meta === 'legacyBmId') {
+          label = 'importJSON(старий експорт: БМ без ID і з дублем)';
+          const o = JSON.parse(store.exportJSON());
+          const bms = o.state.bms || [];
+          const broken = new Set();
+          bms.forEach((b, j) => {
+            if (j % 3 === 0) { delete b.externalId; broken.add(b.id); }
+            else if (j % 3 === 1) { b.externalId = ''; broken.add(b.id); }
+          });
+          const touched = new Set(broken);
+          if (bms.length >= 3) { bms[2].externalId = flipCaseOf(bms[bms.length - 1].externalId || 'dup'); touched.add(bms[2].id); }
+          const res = store.importJSON(JSON.stringify(o));
+          const got = JSON.parse(snap());
+          const mig = new Set((res && res.migrated || []).map(m => m.bmId));
+          for (const id of broken) if (!mig.has(id)) fail(i, 'legacyBmId', `БМ ${id} без ID не потрапив у migrated`);
+          const B0 = JSON.parse(before);
+          const keepIds = new Map((B0.bms || []).filter(b => !touched.has(b.id) && !mig.has(b.id)).map(b => [b.id, b.externalId]));
+          for (const b of got.bms || []) if (keepIds.has(b.id) && keepIds.get(b.id) !== b.externalId) fail(i, 'legacyBmId', `коректний ID БМ ${b.id} змінено`);
+          const drop = v => { if (Array.isArray(v)) return v.map(drop); if (v && typeof v === 'object') { const x = {}; for (const [k, y] of Object.entries(v)) if (k !== 'externalId' && k !== 'note') x[k] = drop(y); return x; } return v; };
+          if (canon(drop(got.bms || [])) !== canon(drop(B0.bms || []))) fail(i, 'legacyBmId', 'імпорт без ID змінив у БМ щось, крім ID і нотатки');
+          if (canon(drop({ ...got, bms: [] })) !== canon(drop({ ...B0, bms: [] }))) fail(i, 'legacyBmId', 'імпорт без ID змінив щось поза БМ');
         } else if (entry.meta === 'badImport') {
           label = 'importJSON(' + JSON.stringify(entry.text).slice(0, 40) + ')';
           store.importJSON(entry.text);
@@ -448,9 +494,13 @@ function execute({ startDemo, steps, gen, replay, stopAt }) {
         } else if (after !== before) fail(i, 'silentChange', `${label} змінив стан без події store`, { diff: firstDiff(before, after) });
       }
 
+      if (!failure && entry.expect && !entry.typo) {
+        if (!threw) fail(i, 'bmId', `${label}: поганий ID БМ прийнято, очікувалось ${entry.expect}`);
+        else if (threw.code !== entry.expect) fail(i, 'bmId', `${label}: очікувалось ${entry.expect}, отримано ${threw.code}`);
+      }
       if (!failure && entry.typo) {
         if (!threw) fail(i, 'unknownField', `${label} прийняв невідоме поле «${entry.typo}»`);
-        else if (threw.code !== 'INVALID_VALUE' && !['NAME_REQUIRED', 'NAME_TOO_LONG', 'NAME_TAKEN', 'NOT_FOUND', 'ARCHIVED', 'BM_SOCIAL_MISMATCH', 'AGENT_ID_TAKEN', 'INVALID_AMOUNT', 'INVALID_DATE', 'INVALID_URL', 'INVALID_WARRANTY'].includes(threw.code)) warnings.add(`${label} з невідомим полем → ${threw.code}`);
+        else if (threw.code !== 'INVALID_VALUE' && !['NAME_REQUIRED', 'NAME_TOO_LONG', 'NAME_TAKEN', 'BM_ID_REQUIRED', 'BM_ID_INVALID', 'BM_ID_TAKEN', 'NOT_FOUND', 'ARCHIVED', 'BM_SOCIAL_MISMATCH', 'AGENT_ID_TAKEN', 'INVALID_AMOUNT', 'INVALID_DATE', 'INVALID_URL', 'INVALID_WARRANTY'].includes(threw.code)) warnings.add(`${label} з невідомим полем → ${threw.code}`);
       }
       if (!failure && threw && threw.code === 'NAME_TOO_LONG' && entry.op) {
         const LIMIT = { createSocial: 40, updateSocial: 40, createRk: 64, updateRk: 64, createBm: 120, updateBm: 120 }[entry.op[0]];
@@ -584,6 +634,8 @@ function reproCode(trace) {
     else if (e.meta === 'roundtrip') lines.push('store.importJSON(store.exportJSON());' + tail);
     else if (e.meta === 'badImport') lines.push(`store.importJSON(${JSON.stringify(e.text)});` + tail);
     else if (e.meta === 'legacyImport') lines.push("{ const o = JSON.parse(store.exportJSON()); const drop = new Set(['createdBy','startedBy','endedBy']); const strip = v => Array.isArray(v) ? v.map(strip) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !drop.has(k)).map(([k, y]) => [k, strip(y)])) : v; o.state = strip(o.state); store.importJSON(JSON.stringify(o)); }" + tail);
+    else if (e.meta === 'legacyBmId') lines.push("{ const o = JSON.parse(store.exportJSON()); const b = o.state.bms || []; b.forEach((x, j) => { if (j % 3 === 0) delete x.externalId; else if (j % 3 === 1) x.externalId = ''; }); if (b.length >= 3) b[2].externalId = [...String(b[b.length - 1].externalId || 'dup')].map(c => c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()).join(''); console.log(store.importJSON(JSON.stringify(o)).migrated); }" + tail);
+    else if (e.meta) lines.push(`// ${e.meta}` + tail);
     else if (e.meta === 'transact') lines.push(t(`store.transact('combo', () => { ${e.ops.map(call).join('; ')}; })`) + tail);
     else lines.push(t(call(e.op)) + tail);
   }
@@ -608,7 +660,7 @@ for (let run = 0; run < RUNS; run++) {
   if (r.failure) {
     $('progress').textContent = `Зменшую відтворення (зерно ${seed})…`;
     await tick();
-    const small = await shrink(r.trace.slice(0, r.failure.step + 1), r.failure.check);
+    const small = SHRINK ? await shrink(r.trace.slice(0, r.failure.step + 1), r.failure.check) : r.trace.slice(0, r.failure.step + 1);
     const again = execute({ startDemo: small[0].demo, replay: small });
     const f = again.failure || r.failure;
     failures.push({ seed, startDemo, ...f, steps: small.length - 1, code: reproCode(small) });
