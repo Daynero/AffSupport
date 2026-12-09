@@ -253,6 +253,18 @@ code,
   font-weight: var(--weight-label);
   margin-right: var(--space-1);
 }
+.bar-view {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+/* a narrower screen keeps the top bar on one line: «Резерв» */
+@media (max-width: 1239px) {
+  .sw-long {
+    display: none;
+  }
+}
 .bar-acts {
   display: flex;
   gap: var(--space-1-5);
@@ -2271,6 +2283,11 @@ body.has-modal .toast.is-on {
   }
   .bar-top .grow {
     display: none;
+  }
+  .bar-top .bar-view {
+    grid-column: 1 / -1;
+    flex-wrap: nowrap;
+    gap: var(--space-5);
   }
   #addBtn span {
     display: none;
