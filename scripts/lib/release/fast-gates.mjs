@@ -94,6 +94,26 @@ const PRETTIER_FILES = new Set([
 const ESLINT_ROOTS = ['apps/', 'packages/', 'tests/', 'scripts/'];
 const ESLINT_EXTENSIONS = /\.(?:[cm]?js|jsx|tsx?)$/u;
 
+/**
+ * The environment the gates run in: the caller's, with the temporary directory
+ * on the internal disk.
+ *
+ * The release worker's TMPDIR points at the external release volume (a USB
+ * disk), where the build and the packages want their space. Tests that write
+ * and fsync temporary files there ran into their own timeouts and failed
+ * gate:static twice in 1.8.2 (release-runner-flow-early, web-publish-contract);
+ * every other gate step the adapter runs already sets `/tmp` for the same
+ * reason. Set here rather than at each caller, so the release step and
+ * `scripts/release-preflight.mjs` cannot disagree. Windows keeps its own.
+ *
+ * @param {NodeJS.ProcessEnv} env
+ * @param {NodeJS.Platform} [platform]
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function fastGatesEnv(env, platform = process.platform) {
+  return platform === 'win32' ? env : { ...env, TMPDIR: '/tmp' };
+}
+
 /** Bump when what a cached pass means changes. */
 const CACHE_VERSION = 1;
 
@@ -216,12 +236,13 @@ export async function runFastGates({
   sourceSha,
   gateIds,
   cacheDirectory = null,
-  env = process.env,
+  env: callerEnv = process.env,
   base: givenBase = undefined,
   staticTimeoutMs = 30 * 60_000,
   runner = runCommand,
   onCheck = () => {}
 }) {
+  const env = fastGatesEnv(callerEnv);
   const key = cacheKey(sourceSha, gateIds);
   const cacheFile = cacheDirectory ? path.join(cacheDirectory, `${key}.json`) : null;
   if (cacheFile && existsSync(cacheFile)) {

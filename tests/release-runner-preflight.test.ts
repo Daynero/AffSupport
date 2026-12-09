@@ -20,6 +20,7 @@ import {
   DEFERRED_FAST_GATES,
   eslintTargets,
   failedGateOf,
+  fastGatesEnv,
   preflightGateIds,
   prettierTargets,
   runFastGates,
@@ -181,6 +182,36 @@ describe('release preflight: CI fast gates', () => {
     const invoked = gateIdsFor(args.form as 'fast', args.gates);
     expect(invoked).not.toContain('suite');
     expect([...invoked].sort()).toEqual([...(await preflightGateIds())].sort());
+  });
+
+  it('runs the gates with TMPDIR on the internal disk, whatever the worker was given', async () => {
+    // The worker's TMPDIR is the USB release volume; the suite's fsyncs there
+    // ran into their own timeouts and failed gate:static twice in 1.8.2.
+    const directory = await mkdtemp(join(tmpdir(), 'preflight-gates-env-'));
+    try {
+      const seen: NodeJS.ProcessEnv[] = [];
+      const result = await runFastGates({
+        cwd: directory,
+        sourceSha: 'a'.repeat(40),
+        base: null,
+        gateIds: ['format'],
+        env: { TMPDIR: '/Volumes/Release/tmp', SOTY_KEEP: '1' },
+        runner: async (_command: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
+          seen.push(options.env);
+          return { ok: true, output: '', durationMs: 1 };
+        }
+      });
+      expect(result.ok).toBe(true);
+      expect(seen.length).toBeGreaterThan(0);
+      for (const env of seen) {
+        expect(env.SOTY_KEEP).toBe('1');
+        if (process.platform !== 'win32') expect(env.TMPDIR).toBe('/tmp');
+      }
+    } finally {
+      await removeTemporaryDirectory(directory);
+    }
+    expect(fastGatesEnv({ TMPDIR: '/Volumes/Release/tmp' }, 'darwin').TMPDIR).toBe('/tmp');
+    expect(fastGatesEnv({ TMPDIR: 'C:\\Temp' }, 'win32').TMPDIR).toBe('C:\\Temp');
   });
 
   it('narrows changed files to what format:check and lint cover', () => {
