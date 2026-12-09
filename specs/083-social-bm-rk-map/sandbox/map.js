@@ -261,20 +261,18 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const anchors = new Map();
-  // Space a panel covers on the host's edges; socials are laid out in the rest.
+  // Space a panel or a sheet covers on the host's edges. It lies over the
+  // map: the layout does not move for it (owner, 09.12). Only the centre of
+  // a zoom step, zoomTo() and the keyboard's «bring into view» count it.
   let inset = { top: 0, right: 0, bottom: 0, left: 0 };
-  const area = () => {
-    const l = clamp(inset.left, 0, Math.max(0, W - 160));
-    const r = clamp(inset.right, 0, Math.max(0, W - 160 - l));
-    const t = narrow ? inset.top : clamp(inset.top, 0, Math.max(0, H - 160));
-    const b = narrow ? 0 : clamp(inset.bottom, 0, Math.max(0, H - 160 - t));
-    return { x: l, y: t, w: W - l - r, h: H - t - b };
-  };
+  const area = () => ({ x: 0, y: 0, w: W, h: H });
   const root = { kind: 'root', key: 'root', kids: [], x: 0, y: 0, r: 1e6, parent: null };
   const nodes = [];
   const byKey = new Map();
   const listeners = new Map();
-  const cam = { x: 0, y: 0, k: 1, tx: 0, ty: 0, tk: 1, target: null };
+  // `anchor`: a world point pinned to a screen point while the scale eases
+  // (zoom around the cursor). `target`: a bubble the camera follows (zoomTo).
+  const cam = { x: 0, y: 0, k: 1, tx: 0, ty: 0, tk: 1, target: null, anchor: null };
   let focusNode = null;
   let kbMove = null; // { node, targets, i }
   let raf = 0;
@@ -282,6 +280,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   let lastActive = performance.now();
   let calm = 0;
   let frames = [];
+  // Opt-in frame breakdown for measuring (map.profile(true)); off costs nothing.
+  let prof = null;
+  let pairs = 0; // collision pairs examined this frame
   let destroyed = false;
   let relayoutAt = 0;
   const pointers = new Map();
@@ -300,7 +301,36 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   };
   const visibleSocials = () => root.kids.filter((k) => !k.hid);
   const FS = () => clamp(S, 0.92, 1.45) / Math.max(1, cam.k * 0.7);
-  const F = (w, px) => `${w} ${(px * FS()).toFixed(2)}px ${FONT}`;
+  // The type size follows the scale and the zoom, so during any camera or
+  // layout move it differs every frame. Measuring each label at each size
+  // was most of a frame (measureText: 626 of 984 ms of script while a panel
+  // opened). An advance width is linear in the size: measure once at 100 px.
+  let fontW = 500;
+  let fontPx = 10;
+  function setFont(w, px) {
+    fontW = w;
+    fontPx = px;
+    ctx.font = `${w} ${px.toFixed(2)}px ${FONT}`;
+  }
+  const font = (w, px) => setFont(w, px * FS());
+  const widths = new Map();
+  let mctx = null;
+  let mW = 0;
+  function tw(text) {
+    const key = fontW + '|' + text;
+    let w = widths.get(key);
+    if (w === undefined) {
+      if (!mctx) mctx = document.createElement('canvas').getContext('2d');
+      if (mW !== fontW) {
+        mctx.font = `${fontW} 100px ${FONT}`;
+        mW = fontW;
+      }
+      w = mctx.measureText(text).width / 100;
+      if (widths.size > 8000) widths.clear();
+      widths.set(key, w);
+    }
+    return w * fontPx;
+  }
 
   /* ---- node bookkeeping */
   function mk(kind, key, id, parent) {
@@ -731,15 +761,21 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const wasNarrow = narrow;
     narrow = w < NARROW;
     if (w === W && h === H && wasNarrow === narrow) return;
+    // the view keeps its place relative to the map: the overview stays the overview
+    const fx = W ? w / W : 1;
+    const fy = H ? h / H : 1;
+    cam.x = w / 2 + (W ? cam.x - W / 2 : 0) * fx;
+    cam.tx = w / 2 + (W ? cam.tx - W / 2 : 0) * fx;
+    cam.y = h / 2 + (H ? cam.y - H / 2 : 0) * fy;
+    cam.ty = h / 2 + (H ? cam.ty - H / 2 : 0) * fy;
+    cam.anchor = null;
     W = w;
     H = h;
     cv.width = Math.max(1, Math.round(W * DPR));
     cv.height = Math.max(1, Math.round(H * DPR));
-    if (!cam.target) {
-      cam.x = cam.tx = W / 2;
-      cam.y = cam.ty = H / 2;
-    }
     relayout();
+    clampCam(true);
+    syncTouch();
     wakeLoop();
   }
 
@@ -915,6 +951,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         const a = ks[i];
         for (let j = i + 1; j < ks.length; j++) {
           const b = ks[j];
+          pairs++;
           if ((moving(a) && canEnter(a, b) && !(a.seek && a.seekNext !== b)) || (moving(b) && canEnter(b, a) && !(b.seek && b.seekNext !== a))) continue;
           // Socials on their way to a new place (resize, panel, new social) pass
           // through each other; pushing would jam them in the wrong order.
@@ -1127,16 +1164,29 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (cam.target) {
       const A = viewArea();
       const fr = frameOf(cam.target, A);
-      const want = clamp((Math.min(A.w, A.h) * 0.38) / Math.max(20, fr.r * fr.sc), 1, 8);
+      const want = clamp((Math.min(A.w, A.h) * 0.38) / Math.max(20, fr.r * fr.sc), 1, kMax());
       if (Math.abs(want - cam.tk) / cam.tk > 0.06) cam.tk = want;
       cam.tx = cam.target.x - (A.x + A.w / 2 - W / 2) / cam.tk;
       cam.ty = cam.target.y - (A.y + A.h / 2 - H / 2) / cam.tk;
     }
-    const ease = RM ? 1 : 0.12; // exponential ease-out: 90 % in ~0.3 s, 99 % in ~0.6 s
+    // exponential ease-out: 90 % in ~0.3 s; a zoom step under the cursor a little brisker
+    const ease = RM ? 1 : cam.anchor ? 0.2 : 0.12;
     const dk = (cam.tk - cam.k) * ease;
     cam.k += dk;
-    cam.x += (cam.tx - cam.x) * ease;
-    cam.y += (cam.ty - cam.y) * ease;
+    if (cam.anchor) {
+      // the world point under the cursor stays under the cursor at every frame
+      const a = cam.anchor;
+      const b = bounds();
+      cam.x = cam.tx = clampMid(a.wx - (a.sx - W / 2) / cam.k, b.x0, b.x1);
+      cam.y = cam.ty = clampMid(a.wy - (a.sy - H / 2) / cam.k, b.y0, b.y1);
+      if (Math.abs(cam.tk - cam.k) < 0.0005 * cam.tk) {
+        cam.k = cam.tk;
+        cam.anchor = null;
+      }
+    } else {
+      cam.x += (cam.tx - cam.x) * ease;
+      cam.y += (cam.ty - cam.y) * ease;
+    }
     e += Math.abs(dk) * 50 + Math.abs(cam.tx - cam.x) + Math.abs(cam.ty - cam.y);
     if (T - relayoutAt > 500) relayout();
     e += parts.length + ripples.length;
@@ -1219,17 +1269,17 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   const BM_PREFIX = /^(бм|bm)[\s\-_.:#№]+/iu;
   const SOC_PREFIX = /^(соц|soc)[\s\-_.:#№]+/iu;
   function mapName(name, maxW, prefix = BM_PREFIX) {
-    if (ctx.measureText(name).width <= maxW) return name;
+    if (tw(name) <= maxW) return name;
     const bare = name.replace(prefix, '');
     return fitText(bare || name, maxW);
   }
   function fitText(text, maxW) {
-    if (ctx.measureText(text).width <= maxW) return text;
+    if (tw(text) <= maxW) return text;
     let lo = 0;
     let hi = text.length;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (ctx.measureText(text.slice(0, mid) + '…').width <= maxW) lo = mid;
+      if (tw(text.slice(0, mid) + '…') <= maxW) lo = mid;
       else hi = mid - 1;
     }
     return lo ? text.slice(0, lo) + '…' : '…';
@@ -1253,15 +1303,15 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     return clampMid(x, left + w / 2, right - w / 2);
   }
   function chipsText(x, y, list) {
-    ctx.font = F(500, 10.5);
+    font(500, 10.5);
     const f = FS();
     let w = 0;
     const KEY = 6 * f; // key icon size in a chip
     const lead = (p) => (p.key ? KEY * 1.7 + 4 * f : p.dot ? 9 * f : 0);
     const ws = list.map((p) => {
-      const tw = ctx.measureText(p.t).width + lead(p);
-      w += tw;
-      return tw;
+      const pw = tw(p.t) + lead(p);
+      w += pw;
+      return pw;
     });
     w += (list.length - 1) * 8 * f;
     let cx = keepIn(x, w) - w / 2;
@@ -1392,7 +1442,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (showName) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = `600 ${Math.min(R * 0.36, 11 / cam.k).toFixed(2)}px ${FONT}`;
+      setFont(600, Math.min(R * 0.36, 11 / cam.k));
       ctx.fillStyle = st === 'running' ? P.icon.running : css(P.ink);
       ctx.fillText(fitText(sel.rkShort(nd.data), R * 1.6), 0, R * 0.38);
     }
@@ -1410,7 +1460,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
     if (txt) {
       ctx.fillStyle = tc;
-      ctx.font = `600 ${Math.max(Math.min((12 * Math.min(1.4, S)) / Math.max(1, cam.k * 0.7), R * 0.5), 7.5 / cam.k).toFixed(2)}px ${FONT}`;
+      setFont(600, Math.max(Math.min((12 * Math.min(1.4, S)) / Math.max(1, cam.k * 0.7), R * 0.5), 7.5 / cam.k));
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(fitText(txt, R * 1.8), 0, 0.5);
@@ -1471,19 +1521,19 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.globalAlpha = nd.a;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    ctx.font = F(600, 12.5);
+    font(600, 12.5);
     const keyW = gs.length ? 20 * f : 0;
     const inside = R * 1.5 - keyW;
-    const enough = ctx.measureText('Великий').width; // about 7 letters
+    const enough = tw('Великий'); // about 7 letters
     // A bubble too small for a readable name gets it above, outside the rim.
     const full = sel.bmShort(nd.data);
     const bare = full.replace(/^(бм|bm)[\s\-_.:#№]+/iu, '') || full;
-    const outside = ctx.measureText(full).width > inside && ctx.measureText(bare).width > inside;
+    const outside = tw(full) > inside && tw(bare) > inside;
     nd.labelOutside = outside;
     const ly = outside ? nd.y - R - 9 * f : y;
     // above the bubble the name goes without the prefix: shorter, so neighbours do not collide
     const name = outside ? fitText(bare, Math.max(R * 2.4, enough * 1.6) - keyW) : mapName(full, inside);
-    const nw = ctx.measureText(name).width + keyW;
+    const nw = tw(name) + keyW;
     nd.labelHalfW = Math.max(R, nw / 2);
     const lx = keepIn(nd.x, nw) - keyW / 2;
     label(name, lx, ly, css(P.ink), 4);
@@ -1494,8 +1544,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (s && down(s) && R > 34 * S) {
       const via = gs.find((g) => !down(g.parent));
       const fit = (opts) => {
-        ctx.font = F(500, 10.5);
-        return opts.find((t) => ctx.measureText(t).width + 9 * f <= R * 2.2) ?? fitText(opts.at(-1), R * 2.2 - 9 * f);
+        font(500, 10.5);
+        return opts.find((t) => tw(t) + 9 * f <= R * 2.2) ?? fitText(opts.at(-1), R * 2.2 - 9 * f);
       };
       chipsText(nd.x, nd.y + R - 14 * f, [via ? { t: fit(['доступ через ' + via.parent.data.name, 'через ' + via.parent.data.name, via.parent.data.name]), c: css(P.honeyText), dot: css(P.honey) } : { t: fit(['немає доступу', 'без доступу']), c: P.chip.err, dot: css(P.err) }]);
     }
@@ -1639,7 +1689,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     keyIcon(-1, -R * 0.3, 5.5 * f, act ? P.ghostKeyHot : css(P.honeyText));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = F(600, 10.5);
+    font(600, 10.5);
     label(mapName(sel.bmShort(b.data), R * 1.8), 0, R * 0.18, P.ghostLabel);
     ctx.restore();
   }
@@ -1700,12 +1750,12 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.globalAlpha = nd.a * (archived ? 0.7 : 1);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = F(600, 17);
+    font(600, 17);
     ctx.fillStyle = dn ? P.socSelfieInk : css(P.ink);
     const title = mapName(nd.data.name, R * 1.3, SOC_PREFIX);
-    const tw = ctx.measureText(title).width;
-    ctx.fillText(title, keepIn(nd.x, tw), y);
-    nd.headerHalfW = tw / 2;
+    const titleW = tw(title);
+    ctx.fillText(title, keepIn(nd.x, titleW), y);
+    nd.headerHalfW = titleW / 2;
     nd.headerHalfW = Math.max(nd.headerHalfW, chipsText(nd.x, y + 19 * f, [
       ...(mode === 'analytics' && nd.group ? [{ t: nd.group, c: css(P.ink), dot: css(P.honey) }] : []),
       ...(archived ? [{ t: 'в архіві', c: css(P.mut) }] : []),
@@ -1724,7 +1774,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   // The hint inside an empty social: centred, below the chips, and only in a
   // form that fits the circle's width at its height.
   function emptyHint(nd, R, chipsY, f) {
-    ctx.font = F(500, 12);
+    font(500, 12);
     ctx.textAlign = 'center';
     const lh = 15 * f;
     const top = Math.max(nd.y + 8 * f - lh / 2, chipsY + 13 * f);
@@ -1734,7 +1784,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     };
     const fits = (lines) => {
       if (top + lines.length * lh > nd.y + R - 6 * f) return false;
-      return lines.every((t, i) => ctx.measureText(t).width <= chord(top + lh / 2 + i * lh));
+      return lines.every((t, i) => tw(t) <= chord(top + lh / 2 + i * lh));
     };
     const lines = [['Додайте БМ або РК'], ['Додайте БМ', 'або РК'], ['Порожньо']].find(fits);
     if (!lines) return;
@@ -1839,10 +1889,21 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       fpsT = t;
     }
     const t0 = performance.now();
+    pairs = 0;
     const e = step(t);
     lastE = e;
+    emitView();
+    syncTouch();
+    const t1 = performance.now();
     draw();
-    frames.push(performance.now() - t0);
+    const t2 = performance.now();
+    frames.push(t2 - t0);
+    if (prof) {
+      prof.rows.push({ step: t1 - t0, draw: t2 - t1, text: prof.text, saves: prof.saves, pairs, nodes: nodes.length, live: nodes.filter((n) => !n.hid || n.a > 0.02).length });
+      if (prof.rows.length > 600) prof.rows.shift();
+      prof.text = 0;
+      prof.saves = 0;
+    }
     if (frames.length > 60) frames.shift();
     const ambient = !RM && (ptr.in || t - lastActive < IDLE_AFTER);
     // ~0.01 px per bubble per frame is below what the eye can see
@@ -1891,16 +1952,24 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       // pinch
       hold = null;
       if (drag) cancelDrag();
+      pan = null;
       const [a, b] = [...pointers.values()];
-      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: cam.tk };
+      const m = mid(a, b);
+      freeCam();
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: cam.k, ...toWorld(m.sx, m.sy) };
       return;
     }
     lastId = e.pointerId;
     const p = pos(e);
     ptr = p;
     const nd = hit(p.x, p.y);
+    // Dragging the map: the mouse by anything that is not itself draggable
+    // (the background, a social's body); a finger by anything, until the hold
+    // grabs a bubble. A phone column at 1:1 scrolls with the page instead.
+    const mouse = e.pointerType === 'mouse';
+    const canPan = mouse ? !(nd && draggable(nd) && !nd.pendingDrop) : !pageScrolls();
+    pan = canPan ? { id: e.pointerId, sx: p.sx, sy: p.sy, cx: cam.x, cy: cam.y, slop: mouse ? 3 : HOLD_SLOP, on: false } : null;
     if (!nd) {
-      if (cam.k > 1.02 && e.pointerType === 'mouse') pan = { sx: p.sx, sy: p.sy, cx: cam.tx, cy: cam.ty };
       hold = { nd: null, t0: performance.now(), x0: p.x, y0: p.y, sx: p.sx, sy: p.sy, type: e.pointerType };
       return;
     }
@@ -1914,21 +1983,45 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   function onMove(e) {
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch && pointers.size >= 2) {
+      // fingers on glass: the scale and the place follow them directly, no easing
       const [a, b] = [...pointers.values()];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      setZoomK(clamp((pinch.k * d) / pinch.d, 1, 8));
+      const m = mid(a, b);
+      const k = clamp((pinch.k * Math.hypot(a.x - b.x, a.y - b.y)) / pinch.d, kMin(), kMax());
+      cam.k = cam.tk = k;
+      cam.x = cam.tx = pinch.x - (m.sx - W / 2) / k;
+      cam.y = cam.ty = pinch.y - (m.sy - H / 2) / k;
+      clampCam(true);
       wakeLoop();
       return;
     }
     const p = pos(e);
     ptr = p;
     if (e.pointerType === 'mouse' || drag || hold) wakeLoop();
-    if (pan) {
-      cam.target = null;
-      cam.tx = pan.cx - (p.sx - pan.sx) / cam.k;
-      cam.ty = pan.cy - (p.sy - pan.sy) / cam.k;
-      if (Math.hypot(p.sx - pan.sx, p.sy - pan.sy) > 3) hold = null;
-      return;
+    if (pan && !drag && e.pointerId === pan.id) {
+      if (!pan.on && Math.hypot(p.sx - pan.sx, p.sy - pan.sy) > pan.slop) {
+        pan.on = true;
+        hold = null;
+        freeCam();
+        pan.cx = cam.x;
+        pan.cy = cam.y;
+        pan.sx = p.sx;
+        pan.sy = p.sy;
+        cv.style.cursor = 'grabbing';
+        try {
+          cv.setPointerCapture(e.pointerId);
+        } catch {}
+        if (hov) {
+          hov = null;
+          emit('hover', null);
+        }
+      }
+      if (pan.on) {
+        cam.x = cam.tx = pan.cx - (p.sx - pan.sx) / cam.k;
+        cam.y = cam.ty = pan.cy - (p.sy - pan.sy) / cam.k;
+        clampCam(true);
+        wakeLoop();
+        return;
+      }
     }
     if (hold && !drag) {
       const d = Math.hypot(p.sx - hold.sx, p.sy - hold.sy);
@@ -1938,7 +2031,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (e.pointerType === 'mouse' && !drag) {
       const nd = hit(p.x, p.y);
       if (nd !== hov) hov = nd;
-      cv.style.cursor = nd && draggable(nd) ? 'grab' : nd ? 'pointer' : cam.k > 1.02 ? 'move' : 'default';
+      // a hand everywhere the press drags something: a bubble or the whole map
+      cv.style.cursor = nd && nd.kind !== 'social' && !draggable(nd) ? 'pointer' : 'grab';
       emit('hover', nd ? { target: nd.kind === 'ghost' ? { kind: 'ghost', bmId: nd.data.bmId, socialId: nd.data.socialId } : { kind: nd.kind, id: nd.id }, clientX: e.clientX, clientY: e.clientY } : null);
     }
   }
@@ -1956,6 +2050,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       return;
     }
     drag = nd;
+    pan = null;
     nd.seek = null;
     nd.origin = nd.parent;
     // where it was taken, relative to its container (which may drift)
@@ -1982,7 +2077,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (!drag) return;
     const c = drag;
     drag = null;
-    cv.style.cursor = 'default';
+    cv.style.cursor = 'grab';
     returnHome(c);
     announce('Перенесення скасовано.');
   }
@@ -1993,13 +2088,17 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       return;
     }
     if (pan) {
+      const was = pan.on;
       pan = null;
-      if (!hold) return;
+      if (was) {
+        cv.style.cursor = 'grab';
+        return;
+      }
     }
     if (drag) {
       const c = drag;
       drag = null;
-      cv.style.cursor = 'default';
+      cv.style.cursor = 'grab';
       // pressed hard enough into a target when released → it swallows the bubble
       let best = null;
       let bp = 0;
@@ -2019,17 +2118,19 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       return;
     }
     if (hold) {
-      const nd = hold.nd;
+      const h = hold;
+      const nd = h.nd;
       hold = null;
       const now = performance.now();
       const dbl = lastTap.key === (nd ? nd.key : 'empty') && now - lastTap.t < 320;
-      lastTap = { key: nd ? nd.key : 'empty', t: now };
+      lastTap = { key: dbl ? null : nd ? nd.key : 'empty', t: now };
+      // A double click on an empty place (the background or a social's body)
+      // comes twice as close, right there. A click never moves the camera.
+      if (dbl && (!nd || nd.kind === 'social')) return zoomAt(cam.tk * 2, h.sx, h.sy);
       if (!nd) {
-        if (dbl) zoomTo(null);
         emit('select', null);
         return;
       }
-      if (dbl && (nd.kind === 'social' || nd.kind === 'bm')) zoomTo({ kind: nd.kind, id: nd.id });
       focusNode = nd;
       const t = targetOf(nd);
       selected = t.kind === 'bm' ? { kind: 'bm', id: t.id } : t;
@@ -2044,30 +2145,15 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     hold = null;
     if (drag) cancelDrag();
   }
+  // The wheel, a two-finger scroll and a trackpad pinch (it arrives as a wheel
+  // with ctrlKey) all zoom around the cursor.
   function onWheel(e) {
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const p = pos(e);
-      const k0 = cam.tk;
-      const k1 = clamp(k0 * Math.exp(-e.deltaY * 0.0025), 1, 8);
-      cam.target = null;
-      // keep the point under the cursor in place
-      cam.tx = p.x - (p.sx - W / 2) / k1;
-      cam.ty = p.y - (p.sy - H / 2) / k1;
-      cam.tk = k1;
-      if (k1 <= 1.001) {
-        cam.tx = W / 2;
-        cam.ty = H / 2;
-        emitPath();
-      }
-      wakeLoop();
-    } else if (cam.k > 1.02) {
-      e.preventDefault();
-      cam.target = null;
-      cam.tx += e.deltaX / cam.k;
-      cam.ty += e.deltaY / cam.k;
-      wakeLoop();
-    }
+    const pinchKey = e.ctrlKey || e.metaKey;
+    if (pageScrolls() && !pinchKey) return; // a phone column at 1:1 scrolls with the page
+    e.preventDefault();
+    const p = pos(e);
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+    zoomAt(cam.tk * Math.exp(-clamp(dy, -240, 240) * (e.ctrlKey ? 0.01 : 0.0022)), p.sx, p.sy);
   }
 
   /* ---- drops */
@@ -2134,13 +2220,139 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   }
 
   /* ---- camera */
-  function setZoomK(k) {
-    cam.tk = k;
-    if (k <= 1.001) {
-      cam.target = null;
-      cam.tx = W / 2;
-      cam.ty = H / 2;
+  // The person moves it: drag to pan, wheel or pinch to zoom, + − 0 and
+  // Shift+arrows from the keyboard. A click never does (owner, 09.12).
+  // From a little wider than the whole map to one RK about a quarter of the
+  // screen's height; a dense map, whose RKs are small, lets you come closer.
+  const kMin = () => (narrow ? 1 : 0.8);
+  const kMax = () => clamp(Math.min(H, innerHeight || H) / (8 * 13 * Math.max(0.05, fitK)), 6, 24);
+  // A phone column at 1:1 is a page: one finger and the wheel scroll it.
+  const pageScrolls = () => narrow && cam.tk <= 1.02;
+  const mid = (a, b) => {
+    const r = cv.getBoundingClientRect();
+    return { sx: (a.x + b.x) / 2 - r.left, sy: (a.y + b.y) / 2 - r.top };
+  };
+  // The map never leaves the screen: the middle of the canvas stays over it.
+  function bounds() {
+    let x0 = W / 2;
+    let x1 = W / 2;
+    let y0 = H / 2;
+    let y1 = H / 2;
+    for (const a of anchors.values()) {
+      if (a.x - a.r < x0) x0 = a.x - a.r;
+      if (a.x + a.r > x1) x1 = a.x + a.r;
+      if (a.y - a.r < y0) y0 = a.y - a.r;
+      if (a.y + a.r > y1) y1 = a.y + a.r;
     }
+    return { x0, y0, x1, y1 };
+  }
+  function clampCam(hard) {
+    const b = bounds();
+    cam.tk = clamp(cam.tk, kMin(), kMax());
+    cam.tx = clampMid(cam.tx, b.x0, b.x1);
+    cam.ty = clampMid(cam.ty, b.y0, b.y1);
+    if (hard) {
+      cam.k = clamp(cam.k, kMin(), kMax());
+      cam.x = clampMid(cam.x, b.x0, b.x1);
+      cam.y = clampMid(cam.y, b.y0, b.y1);
+    }
+  }
+  // The person took the camera: it stops following a bubble.
+  function freeCam() {
+    cam.anchor = null;
+    if (!cam.target) return;
+    cam.target = null;
+    emitPath();
+  }
+  // Scale to k1, keeping what is under the screen point (sx, sy) under it.
+  function zoomAt(k1, sx, sy) {
+    freeCam();
+    const w = toWorld(sx, sy);
+    cam.tk = clamp(k1, kMin(), kMax());
+    cam.anchor = { wx: w.x, wy: w.y, sx, sy };
+    cam.tx = w.x - (sx - W / 2) / cam.tk;
+    cam.ty = w.y - (sy - H / 2) / cam.tk;
+    clampCam();
+    if (RM) {
+      cam.k = cam.tk;
+      cam.x = cam.tx;
+      cam.y = cam.ty;
+      cam.anchor = null;
+    }
+    wakeLoop();
+  }
+  // The part of the canvas a panel or a sheet leaves free (canvas px). With
+  // `precise`, also what the page has scrolled away (a tall phone column).
+  function viewRect(precise) {
+    let y0 = narrow ? 0 : inset.top;
+    let y1 = H - (narrow ? 0 : inset.bottom);
+    if (precise && narrow) {
+      const b = cv.getBoundingClientRect();
+      y0 = Math.max(0, -b.top) + inset.top;
+      y1 = Math.min(H, innerHeight - b.top) - inset.bottom;
+    }
+    const x0 = clamp(inset.left, 0, Math.max(0, W - 160));
+    const x1 = Math.max(x0 + 160, W - inset.right);
+    if (y1 - y0 < 160) y1 = y0 + 160;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  const viewArea = () => viewRect(false);
+  const ZOOM_STEP = 1.5;
+  function zoomStep(f) {
+    const A = viewRect(true);
+    zoomAt(cam.tk * f, A.x + A.w / 2, A.y + A.h / 2);
+  }
+  function overview() {
+    cam.anchor = null;
+    cam.target = null;
+    cam.tk = 1;
+    cam.tx = W / 2;
+    cam.ty = H / 2;
+    if (RM) {
+      cam.k = 1;
+      cam.x = cam.tx;
+      cam.y = cam.ty;
+    }
+    emitPath();
+    wakeLoop();
+  }
+  function panBy(dx, dy) {
+    freeCam();
+    cam.tx += dx / cam.tk;
+    cam.ty += dy / cam.tk;
+    clampCam();
+    wakeLoop();
+  }
+  // Keyboard focus is never off screen or under a panel: the smallest pan that shows it.
+  function reveal(nd) {
+    if (pageScrolls() || !W) return;
+    const A = viewRect(true);
+    const k = cam.tk;
+    const m = 14;
+    const rr = nd.r * nd.sc * k;
+    const sx = (nd.x - cam.tx) * k + W / 2;
+    const sy = (nd.y - cam.ty) * k + H / 2;
+    const shift = (c, lo, hi) => (2 * rr + 2 * m >= hi - lo ? c - (lo + hi) / 2 : c - rr < lo + m ? c - rr - lo - m : c + rr > hi - m ? c + rr - hi + m : 0);
+    const dx = shift(sx, A.x, A.x + A.w);
+    const dy = shift(sy, A.y, A.y + A.h);
+    if (dx || dy) panBy(dx, dy);
+  }
+  let viewKey = '';
+  const isOverview = () => !cam.target && Math.abs(cam.tk - 1) < 0.005 && Math.abs(cam.tx - W / 2) < 0.5 && Math.abs(cam.ty - H / 2) < 0.5;
+  const viewNow = () => ({ scale: +cam.tk.toFixed(3), x: Math.round(cam.tx - W / 2), y: Math.round(cam.ty - H / 2), atMin: cam.tk <= kMin() + 1e-3, atMax: cam.tk >= kMax() - 1e-3, isOverview: isOverview() });
+  function emitView() {
+    const v = viewNow();
+    const key = `${v.scale}|${v.x}|${v.y}|${v.atMin}|${v.atMax}|${v.isOverview}`;
+    if (key === viewKey) return;
+    viewKey = key;
+    emit('view', v);
+  }
+  let touchMode = '';
+  function syncTouch() {
+    const v = pageScrolls() ? 'pan-y' : 'none';
+    if (v === touchMode) return;
+    touchMode = v;
+    cv.style.touchAction = v;
   }
   // What the camera sizes itself by: a social; for a BM or an RK their
   // social, or the BM when the social is already too big to zoom into.
@@ -2152,14 +2364,6 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (k >= 1.3) return soc;
     if (nd.kind === 'bm') return nd;
     return nd.parent && nd.parent.kind === 'bm' ? nd.parent : soc;
-  }
-  // The part of the canvas a panel or a sheet leaves free (screen px).
-  let viewInset = { right: 0, bottom: 0 };
-  function viewArea() {
-    const A = area();
-    const w = Math.max(160, A.w - clamp(viewInset.right, 0, A.w));
-    const h = Math.max(160, A.h - clamp(viewInset.bottom, 0, A.h));
-    return { x: A.x, y: A.y, w, h };
   }
   // A phone column scrolls with the page: bring the bubble into view above the sheet.
   let marker = null;
@@ -2173,28 +2377,33 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const R = nd.r * nd.sc;
     marker.style.top = nd.y - R + 'px';
     marker.style.height = 2 * R + 'px';
-    marker.style.scrollMarginBottom = viewInset.bottom + 'px';
+    marker.style.scrollMarginBottom = inset.bottom + 'px';
     marker.scrollIntoView({ block: 'center', behavior: RM ? 'auto' : 'smooth' });
   }
+  // «Show on the map»: an explicit request, never a click. The camera frames
+  // the bubble in the free part and follows it until the person moves the view.
   function zoomTo(t, opts) {
-    if (opts && typeof opts === 'object') viewInset = { right: Math.max(0, +opts.insetRight || 0), bottom: Math.max(0, +opts.insetBottom || 0) };
+    if (opts && typeof opts === 'object') setInsets({ right: +opts.insetRight || 0, bottom: +opts.insetBottom || 0 });
     const nd = t ? nodeOf(t) : null;
-    if (narrow) {
+    if (!nd) return overview();
+    if (pageScrolls()) {
       cam.target = null;
-      if (nd && nd.kind !== 'rk') scrollToNode(nd);
-      else if (nd) scrollToNode(nd.parent && nd.parent !== root ? nd.parent : nd);
+      scrollToNode(nd.kind !== 'rk' ? nd : nd.parent && nd.parent !== root ? nd.parent : nd);
       emitPath();
       return;
     }
-    if (!nd) {
-      cam.target = null;
-      cam.tk = 1;
-      cam.tx = W / 2;
-      cam.ty = H / 2;
-    } else {
-      cam.target = nd;
-    }
+    cam.anchor = null;
+    cam.target = nd;
     emitPath();
+    wakeLoop();
+  }
+  function setInsets(next = {}) {
+    const v = (x) => (Number.isFinite(x) && x > 0 ? x : 0);
+    const n = { top: v(next.top ?? inset.top), right: v(next.right ?? inset.right), bottom: v(next.bottom ?? inset.bottom), left: v(next.left ?? inset.left) };
+    if (n.top === inset.top && n.right === inset.right && n.bottom === inset.bottom && n.left === inset.left) return;
+    const tall = narrow && n.bottom !== inset.bottom;
+    inset = n;
+    if (tall) relayout(); // a phone column grows by the sheet's height so its end can scroll above it
     wakeLoop();
   }
   function emitPath() {
@@ -2239,8 +2448,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const sum = sel.socialSummary(state, nd.id);
     return `${nd.data.name}, соц${down(nd) ? ', на селфі' : ''}${nd.data.archivedAt ? ', в архіві' : ''}, ${sum.bms} БМ, ${sum.rks} РК, ${sum.running} запущено${sum.sharedIn ? ', резерв ' + sum.sharedIn : ''}`;
   }
-  function setFocus(nd, { speak = true } = {}) {
+  function setFocus(nd, { speak = true, show = true } = {}) {
     focusNode = nd;
+    if (nd && show) reveal(nd);
     if (nd && speak) announce(describe(nd));
     emit('focus', nd ? targetOf(nd) : null);
     wakeLoop();
@@ -2299,8 +2509,27 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     wakeLoop();
   }
   function onKey(e) {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const k = e.key;
+    const arrows = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
+    // the view: + − 0 (also with ⌘/Ctrl), Shift+arrows pan by 15 % of the screen
+    if (!e.altKey && !kbMove && !drag) {
+      const c = e.code;
+      const zoom = k === '+' || k === '=' || c === 'NumpadAdd' ? ZOOM_STEP : k === '-' || k === '_' || c === 'NumpadSubtract' ? 1 / ZOOM_STEP : 0;
+      if (zoom) {
+        e.preventDefault();
+        return zoomStep(zoom);
+      }
+      if (k === '0' || c === 'Numpad0') {
+        e.preventDefault();
+        return overview();
+      }
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && arrows[k]) {
+        e.preventDefault();
+        const A = viewRect(true);
+        return panBy(arrows[k][0] * A.w * 0.15, arrows[k][1] * A.h * 0.15);
+      }
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (kbMove) {
       if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowUp') {
         e.preventDefault();
@@ -2326,7 +2555,6 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       return cancelDrag();
     }
     let nd = focusNode && byKey.has(focusNode.key) && !focusNode.hid ? focusNode : null;
-    const arrows = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
     if (!nd && (arrows[k] || k === 'Enter' || k === ' ')) {
       e.preventDefault();
       const first = cam.target ? firstChild(cam.target) : firstChild(root);
@@ -2343,7 +2571,6 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (k === 'Enter') {
       e.preventDefault();
       if ((nd.kind === 'social' || nd.kind === 'bm') && nd.kids.some((x) => !x.hid)) {
-        zoomTo({ kind: nd.kind, id: nd.id });
         setFocus(firstChild(nd));
       } else {
         const t = targetOf(nd);
@@ -2369,7 +2596,6 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       if (up && up !== root) {
         e.preventDefault();
         setFocus(up);
-        zoomTo(up.parent && up.parent !== root ? { kind: up.parent.kind, id: up.parent.id } : null);
       }
       return;
     }
@@ -2399,7 +2625,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   });
   on(cv, 'wheel', onWheel, { passive: false });
   on(cv, 'touchmove', (e) => {
-    if (drag || pinch) e.preventDefault();
+    if (drag || pinch || (pan && pan.on)) e.preventDefault();
   }, { passive: false });
   on(cv, 'contextmenu', (e) => {
     if (hold || drag) e.preventDefault();
@@ -2407,8 +2633,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   on(cv, 'keydown', onKey);
   on(cv, 'focus', () => {
     if (!focusNode) {
+      // focus may come from a click: it must not move the camera
       const first = firstChild(cam.target || root);
-      if (first) setFocus(first);
+      if (first) setFocus(first, { show: false });
     } else wakeLoop();
   });
   on(cv, 'blur', () => {
@@ -2433,6 +2660,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     P = readPalette(host);
     FONT = getComputedStyle(host).fontFamily || FONT;
     gradCache.clear();
+    widths.clear();
+    mW = 0;
     wakeLoop();
   };
   themeQuery.addEventListener('change', retheme);
@@ -2443,7 +2672,14 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   const ro = new ResizeObserver(() => resize());
   ro.observe(host);
   off.push(() => ro.disconnect());
-  if (document.fonts?.ready) document.fonts.ready.then(() => !destroyed && wakeLoop());
+  if (document.fonts?.ready) {
+    document.fonts.ready.then(() => {
+      if (destroyed) return;
+      widths.clear(); // measured with a fallback face until now
+      mW = 0;
+      wakeLoop();
+    });
+  }
   const unsub = store.subscribe((change) => {
     if (change.type === 'persist') return;
     reconcile(change);
@@ -2494,25 +2730,41 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       cv.focus({ preventScroll: true });
       setFocus(nd);
     },
-    // The camera frames the chosen bubble in the part a panel leaves free;
-    // the layout does not change (owner, 09.12). On a phone column the page
-    // scrolls to it instead, above a bottom sheet of `insetBottom` px.
-    zoomTo,
-    overview() {
-      zoomTo(null, { insetRight: 0, insetBottom: 0 });
+    // The view. The person moves it (drag, wheel, pinch, + − 0, Shift+arrows);
+    // these are the same moves for buttons. A click never moves the camera.
+    zoomIn() {
+      zoomStep(ZOOM_STEP);
     },
-    // A panel opened over the map: pass the px it covers on each edge
-    // ({ right: 380 }, or { right: 0 } when it closes). Socials move into the
-    // free part and the scale eases to fit it; the canvas itself keeps its size.
-    setInsets(next = {}) {
-      const v = (x) => (Number.isFinite(x) && x > 0 ? x : 0);
-      const n = { top: v(next.top ?? inset.top), right: v(next.right ?? inset.right), bottom: v(next.bottom ?? inset.bottom), left: v(next.left ?? inset.left) };
-      if (n.top === inset.top && n.right === inset.right && n.bottom === inset.bottom && n.left === inset.left) return;
-      inset = n;
-      relayout();
-      if (RM) S = fitS();
+    zoomOut() {
+      zoomStep(1 / ZOOM_STEP);
+    },
+    // `at`: a point on the page (clientX/clientY) that stays in place; default — the middle of the free part.
+    zoomBy(factor, at) {
+      if (!(factor > 0)) return;
+      if (!at) return zoomStep(factor);
+      const b = cv.getBoundingClientRect();
+      zoomAt(cam.tk * factor, at.x - b.left, at.y - b.top);
+    },
+    overview,
+    // «Show on the map» for one bubble (an explicit request, not a click).
+    zoomTo,
+    getView() {
+      return { scale: cam.tk, x: cam.tx - W / 2, y: cam.ty - H / 2 };
+    },
+    setView(v) {
+      if (!v) return;
+      cam.target = null;
+      cam.anchor = null;
+      cam.tk = cam.k = +v.scale > 0 ? +v.scale : 1;
+      cam.tx = cam.x = W / 2 + (+v.x || 0);
+      cam.ty = cam.y = H / 2 + (+v.y || 0);
+      clampCam(true);
       wakeLoop();
     },
+    // What a panel or a sheet covers on each edge, px ({ right: 380 }; zeros
+    // when it closes). It lies over the map: nothing is laid out again. The
+    // middle of a zoom step, zoomTo and keyboard focus use the free part.
+    setInsets,
     // Re-measure the host now (ResizeObserver does it anyway, a frame later).
     resize() {
       resize();
@@ -2534,6 +2786,35 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       if (!nd || nd.hid) return null;
       const b = cv.getBoundingClientRect();
       return { x: b.left + (nd.x - cam.x) * cam.k + W / 2, y: b.top + (nd.y - cam.y) * cam.k + H / 2, r: nd.r * nd.sc * cam.k, parent: nd.parent && nd.parent !== root ? targetOf(nd.parent) : null, moving: moving(nd) || !!nd.pendingDrop };
+    },
+    // Measuring only: per-frame step/draw/text ms, ctx.save calls, collision
+    // pairs. profile(true) starts, profile() returns the rows, profile(false) stops.
+    profile(on) {
+      if (on === true) {
+        prof = { rows: [], text: 0, saves: 0 };
+        for (const m of ['fillText', 'measureText', 'strokeText']) {
+          const orig = CanvasRenderingContext2D.prototype[m];
+          ctx[m] = function (...a) {
+            const t = performance.now();
+            const r = orig.apply(this, a);
+            prof.text += performance.now() - t;
+            return r;
+          };
+        }
+        const save = CanvasRenderingContext2D.prototype.save;
+        ctx.save = function () {
+          prof.saves++;
+          return save.call(this);
+        };
+        wakeLoop();
+        return [];
+      }
+      const rows = prof ? prof.rows.slice() : [];
+      if (on === false) {
+        for (const m of ['fillText', 'measureText', 'strokeText', 'save']) delete ctx[m];
+        prof = null;
+      }
+      return rows;
     },
     stats() {
       const avg = frames.length ? frames.reduce((a, b) => a + b, 0) / frames.length : 0;
