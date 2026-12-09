@@ -92,14 +92,12 @@ const COLS = {
     ['Магазин', (r) => pct(r.cells.shopAliveShare), 1],
     ['Різниця', (r) => (r.cells.delta == null ? '—' : html`<span class="${r.cells.delta < 0 ? 'text-error' : 'text-success'}">${r.cells.delta > 0 ? '+' : ''}${Math.round(r.cells.delta * 100)} п.п.</span>`), 1],
   ],
+  // Reason headers come from analytics.js, so the map bubbles and this table
+  // use the same words (MARK_REASON_LABELS; «—» there means «без причини»).
   A7: [
     ['', (r) => r.label],
     ['Усього', (r) => r.cells.total, 1],
-    ['Бан', (r) => r.cells.ban || '—', 1],
-    ['Обмеж.', (r) => r.cells.restricted || '—', 1],
-    ['Зупин.', (r) => r.cells.stopped || '—', 1],
-    ['Інше', (r) => r.cells.other || '—', 1],
-    ['Без причини', (r) => r.cells.none || '—', 1],
+    ...['ban', 'restricted', 'stopped', 'other', 'none'].map((k) => [() => reasonHead(k), (r) => r.cells[k] || '—', 1]),
   ],
   A8: [
     ['Місяць', (r) => r.label],
@@ -108,6 +106,12 @@ const COLS = {
     ['Податок', (r) => (r.cells.tax == null ? '—' : html`<b>${pct(r.cells.tax)}</b>`), 1],
   ],
 };
+const REASON_FALLBACK = { ban: 'бан', restricted: 'обмеження', stopped: 'зупинено вручну', other: 'інше', none: 'без причини' };
+function reasonHead(k) {
+  const v = A?.MARK_REASON_LABELS?.[k];
+  const t = !v || v === '—' ? REASON_FALLBACK[k] : v;
+  return t[0].toUpperCase() + t.slice(1);
+}
 const GROUP_LABEL = { shop: 'За магазином', type: 'За типом акаунта', batch: 'За партією', month: 'За місяцем', agent: 'РК', bm: 'Порожні БМ' };
 
 function headline(q, res) {
@@ -134,7 +138,8 @@ function headline(q, res) {
     }
     case 'A7': {
       const top = Object.entries({ бан: t.ban, обмеження: t.restricted, 'зупинено вручну': t.stopped, інше: t.other, 'без причини': t.none }).sort((a, b) => (b[1] || 0) - (a[1] || 0))[0];
-      return res.counted ? `${count(res.counted, 'вимкнення', 'вимкнення', 'вимкнень')}, найчастіше — ${top[0]} (${top[1]}).` : 'Вимкнень у періоді немає.';
+      const n = t.total ?? res.counted;
+      return n ? `${count(n, 'вимкнення', 'вимкнення', 'вимкнень')}, найчастіше — ${top[0]} (${top[1]}).` : 'Вимкнень у періоді немає.';
     }
     case 'A8':
       return t.tax != null ? `Акаунти коштують ${pct(t.tax)} від витрат.` : t.noSpend ? 'У періоді немає витрат — не з чим порівняти.' : 'Покупок у періоді немає.';
@@ -180,7 +185,7 @@ export function renderSummary(el, app, st) {
     </div>
     ${
       res.rows.length
-        ? html`<div class="table-wrap"><table class="tbl tbl-an"><thead><tr>${cols.map(([h, , n], i) => html`<th scope="col" class="${n ? 'n' : ''}">${i === 0 && !h ? GROUP_LABEL[groups[0].g] : h}</th>`)}</tr></thead>
+        ? html`<div class="table-wrap"><table class="tbl tbl-an"><thead><tr>${cols.map(([h, , n], i) => html`<th scope="col" class="${n ? 'n' : ''}">${i === 0 && !h ? GROUP_LABEL[groups[0].g] : typeof h === 'function' ? h() : h}</th>`)}</tr></thead>
         ${groups.map(
           (g, gi) => html`<tbody>${groups.length > 1 && gi > 0 ? html`<tr class="an-group"><th colspan="${cols.length}" scope="rowgroup">${GROUP_LABEL[g.g] ?? g.g}</th></tr>` : ''}${g.rows.map(
             ([i, r]) => html`<tr class="an-row" tabindex="0" aria-pressed="${st.hl === i}" data-row="${i}" title="${r.agentIds.length || r.bmIds.length ? 'Підсвітити на карті й у таблиці' : ''}">${cols.map(([, f, n], ci) => (ci === 0 ? html`<th scope="row">${f(r)}</th>` : html`<td class="${n ? 'n' : ''}">${f(r)}</td>`))}</tr>`,
