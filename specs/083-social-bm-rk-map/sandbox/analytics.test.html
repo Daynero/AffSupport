@@ -222,7 +222,8 @@ safely('A6 Яка партія погана', () => {
 /* ---------------- A7 ---------------- */
 safely('A7 Чому банять', () => {
   const r = run('A7');
-  eq('усього за причинами', r.totals, { ban: 5, restricted: 1, stopped: 0, other: 0, none: 0 });
+  eq('усього за причинами', r.totals, { total: 6, ban: 5, restricted: 1, stopped: 0, other: 0, none: 0 });
+  eq('підпис бульбашки — словом, не кодом', [...new Set(Object.values(r.bubbles.agents).map(b => b.text))].sort(), ['бан', 'обмеження']);
   eq('за магазином', r.rows.filter(x => x.group === 'shop').map(x => [x.label, x.cells.ban, x.cells.restricted]), [['Shop A', 2, 0], ['Shop B', 2, 0], ['Shop C', 1, 1]]);
   eq('за типом', r.rows.filter(x => x.group === 'type').map(x => [x.label, x.cells.total]), [['Фарм', 3], ['Автореги', 2], ['Кінг', 1]]);
 });
