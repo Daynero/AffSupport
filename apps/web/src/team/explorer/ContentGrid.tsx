@@ -36,6 +36,7 @@ import { placeholderCount } from './placeholderCount';
 import { displayedSize, formatDate } from '../../format';
 import { isR2Space, spaceMaterialOf, spaceMaterialUrl } from '../../api/space-storage';
 import { forgetSpaceMediaUrl } from '../storage/spaceMediaUrls';
+import { retryTileOnce } from './tileRetry';
 import { TileHoverFrames } from './TileHoverFrames';
 import { useSpriteRecipesVersion } from '../storage/spriteRecipes';
 import { KIND_LABEL, KIND_REASON, previewSummary } from './rowKinds';
@@ -427,13 +428,7 @@ function Tile({
             onError={() => {
               // An R2 picture's kept address may carry a grant the browser's cache no longer
               // covers: forget it once and take the next from the current grant (T051).
-              const contentId = onR2 ? spaceMaterialOf(row.teamId, row.id)?.contentId : null;
-              if (
-                contentId &&
-                tileRetried.current !== pictureKey &&
-                forgetSpaceMediaUrl(row.teamId, contentId, 'tile')
-              ) {
-                tileRetried.current = pictureKey;
+              if (retryTileOnce(row.teamId, row.id, pictureKey, tileRetried)) {
                 setRetry(value => value + 1);
                 return;
               }
