@@ -5174,11 +5174,35 @@ exactly the lines the migration put in — in the claim, the line
 `catalog_wants_restitch`, the comment marked `20261231760000` and the line
 `and not private.catalog_r2_spare_unserved(p_catalog)` — then drop the predicate. Do not recreate
 the bodies from before: 1.8.2 also changes the claim (20261230660000), and an old body would undo
-that. Roll back `20261231761000` first if it is applied. The script, which refuses when a line is
+that. Roll back `20261231830000` first if it is applied. The script, which refuses when a line is
 not found exactly once, is
 `/Volumes/LaCie/DevData/Soty/fleur/bill-hotfix-20261231760000/rollback-20261231760000.sql`. The
 migration writes no rows, so nothing else is to be put back; the next sync orders a spare for such
 catalogs again.
+
+## 20261231830000 — a person's round of an R2 catalog re-stitches each creative
+
+Adds `round_catalog_id`/`round_segment` to `private.space_catalog_variant_sets` (a set made for a
+catalog's round, no creation intent), the table `private.catalog_r2_slot_swaps`, ten functions
+(`private.catalog_r2_round_*`, `private.queue_catalog_r2_round_sets`,
+`private.confirm_catalog_r2_slot_swap`, `public.service_catalog_r2_slot_swap`), and patches nine
+functions at marked seams (`20261231830000`): `private.queue_restitch_jobs`,
+`public.service_claim_space_catalog_variant`, `private.space_catalog_variant_finalized`,
+`private.claim_catalog_updater_items`, `public.service_catalog_publication_allows_legacy_write`,
+`public.service_begin_catalog_update_write`, `public.service_complete_catalog_update`,
+`private.catalog_video_r2_reconcile`, `public.list_team_catalog_update_profiles`. Undo, in order:
+
+1. Deploy the `catalog-updater` edge from before this change (it asks for a swap only when the
+   function exists).
+2. Cancel the sets still being made (`state = 'canceled'` where `round_catalog_id` is set and no
+   catalog owns them); their files stay as files of the space.
+3. Put each patched seam back as it was, last first, in the bodies as they are now (not bodies
+   saved from before: other migrations change some of these functions too), then drop the ten
+   functions and the swap table. The script, which refuses when a patched fragment is not found
+   exactly once, is
+   `/Volumes/LaCie/DevData/Soty/fleur/bill-hotfix-20261231830000/rollback-20261231830000.sql`.
+4. The two columns may stay. A catalog whose round already swapped keeps its new videos, sets and
+   copies: nothing writes the old ones back.
 
 ## 20261231800000 — the catalog manager finds every catalog's video set at once
 
