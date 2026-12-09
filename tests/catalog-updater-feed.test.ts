@@ -424,7 +424,55 @@ describe('an update of a feed catalog', () => {
     });
   });
 
-  it('growth, another segment count, another creative or a bad link means no swap (Valerii)', async () => {
+  // 20261231840000: a catalog of one creative that grows swaps in the same round; the rows it adds
+  // take the new variations in turn.
+  it('a catalog of one creative that grows: the added rows take the new copies in turn', async () => {
+    const plain = setup({ slotSwap: offer([[1, 2, 3]]) });
+    expect(await plain.deps.feeds!.slotCells!(parseClaimedCatalog(feedRow())!, 5)).toEqual({
+      cells: [r2(1), r2(2), r2(3), r2(1), r2(2)],
+      swapId: SWAP,
+      creativeLinks: [r2(1)]
+    });
+    const one = setup({ slotSwap: offer([[1, 2]]) });
+    const item = parseClaimedCatalog(feedRow(blocks([3])))!;
+    expect(item.creatives?.creatives).toHaveLength(1);
+    expect(await one.deps.feeds!.slotCells!(item, 6)).toEqual({
+      cells: [r2(1), r2(2), r2(1), r2(2), r2(1), r2(2)],
+      swapId: SWAP,
+      creativeLinks: [r2(1)]
+    });
+  });
+
+  it('a growing round of one creative writes the swap over every row, the added ones too', async () => {
+    const f = setup({
+      rows: [feedRow({ grow_products: true })],
+      slotSwap: offer([[1, 2, 3]])
+    });
+    const readGrowCount = vi.fn(async () => 2);
+    const resolveVideoLink = vi.fn();
+    Object.assign(f.deps, { readGrowCount, resolveVideoLink });
+    const summary = await runCatalogUpdaterTick(f.deps, { budgetMs: 8000 });
+    expect(summary).toMatchObject({ updated: 1, failed: 0 });
+    expect(readGrowCount).toHaveBeenCalledWith('feed-catalog');
+    expect(resolveVideoLink).not.toHaveBeenCalled();
+    expect(
+      f
+        .feedRows()
+        .slice(2)
+        .map(row => row[VIDEO_COLUMN])
+    ).toEqual([r2(1), r2(2), r2(3), r2(1), r2(2)]);
+    const begin = vi.mocked(f.deps.beginWrite).mock.calls[0]![1];
+    expect(begin.swappedCopy).toBe(SWAP);
+    expect(begin.became.productCount).toBe(5);
+    expect(f.deps.complete).toHaveBeenCalledWith(
+      'feed-catalog',
+      1,
+      SWAP,
+      expect.objectContaining({ productCount: 5 })
+    );
+  });
+
+  it('growth of several creatives, another segment count, another creative or a bad link means no swap (Valerii)', async () => {
     const three = parseClaimedCatalog(feedRow(blocks([1, 1, 1])))!;
     const refused = async (swap: { data: unknown; error: null }, count = 3, item = three) => {
       const log = vi.fn();
@@ -440,6 +488,8 @@ describe('an update of a feed catalog', () => {
       expect(log).toHaveBeenCalledWith('[catalog-updater] slot swap refused', expect.any(String));
     };
     await refused(offer([[1], [2], [3]]), 4);
+    await refused(offer([[1], [2], [3]]), 2);
+    await refused(offer([[1, 2]]), 2, parseClaimedCatalog(feedRow())!);
     await refused(offer([[1], [2]]));
     await refused(offer([[1], [2], [3], [4]]));
     await refused(offer([[1], [2], [3]], [creativeId(1), creativeId(0), creativeId(2)]));

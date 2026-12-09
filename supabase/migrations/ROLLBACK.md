@@ -5204,6 +5204,21 @@ functions at marked seams (`20261231830000`): `private.queue_restitch_jobs`,
 4. The two columns may stay. A catalog whose round already swapped keeps its new videos, sets and
    copies: nothing writes the old ones back.
 
+## 20261231840000 — a growing round of an R2 catalog of one creative re-stitches too
+
+Patches one function of `20261231830000` at a marked seam (`20261231840000`):
+`private.catalog_r2_round_sets_wanted` lets a round that adds products ask for the sets when the
+catalog has one segment. Undo, in order:
+
+1. Deploy the `catalog-updater` edge of `20261231830000` (it refuses a growing swap: 'growth').
+2. Put the seam back: replace the fragment that carries `20261231840000` by the one the migration
+   found, in the body as it is now, refusing when it is not found exactly once. The script is
+   `/Volumes/LaCie/DevData/Soty/fleur/bill-hotfix-20261231840000/rollback-20261231840000.sql`.
+3. Nothing else: the migration writes no rows. A growing round already swapped keeps its new
+   videos and its grown rows. Sets made for a growing round that has not swapped yet wait for the
+   catalog's next person's round, as a set whose round went without it does (20261231830000); the
+   growing round itself goes as before 20261231840000 (old video).
+
 ## 20261231800000 — the catalog manager finds every catalog's video set at once
 
 Adds `private.catalog_registry_video_set_ids(uuid)` (each catalog's set, found the four ways
