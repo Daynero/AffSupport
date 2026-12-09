@@ -1883,7 +1883,8 @@ function buildDemo(size, now) {
   // One cabinet with its whole life: bought, launched, maybe banned, spend by day.
   const MARKER = ['green', 'blue', 'purple', 'orange', 'yellow'];
   const GEO = ['PL', 'DE', 'UA', 'CZ', 'RO', 'IT', 'ES'];
-  const OFFERS = ['Офер Nutra', 'Офер Gambling', 'Офер Finance', 'Офер Dating', 'Офер E-com'];
+  // Names as people write them: one or two words, 7–16 characters with the geo.
+  const OFFERS = ['Keto', 'Lucky Wheel', 'Loans', 'Date Chat', 'Smart Watch'];
   function rkLife(soc, b, name, o) {
     // o: { bought, life, launched, conflict, mark, reason, spendDaily, balance, purchase? }
     const created = o.created ?? o.bought ?? 20;

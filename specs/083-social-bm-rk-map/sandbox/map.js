@@ -389,6 +389,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       add(nd.parent || root, k);
     }
     rem(nd);
+    dropOwn(nd);
     nodes.splice(nodes.indexOf(nd), 1);
     byKey.delete(nd.key);
     if (focusNode === nd) focusNode = null;
@@ -882,7 +883,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     let dm = 0;
     let dmin = 0;
     let vm = 0;
+    let ch = 0; // how far the outline went this frame (a pressed one stands still while its spring and the press balance)
     for (let i = 0; i < N; i++) {
+      const was = d[i];
       d[i] += v[i];
       const tg = nd.tp[i] + nd.tn[i];
       if (tg > 0.3 && d[i] < tg) {
@@ -895,14 +898,19 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       nd.tp[i] = 0;
       nd.tn[i] = 0;
       const av = Math.abs(v[i]);
-      e += av;
       if (av > vm) vm = av;
       if (d[i] < dmin) dmin = d[i];
       const ad = Math.abs(d[i]);
       if (ad > dm) dm = ad;
+      // Energy is how far the outline went. A pressed membrane stands still
+      // while its spring pulls (v is not zero): that is rest, not motion.
+      const dc = Math.abs(d[i] - was);
+      e += dc;
+      if (dc > ch) ch = dc;
     }
     nd.dm = dm;
     nd.dmin = dmin;
+    nd.calmN = ch < 0.002 ? (nd.calmN || 0) + 1 : 0; // frames its outline has stood still
     if (dm < 2e-4 && vm < 2e-4) {
       d.fill(0);
       v.fill(0);
@@ -1233,7 +1241,10 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     // Gravity against collisions is the costly part (17 000 pairs a frame on
     // the big demo). When nothing has moved for half a second and nothing
     // pushes, it would only repeat itself: the bubbles rest until a push.
-    if (restFrames < REST_AFTER) walk(root);
+    if (restFrames < REST_AFTER) {
+      walk(root);
+      if (restFrames === REST_AFTER - 1) keepDents();
+    } else pressDents();
     for (const nd of nodes) {
       if (nd.seek && !nd.hid) {
         seekStep(nd);
@@ -1245,6 +1256,39 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     return e;
   }
 
+  // Bubbles press dents into each other where they touch, and the dents are
+  // set by the collisions, every frame. While the bubbles rest the collisions
+  // are not run: the dents of the last frame that ran them are kept and
+  // pressed again, so a resting map looks as it did.
+  function keepDents() {
+    for (const nd of nodes) {
+      const tp = nd.tp;
+      const tn = nd.tn;
+      let any = false;
+      for (let i = 0; i < tp.length; i++) {
+        if (tp[i] !== 0 || tn[i] !== 0) {
+          any = true;
+          break;
+        }
+      }
+      nd.kept = any;
+      if (!any) continue;
+      if (!nd.kp) {
+        nd.kp = new Float32Array(tp.length);
+        nd.kn = new Float32Array(tp.length);
+      }
+      nd.kp.set(tp);
+      nd.kn.set(tn);
+    }
+  }
+  function pressDents() {
+    for (const nd of nodes) {
+      if (!nd.kept) continue;
+      nd.tp.set(nd.kp);
+      nd.tn.set(nd.kn);
+      nd.live = true;
+    }
+  }
   let restFrames = 0; // frames in a row in which no bubble moved
   let anchorSig = 0;
   let lastFar = 0;
@@ -1774,7 +1818,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         nd.info = {
           id: b.externalId || '',
           soc: sel.social(state, b.displaySocialId)?.name ?? '',
-          reserve: acc.map((x) => sel.social(state, x.socialId)?.name).filter(Boolean).join(', '),
+          reserve: acc.map((x) => sel.social(state, x.socialId)?.name).filter(Boolean),
           spendL: spendOf(sel.rksIn(state, { socialId: b.displaySocialId, bmId: b.id }, { archived: true })),
         };
       } else if (nd.kind === 'social') {
@@ -1829,9 +1873,25 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     };
     try {
       if (navigator.clipboard?.writeText) {
+        // The browser may leave the answer hanging (a permission question
+        // nobody sees): after a second the old way is tried and the person
+        // is told how it went, once.
+        let told = false;
+        const tell = (ok) => {
+          if (told) return;
+          told = true;
+          done(ok);
+        };
+        const late = setTimeout(() => tell(legacy()), 1000);
         navigator.clipboard.writeText(h.text).then(
-          () => done(true),
-          () => done(legacy()),
+          () => {
+            clearTimeout(late);
+            tell(true);
+          },
+          () => {
+            clearTimeout(late);
+            tell(legacy());
+          },
         );
         return;
       }
@@ -1844,6 +1904,17 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const b = nd.kind === 'ghost' ? bmNodeOfGhost(nd) : nd.kind === 'bm' ? nd : null;
     return b && b.data.externalId ? { text: b.data.externalId, kind: 'bm', id: b.id } : null;
   };
+  // Whose ID the C key copies: the bubble the person points at or went to
+  // with the keys, whichever was later; else the selected one.
+  let navAt = 0; // when the keys last moved the focus
+  let hovAt = 0; // when the pointer last moved over a bubble
+  function copyWho() {
+    const byKeys = copyTarget(focusNode);
+    const byPtr = copyTarget(hov);
+    return (navAt >= hovAt ? byKeys || byPtr : byPtr || byKeys) || copyTarget(nodeOf(selected));
+  }
+  // ⌘C / Ctrl+C with text selected on the page copies that text, as always.
+  const textPicked = (e) => (e.metaKey || e.ctrlKey) && !!String((typeof getSelection === 'function' && getSelection()) || '');
 
   /* ---- RK sprites */
   // An RK at rest looks like every other RK of its state and size: it is
@@ -2014,12 +2085,91 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   const RK_COS = Math.cos(Math.PI / MEMBRANE_POINTS.rk);
   function dropSprites() {
     textRush = true;
+    for (const n2 of owns) dropOwn(n2);
     for (const v of sprites.values()) retire(v);
     for (const v of tsprites.values()) retire(v);
     sprites.clear();
     spritePx = 0;
     tsprites.clear();
     tspritePx = 0;
+  }
+  // An RK pressed by its neighbours has an outline of its own and cannot
+  // share a sprite. While that outline stands still its picture is kept all
+  // the same: on the big demo 100–190 of 300 RKs rest pressed, and drawing
+  // them as vectors was half of a frame. It is painted within the labels'
+  // allowance; until its turn the bubble is drawn as before.
+  const owns = new Set();
+  let ownPx = 0;
+  function dropOwn(nd) {
+    const o = nd.own;
+    if (!o) return;
+    ownPx -= o.px;
+    retire(o);
+    nd.own = null;
+    owns.delete(nd);
+  }
+  function ownSprite(nd, L, R, iconMode) {
+    if (restFrames < REST_AFTER) return null; // the bubbles are on their way
+    const sdev = DPR * spriteK;
+    const Rk = R * sdev;
+    if (Rk > SPRITE_MAX_R || Rk < 1) return null;
+    const look = L.an ? L.c0 + L.c1 + L.rim : L.st;
+    const d = nd.d;
+    const o = nd.own;
+    if (o && !o.dead && o.look === look && o.mode === iconMode && Math.abs(o.R - R) < 0.02 / cam.k && Math.abs(o.vx - nd.vx) + Math.abs(o.vy - nd.vy) < 0.002) {
+      // the same picture while the outline has not moved by a tenth of a device pixel
+      const tol = 0.05 / cam.k;
+      const d0 = o.d;
+      let same = true;
+      for (let i = 0; i < d.length; i++) {
+        if (Math.abs(d[i] - d0[i]) > tol) {
+          same = false;
+          break;
+        }
+      }
+      if (same) {
+        o.used = frameNo;
+        if (o.dev === sdev) return o;
+        if (textBudget <= 0) {
+          // the right shape at another scale: resized until its turn
+          textDue = true;
+          return o;
+        }
+      }
+    }
+    if (nd.live && (nd.calmN || 0) < 6) return null; // the outline still moves
+    if (textBudget <= 0) {
+      textDue = true;
+      return null;
+    }
+    const t0 = performance.now();
+    const half = Math.ceil((R * 1.1 + nd.dm) * sdev) + 3;
+    const main = ctx;
+    const pic = bitmapOf(half * 2, half * 2, (c) => {
+      ctx = c; // the painting functions draw on `ctx`
+      try {
+        ctx.setTransform(sdev, 0, 0, sdev, half, half);
+        paintRk(R, L, 0, iconMode, spriteK, () => blob(nd));
+      } finally {
+        ctx = main;
+      }
+    });
+    dropOwn(nd);
+    const sp = { cv: pic, half, dev: sdev, used: frameNo, px: half * half * 4, dead: false, look, mode: iconMode, R, vx: nd.vx, vy: nd.vy, d: Float32Array.from(d) };
+    nd.own = sp;
+    owns.add(nd);
+    ownPx += sp.px;
+    if (ownPx > 16e6) {
+      for (const n2 of owns) if (n2.own.used < frameNo - 30) dropOwn(n2);
+    }
+    const dt = performance.now() - t0;
+    textBudget -= dt;
+    textSpent += dt;
+    if (prof) {
+      prof.rk++;
+      prof.rkMs += dt;
+    }
+    return sp;
   }
   // Stamp a sprite at a bubble's place. Standing still it sits on whole
   // device pixels (crisp, as the vector drawing is); moving, it glides.
@@ -2047,14 +2197,6 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   // Room for a line of type `f` whose middle is `y` from the centre of a circle of radius Rk.
   const chord = (Rk, y, f) => 2 * Math.sqrt(Math.max(0, Rk * Rk - (Math.abs(y) + 0.62 * f) ** 2)) - 0.14 * Rk - 2;
   // Words for a line inside an RK: whole if they fit, cut if not, '' if there is no room.
-  function fitRk(nd, name, text, weight, f, room, tail) {
-    if (!text || room < f * 1.5) return '';
-    measureAs(weight, f);
-    if (tw(text) <= room) return text;
-    const t = fitIn(slotOf(nd, name), text, room, tail);
-    return t === '…' ? '' : t;
-  }
-  const fitRk2 = (nd, name, long, short, weight, f, room) => fitRk(nd, name, long, weight, f, room) === long ? long : fitRk(nd, name, short, weight, f, room);
   function putRk(nd, name, t, weight, f, x, y, col, alpha) {
     if (!t) return;
     stampRow(slotOf(nd, name), 'r' + weight + col + t, one(t, col), weight, f, 0, 10, 0, nd.x + x / cam.k, nd.y + y / cam.k, alpha);
@@ -2067,15 +2209,169 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
     return nd.sid;
   }
-  // An RK says more the larger it is on screen (its diameter, px):
-  //   < 14   the circle with its state
-  //   14–40  + the last three digits of its ID
-  //   40–90  + where it runs, its balance
-  //   > 90   the whole ID with «copy», state and reason, where it runs,
-  //          balance, spend for the period, age, warranty
-  // Each level fades in over a few px and what stays glides to its new
-  // place: nothing jumps. Every line is kept inside the circle: cut, or
-  // left out when there is no room.
+  // An RK says more the larger it is on screen. A level is shown only when
+  // every line of it fits the circle in whole words and in readable type
+  // (10 px and more); until then the level before it stays. One size of
+  // type per level, the same on every RK of that size.
+  //   0  the circle with its state mark
+  //   1  the digits of its ID (from about 23 px across)
+  //   2  the mark above the digits (from about 30 px)
+  //   3  mark, digits, where it runs, balance
+  //   4  state in words and its reason, the whole ID with «copy», where it
+  //      runs, balance, spend for the period, warranty, age
+  // A change of level takes a moment and happens in time, not in size: what
+  // goes fades out, then what comes fades in, and the digits and the mark
+  // glide to their new places. At rest nothing is half shown.
+  const LOD_RATE = 0.14; // of a change per frame
+  const RK_TYPE_MIN = 10; // css px
+  const RK_STAY = 1.04; // a level that is shown keeps its place until the bubble is this much too small
+  const lerp = (a0, b0, t) => a0 + (b0 - a0) * t;
+  // The longest beginning of `text`, in whole words, that fits `room`; '' when not even its first word does.
+  function wholeWords(slot, text, weight, f, room) {
+    const r = Math.floor(room);
+    if (slot.wt === text && slot.wr === r && slot.wf === f && slot.ww === weight) return slot.wo;
+    slot.wt = text;
+    slot.wr = r;
+    slot.wf = f;
+    slot.ww = weight;
+    measureAs(weight, f);
+    let out = '';
+    if (tw(text) <= r) out = text;
+    else {
+      const words = text.split(/\s+/);
+      for (let n = words.length - 1; n >= 1 && !out; n--) {
+        const t = words.slice(0, n).join(' ').replace(/[\s·,;:|/+–—-]+$/u, '');
+        if (t && tw(t + '…') <= r) out = t + '…';
+      }
+    }
+    return (slot.wo = out);
+  }
+  // Digits take the room of their widest («888»): bubbles of one size then
+  // show or hide their digits together, whatever the digits are.
+  const digitsW = (f, t) => (/^\d+$/.test(t) ? t.length * measured(600, f, '8') : measured(600, f, t));
+  // Room for a line of digits: no descenders, so less height than words need.
+  const chordDigits = (Rk, y, f) => 2 * Math.sqrt(Math.max(0, Rk * Rk - (Math.abs(y) + 0.4 * f) ** 2)) - 0.1 * Rk - 2;
+  // Level 3: where each line goes, and whether all of them fit. `stay`
+  // widens the circle a little for a level already shown. Every line gets
+  // its place even when the level does not fit: it may be fading out.
+  function rkMiddle(nd, Rk, info, hasIcon, stay) {
+    const m = nd.lm || (nd.lm = { key: '' });
+    const key = Math.round(Rk * 4) + '|' + infoV + '|' + (hasIcon ? 1 : 0) + stay;
+    if (m.key === key) return m;
+    m.key = key;
+    const n = (info.run ? 1 : 0) + (info.bal ? 1 : 0);
+    m.none = !n; // nothing to add to the digits
+    const Rc = Rk * stay;
+    const f = clamp(0.2 * Rk, RK_TYPE_MIN, 11.5);
+    const fId = 13;
+    const s = hasIcon ? 4 : 0; // half the mark
+    const hI = hasIcon ? 2 * s + 4 : 0;
+    const hId = fId * 1.18;
+    const pitch = f * 1.3;
+    const top = -(hI + hId + n * pitch) / 2;
+    m.f = f;
+    m.fId = fId;
+    m.s = s;
+    m.yIcon = top + s + 1;
+    m.yId = top + hI + hId / 2;
+    m.run = '';
+    m.bal = '';
+    let ok = !!n;
+    if (hasIcon && chord(Rc, m.yIcon, 2 * s) < 2 * s) ok = false;
+    if (digitsW(fId, digitsOf(nd)) > chordDigits(Rc, m.yId, fId)) ok = false;
+    let y = top + hI + hId + pitch / 2;
+    if (info.run) {
+      m.yRun = y;
+      m.run = wholeWords(slotOf(nd, 'u'), info.run, 500, f, chord(Rc, y, f));
+      if (!m.run) ok = false;
+      y += pitch;
+    }
+    if (info.bal) {
+      m.yBal = y;
+      m.bal = info.bal;
+      if (measured(500, f, info.bal) > chord(Rc, y, f)) ok = false;
+    }
+    m.ok = ok;
+    return m;
+  }
+  // Level 4, the same way. Its lines: [slot name, words, y].
+  const FULL_TAIL = [
+    ['B', 'balL'],
+    ['s', 'spendL'],
+    ['w', 'war'],
+    ['a', 'age'],
+  ];
+  function rkFull(nd, Rk, info, hasIcon, stay) {
+    const m = nd.lf || (nd.lf = { key: '', rows: [] });
+    const key = Math.round(Rk * 4) + '|' + infoV + '|' + (hasIcon ? 1 : 0) + stay;
+    if (m.key === key) return m;
+    m.key = key;
+    m.rows.length = 0;
+    const Rc = Rk * stay;
+    const f = clamp(0.135 * Rk, RK_TYPE_MIN, 13);
+    const fId = f + 1;
+    const pitch = f * 1.32;
+    let n = 1 + (info.st ? 1 : 0) + (info.why ? 1 : 0) + (info.run ? 1 : 0);
+    for (const [, field] of FULL_TAIL) if (info[field]) n++;
+    let y = -((n - 1) / 2) * pitch;
+    const s = f * 0.42; // half the mark beside the state's words
+    let ok = true;
+    m.f = f;
+    m.fId = fId;
+    m.s = s;
+    m.yState = y;
+    m.xIcon = 0;
+    m.xState = 0;
+    if (info.st) {
+      const lead = hasIcon ? 2 * s + 0.5 * f : 0;
+      const w = measured(500, f, info.st);
+      if (lead + w > chord(Rc, y, f)) ok = false;
+      m.xIcon = -(lead + w) / 2 + s;
+      m.xState = lead / 2;
+      y += pitch;
+    }
+    if (info.why) {
+      if (measured(500, f, info.why) > chord(Rc, y, f)) ok = false;
+      m.rows.push(['y', info.why, y]);
+      y += pitch;
+    }
+    m.yId = y;
+    m.wId = measured(600, fId, nd.data.name) + (14 * fId) / 11;
+    if (m.wId > chord(Rc, y, fId)) ok = false;
+    y += pitch;
+    if (info.run) {
+      const t = wholeWords(slotOf(nd, 'U'), info.run, 500, f, chord(Rc, y, f));
+      if (!t) ok = false;
+      else m.rows.push(['U', t, y]);
+      y += pitch;
+    }
+    for (const [name, field] of FULL_TAIL) {
+      const t = info[field];
+      if (!t) continue;
+      if (measured(500, f, t) > chord(Rc, y, f)) ok = false;
+      m.rows.push([name, t, y]);
+      y += pitch;
+    }
+    m.ok = ok;
+    return m;
+  }
+  // One step of a level's change towards 0 or 1.
+  const toward = (v, on, snap) => (snap ? (on ? 1 : 0) : on ? Math.min(1, v + LOD_RATE) : Math.max(0, v - LOD_RATE));
+  // A part of a BM's or a social's label that is either shown or not: its
+  // way between the two takes a moment. Returns 0..1.
+  function fade(nd, name, on, snap) {
+    const Q = nd.q || (nd.q = {});
+    const v = (Q[name] = toward(Q[name] || 0, on, snap));
+    if (v > 0 && v < 1) textDue = true;
+    return v;
+  }
+  const shownQ = (nd, name) => !!nd.q && nd.q[name] > 0;
+  // Was this bubble's label drawn a frame ago? If not, it appears as it is, without a show.
+  function fresh(nd) {
+    const snap = RM || nd.lodF !== frameNo - 1;
+    nd.lodF = frameNo;
+    return snap;
+  }
   function drawRk(nd) {
     const R = nd.r * nd.sc;
     if (R < 0.5 || nd.a < 0.02) return;
@@ -2085,46 +2381,76 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const an = L.an;
     const k = cam.k;
     const Rk = R * k;
-    const d = 2 * Rk;
     const lift = nd === drag ? 16 : nd.seek ? 10 : nd === hov ? 3 : 0;
     const isSel = selected && selected.kind === 'rk' && selected.id === nd.id;
     const hl = highlight && highlight.has(nd.id);
-    const t1 = an ? 0 : ss(d, 13, 18);
-    const t2 = t1 < 1 ? 0 : ss(d, 38, 50);
-    const t3 = t2 < 1 ? 0 : ss(d, 84, 104);
     const hasIcon = !an && st !== 'free';
-    // while the mark is on its way between two places it is drawn here, not kept in the sprite
-    const iconMode = !hasIcon ? 2 : t1 === 0 ? 0 : t1 === 1 && t2 === 0 ? 1 : 2;
-    const info = t2 > 0 ? infoOf(nd) : null;
-    const w1 = t1 * (1 - t2);
-    const w2 = t2 * (1 - t3);
-    const w3 = t3;
-    // level 1: the digits alone
-    const y1 = hasIcon ? 0.26 * Rk : 0.04 * Rk;
-    const f1 = Math.min((hasIcon ? 0.66 : 0.8) * Rk, 13);
-    // level 2: ID, where it runs, balance
-    let n2 = 1;
-    let n3 = 2;
-    let idAt = 1; // the ID's line on level 3
-    if (info) {
-      const more = (info.run ? 1 : 0) + (info.bal ? 1 : 0);
-      if (info.why) idAt = 2;
-      n2 += more;
-      n3 += more + idAt - 1 + (info.spendL ? 1 : 0) + (info.age ? 1 : 0) + (info.war ? 1 : 0);
+    // ---- which level fits
+    const was = nd.lvl || 0;
+    let lvl = 0;
+    let info = null;
+    let mid = null;
+    let full = null;
+    const yA = 0.04 * Rk;
+    const fA = clamp(0.74 * Rk, RK_TYPE_MIN, 13); // three of the widest digits fit from the minimal type on
+    const yB = hasIcon ? 0.26 * Rk : yA;
+    const fB = hasIcon ? Math.min(0.66 * Rk, 13) : fA;
+    if (!an && Rk > 9) {
+      const digits = digitsOf(nd);
+      // One digit more than usual (two IDs of the social end alike) needs a
+      // larger bubble; until then the usual three, so that neighbours of one
+      // size all show their digits.
+      const three = digits.length > 3 && /^\d+$/.test(digits) ? digits.slice(-3) : '';
+      const stay = (n) => (was >= n ? RK_STAY : 1);
+      const fitA = (t) => digitsW(fA, t) <= chordDigits(Rk * stay(1), yA, fA);
+      const fitB = (t) => digitsW(fB, t) <= chordDigits(Rk * stay(2), yB, fB);
+      let shown = fitA(digits) ? digits : three && fitA(three) ? three : '';
+      if (shown) lvl = 1;
+      if (lvl && !hasIcon) lvl = 2;
+      else if (lvl && fB * stay(2) >= RK_TYPE_MIN) {
+        const t = fitB(digits) ? digits : three && fitB(three) ? three : '';
+        if (t) {
+          lvl = 2;
+          shown = t;
+        }
+      }
+      if (lvl) nd.dg = shown;
+      if (lvl === 2 && Rk * stay(3) >= 21) {
+        info = infoOf(nd);
+        mid = rkMiddle(nd, Rk, info, hasIcon, stay(3));
+        if (mid.ok) lvl = 3;
+        if (Rk * stay(4) >= 52) {
+          full = rkFull(nd, Rk, info, hasIcon, stay(4));
+          if (full.ok) lvl = 4;
+        }
+      }
     }
-    const p2 = Math.min(0.39 * Rk, 18);
-    const f2 = Math.min(p2 * 0.76, 11.5);
-    const f2id = Math.min(p2 * 0.86, 12.5);
-    const b2 = (hasIcon ? 0.14 * Rk : 0) - ((n2 - 1) / 2) * p2; // its first line
-    // level 3: state, its reason, ID, where it runs, balance, spend, warranty, age
-    const p3 = Math.min((1.6 * Rk) / Math.max(n3, 5), 20);
-    const f3 = Math.min(p3 * 0.78, 12.5);
-    const b3 = -((n3 - 1) / 2) * p3;
-    const s3 = f3 * 0.42; // the mark beside the state's words
-    let stT = '';
-    if (t3 > 0) stT = fitRk(nd, 'st', info.st, 500, f3, chord(Rk, b3, f3) - (hasIcon ? 2 * s3 + 0.5 * f3 : 0));
-    const vecIcon = hasIcon && iconMode === 2;
-    const sp = !lift && Math.abs(nd.sc - 1) < 0.004 && round(nd, R) ? rkSprite(L, R, iconMode) : null;
+    nd.lvl = lvl;
+    // ---- the change, in time
+    const snap = fresh(nd); // it was not on screen a frame ago: no show
+    const qA = (nd.qA = toward(nd.qA || 0, lvl >= 1, snap));
+    const qB = (nd.qB = toward(nd.qB || 0, lvl >= 2, snap));
+    const q2 = (nd.q2 = toward(nd.q2 || 0, lvl >= 3 && !!mid && mid.ok, snap));
+    const q3 = (nd.q3 = toward(nd.q3 || 0, lvl >= 4, snap));
+    if ((qA > 0 && qA < 1) || (qB > 0 && qB < 1) || (q2 > 0 && q2 < 1) || (q3 > 0 && q3 < 1)) textDue = true;
+    if (q2 > 0 && !mid && !an) {
+      info = infoOf(nd);
+      mid = rkMiddle(nd, Rk, info, hasIcon, RK_STAY);
+    }
+    if (q3 > 0 && !full && !an) {
+      info = info || infoOf(nd);
+      full = rkFull(nd, Rk, info, hasIcon, RK_STAY);
+    }
+    const eB = ss(qB, 0, 1);
+    const e2 = mid && !mid.none ? ss(q2, 0, 1) : 0;
+    const e3 = full ? ss(q3, 0, 1) : 0;
+    const alone = 1 - ss(qA, 0, 0.55); // the mark alone in the middle
+    const aIcon = hasIcon ? Math.max(alone, ss(qB, 0.35, 1)) : 0;
+    // the mark is part of the sprite while it stands in one of its two usual places
+    const iconMode = !hasIcon ? 2 : qA === 0 ? 0 : qA === 1 && qB === 1 && q2 === 0 && q3 === 0 ? 1 : 2;
+    const vecIcon = iconMode === 2 && aIcon > 0.01;
+    const steady = !lift && Math.abs(nd.sc - 1) < 0.004;
+    const sp = !steady ? null : round(nd, R) ? rkSprite(L, R, iconMode) : ownSprite(nd, L, R, iconMode);
     if (sp) stamp(nd, sp);
     if (!sp || vecIcon || isSel || hl || nd.conflict) {
       worldT();
@@ -2137,12 +2463,23 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       }
       if (vecIcon) {
         if (prof) prof.icons++;
-        const s2 = Math.min(0.17 * Rk, 8);
-        const iy2 = b2 - f2id * 0.62 - s2 - 1;
-        const ix3 = stT ? -(2 * s3 + 0.5 * f3 + measured(500, f3, stT)) / 2 + s3 : 0;
-        const iy = w1 * ICON_OVER_Y * Rk + w2 * iy2 + w3 * b3;
-        const ih = (1 - t1) * ICON_ALONE * Rk + w1 * ICON_OVER * Rk + w2 * s2 + w3 * s3;
-        rkIcon(st, (w3 * ix3) / k, iy / k, ih / k, k);
+        // where it appears when it was gone: at once above the digits
+        const up = alone > 0.01 ? eB : 1;
+        let ix = 0;
+        let iy = lerp(0, ICON_OVER_Y * Rk, up);
+        let ih = lerp(ICON_ALONE * Rk, ICON_OVER * Rk, up);
+        if (e2 > 0) {
+          iy = lerp(iy, mid.yIcon, e2);
+          ih = lerp(ih, mid.s, e2);
+        }
+        if (e3 > 0) {
+          ix = full.xIcon * e3;
+          iy = lerp(iy, full.yState, e3);
+          ih = lerp(ih, full.s, e3);
+        }
+        ctx.globalAlpha = nd.a * aIcon;
+        rkIcon(st, ix / k, iy / k, ih / k, k);
+        ctx.globalAlpha = nd.a;
       }
       if (!an && nd.conflict) {
         blob(nd, 3.5 * TH);
@@ -2167,81 +2504,45 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const a = nd.a;
     if (an) {
       if (L.txt) {
-        const f = Math.max(Math.min(12 * Math.min(1.4, S) * zoomType(), Rk * 0.5), 7.5);
-        putRk(nd, 'm', fitRk(nd, 'm', L.txt, 600, f, Rk * 1.8), 600, f, 0, 0.5 * k, L.tc, a);
+        // The value whole and readable, or the colour and the size alone.
+        const f = clamp(0.3 * Rk, RK_TYPE_MIN, 15);
+        const on = measured(600, f, L.txt) <= Rk * (nd.q && nd.q.v > 0 ? 1.84 : 1.76);
+        const al = a * ss(fade(nd, 'v', on, snap), 0, 1);
+        if (al > 0.01) putRk(nd, 'm', L.txt, 600, f, 0, 0.5 * k, L.tc, al);
       }
       return;
     }
-    if (t1 <= 0) return;
+    if (qA <= 0) return;
     const col = st === 'running' ? P.icon.running : css(P.ink);
-    // the ID
-    const wAll = w1 + w2 + w3;
-    const yid = (w1 * y1 + w2 * b2 + w3 * (b3 + idAt * p3)) / wAll;
-    const fid = (w1 * f1 + w2 * f2id + w3 * f3) / wAll;
-    if (t3 < 1) {
-      let t = digitsOf(nd);
-      const room = chord(Rk, yid, fid);
-      measureAs(600, fid);
-      let need = tw(t);
-      let f = fid;
-      // One digit more than usual (two IDs of the social end alike): smaller
-      // type first; where even that has no room, the usual three.
-      if (need > room && need * 0.72 > room && t.length > 3 && /^\d+$/.test(t)) {
-        t = t.slice(-3);
-        need = tw(t);
+    // the digits: in the middle, under the mark, then the first line of level 3
+    const out3 = 1 - ss(q3, 0, 0.5);
+    const aDigits = a * ss(qA, 0.45, 1) * out3;
+    if (aDigits > 0.01) {
+      let yd = lerp(yA, yB, eB);
+      let fd = lerp(fA, fB, eB);
+      if (e2 > 0) {
+        yd = lerp(yd, mid.yId, e2);
+        fd = lerp(fd, mid.fId, e2);
       }
-      if (need > room && need * 0.72 <= room) f = (fid * room * 0.98) / need;
-      else if (need > room) t = fitRk(nd, 'i', t, 600, fid, room);
-      putRk(nd, 'i', t, 600, f, 0, yid, col, a * t1 * (1 - t3));
+      if (e3 > 0) yd = lerp(yd, full.yId, e3);
+      putRk(nd, 'i', q2 > 0.5 ? digitsOf(nd) : nd.dg || digitsOf(nd), 600, fd, 0, yd, col, aDigits);
     }
-    if (t3 > 0) {
-      // the whole ID: smaller type before cutting its head off
-      const full = nd.data.name;
-      const room = chord(Rk, yid, fid);
-      const need = measured(600, fid, full) + (14 * fid) / 11;
-      const f = need > room ? Math.max(fid * 0.74, (fid * room * 0.98) / need) : fid;
-      const u = f / 11;
-      const t = fitRk(nd, 'f', full, 600, f, room - 14 * u, true);
-      if (t) {
-        const done = justCopied('rk', nd.id);
-        const w = measured(600, f, t) + 14 * u;
-        stampRow(slotOf(nd, 'f'), 'f' + (done ? 'v' : 'c') + col + t, [{ t, c: col }, done ? { tick: col } : { copy: col }], 600, f, 0, 11, 3, nd.x, nd.y + yid / k, a * t3);
-        if (t3 > 0.6) hotZone(nd.x, nd.y + yid / k, w, f * 1.5, full, 'rk', nd.id);
-      }
+    // level 3: where it runs, balance
+    const aMid = q2 > 0 && mid ? a * ss(q2, 0.45, 1) * out3 * 0.92 : 0;
+    if (aMid > 0.01) {
+      if (mid.run) putRk(nd, 'u', mid.run, 500, mid.f, 0, mid.yRun, col, aMid);
+      if (mid.bal) putRk(nd, 'b', mid.bal, 500, mid.f, 0, mid.yBal, col, aMid);
     }
-    if (t2 <= 0) return;
-    const w23 = w2 + w3;
-    const f23 = (w2 * f2 + w3 * f3) / w23;
-    const a2 = a * t2 * 0.86;
-    let i2 = 1;
-    let i3 = idAt + 1;
-    if (info.run) {
-      const y = (w2 * (b2 + i2 * p2) + w3 * (b3 + i3 * p3)) / w23;
-      putRk(nd, 'u', fitRk(nd, 'u', info.run, 500, f23, chord(Rk, y, f23)), 500, f23, 0, y, col, a2);
-      i2++;
-      i3++;
-    }
-    if (info.bal) {
-      const y = (w2 * (b2 + i2 * p2) + w3 * (b3 + i3 * p3)) / w23;
-      const room = chord(Rk, y, f23);
-      if (t3 < 1) putRk(nd, 'b', fitRk(nd, 'b', info.bal, 500, f23, room), 500, f23, 0, y, col, a2 * (1 - t3));
-      if (t3 > 0) putRk(nd, 'B', fitRk2(nd, 'B', info.balL, info.bal, 500, f23, room), 500, f23, 0, y, col, a2 * t3);
-      i3++;
-    }
-    if (t3 <= 0) return;
-    const a3 = a * t3 * 0.86;
-    if (stT) putRk(nd, 'st', stT, 500, f3, hasIcon ? (2 * s3 + 0.5 * f3) / 2 : 0, b3, col, a3);
-    if (info.why) putRk(nd, 'y', fitRk(nd, 'y', info.why, 500, f3, chord(Rk, b3 + p3, f3)), 500, f3, 0, b3 + p3, col, a3);
-    i3 = rkTail(nd, 's', info.spendL, f3, b3, p3, i3, Rk, col, a3);
-    i3 = rkTail(nd, 'w', info.war, f3, b3, p3, i3, Rk, col, a3);
-    rkTail(nd, 'a', info.age, f3, b3, p3, i3, Rk, col, a3);
-  }
-  // One of the last lines of the closest level; returns the next line's number.
-  function rkTail(nd, name, text, f, b, p, i, Rk, col, alpha) {
-    if (!text) return i;
-    const y = b + i * p;
-    putRk(nd, name, fitRk(nd, name, text, 500, f, chord(Rk, y, f)), 500, f, 0, y, col, alpha);
-    return i + 1;
+    // level 4
+    const in3 = q3 > 0 && full ? ss(q3, 0.5, 1) : 0;
+    if (in3 <= 0.01) return;
+    const aFull = a * in3 * 0.92;
+    if (info.st) putRk(nd, 'st', info.st, 500, full.f, full.xState, full.yState, col, aFull);
+    for (const row of full.rows) putRk(nd, row[0], row[1], 500, full.f, 0, row[2], col, aFull);
+    const done = justCopied('rk', nd.id);
+    const name = nd.data.name;
+    stampRow(slotOf(nd, 'f'), 'f' + (done ? 'v' : 'c') + col + name, [{ t: name, c: col }, done ? { tick: col } : { copy: col }], 600, full.fId, 0, 11, 3, nd.x, nd.y + full.yId / k, a * in3);
+    if (in3 > 0.6) hotZone(nd.x, nd.y + full.yId / k, full.wId, full.fId * 1.5, name, 'rk', nd.id);
   }
   const measured = (weight, f, text) => {
     measureAs(weight, f);
@@ -2311,7 +2612,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const gs = ghostsOf(nd);
     const s = socOf(nd);
     const a = nd.a;
-    const tMid = ss(d, 56, 72);
+    const snap = fresh(nd);
+    const tMid = ss(fade(nd, 'm', d >= (shownQ(nd, 'm') ? 60 : 66), snap), 0, 1);
     const top = nd.y - R;
     const y = top + 16 * Math.min(1.4, S) * (f / clamp(S, 0.92, 1.45));
     const keyW = gs.length ? 20 * F * tMid : 0;
@@ -2350,8 +2652,12 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       const fit = (opts) => opts.find((t) => tw(t) + 9 * F <= Rk * 2.2) ?? fitText(opts.at(-1), Rk * 2.2 - 9 * F);
       chips(slotOf(nd, 'v'), [via ? { t: fit(['доступ через ' + via.parent.data.name, 'через ' + via.parent.data.name, via.parent.data.name]), c: css(P.honeyText), dot: css(P.honey) } : { t: fit(['немає доступу', 'без доступу']), c: P.chip.err, dot: css(P.err) }], nd.x, nd.y + R - 14 * f, a);
     }
-    const tClose = grp || outside ? 0 : ss(d, 190, 240);
-    if (tClose <= 0) return;
+    // The closest level: the whole ID, its socials, spend. Each line is
+    // shown whole or not at all, and only when there is room for it above
+    // the topmost RK.
+    const anyClose = shownQ(nd, 'i') || shownQ(nd, 'o') || shownQ(nd, 'p');
+    const close = !grp && !outside && d >= (anyClose ? 205 : 215);
+    if (!close && !anyClose) return;
     const info = infoOf(nd);
     let kidTop = nd.y + R;
     for (const c of nd.kids) if (!c.hid) kidTop = Math.min(kidTop, c.y - c.r * c.sc);
@@ -2360,39 +2666,50 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     let dep = (y - top) * k + 14 * F + lineH; // the first line under the counters, px below the top
     // room across the bubble at that depth
     const across = (dp) => 2 * Math.sqrt(Math.max(0, 2 * Rk * (dp + 7 * F) - (dp + 7 * F) ** 2)) - 18;
+    const room = (name) => close && band >= dep + (shownQ(nd, name) ? 8 : 12);
     if (info.id) {
-      const al = a * tClose * ss(band, dep + 4, dep + 16);
+      measureAs(600, 11 * F);
+      const w = tw(info.id) + 14 * F;
+      const al = a * ss(fade(nd, 'i', room('i') && w <= across(dep), snap), 0, 1);
       if (al > 0.01) {
-        measureAs(600, 11 * F);
-        const t = fitIn(slotOf(nd, 'di'), info.id, across(dep) - 14 * F, true);
-        if (t !== '…') {
-          const done = justCopied('bm', nd.id);
-          const mark = css(P.mut);
-          const w = tw(t) + 14 * F;
-          stampRow(slotOf(nd, 'di'), 'd' + (done ? 'v' : 'c') + t, [{ t, c: css(P.ink) }, done ? { tick: mark } : { copy: mark }], 600, 11 * F, 3.5 * Z, 11, 3, nd.x, top + dep / k, al);
-          if (al > 0.6) hotZone(nd.x, top + dep / k, w, 16 * F, info.id, 'bm', nd.id);
-        }
+        const done = justCopied('bm', nd.id);
+        const mark = css(P.mut);
+        stampRow(slotOf(nd, 'di'), 'd' + (done ? 'v' : 'c') + info.id, [{ t: info.id, c: css(P.ink) }, done ? { tick: mark } : { copy: mark }], 600, 11 * F, 3.5 * Z, 11, 3, nd.x, top + dep / k, al);
+        if (al > 0.6) hotZone(nd.x, top + dep / k, w, 16 * F, info.id, 'bm', nd.id);
       }
       dep += lineH;
     }
     if (info.soc) {
-      const al = a * tClose * ss(band, dep + 4, dep + 16);
-      if (al > 0.01) {
-        measureAs(500, 10.5 * F);
-        const room = across(dep);
-        const soc = fitIn(slotOf(nd, 'ds'), info.soc, room * (info.reserve ? 0.45 : 0.6));
-        const rest = room - tw(soc) - 8 * F;
-        const list = [{ t: soc, c: css(P.mut) }];
-        if (info.reserve) list.push({ key: css(P.honeyText), t: fitIn(slotOf(nd, 'dr'), info.reserve, rest - 14.2 * F), c: css(P.honeyText) });
-        else if (tw('без резерву') <= rest) list.push({ t: 'без резерву', c: css(P.mut) });
-        chips(slotOf(nd, 'dl'), list, nd.x, top + dep / k, al);
-      }
+      measureAs(500, 10.5 * F);
+      const list = bmSocials(nd, info, across(dep), F);
+      const al = a * ss(fade(nd, 'o', room('o') && !!list, snap), 0, 1);
+      if (list) nd.socRow = list;
+      if (al > 0.01 && nd.socRow) chips(slotOf(nd, 'dl'), nd.socRow, nd.x, top + dep / k, al);
       dep += lineH;
     }
     if (info.spendL) {
-      const al = a * tClose * ss(band, dep + 4, dep + 16);
+      measureAs(500, 10.5 * F);
+      const al = a * ss(fade(nd, 'p', room('p') && tw(info.spendL) <= across(dep), snap), 0, 1);
       if (al > 0.01) chips(slotOf(nd, 'dp'), [{ t: info.spendL, c: css(P.mut) }], nd.x, top + dep / k, al);
     }
+  }
+  // A BM's social and its reserve socials in one line: whole names, as many
+  // as fit — all of them, else the first and how many more, else their
+  // number, else the social alone. null — not even that fits. The type is
+  // set by the caller (measureAs).
+  function bmSocials(nd, info, room, F) {
+    const key = infoV + '|' + Math.floor(room) + '|' + Math.round(F * 100);
+    if (nd.socKey === key) return nd.socFit;
+    nd.socKey = key;
+    const mut = css(P.mut);
+    const honey = css(P.honeyText);
+    const soc = { t: info.soc, c: mut };
+    const names = info.reserve;
+    const tries = names.length
+      ? [names.join(', '), names.length > 1 ? `${names[0]} +${names.length - 1}` : '', String(names.length)].filter(Boolean).map((t) => [soc, { key: honey, t, c: honey }])
+      : [[soc, { t: 'без резерву', c: mut }]];
+    tries.push([soc]);
+    return (nd.socFit = tries.find((list) => rowW(list, F, 8) <= room) || null);
   }
   let dragLine = 0; // 0..1, eased in while the target differs from the origin
   function drawDragLine() {
@@ -2615,7 +2932,10 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const chipsW = chips(slotOf(nd, 'c'), list, nd.x, y + 19 * f, al);
     nd.headerHalfW = Math.max(titleW, chipsW) / 2 / zoomType(); // at the overview's sizes, for the layout
     let under = y + 19 * f;
-    const tx = socClose();
+    // The third line shows from this zoom on. By then the type has stopped
+    // growing, so three lines take less of the bubble than two did on the
+    // overview: nothing inside has to move for it.
+    const tx = ss(fade(nd, 'x', cam.k >= (shownQ(nd, 'x') ? 1.6 : 1.75), fresh(nd)), 0, 1);
     if (tx > 0) {
       const info = infoOf(nd);
       if (info.spendL) {
@@ -2626,10 +2946,6 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (!nd.kids.some((c2) => !c2.hid)) emptyHint(nd, R, under, al);
     else if (!bmN && rks >= 40) chips(slotOf(nd, 'h'), [{ t: 'Створіть БМ, щоб розкласти РК', c: css(P.mut) }], nd.x, nd.y + R - 18 * f, al);
   }
-  // The third line of a social's header shows from this zoom on. By then the
-  // type has stopped growing, so three lines take less of the bubble than two
-  // did on the overview: nothing inside has to move for it.
-  const socClose = () => ss(cam.k, 1.5, 1.9);
   // The hint inside an empty social: centred, below the chips, and only in a
   // form that fits the circle's width at its height.
   const EMPTY_LINES = [['Додайте БМ або РК'], ['Додайте БМ', 'або РК'], ['Порожньо']];
@@ -2858,6 +3174,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       return;
     }
     lastId = e.pointerId;
+    // a press takes the keys to the map (a real click does it by itself; a scripted one does not)
+    if (document.activeElement !== cv) cv.focus({ preventScroll: true });
     const p = pos(e);
     ptr = p;
     const nd = hit(p.x, p.y);
@@ -2929,6 +3247,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (e.pointerType === 'mouse' && !drag) {
       const nd = hit(p.x, p.y);
       if (nd !== hov) hov = nd;
+      if (nd) hovAt = performance.now();
       // a hand everywhere the press drags something: a bubble or the whole map
       cv.style.cursor = hotAt(p.sx, p.sy) || (nd && nd.kind !== 'social' && !draggable(nd)) ? 'pointer' : 'grab';
       emit('hover', nd ? { target: nd.kind === 'ghost' ? { kind: 'ghost', bmId: nd.data.bmId, socialId: nd.data.socialId } : { kind: nd.kind, id: nd.id }, clientX: e.clientX, clientY: e.clientY } : null);
@@ -3125,7 +3444,13 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   // From a little wider than the whole map to one RK about a quarter of the
   // screen's height; a dense map, whose RKs are small, lets you come closer.
   const kMin = () => (narrow ? 1 : 0.8);
-  const kMax = () => clamp(Math.min(H, innerHeight || H) / (8 * 13 * Math.max(0.05, fitK)), 6, 24);
+  // The closest view: one RK about a quarter of the screen across, but
+  // between 170 and 200 px: its fullest level of detail can always be
+  // reached, and there is nothing more to see beyond it.
+  const kMax = () => {
+    const rk = 2 * (narrow ? 12.5 : 13) * Math.max(0.05, fitK); // an RK across at ×1, px
+    return clamp(clamp(Math.min(H, innerHeight || H) / 4, 170, 200) / rk, 2, 32);
+  };
   // A phone column at 1:1 is a page: one finger and the wheel scroll it.
   const pageScrolls = () => narrow && cam.tk <= 1.02;
   const mid = (a, b) => {
@@ -3350,6 +3675,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   }
   function setFocus(nd, { speak = true, show = true } = {}) {
     focusNode = nd;
+    if (show) navAt = performance.now();
     if (nd && show) reveal(nd);
     if (nd && speak) announce(describe(nd));
     emit('focus', nd ? targetOf(nd) : null);
@@ -3429,9 +3755,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         return panBy(arrows[k][0] * A.w * 0.15, arrows[k][1] * A.h * 0.15);
       }
     }
-    // C (also ⌘C / Ctrl+C): the ID of the bubble in focus
-    if (e.code === 'KeyC' && !e.altKey && !e.shiftKey && !kbMove && !drag) {
-      const t = copyTarget(focusNode);
+    // C (also ⌘C / Ctrl+C): the ID of the bubble pointed at, in focus or selected
+    if (e.code === 'KeyC' && !e.altKey && !e.shiftKey && !kbMove && !drag && !textPicked(e)) {
+      const t = copyWho();
       if (t) {
         e.preventDefault();
         return copyId(t);
@@ -3539,6 +3865,16 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (hold || drag) e.preventDefault();
   });
   on(cv, 'keydown', onKey);
+  // C with the pointer over the map works before any click into it
+  on(document, 'keydown', (e) => {
+    if (e.defaultPrevented || e.target === cv || !ptr.in || e.code !== 'KeyC' || e.altKey || e.shiftKey || kbMove || drag || textPicked(e)) return;
+    const el = e.target;
+    if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ''))) return;
+    const t = copyTarget(hov) || copyTarget(nodeOf(selected));
+    if (!t) return;
+    e.preventDefault();
+    copyId(t);
+  });
   on(cv, 'focus', () => {
     if (!focusNode) {
       // focus may come from a click: it must not move the camera
