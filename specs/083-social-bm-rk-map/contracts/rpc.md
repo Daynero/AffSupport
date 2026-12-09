@@ -122,7 +122,7 @@ interface TeamAccountInsightFact {
   everRunning: boolean;               // був запуск 017/044, зайнятість або спенд > 0
   spendInRangeCents: number | null;   // null = нема жодного значення, не 0
   spendLifetimeCents: number | null;
-  balanceAtBanCents: number | null;   // останній баланс ≤ дня бану
+  balanceAtBanCents: number | null;   // останній запис balance ≤ дня бану; null — нема записів або останній очищено (R24)
 }
 ```
 

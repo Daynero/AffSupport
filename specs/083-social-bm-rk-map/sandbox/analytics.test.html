@@ -114,6 +114,18 @@ safely('Підпис БМ: назва, інакше короткий ID', () => 
   if (b) { b.name = ''; b.externalId = '99887766554433'; eq('factsFromState: names.bms', factsFromState(st, { today }).names.bms[b.id], '…433'); }
 });
 
+/* ---------------- очищений баланс (CONTRACT v1.11) ---------------- */
+safely('Очищений баланс: з цього дня невідомо', () => {
+  const withFinance = rows => ({ ...structuredClone(FIXTURE), finance: [...structuredClone(FIXTURE.finance).filter(f => !(f.rkId === 'a1' && f.metric === 'balance')), ...rows] });
+  const bal = (date, amountCents) => ({ rkId: 'a1', date, metric: 'balance', amountCents });
+  const at = st => factsFromState(st, { today }).agents.find(x => x.agentRowId === 'a1').balanceAtBanCents;
+  eq('очищено в день бану — невідомо, не попередня сума', at(withFinance([bal('2026-11-01', 900), bal('2026-11-03', null)])), null);
+  eq('очищено до бану, сума після очищення — сума', at(withFinance([bal('2026-11-01', 900), bal('2026-11-02', null), bal('2026-11-03', 600)])), 600);
+  eq('очищено після бану — на день бану сума лишається', at(withFinance([bal('2026-11-01', 900), bal('2026-11-05', null)])), 900);
+  const st = withFinance([bal('2026-11-01', 900), bal('2026-11-03', null), { rkId: 'b3', date: '2026-11-20', metric: 'spend', amountCents: null }]);
+  eq('витрата без суми не рахується (b3 — null, не 0)', factsFromState(st, { today }).agents.find(x => x.agentRowId === 'b3').spendLifetimeCents, null);
+});
+
 /* ---------------- гроші й партія ---------------- */
 safely('Партія ділиться без втрати центів (R10, S6.4)', () => {
   eq('splitEvenly(10000, 3)', splitEvenly(10000, 3), [3334, 3333, 3333]);
@@ -209,6 +221,12 @@ safely('A4 Скільки згоріло', () => {
   eq('за місяцями', r.totals.byMonth, { '2026-11': 5951 });
   const p = run('A4', { from: '2026-11-20', to: '2026-11-30' });
   eq('період 20–30.11: лише бани в періоді (b1, e1, f1)', p.totals.burnedCents, 4751);
+  const st = structuredClone(FIXTURE);
+  st.finance.push({ rkId: 'a1', date: '2026-11-03', metric: 'balance', amountCents: null });
+  st.finance = st.finance.filter(f => !(f.rkId === 'a1' && f.metric === 'balance' && f.date === '2026-11-03' && f.amountCents !== null));
+  const c = analyze(st, 'A4', { today });
+  eq('a1 очистив баланс у день бану: лише неокуплена ціна (5951 − 600)', c.totals.burnedCents, 5351);
+  eq('a1 тепер пораховано частково (e1, f1, a1)', c.totals.partial, 3);
 });
 
 /* ---------------- A5 ---------------- */

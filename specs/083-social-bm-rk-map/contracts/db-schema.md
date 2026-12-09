@@ -262,6 +262,29 @@ revoke all on public.team_account_purchase_seller_data, public.team_account_sell
 | `get_team_accounts_overview` | БМ, доступи, `bm_id`/позначки РК, стан соца (додаткові поля, `schemaVersion` не міняється — парсер ігнорує невідомі поля) |
 | видалення соца/РК (`20261207093000`) | кроки з [data-model.md](../data-model.md#видалення-соца-назавжди-наявне-accounts_destructive_delete-038) |
 
+## Фінанси 038 — схема без змін (R24)
+
+`team_agent_finance_values.amount_cents` уже `bigint` без `not null`. Нова перевірка «`null` лише в `balance`» (`check (metric = 'balance' or amount_cents is not null)`) **не додається**:
+- 038 пише `null` і в `topup`: «Очистити поповнення» (`clear_team_agent_finance_values`) лишає рядок з `null`, а `undo_team_agent_finance_clear` повертає суму в цей самий рядок за версією;
+- `set_team_agent_finance_value` з `p_value = null` так само очищає `spend`;
+- перевірка зламала б обидві дії й не пройшла б на наявних рядках.
+
+Значення `null` розрізняються за метрикою на читанні (data-model, «Розширення 038»): `balance` з `null` — «з цього дня невідомо», `topup`/`spend` з `null` — значення нема. Рядок без суми не є «нулем» ні для якої метрики.
+
+`get_team_account_insight_facts` (міграція C) рахує `balanceAtBanCents` так:
+
+```sql
+-- останній запис balance на день бану або раніше, разом із записами без суми
+select v.amount_cents                     -- null → «невідомо»
+from public.team_agent_finance_values v
+where v.team_id = p_team and v.agent_row_id = a.id
+  and v.metric = 'balance' and v.entry_date <= first_ban_on
+order by v.entry_date desc
+limit 1
+```
+
+Фільтра `amount_cents is not null` тут нема навмисно: він повернув би попередню суму замість «невідомо».
+
 ## SQL-тести (`supabase/tests/database/`)
 
 - `account-bm-structure.test.sql` — I-1, I-2 на кожен мутатор; FK; унікальності, зокрема ID БМ у просторі без регістру (`'BM1'` і `'bm1'` у різних соцах → `BM_ID_TAKEN`; той самий ID в іншому просторі — можна); назва `null` дозволена; RLS для не учасника й `view`.
@@ -270,4 +293,5 @@ revoke all on public.team_account_purchase_seller_data, public.team_account_sell
 - `account-bm-locking.test.sql` — порядок блокувань, конкурентні переноси (перший виграє, другий — `VERSION_CONFLICT`).
 - `account-purchases.test.sql` — гейт ціни, партія (сума часток = ціна), каскад, осиротіла покупка; «Замовлення» до 500 символів.
 - `account-seller-data.test.sql` — `authenticated` не читає й не пише обидві таблиці напряму; гейт `check_team_account_seller_data_access` (view → ні; edit без `finance` → ні; edit з `finance` → так; не учасник → ні); каскад з покупкою й останнім елементом; у `analytics_events` і `team_account_structure_events` нема тексту; ретенція журналу.
+- `account-insight-facts.test.sql` — баланс на день бану: сума 900 → очищено в день бану → `null`; очищено до бану, нова сума в день бану → сума; очищено після бану → сума на день бану; `topup`/`spend` з `null` не дають 0 у сумах; гейт фінансів.
 - `account-bm-migration.test.sql` — SC-001, `task_cleanup_coverage_verified()` = true.

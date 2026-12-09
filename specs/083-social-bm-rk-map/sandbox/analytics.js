@@ -126,7 +126,11 @@ export function factsFromState(state, opts = {}) {
   const byRk = new Map();
   const spendByMonthCents = {};
   for (const f of finance) {
-    if (!isDate(f.date) || !Number.isInteger(f.amountCents)) continue;
+    // A balance record without a sum (store.clearBalance, CONTRACT v1.11) means
+    // "unknown from this day": keep it, so the balance on a later day reads unknown
+    // instead of falling back to an older sum. Top-up and spend always carry a sum.
+    const clearedBalance = f.metric === 'balance' && f.amountCents === null;
+    if (!isDate(f.date) || (!Number.isInteger(f.amountCents) && !clearedBalance)) continue;
     let r = byRk.get(f.rkId);
     if (!r) byRk.set(f.rkId, (r = { spend: [], balance: [] }));
     if (f.metric === 'spend') {
@@ -147,7 +151,7 @@ export function factsFromState(state, opts = {}) {
     const banOn = firstBan.get(rk.id) ?? (rk.mark === 'disabled' && rk.markReason === 'ban' ? dayOf(rk.markAt) : null);
     const fin = byRk.get(rk.id) || { spend: [], balance: [] };
     const balanceAtBan = banOn
-      ? fin.balance.filter(f => f.date <= banOn).sort((a, b) => a.date.localeCompare(b.date)).pop()?.amountCents ?? null
+      ? fin.balance.filter(f => f.date <= banOn).sort((a, b) => a.date.localeCompare(b.date)).pop()?.amountCents ?? null // cleared → null
       : null;
     const spendLifetime = sum(fin.spend);
     return {
