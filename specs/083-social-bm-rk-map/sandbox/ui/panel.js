@@ -29,7 +29,7 @@ export function createPanel(app) {
     el.hidden = false;
     requestAnimationFrame(() => el.classList.add('is-open'));
     document.body.classList.add('has-panel');
-    app.onPanelOpen?.(kind, id, el);
+    if (first) app.onPanelOpen?.(el);
     if (first || !el.contains(document.activeElement)) $('.panel-title', el)?.focus({ preventScroll: true });
   }
   function close() {

@@ -811,6 +811,26 @@ body[data-view='table'] .legend {
   -webkit-touch-callout: none;
 }
 /* breadcrumbs «Усі соци › Соц › БМ» while zoomed (map «path» event) */
+/* zoom: a small group in the map's corner, away from the panel */
+.map-zoom {
+  position: absolute;
+  left: var(--space-2);
+  bottom: var(--space-2);
+  z-index: var(--layer-content);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface);
+  border: 1px solid var(--color-neutral-border);
+}
+.map-zoom[hidden] {
+  display: none;
+}
+.map-zoom .btn {
+  height: var(--tap);
+}
 .map-crumbs {
   position: absolute;
   top: var(--space-2);
@@ -2132,10 +2152,6 @@ body.has-modal .toast.is-on {
      above it; the grip lifts it */
   body[data-view='map'] .panel:not(.is-full) {
     max-height: 50dvh;
-  }
-  /* room to scroll the last social above the sheet */
-  body.has-panel[data-view='map'] .page {
-    padding-bottom: 50dvh;
   }
   .panel-grip {
     display: block;

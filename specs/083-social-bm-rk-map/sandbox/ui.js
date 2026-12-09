@@ -73,15 +73,6 @@ function periodRange() {
 
 // ---------------------------------------------------------------- app
 let map = null;
-function frameUnderPanel(kind, id, el) {
-  if (!map?.overview || document.body.dataset.view !== 'map') return;
-  const cs = getComputedStyle(el);
-  // offset sizes, not the rect: the panel is still sliding in
-  const ins = matchMedia('(max-width: 700px)').matches
-    ? { insetBottom: el.offsetHeight + (parseFloat(cs.bottom) || 0) }
-    : { insetRight: el.offsetWidth + (parseFloat(cs.right) || 0) };
-  requestAnimationFrame(() => map?.zoomTo({ kind, id }, ins));
-}
 const events = (window.__083events = []);
 const app = {
   store,
@@ -91,13 +82,13 @@ const app = {
     map?.select({ kind, id });
   },
   closePanel: () => panel.close(),
-  // The map keeps its full width under the panel; the camera brings the
-  // picked one into the free part and goes back to the whole map on close
-  // (owner, 09.12). Phone: the sheet covers the bottom instead.
-  onPanelOpen: (kind, id, el) => frameUnderPanel(kind, id, el),
+  // The panel lies over the map; the map neither narrows nor moves
+  // (owner, 09.12). It only learns what the panel covers, so «+», «−»
+  // zoom around the centre of the part still in sight.
+  onPanelOpen: (el) => coverInsets(el),
   onPanelClose: () => {
     map?.select(null);
-    map?.overview?.();
+    map?.setInsets?.({ right: 0, bottom: 0 });
   },
   period: periodRange,
   filters: () => ui,
@@ -436,6 +427,8 @@ function about() {
       <li><span class="kbd">⇧⌘Z</span> — повторити</li>
       <li><span class="kbd">/</span> — пошук</li>
       <li><span class="kbd">Esc</span> — закрити</li>
+      <li><span class="kbd">+</span> <span class="kbd">−</span> — масштаб</li>
+      <li><span class="kbd">0</span> — уся карта</li>
       ${mapMod ? '' : html`<li class="muted">Карта не підключена.</li>`}
       ${AN.ready() ? '' : html`<li class="muted">Аналітика не підключена.</li>`}
     </ul>`,
@@ -443,6 +436,35 @@ function about() {
 }
 
 // ---------------------------------------------------------------- keyboard
+// ---------------------------------------------------------------- zoom
+function coverInsets(el) {
+  if (!map?.setInsets) return;
+  // next frame, once the panel is laid out: no forced layout on open
+  requestAnimationFrame(() => {
+    const phone = matchMedia('(max-width: 700px)').matches;
+    const cs = getComputedStyle(el);
+    map?.setInsets(phone ? { right: 0, bottom: el.offsetHeight + (parseFloat(cs.bottom) || 0) } : { right: el.offsetWidth + (parseFloat(cs.right) || 0), bottom: 0 });
+  });
+}
+const ZOOM_KEYS = { '+': 'in', '=': 'in', '-': 'out', _: 'out', 0: 'all' };
+function zoomMap(how) {
+  if (!map) return;
+  if (how === 'in') map.zoomIn?.();
+  else if (how === 'out') map.zoomOut?.();
+  else map.overview?.();
+}
+$('#mapZoom').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-zoom-btn]');
+  if (b) zoomMap(b.dataset.zoomBtn);
+});
+function syncZoom(v = {}) {
+  const box = $('#mapZoom');
+  box.hidden = !map?.zoomIn;
+  box.querySelector('[data-zoom-btn="out"]').disabled = !!v.atMin;
+  box.querySelector('[data-zoom-btn="in"]').disabled = !!v.atMax;
+  box.querySelector('[data-zoom-btn="all"]').disabled = !!v.isOverview;
+}
+
 document.addEventListener('keydown', (e) => {
   const inField = e.target.closest('input, textarea, select, [contenteditable]');
   const mod = e.metaKey || e.ctrlKey;
@@ -453,6 +475,9 @@ document.addEventListener('keydown', (e) => {
   } else if (mod && e.key.toLowerCase() === 'y' && !inField && !modalOpen) {
     e.preventDefault();
     redo();
+  } else if (!mod && !e.altKey && !inField && !modalOpen && !e.defaultPrevented && document.body.dataset.view === 'map' && ZOOM_KEYS[e.key]) {
+    e.preventDefault();
+    zoomMap(ZOOM_KEYS[e.key]);
   } else if (e.key === '/' && !inField && !modalOpen) {
     e.preventDefault();
     $('#q').focus();
@@ -526,6 +551,9 @@ function mountMap() {
     panel.open(t.kind, t.id);
   });
   map.on('hover', (h) => (h ? showTip(h) : hideTip()));
+  map.on('view', (v) => syncZoom(v));
+  map.on('copy', (c) => (c?.ok === false ? toast('Не вдалось скопіювати', { tone: 'error' }) : toast(c?.text ? `${c.text} скопійовано` : 'Скопійовано')));
+  syncZoom();
   map.on('dropRequest', async (req) => {
     hideTip();
     const ok = req.kind === 'rk' ? await A.moveRk(app, req.id, { socialId: req.to.socialId, bmId: req.to.bmId ?? null }, req.via) : await A.bmToSocial(app, req.id, req.to.socialId, req.via);

@@ -51,7 +51,7 @@ export const kindName = { social: 'Соц', bm: 'БМ', rk: 'РК' };
 export const objOf = (s, kind, id) => (kind === 'social' ? sel.social(s, id) : kind === 'bm' ? sel.bm(s, id) : sel.rk(s, id));
 // A BM is known by its ID; the name is optional (owner, 09.12). Store
 // selectors when present (CONTRACT v1.4), the same rule otherwise.
-const tail = (id) => (id && id.length > 8 ? `…${id.slice(-6)}` : id || '');
+const tail = (id) => (id && id.length > 4 ? `…${id.slice(-3)}` : id || '');
 /** Name, else the full ID — panel, table, forms. */
 export const bmLabel = (bm) => (!bm ? '' : sel.bmLabel ? sel.bmLabel(bm) : bm.name || bm.externalId || '');
 /** Name, else the short ID «…310721» — toasts, map, crumbs. */

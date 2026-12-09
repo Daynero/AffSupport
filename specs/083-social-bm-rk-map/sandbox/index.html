@@ -78,6 +78,11 @@
         <div class="map-box" id="mapView">
           <nav class="map-crumbs" id="mapCrumbs" aria-label="Наближення" hidden></nav>
           <div class="map-host" id="mapHost"></div>
+          <div class="map-zoom" id="mapZoom" role="group" aria-label="Масштаб" hidden>
+            <button type="button" class="icon-btn" data-zoom-btn="out" aria-label="Віддалити" title="Віддалити (−)"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+            <button type="button" class="icon-btn" data-zoom-btn="in" aria-label="Наблизити" title="Наблизити (+)"><svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button type="button" class="btn btn-sm btn-secondary" data-zoom-btn="all" title="Уся карта (0)">Вся карта</button>
+          </div>
         </div>
         <div class="table-host" id="tableView"></div>
         <aside class="panel" id="panel" role="dialog" aria-modal="false" aria-labelledby="panel-title" hidden></aside>
