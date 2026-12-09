@@ -419,6 +419,7 @@ export async function runCase(run, context) {
   const began = Date.now();
   const note = line => appendFileSync(path.join(directory, 'run.txt'), `${line}\n`);
   let support = null;
+  let journalDue = false;
   const hook = run.prepare ? HOOKS[run.prepare] : null;
   const children = [];
   try {
@@ -556,8 +557,7 @@ export async function runCase(run, context) {
         cpSync(path.join(updates, file), path.join(native, file));
     if (existsSync(path.join(updates, 'history')))
       cpSync(path.join(updates, 'history'), path.join(native, 'history'), { recursive: true });
-    if (collectJournal(support, directory, began))
-      note('journal: turned over during the run; the earlier file is in front');
+    journalDue = true;
     for (const file of run.collect)
       if (existsSync(path.join(context.state, file)))
         cpSync(path.join(context.state, file), path.join(directory, file));
@@ -597,6 +597,12 @@ export async function runCase(run, context) {
         note(
           `quit: ${JSON.stringify(ended)} took=${Math.round((Date.now() - asked) / 1000)}s finished=${new Date().toISOString()}`
         );
+      // After the quit, never before it: the agent writes its journal every five seconds
+      // and whole only as it closes. A copy taken while it still ran lost the updated app's
+      // last records (1.8.2, recovery-claim: `settled` written 3 s before the copy, on disk
+      // 2 s after it).
+      if (journalDue && collectJournal(support, directory, began))
+        note('journal: turned over during the run; the earlier file is in front');
       if (support) hook?.after?.(context, { support });
       removeOutputs(context);
     } finally {
