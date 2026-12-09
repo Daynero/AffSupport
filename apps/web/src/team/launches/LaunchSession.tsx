@@ -2000,6 +2000,7 @@ export function LaunchSession({
             config={draft.config}
             sources={draft.sources}
             catalogName={previewCatalogName}
+            campaignTemplate={campaignTemplate}
             copies={previewCopies?.values}
             onCopied={rememberPreviewCopy}
             onCopyOutcome={reportPreviewCopy}
@@ -2019,6 +2020,7 @@ export function LaunchSession({
             config={draft.config}
             sources={draft.sources}
             catalogName={previewCatalogName}
+            campaignTemplate={campaignTemplate}
             copies={previewCopies?.values}
             onCopied={rememberPreviewCopy}
             onCopyOutcome={reportPreviewCopy}
