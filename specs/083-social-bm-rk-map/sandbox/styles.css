@@ -2019,12 +2019,11 @@ body.has-modal .toast.is-on {
   inset: 0;
   z-index: var(--layer-top);
   background: var(--color-neutral-bg);
-  padding: var(--space-6) var(--gutter);
+  /* the screen is covered edge to edge; the text keeps a 640 px column */
+  padding: var(--space-6) max(var(--gutter), calc((100vw - 640px) / 2));
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-width: 640px;
-  margin: 0 auto;
 }
 .boot-fail pre {
   background: var(--color-neutral-surface);
@@ -2220,5 +2219,72 @@ body.has-modal .toast.is-on {
   .modal-back,
   .menu {
     animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- one screen
+   Map view on a laptop: header, bars, map and legend fit one screen (the
+   floor is a MacBook Air, 1440×800). The map takes whatever height is left;
+   below the floor the page scrolls as usual. The phone keeps its own layout. */
+@media (min-width: 701px) {
+  .space-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    column-gap: var(--space-6);
+    padding-top: var(--space-1-5);
+  }
+  .space-title {
+    padding-bottom: var(--space-2);
+  }
+  .tabs {
+    margin-top: 0;
+  }
+  .bar-filters .search {
+    width: auto;
+    flex: 0 1 260px;
+    min-width: 160px;
+  }
+  body[data-view='map'] {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  body[data-view='map'] .page {
+    flex: 1;
+    min-height: 600px;
+    width: 100%;
+    padding-bottom: var(--space-3);
+  }
+  body[data-view='map'] .acc-card {
+    flex: 1;
+    min-height: 0;
+  }
+  body[data-view='map'] .workspace {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  body[data-view='map'] .map-box {
+    height: 100%;
+    min-height: 320px;
+  }
+  /* an open panel takes its strip off the map: the map refits to the rest,
+     nothing hides under the panel */
+  body.has-panel[data-view='map'] .map-host {
+    right: calc(min(var(--panel-w), 100% - 16px) + var(--space-2));
+  }
+}
+/* filters and switches in one row once it can hold them: the search gives
+   way first */
+@media (min-width: 1360px) {
+  .bar-filters {
+    flex-wrap: nowrap;
+  }
+  .bar-filters > * {
+    flex-shrink: 0;
+  }
+  .bar-filters .search {
+    flex-shrink: 1;
   }
 }
