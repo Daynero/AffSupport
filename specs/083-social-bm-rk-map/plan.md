@@ -175,7 +175,7 @@ US1 — MVP після фундаменту. US3 не залежить від US
 | FR-022 | `store.js`: `archiveSocial`, `sel.archivePlan`; `ui/actions.js` `archiveSocial` | ч. 1, 5 | T048, T049, T050 |
 | FR-023 | `store.js`: `setPurchase`, `createBatch`, `addToBatch`; `ui/forms.js` картка покупки | ч. 6 | T006, T062, T063, T064, T065, T067 |
 | FR-024 | `store.js`: магазини, типи, `sel.purchaseShare`; `ui/forms.js` довідник | ч. 6 | T006, T062, T063, T066 |
-| FR-023а | `store.js` `purchase.sellerData` (відкритий текст, лише вигадані дані) — попрошено bm-core | — | T093, T094, T096, T097, T098 |
+| FR-023а | `store.js` `purchase.sellerNote`, `sel.sellerNoteOf` (v1.7; відкритий текст, лише вигадані дані) | — | T093, T094, T096, T097, T098 |
 | FR-023б | — (лише продукт: гейт, шифрування, журнал) | — | T093, T094, T095, T098, T099 |
 | FR-025 | `analytics.js` `analyze`, `metricFor`; `ui/analytics.js`; `map.js` режим «Аналітика» | ч. 9; `analytics.test.html` | T069, T070, T072, T073, T074 |
 | FR-026 | `analytics.js` `factsFromState`: життя, спенд, «приблизно» | ч. 9; `analytics.test.html` | T070, T071 |

@@ -156,7 +156,7 @@
 - [ ] T064 [US6] Міграція C (поля «Замовлення», `sellerDataLength`, `sellerDataVisible`): `get_team_account_purchases`, `upsert_team_account_purchase`, `remove_team_account_purchase_item`, `ensure_team_account_shop`, `ensure_team_account_purchase_type`
 - [ ] T065 [US6] `useAccountPurchases.ts` і `panels/PurchaseCard.tsx`: розгортна картка в панелях соца, БМ, РК; жодне поле не обов'язкове; магазин і тип одним рядком; партія (вибір кількох елементів)
 - [ ] T066 [US6] Приховування ціни без гейту фінансів (`priceVisible`)
-- [ ] T067 [US6] Точка входу для сканера 084: `upsert_team_account_purchase` з `source = 'scanner'` (контракт для спеки 084, Q1)
+- [ ] T067 [US6] Точка входу для сканера 084: `upsert_team_account_purchase` з `source = 'scanner'`; «що куплено» → «Тип покупки»; «Дані від продавця» сканер не пише (контракт для спеки 084, Q1)
 - [ ] T068 [US6] Подія `purchase` (лише назви полів)
 - [ ] T093 [US6] Міграція B: `team_account_purchase_seller_data`, `team_account_seller_data_reads`, RLS, `revoke`, ретенція журналу; RPC `check_team_account_seller_data_access`; поле «Замовлення» (`order_ref` 1–500) замість `url` + `order_ref` (data-model, db-schema)
 - [ ] T094 [US6] Edge Function `supabase/functions/account-seller-data`: `read`, `append`, `replace`; AES-256-GCM, AAD, `SELLER_DATA_KEYS` з версіями; `no-store`; без журналювання тіл (R21). Секрет ставить власник

@@ -80,7 +80,6 @@ interface TeamAccountPurchase {
   warrantyDays: number | null;
   sellerDataLength: number | null; // кількість символів «Даних від продавця»; null — нема або гейт не пройдено
   sellerDataVisible: boolean;      // гейт FR-023б: edit + finance; false → розділу в UI нема
-  note: string | null;
   source: 'manual' | 'scanner';
   version: string;
   items: { kind: 'social' | 'bm' | 'agent'; id: string }[];
@@ -188,7 +187,7 @@ interface TeamAccountInsightFact {
 |---|---|---|---|
 | RPC `check_team_account_seller_data_access` (authenticated, JWT учасника) | `p_team`, `p_purchase_id` | `true` або відмова | `PERMISSION_DENIED` (не edit, нема `finance`, не учасник), `PURCHASE_NOT_FOUND` |
 | `POST /account-seller-data/read` | `team`, `purchaseId` | `{ text, version, updatedAt, updatedBy }`; запис у журнал переглядів | ті самі + `SELLER_DATA_KEY_MISSING` |
-| `POST /account-seller-data/append` | `team`, `purchaseId`, `expectedVersion`, `text` (≤ 20 000), `label` («назва файла» або `null`) | дописує `\n\n— label · дата —\n` + текст; нова версія | `VERSION_CONFLICT`, `SELLER_DATA_TOO_LONG`, `PERMISSION_DENIED` |
+| `POST /account-seller-data/append` | `team`, `purchaseId`, `expectedVersion`, `text` (разом із наявним ≤ 20 000 кодових точок після нормалізації), `label` («назва файла» або `null`) | дописує `\n\n— label · дата —\n` + текст; нова версія | `VERSION_CONFLICT`, `SELLER_DATA_TOO_LONG`, `PERMISSION_DENIED` |
 | `POST /account-seller-data/replace` | `team`, `purchaseId`, `expectedVersion`, `text` (`''` — очистити) | нова версія або видалення рядка | ті самі |
 
 Правила функції:
@@ -197,7 +196,7 @@ interface TeamAccountInsightFact {
 - відповідь `Cache-Control: no-store`; тіла запитів і відповідей не журналюються, у помилках лише коди;
 - подія аналітики `seller_data` з полем `action: 'read' | 'append' | 'replace'` і `source: 'paste' | 'txt' | 'docx' | 'pdf' | 'link'` — без тексту, довжин і назв файлів.
 
-Сканер 084 викликає `upsert_team_account_purchase` з `p_source = 'scanner'` (US6-4). Поля 084 «що куплено» → `note`, «кількість» → кількість елементів (партія). «Дані від продавця» сканер не пише.
+Сканер 084 викликає `upsert_team_account_purchase` з `p_source = 'scanner'` (US6-4). Поля 084 «що куплено» → «Тип покупки» (`ensure_team_account_purchase_type` за назвою), «кількість» → кількість елементів (партія). «Дані від продавця» сканер не пише.
 
 ## Конфлікти й одночасна робота
 

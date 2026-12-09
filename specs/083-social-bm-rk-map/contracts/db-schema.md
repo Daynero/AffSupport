@@ -172,9 +172,8 @@ create table public.team_account_purchases (
   currency text check (currency is null or currency ~ '^[A-Z]{3}$'),
   purchased_on date,
   -- «Замовлення»: номер або посилання, одне поле (рішення власника 09.12)
-  order_ref text check (order_ref is null or (char_length(btrim(order_ref)) between 1 and 500 and order_ref = btrim(order_ref))),
+  order_ref text check (order_ref is null or (char_length(btrim(order_ref)) between 1 and 500 and order_ref = btrim(order_ref) and order_ref !~ '[\r\n]')),
   warranty_days integer check (warranty_days is null or warranty_days between 0 and 365),
-  note text check (note is null or char_length(note) between 1 and 500),
   source text not null default 'manual' check (source in ('manual','scanner')),
   version bigint not null default 1 check (version > 0),
   created_by uuid not null references auth.users on delete restrict,
