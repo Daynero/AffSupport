@@ -34,7 +34,19 @@ function parseColor(str) {
   if (m) return { r: +m[1] * 255, g: +m[2] * 255, b: +m[3] * 255, a: m[4] == null ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : +m[4] };
   return null;
 }
-const css = (c, a = 1) => `rgba(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)},${+(a * (c.a ?? 1)).toFixed(3)})`;
+const cssMade = new WeakMap(); // colour object -> Map(alpha in 1/1000 -> string)
+function css(c, a = 1) {
+  let m = cssMade.get(c);
+  if (!m) cssMade.set(c, (m = new Map()));
+  const k = Math.round(a * 1000);
+  let v = m.get(k);
+  if (v === undefined) {
+    v = `rgba(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)},${+(a * (c.a ?? 1)).toFixed(3)})`;
+    if (m.size > 1200) m.clear();
+    m.set(k, v);
+  }
+  return v;
+}
 const mix = (a, b, t) => ({ r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: 1 });
 function toHsl({ r, g, b }) {
   r /= 255;
@@ -168,6 +180,12 @@ class Node {
     this.v = new Float32Array(this.N);
     this.tp = new Float32Array(this.N);
     this.tn = new Float32Array(this.N);
+    this.live = true; // the membrane moves or was touched; false = exactly at rest
+    this.dm = 0; // largest |displacement| of the membrane, px
+    this.dmin = 0; // deepest dent, px (negative)
+    this.cosN = Math.cos(Math.PI / this.N); // the blob of an undisturbed membrane is a circle of r·cosN
+    this.sx = NaN; // where its sprite was drawn last frame, device px
+    this.sy = NaN;
     this.data = null; // the record from the current snapshot
     this.origin = null;
     this.seek = null;
@@ -231,7 +249,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   summary.style.cssText = hidden;
   cv.setAttribute('aria-describedby', summary.id);
   host.append(cv, live, summary);
-  const ctx = cv.getContext('2d');
+  let ctx = cv.getContext('2d'); // swapped for a moment while a sprite is painted
 
   /* ---- state */
   let state = store.getState();
@@ -304,7 +322,10 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   // The type size follows the scale and the zoom, so during any camera or
   // layout move it differs every frame. Measuring each label at each size
   // was most of a frame (measureText: 626 of 984 ms of script while a panel
-  // opened). An advance width is linear in the size: measure once at 100 px.
+  // opened). A width is not simply proportional to the size (a system face
+  // tracks small sizes wider), but it is smooth: measure at a few reference
+  // sizes, once, and interpolate between the two nearest.
+  const REF = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48, 64, 96, 128];
   let fontW = 500;
   let fontPx = 10;
   function setFont(w, px) {
@@ -315,21 +336,34 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   const font = (w, px) => setFont(w, px * FS());
   const widths = new Map();
   let mctx = null;
-  let mW = 0;
-  function tw(text) {
-    const key = fontW + '|' + text;
+  let mW = 0; // weight·1000 + size the measuring context is set to
+  // Width per 1 px of size, at one reference size.
+  function emWidth(text, size) {
+    const key = fontW + '|' + size + '|' + text;
     let w = widths.get(key);
     if (w === undefined) {
       if (!mctx) mctx = document.createElement('canvas').getContext('2d');
-      if (mW !== fontW) {
-        mctx.font = `${fontW} 100px ${FONT}`;
-        mW = fontW;
+      if (mW !== fontW * 1000 + size) {
+        mctx.font = `${fontW} ${size}px ${FONT}`;
+        mW = fontW * 1000 + size;
       }
-      w = mctx.measureText(text).width / 100;
-      if (widths.size > 8000) widths.clear();
+      w = mctx.measureText(text).width / size;
+      if (widths.size > 20000) widths.clear();
       widths.set(key, w);
     }
-    return w * fontPx;
+    return w;
+  }
+  function tw(text) {
+    const px = fontPx;
+    const last = REF.length - 1;
+    if (px <= REF[0]) return emWidth(text, REF[0]) * px;
+    if (px >= REF[last]) return emWidth(text, REF[last]) * px;
+    let i = 1;
+    while (REF[i] < px) i++;
+    const a = REF[i - 1];
+    const b = REF[i];
+    const wa = emWidth(text, a);
+    return (wa + ((emWidth(text, b) - wa) * (px - a)) / (b - a)) * px;
   }
 
   /* ---- node bookkeeping */
@@ -480,6 +514,15 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (focusNode && !byKey.has(focusNode.key)) focusNode = null;
     if (cam.target && !byKey.has(cam.target.key)) zoomTo(null);
     relayout();
+    // Other data is another map: it opens whole, at once.
+    if (change && (change.type === 'import' || change.type === 'demo' || change.type === 'reset')) {
+      cam.target = null;
+      cam.anchor = null;
+      cam.k = cam.tk = 1;
+      cam.x = cam.tx = W / 2;
+      cam.y = cam.ty = H / 2;
+      emitPath();
+    }
     updateSummary();
     wakeLoop();
   }
@@ -749,6 +792,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     for (const nd of nodes) {
       nd.d.fill(0);
       nd.v.fill(0);
+      nd.dm = 0;
+      nd.dmin = 0;
       nd.sc = 1;
       nd.sv = 0;
       nd.vx = nd.vy = 0;
@@ -782,6 +827,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   /* ---- soft membranes (prototype) */
   function shape(P0, ang, amt, cr, neg) {
     const w = Math.min(1.6, Math.max(0.32, (cr / P0.r) * 2.6));
+    P0.live = true;
     for (let i = 0; i < P0.N; i++) {
       const da = Math.abs(adiff((i / P0.N) * TAU, ang));
       if (da > w) continue;
@@ -794,6 +840,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   }
   function kick(P0, ang, amt, w) {
     if (!P0.v) return;
+    P0.live = true;
     for (let i = 0; i < P0.N; i++) {
       const da = adiff((i / P0.N) * TAU, ang);
       P0.v[i] += amt * Math.exp((-da * da) / (2 * w * w));
@@ -807,12 +854,20 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const K = soft ? 0.045 : 0.11;
     const C = soft ? 0.3 : 0.26;
     const D = RM ? 0.5 : soft ? 0.075 : 0.1;
-    if (ambient && !RM && soft && !nd.hid && rnd() < 0.06) v[(rnd() * N) | 0] += (rnd() - 0.5) * 0.35;
+    if (ambient && !RM && soft && !nd.hid && rnd() < 0.06) {
+      v[(rnd() * N) | 0] += (rnd() - 0.5) * 0.35;
+      nd.live = true;
+    }
+    // Nothing pressed it and it has stopped: every term below is zero.
+    if (!nd.live) return 0;
     let e = 0;
     for (let i = 0; i < N; i++) {
       const l = d[(i + N - 1) % N] + d[(i + 1) % N] - 2 * d[i];
       v[i] += -K * d[i] + C * l - D * v[i];
     }
+    let dm = 0;
+    let dmin = 0;
+    let vm = 0;
     for (let i = 0; i < N; i++) {
       d[i] += v[i];
       const tg = nd.tp[i] + nd.tn[i];
@@ -825,7 +880,21 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       }
       nd.tp[i] = 0;
       nd.tn[i] = 0;
-      e += Math.abs(v[i]);
+      const av = Math.abs(v[i]);
+      e += av;
+      if (av > vm) vm = av;
+      if (d[i] < dmin) dmin = d[i];
+      const ad = Math.abs(d[i]);
+      if (ad > dm) dm = ad;
+    }
+    nd.dm = dm;
+    nd.dmin = dmin;
+    if (dm < 2e-4 && vm < 2e-4) {
+      d.fill(0);
+      v.fill(0);
+      nd.dm = 0;
+      nd.dmin = 0;
+      nd.live = false;
     }
     return e;
   }
@@ -947,22 +1016,24 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
     const gap = Pn.kind === 'root' ? ROOT_GAP : (Pn.kind === 'social' ? 9 : 3) * Math.min(1, S);
     for (let it = 0; it < 3; it++) {
+      let hitAny = false;
       for (let i = 0; i < ks.length; i++) {
         const a = ks[i];
         for (let j = i + 1; j < ks.length; j++) {
           const b = ks[j];
           pairs++;
-          if ((moving(a) && canEnter(a, b) && !(a.seek && a.seekNext !== b)) || (moving(b) && canEnter(b, a) && !(b.seek && b.seekNext !== a))) continue;
-          // Socials on their way to a new place (resize, panel, new social) pass
-          // through each other; pushing would jam them in the wrong order.
-          if (Pn.kind === 'root' && (travelling(a) || travelling(b))) continue;
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const rr = a.r + b.r + gap;
           if (Math.abs(dx) > rr || Math.abs(dy) > rr) continue;
+          if ((moving(a) && canEnter(a, b) && !(a.seek && a.seekNext !== b)) || (moving(b) && canEnter(b, a) && !(b.seek && b.seekNext !== a))) continue;
+          // Socials on their way to a new place (resize, panel, new social) pass
+          // through each other; pushing would jam them in the wrong order.
+          if (Pn.kind === 'root' && (travelling(a) || travelling(b))) continue;
           const dist = Math.hypot(dx, dy) || 0.01;
           const ov = rr - dist;
           if (ov > 0) {
+            hitAny = true;
             const nx = dx / dist;
             const ny = dy / dist;
             const fa = moving(a) ? 0 : moving(b) ? 1 : 0.5;
@@ -982,6 +1053,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
           }
         }
       }
+      if (!hitAny) break; // nothing moved in this pass: the next would find the same
     }
     let e = 0;
     for (const k of ks) {
@@ -1196,32 +1268,71 @@ export function createMap(host, store, { autoHeight = true } = {}) {
 
   /* ---- draw (prototype) */
   const gradCache = new Map();
+  // `stops` may be a function: called only when the gradient is not cached yet.
   function radial(key, x0, y0, r0, x1, y1, r1, stops) {
     let g = gradCache.get(key);
     if (!g) {
       g = ctx.createRadialGradient(x0, y0, r0, x1, y1, r1);
-      for (const [o, c] of stops) g.addColorStop(o, c);
+      for (const [o, c] of typeof stops === 'function' ? stops() : stops) g.addColorStop(o, c);
       if (gradCache.size > 3000) gradCache.clear();
       gradCache.set(key, g);
     }
     return g;
   }
+  function linear(key, x0, y0, x1, y1, stops) {
+    let g = gradCache.get(key);
+    if (!g) {
+      g = ctx.createLinearGradient(x0, y0, x1, y1);
+      for (const [o, c] of stops()) g.addColorStop(o, c);
+      if (gradCache.size > 3000) gradCache.clear();
+      gradCache.set(key, g);
+    }
+    return g;
+  }
+  // Unit circle points per membrane size, and scratch space for one outline.
+  const UNIT = {};
+  for (const n of new Set(Object.values(MEMBRANE_POINTS))) {
+    const c = new Float32Array(n);
+    const sn = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      c[i] = Math.cos((i / n) * TAU);
+      sn[i] = Math.sin((i / n) * TAU);
+    }
+    UNIT[n] = { c, s: sn };
+  }
+  const BX = new Float32Array(128);
+  const BY = new Float32Array(128);
   // Blob path around (0,0): the caller translates to the bubble's centre.
+  // Stretch along the way it moves (an RK, a BM).
+  const stretch = (nd, R) => {
+    if (nd.kind === 'social' || nd.kind === 'ghost') return 0;
+    const sp = Math.hypot(nd.vx, nd.vy);
+    return nd.kind === 'rk' ? Math.min(sp * 0.12, R * 0.22) : Math.min(sp * 0.25, R * 0.06);
+  };
+  // An undisturbed, unhurried bubble: its outline is a circle to within a
+  // tenth of a device pixel.
+  const round = (nd, R) => nd.dm < 0.03 / cam.k && stretch(nd, R) < 0.03 / cam.k;
   function blob(nd, extra) {
     const N = nd.N;
     const R = nd.r * nd.sc;
-    const sp = Math.hypot(nd.vx, nd.vy);
-    const va = Math.atan2(nd.vy, nd.vx);
-    const st = nd.kind === 'rk' ? Math.min(sp * 0.12, R * 0.22) : nd.kind === 'bm' ? Math.min(sp * 0.25, R * 0.06) : 0;
-    const px = new Float32Array(N);
-    const py = new Float32Array(N);
-    for (let i = 0; i < N; i++) {
-      const a = (i / N) * TAU;
-      const rr = R + nd.d[i] + (extra || 0) + st * Math.cos(2 * (a - va));
-      px[i] = Math.cos(a) * rr;
-      py[i] = Math.sin(a) * rr;
-    }
+    const st = stretch(nd, R);
     ctx.beginPath();
+    if (nd.dm < 0.03 / cam.k && st < 0.03 / cam.k) {
+      // 80 curves of an undisturbed membrane trace this circle
+      ctx.arc(0, 0, (R + (extra || 0)) * nd.cosN, 0, TAU);
+      return;
+    }
+    const va = st ? Math.atan2(nd.vy, nd.vx) : 0;
+    const u = UNIT[N];
+    const px = BX;
+    const py = BY;
+    const d = nd.d;
+    const base = R + (extra || 0);
+    for (let i = 0; i < N; i++) {
+      const rr = base + d[i] + (st ? st * Math.cos(2 * ((i / N) * TAU - va)) : 0);
+      px[i] = u.c[i] * rr;
+      py[i] = u.s[i] * rr;
+    }
     ctx.moveTo((px[N - 1] + px[0]) / 2, (py[N - 1] + py[0]) / 2);
     for (let i = 0; i < N; i++) {
       const j = (i + 1) % N;
@@ -1235,22 +1346,28 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.save();
     ctx.translate(0, R * 0.62 + lift * 0.45);
     ctx.scale(1, 0.42);
-    ctx.fillStyle = radial(`sh${rr}:${a}`, 0, 0, 0, 0, 0, rr, [[0, css(P.black, a)], [1, css(P.black, 0)]]);
+    ctx.fillStyle = radial(`sh${rr}:${a}`, 0, 0, 0, 0, 0, rr, () => [[0, css(P.black, a)], [1, css(P.black, 0)]]);
     ctx.beginPath();
     ctx.arc(0, 0, rr, 0, TAU);
     ctx.fill();
     ctx.restore();
   }
-  function spec(nd, a, size, clip) {
-    const R = q(nd.r * nd.sc);
-    if (clip) {
-      ctx.save();
-      blob(nd);
-      ctx.clip();
-    }
-    ctx.fillStyle = radial(`sp${R}:${a}:${size}`, -R * 0.34, -R * 0.42, 0, -R * 0.34, -R * 0.42, R * (size || 0.62), [[0, css(P.white, a)], [0.45, css(P.white, a * 0.35)], [1, css(P.white, 0)]]);
-    if (clip) ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
-    else {
+  // The highlight. With `nd`, it is kept inside the bubble's outline, and the
+  // caller's current path must be that outline (blob(nd) just before): filling
+  // the path with the gradient paints what clipping to it and filling a
+  // rectangle did, without building the outline a second time.
+  function spec(Rraw, a, size, nd) {
+    const R = q(Rraw);
+    ctx.fillStyle = radial(`sp${R}:${a}:${size}`, -R * 0.34, -R * 0.42, 0, -R * 0.34, -R * 0.42, R * (size || 0.62), () => [[0, css(P.white, a)], [0.45, css(P.white, a * 0.35)], [1, css(P.white, 0)]]);
+    let dented = false;
+    if (nd) {
+      ctx.fill();
+      dented = nd.dmin < -(R * 0.14 - 2); // a dent deep enough to reach the arc below
+      if (dented) {
+        ctx.save();
+        ctx.clip();
+      }
+    } else {
       ctx.beginPath();
       ctx.arc(0, 0, R * 0.92, 0, TAU);
       ctx.fill();
@@ -1260,7 +1377,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.beginPath();
     ctx.arc(0, 0, R * 0.86, Math.PI * 0.15, Math.PI * 0.85);
     ctx.stroke();
-    if (clip) ctx.restore();
+    if (dented) ctx.restore();
   }
   // A BM's name on the map: whole if it fits, else without the «БМ» prefix
   // (the bubble already says it is a BM), else cut with «…».
@@ -1350,94 +1467,213 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.restore();
   }
 
-  function drawRk(nd) {
-    const st = nd.st;
-    const R = nd.r * nd.sc;
-    if (R < 0.5 || nd.a < 0.02) return;
-    ctx.save();
-    ctx.translate(nd.x, nd.y);
-    ctx.globalAlpha = nd.a;
-    const lift = nd === drag ? 16 : nd.seek ? 10 : nd === hov ? 3 : 0;
-    shade(R, lift ? 0.45 : 0.32, lift);
-    let c0;
-    let c1;
-    let rim;
-    let txt = null;
-    let tc = css(P.white);
-    const an = mode === 'analytics';
-    if (an) {
+  /* ---- RK sprites */
+  // An RK at rest looks like every other RK of its state and size: it is
+  // painted once into a small canvas and stamped. About 35 canvas calls per
+  // RK per frame become one.
+  const sprites = new Map();
+  let spritePx = 0;
+  let frameNo = 0;
+  let spriteK = 1; // the camera scale sprites are painted for
+  let devMode = false; // the main context is in device pixels, for stamping
+  function toDev() {
+    if (devMode) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    devMode = true;
+  }
+  function worldT() {
+    if (!devMode) return;
+    const k = cam.k;
+    ctx.setTransform(DPR * k, 0, 0, DPR * k, DPR * (W / 2 - cam.x * k), DPR * (H / 2 - cam.y * k));
+    devMode = false;
+  }
+  // What is on screen, in world px (set at the start of a frame).
+  let vx0 = 0;
+  let vx1 = 0;
+  let vy0 = 0;
+  let vy1 = 0;
+  const seen = (x, y, r) => x + r > vx0 && x - r < vx1 && y + r > vy0 && y - r < vy1;
+  const LOOK = { st: '', an: false, c0: '', c1: '', rim: '', txt: null, tc: null };
+  function rkLook(nd, R) {
+    const L = LOOK;
+    L.st = nd.st;
+    L.an = mode === 'analytics';
+    L.txt = null;
+    L.tc = null;
+    if (L.an) {
       const m = nd.metric;
       const c = m ? P.tones[m.tone] || P.tones.secondary : P.tones.none;
-      [c0, c1] = c;
-      rim = m ? css(P.white, 0.25) : css(P.bd);
+      L.c0 = c[0];
+      L.c1 = c[1];
+      L.rim = m ? css(P.white, 0.25) : css(P.bd);
       if (m && m.label && R * cam.k > 10.5) {
-        txt = m.label;
-        tc = c[2];
+        L.txt = m.label;
+        L.tc = c[2];
       }
-    } else [c0, c1, rim] = P.rk[st] || P.rk.free;
-    blob(nd);
+    } else {
+      const c = P.rk[L.st] || P.rk.free;
+      L.c0 = c[0];
+      L.c1 = c[1];
+      L.rim = c[2];
+    }
+    return L;
+  }
+  // The body of an RK around (0,0): shadow, fill, rim, highlight, state icon.
+  // `outline()` leaves the bubble's outline as the current path; `ck` is the
+  // camera scale it is painted for.
+  function paintRk(R, L, lift, showName, ck, outline) {
+    const st = L.st;
+    const an = L.an;
+    shade(R, lift ? 0.45 : 0.32, lift);
+    outline();
     const Rq = q(R);
-    ctx.fillStyle = radial(`rk${c0}${c1}${Rq}`, -Rq * 0.35, -Rq * 0.45, Rq * 0.05, 0, 0, Rq * 1.15, [[0, c0], [1, c1]]);
+    ctx.fillStyle = radial(`rk${L.c0}${L.c1}${Rq}`, -Rq * 0.35, -Rq * 0.45, Rq * 0.05, 0, 0, Rq * 1.15, () => [[0, L.c0], [1, L.c1]]);
     ctx.fill();
     if (!an && (st === 'inactive' || st === 'archived')) {
       ctx.setLineDash(st === 'archived' ? [2, 3] : [3, 2.5]);
       ctx.lineWidth = 1.6;
-      ctx.strokeStyle = rim;
+      ctx.strokeStyle = L.rim;
       ctx.stroke();
       ctx.setLineDash([]);
     } else {
       ctx.lineWidth = st === 'running' || an ? 1 : 1.6;
-      ctx.strokeStyle = rim;
+      ctx.strokeStyle = L.rim;
       ctx.stroke();
     }
-    spec(nd, st === 'running' || an ? 0.55 : 0.32, 0.62, false);
+    spec(R, st === 'running' || an ? 0.55 : 0.32, 0.62, null);
+    if (an) return;
+    const s = R * 0.4;
+    ctx.save();
+    if (showName) {
+      ctx.translate(0, -R * 0.22);
+      ctx.scale(0.75, 0.75);
+    }
+    if (st === 'running') {
+      ctx.fillStyle = P.icon.running;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.5, -s * 0.72);
+      ctx.quadraticCurveTo(-s * 0.62, 0, -s * 0.5, s * 0.72);
+      ctx.lineTo(s * 0.82, 0);
+      ctx.closePath();
+      ctx.fill();
+    } else if (st === 'disabled') {
+      ctx.strokeStyle = P.icon.disabled;
+      ctx.lineWidth = Math.max(1.6 / ck, R * 0.13);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.62, -s * 0.62);
+      ctx.lineTo(s * 0.62, s * 0.62);
+      ctx.stroke();
+    } else if (st === 'inactive') {
+      ctx.fillStyle = P.icon.inactive;
+      const w = s * 0.36;
+      ctx.beginPath();
+      ctx.roundRect(-s * 0.6, -s * 0.62, w, s * 1.24, w / 2);
+      ctx.roundRect(s * 0.24, -s * 0.62, w, s * 1.24, w / 2);
+      ctx.fill();
+    } else if (st === 'archived') {
+      ctx.strokeStyle = P.icon.archived;
+      ctx.lineWidth = Math.max(1.2 / ck, R * 0.09);
+      ctx.strokeRect(-s * 0.6, -s * 0.3, s * 1.2, s * 0.8);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.7, -s * 0.5);
+      ctx.lineTo(s * 0.7, -s * 0.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const SPRITE_MAX_R = 96; // device px; closer than that few RKs are on screen and they are drawn directly
+  function rkSprite(L, R, showName) {
+    const sdev = DPR * spriteK;
+    const Rk = Math.round(R * sdev * 2) / 2; // device px, in half-pixel steps
+    if (Rk > SPRITE_MAX_R || Rk < 1) return null;
+    const key = `${L.an ? L.c0 + L.c1 + L.rim : L.st}|${showName ? 1 : 0}|${Rk}|${sdev.toFixed(3)}`;
+    let sp = sprites.get(key);
+    if (!sp) {
+      const half = Math.ceil(Rk * 1.1) + 3; // the shadow reaches 1.06 R below the centre
+      const c = document.createElement('canvas');
+      c.width = c.height = half * 2;
+      const main = ctx;
+      ctx = c.getContext('2d');
+      try {
+        const Rw = Rk / sdev;
+        ctx.setTransform(sdev, 0, 0, sdev, half, half);
+        paintRk(Rw, L, 0, showName, spriteK, () => {
+          ctx.beginPath();
+          ctx.arc(0, 0, Rw * RK_COS, 0, TAU);
+        });
+      } finally {
+        ctx = main;
+      }
+      sp = { cv: c, half, dev: sdev, used: frameNo, px: half * half * 4 };
+      sprites.set(key, sp);
+      spritePx += sp.px;
+      if (sprites.size > 160 || spritePx > 6e6) {
+        const keep = spritePx > 6e6 ? frameNo - 1 : frameNo - 20;
+        for (const [k2, v] of sprites) {
+          if (v.used >= keep) continue;
+          spritePx -= v.px;
+          sprites.delete(k2);
+        }
+      }
+    }
+    sp.used = frameNo;
+    return sp;
+  }
+  const RK_COS = Math.cos(Math.PI / MEMBRANE_POINTS.rk);
+  function dropSprites() {
+    sprites.clear();
+    spritePx = 0;
+  }
+  // Stamp a sprite at a bubble's place. Standing still it sits on whole
+  // device pixels (crisp, as the vector drawing is); moving, it glides.
+  function stamp(nd, sp) {
+    toDev();
+    const k = cam.k;
+    const X = DPR * (W / 2 + (nd.x - cam.x) * k);
+    const Y = DPR * (H / 2 + (nd.y - cam.y) * k);
+    ctx.globalAlpha = nd.a;
+    const ratio = (DPR * k) / sp.dev;
+    if (Math.abs(ratio - 1) < 0.005) {
+      const d = Math.abs(X - nd.sx) + Math.abs(Y - nd.sy);
+      nd.still = d < 0.02 ? (nd.still || 0) + 1 : d > 0.06 ? 0 : nd.still || 0;
+      const snap = nd.still > 8;
+      ctx.drawImage(sp.cv, snap ? Math.round(X - sp.half) : X - sp.half, snap ? Math.round(Y - sp.half) : Y - sp.half);
+    } else {
+      // the camera is on its way to another scale: the sprite is resized for these few frames
+      const h = sp.half * ratio;
+      nd.still = 0;
+      ctx.drawImage(sp.cv, X - h, Y - h, 2 * h, 2 * h);
+    }
+    nd.sx = X;
+    nd.sy = Y;
+  }
+  function drawRk(nd) {
+    const R = nd.r * nd.sc;
+    if (R < 0.5 || nd.a < 0.02) return;
+    if (!seen(nd.x, nd.y, R * 1.1 + 22)) return;
+    const L = rkLook(nd, R);
+    const st = L.st;
+    const an = L.an;
+    const lift = nd === drag ? 16 : nd.seek ? 10 : nd === hov ? 3 : 0;
     const showName = !an && R * cam.k >= 22;
-    if (!an) {
-      const s = R * 0.4;
-      ctx.save();
-      if (showName) {
-        ctx.translate(0, -R * 0.22);
-        ctx.scale(0.75, 0.75);
-      }
-      if (st === 'running') {
-        ctx.fillStyle = P.icon.running;
-        ctx.beginPath();
-        ctx.moveTo(-s * 0.5, -s * 0.72);
-        ctx.quadraticCurveTo(-s * 0.62, 0, -s * 0.5, s * 0.72);
-        ctx.lineTo(s * 0.82, 0);
-        ctx.closePath();
-        ctx.fill();
-      } else if (st === 'disabled') {
-        ctx.strokeStyle = P.icon.disabled;
-        ctx.lineWidth = Math.max(1.6 / cam.k, R * 0.13);
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(-s * 0.62, -s * 0.62);
-        ctx.lineTo(s * 0.62, s * 0.62);
-        ctx.stroke();
-      } else if (st === 'inactive') {
-        ctx.fillStyle = P.icon.inactive;
-        const w = s * 0.36;
-        ctx.beginPath();
-        ctx.roundRect(-s * 0.6, -s * 0.62, w, s * 1.24, w / 2);
-        ctx.roundRect(s * 0.24, -s * 0.62, w, s * 1.24, w / 2);
-        ctx.fill();
-      } else if (st === 'archived') {
-        ctx.strokeStyle = P.icon.archived;
-        ctx.lineWidth = Math.max(1.2 / cam.k, R * 0.09);
-        ctx.strokeRect(-s * 0.6, -s * 0.3, s * 1.2, s * 0.8);
-        ctx.beginPath();
-        ctx.moveTo(-s * 0.7, -s * 0.5);
-        ctx.lineTo(s * 0.7, -s * 0.5);
-        ctx.stroke();
-      }
-      ctx.restore();
-      if (nd.conflict) {
-        blob(nd, 3.5);
-        ctx.lineWidth = 1.8;
-        ctx.strokeStyle = css(P.warn);
-        ctx.stroke();
-      }
+    const isSel = selected && selected.kind === 'rk' && selected.id === nd.id;
+    const hl = highlight && highlight.has(nd.id);
+    const sp = !lift && Math.abs(nd.sc - 1) < 0.004 && round(nd, R) ? rkSprite(L, R, showName) : null;
+    if (sp) {
+      stamp(nd, sp);
+      if (!showName && !L.txt && !isSel && !hl && !nd.conflict) return;
+    }
+    worldT();
+    ctx.save();
+    ctx.translate(nd.x, nd.y);
+    ctx.globalAlpha = nd.a;
+    if (!sp) paintRk(R, L, lift, showName, cam.k, () => blob(nd));
+    if (!an && nd.conflict) {
+      blob(nd, 3.5);
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = css(P.warn);
+      ctx.stroke();
     }
     if (showName) {
       ctx.textAlign = 'center';
@@ -1446,30 +1682,31 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       ctx.fillStyle = st === 'running' ? P.icon.running : css(P.ink);
       ctx.fillText(fitText(sel.rkShort(nd.data), R * 1.6), 0, R * 0.38);
     }
-    if (selected && selected.kind === 'rk' && selected.id === nd.id) {
+    if (isSel) {
       blob(nd, 5);
       ctx.lineWidth = 2;
       ctx.strokeStyle = css(P.violetText, 0.95);
       ctx.stroke();
     }
-    if (highlight && highlight.has(nd.id)) {
+    if (hl) {
       blob(nd, 4);
       ctx.lineWidth = 2;
       ctx.strokeStyle = css(P.honey);
       ctx.stroke();
     }
-    if (txt) {
-      ctx.fillStyle = tc;
+    if (L.txt) {
+      ctx.fillStyle = L.tc;
       setFont(600, Math.max(Math.min((12 * Math.min(1.4, S)) / Math.max(1, cam.k * 0.7), R * 0.5), 7.5 / cam.k));
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(fitText(txt, R * 1.8), 0, 0.5);
+      ctx.fillText(fitText(L.txt, R * 1.8), 0, 0.5);
     }
     ctx.restore();
   }
   function drawBm(nd) {
     if (nd.hid && nd.a < 0.02) return;
     const R = nd.r * nd.sc;
+    if (!seen(nd.x, nd.y, R * 1.1 + 34)) return;
     const mv = moving(nd);
     ctx.save();
     ctx.translate(nd.x, nd.y);
@@ -1477,18 +1714,15 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     shade(R, mv ? 0.4 : 0.26, mv ? 14 : 0);
     blob(nd);
     const Rq = q(R);
-    ctx.fillStyle = radial(`bm${Rq}`, -Rq * 0.2, -Rq * 0.55, Rq * 0.1, 0, 0, Rq * 1.12, [[0, P.bm[0]], [0.7, P.bm[1]], [1, P.bm[2]]]);
+    ctx.fillStyle = radial(`bm${Rq}`, -Rq * 0.2, -Rq * 0.55, Rq * 0.1, 0, 0, Rq * 1.12, () => [[0, P.bm[0]], [0.7, P.bm[1]], [1, P.bm[2]]]);
     ctx.fill();
-    const lg = ctx.createLinearGradient(0, -R, 0, R);
-    lg.addColorStop(0, css(P.violetText, 0.5));
-    lg.addColorStop(1, css(P.bd2, 0.55));
     ctx.lineWidth = 1.4;
-    ctx.strokeStyle = lg;
+    ctx.strokeStyle = linear(`bl${Rq}`, 0, -Rq, 0, Rq, () => [[0, css(P.violetText, 0.5)], [1, css(P.bd2, 0.55)]]);
     ctx.stroke();
-    spec(nd, 0.09, 0.9, true);
+    spec(R, 0.09, 0.9, nd);
     const tgt = drag && drag.kind === 'rk' && drag.parent === nd && drag.origin !== nd;
     const kbTgt = kbMove && kbMove.targets[kbMove.i] === nd;
-    const press = nd.tnShow > 1.5 && ((drag && drag.kind === 'rk') || nodes.some((x) => x.seek && x.kind === 'rk'));
+    const press = nd.tnShow > 1.5 && ((drag && drag.kind === 'rk') || rkOnItsWay);
     const sel1 = selected && selected.kind === 'bm' && selected.id === nd.id;
     const honey = tgt || press || kbTgt || (highlight && highlight.has(nd.id));
     const L = honey || sel1 ? 1 : nd.lit;
@@ -1506,6 +1740,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   }
   function bmLabel(nd) {
     if (nd.hid && nd.a < 0.02) return;
+    if (!seen(nd.x, nd.y, nd.r * nd.sc + 70)) return;
     const ks = nd.kids.filter((k) => !k.hid);
     let on = 0;
     let off = 0;
@@ -1658,6 +1893,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const b = bmNodeOfGhost(g);
     if (!b) return;
     const R = g.r * g.sc;
+    if (!seen(g.x, g.y, R + 24)) return;
     const act = down(socOf(b)) && !down(g.parent);
     const dn = down(g.parent);
     const L = Math.max(act ? 1 : 0, g.lit);
@@ -1667,7 +1903,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.globalAlpha = g.a * (dn ? 0.55 : 1);
     blob(g);
     const Rq = q(R);
-    ctx.fillStyle = radial(`gh${Rq}:${act}`, 0, -Rq * 0.4, Rq * 0.1, 0, 0, Rq * 1.05, [[0, css(P.honey, act ? 0.2 : 0.09)], [1, css(P.honey, act ? 0.08 : 0.02)]]);
+    ctx.fillStyle = radial(`gh${Rq}:${act}`, 0, -Rq * 0.4, Rq * 0.1, 0, 0, Rq * 1.05, () => [[0, css(P.honey, act ? 0.2 : 0.09)], [1, css(P.honey, act ? 0.08 : 0.02)]]);
     ctx.fill();
     ctx.setLineDash(act ? [] : [4, 4]);
     ctx.lineWidth = act ? 2 : 1.3;
@@ -1696,31 +1932,32 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   function drawSoc(nd) {
     if (nd.hid && nd.a < 0.02) return;
     const R = nd.r * nd.sc;
+    if (!seen(nd.x, nd.y, R + 50)) return;
     const dn = down(nd);
     const archived = !!nd.data.archivedAt;
     const isSel = selected && selected.kind === 'social' && selected.id === nd.id;
     ctx.save();
     ctx.translate(nd.x, nd.y);
     ctx.globalAlpha = nd.a * (archived ? 0.55 : 1);
-    ctx.fillStyle = radial(`sg${q(R)}:${dn}`, 0, 0, R * 0.92, 0, 0, R + 46, [[0, dn ? css(P.err, 0.12) : css(P.violet, 0.16)], [1, css(P.violet, 0)]]);
+    ctx.fillStyle = radial(`sg${q(R)}:${dn}`, 0, 0, R * 0.92, 0, 0, R + 46, () => [[0, dn ? css(P.err, 0.12) : css(P.violet, 0.16)], [1, css(P.violet, 0)]]);
     ctx.beginPath();
     ctx.arc(0, 0, R + 46, 0, TAU);
     ctx.fill();
     blob(nd);
     const c = dn ? P.socSelfie : P.soc;
-    ctx.fillStyle = radial(`sf${q(R)}:${dn}`, -R * 0.25, -R * 0.6, R * 0.05, 0, 0, R * 1.05, [[0, c[0]], [0.65, c[1]], [1, c[2]]]);
+    ctx.fillStyle = radial(`sf${q(R)}:${dn}`, -R * 0.25, -R * 0.6, R * 0.05, 0, 0, R * 1.05, () => [[0, c[0]], [0.65, c[1]], [1, c[2]]]);
     ctx.fill();
-    const lg = ctx.createLinearGradient(0, -R, 0, R);
-    if (dn) {
-      lg.addColorStop(0, css(P.err, 0.85));
-      lg.addColorStop(1, css(P.err, 0.3));
-    } else {
-      lg.addColorStop(0, css(tone(P.violet, 0.2, 0.2), 0.75));
-      lg.addColorStop(1, css(mix(P.violet, P.bg, 0.25), 0.35));
-    }
     if (dn || archived) ctx.setLineDash(archived ? [3, 5] : [8, 6]);
     ctx.lineWidth = isSel ? 2.4 : 1.5;
-    ctx.strokeStyle = isSel ? (dn ? P.socSelfieInk : P.violetLight) : lg;
+    ctx.strokeStyle = isSel
+      ? dn
+        ? P.socSelfieInk
+        : P.violetLight
+      : linear(`sl${q(R)}:${dn}`, 0, -R, 0, R, () =>
+          dn
+            ? [[0, css(P.err, 0.85)], [1, css(P.err, 0.3)]]
+            : [[0, css(tone(P.violet, 0.2, 0.2), 0.75)], [1, css(mix(P.violet, P.bg, 0.25), 0.35)]],
+        );
     ctx.stroke();
     ctx.setLineDash([]);
     const dropHere = drag && drag.parent === nd && drag.origin !== nd;
@@ -1734,16 +1971,20 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       ctx.shadowBlur = 0;
       ctx.globalAlpha = nd.a * (archived ? 0.55 : 1);
     }
-    spec(nd, 0.06, 1.1, true);
+    spec(R, 0.06, 1.1, nd);
     ctx.restore();
     // labels
-    const bms = nd.kids.filter((k) => k.kind === 'bm' && !k.hid);
-    const gs = nd.kids.filter((k) => k.kind === 'ghost');
+    let bmN = 0;
+    let ghostN = 0;
     let rks = 0;
     for (const k of nd.kids) {
+      if (k.kind === 'ghost') ghostN++;
       if (k.hid) continue;
       if (k.kind === 'rk') rks++;
-      else if (k.kind === 'bm') rks += k.kids.filter((x) => !x.hid).length;
+      else if (k.kind === 'bm') {
+        bmN++;
+        for (const x of k.kids) if (!x.hid) rks++;
+      }
     }
     const f = FS();
     const y = nd.y - R + 30 * Math.min(1.5, S) * (f / clamp(S, 0.92, 1.45));
@@ -1761,12 +2002,12 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       ...(archived ? [{ t: 'в архіві', c: css(P.mut) }] : []),
       ...(dn ? [{ t: 'на селфі', dot: css(P.err), c: P.chip.err }] : []),
       { t: rks + ' РК', c: P.chip.violet },
-      { t: bms.length + ' БМ', c: P.chip.violet },
-      ...(gs.length && filter.showGhosts ? [{ t: String(gs.length), key: css(P.honeyText), c: P.chip.honey }] : []),
+      { t: bmN + ' БМ', c: P.chip.violet },
+      ...(ghostN && filter.showGhosts ? [{ t: String(ghostN), key: css(P.honeyText), c: P.chip.honey }] : []),
     ]) / 2);
     if (!nd.kids.some((k) => !k.hid)) {
       emptyHint(nd, R, y + 19 * f, f);
-    } else if (!bms.length && rks >= 40) {
+    } else if (!bmN && rks >= 40) {
       chipsText(nd.x, nd.y + R - 18 * f, [{ t: 'Створіть БМ, щоб розкласти РК', c: css(P.mut) }]);
     }
     ctx.globalAlpha = 1;
@@ -1803,11 +2044,29 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.stroke();
     ctx.restore();
   }
+  let rkOnItsWay = false;
   function draw() {
+    frameNo++;
+    devMode = false;
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const k = cam.k;
     ctx.setTransform(DPR * k, 0, 0, DPR * k, DPR * (W / 2 - cam.x * k), DPR * (H / 2 - cam.y * k));
+    vx0 = cam.x - W / 2 / k;
+    vx1 = cam.x + W / 2 / k;
+    vy0 = cam.y - H / 2 / k;
+    vy1 = cam.y + H / 2 / k;
+    // Sprites are painted for the scale the camera rests at. On the way in
+    // they are painted for where it will stop; on the way out the larger ones
+    // serve until it stops.
+    if (Math.abs(cam.tk - cam.k) < 0.004 * cam.tk || cam.tk > spriteK) spriteK = cam.tk;
+    rkOnItsWay = false;
+    for (const x of nodes) {
+      if (x.seek && x.kind === 'rk') {
+        rkOnItsWay = true;
+        break;
+      }
+    }
     for (const b of nodes) {
       if (b.kind !== 'bm') continue;
       let m = 0;
@@ -1821,15 +2080,18 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const bmL = nodes.filter((x) => x.kind === 'bm' && !(x.hid && x.a < 0.02));
     for (const b of bmL) if (!moving(b)) drawBm(b);
     for (const r of nodes) if (r.kind === 'rk' && !moving(r) && !(r.parent?.kind === 'bm' && moving(r.parent))) drawRk(r);
+    worldT();
     for (const b of bmL) if (!moving(b)) bmLabel(b);
     for (const m of nodes) {
       if (!moving(m) || m.hid) continue;
       if (m.kind === 'bm') {
         drawBm(m);
         for (const r of m.kids) drawRk(r);
+        worldT();
         bmLabel(m);
       } else if (m.kind === 'rk') drawRk(m);
     }
+    worldT();
     for (const r of ripples) {
       ctx.globalAlpha = r.l * 0.6;
       ctx.beginPath();
@@ -2660,6 +2922,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     P = readPalette(host);
     FONT = getComputedStyle(host).fontFamily || FONT;
     gradCache.clear();
+    dropSprites();
     widths.clear();
     mW = 0;
     wakeLoop();
