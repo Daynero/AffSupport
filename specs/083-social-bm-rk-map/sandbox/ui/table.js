@@ -37,8 +37,9 @@ export function createTable(app, root) {
   // so its sums are not computed ahead of time. A newer render cancels the
   // parts still queued.
   const ROW_PX = 40;
-  const PART_ROWS = 16;
-  const screenRows = () => Math.ceil(window.innerHeight / ROW_PX) + 2;
+  const PART_ROWS = 8;
+  // the rows that fit between the table's top and the bottom of the window
+  const screenRows = () => Math.max(8, Math.ceil((window.innerHeight - Math.max(0, root.getBoundingClientRect().top)) / ROW_PX) + 1);
   let gen = 0;
   const out = (r) => String(typeof r === 'function' ? r() : r);
   function appendRest(my, rows, from) {
