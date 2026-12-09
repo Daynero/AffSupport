@@ -35,6 +35,7 @@ export function createPanel(app) {
   function close() {
     if (!cur) return;
     cur = null;
+    el.classList.remove('is-full');
     el.classList.remove('is-open');
     document.body.classList.remove('has-panel');
     setTimeout(() => {
@@ -53,9 +54,10 @@ export function createPanel(app) {
     const scroll = $('.panel-scroll', el)?.scrollTop ?? 0;
     const focusKey = document.activeElement?.dataset?.key;
     const body = cur.kind === 'social' ? socialBody(s, obj) : cur.kind === 'bm' ? bmBody(s, obj) : rkBody(s, obj);
-    el.setAttribute('aria-label', `${KIND[cur.kind]} ${obj.name}`);
     const title = cur.kind === 'bm' ? M.bmLabel(obj) : obj.name;
-    el.innerHTML = String(html`<div class="panel-grip" aria-hidden="true"></div>
+    el.setAttribute('aria-label', `${KIND[cur.kind]} ${title}`);
+    const full = el.classList.contains('is-full');
+    el.innerHTML = String(html`<button type="button" class="panel-grip" data-act="grip" aria-label="${full ? 'Згорнути панель' : 'Розгорнути панель'}" aria-expanded="${full}"></button>
       <header class="panel-head">
         <div class="panel-head-text">
           <span class="kind-chip" data-kind="${cur.kind}">${KIND[cur.kind]}</span>
@@ -180,7 +182,7 @@ export function createPanel(app) {
             ? html`<div class="note note-error" role="alert">${icon('alert', 16)}<span><b>Немає доступу.</b> ${home.accessState === 'selfie' ? `${home.name} на селфі.` : ''}</span></div>`
             : ''
       }
-      <div class="pills">${pill(rkCount(c.total))}${c.running ? pill(`${c.running} запущено`, 'success') : ''}${c.disabled ? pill(`${c.disabled} вимкнено`, 'error') : ''}${c.inactive ? pill(`${c.inactive} неактивні`) : ''}${c.conflict ? pill(`${c.conflict} вимкн. із запуском`, 'warning') : ''}${c.archived ? pill(`${c.archived} в архіві`) : ''}</div>
+      <div class="pills">${pill(rkCount(c.total))}${c.running ? pill(`${c.running} запущено`, 'success') : ''}${c.disabled ? pill(`${c.disabled} вимкнено`, 'error') : ''}${c.inactive ? pill(`${c.inactive} неактивні`) : ''}${c.conflict ? pill(`${c.conflict} вимкнений із запуском`, 'warning') : ''}${c.archived ? pill(`${c.archived} в архіві`) : ''}</div>
       ${b.note ? html`<p class="note-text">${b.note}</p>` : ''}
 
       <section class="psec" aria-labelledby="ps-acc"><h3 class="sec" id="ps-acc">Доступ · ${count(acc.length, 'соц', 'соци', 'соців')}</h3>
@@ -319,6 +321,13 @@ export function createPanel(app) {
     app.toast((await copyText(id)) ? `ID ${id} скопійовано` : 'Не вдалось скопіювати ID.');
   }
   el.addEventListener('click', async (e) => {
+    // phone, map: the sheet opens at half height so the map stays in view;
+    // the grip lifts it to full height and back
+    if (e.target.closest('[data-act="grip"]')) {
+      el.classList.toggle('is-full');
+      render();
+      return el.querySelector('[data-act="grip"]')?.focus();
+    }
     const b = e.target.closest('button, a');
     if (!b || !cur) return;
     const s = app.state();

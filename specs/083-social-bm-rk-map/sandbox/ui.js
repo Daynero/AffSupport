@@ -376,6 +376,8 @@ function exportDialog(text, note) {
 }
 
 function importDone(res, from) {
+  // the same data again: nothing changed, no undo step (CONTRACT v1.5)
+  if (res?.unchanged) return toast('Без змін');
   panel.close();
   const c = res?.counts ?? {};
   // BMs without a valid ID get a temporary one on import (CONTRACT v1.4)
@@ -554,7 +556,8 @@ function showTip({ target, clientX, clientY }) {
   } else if (target.kind === 'ghost') {
     const b = M.sel.bm(s, target.bmId);
     if (!b) return hideTip();
-    body = html`<b>${icon('key', 14)} ${M.bmLabel(b)}</b><span class="muted">Резерв · ${M.sel.social(s, b.displaySocialId)?.name}</span>`;
+    const at = M.sel.social(s, target.socialId)?.name;
+    body = html`<b>${icon('key', 14)} Резервний доступ</b><span class="muted">${M.bmSay(b)}${at ? ` · ${at}` : ''}</span>`;
   } else if (target.kind === 'social') {
     const o = M.sel.social(s, target.id);
     if (!o) return hideTip();
@@ -646,7 +649,7 @@ function renderStats(s) {
     t.noRes += c.ownWithoutReserve;
   }
   const bms = M.sel.socials(s).reduce((n, x) => n + M.sel.bmsIn(s, x.id).length, 0);
-  $('#stats').innerHTML = String(html`<span>${count(M.sel.socials(s).length, 'соц', 'соци', 'соців')}</span><span>${count(bms, 'БМ', 'БМ', 'БМ')}</span><span>${count(t.rks, 'РК', 'РК', 'РК')}</span>${t.running ? html`<span class="text-success">${t.running} запущено</span>` : ''}${t.disabled ? html`<span class="text-error">${t.disabled} вимкнено</span>` : ''}${t.conflict ? html`<span class="text-warning">${icon('alert', 14)} ${t.conflict} вимкн. із запуском</span>` : ''}${t.noRes ? html`<span class="text-warning" title="Без резерву">${icon('key', 14)} ${t.noRes} без резерву</span>` : ''}`);
+  $('#stats').innerHTML = String(html`<span>${count(M.sel.socials(s).length, 'соц', 'соци', 'соців')}</span><span>${count(bms, 'БМ', 'БМ', 'БМ')}</span><span>${count(t.rks, 'РК', 'РК', 'РК')}</span>${t.running ? html`<span class="text-success">${t.running} запущено</span>` : ''}${t.disabled ? html`<span class="text-error">${t.disabled} вимкнено</span>` : ''}${t.conflict ? html`<span class="text-warning">${icon('alert', 14)} ${t.conflict} вимкнений із запуском</span>` : ''}${t.noRes ? html`<span class="text-warning" title="Без резерву">${icon('key', 14)} ${t.noRes} без резерву</span>` : ''}`);
 }
 
 store.subscribe((ch) => {

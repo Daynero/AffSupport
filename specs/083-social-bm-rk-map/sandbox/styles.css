@@ -2128,13 +2128,41 @@ body.has-modal .toast.is-on {
   body[data-view='table'] .panel.is-open {
     transform: none;
   }
+  /* on the map the sheet opens at half height: the camera brings the pick
+     above it; the grip lifts it */
+  body[data-view='map'] .panel:not(.is-full) {
+    max-height: 50dvh;
+  }
+  /* room to scroll the last social above the sheet */
+  body.has-panel[data-view='map'] .page {
+    padding-bottom: 50dvh;
+  }
   .panel-grip {
     display: block;
+    width: 100%;
+    height: var(--space-5);
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    position: relative;
+  }
+  .panel-grip::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: var(--space-2);
     width: 40px;
     height: 4px;
+    margin-left: -20px;
     border-radius: var(--radius-full);
     background: var(--color-neutral-border-strong);
-    margin: var(--space-2) auto 0;
+  }
+  .panel-grip:focus-visible {
+    outline: none;
+  }
+  .panel-grip:focus-visible::before {
+    background: var(--color-focus-ring);
   }
   .panel-head-acts .icon-btn {
     width: var(--control-height-lg);
