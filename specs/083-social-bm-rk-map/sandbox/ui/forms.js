@@ -316,7 +316,7 @@ export async function runForm(app, rk, run = null) {
     title: run ? 'Змінити запуск' : `Де запущений ${M.sel.rkShort(rk)}`,
     form: true,
     body: html`<div class="form-grid">
-      ${field('Де запущений', html`<input name="text" class="input" maxlength="200" value="${run?.text ?? ''}" placeholder="Напр. Nutra DE · кампанія 12" autofocus autocomplete="off">`, { wide: true })}
+      ${field('Де запущений', html`<input name="text" class="input" maxlength="200" value="${run?.text ?? ''}" placeholder="Keto · PL" autofocus autocomplete="off">`, { wide: true })}
       <fieldset class="field is-wide"><legend class="field-label">Маркер</legend>
         <div class="chip-radio" role="radiogroup">${M.MARKERS.map(([k, l], i) => html`<label class="chip-opt" title="${l}"><input type="radio" name="marker" value="${k}" ${raw((run ? run.marker === k : i === 0) ? 'checked' : '')}><span><i class="marker" data-m="${k}"></i>${l}</span></label>`)}</div>
       </fieldset>
