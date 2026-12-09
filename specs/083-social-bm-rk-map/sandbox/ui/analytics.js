@@ -42,13 +42,15 @@ export const questions = () => (A ? A.QUESTIONS : Object.keys(SHORT)).map((k) =>
 
 const $m = (c, cur) => A.formatMoney(c, cur);
 const pct = (x) => A.formatShare(x);
+const MIN_SAMPLE = 3;
+const few = (r) => (r.cells.count < MIN_SAMPLE ? html` <span class="badge badge-neutral" title="Менше ${MIN_SAMPLE} РК — висновок ненадійний">мало даних</span>` : '');
 const share = (o) => (o && o.of ? `${o.banned}/${o.of} · ${pct(o.share)}` : '—');
 const days = (d) => (d == null ? '—' : `${d} д`);
 
 // Column sets per question: [header, cell(row) → text|Raw, numeric?]
 const COLS = {
   A1: [
-    ['Магазин', (r) => r.label],
+    ['Магазин', (r) => html`${r.label}${few(r)}`],
     ['РК', (r) => r.cells.count, 1],
     ['Банів', (r) => r.cells.banned, 1],
     ['Медіана до бану', (r) => (r.cells.medianDaysToBan == null ? 'немає банів' : days(r.cells.medianDaysToBan)), 1],
@@ -119,10 +121,13 @@ function headline(q, res) {
   const t = res.totals || {};
   switch (q) {
     case 'A1': {
-      // Rows come sorted by the answer; a shop with no bans says so plainly.
+      // Rows come sorted by the answer. A verdict needs a sample: a shop with
+      // fewer than MIN_SAMPLE RKs is shown in the table but never «wins».
       if (!r0) return 'Даних про РК немає.';
-      if (r0.cells.medianDaysToBan == null) return `У «${r0.label}» банів ще не було (${count(r0.cells.count, 'РК', 'РК', 'РК')}).`;
-      return `Найдовше живуть РК з «${r0.label}»: медіана до бану ${days(r0.cells.medianDaysToBan)}.`;
+      const top = res.rows.find((r) => r.cells.count >= MIN_SAMPLE);
+      if (!top) return `Мало даних: у кожного магазину менше ${MIN_SAMPLE} РК. Висновок поки робити рано.`;
+      if (top.cells.medianDaysToBan == null) return `У «${top.label}» банів ще не було — ${count(top.cells.count, 'РК', 'РК', 'РК')}.`;
+      return `Найдовше живуть РК з «${top.label}»: медіана до бану ${days(top.cells.medianDaysToBan)}.`;
     }
     case 'A2':
       return r0?.cells.payback != null ? `Найкраще окупаються РК з «${r0.label}»: ×${r0.cells.payback.toFixed(1)} витрат на ціну.` : 'Немає РК з ціною й витратами.';

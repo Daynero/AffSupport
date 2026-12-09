@@ -21,7 +21,9 @@ export function createPanel(app) {
 
   function open(kind, id) {
     const first = !cur;
-    if (first) returnTo = document.activeElement;
+    // Opened from outside the panel (the table, the «Додати» button…): that
+    // is where focus goes back on close, not to whatever opened it first.
+    if (first || !el.contains(document.activeElement)) returnTo = document.activeElement;
     cur = { kind, id };
     render();
     el.hidden = false;

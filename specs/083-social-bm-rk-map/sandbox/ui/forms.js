@@ -127,6 +127,7 @@ export async function bmForm(app, bm = null, preset = {}) {
     form: true,
     body: html`<div class="form-grid">
       ${field('Назва', nameInput(bm?.name, 'Напр. БМ Альфа'))}
+      <p class="note note-warning is-wide" data-dup hidden>${icon('alert', 16)}<span></span></p>
       ${field('Ідентифікатор', html`<input name="externalId" class="input mono" inputmode="numeric" value="${bm?.externalId ?? ''}" placeholder="Необов'язково" autocomplete="off">`, { hint: 'Розрізняє БМ з однаковою назвою' })}
       ${bm ? '' : field('Соц показу', html`<select name="socialId" class="input">${socials.map((x) => opt(x.id, x.name, x.id === home))}</select>`, { hint: 'Де БМ намальовано. На права не впливає.' })}
       ${
@@ -137,7 +138,6 @@ export async function bmForm(app, bm = null, preset = {}) {
             <span class="field-hint">Права в усіх соців рівні. Якщо один вилетить на селфі, у БМ зайдуть через інший.</span></fieldset>`
       }
       ${noteInput(bm?.note)}
-      <p class="note note-warning is-wide" data-dup hidden>${icon('alert', 16)}<span></span></p>
     </div>`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
@@ -440,6 +440,7 @@ export async function batchForm(app, preset = []) {
           (it) => html`<label class="check" data-hay="${(it.label + ' ' + (it.sub ?? '')).toLowerCase()}"><input type="checkbox" name="targets" data-multi value="${it.kind}:${it.id}" ${raw(isPre(it) ? 'checked' : '')}><span>${it.label}</span><span class="muted">${it.sub ?? ''}</span>${M.sel.purchaseOf(s, it.kind, it.id) ? html`<span class="badge badge-neutral" title="Вже має покупку: її замінить ця партія">${icon('receipt', 14)}</span>` : ''}</label>`,
         )}</div>`,
       )}</div></fieldset>
+      <p class="note note-warning" data-replace hidden>${icon('alert', 16)}<span></span></p>
       ${purchaseFields(s, null)}`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
@@ -450,9 +451,18 @@ export async function batchForm(app, preset = []) {
       const flt = el.querySelector('[data-filter]');
       const picked = el.querySelector('[data-picked]');
       const btn = el.querySelector('footer [type=submit]');
+      const warn = el.querySelector('[data-replace]');
       const sync = () => {
-        const n = el.querySelectorAll('[name=targets]:checked').length;
+        const checked = [...el.querySelectorAll('[name=targets]:checked')];
+        const n = checked.length;
         picked.textContent = n ? `· обрано ${n}` : '';
+        // S6.4: a batch takes its items out of their own purchases — say so.
+        const had = checked.filter((c) => {
+          const [kind, id] = c.value.split(':');
+          return M.sel.purchaseOf(s, kind, id);
+        }).length;
+        warn.hidden = !had;
+        if (had) warn.querySelector('span').textContent = `У ${count(had, 'елемента', 'елементів', 'елементів')} уже є покупка. Партія її замінить — стара покупка зникне в цих елементів.`;
         const c = M.toCents(el.elements.price.value);
         btn.textContent = n > 1 && c ? `Записати партію · по ${M.money(Math.floor(c / n), el.elements.currency.value)}` : 'Записати партію';
       };
