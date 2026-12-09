@@ -601,7 +601,7 @@ export async function runCase(run, context) {
       // and whole only as it closes. A copy taken while it still ran lost the updated app's
       // last records (1.8.2, recovery-claim: `settled` written 3 s before the copy, on disk
       // 2 s after it).
-      if (journalDue && collectJournal(support, directory, began))
+      if (journalDue && support && collectJournal(support, directory, began))
         note('journal: turned over during the run; the earlier file is in front');
       if (support) hook?.after?.(context, { support });
       removeOutputs(context);
