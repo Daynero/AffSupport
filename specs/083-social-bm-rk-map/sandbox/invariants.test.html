@@ -24,16 +24,22 @@
 <body>
 <main>
   <h1>Інваріанти store 083</h1>
-  <p class="muted">Випадкові послідовності дій <code>store.js</code> з undo/redo, експортом та імпортом. Після кожного кроку перевіряються I-1…I-5 з <code>data-model.md</code> і <code>CONTRACT.md</code>, незмінність знімка, невідомі поля й довжина в кодових точках (v1.2), старий експорт без <code>createdBy</code>, монотонний час подій, «показ не чіпає фінанси», «undo повертає стан побайтно», «відмова нічого не змінює». Параметри: <code>?seed=1&amp;runs=24&amp;steps=300&amp;demo=small|big|reference</code> (демо — для непарних прогонів). Відкривати через <code>python3 -m http.server</code> на <b>окремому порту</b>: тест стирає localStorage пісочниці свого походження.</p>
+  <p class="muted">Випадкові послідовності дій <code>store.js</code> з undo/redo, експортом та імпортом. Після кожного кроку перевіряються I-1…I-5 з <code>data-model.md</code> і <code>CONTRACT.md</code>, незмінність знімка, невідомі поля й довжина в кодових точках (v1.2), старий експорт без <code>createdBy</code>, монотонний час подій, «показ не чіпає фінанси», «undo повертає стан побайтно», «відмова нічого не змінює». Параметри: <code>?seed=1&amp;runs=24&amp;steps=300&amp;demo=small|big|reference</code> (демо — для непарних прогонів). Відкривати через <code>python3 -m http.server</code>. Тест пише лише у власний ключ <code>soty.083.sandbox.invariants</code>: дані пісочниці й її вкладки він не чіпає.</p>
   <p id="summary">Чекаю store.js…</p>
   <p id="progress" class="muted"></p>
   <div id="warnings"></div>
   <div id="out"></div>
 </main>
 <script type="module">
+// Own storage key: the run resets and rewrites its store hundreds of times and
+// must never touch the sandbox's data (soty.083.sandbox) or wake its tabs.
+const KEY = 'soty.083.sandbox.invariants';
 let store, StoreError, sel;
 try {
-  ({ store, StoreError, sel } = await import('./store.js'));
+  const mod = await import('./store.js');
+  ({ StoreError, sel } = mod);
+  store = mod.createStore ? mod.createStore({ key: KEY, listenStorage: false }) : null;
+  if (!store) throw new Error('store.js без createStore — потрібен контракт v1.3');
 } catch (e) {
   document.getElementById('summary').textContent = 'store.js не завантажився: ' + e.message;
   document.getElementById('summary').className = 'bad';
@@ -520,7 +526,7 @@ function execute({ startDemo, steps, gen, replay, stopAt }) {
       // persistence: what localStorage holds is the state
       if (!failure && store.persistStatus?.().ok) {
         try {
-          const raw = JSON.parse(localStorage.getItem('soty.083.sandbox'));
+          const raw = JSON.parse(localStorage.getItem(KEY));
           const held = raw && (raw.state || raw);
           if (held && canon(held) !== canon(state)) fail(i, 'persist', 'localStorage не збігається зі станом', { diff: firstDiff(plain(held), plain(state)) });
         } catch (e) { warnings.add('localStorage не прочитано: ' + e.message); }
@@ -564,7 +570,8 @@ function reproCode(trace) {
   const lit = v => JSON.stringify(v).replace(/\{"\$":"([A-Z]\d+)"\}/g, 'ids.$1');
   const call = ([o, a]) => `store.${o}(${a.map(lit).join(', ')})`;
   const lines = [
-    "import { store } from './store.js';",
+    "import { createStore } from './store.js';",
+    "const store = createStore({ key: 'soty.083.sandbox.repro', listenStorage: false }); // не чіпає дані пісочниці",
     'const ids = {}; const known = new Set();',
     "const track = names => { const s = store.getState(); const fresh = []; for (const c of ['socials','bms','rks','runs','purchases','shops','accountTypes']) for (const x of s[c] || []) if (!known.has(x.id)) { known.add(x.id); fresh.push(x.id); } names.forEach((n, i) => (ids[n] = fresh[i])); };",
     'store.reset();'
@@ -615,6 +622,7 @@ for (let run = 0; run < RUNS; run++) {
   }
 }
 store.reset();
+localStorage.removeItem(KEY);
 
 if (allWarnings.size) $('warnings').innerHTML = '<p class="warn">Зауваження (не падіння):</p><ul>' + [...allWarnings].map(w => `<li class="warn">${esc(w)}</li>`).join('') + '</ul>';
 const byCheck = failures.reduce((m, f) => ((m[f.check] = (m[f.check] || 0) + 1), m), {});
