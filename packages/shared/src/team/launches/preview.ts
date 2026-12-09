@@ -181,7 +181,9 @@ export function launchSubPreview(
 export function launchNamingPreview(
   config: LaunchDraft,
   sources: Partial<Pick<LaunchSources, 'social' | 'agentId' | 'offer' | 'buyer'>>,
-  template?: readonly LaunchNameBlock<CampaignNameField>[] | null
+  template?: readonly LaunchNameBlock<CampaignNameField>[] | null,
+  /** The catalog's name, for a template that has the «catalog name» block. */
+  catalogName?: string
 ): LaunchCampaign[] {
   let rows: LaunchCampaign[];
   try {
@@ -237,7 +239,8 @@ export function launchNamingPreview(
           launchCampaignNameValues(
             naming,
             { social, agentId, offer, buyer: sources.buyer ?? '' },
-            row
+            row,
+            catalogName
           ),
           2000
         ).name
