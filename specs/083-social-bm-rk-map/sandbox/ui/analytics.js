@@ -46,7 +46,8 @@ const MIN_SAMPLE = 3;
 // «#7017», «№7017» and «7017» all read as one «№7017»
 const orderNo = (v) => `№${String(v).replace(/^[#№\s]+/, '')}`;
 const few = (r) => (r.cells.count < MIN_SAMPLE ? html` <span class="badge badge-neutral">мало даних</span>` : '');
-const share = (o) => (o && o.of ? `${o.banned}/${o.of} · ${pct(o.share)}` : '—');
+// the share on top, «banned/of» under it: narrow enough for the side column
+const share = (o) => (o && o.of ? html`<span class="an-pct">${pct(o.share)}</span><span class="an-of">${o.banned}/${o.of}</span>` : '—');
 const days = (d) => (d == null ? '—' : `${d} д`);
 
 // Column sets per question: [header, cell(row) → text|Raw, numeric?]

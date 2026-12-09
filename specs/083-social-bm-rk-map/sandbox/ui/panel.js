@@ -117,7 +117,7 @@ export function createPanel(app) {
           r.mark === 'disabled'
             ? html`<div class="reason">
             <div class="chip-radio" role="radiogroup" aria-label="Причина">${M.REASONS().map(([k, l]) => html`<button type="button" role="radio" class="chip-btn" aria-checked="${r.markReason === k}" data-reason="${k}" data-key="reason-${k}" ${raw(archived ? 'disabled' : '')}>${l}</button>`)}</div>
-            <input class="input input-sm" data-reason-text data-key="reason-text" maxlength="200" value="${r.markText ?? ''}" placeholder="Коротко про причину" aria-label="Причина текстом" ${raw(archived ? 'disabled' : '')}>
+            <input class="input input-sm" data-reason-text data-key="reason-text" maxlength="${M.LIMITS.markText}" value="${r.markText ?? ''}" placeholder="Коротко про причину" aria-label="Причина текстом" ${raw(archived ? 'disabled' : '')}>
           </div>`
             : ''
         }
@@ -131,7 +131,7 @@ export function createPanel(app) {
 
       <section class="psec" aria-labelledby="ps-money"><h3 class="sec" id="ps-money">Гроші</h3>
         <div class="kv">
-          <label class="kv-cell"><span class="kv-k">Баланс сьогодні</span><span class="input-suffix"><input class="input input-num input-sm" data-balance data-key="balance" inputmode="decimal" value="${M.fromCents(balance)}" placeholder="0.00" aria-label="Баланс сьогодні" ${raw(archived ? 'disabled' : '')}><span>USD</span></span></label>
+          <label class="kv-cell"><span class="kv-k">Баланс сьогодні</span><span class="affix"><input class="input input-num" data-balance data-key="balance" inputmode="decimal" value="${M.fromCents(balance)}" placeholder="0.00" aria-label="Баланс сьогодні" aria-describedby="bal-err" autocomplete="off" ${raw(archived ? 'disabled' : '')}><span class="affix-unit">USD</span></span><span class="field-error" id="bal-err" role="alert" hidden></span></label>
           ${per.key === 'all' ? '' : html`<div class="kv-cell"><span class="kv-k">Витрати · ${per.label}</span><b>${M.money(spendP)}</b></div>`}
           <div class="kv-cell"><span class="kv-k">Витрати за весь час</span><b>${M.money(spendAll)}</b></div>
           ${share?.shareCents && spendAll != null && (share.purchase.currency ?? 'USD') === 'USD' ? html`<div class="kv-cell"><span class="kv-k">Окупність</span><b>×${(spendAll / share.shareCents).toFixed(1)}</b></div>` : ''}
@@ -416,13 +416,15 @@ export function createPanel(app) {
     if (!r) return;
     const nm = M.sel.rkShort(r);
     if (t.matches('[data-balance]')) {
+      // the error stays by the field (role=alert), not in a toast
+      const err = el.querySelector('#bal-err');
+      const issue = M.moneyIssue(t.value, 'Баланс');
+      if (issue) t.setAttribute('aria-invalid', 'true');
+      else t.removeAttribute('aria-invalid');
+      err.textContent = issue ?? '';
+      err.hidden = !issue;
+      if (issue) return;
       const c = M.toCents(t.value);
-      if (Number.isNaN(c)) {
-        t.setAttribute('aria-invalid', 'true');
-        app.toast('Баланс — число, не менше нуля.', { tone: 'error' });
-        return;
-      }
-      t.removeAttribute('aria-invalid');
       if (c !== M.sel.balanceOf(s, r.id)) app.act(() => app.store.setBalance(r.id, today(), c, VIA), c == null ? `Баланс ${nm} на сьогодні прибрано` : `Баланс ${nm}: ${M.money(c)}`);
     }
     if (t.matches('[data-reason-text]')) {
@@ -432,6 +434,19 @@ export function createPanel(app) {
   });
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.matches('input[data-balance], input[data-reason-text]')) e.target.blur();
+    // Escape in a field takes back what was typed; the panel stays open
+    if (e.key === 'Escape' && e.target.matches('input[data-balance], input[data-reason-text]')) {
+      e.preventDefault();
+      const t = e.target;
+      t.value = t.defaultValue;
+      if (t.matches('[data-balance]')) {
+        t.removeAttribute('aria-invalid');
+        const err = el.querySelector('#bal-err');
+        err.textContent = '';
+        err.hidden = true;
+      }
+      t.blur();
+    }
   });
 
   async function moreMenu(anchor, at, obj) {

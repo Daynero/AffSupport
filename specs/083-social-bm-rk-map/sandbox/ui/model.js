@@ -8,8 +8,12 @@ import { daysBetween, today } from './dom.js';
 export let sel = null;
 export let REASON_LABEL = {};
 export let STATE_LABEL = {};
+// Text limits as the store checks them (CONTRACT); the store's own when it
+// exports them, so a field's maxlength and the error say one number.
+export let LIMITS = { runText: 300, markText: 300, order: 300, sellerNote: 20000 };
 export function bind(mod) {
   sel = mod.sel;
+  if (mod.LIMITS) LIMITS = { ...LIMITS, ...mod.LIMITS };
   const R = mod.MARK_REASONS ?? { ban: 'бан', restricted: 'обмеження', stopped: 'зупинено вручну', other: 'інше' };
   REASON_LABEL = Object.fromEntries(Object.entries(R).map(([k, v]) => [k, v[0].toUpperCase() + v.slice(1)]));
   STATE_LABEL = mod.RK_STATES ?? { running: 'Запущений', free: 'Вільний', disabled: 'Вимкнений', inactive: 'Неактивний', archived: 'В архіві' };
@@ -35,7 +39,15 @@ export function toCents(text) {
   if (!Number.isFinite(v) || v < 0) return NaN;
   return Math.round(v * 100);
 }
-export const fromCents = (c) => (c == null ? '' : String(Math.round(c) / 100).replace('.', ','));
+// money in a field always shows two decimals: «120,50», «120,00»
+export const fromCents = (c) => (c == null ? '' : (Math.round(c) / 100).toFixed(2).replace('.', ','));
+// what is wrong with a typed amount, or null; one wording for every field
+export function moneyIssue(text, what) {
+  const raw = String(text ?? '').trim().replace(/\s/g, '').replace(',', '.');
+  if (Number.isNaN(toCents(raw))) return `${what} — число, не менше нуля.`;
+  if (/\.\d{3,}$/.test(raw)) return `${what} — до двох знаків після коми.`;
+  return null;
+}
 const SYM = { USD: '$', EUR: '€', UAH: '₴' };
 export function money(cents, cur = 'USD', compact = false) {
   if (cents == null || Number.isNaN(cents)) return '—';

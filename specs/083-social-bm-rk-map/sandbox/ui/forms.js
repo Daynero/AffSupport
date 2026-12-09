@@ -54,11 +54,8 @@ const nameInput = (value = '', placeholder = '', max = NAME_MAX, cls = '') =>
   html`<input name="name" class="input ${cls}" maxlength="${max + 20}" value="${value}" placeholder="${placeholder}" autocomplete="off" spellcheck="false" autofocus required>`;
 const noteInput = (v) => field('Нотатка', html`<textarea name="note" class="input" rows="2" placeholder="Необов'язково">${v ?? ''}</textarea>`, { wide: true });
 function checkMoney(f, name, what) {
-  const raw = String(f.elements[name]?.value ?? '').trim().replace(',', '.');
-  const c = M.toCents(raw);
-  if (Number.isNaN(c)) return invalid(f, name, `${what} — число, не менше нуля.`);
-  if (/\.\d{3,}$/.test(raw)) return invalid(f, name, `${what} — до двох знаків після коми.`);
-  return null;
+  const e = M.moneyIssue(f.elements[name]?.value, what);
+  return e ? invalid(f, name, e) : null;
 }
 
 // Where an RK can live: every live social, directly or in a BM shown there.
@@ -292,7 +289,7 @@ export async function markForm(app, rk, mark, via = 'menu') {
       ? html`<div class="form-grid">
         <fieldset class="field is-wide"><legend class="field-label">Причина</legend>
           <div class="chip-radio" role="radiogroup">${M.REASONS().map(([k, l], i) => html`<label class="chip-opt"><input type="radio" name="reason" value="${k}" ${raw(i === 0 ? 'checked' : '')}><span>${l}</span></label>`)}</div></fieldset>
-        ${field('Коротко', html`<input name="text" class="input" maxlength="200" placeholder="Необов'язково">`, { wide: true })}
+        ${field('Коротко', html`<input name="text" class="input" maxlength="${M.LIMITS.markText}" placeholder="Необов'язково">`, { wide: true })}
       </div>`
       : '',
     actions: [
@@ -316,7 +313,7 @@ export async function runForm(app, rk, run = null) {
     title: run ? 'Змінити запуск' : `Де запущений ${M.sel.rkShort(rk)}`,
     form: true,
     body: html`<div class="form-grid">
-      ${field('Де запущений', html`<input name="text" class="input" maxlength="200" value="${run?.text ?? ''}" placeholder="Напр. Nutra DE · кампанія 12" autofocus autocomplete="off">`, { wide: true })}
+      ${field('Де запущений', html`<input name="text" class="input" maxlength="${M.LIMITS.runText}" value="${run?.text ?? ''}" placeholder="Keto · PL" autofocus autocomplete="off">`, { wide: true })}
       <fieldset class="field is-wide"><legend class="field-label">Маркер</legend>
         <div class="chip-radio" role="radiogroup">${M.MARKERS.map(([k, l], i) => html`<label class="chip-opt" title="${l}"><input type="radio" name="marker" value="${k}" ${raw((run ? run.marker === k : i === 0) ? 'checked' : '')}><span><i class="marker" data-m="${k}"></i>${l}</span></label>`)}</div>
       </fieldset>
@@ -379,11 +376,11 @@ function purchaseFields(s, p) {
     ${field('Гарантія', affix(html`<input name="warrantyDays" class="input input-num" inputmode="numeric" value="${p?.warrantyDays ?? ''}" placeholder="0" autocomplete="off">`, 'днів'))}
     ${field('Ціна', moneyField('price', p?.priceCents, p?.currency ?? 'USD'))}
     ${field('Дата покупки', html`<input name="purchasedOn" class="input" type="date" max="${today()}" value="${p?.purchasedOn ?? ''}">`)}
-    ${field('Замовлення', html`<span class="order-field"><input name="order" class="input" value="${order}" placeholder="Номер або посилання" maxlength="${ORDER_MAX}" autocomplete="off" spellcheck="false"><a class="icon-btn order-open" target="_blank" rel="noopener noreferrer" aria-label="Відкрити замовлення" title="Відкрити" hidden>${icon('link', 18)}</a></span>`, { wide: true })}
+    ${field('Замовлення', html`<span class="order-field"><input name="order" class="input" value="${order}" placeholder="Номер або посилання" maxlength="${ORDER_MAX()}" autocomplete="off" spellcheck="false"><a class="icon-btn order-open" target="_blank" rel="noopener noreferrer" aria-label="Відкрити замовлення" title="Відкрити" hidden>${icon('link', 18)}</a></span>`, { wide: true })}
     ${sellerField(p?.sellerNote ?? p?.note ?? '')}
   </div>`;
 }
-const ORDER_MAX = 300;
+const ORDER_MAX = () => M.LIMITS.order;
 const isUrl = (v) => /^https?:\/\/\S+\.\S+/i.test(String(v).trim());
 // an amount with its currency inside one box, one height
 const moneyField = (name, cents, cur) =>
