@@ -126,7 +126,8 @@ it('keeps navigation guarded while saving and hands confirmed flow to the visibl
       null
     )
   );
-  expect(onPendingChange).toHaveBeenLastCalledWith(false);
+  // The pending flag drops in the effect of the render after the save settles.
+  await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(false));
   view.unmount();
   expect(onPendingChange).toHaveBeenLastCalledWith(false);
 });
