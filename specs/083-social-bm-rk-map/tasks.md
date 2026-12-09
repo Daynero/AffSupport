@@ -99,6 +99,7 @@
 
 - [ ] T088 [P] [US2] Інвентар: `Tooltip` з віртуальним якорем (`anchorRect`) для точки на canvas; той самий вигляд, затримка й шар, що в `HintLayer` (П3). Блокує T037
 - [ ] T089 [P] [US2] Інвентар: `Tree` повідомляє активний вузол (`onActiveChange`), щоб кільце фокуса на canvas ішло за деревом (П4). Блокує T037
+- [ ] T105 [P] [US2] Інвентар: `CopyButton` (П5) на `copyText`, перенесеному з `two-factor/clipboard.ts` у `lib/clipboard.ts`; `/design` і `tests/design-components.test.tsx`. Блокує панель БМ (T040), L3 карти (T091), T098, T101
 - [ ] T035 [US2] Порт `sandbox/map.js` → `apps/web/src/team/accounts/map/map.js` (фізика, малювання, жести без змін; вхід — знімок `useAccounts`, вихід — події `select`, `drop`, `hover`)
 - [ ] T036 [US2] `map/mapTheme.ts`: токени → кольори canvas (аліаси `--map-*` з [ui-mapping.md](contracts/ui-mapping.md) §8), шрифт із `--text-caption`/`--text-label`, оновлення при зміні теми (`useTheme`); «Зменшити рух»; токен `--motion-map-grab`
 - [ ] T037 [US2] `map/AccountMap.tsx`: острів React, canvas `aria-hidden`, дерево `role="tree"`, клік лише вибирає (без автонаближення, без шляху над картою); рух за порожнє місце, масштаб колесом і щипком у межах; карта на все вікно під фільтрами, масштаб бульбашок під екран (FR-019а)
@@ -152,11 +153,18 @@
 
 - [ ] T062 [P] [US6] SQL `supabase/tests/database/account-purchases.test.sql`: гейт ціни (тариф без `finance`), партія, перехід елемента в іншу покупку, осиротіла покупка, каскад
 - [ ] T063 [P] [US6] `packages/shared/src/team/account-purchases.ts` + `tests/account-purchases.test.ts`: парсери, частка партії (сума = ціна)
-- [ ] T064 [US6] Міграція C: `get_team_account_purchases`, `upsert_team_account_purchase`, `remove_team_account_purchase_item`, `ensure_team_account_shop`, `ensure_team_account_type`
+- [ ] T064 [US6] Міграція C (поля «Замовлення», `sellerDataLength`, `sellerDataVisible`): `get_team_account_purchases`, `upsert_team_account_purchase`, `remove_team_account_purchase_item`, `ensure_team_account_shop`, `ensure_team_account_purchase_type`
 - [ ] T065 [US6] `useAccountPurchases.ts` і `panels/PurchaseCard.tsx`: розгортна картка в панелях соца, БМ, РК; жодне поле не обов'язкове; магазин і тип одним рядком; партія (вибір кількох елементів)
 - [ ] T066 [US6] Приховування ціни без гейту фінансів (`priceVisible`)
 - [ ] T067 [US6] Точка входу для сканера 084: `upsert_team_account_purchase` з `source = 'scanner'` (контракт для спеки 084, Q1)
 - [ ] T068 [US6] Подія `purchase` (лише назви полів)
+- [ ] T093 [US6] Міграція B: `team_account_purchase_seller_data`, `team_account_seller_data_reads`, RLS, `revoke`, ретенція журналу; RPC `check_team_account_seller_data_access`; поле «Замовлення» (`order_ref` 1–500) замість `url` + `order_ref` (data-model, db-schema)
+- [ ] T094 [US6] Edge Function `supabase/functions/account-seller-data`: `read`, `append`, `replace`; AES-256-GCM, AAD, `SELLER_DATA_KEYS` з версіями; `no-store`; без журналювання тіл (R21). Секрет ставить власник
+- [ ] T095 [P] [US6] `supabase/tests/database/account-seller-data.test.sql` і тест функції: гейт (view, edit без `finance`, не учасник — відмова), каскад, AAD не дає перенести шифротекст, нема тексту в `analytics_events` і історії
+- [ ] T096 [P] [US6] `packages/shared/src/team/seller-data-extract.ts` + `tests/seller-data-extract.test.ts`: txt (UTF-8, windows-1251), docx (ZIP + `deflate-raw`), межі 5 МБ і 20 000 символів (R22)
+- [ ] T097 [US6] PDF: `pdfjs-dist` окремим лінивим чанком; перевірка бюджету вебу (основні чанки не ростуть)
+- [ ] T098 [US6] `panels/SellerDataSection.tsx` у `PurchaseCard`: згорнуто за замовчуванням («N символів»), читання лише при розгортанні, без кешу на пристрої; зона для файлів і вставки; `CopyButton`; розділу нема без гейту (FR-023б)
+- [ ] T099 [US6] Тест приватності `tests/seller-data-privacy.test.ts`: текст не потрапляє в події аналітики, `console`, звіти про помилки, інструменти помічника (R20), експорт і стан React Query, що зберігається
 
 ---
 
@@ -174,7 +182,19 @@
 
 ---
 
-## Phase 10: Polish & інтеграція
+## Phase 10: US8 — розбір даних від продавця (P3, наступна фаза)
+
+**Independent Test**: три типові файли й скрін продавця → ID БМ, інвайт, пошта, термін знайдені; копіюються; ID БМ підставляється у форму БМ.
+
+- [ ] T100 [P] [US8] `packages/shared/src/team/seller-data.ts` + `tests/seller-data.test.ts`: ID БМ, інвайт, пошта, термін інвайту; кілька кандидатів; анонімізовані зразки в `tests/fixtures/seller-data/` (R23)
+- [ ] T101 [US8] Поля над текстом у `SellerDataSection.tsx`: «ID БМ», «Інвайт», «Пошта», «Інвайт до» з `CopyButton`; стан «минув» — форма + колір
+- [ ] T102 [US8] «Підставити в БМ»: форма нового БМ або зміни БМ покупки з ID; `BM_ID_TAKEN` — помилка поля
+- [ ] T103 [US8] OCR скрінів на пристрої: `tesseract.js` лінивим чанком, ukr+rus+eng; зображення не відправляється (FR-030)
+- [ ] T104 [US8] Старий .doc на пристрої або помилка формату (FR-030)
+
+---
+
+## Phase 11: Polish & інтеграція
 
 - [ ] T076 [P] Значення `account_action` і властивостей 083 у SQL-гарді аналітики (нова міграція поруч із `20261202141000_account_analytics_guard.sql`) і в `scripts/analytics/accounts.ts`
 - [ ] T077 [P] `tests/account-analytics-privacy.test.ts`: у подіях нема назв, ID, сум, посилань, текстів причин
@@ -195,18 +215,19 @@ Setup (T001–T004)
   └─▶ Foundational (T005–T014)
         ├─▶ US1 (T015–T024)  🎯 MVP
         │     └─▶ US3 (T085–T087, T025–T031)
-        │           └─▶ US2 карта (T088, T089, T032–T042, T090–T092)
+        │           └─▶ US2 карта (T088, T089, T105, T032–T042, T090–T092)
         │                 ├─▶ US4 (T043–T052)
         │                 └─▶ US5 (T053–T061)   ← US4 T046/T048 раніше, якщо обидві в роботі
-        └─▶ US6 (T062–T068)  ← паралельно з US1–US5 (інші файли), панелі — після T040
-              └─▶ US7 (T069–T075) ← також після US2 (режим карти)
+        └─▶ US6 (T062–T068, T093–T099)  ← паралельно з US1–US5 (інші файли), панелі — після T040, T098 — після T105
+              ├─▶ US7 (T069–T075) ← також після US2 (режим карти)
+              └─▶ US8 (T100–T104) ← наступна фаза
 Polish (T076–T084) — після потрібних історій
 ```
 
 - Міграції C і D — одна послідовна черга: кожна історія додає свої функції в нову міграцію, не правлячи попередні вже застосовані.
 - `useAccounts.ts`, `apps/web/src/api/team.ts`, `AccountSpace.tsx` — спільні; зміни в них послідовні.
 - [P] у межах фази — різні файли.
-- Нові компоненти інвентаря (T085–T089) — перед екранами, що їх беруть. Кожен проходить `tests/design-components.test.tsx` і `/design` до першого використання.
+- Нові компоненти інвентаря (T085–T089, T105) — перед екранами, що їх беруть. Кожен проходить `tests/design-components.test.tsx` і `/design` до першого використання.
 
 ## Parallel Example: Foundational
 

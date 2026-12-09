@@ -16,7 +16,9 @@
 | `markEvents` | `team_account_agent_mark_events` | |
 | `structureEvents` | `team_account_structure_events` | назви `kind` різняться, див. нижче |
 | `purchase {…, items}` | `team_account_purchases` + `team_account_purchase_items` | партія = ≥2 items |
-| `shops`, `accountTypes` | `team_account_shops`, `team_account_types` | |
+| `shops`, `accountTypes` | `team_account_shops`, `team_account_purchase_types` | У UI — «Тип покупки» |
+| `purchase.url` + `purchase.orderRef` | `order_ref` («Замовлення», одне поле) | Пісочниця: два поля → одне (попрошено bm-core) |
+| `purchase.sellerData` | `team_account_purchase_seller_data` (шифротекст, R21) | У пісочниці — відкритий текст у localStorage: лише вигадані дані, справжні паролі не вставляти |
 | `finance [{rkId, date, metric, amountCents}]` | `team_agent_finance_values` (USD) | |
 
 ## Дії
@@ -34,7 +36,7 @@
 | селфі / працює | `set_team_account_access_state` |
 | архів / відновити соц | `set_team_account_archived` (038, розширено) |
 | покупка | `upsert_team_account_purchase`, `remove_team_account_purchase_item` |
-| магазин / тип одним рядком | `ensure_team_account_shop`, `ensure_team_account_type` |
+| магазин / тип одним рядком | `ensure_team_account_shop`, `ensure_team_account_purchase_type` |
 | скасування (undo) | у продукті — зворотна дія з новим `request_id`; окремого журналу undo нема |
 
 ## Що змінюється при перенесенні

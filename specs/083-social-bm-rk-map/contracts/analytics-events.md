@@ -17,6 +17,7 @@
 | `agent_mark` | позначка вимкнений / неактивний / зняти |
 | `selfie` | «Вилетів на селфі» / «Працює» |
 | `purchase` | заповнення картки «Покупка» |
+| `seller_data` | `action`: `read` / `append` / `replace`; `source`: `paste` / `txt` / `docx` / `pdf` / `link`. Без тексту, довжин і назв файлів (FR-023б) |
 | `insight` | вибір питання A1–A8 |
 | `structure_migration` | одноразова перевірка після викладки (SC-001) |
 
