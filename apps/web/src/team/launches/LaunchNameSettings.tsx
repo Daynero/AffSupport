@@ -29,7 +29,7 @@ import {
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
-import { catalogVariantMisplaced } from './catalogNamePreview';
+import { catalogVariantAfterMarker, catalogVariantMisplaced } from './catalogNamePreview';
 import { LaunchNameTemplateText, literalBlocks } from './LaunchNameTemplateText';
 
 type Templates = NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>;
@@ -965,7 +965,27 @@ export function LaunchNameSettings({
                 </Alert>
               )}
               {catalogVariantMisplaced(catalog ?? defaultCatalogBlocks) && (
-                <Alert color="warning" live="status" className="mb-3">
+                <Alert
+                  color="warning"
+                  live="status"
+                  className="mb-3"
+                  action={
+                    editable && !busy ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          updateDraft(
+                            campaign,
+                            catalogVariantAfterMarker(catalog ?? defaultCatalogBlocks)
+                          )
+                        }
+                      >
+                        {t('launchNameCatalogVariantFix')}
+                      </Button>
+                    ) : undefined
+                  }
+                >
                   {t('launchNameCatalogVariantAfterMarker', {
                     example: catalogFileName(
                       renderLaunchName(catalog ?? defaultCatalogBlocks, catalogExample, 512).name
