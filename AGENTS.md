@@ -431,6 +431,15 @@ artifacts. On failure, fix and repeat the affected gate only.
   the owner with `scripts/release-cloud-secrets.sh` -- never by an agent. The
   release manifest key and the updater seed stay on the release machine and are
   never given to GitHub: do not add them to a workflow.
+- `SOTY_RELEASE_BETA_BUILD=github` (with the Mac apps built on GitHub) takes
+  Soty Beta.app from the same hosted run (job `beta` of `release-macos.yml`)
+  instead of building it here: the runner puts six public `.env.beta` settings
+  in a draft `release-beta-env-<run>` (`scripts/release-beta-env.mjs`, a
+  whitelist), asks for the job, and `beta_package` collects, checks (digest,
+  commit, settings digest, payload) and seals the app; `beta_verify` runs it
+  here as before. Whatever the hosted build cannot give is built here, and the
+  journal says why (`beta_build_fallback`). The default is `local` until the
+  workflow with the `beta` job is on main (dispatch uses `--ref main`).
 - `SOTY_RELEASE_MACOS_BUILD=local` also builds the Mac apps on this machine:
   once for both targets (`npm run package:mac:prepare` leaves a stamp
   the packagers verify), starting the Intel target while Apple notarizes the
