@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тести аналітики 083</title>
+<link rel="stylesheet" href="./tokens.css">
+<style>
+  body { margin: 0; padding: 24px 16px; background: var(--color-bg); color: var(--color-text); font: 14px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.lead { margin: 0 0 16px; color: var(--color-text-muted); }
+  #summary { font-weight: 600; margin: 0 0 16px; }
+  #summary.ok { color: var(--color-success-text); }
+  #summary.bad { color: var(--color-error-text); }
+  section { margin: 0 0 16px; }
+  h2 { font-size: 15px; margin: 0 0 6px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 2px 0; font-variant-numeric: tabular-nums; }
+  li.pass::before { content: '✓ '; color: var(--color-success-text); }
+  li.fail { color: var(--color-error-text); }
+  li.fail::before { content: '✗ '; }
+  code { font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Тести аналітики A1–A8</h1>
+  <p class="lead">Еталонний набір із SCENARIOS.md (Частина 9) + обов'язкові випадки: інша валюта, нерівна партія, бан у межах гарантії й поза нею, подарунок за 0, РК без покупки й без витрат. «Сьогодні» = 2026-12-01. Відкривати через <code>python3 -m http.server</code> — ES-модуль із file:// Chrome не завантажує.</p>
+  <p id="summary">Виконую…</p>
+  <div id="out"></div>
+</main>
+<script type="module">
+import { analyze, factsFromState, splitEvenly, purchaseShares, answer, QUESTIONS, formatMoneyBag, excludedNote } from './analytics.js';
+
+/* ---------------- еталонний стан (форма store.js, див. contracts/sandbox-mapping.md) ---------------- */
+const T = (d, h = '09:00') => `2026-${d}T${h}:00Z`;
+const rk = (id, socialId, bmId, created, extra = {}) => ({ id, name: id, socialId, bmId, createdAt: T(created), mark: null, markReason: null, markAt: null, archivedAt: null, busy: false, ...extra });
+const ban = (d) => ({ mark: 'disabled', markReason: 'ban', markAt: T(d, '10:00') });
+
+const FIXTURE = {
+  socials: [{ id: 's1', name: 'Соц Олена', archivedAt: null }, { id: 's2', name: 'Соц Марк', archivedAt: null }],
+  bms: [
+    { id: 'bm1', name: 'BM Alpha', displaySocialId: 's1' },
+    { id: 'bm2', name: 'BM Empty', displaySocialId: 's1' },
+    { id: 'bm3', name: 'BM Beta', displaySocialId: 's2' }
+  ],
+  rks: [
+    rk('a1', 's1', 'bm1', '11-01', ban('11-03')),
+    rk('a2', 's1', 'bm1', '11-01', ban('11-06')),
+    rk('a3', 's1', 'bm1', '11-01', { busy: true }),
+    rk('g1', 's1', 'bm1', '11-20', { busy: true }),
+    rk('b1', 's2', 'bm3', '11-05', ban('11-25')),
+    rk('b2', 's2', 'bm3', '11-05', { busy: true }),
+    rk('b3', 's2', 'bm3', '11-05'),
+    rk('f1', 's2', 'bm3', '11-12', ban('11-22')),
+    rk('f2', 's2', 'bm3', '11-12', { mark: 'inactive', markAt: T('11-20') }),
+    rk('c1', 's2', null, '11-10', { mark: 'disabled', markReason: 'restricted', markAt: T('11-18') }),
+    rk('e1', 's2', null, '11-20', ban('11-23')),
+    rk('d1', 's2', null, '11-15', { busy: true })
+  ],
+  markEvents: [
+    ['a1', '11-03'], ['a2', '11-06'], ['b1', '11-25'], ['f1', '11-22'], ['e1', '11-23']
+  ].map(([rkId, d]) => ({ rkId, to: 'disabled', reason: 'ban', at: T(d, '10:00') }))
+    .concat([{ rkId: 'c1', to: 'disabled', reason: 'restricted', at: T('11-18') }, { rkId: 'f2', to: 'inactive', reason: null, at: T('11-20') }]),
+  runs: ['a1', 'a2', 'a3', 'b1', 'b2', 'c1', 'd1', 'e1', 'f1', 'g1'].map((rkId, i) => ({
+    id: 'run_' + i, rkId, text: 'Офер · гео', marker: '', active: ['a3', 'b2', 'd1', 'g1'].includes(rkId), startedAt: T('11-02'), endedAt: null
+  })),
+  shops: [{ id: 'shA', name: 'Shop A' }, { id: 'shB', name: 'Shop B' }, { id: 'shC', name: 'Shop C' }],
+  accountTypes: [{ id: 'tF', name: 'Фарм' }, { id: 'tA', name: 'Автореги' }, { id: 'tK', name: 'Кінг' }],
+  purchases: [
+    { id: 'pA1', shopId: 'shA', accountTypeId: 'tF', priceCents: 3000, currency: 'USD', purchasedOn: '2026-11-01', warrantyDays: 7, orderRef: 'A-1', url: 'https://shop-a.example/order/A-1', items: [{ kind: 'rk', id: 'a1' }, { kind: 'rk', id: 'a2' }, { kind: 'rk', id: 'a3' }] },
+    { id: 'pB1', shopId: 'shB', accountTypeId: 'tA', priceCents: 7500, currency: 'USD', purchasedOn: '2026-11-05', warrantyDays: 30, orderRef: 'B-1', url: 'https://shop-b.example/o/B-1', items: [{ kind: 'rk', id: 'b1' }, { kind: 'rk', id: 'b2' }, { kind: 'rk', id: 'b3' }] },
+    { id: 'pC1', shopId: 'shC', accountTypeId: 'tF', priceCents: 1500, currency: 'USD', purchasedOn: '2026-11-10', warrantyDays: 0, items: [{ kind: 'rk', id: 'c1' }] },
+    { id: 'pE1', shopId: 'shC', accountTypeId: 'tK', priceCents: 2000, currency: 'EUR', purchasedOn: '2026-11-20', warrantyDays: 14, orderRef: 'E-1', items: [{ kind: 'rk', id: 'e1' }] },
+    { id: 'pF1', shopId: 'shB', accountTypeId: 'tA', priceCents: 2501, currency: 'USD', purchasedOn: '2026-11-12', warrantyDays: 3, orderRef: 'F-1', items: [{ kind: 'rk', id: 'f2' }, { kind: 'rk', id: 'f1' }] },
+    { id: 'pG1', shopId: 'shA', accountTypeId: null, priceCents: 0, currency: 'USD', purchasedOn: '2026-11-20', warrantyDays: null, items: [{ kind: 'rk', id: 'g1' }] },
+    { id: 'pBM2', shopId: 'shB', accountTypeId: null, priceCents: 5000, currency: 'USD', purchasedOn: '2026-11-01', warrantyDays: null, items: [{ kind: 'bm', id: 'bm2' }] }
+  ],
+  finance: [
+    ...[['a1', 400, '11-02'], ['a2', 1200, '11-04'], ['a3', 4000, '11-10'], ['b1', 10000, '11-15'], ['b2', 16000, '11-15'],
+        ['c1', 3000, '11-12'], ['d1', 2000, '11-20'], ['e1', 800, '11-21'], ['f1', 500, '11-14'], ['g1', 1500, '11-25']]
+      .map(([rkId, amountCents, d]) => ({ rkId, date: '2026-' + d, metric: 'spend', amountCents })),
+    ...[['a1', 900, '11-01'], ['a1', 600, '11-03'], ['a2', 0, '11-06'], ['b1', 3000, '11-24'], ['b1', 500, '11-28'], ['e1', 1000, '11-23']]
+      .map(([rkId, amountCents, d]) => ({ rkId, date: '2026-' + d, metric: 'balance', amountCents }))
+  ]
+};
+
+/* ---------------- маленький тест-раннер ---------------- */
+const out = document.getElementById('out');
+let pass = 0, fail = 0, section;
+const group = title => { const s = document.createElement('section'); s.innerHTML = `<h2>${title}</h2><ul></ul>`; out.append(s); section = s.querySelector('ul'); };
+const line = (ok, text) => { const li = document.createElement('li'); li.className = ok ? 'pass' : 'fail'; li.textContent = text; section.append(li); ok ? pass++ : fail++; };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function eq(name, actual, expected) {
+  const ok = typeof expected === 'number' && typeof actual === 'number' ? Math.abs(actual - expected) < 1e-4 : same(actual, expected);
+  line(ok, ok ? `${name} = ${JSON.stringify(expected)}` : `${name}: очікувалось ${JSON.stringify(expected)}, отримано ${JSON.stringify(actual)}`);
+}
+function safely(title, fn) {
+  group(title);
+  try { fn(); } catch (e) { line(false, 'виняток: ' + (e && e.message)); console.error(e); }
+}
+const today = '2026-12-01';
+const run = (q, extra = {}) => analyze(FIXTURE, q, { today, ...extra });
+const row = (res, key) => res.rows.find(r => r.key === key || r.label === key);
+
+/* ---------------- гроші й партія ---------------- */
+safely('Партія ділиться без втрати центів (R10, S6.4)', () => {
+  eq('splitEvenly(10000, 3)', splitEvenly(10000, 3), [3334, 3333, 3333]);
+  eq('splitEvenly(30000, 3)', splitEvenly(30000, 3), [10000, 10000, 10000]);
+  eq('сума часток 10000/3', splitEvenly(10000, 3).reduce((a, b) => a + b, 0), 10000);
+  eq('частки F-1 (2501 на f1, f2 — перший за id отримує цент)', purchaseShares(FIXTURE.purchases[4]), { 'rk:f1': 1251, 'rk:f2': 1250 });
+  eq('splitEvenly(2501, 2)', splitEvenly(2501, 2), [1251, 1250]);
+  eq('splitEvenly(0, 1) — подарунок', splitEvenly(0, 1), [0]);
+});
+
+/* ---------------- факти ---------------- */
+safely('Факти зі стану', () => {
+  const f = factsFromState(FIXTURE, { today });
+  const a = id => f.agents.find(x => x.agentRowId === id);
+  eq('d1 без покупки: дата життя = створення', a('d1').bornOn, '2026-11-15');
+  eq('d1 «приблизно»', a('d1').bornApprox, true);
+  eq('a1 перший бан з журналу', a('a1').firstBanOn, '2026-11-03');
+  eq('a1 баланс на день бану — останній ≤ бану', a('a1').balanceAtBanCents, 600);
+  eq('b1 баланс після бану не береться', a('b1').balanceAtBanCents, 3000);
+  eq('f1 частка нерівної партії', a('f1').priceShareCents, 1251);
+  eq('a3 частка 3000/3', a('a3').priceShareCents, 1000);
+  eq('b3 без витрат — null, не 0', a('b3').spendLifetimeCents, null);
+  eq('g1 подарунок — ціна 0', a('g1').priceShareCents, 0);
+  eq('f2 ніколи не запускали', a('f2').everRunning, false);
+  eq('b3 ніколи не запускали (нема run, не busy, нема витрат)', a('b3').everRunning, false);
+  eq('a1 запускали (є run, хоч і завершений)', a('a1').everRunning, true);
+  eq('bm2 порожній, ціна 5000', [f.bms.find(b => b.bmId === 'bm2').agentCount, f.bms.find(b => b.bmId === 'bm2').priceShareCents], [0, 5000]);
+  eq('спенд листопада', f.spendByMonthCents, { '2026-11': 39400 });
+});
+
+/* ---------------- A1 ---------------- */
+safely('A1 Який магазин живе довше', () => {
+  const r = run('A1');
+  eq('порядок (довше живе — вище)', r.rows.map(x => x.label), ['Shop B', 'Shop A', 'Shop C']);
+  eq('Shop B медіана днів до бану [10, 20]', row(r, 'Shop B').cells.medianDaysToBan, 15);
+  eq('Shop A медіана [2, 5]', row(r, 'Shop A').cells.medianDaysToBan, 3.5);
+  eq('Shop C медіана [3]', row(r, 'Shop C').cells.medianDaysToBan, 3);
+  eq('Shop A бани за 3 дні', [row(r, 'Shop A').cells.ban3.banned, row(r, 'Shop A').cells.ban3.of], [1, 4]);
+  eq('Shop A бани за 7 днів', [row(r, 'Shop A').cells.ban7.banned, row(r, 'Shop A').cells.ban7.of], [2, 4]);
+  eq('Shop A бани за 14 днів (g1 ще молодший за 14 д — не в знаменнику)', [row(r, 'Shop A').cells.ban14.banned, row(r, 'Shop A').cells.ban14.of], [2, 3]);
+  eq('Shop B бани за 14 днів', [row(r, 'Shop B').cells.ban14.banned, row(r, 'Shop B').cells.ban14.of], [1, 5]);
+  eq('Shop C бани за 14 днів', [row(r, 'Shop C').cells.ban14.banned, row(r, 'Shop C').cells.ban14.of], [0, 1]);
+  eq('враховано / без покупки', [r.counted, r.excluded.noPurchase], [11, 1]);
+  eq('бульбашка a1 — 2 дні життя', r.bubbles.agents.a1.value, 2);
+  eq('бульбашки d1 нема (тьмяніє)', r.bubbles.agents.d1, undefined);
+});
+
+/* ---------------- A2 ---------------- */
+safely('A2 Що окупилось', () => {
+  const r = run('A2');
+  eq('порядок за окупністю', r.rows.map(x => x.label), ['Shop B', 'Shop C', 'Shop A']);
+  eq('Shop B: 26500 / 6251', row(r, 'Shop B').cells.payback, 26500 / 6251);
+  eq('Shop A: 5600 / 3000 (подарунок g1 окремо)', row(r, 'Shop A').cells.payback, 5600 / 3000);
+  eq('Shop A подарунків', row(r, 'Shop A').cells.gifts, 1);
+  eq('Shop C: 3000 / 1500', row(r, 'Shop C').cells.payback, 2);
+  eq('бульбашка b2 ×6.4', r.bubbles.agents.b2.text, '×6.4');
+  eq('бульбашка g1 — «подарунок», без ділення на 0', r.bubbles.agents.g1.text, 'подарунок');
+  eq('враховано', r.counted, 8);
+  eq('не враховано: без покупки / без витрат / інша валюта', [r.excluded.noPurchase, r.excluded.noFinance, r.excluded.otherCurrency], [1, 2, 1]);
+  eq('разом', [r.totals.spendCents, r.totals.priceCents], [35100, 10751]);
+  eq('ціна дня Shop C: 1500 / 21 день', row(r, 'Shop C').cells.medianPerDayCents, 71);
+});
+
+/* ---------------- A3 ---------------- */
+safely('A3 Де можна вимагати заміну', () => {
+  const r = run('A3');
+  eq('порядок: відкриті за днями, потім минулі', r.rows.map(x => [x.key, x.cells.status, x.cells.daysLeft]), [['e1', 'open', 3], ['b1', 'open', 4], ['a1', 'expired', -23], ['a2', 'expired', -23]]);
+  eq('бан поза гарантією (f1: 10 д при гарантії 3)', r.totals.outsideWarranty, 1);
+  eq('можна вимагати — по валютах окремо', r.totals.openValue, { USD: 2500, EUR: 2000 });
+  eq('рядок b1 має посилання й номер замовлення', [row(r, 'b1').cells.url, row(r, 'b1').cells.orderRef], ['https://shop-b.example/o/B-1', 'B-1']);
+  eq('межа включно: e1 бан на 3-й день з 14 — у гарантії', row(r, 'e1').cells.banDay, 3);
+  eq('бульбашка e1', r.bubbles.agents.e1.text, 'заміна · 3 д');
+  eq('підпис грошей', formatMoneyBag(r.totals.openValue), '$25 · 20 EUR');
+});
+safely('A3 Межа гарантії', () => {
+  // бан рівно в останній день гарантії рахується; день після — ні
+  const st = structuredClone(FIXTURE);
+  st.purchases.find(p => p.id === 'pF1').warrantyDays = 10;   // f1 бан на 10-й день
+  eq('f1 при гарантії 10 — у гарантії', answer('A3', factsFromState(st, { today })).totals.outsideWarranty, 0);
+  st.purchases.find(p => p.id === 'pF1').warrantyDays = 9;
+  eq('f1 при гарантії 9 — поза', answer('A3', factsFromState(st, { today })).totals.outsideWarranty, 1);
+  eq('у день дедлайну заявка ще відкрита', answer('A3', factsFromState(FIXTURE, { today: '2026-12-05' })).rows.find(x => x.key === 'b1').cells.status, 'open');
+  eq('наступного дня — минула', answer('A3', factsFromState(FIXTURE, { today: '2026-12-06' })).rows.find(x => x.key === 'b1').cells.status, 'expired');
+});
+
+/* ---------------- A4 ---------------- */
+safely('A4 Скільки згоріло', () => {
+  const r = run('A4');
+  eq('разом: 1200 + 0 + 3000 + 1000 + 751', r.totals.burnedCents, 5951);
+  eq('за магазинами', r.rows.map(x => [x.label, x.cells.burnedCents]), [['Shop B', 3751], ['Shop A', 1200], ['Shop C', 1000]]);
+  eq('неокуплена частина не від’ємна (a2 витратив більше ціни)', r.bubbles.agents.a2.value, 0);
+  eq('частково пораховано (e1 — EUR, f1 — нема балансу)', r.totals.partial, 2);
+  eq('за місяцями', r.totals.byMonth, { '2026-11': 5951 });
+  const p = run('A4', { from: '2026-11-20', to: '2026-11-30' });
+  eq('період 20–30.11: лише бани в періоді (b1, e1, f1)', p.totals.burnedCents, 4751);
+});
+
+/* ---------------- A5 ---------------- */
+safely('A5 Що лежить без діла', () => {
+  const r = run('A5');
+  eq('рядки', r.rows.map(x => [x.key, x.cells.idleDays]), [['bm2', 30], ['b3', 26], ['f2', 19]]);
+  eq('ціна простою РК', r.totals.agentsValue, { USD: 3750 });
+  eq('порожні БМ', [r.totals.emptyBms, r.totals.bmsValue], [1, { USD: 5000 }]);
+});
+
+/* ---------------- A6 ---------------- */
+safely('A6 Яка партія погана', () => {
+  const r = run('A6');
+  eq('порядок: гірша за магазин — вище', r.rows.map(x => x.key), ['pA1', 'pF1', 'pB1']);
+  eq('A-1 живих 1/3 проти 2/4 у Shop A', row(r, 'pA1').cells.delta, 1 / 3 - 1 / 2);
+  eq('F-1 1/2 проти 3/5 у Shop B', row(r, 'pF1').cells.delta, 1 / 2 - 3 / 5);
+  eq('B-1 2/3 проти 3/5', row(r, 'pB1').cells.delta, 2 / 3 - 3 / 5);
+  eq('підпис партії', row(r, 'pA1').label, 'Shop A · 01.11 · A-1');
+});
+
+/* ---------------- A7 ---------------- */
+safely('A7 Чому банять', () => {
+  const r = run('A7');
+  eq('усього за причинами', r.totals, { ban: 5, restricted: 1, stopped: 0, other: 0, none: 0 });
+  eq('за магазином', r.rows.filter(x => x.group === 'shop').map(x => [x.label, x.cells.ban, x.cells.restricted]), [['Shop A', 2, 0], ['Shop B', 2, 0], ['Shop C', 1, 1]]);
+  eq('за типом', r.rows.filter(x => x.group === 'type').map(x => [x.label, x.cells.total]), [['Фарм', 3], ['Автореги', 2], ['Кінг', 1]]);
+});
+
+/* ---------------- A8 ---------------- */
+safely('A8 Податок на акаунти', () => {
+  const r = run('A8');
+  eq('листопад: покупки USD / витрати', [row(r, '2026-11').cells.purchasesCents, row(r, '2026-11').cells.spendCents], [19501, 39400]);
+  eq('податок', r.totals.tax, 19501 / 39400);
+  eq('EUR не змішується', r.excluded.otherCurrency, 1);
+  const p = run('A8', { from: '2026-11-20', to: '2026-11-30' });
+  eq('період 20–30.11: покупок USD на 0, витрат 4300', [p.totals.purchasesCents, p.totals.spendCents, p.totals.tax], [0, 4300, 0]);
+  const none = answer('A8', { ...factsFromState(FIXTURE, { today }), spendByMonthCents: {} });
+  eq('без витрат — «немає витрат», не ділення на 0', [none.totals.tax, none.totals.noSpend], [null, true]);
+});
+
+/* ---------------- порожній стан і пояснення ---------------- */
+safely('Порожній простір і примітки (S9.11, S9.13)', () => {
+  for (const q of QUESTIONS) eq(q + ' на порожньому стані — empty', analyze({}, q, { today }).empty, true);
+  eq('примітка A2', excludedNote(run('A2')), ['без даних про покупку: 1', 'без витрат чи балансу: 2', 'інша валюта: 1']);
+  eq('результат не залежить від годинника, якщо передано today', JSON.stringify(run('A1')) === JSON.stringify(run('A1')), true);
+});
+
+const s = document.getElementById('summary');
+s.textContent = fail ? `Провалено ${fail} з ${pass + fail}` : `Усі ${pass} перевірок пройдено`;
+s.className = fail ? 'bad' : 'ok';
+window.__analyticsTests = { pass, fail };
+</script>
+</body>
+</html>
