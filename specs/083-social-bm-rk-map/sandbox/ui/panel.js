@@ -29,6 +29,7 @@ export function createPanel(app) {
     el.hidden = false;
     requestAnimationFrame(() => el.classList.add('is-open'));
     document.body.classList.add('has-panel');
+    app.onPanelOpen?.(kind, id, el);
     if (first || !el.contains(document.activeElement)) $('.panel-title', el)?.focus({ preventScroll: true });
   }
   function close() {
@@ -76,7 +77,7 @@ export function createPanel(app) {
     if (kind === 'social') return html`${o.archivedAt ? html`<span class="badge badge-neutral">в архіві</span> ` : ''}${o.accessState === 'selfie' ? html`<span class="badge badge-error">${icon('selfie', 14)} на селфі</span>` : ''}`;
     // the BM's ID is always in sight, with a copy button
     if (kind === 'bm')
-      return html`<span class="id-line"><span class="mono">${o.externalId}</span><button type="button" class="icon-btn icon-btn-sm" data-copyid="${o.externalId}" aria-label="Копіювати ID БМ" title="Копіювати ID">${icon('copy', 16)}</button></span><button type="button" class="link" data-open="social:${o.displaySocialId}">${sName(s, o.displaySocialId)}</button>`;
+      return html`<span class="id-line">${o.name ? html`<span class="mono">${o.externalId}</span>` : ''}<button type="button" class="icon-btn icon-btn-sm" data-copyid="${o.externalId}" aria-label="Копіювати ID БМ" title="Копіювати ID">${icon('copy', 16)}</button></span><button type="button" class="link" data-open="social:${o.displaySocialId}">${sName(s, o.displaySocialId)}</button>`;
     const bm = o.bmId ? M.sel.bm(s, o.bmId) : null;
     return html`<nav class="crumbs" aria-label="Де лежить"><button type="button" class="link" data-open="social:${o.socialId}">${sName(s, o.socialId)}</button>${bm ? html` › <button type="button" class="link" data-open="bm:${bm.id}">${M.bmShort(bm)}</button>` : html` <span class="muted">· без БМ</span>`}</nav>`;
   }
@@ -102,7 +103,7 @@ export function createPanel(app) {
       ${w?.claim && w.left >= 0 ? html`<div class="note note-secondary">${icon('shield', 16)}<span><b>Можна вимагати заміну.</b> Бан на ${w.banDay}-й день · гарантія ще ${w.left} д.${w.purchase.url ? html` <a class="link" href="${w.purchase.url}" target="_blank" rel="noopener">Замовлення</a>` : ''}</span></div>` : ''}
 
       <section class="psec" aria-labelledby="ps-state"><h3 class="sec" id="ps-state">Стан</h3>
-        <div class="state-line"><span class="state-dot" data-st="${st}" aria-hidden="true"></span><b>${M.STATE_LABEL[st]}</b><span class="muted"> · живе ${life.approx ? '≈' : ''}${life.days} д</span></div>
+        <div class="state-line"><span class="state-dot" data-st="${st}" aria-hidden="true"></span><b>${M.STATE_LABEL[st]}</b><span class="muted"> · живе ${life.days} д</span></div>
         <div class="seg seg-wide" role="radiogroup" aria-label="Позначка РК">
           ${[
             ['', 'Без позначки'],
@@ -179,7 +180,7 @@ export function createPanel(app) {
             ? html`<div class="note note-error" role="alert">${icon('alert', 16)}<span><b>Немає доступу.</b> ${home.accessState === 'selfie' ? `${home.name} на селфі.` : ''}</span></div>`
             : ''
       }
-      <div class="pills">${pill(rkCount(c.total))}${c.running ? pill(`${c.running} запущено`, 'success') : ''}${c.disabled ? pill(`${c.disabled} вимкнено`, 'error') : ''}${c.inactive ? pill(`${c.inactive} неактивні`) : ''}${c.conflict ? pill(`${c.conflict} з розбіжністю`, 'warning') : ''}${c.archived ? pill(`${c.archived} в архіві`) : ''}</div>
+      <div class="pills">${pill(rkCount(c.total))}${c.running ? pill(`${c.running} запущено`, 'success') : ''}${c.disabled ? pill(`${c.disabled} вимкнено`, 'error') : ''}${c.inactive ? pill(`${c.inactive} неактивні`) : ''}${c.conflict ? pill(`${c.conflict} вимкн. із запуском`, 'warning') : ''}${c.archived ? pill(`${c.archived} в архіві`) : ''}</div>
       ${b.note ? html`<p class="note-text">${b.note}</p>` : ''}
 
       <section class="psec" aria-labelledby="ps-acc"><h3 class="sec" id="ps-acc">Доступ · ${count(acc.length, 'соц', 'соци', 'соців')}</h3>
@@ -406,7 +407,7 @@ export function createPanel(app) {
         ? [
             { label: 'Перемістити…', icon: 'move', value: 'move', disabled: archived },
             { label: 'Покупка партією…', icon: 'layers', value: 'batch' },
-            { label: obj.busy ? 'Зняти «зайнятий»' : 'Позначити зайнятим', icon: 'play', value: 'busy', hint: 'без запуску' },
+            { label: obj.busy ? 'Зняти «зайнятий»' : 'Позначити зайнятим', icon: 'play', value: 'busy' },
             '-',
             archived ? { label: 'Відновити з архіву', icon: 'restore', value: 'restore', disabled: !!M.sel.social(s, obj.socialId)?.archivedAt } : { label: 'Архівувати', icon: 'archive', value: 'archive' },
             { label: 'Видалити…', icon: 'trash', value: 'delete', danger: true },

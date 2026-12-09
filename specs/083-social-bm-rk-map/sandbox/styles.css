@@ -2334,11 +2334,6 @@ body.has-modal .toast.is-on {
   body.has-panel[data-view='table'] .page {
     padding-right: calc(min(var(--panel-w), 100vw - 32px) + var(--gutter) + var(--space-3));
   }
-  /* an open panel takes its strip off the map: the map refits to the rest,
-     nothing hides under the panel */
-  body.has-panel[data-view='map'] .map-host {
-    right: calc(min(var(--panel-w), 100% - 16px) + var(--space-2));
-  }
 }
 /* filters and switches in one row once it can hold them: the search gives
    way first */

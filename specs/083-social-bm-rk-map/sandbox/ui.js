@@ -73,6 +73,15 @@ function periodRange() {
 
 // ---------------------------------------------------------------- app
 let map = null;
+function frameUnderPanel(kind, id, el) {
+  if (!map?.overview || document.body.dataset.view !== 'map') return;
+  const cs = getComputedStyle(el);
+  // offset sizes, not the rect: the panel is still sliding in
+  const ins = matchMedia('(max-width: 700px)').matches
+    ? { insetBottom: el.offsetHeight + (parseFloat(cs.bottom) || 0) }
+    : { insetRight: el.offsetWidth + (parseFloat(cs.right) || 0) };
+  requestAnimationFrame(() => map?.zoomTo({ kind, id }, ins));
+}
 const events = (window.__083events = []);
 const app = {
   store,
@@ -82,7 +91,14 @@ const app = {
     map?.select({ kind, id });
   },
   closePanel: () => panel.close(),
-  onPanelClose: () => map?.select(null),
+  // The map keeps its full width under the panel; the camera brings the
+  // picked one into the free part and goes back to the whole map on close
+  // (owner, 09.12). Phone: the sheet covers the bottom instead.
+  onPanelOpen: (kind, id, el) => frameUnderPanel(kind, id, el),
+  onPanelClose: () => {
+    map?.select(null);
+    map?.overview?.();
+  },
   period: periodRange,
   filters: () => ui,
   matches: (rk) => matches(rk),
@@ -414,7 +430,10 @@ function about() {
   modal({
     title: 'Пісочниця 083',
     body: html`<ul class="plain about">
-      <li>${icon('undo', 16)} ⌘Z — скасувати · ⇧⌘Z — повторити · / — пошук</li>
+      <li><span class="kbd">⌘Z</span> — скасувати</li>
+      <li><span class="kbd">⇧⌘Z</span> — повторити</li>
+      <li><span class="kbd">/</span> — пошук</li>
+      <li><span class="kbd">Esc</span> — закрити</li>
       ${mapMod ? '' : html`<li class="muted">Карта не підключена.</li>`}
       ${AN.ready() ? '' : html`<li class="muted">Аналітика не підключена.</li>`}
     </ul>`,
@@ -627,7 +646,7 @@ function renderStats(s) {
     t.noRes += c.ownWithoutReserve;
   }
   const bms = M.sel.socials(s).reduce((n, x) => n + M.sel.bmsIn(s, x.id).length, 0);
-  $('#stats').innerHTML = String(html`<span>${count(M.sel.socials(s).length, 'соц', 'соци', 'соців')}</span><span>${count(bms, 'БМ', 'БМ', 'БМ')}</span><span>${count(t.rks, 'РК', 'РК', 'РК')}</span>${t.running ? html`<span class="text-success">${t.running} запущено</span>` : ''}${t.disabled ? html`<span class="text-error">${t.disabled} вимкнено</span>` : ''}${t.conflict ? html`<span class="text-warning">${icon('alert', 14)} ${t.conflict} з розбіжністю</span>` : ''}${t.noRes ? html`<span class="text-warning" title="БМ без резервного соца">${icon('key', 14)} ${t.noRes} без резерву</span>` : ''}`);
+  $('#stats').innerHTML = String(html`<span>${count(M.sel.socials(s).length, 'соц', 'соци', 'соців')}</span><span>${count(bms, 'БМ', 'БМ', 'БМ')}</span><span>${count(t.rks, 'РК', 'РК', 'РК')}</span>${t.running ? html`<span class="text-success">${t.running} запущено</span>` : ''}${t.disabled ? html`<span class="text-error">${t.disabled} вимкнено</span>` : ''}${t.conflict ? html`<span class="text-warning">${icon('alert', 14)} ${t.conflict} вимкн. із запуском</span>` : ''}${t.noRes ? html`<span class="text-warning" title="Без резерву">${icon('key', 14)} ${t.noRes} без резерву</span>` : ''}`);
 }
 
 store.subscribe((ch) => {

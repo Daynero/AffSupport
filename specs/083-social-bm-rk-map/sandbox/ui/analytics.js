@@ -43,7 +43,9 @@ export const questions = () => (A ? A.QUESTIONS : Object.keys(SHORT)).map((k) =>
 const $m = (c, cur) => A.formatMoney(c, cur);
 const pct = (x) => A.formatShare(x);
 const MIN_SAMPLE = 3;
-const few = (r) => (r.cells.count < MIN_SAMPLE ? html` <span class="badge badge-neutral" title="Менше ${MIN_SAMPLE} РК — висновок ненадійний">мало даних</span>` : '');
+// «#7017», «№7017» and «7017» all read as one «№7017»
+const orderNo = (v) => `№${String(v).replace(/^[#№\s]+/, '')}`;
+const few = (r) => (r.cells.count < MIN_SAMPLE ? html` <span class="badge badge-neutral">мало даних</span>` : '');
 const share = (o) => (o && o.of ? `${o.banned}/${o.of} · ${pct(o.share)}` : '—');
 const days = (d) => (d == null ? '—' : `${d} д`);
 
@@ -72,7 +74,7 @@ const COLS = {
     ['Бан', (r) => (r.cells.banDay == null ? '—' : `${r.cells.banDay}-й день`), 1],
     ['Гарантія', (r) => (r.cells.status === 'open' ? html`<span class="badge badge-secondary">ще ${r.cells.daysLeft} д</span>` : html`<span class="muted">минула</span>`), 1],
     ['Ціна', (r) => $m(r.cells.priceCents, r.cells.currency), 1],
-    ['Покупка', (r) => (r.cells.url ? html`<a class="link" href="${r.cells.url}" target="_blank" rel="noopener">${r.cells.orderRef ? `№${r.cells.orderRef}` : 'замовлення'}</a>` : r.cells.orderRef ? `№${r.cells.orderRef}` : '—')],
+    ['Покупка', (r) => (r.cells.url ? html`<a class="link" href="${r.cells.url}" target="_blank" rel="noopener">${r.cells.orderRef ? orderNo(r.cells.orderRef) : 'замовлення'}</a>` : r.cells.orderRef ? orderNo(r.cells.orderRef) : '—')],
   ],
   A4: [
     ['Магазин', (r) => r.label],

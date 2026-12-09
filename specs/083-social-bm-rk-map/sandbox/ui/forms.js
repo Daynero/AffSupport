@@ -236,7 +236,7 @@ export async function rkForm(app, rk = null, preset = {}) {
       ${field('ID РК', nameInput(rk?.name, 'Повний ID РК', RK_MAX, 'mono'))}
       ${rk ? '' : field('Скільки', html`<input name="count" class="input input-num" type="number" min="1" max="100" step="1" value="1">`)}
       ${rk ? '' : field('Де лежить', html`<select name="place" class="input">${placeOptions(s, cur)}</select>`, { wide: true })}
-      ${rk ? '' : field('Баланс', moneyInput('balance', null, 'USD', 'Необов’язково'))}
+      ${rk ? '' : field('Баланс', moneyInput('balance', null, 'USD', "Необов'язково"))}
       ${noteInput(rk?.note)}
     </div>`,
     actions: [
@@ -471,7 +471,7 @@ export async function batchForm(app, preset = []) {
       <input class="input" type="search" placeholder="Знайти соц, БМ чи РК" data-filter aria-label="Фільтр елементів">
       <div class="pick-list">${groups.map(
         (g) => html`<div class="pick-group"><div class="pick-head">${g.soc.name}</div>${g.items.map(
-          (it) => html`<label class="check" data-hay="${(it.label + ' ' + (it.sub ?? '')).toLowerCase()}"><input type="checkbox" name="targets" data-multi value="${it.kind}:${it.id}" ${raw(isPre(it) ? 'checked' : '')}><span>${it.label}</span><span class="muted">${it.sub ?? ''}</span>${M.sel.purchaseOf(s, it.kind, it.id) ? html`<span class="badge badge-neutral" title="Вже має покупку: її замінить ця партія">${icon('receipt', 14)}</span>` : ''}</label>`,
+          (it) => html`<label class="check" data-hay="${(it.label + ' ' + (it.sub ?? '')).toLowerCase()}"><input type="checkbox" name="targets" data-multi value="${it.kind}:${it.id}" ${raw(isPre(it) ? 'checked' : '')}><span>${it.label}</span><span class="muted">${it.sub ?? ''}</span>${M.sel.purchaseOf(s, it.kind, it.id) ? html`<span class="badge badge-neutral" aria-label="Має покупку">${icon('receipt', 14)}</span>` : ''}</label>`,
         )}</div>`,
       )}</div></fieldset>
       <p class="note note-warning" data-replace hidden>${icon('alert', 16)}<span></span></p>

@@ -127,83 +127,36 @@ export function unshare(app, bmId, socialId, via = 'panel') {
 // ---------------------------------------------------------------- archive social
 export async function archiveSocial(app, socialId) {
   const moves = {};
-  for (;;) {
-    const s = app.state();
-    const soc = M.sel.social(s, socialId);
-    const plan = M.sel.archivePlan(s, socialId);
-    const others = M.sel.socials(s).filter((x) => x.id !== socialId);
-    const running = plan.runningRkIds.map((id) => M.sel.rk(s, id));
-    const res = await modal({
-      title: `Архівувати ${soc.name}?`,
-      wide: true,
-      body: html`
-        <p>В архів: <b>${bmCount(plan.counts.bms)}, ${rkCount(plan.counts.rks)}</b>${running.length ? html`, з них <b class="text-success">${running.length} запущено</b>` : ''}.</p>
-        ${running.length ? html`<div class="note note-warning">${icon('play', 16)}<span>Запущені: ${running.slice(0, 8).map((r) => M.sel.rkShort(r)).join(', ')}${running.length > 8 ? '…' : ''}</span></div>` : ''}
-        ${
-          plan.moves.length
-            ? html`<h3 class="sec">Переїдуть у резервний соц</h3><ul class="plain">${plan.moves.map(
-                (m) => html`<li class="row-between"><span>${icon('key', 16)} ${M.bmLabel(M.sel.bm(s, m.bmId))} · ${rkCount(M.sel.bmSummary(s, m.bmId).total)}</span>
-                  ${
-                    m.options.length > 1
-                      ? html`<select class="input input-sm" data-move="${m.bmId}" aria-label="Куди переїде ${M.bmLabel(M.sel.bm(s, m.bmId))}">${m.options.map((o) => html`<option value="${o}" ${raw((moves[m.bmId] ?? m.toSocialId) === o ? 'selected' : '')}>${sName(s, o)}${M.isSelfie(s, o) ? ' · селфі' : ''}</option>`)}</select>`
-                      : html`<span>→ ${sName(s, m.toSocialId)}${M.isSelfie(s, m.toSocialId) ? html` <span class="badge badge-warning">селфі</span>` : ''}</span>`
-                  }</li>`,
-              )}</ul>`
-            : ''
-        }
-        ${
-          plan.archiveBmIds.length
-            ? html`<h3 class="sec">Без резерву — в архів</h3><ul class="plain">${plan.archiveBmIds.map((id) => {
-                const b = M.sel.bm(s, id);
-                return html`<li class="row-between"><span>${M.bmLabel(b)} · ${rkCount(M.sel.bmSummary(s, id).total)}</span>
-                  ${others.length ? html`<button type="button" class="btn btn-sm btn-secondary" data-save="${id}">Додати резерв…</button>` : ''}</li>`;
-              })}</ul>`
-            : ''
-        }
-        ${plan.lostAccessBmIds.length ? html`<h3 class="sec">Зникне резервний доступ до</h3><p class="muted">${plan.lostAccessBmIds.map((id) => M.bmLabel(M.sel.bm(s, id))).join(', ')}</p>` : ''}`,
-      actions: [
-        { label: 'Скасувати', kind: 'ghost', value: null },
-        { label: 'Архівувати', kind: 'danger', value: 'archive' },
-      ],
-      onMount(el, { close }) {
-        el.addEventListener('click', (e) => {
-          const b = e.target.closest('[data-save]');
-          if (b) close({ save: b.dataset.save });
-        });
-        el.addEventListener('change', (e) => {
-          const sel = e.target.closest('[data-move]');
-          if (sel) moves[sel.dataset.move] = sel.value;
-        });
-      },
-    });
-    app.signal('social_archive', { warned: true, result: res?.save ? 'save_bm_first' : res ? 'archived' : 'cancelled' });
-    if (!res) return false;
-    if (res.save) {
-      await saveBmFirst(app, res.save, socialId);
-      continue;
-    }
-    const ok = app.act(() => app.store.archiveSocial(socialId, { moves, via: 'panel' }), `${soc.name} в архіві`, null, 'Відновити');
-    if (ok) app.closePanel();
-    return ok;
-  }
-}
-
-async function saveBmFirst(app, bmId, fromSocialId) {
   const s = app.state();
-  const bm = M.sel.bm(s, bmId);
-  const others = M.sel.socials(s).filter((x) => x.id !== fromSocialId);
+  const soc = M.sel.social(s, socialId);
+  const plan = M.sel.archivePlan(s, socialId);
+  const running = plan.runningRkIds.length;
+  const choices = plan.moves.filter((m) => m.options.length > 1);
   const res = await modal({
-    title: `${M.bmSay(bm)} · резервний доступ`,
-    body: html`<div class="list">${others.map((x) => html`<button type="button" class="list-btn" data-to="${x.id}"><span>${icon('key', 16)} ${x.name}</span><span class="muted">${M.isSelfie(s, x.id) ? 'на селфі' : ''}</span></button>`)}</div>`,
-    actions: [{ label: 'Назад', kind: 'ghost', value: null }],
-    onMount(el, { close }) {
-      el.addEventListener('click', (e) => {
-        const b = e.target.closest('[data-to]');
-        if (b) close(b.dataset.to);
+    title: `Архівувати ${soc.name}?`,
+    wide: choices.length > 0,
+    // one line of consequence; a choice only where the BM has several
+    // socials to move to
+    body: html`<p>В архів: ${[plan.counts.bms && bmCount(plan.counts.bms), plan.counts.rks && rkCount(plan.counts.rks), running && `${running} запущено`].filter(Boolean).join(', ') || 'лише соц'}.</p>
+      ${choices.map(
+        (m) => html`<div class="row-between"><span>${M.bmLabel(M.sel.bm(s, m.bmId))} →</span><select class="input input-sm" data-move="${m.bmId}" aria-label="Куди переїде ${M.bmLabel(M.sel.bm(s, m.bmId))}">${m.options.map((o) => html`<option value="${o}" ${raw(m.toSocialId === o ? 'selected' : '')}>${sName(s, o)}</option>`)}</select></div>`,
+      )}`,
+    actions: [
+      { label: 'Скасувати', kind: 'ghost', value: null },
+      { label: 'Архівувати', kind: 'danger', value: 'archive' },
+    ],
+    onMount(el) {
+      el.addEventListener('change', (e) => {
+        const sel = e.target.closest('[data-move]');
+        if (sel) moves[sel.dataset.move] = sel.value;
       });
     },
   });
-  if (res) share(app, bmId, res, 'panel');
+  app.signal('social_archive', { warned: true, result: res ? 'archived' : 'cancelled' });
+  if (!res) return false;
+  const ok = app.act(() => app.store.archiveSocial(socialId, { moves, via: 'panel' }), `${soc.name} в архіві`, null, 'Відновити');
+  if (ok) app.closePanel();
+  return ok;
 }
 
 export async function restoreSocial(app, socialId) {
@@ -241,8 +194,7 @@ export async function deleteBm(app, bmId) {
   const reserve = M.sel.accessOf(s, bmId).filter((a) => !a.display);
   const ok = await confirm({
     title: `Видалити ${M.bmSay(bm)}?`,
-    body: html`${n ? html`<p>${rkCount(n)} лишаться в ${sName(s, bm.displaySocialId)} без БМ.</p>` : html`<p>БМ порожній.</p>`}
-      ${reserve.length ? html`<p class="muted">Зникне резервний доступ у ${reserve.map((a) => sName(s, a.socialId)).join(', ')}.</p>` : ''}`,
+    body: html`<p>${n ? `${rkCount(n)} лишаться в ${sName(s, bm.displaySocialId)} без БМ` : 'БМ порожній'}${reserve.length ? `, резерв у ${count(reserve.length, 'соці', 'соцах', 'соцах')} зникне` : ''}.</p>`,
     ok: 'Видалити БМ',
     kind: 'danger',
   });
