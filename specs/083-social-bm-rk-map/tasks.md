@@ -33,7 +33,7 @@
 - [ ] T008 [P] SQL-тест `supabase/tests/database/account-bm-migration.test.sql`: SC-001 і `private.task_cleanup_coverage_verified()` = true
 - [ ] T009 [P] Типи, парсери, закриті списки `packages/shared/src/team/account-structure.ts`: БМ, доступ, позначка, селфі, історія; `teamAccountAgentState`, `teamAccountAgentMismatch`, `teamAccountBmReserve`, `teamAccountBmReach`
 - [ ] T010 [P] Тест `tests/account-structure.test.ts`: парсери (невідоме поле, невідомий код → `UNKNOWN`), пріоритет станів FR-012, резерв і «доступ через» на сітці з пісочниці
-- [ ] T011 Нові коди `BM_NOT_FOUND`, `BM_ACCESS_LAST`, `BM_DISPLAY_NOT_ACCESS` у `packages/shared/src/team/analytics.ts` (`ACCOUNT_ANALYTICS_CODES`) і мапа кодів у `apps/web/src/api/team.ts`
+- [ ] T011 Нові коди `BM_NOT_FOUND`, `BM_ID_TAKEN`, `BM_ACCESS_LAST`, `BM_DISPLAY_NOT_ACCESS` у `packages/shared/src/team/analytics.ts` (`ACCOUNT_ANALYTICS_CODES`) і мапа кодів у `apps/web/src/api/team.ts`
 - [ ] T012 Міграція D, частина 1: `get_team_accounts_overview` віддає БМ, доступи, `bm_id`, позначки, стан соца (rpc.md «Читання»); старий парсер не ламається
 - [ ] T013 Розширити `packages/shared/src/team/account-overview.ts` і `apps/web/src/team/accounts/useAccounts.ts`: БМ у тому самому знімку, сигнал `structure` інвалідує його через `useTeamRealtime`
 - [ ] T014 [P] Аліаси карти в `apps/web/src/styles/tokens.css` (`--map-*` → наявні ролі, R17); `scripts/check-design-tokens.mjs` і `scripts/verify-styles.mjs` проходять
@@ -50,7 +50,7 @@
 
 ### Тести
 
-- [ ] T015 [P] [US1] SQL `supabase/tests/database/account-bm-crud.test.sql`: створити, змінити, видалити (РК → прямо в соц, кінець області), `move_team_account_agent_bm` у межах соца, `ACCOUNT_SCOPE_CHANGED` для іншого соца, `VERSION_CONFLICT` на другий конкурентний перенос
+- [ ] T015 [P] [US1] SQL `supabase/tests/database/account-bm-crud.test.sql`: створити, змінити, видалити (РК → прямо в соц, кінець області), `move_team_account_agent_bm` у межах соца, `BM_ID_TAKEN` без регістру й між соцами, назва `null`, `ACCOUNT_SCOPE_CHANGED` для іншого соца, `VERSION_CONFLICT` на другий конкурентний перенос
 - [ ] T016 [P] [US1] `tests/account-bm-table.test.tsx`: групи БМ у таблиці, РК без БМ над БМ, лічильники в заголовку, згортання, учасник `view` без дій
 
 ### Реалізація
@@ -60,7 +60,7 @@
 - [ ] T019 [P] [US1] Обгортки RPC у `apps/web/src/api/team.ts`
 - [ ] T020 [US1] `apps/web/src/team/accounts/BmGroup.tsx` і правка `AccountGroup.tsx`: заголовок БМ (назва, «N РК · M запущено»), згортання, утримання 500 мс для порядку
 - [ ] T021 [US1] `agentActions.tsx`: «Перемістити до БМ…» (діалог вибору БМ того ж соца або «прямо в соц»)
-- [ ] T022 [US1] Діалоги створення, зміни й видалення БМ (з кількістю РК; попередження про однакову назву)
+- [ ] T022 [US1] Діалоги створення, зміни й видалення БМ: ID БМ — перше й обов'язкове поле, назва необов'язкова; `BM_ID_TAKEN` — помилка під полем ID з соцом наявного БМ; видалення — з кількістю РК
 - [ ] T023 [P] [US1] Тексти `apps/web/src/locales/uk.ts`, `en.ts`
 - [ ] T024 [US1] Події `bm_edit`, `agent_place` (шлях `menu`) у `apps/web/src/team/accounts/analytics.ts`
 
@@ -117,8 +117,8 @@
 - [ ] T043 [P] [US4] `tests/account-map-drag.test.ts`: машина станів перетягування; Escape / втрата захоплення / поза соцом нічого не пишуть; невдача повертає бульбашку
 - [ ] T044 [US4] Перетягування РК на карті → `move_team_account_agent_bm`; ціль в іншому соці → наявний діалог переносу 038 (`finance/MoveAgentDialog.tsx`) з цільовим БМ
 - [ ] T045 [US4] Клавіатурний перенос (дерево: вибрати РК, «перемістити», стрілками ціль, Enter)
-- [ ] T046 [US4] Міграція C: `share_and_show_team_account_bm`, `transfer_team_account_bm`
-- [ ] T047 [US4] `dialogs/BmDropDialog.tsx`: БМ на соц без доступу → «Додати резервний доступ / Перенести повністю / Скасувати»
+- [ ] T046 [US4] Міграція C: `transfer_team_account_bm` (резерв перетягом = наявна `add_team_account_bm_access`, без зміни показу)
+- [ ] T047 [US4] `dialogs/BmDropDialog.tsx`: БМ на соц без доступу → «Додати резервний доступ / Перенести / Скасувати»; на соц із доступом — «Перенести / Скасувати». «Перенести» скрізь: показ у цілі, соц-джерело втрачає доступ, інші доступи без змін; «Додати резервний доступ» показ не змінює
 - [ ] T048 [US4] Міграція D, частина 3: `get_team_account_archive_preflight` і `set_team_account_archived` з БМ (переїзд показу, `movedBms`, undo повертає показ; необов'язкові цілі переїзду)
 - [ ] T049 [P] [US4] SQL `supabase/tests/database/account-bm-archive.test.sql` і `account-bm-locking.test.sql`
 - [ ] T050 [US4] `AccountArchiveDrawer.tsx` і підтвердження архіву: «1 БМ, 12 РК, з них 7 запущено», виділені запуски, куди переїде кожен БМ, чужі БМ без доступу, «Спершу зберегти БМ…»
@@ -133,9 +133,9 @@
 
 - [ ] T053 [P] [US5] SQL `supabase/tests/database/account-bm-display.test.sql`: один `display_moved`, нуль `team_agent_transfer_events`, суми незмінні, фінанси v2 під новим соцом, `AGENT_ID_CONFLICT` нічого не пише
 - [ ] T054 [US5] Міграція C: `add_/remove_team_account_bm_access`, `set_team_account_bm_display` з `private.team_bm_sync_agent_social`, `set_team_account_access_state`
-- [ ] T055 [US5] `panels/BmAccessSection.tsx`: «Доступ до БМ», «Показувати тут», «×» з тостом «Скасувати», «Додати резервний доступ», попередження «без резерву»
+- [ ] T055 [US5] `panels/BmAccessSection.tsx`: «Доступ до БМ» — «Основний соц» і «Резерв», «Зробити основним», «×» з тостом «Скасувати», «Додати резервний доступ», попередження «без резерву»
 - [ ] T056 [US5] Двійники з ключем і медові нитки на карті; клік по двійнику відкриває БМ; двійник не тягнеться
-- [ ] T057 [US5] Селфі: дія в панелі соца; червоний пунктир; «доступ через …» / «немає доступу»; двійник «вхід тут»; кнопка «Показувати в Соц …»
+- [ ] T057 [US5] Селфі: дія в панелі соца; червоний пунктир; «доступ через …» / «немає доступу»; двійник «вхід тут»; кнопка «Зробити основним Соц …»
 - [ ] T058 [US5] Панель соца: «БМ, показані тут» з резервом і «Резервний доступ до»; таблиця: «доступ також у …», «без резервного соца», рядок «Резервний доступ: …»
 - [ ] T059 [US5] Перемикач «Резервні доступи» — ховає двійники й нитки в обох виглядах
 - [ ] T060 [US5] Діалог `AGENT_ID_CONFLICT`: які РК заважають показу

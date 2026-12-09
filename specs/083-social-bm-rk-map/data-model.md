@@ -40,14 +40,16 @@
 | `id` | uuid pk | |
 | `team_id` | uuid → `teams` on delete cascade | `unique(id, team_id)` |
 | `display_account_id` | uuid not null | соц показу; FK `(display_account_id, team_id) → team_accounts(id, team_id)` |
-| `name` | text not null | 1–120 символів після `btrim`; дублікати в соці дозволені (попередження в UI) |
-| `external_id` | text null | 1–64, без пробілів; зовнішній ID БМ у Meta, вводять руками |
+| `external_id` | text not null | **ID БМ — головне поле.** 1–64 символи, без пробілів; ID БМ у Meta, вводять руками. Унікальний у просторі без регістру: `unique index (team_id, lower(external_id))` → `BM_ID_TAKEN` |
+| `name` | text null | необов'язкова, другорядна: `null` або 1–120 символів після `btrim`. Дублікати дозволені без попередження |
 | `note` | text null | 1–500 |
 | `sort_rank` | integer not null default 0 | порядок в області `'bms'` соца показу |
-| `version` | bigint not null default 1 | CAS для перейменування/видалення/показу |
+| `version` | bigint not null default 1 | CAS для зміни ID і назви, видалення, показу |
 | `created_by`, `created_at`, `updated_at` | | як у 017 |
 
 Інваріант **I-1**: `(id, display_account_id)` є в `team_account_bm_access` — складений FK, `deferrable initially deferred`.
+
+Підпис БМ в інтерфейсі — назва, якщо є, інакше ID (`sel.bmLabel` у пісочниці). ID завжди видно в панелі БМ (з копіюванням) і в таблиці. Пошук знаходить БМ і за ID, і за назвою.
 
 Власного архіву нема (R5). Ефективно в архіві, якщо архівний соц показу.
 
@@ -159,7 +161,7 @@ free      — інакше
 - `team_account_order_scopes.scope`: check розширено до `('socials', 'agents', 'bms', 'bm_agents')`. `parent_id`: соц для `'agents'` і `'bms'`, БМ для `'bm_agents'`.
 - `team_account_content_revisions.entity_kind`: додається `'bm'`. Лічильник членства БМ росте при вході/виході РК і зміні доступу.
 - `team_account_workspace_signals.change_kind`: нове значення `'structure'`. Сигнал без вмісту, як і раніше.
-- Закритий список кодів `ACCOUNT_ANALYTICS_CODES` (shared): додаються `BM_NOT_FOUND`, `BM_ACCESS_LAST` (спроба прибрати останній доступ), `BM_DISPLAY_NOT_ACCESS` (показ у соці без доступу), `AGENT_ID_CONFLICT` уже є.
+- Закритий список кодів `ACCOUNT_ANALYTICS_CODES` (shared): додаються `BM_NOT_FOUND`, `BM_ID_TAKEN` (ID БМ уже є в просторі), `BM_ACCESS_LAST` (спроба прибрати останній доступ), `BM_DISPLAY_NOT_ACCESS` (показ у соці без доступу), `AGENT_ID_CONFLICT` уже є.
 
 ## Порядок блокувань (розширює 038)
 
@@ -201,10 +203,10 @@ CAS на `access_state_version`, рядок `structure_events`.
 | Створити | редактор; соц не в архіві | БМ + доступ соца показу + `bm_created`; кінець області `'bms'` |
 | Перейменувати | CAS `version` | `bm_renamed` |
 | Видалити | CAS `version`; підтвердження з кількістю РК | РК → прямо в соц (кінець `'agents'`), покупки БМ видаляються каскадом, `bm_deleted` |
-| Додати доступ | соц не в архіві; доступу ще нема | рядок доступу, `access_added` |
+| Додати доступ (панель або перетяг БМ на соц → «Додати резервний доступ») | соц не в архіві; доступу ще нема | рядок доступу, `access_added`; соц показу не змінюється |
 | Прибрати доступ | доступ не останній; соц ≠ соц показу | `access_removed`. Прибрати доступ соца показу — лише після переносу показу |
-| Показувати тут | соц має доступ, не в архіві; нема зіткнень `agent_id` | `display_account_id`, похідна синхронізація РК і відкритих placements (R4), кінець області `'bms'` нового соца, **один** `display_moved` |
-| Перенести повністю | як «Показувати тут» + підтвердження | показ + прибрати доступ старого соца; РК — перенос 038; `bm_transferred` |
+| Зробити основним (лише панель БМ) | соц має доступ, не в архіві; нема зіткнень `agent_id` | `display_account_id`, похідна синхронізація РК і відкритих placements (R4), кінець області `'bms'` нового соца, **один** `display_moved` |
+| Перенести (перетяг на будь-який інший соц або панель) | ціль не в архіві; нема зіткнень `agent_id`; підтвердження | доступ цілі (якщо нема), показ у цілі, прибрати доступ соца-джерела (колишнього соца показу); інші доступи без змін; РК — перенос 038; `bm_transferred` |
 
 ### Архів соца (розширює `set_team_account_archived`)
 

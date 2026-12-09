@@ -22,8 +22,9 @@ create table public.team_account_bms (
   id uuid primary key default gen_random_uuid(),
   team_id uuid not null references public.teams on delete cascade,
   display_account_id uuid not null,
-  name text not null check (char_length(btrim(name)) between 1 and 120 and name = btrim(name)),
-  external_id text check (external_id is null or (char_length(external_id) between 1 and 64 and external_id !~ '\s')),
+  -- ID БМ — головне поле (рішення власника 09.12); назва другорядна
+  external_id text not null check (char_length(external_id) between 1 and 64 and external_id !~ '\s'),
+  name text check (name is null or (char_length(btrim(name)) between 1 and 120 and name = btrim(name))),
   note text check (note is null or char_length(note) between 1 and 500),
   sort_rank integer not null default 0,
   version bigint not null default 1 check (version > 0),
@@ -35,6 +36,8 @@ create table public.team_account_bms (
     references public.team_accounts (id, team_id) on delete restrict
 );
 create index team_account_bms_display_idx on public.team_account_bms (team_id, display_account_id, sort_rank, id);
+-- Один ID БМ на простір без регістру; порушення → BM_ID_TAKEN у функціях create/update
+create unique index team_account_bms_external_id_key on public.team_account_bms (team_id, lower(external_id));
 
 -- Доступ соца до БМ (R3)
 create table public.team_account_bm_access (
@@ -227,7 +230,7 @@ commit;
 
 ## SQL-тести (`supabase/tests/database/`)
 
-- `account-bm-structure.test.sql` — I-1, I-2 на кожен мутатор; FK; унікальності; RLS для не учасника й `view`.
+- `account-bm-structure.test.sql` — I-1, I-2 на кожен мутатор; FK; унікальності, зокрема ID БМ у просторі без регістру (`'BM1'` і `'bm1'` у різних соцах → `BM_ID_TAKEN`; той самий ID в іншому просторі — можна); назва `null` дозволена; RLS для не учасника й `view`.
 - `account-bm-display.test.sql` — показ: один `display_moved`, нуль `team_agent_transfer_events`, суми не змінились, фінанси v2 групують за новим соцом, `AGENT_ID_CONFLICT` нічого не пише.
 - `account-bm-archive.test.sql` — архів із резервом і без; undo повертає показ; конфлікт після зміни БМ.
 - `account-bm-locking.test.sql` — порядок блокувань, конкурентні переноси (перший виграє, другий — `VERSION_CONFLICT`).

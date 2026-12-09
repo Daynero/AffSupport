@@ -278,6 +278,15 @@ function convert(raw) {
     state.finance.push({ id: 'fin_' + short(f.id), rkId: rk, date: f.entry_date, metric: f.metric, amountCents: cents });
   }
 
+  // BM rule (owner, 09.12): ID БМ is required and unique in the space without case; the name is optional.
+  // Production has no BM table yet, so state.bms stays empty. Guard the rule in case rows ever arrive.
+  const bmIds = new Set();
+  for (const b of state.bms) {
+    const key = String(b.externalId ?? '').trim().toLowerCase();
+    if (!key || /\s/.test(key) || bmIds.has(key)) throw new Error('BM without a unique ID БМ');
+    bmIds.add(key);
+  }
+
   if (raw.launchesError) note('launches-unavailable', 'запуски Soty не прочитано: ' + raw.launchesError);
   note('not-in-production', 'БМ, позначки «вимкнений/неактивний» з причинами, покупки, магазини й типи в проді ще не існують — у файлі порожні');
   return { state, log };
