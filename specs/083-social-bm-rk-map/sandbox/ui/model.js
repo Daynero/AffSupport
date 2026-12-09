@@ -83,6 +83,8 @@ function firstBan(s, rkId) {
 // Life (FR-026): own purchase date, else creation («приблизно»); ends at the
 // first «disabled · ban», else archive, else today.
 export function lifeOf(s, rk) {
+  // the store's own (CONTRACT v1.9), so the map and the panel say the same
+  if (sel.lifeOf) return sel.lifeOf(s, rk.id);
   const p = sel.purchaseShare(s, 'rk', rk.id)?.purchase;
   const start = p?.purchasedOn || dayOf(rk.createdAt);
   const ban = firstBan(s, rk.id);
@@ -92,6 +94,7 @@ export function lifeOf(s, rk) {
 
 // Warranty of an RK's own purchase (inclusive boundary, as analytics.js).
 export function warrantyOf(s, rk) {
+  if (sel.warrantyOf) return sel.warrantyOf(s, rk.id);
   const sh = sel.purchaseShare(s, 'rk', rk.id);
   const p = sh?.purchase;
   if (!p || p.warrantyDays == null || !p.purchasedOn) return null;
