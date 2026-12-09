@@ -108,13 +108,21 @@ export function LaunchPendingResult({
   showNotes?: boolean;
 }) {
   const { t } = useI18n();
-  const waitsForCatalog =
-    Boolean(
-      campaignTemplate?.some(block => block.kind === 'field' && block.field === 'catalogName')
-    ) && !catalogName;
-  const campaigns = waitsForCatalog
-    ? []
-    : launchNamingPreview(config, sources ?? {}, campaignTemplate, catalogName ?? undefined);
+  const hasCatalogBlock = Boolean(
+    campaignTemplate?.some(block => block.kind === 'field' && block.field === 'catalogName')
+  );
+  // The catalog's name is a variable of the template; once reserved it stands where the block is,
+  // so the shared preview renders the same name the generation will.
+  const template =
+    campaignTemplate && catalogName
+      ? campaignTemplate.map(block =>
+          block.kind === 'field' && block.field === 'catalogName'
+            ? { kind: 'text' as const, text: catalogName }
+            : block
+        )
+      : campaignTemplate;
+  const campaigns =
+    hasCatalogBlock && !catalogName ? [] : launchNamingPreview(config, sources ?? {}, template);
   const card = (
     <Card>
       <div className="flex min-w-0 flex-col gap-4">

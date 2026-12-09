@@ -216,3 +216,33 @@ it('shows the campaign names of the team template during generation, without adv
     `${config.gender.toLowerCase()}${config.age}+`
   );
 });
+
+it('waits for the catalog name when the template has that block, then shows it in the names', () => {
+  const config = launchConfig({ method: 'catalog' });
+  const sources = {
+    ...launchSources,
+    schemaVersion: 1 as const,
+    agentRowId: config.agentRowId,
+    offerId: config.offerId,
+    buyerId: config.buyerId,
+    materialId: config.materialId,
+    catalogSettingsVersion: null
+  };
+  const template = [
+    { kind: 'text' as const, text: 'C ' },
+    { kind: 'field' as const, field: 'catalogName' as const }
+  ];
+  const view = render(
+    <LaunchPendingResult config={config} sources={sources} campaignTemplate={template} />
+  );
+  expect(screen.queryAllByRole('button', { name: /Copy Campaign name/ })).toHaveLength(0);
+  view.rerender(
+    <LaunchPendingResult
+      config={config}
+      sources={sources}
+      campaignTemplate={template}
+      catalogName="Reserved V2"
+    />
+  );
+  expect(view.container.textContent).toContain('C Reserved V2');
+});
