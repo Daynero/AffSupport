@@ -134,7 +134,23 @@ function checkBmName(v) {
   if (clen(n) > NAME_MAX) fail('NAME_TOO_LONG', `Назва довша за ${NAME_MAX} символів.`);
   return n;
 }
-const LIMITS = { note: 1000, externalId: 200, tag: 60, markText: 300, runText: 300, order: 300, sellerNote: 20000, site: 300, warrantyDays: 3650 };
+// The longest value each field takes, in characters (code points). Exported
+// for the forms: a field's maxlength and the store's refusal are one number.
+export const LIMITS = Object.freeze({
+  name: NAME_MAX, // a BM's, a shop's, an account type's name
+  socialName: SOCIAL_NAME_MAX,
+  rkName: RK_NAME_MAX, // an RK's ID
+  bmId: BM_ID_MAX,
+  note: 1000,
+  externalId: 200,
+  tag: 60,
+  markText: 300,
+  runText: 300,
+  order: 300,
+  sellerNote: 20000,
+  site: 300,
+  warrantyDays: 3650,
+});
 function checkText(v, max = LIMITS.note, label = 'Нотатка') {
   const t = String(v ?? '').trim();
   if (clen(t) > max) fail('INVALID_VALUE', `${label}: не довше за ${max} символів.`);

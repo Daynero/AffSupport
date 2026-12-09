@@ -525,7 +525,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       }
     }
     if (focusNode && !byKey.has(focusNode.key)) focusNode = null;
-    if (cam.target && !byKey.has(cam.target.key)) zoomTo(null);
+    if (cam.target && (!byKey.has(cam.target.key) || cam.target.hid)) zoomTo(cam.target.hid ? targetOf(cam.target) : null);
     relayout();
     // Other data is another map: it opens whole, at once.
     if (change && (change.type === 'import' || change.type === 'demo' || change.type === 'reset')) {
@@ -2109,16 +2109,22 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     owns.delete(nd);
   }
   function ownSprite(nd, L, R, iconMode) {
-    if (restFrames < REST_AFTER) return null; // the bubbles are on their way
     const sdev = DPR * spriteK;
     const Rk = R * sdev;
     if (Rk > SPRITE_MAX_R || Rk < 1) return null;
     const look = L.an ? L.c0 + L.c1 + L.rim : L.st;
     const d = nd.d;
+    const tol = 0.05 / cam.k; // a tenth of a device pixel
+    // What its speed adds to the outline: a second harmonic along its way.
+    const st = stretch(nd, R);
+    const va2 = st ? 2 * Math.atan2(nd.vy, nd.vx) : 0;
+    const sx = st * Math.cos(va2);
+    const sy = st * Math.sin(va2);
     const o = nd.own;
-    if (o && !o.dead && o.look === look && o.mode === iconMode && Math.abs(o.R - R) < 0.02 / cam.k && Math.abs(o.vx - nd.vx) + Math.abs(o.vy - nd.vy) < 0.002) {
-      // the same picture while the outline has not moved by a tenth of a device pixel
-      const tol = 0.05 / cam.k;
+    if (o && !o.dead && o.look === look && o.mode === iconMode && Math.abs(o.R - R) < 0.02 / cam.k && Math.abs(o.sx - sx) + Math.abs(o.sy - sy) < tol) {
+      // The same picture while the outline has not moved. Physics may be
+      // awake for another bubble (one grows under the pointer): those it
+      // does not reach keep their pictures.
       const d0 = o.d;
       let same = true;
       for (let i = 0; i < d.length; i++) {
@@ -2137,7 +2143,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         }
       }
     }
-    if (nd.live && (nd.calmN || 0) < 6) return null; // the outline still moves
+    // A new picture only for an outline that stands: for six frames, and not stretched by its speed.
+    if (nd.live && (nd.calmN || 0) < 6) return null;
+    if (restFrames < REST_AFTER && st >= 0.03 / cam.k) return null;
     if (textBudget <= 0) {
       textDue = true;
       return null;
@@ -2155,7 +2163,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       }
     });
     dropOwn(nd);
-    const sp = { cv: pic, half, dev: sdev, used: frameNo, px: half * half * 4, dead: false, look, mode: iconMode, R, vx: nd.vx, vy: nd.vy, d: Float32Array.from(d) };
+    const sp = { cv: pic, half, dev: sdev, used: frameNo, px: half * half * 4, dead: false, look, mode: iconMode, R, sx, sy, d: Float32Array.from(d) };
     nd.own = sp;
     owns.add(nd);
     ownPx += sp.px;
@@ -3609,7 +3617,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   // the bubble in the free part and follows it until the person moves the view.
   function zoomTo(t, opts) {
     if (opts && typeof opts === 'object') setInsets({ right: +opts.insetRight || 0, bottom: +opts.insetBottom || 0 });
-    const nd = t ? nodeOf(t) : null;
+    let nd = t ? nodeOf(t) : null;
+    // A bubble the filter hides is not on the map: the nearest one that is, or the whole map.
+    while (nd && nd.hid) nd = nd.parent && nd.parent !== root ? nd.parent : null;
     if (!nd) return overview();
     if (pageScrolls()) {
       cam.target = null;
