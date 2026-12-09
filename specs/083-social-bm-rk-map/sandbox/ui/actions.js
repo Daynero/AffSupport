@@ -236,8 +236,19 @@ export async function deleteRk(app, rkId) {
   return done;
 }
 
-export function archiveRk(app, rkId) {
-  const rk = M.sel.rk(app.state(), rkId);
+export async function archiveRk(app, rkId) {
+  const s = app.state();
+  const rk = M.sel.rk(s, rkId);
+  const runs = M.sel.activeRuns(s, rkId);
+  if (runs.length) {
+    const ok = await confirm({
+      title: `Архівувати ${M.sel.rkShort(rk)} з активним запуском?`,
+      body: html`<p>Запущено: ${runs.map((u) => u.text).join('; ')}.</p><p class="muted">Soty запуск не зупиняє — зупиніть його в рекламному кабінеті. Запуск лишиться в історії РК.</p>`,
+      ok: 'Архівувати',
+      kind: 'danger',
+    });
+    if (!ok) return false;
+  }
   const done = app.act(() => app.store.archiveRk(rkId, { via: 'panel' }), `${M.sel.rkShort(rk)} в архіві`, null, 'Відновити');
   if (done && !app.filters().archive) app.closePanel();
   return done;

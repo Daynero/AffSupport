@@ -69,7 +69,7 @@ export function modal({ title, body = '', actions = [{ label: 'Закрити', 
         <button type="button" class="icon-btn" data-x aria-label="Закрити" title="">${icon('x')}</button>
       </header>
       <div class="modal-body">${body}</div>
-      <p class="field-error modal-error" role="alert" hidden></p>
+      <p class="field-error modal-error" id="${id}-err" role="alert" hidden></p>
       <footer class="modal-foot">${actions.map(
         (a, i) => html`<button type="${a.submit ? 'submit' : 'button'}" class="btn ${raw(btnKind(a.kind))}" data-i="${i}">${a.label}</button>`,
       )}</footer>
@@ -100,14 +100,25 @@ export function modal({ title, body = '', actions = [{ label: 'Закрити', 
       pop(layer);
       resolve(v);
     }
+    // The message is tied to the invalid field so a screen reader reads it
+    // with the field (aria-describedby), and focus lands on that field.
+    function showError(text) {
+      errEl.textContent = text;
+      errEl.hidden = false;
+      for (const x of el.querySelectorAll('[aria-describedby="' + errEl.id + '"]')) if (x.getAttribute('aria-invalid') !== 'true') x.removeAttribute('aria-describedby');
+      const bad = el.querySelector('[aria-invalid="true"]');
+      if (bad) {
+        bad.setAttribute('aria-describedby', errEl.id);
+        bad.addEventListener('input', () => bad.removeAttribute('aria-describedby'), { once: true });
+        bad.focus();
+      }
+    }
     const choose = (i) => {
       const a = actions[i];
       if (a.submit && form) {
         const err = validate?.(el);
         if (err) {
-          errEl.textContent = err;
-          errEl.hidden = false;
-          el.querySelector('[aria-invalid="true"]')?.focus();
+          showError(err);
           return;
         }
         // submit(form) runs the store action while the dialog is still open:
@@ -118,8 +129,7 @@ export function modal({ title, body = '', actions = [{ label: 'Закрити', 
             result = submit(el);
           } catch (e) {
             if (e?.name !== 'StoreError') throw e;
-            errEl.textContent = e.message + (e.details?.length ? ` ${e.details.join('; ')}` : '');
-            errEl.hidden = false;
+            showError(e.message + (e.details?.length ? ` ${e.details.join('; ')}` : ''));
             return;
           }
         }

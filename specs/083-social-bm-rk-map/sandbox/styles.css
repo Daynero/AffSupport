@@ -223,6 +223,7 @@ code,
   scrollbar-width: none;
 }
 .tabs a {
+  flex: none;
   padding: var(--space-2) var(--space-1) var(--space-2);
   color: var(--color-neutral-text-muted);
   text-decoration: none;
@@ -1223,6 +1224,20 @@ body[data-view='table'] .panel {
   flex: 1;
   overflow-wrap: anywhere;
 }
+/* a button that reads as plain text (run note you can click to edit) */
+.link-plain {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.link-plain:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--color-neutral-border-strong);
+}
 .run-when {
   font-size: var(--text-caption);
   white-space: nowrap;
@@ -1499,6 +1514,7 @@ details > summary::-webkit-details-marker {
 }
 .cell-state {
   width: 140px;
+  min-width: max-content;
 }
 .cell-state.is-conflict {
   border-color: var(--color-warning-border);
@@ -1977,6 +1993,15 @@ details > summary::-webkit-details-marker {
   transform: translate(-50%, 0);
   opacity: 1;
 }
+/* S12.7: with a dialog open the toast moves to the top, off its buttons */
+body.has-modal .toast {
+  top: max(var(--space-4), env(safe-area-inset-top));
+  bottom: auto;
+  transform: translate(-50%, calc(-100% - 40px));
+}
+body.has-modal .toast.is-on {
+  transform: translate(-50%, 0);
+}
 .toast[data-tone='error'] {
   border-color: var(--color-error-border);
 }
@@ -2136,6 +2161,41 @@ details > summary::-webkit-details-marker {
   }
   .toast {
     bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+  }
+  /* S11: space tabs keep apart and scroll; the last one is not cut mid-word */
+  .tabs {
+    gap: var(--space-1);
+    margin-inline: calc(-1 * var(--space-1));
+    scroll-padding-inline: var(--space-2);
+  }
+  .tabs a {
+    padding-inline: var(--space-2);
+    min-height: var(--tap);
+    display: inline-flex;
+    align-items: center;
+  }
+  /* iOS zooms into any field under 16 px. On a phone the root is 16 px, so
+     the body step (≈16.4 px) is enough — also inside the dense table */
+  .input,
+  .input-sm,
+  .tbl .input {
+    font-size: var(--text-body);
+  }
+  /* 44 px targets in the table and the panel */
+  .tbl-acc .input-sm,
+  .tbl-acc .icon-btn-sm,
+  .tbl-acc .fold,
+  .tbl-acc .cell-name,
+  .tbl-acc .grp-name,
+  .tbl-acc .link,
+  .icon-btn-sm,
+  .btn-xs,
+  .btn-sm {
+    min-height: var(--tap);
+    min-width: var(--tap);
+  }
+  .cell-state {
+    width: auto;
   }
 }
 
