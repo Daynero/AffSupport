@@ -168,13 +168,38 @@ function renderToolbar() {
   document.body.dataset.view = ui.view;
   document.body.dataset.mode = ui.mode;
   $('#anBar').hidden = ui.mode !== 'an';
-  $('#qs').innerHTML = AN.questions()
-    .map((q) => `<button type="button" role="radio" aria-checked="${q.k === ui.aq}" data-q="${q.k}" title="${q.title.replace(/"/g, '&quot;')}"><span class="qn">${q.n}</span>${q.t}</button>`)
-    .join('');
+  // the chips are built once: rebuilding them on every render dropped the
+  // focus to <body> after Enter on a chip
+  const qs = AN.questions();
+  if ($('#qs').children.length !== qs.length)
+    $('#qs').innerHTML = qs
+      .map((q) => `<button type="button" role="radio" aria-checked="false" data-q="${q.k}" title="${q.title.replace(/"/g, '&quot;')}"><span class="qn">${q.n}</span>${q.t}</button>`)
+      .join('');
+  setPressed('#qs', 'q', ui.aq);
 }
+// Radio groups use a roving tabindex: Tab stops on the chosen item only,
+// arrows move between items and choose (WAI-ARIA radio group).
 function setPressed(sel, key, val) {
-  for (const b of $(sel).querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset[key] === val));
+  const bs = [...$(sel).querySelectorAll('button')];
+  const on = bs.find((b) => b.dataset[key] === val) ?? bs[0];
+  for (const b of bs) {
+    b.setAttribute('aria-checked', String(b === on && b.dataset[key] === val));
+    b.tabIndex = b === on ? 0 : -1;
+  }
 }
+const ROVE = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: -Infinity, End: Infinity };
+for (const g of document.querySelectorAll('[role=radiogroup]'))
+  g.addEventListener('keydown', (e) => {
+    if (!(e.key in ROVE) || e.metaKey || e.ctrlKey || e.altKey) return;
+    const bs = [...g.querySelectorAll('button:not([disabled])')].filter((b) => b.offsetParent);
+    const i = bs.indexOf(e.target.closest('button'));
+    if (i < 0) return;
+    e.preventDefault();
+    const d = ROVE[e.key];
+    const next = bs[d === -Infinity ? 0 : d === Infinity ? bs.length - 1 : (i + d + bs.length) % bs.length];
+    next.click();
+    next.focus();
+  });
 const onSeg = (sel, fn) =>
   $(sel).addEventListener('click', (e) => {
     const b = e.target.closest('button');
