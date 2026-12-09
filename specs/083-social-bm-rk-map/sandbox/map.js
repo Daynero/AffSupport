@@ -1,0 +1,2215 @@
+// map.js — the bubble map for 083: socials → BMs → cabinets as nested soft bubbles.
+// Physics, drawing and gestures come from the approved prototype (prototype/index.html)
+// unchanged; what is new is that the map mirrors the store instead of owning data.
+// After every store change the map reconciles its bubbles with the snapshot.
+// API: CONTRACT.md, section 7.
+
+import { sel, StoreError, RK_STATES, MARK_REASONS } from './store.js';
+
+const TAU = Math.PI * 2;
+const HOLD = 260; // ms: touch hold that grabs a bubble (US4-1)
+const HOLD_SLOP = 8; // px a finger may tremble during the hold
+const MOUSE_SLOP = 4; // px a mouse moves to grab at once
+const NARROW = 700; // px: socials stack one under another below this width
+const MEMBRANE_POINTS = { social: 80, bm: 52, rk: 20, ghost: 40 };
+const IDLE_AFTER = 6000; // ms without input before the ambient wobble settles and the loop sleeps
+
+/* ------------------------------------------------------------------ colour */
+// Every colour comes from the token layer (tokens.css) through CSS custom
+// properties on the host. Shades for gradients are derived by mixing them.
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function parseColor(str) {
+  if (!str) return null;
+  let m = /^#([0-9a-f]{3,8})$/i.exec(str.trim());
+  if (m) {
+    let h = m[1];
+    if (h.length <= 4) h = [...h].map((c) => c + c).join('');
+    return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16), a: h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1 };
+  }
+  m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?\s*\)$/i.exec(str.trim());
+  if (m) return { r: +m[1], g: +m[2], b: +m[3], a: m[4] == null ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : +m[4] };
+  m = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/i.exec(str.trim());
+  if (m) return { r: +m[1] * 255, g: +m[2] * 255, b: +m[3] * 255, a: m[4] == null ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : +m[4] };
+  return null;
+}
+const css = (c, a = 1) => `rgba(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)},${+(a * (c.a ?? 1)).toFixed(3)})`;
+const mix = (a, b, t) => ({ r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: 1 });
+function toHsl({ r, g, b }) {
+  r /= 255;
+  g /= 255;
+  b /= 255;
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const l = (mx + mn) / 2;
+  if (mx === mn) return { h: 0, s: 0, l };
+  const d = mx - mn;
+  const s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+  const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h / 6, s, l };
+}
+function fromHsl({ h, s, l }) {
+  const f = (p, q, t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  if (!s) return { r: l * 255, g: l * 255, b: l * 255, a: 1 };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return { r: f(p, q, h + 1 / 3) * 255, g: f(p, q, h) * 255, b: f(p, q, h - 1 / 3) * 255, a: 1 };
+}
+const tone = (c, dl, ds = 0) => {
+  const x = toHsl(c);
+  return fromHsl({ h: x.h, s: clamp(x.s + ds, 0, 1), l: clamp(x.l + dl, 0, 1) });
+};
+const lum = (c) => (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
+
+// Fallbacks are the dark-theme values of tokens.css, for a page that forgot to load it.
+const TOKENS = {
+  honey: ['--color-primary-solid', '#ffb51b'],
+  honeyText: ['--color-primary-text', '#ffcf52'],
+  honeyOn: ['--color-primary-on-solid', '#2d1a05'],
+  violet: ['--color-secondary-solid', '#9b7aee'],
+  violetText: ['--color-secondary-text', '#bca7f7'],
+  violetOn: ['--color-secondary-on-solid', '#17102b'],
+  ok: ['--color-success-solid', '#56d597'],
+  okOn: ['--color-success-on-solid', '#06251a'],
+  err: ['--color-error-solid', '#f4776a'],
+  errOn: ['--color-error-on-solid', '#2d0c08'],
+  warn: ['--color-warning-solid', '#f2c14e'],
+  info: ['--color-info-solid', '#6ba5ee'],
+  ink: ['--color-text', '#f6f2f8'],
+  mut: ['--color-text-muted', '#b8adbe'],
+  bg: ['--color-bg', '#120f17'],
+  sf: ['--color-surface', '#1c1725'],
+  sub: ['--color-surface-subtle', '#171220'],
+  sf2: ['--color-surface-muted', '#241d2f'],
+  sf3: ['--color-surface-raised', '#2b2338'],
+  bd: ['--color-border', '#382f43'],
+  bd2: ['--color-border-strong', '#51435e'],
+  focus: ['--color-focus-ring', '#bca7f7'],
+  white: ['--color-white', '#ffffff'],
+  black: ['--color-black', '#000000'],
+};
+
+function readPalette(host) {
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;visibility:hidden';
+  host.appendChild(probe);
+  const t = {};
+  for (const [k, [name, fb]] of Object.entries(TOKENS)) {
+    probe.style.color = '';
+    probe.style.color = `var(${name}, ${fb})`;
+    t[k] = parseColor(getComputedStyle(probe).color) || parseColor(fb);
+  }
+  probe.remove();
+  const dark = lum(t.bg) < 0.45;
+  const P = { ...t, dark };
+  // Cabinet states (fill light → dark, rim), as in the prototype.
+  P.rk = {
+    running: [tone(t.ok, 0.21, 0.18), tone(t.ok, -0.22, 0.06), css(t.white, 0.35)].map((c) => (typeof c === 'string' ? c : css(c))),
+    free: [css(mix(t.sf3, t.ink, 0.12)), css(t.sub), css(mix(t.ink, t.mut, 0.5))],
+    disabled: [css(tone(t.err, 0.12), 0.62), css(tone(t.err, -0.43, -0.22), 0.75), css(t.err)],
+    inactive: [css(mix(t.sf3, t.ink, 0.06)), css(t.sf2), css(mix(t.mut, t.bd2, 0.5))],
+    archived: [css(t.sf2, 0.8), css(t.sub, 0.8), css(t.mut, 0.7)],
+  };
+  P.icon = { running: css(t.okOn, 0.88), disabled: css(tone(t.err, 0.2)), inactive: css(mix(t.ink, t.mut, 0.5)), archived: css(t.mut) };
+  P.burst = { running: css(t.ok), free: css(mix(t.ink, t.mut, 0.5)), disabled: css(t.err), inactive: css(t.mut), archived: css(t.mut) };
+  P.tones = {
+    secondary: [css(tone(t.violet, 0.15, 0.2)), css(tone(t.violet, -0.15, -0.05)), css(t.violetOn)],
+    success: [css(tone(t.ok, 0.21, 0.18)), css(tone(t.ok, -0.22, 0.06)), css(t.okOn)],
+    primary: [css(tone(t.honey, 0.22)), css(tone(t.honey, -0.08)), css(t.honeyOn)],
+    error: [css(tone(t.err, 0.12)), css(tone(t.err, -0.25, -0.2)), css(t.errOn)],
+    muted: [css(t.sf3), css(t.sf2), css(t.ink)],
+    none: [css(t.sf3), css(t.sf), css(t.ink)],
+  };
+  P.bm = [css(mix(t.sf3, t.violet, 0.12)), css(mix(t.sf2, t.violet, 0.04)), css(t.sf)];
+  P.soc = dark
+    ? [css(mix(t.violet, t.bg, 0.3), 0.42), css(mix(t.violet, t.bg, 0.78), 0.55), css(mix(t.violet, t.bg, 0.86), 0.72)]
+    : [css(mix(t.violet, t.bg, 0.7), 0.5), css(mix(t.violet, t.bg, 0.86), 0.5), css(mix(t.violet, t.bg, 0.92), 0.6)];
+  P.socSelfie = dark
+    ? [css(mix(t.err, t.bg, 0.62), 0.42), css(mix(t.err, t.bg, 0.84), 0.6), css(mix(t.err, t.bg, 0.9), 0.75)]
+    : [css(mix(t.err, t.bg, 0.8), 0.5), css(mix(t.err, t.bg, 0.9), 0.5), css(mix(t.err, t.bg, 0.94), 0.6)];
+  P.outline = css(dark ? t.sub : t.bg, 0.82);
+  P.chip = { violet: css(tone(t.violet, 0.15)), honey: css(mix(t.honey, t.mut, 0.3)), ok: css(tone(t.ok, dark ? 0.15 : -0.15)), err: css(tone(t.err, dark ? 0.1 : -0.12)) };
+  P.ghostLabel = css(dark ? tone(t.honey, 0.3) : tone(t.honey, -0.3));
+  P.ghostKeyHot = css(tone(t.honey, 0.22));
+  P.socSelfieInk = css(dark ? tone(t.err, 0.25) : tone(t.err, -0.2));
+  P.violetLight = css(tone(t.violet, 0.15, 0.2));
+  return P;
+}
+
+/* -------------------------------------------------------------------- node */
+
+class Node {
+  constructor(kind, key, id) {
+    this.kind = kind;
+    this.key = key;
+    this.id = id;
+    this.N = MEMBRANE_POINTS[kind];
+    this.kids = [];
+    this.parent = null;
+    this.x = 0;
+    this.y = 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.r = 20;
+    this.tr = 20;
+    this.sc = 1;
+    this.sv = 0;
+    this.a = 0;
+    this.hid = false;
+    this.d = new Float32Array(this.N);
+    this.v = new Float32Array(this.N);
+    this.tp = new Float32Array(this.N);
+    this.tn = new Float32Array(this.N);
+    this.data = null; // the record from the current snapshot
+    this.origin = null;
+    this.seek = null;
+    this.seekNext = null;
+    this.pendingDrop = null;
+    this.tnShow = 0;
+    this.st = 'free';
+    this.conflict = false;
+    this.dim = false;
+    this.metric = null;
+  }
+}
+const add = (p, c) => {
+  c.parent = p;
+  p.kids.push(c);
+};
+const rem = (c) => {
+  const p = c.parent;
+  if (p) p.kids.splice(p.kids.indexOf(c), 1);
+  c.parent = null;
+};
+const anc = (a, b) => {
+  for (let x = b; x; x = x.parent) if (x === a) return true;
+  return false;
+};
+const socOf = (nd) => {
+  while (nd && nd.kind !== 'social') nd = nd.parent;
+  return nd;
+};
+const draggable = (nd) => nd.kind === 'rk' || nd.kind === 'bm';
+const canEnter = (c, k) => !k.hid && (c.kind === 'rk' ? k.kind === 'social' || k.kind === 'bm' : c.kind === 'bm' ? k.kind === 'social' : false);
+const isFinal = (c, p) => (c.kind === 'rk' ? p.kind === 'bm' || p.kind === 'social' : p.kind === 'social');
+const adiff = (a, b) => {
+  let d = (a - b) % TAU;
+  if (d > Math.PI) d -= TAU;
+  if (d < -Math.PI) d += TAU;
+  return d;
+};
+
+/* --------------------------------------------------------------------- map */
+
+export function createMap(host, store, { autoHeight = true } = {}) {
+  if (!host) throw new Error('createMap: host element is required');
+  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+
+  const cv = document.createElement('canvas');
+  cv.className = 'map-canvas';
+  cv.tabIndex = 0;
+  cv.setAttribute('role', 'application');
+  cv.setAttribute('aria-roledescription', 'карта');
+  cv.setAttribute('aria-label', 'Карта: соци, БМ і РК як вкладені бульбашки. Стрілки — сусідні бульбашки, Enter — усередину, Escape — рівнем вище, пробіл — відкрити панель, M — перенести.');
+  cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;outline:none';
+  const hidden = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0';
+  const live = document.createElement('div');
+  live.setAttribute('aria-live', 'polite');
+  live.setAttribute('role', 'status');
+  live.style.cssText = hidden;
+  const summary = document.createElement('p');
+  summary.id = 'map-summary-' + Math.random().toString(36).slice(2, 8);
+  summary.style.cssText = hidden;
+  cv.setAttribute('aria-describedby', summary.id);
+  host.append(cv, live, summary);
+  const ctx = cv.getContext('2d');
+
+  /* ---- state */
+  let state = store.getState();
+  let P = readPalette(host);
+  let FONT = getComputedStyle(host).fontFamily || 'Inter, system-ui, sans-serif';
+  const rmQuery = matchMedia('(prefers-reduced-motion: reduce)');
+  let RM = rmQuery.matches;
+  let S = 1;
+  let W = 0;
+  let H = 0;
+  let DPR = 1;
+  let narrow = false;
+  let mode = 'state';
+  let metricFn = null;
+  let MAXM = 1;
+  let filter = { match: null, showGhosts: true, showArchive: false };
+  let highlight = null; // Set of ids
+  let selected = null; // { kind, id }
+  let hold = null;
+  let drag = null;
+  let hov = null;
+  let ptr = { x: 0, y: 0, in: false };
+  let parts = [];
+  let ripples = [];
+  let T = 0;
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const anchors = new Map();
+  const root = { kind: 'root', key: 'root', kids: [], x: 0, y: 0, r: 1e6, parent: null };
+  const nodes = [];
+  const byKey = new Map();
+  const listeners = new Map();
+  const cam = { x: 0, y: 0, k: 1, tx: 0, ty: 0, tk: 1, target: null };
+  let focusNode = null;
+  let kbMove = null; // { node, targets, i }
+  let raf = 0;
+  let sleeping = true;
+  let lastActive = performance.now();
+  let calm = 0;
+  let frames = [];
+  let destroyed = false;
+  let relayoutAt = 0;
+  const pointers = new Map();
+  let pinch = null;
+  let pan = null;
+  let lastTap = { key: null, t: 0 };
+
+  const emit = (type, data) => {
+    for (const fn of listeners.get(type) || []) {
+      try {
+        fn(data);
+      } catch (e) {
+        console.error('[map] listener failed', e);
+      }
+    }
+  };
+  const visibleSocials = () => root.kids.filter((k) => !k.hid);
+  const FS = () => clamp(S, 0.92, 1.45) / Math.max(1, cam.k * 0.7);
+  const F = (w, px) => `${w} ${(px * FS()).toFixed(2)}px ${FONT}`;
+
+  /* ---- node bookkeeping */
+  function mk(kind, key, id, parent) {
+    const nd = new Node(kind, key, id);
+    add(parent, nd);
+    nodes.push(nd);
+    byKey.set(key, nd);
+    return nd;
+  }
+  function drop(nd) {
+    for (const k of [...nd.kids]) {
+      rem(k);
+      add(nd.parent || root, k);
+    }
+    rem(nd);
+    nodes.splice(nodes.indexOf(nd), 1);
+    byKey.delete(nd.key);
+    if (focusNode === nd) focusNode = null;
+    if (hov === nd) hov = null;
+    if (drag === nd) drag = null;
+    if (hold?.nd === nd) hold = null;
+  }
+  const keyFor = {
+    social: (id) => 'soc:' + id,
+    bm: (id) => 'bm:' + id,
+    rk: (id) => 'rk:' + id,
+    ghost: (bmId, socialId) => `g:${bmId}:${socialId}`,
+  };
+  const nodeOf = (t) => {
+    if (!t) return null;
+    if (t.kind === 'ghost') return byKey.get(keyFor.ghost(t.bmId, t.socialId)) || null;
+    const k = t.kind === 'social' ? keyFor.social(t.id) : t.kind === 'bm' ? keyFor.bm(t.id) : t.kind === 'rk' ? keyFor.rk(t.id) : null;
+    return (k && byKey.get(k)) || null;
+  };
+  const targetOf = (nd) => (nd ? (nd.kind === 'ghost' ? { kind: 'bm', id: nd.data.bmId, ghostOf: nd.data.socialId } : { kind: nd.kind, id: nd.id }) : null);
+  const bmNodeOfGhost = (g) => byKey.get(keyFor.bm(g.data.bmId));
+  const ghostsOf = (bmNode) => nodes.filter((g) => g.kind === 'ghost' && g.data.bmId === bmNode.id);
+  const down = (socNode) => socNode?.data?.accessState === 'selfie';
+  const nameOf = (nd) => (nd.kind === 'ghost' ? bmNodeOfGhost(nd)?.data?.name ?? '' : nd.kind === 'rk' ? sel.rkShort(nd.data) : nd.data?.name ?? '');
+
+  /* ---- reconcile: make the bubbles match the snapshot */
+  function desiredTree(s) {
+    const want = new Map(); // key -> { kind, id, parentKey, data, hid }
+    for (const soc of s.socials) want.set(keyFor.social(soc.id), { kind: 'social', id: soc.id, parentKey: 'root', data: soc, hid: !!soc.archivedAt && !filter.showArchive });
+    for (const b of s.bms) {
+      const soc = want.get(keyFor.social(b.displaySocialId));
+      want.set(keyFor.bm(b.id), { kind: 'bm', id: b.id, parentKey: keyFor.social(b.displaySocialId), data: b, hid: !soc || soc.hid });
+    }
+    for (const r of s.rks) {
+      const pk = r.bmId ? keyFor.bm(r.bmId) : keyFor.social(r.socialId);
+      const parent = want.get(pk);
+      want.set(keyFor.rk(r.id), { kind: 'rk', id: r.id, parentKey: pk, data: r, hid: !parent || parent.hid || (!!r.archivedAt && !filter.showArchive) });
+    }
+    for (const a of s.bmAccess) {
+      const b = want.get(keyFor.bm(a.bmId));
+      if (!b || b.data.displaySocialId === a.socialId) continue;
+      const soc = want.get(keyFor.social(a.socialId));
+      want.set(keyFor.ghost(a.bmId, a.socialId), { kind: 'ghost', id: a.bmId + ':' + a.socialId, parentKey: keyFor.social(a.socialId), data: a, hid: !filter.showGhosts || !soc || soc.hid || b.hid });
+    }
+    return want;
+  }
+
+  function reconcile(change) {
+    state = store.getState();
+    const want = desiredTree(state);
+    const bulk = !change || ['import', 'demo', 'reset', 'external', 'init'].includes(change.type);
+    const fresh = [];
+    // 1. create, in tree order so parents exist first
+    for (const [key, w] of want) {
+      let nd = byKey.get(key);
+      if (!nd) {
+        const parent = w.parentKey === 'root' ? root : byKey.get(w.parentKey);
+        nd = mk(w.kind, key, w.id, parent || root);
+        fresh.push(nd);
+      }
+      nd.data = w.data;
+    }
+    // 2. move to the desired parent
+    let animated = 0;
+    for (const [key, w] of want) {
+      const nd = byKey.get(key);
+      const parent = w.parentKey === 'root' ? root : byKey.get(w.parentKey);
+      if (!parent) continue;
+      if (nd.pendingDrop) {
+        if (w.parentKey === nd.pendingDrop.fromKey) continue; // still waiting for the decision
+        nd.pendingDrop = null;
+      }
+      if (nd === drag) continue;
+      if (nd.parent === parent) {
+        if (nd.seek && nd.seek !== parent) {
+          nd.seek = null;
+          nd.origin = null;
+        }
+        continue;
+      }
+      if (nd.seek === parent) continue;
+      if (bulk || RM || fresh.includes(nd) || nd.hid || animated > 24) {
+        place(nd, parent);
+      } else {
+        nd.origin = nd.parent;
+        nd.seek = parent;
+        nd.seekMode = 'sync';
+        animated++;
+      }
+    }
+    // 3. remove what is gone
+    for (const nd of [...nodes]) {
+      if (want.has(nd.key)) continue;
+      if (!bulk && !nd.hid && nd.a > 0.2 && !RM) burst(nd.x, nd.y, nd.kind === 'ghost' ? css(P.honeyText) : nd.kind === 'rk' ? P.burst[nd.st] : P.violetLight, nd.kind === 'rk' ? 5 : 7, 0.8);
+      drop(nd);
+    }
+    // 4. hidden flags, derived state, positions of new bubbles
+    for (const [key, w] of want) byKey.get(key).hid = w.hid;
+    refreshDerived();
+    if (bulk) {
+      seedPositions(true);
+    } else {
+      for (const nd of fresh) {
+        const p = nd.parent;
+        if (p === root) {
+          nd.x = W / 2;
+          nd.y = H / 2;
+        } else {
+          const a = rnd() * TAU;
+          const dd = rnd() * (p.r || 40) * 0.3;
+          nd.x = p.x + Math.cos(a) * dd;
+          nd.y = p.y + Math.sin(a) * dd + (nd.kind === 'ghost' ? (p.r || 40) * 0.25 : 0);
+        }
+        nd.r = nd.tr = targetR(nd);
+        nd.sc = 0.3;
+        nd.sv = 0.1;
+        nd.a = nd.hid ? 0 : 0.4;
+      }
+    }
+    if (focusNode && !byKey.has(focusNode.key)) focusNode = null;
+    if (cam.target && !byKey.has(cam.target.key)) zoomTo(null);
+    relayout();
+    updateSummary();
+    wakeLoop();
+  }
+  function place(nd, parent) {
+    rem(nd);
+    add(parent, nd);
+    nd.seek = null;
+    nd.origin = null;
+    const a = rnd() * TAU;
+    const d = rnd() * (parent.r || 40) * 0.3;
+    const dx = parent.x + Math.cos(a) * d - nd.x;
+    const dy = parent.y + Math.sin(a) * d - nd.y;
+    move(nd, dx, dy);
+    nd.sc = 0.6;
+    nd.sv = 0.08;
+  }
+  function refreshDerived() {
+    MAXM = 1;
+    for (const nd of nodes) {
+      if (nd.kind !== 'rk') continue;
+      const r = nd.data;
+      nd.st = sel.stateOf(state, r);
+      nd.conflict = sel.hasConflict(state, r);
+      nd.metric = mode === 'analytics' && metricFn ? safeMetric(r) : null;
+      if (nd.metric && !nd.hid) MAXM = Math.max(MAXM, nd.metric.v);
+    }
+    for (const nd of nodes) nd.dim = dimmed(nd);
+  }
+  function safeMetric(r) {
+    try {
+      const m = metricFn(r);
+      return m && Number.isFinite(m.v) && m.v >= 0 ? m : null;
+    } catch (e) {
+      console.error('[map] metric failed', e);
+      return null;
+    }
+  }
+  function dimmed(nd) {
+    if (nd.kind === 'rk') {
+      if (filter.match) {
+        try {
+          if (!filter.match(nd.data)) return true;
+        } catch {}
+      }
+      if (mode === 'analytics' && !nd.metric) return true;
+      if (highlight && !highlight.has(nd.id) && !(nd.parent && highlight.has(nd.parent.id)) && !highlight.has(nd.data.socialId)) return true;
+      return false;
+    }
+    if (highlight && (nd.kind === 'bm' || nd.kind === 'social')) {
+      if (highlight.has(nd.id)) return false;
+      return !nd.kids.some((k) => highlight.has(k.id) || k.kids?.some((x) => highlight.has(x.id)));
+    }
+    return false;
+  }
+  function updateSummary() {
+    const socs = state.socials.filter((s) => !s.archivedAt);
+    let on = 0;
+    let off = 0;
+    let rks = 0;
+    for (const r of state.rks) {
+      const st = sel.stateOf(state, r);
+      if (st === 'archived') continue;
+      rks++;
+      if (st === 'running') on++;
+      if (st === 'disabled') off++;
+    }
+    summary.textContent = socs.length ? `На карті ${socs.length} соц., ${state.bms.filter((b) => socs.some((s) => s.id === b.displaySocialId)).length} БМ, ${rks} РК: ${on} запущено, ${off} вимкнено.` : 'Карта порожня.';
+  }
+
+  /* ---- sizes and layout */
+  // Radius a bubble wants at scale `sc`. With `live`, containers sum their
+  // children's current animated radii instead (so growth eases in).
+  function radiusAt(nd, sc, live) {
+    const kr = (k) => (live ? k.tr : radiusAt(k, sc, false));
+    if (nd.kind === 'rk') {
+      if (mode !== 'analytics') return (narrow ? 12.5 : 13) * sc;
+      const m = nd.metric;
+      return (m ? 6 + 17 * Math.sqrt(m.v / MAXM) : 6) * sc;
+    }
+    if (nd.kind === 'ghost') return 30 * sc;
+    let s = 0;
+    const g = Math.min(1, sc); // gaps shrink with dense maps, never grow past the prototype's
+    if (nd.kind === 'bm') {
+      for (const k of nd.kids) if (!k.hid) s += (kr(k) + 3.5 * g) ** 2;
+      return Math.max(36 * sc, Math.sqrt(s) * 1.38 + 22 * sc);
+    }
+    if (nd.kind === 'social') {
+      for (const k of nd.kids) if (!k.hid) s += (kr(k) + 8 * g) ** 2;
+      return Math.sqrt(s) * 1.2 + 50 * sc;
+    }
+    return 20;
+  }
+  function targetR(nd) {
+    const r = radiusAt(nd, S, true);
+    if (nd.kind !== 'social') return r;
+    const a = anchors.get(nd.key);
+    return Math.max(a ? a.r : 0, r);
+  }
+  const naturalAtUnit = (nd) => radiusAt(nd, 1, false);
+  // Socials fill the window: rows of bubbles, each social's share of a row is
+  // proportional to its content, and S scales every bubble to fit (FR-019а).
+  function relayout() {
+    relayoutAt = T;
+    const socs = visibleSocials();
+    anchors.clear();
+    if (!socs.length || !W) return;
+    const nr = socs.map((s) => Math.max(110, naturalAtUnit(s)));
+    if (narrow) {
+      const R = W * 0.46;
+      let y = 12;
+      socs.forEach((s, i) => {
+        const r = Math.max(R * 0.55, Math.min(R, R * Math.sqrt(nr[i] / Math.max(...nr)) * 1.25));
+        y += r;
+        anchors.set(s.key, { x: W / 2, y, r });
+        y += r + 22;
+      });
+      const want = Math.max(y + 10, 0);
+      if (autoHeight && Math.abs(host.clientHeight - want) > 2) host.style.height = want + 'px';
+      computeFit();
+      return;
+    }
+    if (autoHeight && host.style.height) host.style.height = '';
+    let best = null;
+    for (let c = 1; c <= socs.length; c++) {
+      const rows = [];
+      for (let i = 0; i < socs.length; i += c) rows.push(socs.slice(i, i + c).map((s, j) => ({ s, nr: nr[i + j] })));
+      const rowMax = rows.map((row) => Math.max(...row.map((x) => x.nr)));
+      const sumMax = rowMax.reduce((a, b) => a + b, 0);
+      let k = Infinity;
+      const place = [];
+      let y = 0;
+      rows.forEach((row, j) => {
+        const rowH = (H * rowMax[j]) / sumMax;
+        const sumNr = row.reduce((a, x) => a + x.nr, 0);
+        const rowW = W * (row.length / c);
+        let x = (W - rowW) / 2;
+        row.forEach((it, i) => {
+          const w = (rowW * it.nr) / sumNr;
+          const r = Math.min(w * 0.465, rowH * (rows.length === 1 ? 0.42 : 0.46));
+          k = Math.min(k, r / it.nr);
+          const stagger = row.length > 1 ? (i % 2 ? 0.03 : -0.03) * rowH : 0;
+          place.push({ key: it.s.key, x: x + w / 2, y: y + rowH / 2 + stagger, r });
+          x += w;
+        });
+        y += rowH;
+      });
+      if (!best || k > best.k * 1.03) best = { k, place };
+    }
+    for (const p of best.place) anchors.set(p.key, p);
+    computeFit();
+  }
+  // The largest scale at which every social fits its anchor. Gaps between
+  // bubbles do not scale, so the radius is not proportional to the scale:
+  // search for it instead of dividing.
+  const S_MIN = 0.25;
+  const S_MAX = 2.4;
+  let fitK = 1;
+  function computeFit() {
+    let k = S_MAX;
+    for (const s of visibleSocials()) {
+      const a = anchors.get(s.key);
+      if (!a || radiusAt(s, k, false) <= a.r) continue;
+      let lo = S_MIN;
+      let hi = k;
+      for (let i = 0; i < 18; i++) {
+        const mid = (lo + hi) / 2;
+        if (radiusAt(s, mid, false) <= a.r) lo = mid;
+        else hi = mid;
+      }
+      k = lo;
+    }
+    fitK = clamp(k, S_MIN, S_MAX);
+  }
+  const fitS = () => fitK;
+  function seedPositions(all) {
+    relayout();
+    S = fitS();
+    for (const s of root.kids) {
+      const a = anchors.get(s.key) || { x: W / 2, y: H / 2, r: 120 };
+      if (all || !s.x) {
+        s.x = a.x;
+        s.y = a.y;
+        s.r = a.r;
+      }
+      for (const b of s.kids) {
+        const ang = rnd() * TAU;
+        const d = rnd() * s.r * 0.45;
+        b.x = s.x + Math.cos(ang) * d;
+        b.y = s.y + Math.sin(ang) * d;
+        for (const r of b.kids) {
+          const a2 = rnd() * TAU;
+          const d2 = rnd() * 15;
+          r.x = b.x + Math.cos(a2) * d2;
+          r.y = b.y + Math.sin(a2) * d2;
+        }
+      }
+    }
+    for (const nd of nodes) {
+      nd.r = nd.tr = targetR(nd);
+      nd.a = nd.hid ? 0 : 1;
+      nd.seek = null;
+      nd.origin = null;
+    }
+    const steps = nodes.length > 200 ? 160 : 260;
+    for (let i = 0; i < steps; i++) physics(0, true);
+    for (const nd of nodes) {
+      nd.d.fill(0);
+      nd.v.fill(0);
+      nd.sc = 1;
+      nd.sv = 0;
+      nd.vx = nd.vy = 0;
+    }
+  }
+  function resize() {
+    DPR = Math.min(2, devicePixelRatio || 1);
+    const w = host.clientWidth;
+    const h = host.clientHeight;
+    const wasNarrow = narrow;
+    narrow = w < NARROW;
+    if (w === W && h === H && wasNarrow === narrow) return;
+    W = w;
+    H = h;
+    cv.width = Math.max(1, Math.round(W * DPR));
+    cv.height = Math.max(1, Math.round(H * DPR));
+    if (!cam.target) {
+      cam.x = cam.tx = W / 2;
+      cam.y = cam.ty = H / 2;
+    }
+    relayout();
+    wakeLoop();
+  }
+
+  /* ---- soft membranes (prototype) */
+  function shape(P0, ang, amt, cr, neg) {
+    const w = Math.min(1.6, Math.max(0.32, (cr / P0.r) * 2.6));
+    for (let i = 0; i < P0.N; i++) {
+      const da = Math.abs(adiff((i / P0.N) * TAU, ang));
+      if (da > w) continue;
+      const g = 0.5 + 0.5 * Math.cos((Math.PI * da) / w);
+      const t = amt * g * g * (3 - 2 * g);
+      if (neg) {
+        if (-t < P0.tn[i]) P0.tn[i] = -t;
+      } else if (t > P0.tp[i]) P0.tp[i] = t;
+    }
+  }
+  function kick(P0, ang, amt, w) {
+    if (!P0.v) return;
+    for (let i = 0; i < P0.N; i++) {
+      const da = adiff((i / P0.N) * TAU, ang);
+      P0.v[i] += amt * Math.exp((-da * da) / (2 * w * w));
+    }
+  }
+  function membrane(nd, ambient) {
+    const N = nd.N;
+    const d = nd.d;
+    const v = nd.v;
+    const soft = nd.kind !== 'rk';
+    const K = soft ? 0.045 : 0.11;
+    const C = soft ? 0.3 : 0.26;
+    const D = RM ? 0.5 : soft ? 0.075 : 0.1;
+    if (ambient && !RM && soft && !nd.hid && rnd() < 0.06) v[(rnd() * N) | 0] += (rnd() - 0.5) * 0.35;
+    let e = 0;
+    for (let i = 0; i < N; i++) {
+      const l = d[(i + N - 1) % N] + d[(i + 1) % N] - 2 * d[i];
+      v[i] += -K * d[i] + C * l - D * v[i];
+    }
+    for (let i = 0; i < N; i++) {
+      d[i] += v[i];
+      const tg = nd.tp[i] + nd.tn[i];
+      if (tg > 0.3 && d[i] < tg) {
+        d[i] += (tg - d[i]) * 0.22;
+        v[i] *= 0.6;
+      } else if (tg < -0.3 && d[i] > tg) {
+        d[i] += (tg - d[i]) * 0.22;
+        v[i] *= 0.6;
+      }
+      nd.tp[i] = 0;
+      nd.tn[i] = 0;
+      e += Math.abs(v[i]);
+    }
+    return e;
+  }
+  function burst(x, y, col, k, sp) {
+    if (RM) return;
+    for (let i = 0; i < k; i++) {
+      const a = rnd() * TAU;
+      const s = (sp || 1) * (0.8 + rnd() * 2.2);
+      parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 0.6, l: 1, r: 1.2 + rnd() * 2.2, col, g: 0.05 });
+    }
+    ripples.push({ x, y, r: 3, l: 1, col, w: 1.5 });
+  }
+
+  // c leaves its parent through the membrane: a «bulk».
+  function pop(c) {
+    const Pn = c.parent;
+    const ang = Math.atan2(c.y - Pn.y, c.x - Pn.x);
+    rem(c);
+    add(Pn.parent, c);
+    kick(Pn, ang, -4.2, 0.55);
+    c.sv += 0.16;
+    burst(Pn.x + Math.cos(ang) * Pn.r, Pn.y + Math.sin(ang) * Pn.r, c.kind === 'rk' ? P.burst[c.st] : P.violetLight, 7, 0.9);
+  }
+  // Target swallows c.
+  function absorb(c, Tn) {
+    const ang = Math.atan2(c.y - Tn.y, c.x - Tn.x);
+    rem(c);
+    add(Tn, c);
+    kick(Tn, ang, 3.4, 0.75);
+    Tn.sv += 0.025;
+    c.sv -= 0.12;
+    ripples.push({ x: Tn.x + Math.cos(ang) * Tn.r * 0.9, y: Tn.y + Math.sin(ang) * Tn.r * 0.9, r: 5, l: 1, col: css(P.honey), w: 2 });
+    if (!RM) for (let i = 0; i < 4; i++) parts.push({ x: c.x + rnd() * 8 - 4, y: c.y + rnd() * 8 - 4, vx: (Tn.x - c.x) * 0.01 + rnd() - 0.5, vy: -0.4 - rnd() * 0.6, l: 0.8, r: 1 + rnd() * 1.5, col: css(P.white, 0.7), g: -0.01 });
+  }
+  function interact(c, only) {
+    const Pn = c.parent;
+    if (Pn.kind !== 'root') {
+      const dx = c.x - Pn.x;
+      const dy = c.y - Pn.y;
+      const dist = Math.hypot(dx, dy);
+      const over = dist + c.r - Pn.r + 4;
+      if (over > 0) {
+        const ang = Math.atan2(dy, dx);
+        shape(Pn, ang, over + c.r * 0.45, c.r, false);
+        if (over > (c.kind === 'rk' ? c.r * 1.5 + 16 : c.r * 0.55 + 24)) pop(c);
+      }
+    } else {
+      move(c, Math.max(c.r, Math.min(W - c.r, c.x)) - c.x, Math.max(c.r, Math.min(H - c.r, c.y)) - c.y);
+    }
+    for (const k of c.parent.kids) {
+      if (k === c || !canEnter(c, k) || (only && k !== only)) continue;
+      const dx = c.x - k.x;
+      const dy = c.y - k.y;
+      const dist = Math.hypot(dx, dy);
+      const pen = c.r + k.r - dist;
+      if (pen > 0) {
+        shape(k, Math.atan2(dy, dx), Math.min(pen * 0.95, c.r * 2.2), c.r * 1.1, true);
+        if (pen > (c.kind === 'rk' ? c.r * 1.6 : Math.min(c.r, k.r) * 1.15)) {
+          absorb(c, k);
+          break;
+        }
+      }
+    }
+  }
+
+  /* ---- step (prototype) */
+  function move(nd, dx, dy) {
+    nd.x += dx;
+    nd.y += dy;
+    for (const k of nd.kids) move(k, dx, dy);
+  }
+  const moving = (x) => x === drag || !!x.seek;
+  function stepKids(Pn) {
+    const ks = Pn.kids.filter((k) => !k.hid);
+    const gy = Pn.kind === 'root' ? 0 : Pn.r * (Pn.kind === 'social' ? 0.04 : 0.14);
+    for (const k of ks) {
+      if (k === drag || k.seek) continue;
+      if (Pn.kind === 'root') {
+        const a = anchors.get(k.key);
+        if (a) {
+          k.vx += (a.x - k.x) * 0.02;
+          k.vy += (a.y - k.y) * 0.02;
+        }
+      } else {
+        const g = Pn.kind === 'social' ? 0.0014 : 0.0018;
+        k.vx += (Pn.x - k.x) * g;
+        k.vy += (Pn.y + gy - k.y) * g;
+        const dx = k.x - Pn.x;
+        const dy = k.y - Pn.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const max = Pn.r - k.r - (Pn.kind === 'social' ? 10 : 5) * Math.min(1, S);
+        if (Pn.kind === 'social') {
+          const top = Pn.y - Pn.r * Pn.sc + 60 * Math.min(1.5, S) + k.r;
+          if (k.y < top && Math.abs(k.x - Pn.x) < Pn.r * 0.55) move(k, 0, (top - k.y) * 0.12);
+        }
+        if (dist > max) {
+          const f = (dist - max) * 0.35;
+          move(k, (-dx / dist) * f, (-dy / dist) * f);
+          k.vx *= 0.75;
+          k.vy *= 0.75;
+          shape(Pn, Math.atan2(dy, dx), (dist - max) * 0.5 + 1, k.r, false);
+        }
+      }
+    }
+    const gap = Pn.kind === 'root' ? 24 : (Pn.kind === 'social' ? 9 : 3) * Math.min(1, S);
+    for (let it = 0; it < 3; it++) {
+      for (let i = 0; i < ks.length; i++) {
+        const a = ks[i];
+        for (let j = i + 1; j < ks.length; j++) {
+          const b = ks[j];
+          if ((moving(a) && canEnter(a, b) && !(a.seek && a.seekNext !== b)) || (moving(b) && canEnter(b, a) && !(b.seek && b.seekNext !== a))) continue;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const rr = a.r + b.r + gap;
+          if (Math.abs(dx) > rr || Math.abs(dy) > rr) continue;
+          const dist = Math.hypot(dx, dy) || 0.01;
+          const ov = rr - dist;
+          if (ov > 0) {
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const fa = moving(a) ? 0 : moving(b) ? 1 : 0.5;
+            const fb = 1 - fa;
+            move(a, -nx * ov * fa * 0.45, -ny * ov * fa * 0.45);
+            move(b, nx * ov * fb * 0.45, ny * ov * fb * 0.45);
+            a.vx -= nx * ov * fa * 0.04;
+            a.vy -= ny * ov * fa * 0.04;
+            b.vx += nx * ov * fb * 0.04;
+            b.vy += ny * ov * fb * 0.04;
+            if (it === 0 && Pn.kind !== 'root') {
+              const ang = Math.atan2(dy, dx);
+              const sq = Math.min(ov, 8) * 0.7;
+              shape(a, ang, sq, b.r, true);
+              shape(b, ang + Math.PI, sq, a.r, true);
+            }
+          }
+        }
+      }
+    }
+    let e = 0;
+    for (const k of ks) {
+      if (k === drag || k.seek) continue;
+      k.vx *= 0.86;
+      k.vy *= 0.86;
+      move(k, k.vx, k.vy);
+      e += Math.abs(k.vx) + Math.abs(k.vy);
+    }
+    return e;
+  }
+  function walk(Pn) {
+    let e = stepKids(Pn);
+    for (const k of Pn.kids) if (k.kind === 'social' || k.kind === 'bm') e += walk(k);
+    return e;
+  }
+  function seekStep(c) {
+    const Sx = c.seek;
+    let tx;
+    let ty;
+    let next = null;
+    if (c.parent === Sx) {
+      c.seek = null;
+      c.seekNext = null;
+      c.origin = null;
+      return;
+    }
+    if (anc(c.parent, Sx)) {
+      next = Sx;
+      while (next.parent !== c.parent) next = next.parent;
+      tx = next.x;
+      ty = next.y;
+    } else {
+      const Pn = c.parent;
+      const a = Math.atan2(Sx.y - Pn.y, Sx.x - Pn.x);
+      tx = Pn.x + Math.cos(a) * (Pn.r + c.r * 4);
+      ty = Pn.y + Math.sin(a) * (Pn.r + c.r * 4);
+    }
+    c.seekNext = next;
+    c.vx = (c.vx + (tx - c.x) * 0.01) * 0.87;
+    c.vy = (c.vy + (ty - c.y) * 0.01) * 0.87;
+    const sp = Math.hypot(c.vx, c.vy);
+    const cap = c.kind === 'rk' ? 7 : 5;
+    if (sp > cap) {
+      c.vx *= cap / sp;
+      c.vy *= cap / sp;
+    }
+    move(c, c.vx, c.vy);
+    interact(c, next);
+  }
+  // A finger near a membrane gently pulls it, like jelly.
+  function touchMembrane() {
+    if (!ptr.in || drag) return;
+    for (const nd of nodes) {
+      if (nd.kind === 'rk' || nd.hid || nd.a < 0.3) continue;
+      const dx = ptr.x - nd.x;
+      const dy = ptr.y - nd.y;
+      const d = Math.hypot(dx, dy);
+      const e = d - nd.r;
+      if (e > -26 && e < 18) {
+        const f = 1 - Math.abs(e + 4) / 30;
+        if (f > 0) shape(nd, Math.atan2(dy, dx), f * (e < 0 ? 2.4 : 3.2), 14, false);
+      }
+    }
+  }
+  function physics(t, warm) {
+    if (W && !warm) {
+      const f = fitS();
+      if (Math.abs(f - S) > 0.004) S += (f - S) * (RM ? 1 : 0.06);
+    }
+    for (const nd of nodes) nd.tr = targetR(nd);
+    const hk = hold && !drag && draggable(hold.nd) ? Math.min(1, (t - hold.t0) / HOLD) : 0;
+    let e = 0;
+    for (const nd of nodes) {
+      const dr = (nd.tr - nd.r) * (warm ? 1 : 0.1);
+      nd.r += dr;
+      e += Math.abs(dr);
+      const tgt = nd === drag ? 1.12 : hold && nd === hold.nd && draggable(nd) ? 1 - 0.05 + 0.17 * hk : nd === hov && nd.kind === 'rk' ? 1.1 : nd === hov && (nd.kind === 'bm' || nd.kind === 'ghost') ? 1.03 : 1;
+      nd.sv += (tgt - nd.sc) * 0.14;
+      nd.sv *= 0.8;
+      nd.sc += nd.sv;
+      e += Math.abs(nd.sv) * 20;
+      const ta = nd.hid ? 0 : nd.dim ? 0.28 : 1;
+      const da = (ta - nd.a) * (warm ? 1 : 0.12);
+      nd.a += da;
+      e += Math.abs(da) * 20;
+    }
+    if (!warm && hold && !drag && t - hold.t0 >= HOLD) startDrag();
+    if (drag) {
+      const tx = ptr.x - drag.ox;
+      const ty = ptr.y - drag.oy;
+      drag.vx = (drag.vx + (tx - drag.x) * 0.16) * 0.66;
+      drag.vy = (drag.vy + (ty - drag.y) * 0.16) * 0.66;
+      move(drag, drag.vx, drag.vy);
+      interact(drag);
+      e += 10;
+    }
+    walk(root);
+    for (const nd of nodes) {
+      if (nd.seek && !nd.hid) {
+        seekStep(nd);
+        e += 10;
+      } else if (nd.seek && nd.hid) place(nd, nd.seek);
+    }
+    if (warm) return e;
+    touchMembrane();
+    return e;
+  }
+
+  // Energy = how much actually moved this frame. Velocities alone never reach
+  // zero: gravity keeps pressing bubbles against each other at rest.
+  function step(t) {
+    T = t;
+    const ambient = !RM && (ptr.in || t - lastActive < IDLE_AFTER);
+    for (const nd of nodes) {
+      nd.px = nd.x;
+      nd.py = nd.y;
+    }
+    let e = physics(t, false);
+    for (const nd of nodes) if (!nd.hid) e += Math.abs(nd.x - nd.px) + Math.abs(nd.y - nd.py);
+    let em = 0;
+    for (const nd of nodes) em += membrane(nd, ambient);
+    e += em * 0.05;
+    for (const p of parts) {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.95;
+      p.vy = p.vy * 0.95 + p.g;
+      p.l -= 0.022;
+    }
+    parts = parts.filter((p) => p.l > 0);
+    for (const r of ripples) {
+      r.r += 1.6;
+      r.l -= 0.028;
+    }
+    ripples = ripples.filter((r) => r.l > 0);
+    // camera
+    if (cam.target) {
+      cam.tx = cam.target.x;
+      cam.ty = cam.target.y;
+      const want = clamp((Math.min(W, H) * 0.46) / Math.max(20, cam.target.r * cam.target.sc), 1, 8);
+      if (Math.abs(want - cam.tk) / cam.tk > 0.06) cam.tk = want;
+    }
+    const ease = RM ? 1 : 0.12;
+    const dk = (cam.tk - cam.k) * ease;
+    cam.k += dk;
+    cam.x += (cam.tx - cam.x) * ease;
+    cam.y += (cam.ty - cam.y) * ease;
+    e += Math.abs(dk) * 50 + Math.abs(cam.tx - cam.x) + Math.abs(cam.ty - cam.y);
+    if (T - relayoutAt > 500) relayout();
+    e += parts.length + ripples.length;
+    if (hold || drag || pinch || pan || kbMove) e += 10;
+    return e;
+  }
+
+  /* ---- draw (prototype) */
+  const gradCache = new Map();
+  function radial(key, x0, y0, r0, x1, y1, r1, stops) {
+    let g = gradCache.get(key);
+    if (!g) {
+      g = ctx.createRadialGradient(x0, y0, r0, x1, y1, r1);
+      for (const [o, c] of stops) g.addColorStop(o, c);
+      if (gradCache.size > 3000) gradCache.clear();
+      gradCache.set(key, g);
+    }
+    return g;
+  }
+  // Blob path around (0,0): the caller translates to the bubble's centre.
+  function blob(nd, extra) {
+    const N = nd.N;
+    const R = nd.r * nd.sc;
+    const sp = Math.hypot(nd.vx, nd.vy);
+    const va = Math.atan2(nd.vy, nd.vx);
+    const st = nd.kind === 'rk' ? Math.min(sp * 0.12, R * 0.22) : nd.kind === 'bm' ? Math.min(sp * 0.25, R * 0.06) : 0;
+    const px = new Float32Array(N);
+    const py = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * TAU;
+      const rr = R + nd.d[i] + (extra || 0) + st * Math.cos(2 * (a - va));
+      px[i] = Math.cos(a) * rr;
+      py[i] = Math.sin(a) * rr;
+    }
+    ctx.beginPath();
+    ctx.moveTo((px[N - 1] + px[0]) / 2, (py[N - 1] + py[0]) / 2);
+    for (let i = 0; i < N; i++) {
+      const j = (i + 1) % N;
+      ctx.quadraticCurveTo(px[i], py[i], (px[i] + px[j]) / 2, (py[i] + py[j]) / 2);
+    }
+    ctx.closePath();
+  }
+  const q = (R) => Math.round(R * 2) / 2;
+  function shade(R, a, lift) {
+    const rr = q(R * (1.05 + lift * 0.02));
+    ctx.save();
+    ctx.translate(0, R * 0.62 + lift * 0.45);
+    ctx.scale(1, 0.42);
+    ctx.fillStyle = radial(`sh${rr}:${a}`, 0, 0, 0, 0, 0, rr, [[0, css(P.black, a)], [1, css(P.black, 0)]]);
+    ctx.beginPath();
+    ctx.arc(0, 0, rr, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  function spec(nd, a, size, clip) {
+    const R = q(nd.r * nd.sc);
+    if (clip) {
+      ctx.save();
+      blob(nd);
+      ctx.clip();
+    }
+    ctx.fillStyle = radial(`sp${R}:${a}:${size}`, -R * 0.34, -R * 0.42, 0, -R * 0.34, -R * 0.42, R * (size || 0.62), [[0, css(P.white, a)], [0.45, css(P.white, a * 0.35)], [1, css(P.white, 0)]]);
+    if (clip) ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
+    else {
+      ctx.beginPath();
+      ctx.arc(0, 0, R * 0.92, 0, TAU);
+      ctx.fill();
+    }
+    ctx.strokeStyle = css(P.white, a * 0.22);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.86, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+    if (clip) ctx.restore();
+  }
+  function fitText(text, maxW) {
+    if (ctx.measureText(text).width <= maxW) return text;
+    let lo = 0;
+    let hi = text.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (ctx.measureText(text.slice(0, mid) + '…').width <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo ? text.slice(0, lo) + '…' : '…';
+  }
+  function label(text, x, y, color, outline = 3) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = outline / Math.max(1, cam.k * 0.7);
+    ctx.strokeStyle = P.outline;
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+  }
+  function chipsText(x, y, list) {
+    ctx.font = F(500, 10.5);
+    const f = FS();
+    let w = 0;
+    const ws = list.map((p) => {
+      const tw = ctx.measureText(p.t).width + (p.dot ? 9 * f : 0);
+      w += tw;
+      return tw;
+    });
+    w += (list.length - 1) * 8 * f;
+    let cx = x - w / 2;
+    ctx.textAlign = 'left';
+    list.forEach((p, i) => {
+      if (p.dot) {
+        ctx.fillStyle = p.dot;
+        ctx.beginPath();
+        ctx.arc(cx + 3 * f, y, 3 * f, 0, TAU);
+        ctx.fill();
+        cx += 9 * f;
+      }
+      label(p.t, cx, y, p.c || css(P.mut), 3.5);
+      cx += ws[i] - (p.dot ? 9 * f : 0) + 8 * f;
+    });
+  }
+  function keyIcon(x, y, s, col) {
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = Math.max(1.3 / cam.k, s * 0.22);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(x - s * 0.45, y, s * 0.38, 0, TAU);
+    ctx.moveTo(x - s * 0.07, y);
+    ctx.lineTo(x + s * 0.85, y);
+    ctx.moveTo(x + s * 0.55, y);
+    ctx.lineTo(x + s * 0.55, y + s * 0.32);
+    ctx.moveTo(x + s * 0.82, y);
+    ctx.lineTo(x + s * 0.82, y + s * 0.26);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawRk(nd) {
+    const st = nd.st;
+    const R = nd.r * nd.sc;
+    if (R < 0.5 || nd.a < 0.02) return;
+    ctx.save();
+    ctx.translate(nd.x, nd.y);
+    ctx.globalAlpha = nd.a;
+    const lift = nd === drag ? 16 : nd.seek ? 10 : nd === hov ? 3 : 0;
+    shade(R, lift ? 0.45 : 0.32, lift);
+    let c0;
+    let c1;
+    let rim;
+    let txt = null;
+    let tc = css(P.white);
+    const an = mode === 'analytics';
+    if (an) {
+      const m = nd.metric;
+      const c = m ? P.tones[m.tone] || P.tones.secondary : P.tones.none;
+      [c0, c1] = c;
+      rim = m ? css(P.white, 0.25) : css(P.bd);
+      if (m && m.label && R * cam.k > 13) {
+        txt = m.label;
+        tc = c[2];
+      }
+    } else [c0, c1, rim] = P.rk[st] || P.rk.free;
+    blob(nd);
+    const Rq = q(R);
+    ctx.fillStyle = radial(`rk${c0}${c1}${Rq}`, -Rq * 0.35, -Rq * 0.45, Rq * 0.05, 0, 0, Rq * 1.15, [[0, c0], [1, c1]]);
+    ctx.fill();
+    if (!an && (st === 'inactive' || st === 'archived')) {
+      ctx.setLineDash(st === 'archived' ? [2, 3] : [3, 2.5]);
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = rim;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.lineWidth = st === 'running' || an ? 1 : 1.6;
+      ctx.strokeStyle = rim;
+      ctx.stroke();
+    }
+    spec(nd, st === 'running' || an ? 0.55 : 0.32, 0.62, false);
+    const showName = !an && R * cam.k >= 22;
+    if (!an) {
+      const s = R * 0.4;
+      ctx.save();
+      if (showName) {
+        ctx.translate(0, -R * 0.22);
+        ctx.scale(0.75, 0.75);
+      }
+      if (st === 'running') {
+        ctx.fillStyle = P.icon.running;
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.5, -s * 0.72);
+        ctx.quadraticCurveTo(-s * 0.62, 0, -s * 0.5, s * 0.72);
+        ctx.lineTo(s * 0.82, 0);
+        ctx.closePath();
+        ctx.fill();
+      } else if (st === 'disabled') {
+        ctx.strokeStyle = P.icon.disabled;
+        ctx.lineWidth = Math.max(1.6 / cam.k, R * 0.13);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.62, -s * 0.62);
+        ctx.lineTo(s * 0.62, s * 0.62);
+        ctx.stroke();
+      } else if (st === 'inactive') {
+        ctx.fillStyle = P.icon.inactive;
+        const w = s * 0.36;
+        ctx.beginPath();
+        ctx.roundRect(-s * 0.6, -s * 0.62, w, s * 1.24, w / 2);
+        ctx.roundRect(s * 0.24, -s * 0.62, w, s * 1.24, w / 2);
+        ctx.fill();
+      } else if (st === 'archived') {
+        ctx.strokeStyle = P.icon.archived;
+        ctx.lineWidth = Math.max(1.2 / cam.k, R * 0.09);
+        ctx.strokeRect(-s * 0.6, -s * 0.3, s * 1.2, s * 0.8);
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.7, -s * 0.5);
+        ctx.lineTo(s * 0.7, -s * 0.5);
+        ctx.stroke();
+      }
+      ctx.restore();
+      if (nd.conflict) {
+        blob(nd, 3.5);
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = css(P.warn);
+        ctx.stroke();
+      }
+    }
+    if (showName) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `600 ${Math.min(R * 0.36, 11 / cam.k).toFixed(2)}px ${FONT}`;
+      ctx.fillStyle = st === 'running' ? P.icon.running : css(P.ink);
+      ctx.fillText(fitText(sel.rkShort(nd.data), R * 1.6), 0, R * 0.38);
+    }
+    if (selected && selected.kind === 'rk' && selected.id === nd.id) {
+      blob(nd, 5);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = css(P.violetText, 0.95);
+      ctx.stroke();
+    }
+    if (highlight && highlight.has(nd.id)) {
+      blob(nd, 4);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = css(P.honey);
+      ctx.stroke();
+    }
+    if (txt) {
+      ctx.fillStyle = tc;
+      ctx.font = `600 ${Math.min((12 * Math.min(1.4, S)) / Math.max(1, cam.k * 0.7), R * 0.5).toFixed(2)}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fitText(txt, R * 1.8), 0, 0.5);
+    }
+    ctx.restore();
+  }
+  function drawBm(nd) {
+    if (nd.hid && nd.a < 0.02) return;
+    const R = nd.r * nd.sc;
+    const mv = moving(nd);
+    ctx.save();
+    ctx.translate(nd.x, nd.y);
+    ctx.globalAlpha = nd.a;
+    shade(R, mv ? 0.4 : 0.26, mv ? 14 : 0);
+    blob(nd);
+    const Rq = q(R);
+    ctx.fillStyle = radial(`bm${Rq}`, -Rq * 0.2, -Rq * 0.55, Rq * 0.1, 0, 0, Rq * 1.12, [[0, P.bm[0]], [0.7, P.bm[1]], [1, P.bm[2]]]);
+    ctx.fill();
+    const lg = ctx.createLinearGradient(0, -R, 0, R);
+    lg.addColorStop(0, css(P.violetText, 0.5));
+    lg.addColorStop(1, css(P.bd2, 0.55));
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = lg;
+    ctx.stroke();
+    spec(nd, 0.09, 0.9, true);
+    const tgt = drag && drag.kind === 'rk' && drag.parent === nd && drag.origin !== nd;
+    const kbTgt = kbMove && kbMove.targets[kbMove.i] === nd;
+    const press = nd.tnShow > 1.5 && ((drag && drag.kind === 'rk') || nodes.some((x) => x.seek && x.kind === 'rk'));
+    const lit = (selected && selected.kind === 'bm' && selected.id === nd.id) || (hov && hov.kind === 'ghost' && hov.data.bmId === nd.id) || (highlight && highlight.has(nd.id));
+    if (tgt || press || lit || kbTgt) {
+      blob(nd, 1);
+      ctx.lineWidth = 2.2;
+      const honey = tgt || press || kbTgt || (highlight && highlight.has(nd.id));
+      ctx.strokeStyle = honey ? css(P.honey) : css(P.violetText);
+      ctx.shadowColor = honey ? css(P.honey, 0.55) : css(P.violet, 0.55);
+      ctx.shadowBlur = 16;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+    ctx.restore();
+  }
+  function bmLabel(nd) {
+    if (nd.hid && nd.a < 0.02) return;
+    const ks = nd.kids.filter((k) => !k.hid);
+    let on = 0;
+    let off = 0;
+    for (const k of ks) {
+      if (k.st === 'running') on++;
+      else if (k.st === 'disabled') off++;
+    }
+    const R = nd.r * nd.sc;
+    const f = FS();
+    const gs = ghostsOf(nd);
+    const s = socOf(nd);
+    const y = nd.y - R + 16 * Math.min(1.4, S) * (FS() / clamp(S, 0.92, 1.45));
+    ctx.globalAlpha = nd.a;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.font = F(600, 12.5);
+    const name = fitText(nd.data.name, R * 1.5 - (gs.length ? 20 * f : 0));
+    label(name, nd.x, y, css(P.ink), 4);
+    if (gs.length) {
+      const w = ctx.measureText(name).width;
+      keyIcon(nd.x + w / 2 + 9 * f, y, 6 * f, css(P.honeyText));
+    }
+    if (R > 34 * S) chipsText(nd.x, y + 14 * f, [{ t: ks.length + ' РК' }, ...(on ? [{ t: String(on), dot: css(P.ok), c: P.chip.ok }] : []), ...(off ? [{ t: String(off), dot: css(P.err), c: P.chip.err }] : [])]);
+    if (s && down(s) && R > 34 * S) {
+      const via = gs.find((g) => !down(g.parent));
+      chipsText(nd.x, nd.y + R - 14 * f, [via ? { t: 'доступ через ' + via.parent.data.name, c: css(P.honeyText), dot: css(P.honey) } : { t: 'немає доступу', c: P.chip.err, dot: css(P.err) }]);
+    }
+    ctx.globalAlpha = 1;
+  }
+  function drawThreads() {
+    if (!filter.showGhosts) return;
+    for (const g of nodes) {
+      if (g.kind !== 'ghost' || g.hid || g.a < 0.05) continue;
+      const b = bmNodeOfGhost(g);
+      if (!b || b.hid) continue;
+      const dx = g.x - b.x;
+      const dy = g.y - b.y;
+      const d = Math.hypot(dx, dy);
+      if (d < b.r + g.r + 6) continue;
+      const ux = dx / d;
+      const uy = dy / d;
+      const BR = b.r * b.sc;
+      const GR = g.r * g.sc;
+      const sx = b.x + ux * BR;
+      const sy = b.y + uy * BR;
+      const ex = g.x - ux * (GR + 2);
+      const ey = g.y - uy * (GR + 2);
+      const mx = (sx + ex) / 2 - uy * d * 0.12;
+      const my = (sy + ey) / 2 + ux * d * 0.12;
+      const act = down(socOf(b)) && !down(g.parent);
+      const hl = act || (selected && selected.kind === 'bm' && selected.id === b.id) || hov === g || hov === b;
+      ctx.globalAlpha = Math.min(b.a, g.a);
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(mx, my, ex, ey);
+      ctx.setLineDash([5, 6]);
+      ctx.lineDashOffset = RM ? 0 : -T / (act ? 30 : 70);
+      ctx.lineWidth = hl ? 2 : 1.2;
+      ctx.strokeStyle = css(P.honey, hl ? 0.85 : 0.13);
+      if (hl) {
+        ctx.shadowColor = css(P.honey, 0.6);
+        ctx.shadowBlur = 8;
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+      ctx.fillStyle = css(P.honeyText, hl ? 0.95 : 0.3);
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.2, 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  function drawGhost(g) {
+    if (g.hid && g.a < 0.02) return;
+    const b = bmNodeOfGhost(g);
+    if (!b) return;
+    const R = g.r * g.sc;
+    const act = down(socOf(b)) && !down(g.parent);
+    const dn = down(g.parent);
+    const hl = act || (selected && selected.kind === 'bm' && selected.id === b.id) || hov === g;
+    const f = FS();
+    ctx.save();
+    ctx.translate(g.x, g.y);
+    ctx.globalAlpha = g.a * (dn ? 0.55 : 1);
+    blob(g);
+    const Rq = q(R);
+    ctx.fillStyle = radial(`gh${Rq}:${act}`, 0, -Rq * 0.4, Rq * 0.1, 0, 0, Rq * 1.05, [[0, css(P.honey, act ? 0.2 : 0.09)], [1, css(P.honey, act ? 0.08 : 0.02)]]);
+    ctx.fill();
+    ctx.setLineDash(act ? [] : [4, 4]);
+    ctx.lineWidth = act ? 2 : 1.3;
+    ctx.strokeStyle = act ? css(P.honeyText, hl ? 0.95 : 0.6) : css(P.honey, hl ? 0.95 : 0.6);
+    if (act) {
+      ctx.shadowColor = css(P.honey, 0.7);
+      ctx.shadowBlur = 14;
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.setLineDash([]);
+    if (R * cam.k < 16) {
+      // too small for words: the key alone says «shared BM»
+      keyIcon(-R * 0.08, 0, Math.min(5.5 * f, R * 0.42), act ? P.ghostKeyHot : css(P.honeyText));
+      ctx.restore();
+      return;
+    }
+    keyIcon(-1, -R * 0.42, 5.5 * f, act ? P.ghostKeyHot : css(P.honeyText));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = F(600, 10.5);
+    label(fitText(b.data.name, R * 1.8), 0, R * 0.02, P.ghostLabel);
+    ctx.font = F(500, 9);
+    ctx.fillStyle = act ? P.ghostKeyHot : css(P.honeyText, 0.75);
+    ctx.fillText(act ? 'вхід тут' : dn ? 'теж на селфі' : 'пошарено', 0, R * 0.42);
+    ctx.restore();
+  }
+  function drawSoc(nd) {
+    if (nd.hid && nd.a < 0.02) return;
+    const R = nd.r * nd.sc;
+    const dn = down(nd);
+    const archived = !!nd.data.archivedAt;
+    const isSel = selected && selected.kind === 'social' && selected.id === nd.id;
+    ctx.save();
+    ctx.translate(nd.x, nd.y);
+    ctx.globalAlpha = nd.a * (archived ? 0.55 : 1);
+    ctx.fillStyle = radial(`sg${q(R)}:${dn}`, 0, 0, R * 0.92, 0, 0, R + 46, [[0, dn ? css(P.err, 0.12) : css(P.violet, 0.16)], [1, css(P.violet, 0)]]);
+    ctx.beginPath();
+    ctx.arc(0, 0, R + 46, 0, TAU);
+    ctx.fill();
+    blob(nd);
+    const c = dn ? P.socSelfie : P.soc;
+    ctx.fillStyle = radial(`sf${q(R)}:${dn}`, -R * 0.25, -R * 0.6, R * 0.05, 0, 0, R * 1.05, [[0, c[0]], [0.65, c[1]], [1, c[2]]]);
+    ctx.fill();
+    const lg = ctx.createLinearGradient(0, -R, 0, R);
+    if (dn) {
+      lg.addColorStop(0, css(P.err, 0.85));
+      lg.addColorStop(1, css(P.err, 0.3));
+    } else {
+      lg.addColorStop(0, css(tone(P.violet, 0.2, 0.2), 0.75));
+      lg.addColorStop(1, css(mix(P.violet, P.bg, 0.25), 0.35));
+    }
+    if (dn || archived) ctx.setLineDash(archived ? [3, 5] : [8, 6]);
+    ctx.lineWidth = isSel ? 2.4 : 1.5;
+    ctx.strokeStyle = isSel ? (dn ? P.socSelfieInk : P.violetLight) : lg;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    spec(nd, 0.06, 1.1, true);
+    ctx.restore();
+    // labels
+    const bms = nd.kids.filter((k) => k.kind === 'bm' && !k.hid);
+    const gs = nd.kids.filter((k) => k.kind === 'ghost');
+    let rks = 0;
+    for (const k of nd.kids) {
+      if (k.hid) continue;
+      if (k.kind === 'rk') rks++;
+      else if (k.kind === 'bm') rks += k.kids.filter((x) => !x.hid).length;
+    }
+    const f = FS();
+    const y = nd.y - R + 30 * Math.min(1.5, S) * (f / clamp(S, 0.92, 1.45));
+    ctx.globalAlpha = nd.a * (archived ? 0.7 : 1);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = F(600, 17);
+    ctx.fillStyle = dn ? P.socSelfieInk : css(P.ink);
+    ctx.fillText(fitText(nd.data.name, R * 1.3), nd.x, y);
+    chipsText(nd.x, y + 19 * f, [
+      ...(archived ? [{ t: 'в архіві', c: css(P.mut) }] : []),
+      ...(dn ? [{ t: 'на селфі', dot: css(P.err), c: P.chip.err }] : []),
+      { t: rks + ' РК', c: P.chip.violet },
+      { t: bms.length + ' БМ', c: P.chip.violet },
+      ...(gs.length && filter.showGhosts ? [{ t: gs.length + ' пошарено', c: P.chip.honey }] : []),
+    ]);
+    if (!nd.kids.some((k) => !k.hid)) {
+      ctx.font = F(500, 12);
+      ctx.fillStyle = css(P.mut);
+      ctx.fillText('Додайте БМ або РК', nd.x, nd.y + 8 * f);
+    } else if (!bms.length && rks >= 40) {
+      chipsText(nd.x, nd.y + R - 18 * f, [{ t: 'Створіть БМ, щоб розкласти РК', c: css(P.mut) }]);
+    }
+    ctx.globalAlpha = 1;
+  }
+  function ring(nd, gap, color, width, dash) {
+    const R = nd.r * nd.sc + gap;
+    ctx.save();
+    ctx.translate(nd.x, nd.y);
+    if (dash) ctx.setLineDash(dash);
+    ctx.beginPath();
+    ctx.arc(0, 0, R, 0, TAU);
+    ctx.lineWidth = width / cam.k;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    ctx.restore();
+  }
+  function draw() {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const k = cam.k;
+    ctx.setTransform(DPR * k, 0, 0, DPR * k, DPR * (W / 2 - cam.x * k), DPR * (H / 2 - cam.y * k));
+    for (const b of nodes) {
+      if (b.kind !== 'bm') continue;
+      let m = 0;
+      for (const v of b.d) if (-v > m) m = -v;
+      b.tnShow = m;
+    }
+    for (const s of root.kids) drawSoc(s);
+    drawThreads();
+    for (const g of nodes) if (g.kind === 'ghost') drawGhost(g);
+    const bmL = nodes.filter((x) => x.kind === 'bm' && !(x.hid && x.a < 0.02));
+    for (const b of bmL) if (!moving(b)) drawBm(b);
+    for (const r of nodes) if (r.kind === 'rk' && !moving(r) && !(r.parent?.kind === 'bm' && moving(r.parent))) drawRk(r);
+    for (const b of bmL) if (!moving(b)) bmLabel(b);
+    for (const m of nodes) {
+      if (!moving(m) || m.hid) continue;
+      if (m.kind === 'bm') {
+        drawBm(m);
+        for (const r of m.kids) drawRk(r);
+        bmLabel(m);
+      } else if (m.kind === 'rk') drawRk(m);
+    }
+    for (const r of ripples) {
+      ctx.globalAlpha = r.l * 0.6;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, TAU);
+      ctx.lineWidth = r.w;
+      ctx.strokeStyle = r.col;
+      ctx.stroke();
+    }
+    for (const p of parts) {
+      ctx.globalAlpha = Math.max(0, p.l);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * (0.5 + p.l * 0.5), 0, TAU);
+      ctx.fillStyle = p.col;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (hold && !drag && draggable(hold.nd)) {
+      const kk = Math.min(1, (performance.now() - hold.t0) / HOLD);
+      const nd = hold.nd;
+      const R = nd.r * nd.sc + 6;
+      ctx.beginPath();
+      ctx.arc(nd.x, nd.y, R, 0, TAU);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = css(P.honey, 0.15);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(nd.x, nd.y, R, -Math.PI / 2, -Math.PI / 2 + kk * TAU);
+      ctx.strokeStyle = css(P.honey);
+      ctx.lineCap = 'round';
+      ctx.shadowColor = css(P.honey, 0.7);
+      ctx.shadowBlur = 10;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.lineCap = 'butt';
+    }
+    if (kbMove) {
+      ring(kbMove.node, 7, css(P.honey), 2.5, [5, 4]);
+      const t = kbMove.targets[kbMove.i];
+      if (t && t.kind === 'social') ring(t, 4, css(P.honey), 2.5);
+    }
+    if (focusNode && document.activeElement === cv && !focusNode.hid) ring(focusNode, focusNode.kind === 'rk' ? 7 : 5, css(P.focus), 2, [4, 3]);
+  }
+
+  /* ---- loop and sleep */
+  // The loop sleeps when nothing moves; any input, store change or API call wakes it.
+  let lastE = 0;
+  let fpsT = performance.now();
+  let fpsN = 0;
+  let fps = 0;
+  function frame(t) {
+    raf = 0;
+    if (destroyed) return;
+    fpsN++;
+    if (t - fpsT >= 1000) {
+      fps = Math.round((fpsN * 1000) / (t - fpsT));
+      fpsN = 0;
+      fpsT = t;
+    }
+    const t0 = performance.now();
+    const e = step(t);
+    lastE = e;
+    draw();
+    frames.push(performance.now() - t0);
+    if (frames.length > 60) frames.shift();
+    const ambient = !RM && (ptr.in || t - lastActive < IDLE_AFTER);
+    // ~0.01 px per bubble per frame is below what the eye can see
+    calm = e < 0.3 + nodes.length * 0.01 && !ambient ? calm + 1 : 0;
+    if (calm > 45) {
+      sleeping = true;
+      fps = 0;
+      return;
+    }
+    raf = requestAnimationFrame(frame);
+  }
+  function wakeLoop() {
+    lastActive = performance.now();
+    calm = 0;
+    if (destroyed || raf) return;
+    if (sleeping) {
+      fpsT = performance.now();
+      fpsN = 0;
+    }
+    sleeping = false;
+    raf = requestAnimationFrame(frame);
+  }
+
+  /* ---- pointer */
+  const toWorld = (sx, sy) => ({ x: (sx - W / 2) / cam.k + cam.x, y: (sy - H / 2) / cam.k + cam.y });
+  function hit(x, y) {
+    for (const kind of ['rk', 'bm', 'ghost', 'social']) {
+      for (const nd of nodes) {
+        if (nd.kind !== kind || nd.hid || nd.a < 0.2) continue;
+        if (Math.hypot(x - nd.x, y - nd.y) < nd.r * nd.sc + (kind === 'rk' ? 5 / cam.k : 2)) return nd;
+      }
+    }
+    return null;
+  }
+  function pos(e) {
+    const b = cv.getBoundingClientRect();
+    const sx = e.clientX - b.left;
+    const sy = e.clientY - b.top;
+    return { ...toWorld(sx, sy), sx, sy, in: true };
+  }
+  let lastId = null;
+  function onDown(e) {
+    wakeLoop();
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2 && e.pointerType === 'touch') {
+      // pinch
+      hold = null;
+      if (drag) cancelDrag();
+      const [a, b] = [...pointers.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: cam.tk };
+      return;
+    }
+    lastId = e.pointerId;
+    const p = pos(e);
+    ptr = p;
+    const nd = hit(p.x, p.y);
+    if (!nd) {
+      if (cam.k > 1.02 && e.pointerType === 'mouse') pan = { sx: p.sx, sy: p.sy, cx: cam.tx, cy: cam.ty };
+      hold = { nd: null, t0: performance.now(), x0: p.x, y0: p.y, sx: p.sx, sy: p.sy, type: e.pointerType };
+      return;
+    }
+    if (nd.pendingDrop) return;
+    hold = { nd, t0: performance.now(), x0: p.x, y0: p.y, sx: p.sx, sy: p.sy, type: e.pointerType };
+    const ang = Math.atan2(p.y - nd.y, p.x - nd.x);
+    kick(nd, ang, nd.kind === 'rk' ? -1.6 : -2.2, 0.7);
+    nd.sv -= 0.04;
+    if (nd.kind === 'bm' || nd.kind === 'ghost') ripples.push({ x: p.x, y: p.y, r: 2, l: 0.7, col: css(P.white, 0.5), w: 1 });
+  }
+  function onMove(e) {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      setZoomK(clamp((pinch.k * d) / pinch.d, 1, 8));
+      wakeLoop();
+      return;
+    }
+    const p = pos(e);
+    ptr = p;
+    if (e.pointerType === 'mouse' || drag || hold) wakeLoop();
+    if (pan) {
+      cam.target = null;
+      cam.tx = pan.cx - (p.sx - pan.sx) / cam.k;
+      cam.ty = pan.cy - (p.sy - pan.sy) / cam.k;
+      if (Math.hypot(p.sx - pan.sx, p.sy - pan.sy) > 3) hold = null;
+      return;
+    }
+    if (hold && !drag) {
+      const d = Math.hypot(p.sx - hold.sx, p.sy - hold.sy);
+      if (hold.nd && hold.type === 'mouse' && d > MOUSE_SLOP && draggable(hold.nd)) startDrag();
+      else if (d > HOLD_SLOP) hold = null;
+    }
+    if (e.pointerType === 'mouse' && !drag) {
+      const nd = hit(p.x, p.y);
+      if (nd !== hov) hov = nd;
+      cv.style.cursor = nd && draggable(nd) ? 'grab' : nd ? 'pointer' : cam.k > 1.02 ? 'move' : 'default';
+      emit('hover', nd ? { target: nd.kind === 'ghost' ? { kind: 'ghost', bmId: nd.data.bmId, socialId: nd.data.socialId } : { kind: nd.kind, id: nd.id }, clientX: e.clientX, clientY: e.clientY } : null);
+    }
+  }
+  function onLeave() {
+    ptr.in = false;
+    if (hov) {
+      hov = null;
+      emit('hover', null);
+    }
+  }
+  function startDrag() {
+    const nd = hold.nd;
+    if (!nd || !draggable(nd) || nd.pendingDrop) {
+      hold = null;
+      return;
+    }
+    drag = nd;
+    nd.seek = null;
+    nd.origin = nd.parent;
+    nd.ox = hold.x0 - nd.x;
+    nd.oy = hold.y0 - nd.y;
+    nd.vx = nd.vy = 0;
+    hold = null;
+    hov = null;
+    emit('hover', null);
+    try {
+      cv.setPointerCapture(lastId);
+    } catch {}
+    if (navigator.vibrate) {
+      try {
+        navigator.vibrate(6);
+      } catch {}
+    }
+    cv.style.cursor = 'grabbing';
+    announce(`${describeShort(nd)} захоплено. Відпустіть над ціллю або натисніть Escape.`);
+  }
+  function cancelDrag() {
+    if (!drag) return;
+    const c = drag;
+    drag = null;
+    cv.style.cursor = 'default';
+    returnHome(c);
+    announce('Перенесення скасовано.');
+  }
+  function onUp(e) {
+    pointers.delete(e.pointerId);
+    if (pinch) {
+      if (pointers.size < 2) pinch = null;
+      return;
+    }
+    if (pan) {
+      pan = null;
+      if (!hold) return;
+    }
+    if (drag) {
+      const c = drag;
+      drag = null;
+      cv.style.cursor = 'default';
+      // pressed hard enough into a target when released → it swallows the bubble
+      let best = null;
+      let bp = 0;
+      for (const k of c.parent.kids) {
+        if (k === c || !canEnter(c, k)) continue;
+        const pen = c.r + k.r - Math.hypot(c.x - k.x, c.y - k.y);
+        const need = Math.min(c.r, k.r) * 0.45;
+        if (pen > need && pen / need > bp) {
+          bp = pen / need;
+          best = k;
+        }
+      }
+      if (best) absorb(c, best);
+      if (isFinal(c, c.parent) && c.parent !== c.origin) decideDrop(c, c.parent, 'drag');
+      else if (isFinal(c, c.parent)) c.origin = null;
+      else returnHome(c);
+      return;
+    }
+    if (hold) {
+      const nd = hold.nd;
+      hold = null;
+      const now = performance.now();
+      const dbl = lastTap.key === (nd ? nd.key : 'empty') && now - lastTap.t < 320;
+      lastTap = { key: nd ? nd.key : 'empty', t: now };
+      if (!nd) {
+        if (dbl) zoomTo(null);
+        emit('select', null);
+        return;
+      }
+      if (dbl && (nd.kind === 'social' || nd.kind === 'bm')) zoomTo({ kind: nd.kind, id: nd.id });
+      focusNode = nd;
+      const t = targetOf(nd);
+      selected = t.kind === 'bm' ? { kind: 'bm', id: t.id } : t;
+      nd.sv += 0.08;
+      emit('select', t);
+    }
+  }
+  function onCancel(e) {
+    pointers.delete(e.pointerId);
+    pinch = null;
+    pan = null;
+    hold = null;
+    if (drag) cancelDrag();
+  }
+  function onWheel(e) {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const p = pos(e);
+      const k0 = cam.tk;
+      const k1 = clamp(k0 * Math.exp(-e.deltaY * 0.0025), 1, 8);
+      cam.target = null;
+      // keep the point under the cursor in place
+      cam.tx = p.x - (p.sx - W / 2) / k1;
+      cam.ty = p.y - (p.sy - H / 2) / k1;
+      cam.tk = k1;
+      if (k1 <= 1.001) {
+        cam.tx = W / 2;
+        cam.ty = H / 2;
+        emitPath();
+      }
+      wakeLoop();
+    } else if (cam.k > 1.02) {
+      e.preventDefault();
+      cam.target = null;
+      cam.tx += e.deltaX / cam.k;
+      cam.ty += e.deltaY / cam.k;
+      wakeLoop();
+    }
+  }
+
+  /* ---- drops */
+  const stateParentKey = (nd) => {
+    const d = nd.data;
+    if (nd.kind === 'rk') return d.bmId ? keyFor.bm(d.bmId) : keyFor.social(d.socialId);
+    if (nd.kind === 'bm') return keyFor.social(d.displaySocialId);
+    return null;
+  };
+  function returnHome(c) {
+    c.pendingDrop = null;
+    const home = byKey.get(stateParentKey(c));
+    if (!home) return;
+    if (c.parent === home) {
+      c.seek = null;
+      c.origin = null;
+      return;
+    }
+    if (RM) place(c, home);
+    else {
+      c.seek = home;
+      c.seekMode = 'return';
+    }
+    wakeLoop();
+  }
+  // `to` is the container node the bubble went into (a BM or a social).
+  function decideDrop(c, to, via) {
+    const toSoc = socOf(to);
+    const d = c.data;
+    if (c.kind === 'rk') {
+      const target = { socialId: toSoc.id, bmId: to.kind === 'bm' ? to.id : null };
+      if (target.socialId === d.socialId && target.bmId === (d.bmId || null)) {
+        c.origin = null;
+        return;
+      }
+      if (target.socialId === d.socialId) return commit(c, () => store.moveRk(c.id, target, { via }));
+      c.pendingDrop = { fromKey: stateParentKey(c), to: target };
+      announce(`Перенести ${describeShort(c)} в інший соц? Потрібне підтвердження.`);
+      return emit('dropRequest', { kind: 'rk', id: c.id, from: { socialId: d.socialId, bmId: d.bmId || null }, to: target, crossSocial: true, targetHasAccess: true, via });
+    }
+    if (c.kind === 'bm') {
+      if (toSoc.id === d.displaySocialId) {
+        c.origin = null;
+        return;
+      }
+      const has = state.bmAccess.some((a) => a.bmId === c.id && a.socialId === toSoc.id);
+      if (has) return commit(c, () => store.setBmHome(c.id, toSoc.id, { via }));
+      c.pendingDrop = { fromKey: stateParentKey(c), to: { socialId: toSoc.id, bmId: null } };
+      announce(`${describeShort(c)} над ${toSoc.data.name}. Оберіть: пошарити чи перенести повністю.`);
+      return emit('dropRequest', { kind: 'bm', id: c.id, from: { socialId: d.displaySocialId, bmId: null }, to: { socialId: toSoc.id, bmId: null }, crossSocial: true, targetHasAccess: false, via });
+    }
+  }
+  function commit(c, fn) {
+    c.origin = null;
+    try {
+      fn();
+      const home = byKey.get(stateParentKey(c));
+      if (home) announce(`${describeShort(c)} перенесено: ${home.kind === 'social' ? home.data.name + ', прямо в соц' : kindName('bm', home.data.name) + ', ' + socOf(home)?.data?.name}.`);
+    } catch (error) {
+      returnHome(c);
+      if (!(error instanceof StoreError)) console.error(error);
+      announce(error.message || 'Не вдалось перенести.');
+      emit('error', { error, retry: fn });
+    }
+  }
+
+  /* ---- camera */
+  function setZoomK(k) {
+    cam.tk = k;
+    if (k <= 1.001) {
+      cam.target = null;
+      cam.tx = W / 2;
+      cam.ty = H / 2;
+    }
+  }
+  function zoomTo(t) {
+    const nd = t ? nodeOf(t) : null;
+    if (!nd || nd.kind === 'rk') {
+      cam.target = null;
+      cam.tk = 1;
+      cam.tx = W / 2;
+      cam.ty = H / 2;
+    } else {
+      cam.target = nd;
+    }
+    emitPath();
+    wakeLoop();
+  }
+  function emitPath() {
+    const out = [];
+    for (let x = cam.target; x && x !== root; x = x.parent) out.unshift({ kind: x.kind, id: x.id, name: x.data?.name ?? '' });
+    emit('path', out);
+  }
+
+  /* ---- keyboard and screen reader */
+  function announce(text) {
+    live.textContent = '';
+    // a fresh text node makes screen readers repeat identical messages
+    setTimeout(() => (live.textContent = text), 20);
+  }
+  // «БМ Альфа», not «БМ БМ Альфа»: names often carry the kind already.
+  const KIND_PREFIX = { bm: /^(бм|bm)(?!\p{L})/iu, rk: /^(рк|rk)(?!\p{L})/iu };
+  const kindName = (kind, name = '') => (KIND_PREFIX[kind].test(name) ? name : `${kind === 'bm' ? 'БМ' : 'РК'} ${name}`);
+  function describeShort(nd) {
+    if (nd.kind === 'rk') return kindName('rk', nd.data.name);
+    if (nd.kind === 'bm') return kindName('bm', nd.data.name);
+    if (nd.kind === 'ghost') return kindName('bm', bmNodeOfGhost(nd)?.data?.name);
+    return nd.data.name;
+  }
+  function describe(nd) {
+    if (nd.kind === 'rk') {
+      const r = nd.data;
+      const bm = r.bmId ? sel.bm(state, r.bmId) : null;
+      const soc = sel.social(state, r.socialId);
+      const stt = (RK_STATES[nd.st] || '').toLowerCase();
+      const why = r.mark === 'disabled' && r.markReason ? ` (${MARK_REASONS[r.markReason]})` : '';
+      return `${kindName('rk', r.name)}, ${stt}${why}${nd.conflict ? ', але має запуск' : ''}, ${bm ? kindName('bm', bm.name) : 'без БМ'}, ${soc?.name ?? ''}`;
+    }
+    if (nd.kind === 'bm') {
+      const sum = sel.bmSummary(state, nd.id);
+      const acc = sel.accessOf(state, nd.id).filter((a) => !a.display && !a.archived);
+      const reach = sel.reachOf(state, nd.id);
+      return `${kindName('bm', nd.data.name)}, ${sum.total} РК, ${sum.running} запущено, ${sum.disabled} вимкнено, ${acc.length ? 'пошарено в ' + acc.map((a) => sel.social(state, a.socialId)?.name).join(', ') : 'без резерву'}${reach.status === 'via' ? ', доступ через ' + sel.social(state, reach.viaSocialId)?.name : reach.status === 'none' ? ', немає доступу' : ''}`;
+    }
+    if (nd.kind === 'ghost') {
+      const b = bmNodeOfGhost(nd);
+      return `Пошарений ${kindName('bm', b?.data?.name)}, показано в ${b ? socOf(b)?.data?.name : ''}. Enter — відкрити.`;
+    }
+    const sum = sel.socialSummary(state, nd.id);
+    return `${nd.data.name}, соц${down(nd) ? ', на селфі' : ''}${nd.data.archivedAt ? ', в архіві' : ''}, ${sum.bms} БМ, ${sum.rks} РК, ${sum.running} запущено${sum.sharedIn ? ', пошарено сюди ' + sum.sharedIn : ''}`;
+  }
+  function setFocus(nd, { speak = true } = {}) {
+    focusNode = nd;
+    if (nd && speak) announce(describe(nd));
+    emit('focus', nd ? targetOf(nd) : null);
+    wakeLoop();
+  }
+  const siblings = (nd) => (nd.parent || root).kids.filter((k) => !k.hid);
+  function nearestInDirection(nd, dx, dy) {
+    let best = null;
+    let bs = Infinity;
+    for (const k of siblings(nd)) {
+      if (k === nd) continue;
+      const vx = k.x - nd.x;
+      const vy = k.y - nd.y;
+      const d = Math.hypot(vx, vy) || 1;
+      const cos = (vx * dx + vy * dy) / d;
+      if (cos < 0.3) continue;
+      const score = d * (2 - cos);
+      if (score < bs) {
+        bs = score;
+        best = k;
+      }
+    }
+    return best;
+  }
+  const firstChild = (nd) => {
+    const ks = nd.kids.filter((k) => !k.hid);
+    if (!ks.length) return null;
+    return ks.reduce((a, b) => (b.y - b.r < a.y - a.r - 4 || (Math.abs(b.y - a.y) < 4 && b.x < a.x) ? b : a));
+  };
+  function moveTargets(nd) {
+    const out = [];
+    const mySoc = socOf(nd);
+    const socs = [mySoc, ...visibleSocials().filter((s) => s !== mySoc)];
+    for (const s of socs) {
+      if (!s || s.hid) continue;
+      if (nd.kind === 'rk') {
+        if (nd.parent !== s) out.push(s);
+        for (const b of s.kids) if (b.kind === 'bm' && !b.hid && b !== nd.parent) out.push(b);
+      } else if (s !== mySoc) out.push(s);
+    }
+    return out;
+  }
+  function targetName(t) {
+    if (t.kind === 'social') return `${t.data.name}, прямо в соц`;
+    return `${t.data.name}, ${socOf(t)?.data?.name}`;
+  }
+  function startKeyboardMove(nd) {
+    if (!nd) return;
+    if (nd.kind === 'ghost') return announce('Це копія пошареного БМ. Переносять сам БМ — він показаний у своєму соці.');
+    if (nd.kind === 'social') return announce('Соц не переносять. Оберіть БМ або РК.');
+    if (nd.pendingDrop) return announce('Чекає підтвердження.');
+    const targets = moveTargets(nd);
+    if (!targets.length) return announce('Немає куди перенести.');
+    kbMove = { node: nd, targets, i: 0 };
+    focusNode = nd;
+    announce(`${describeShort(nd)} захоплено. Стрілки — обрати ціль, Enter — перенести, Escape — скасувати. Ціль: ${targetName(targets[0])}.`);
+    wakeLoop();
+  }
+  function onKey(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const k = e.key;
+    if (kbMove) {
+      if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowUp') {
+        e.preventDefault();
+        const step = k === 'ArrowRight' || k === 'ArrowDown' ? 1 : -1;
+        kbMove.i = (kbMove.i + step + kbMove.targets.length) % kbMove.targets.length;
+        announce(`Ціль: ${targetName(kbMove.targets[kbMove.i])}.`);
+        wakeLoop();
+      } else if (k === 'Enter' || k === ' ') {
+        e.preventDefault();
+        const { node, targets, i } = kbMove;
+        kbMove = null;
+        decideDrop(node, targets[i], 'keyboard');
+      } else if (k === 'Escape') {
+        e.preventDefault();
+        kbMove = null;
+        announce('Перенесення скасовано.');
+        wakeLoop();
+      }
+      return;
+    }
+    if (k === 'Escape' && drag) {
+      e.preventDefault();
+      return cancelDrag();
+    }
+    let nd = focusNode && byKey.has(focusNode.key) && !focusNode.hid ? focusNode : null;
+    const arrows = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
+    if (!nd && (arrows[k] || k === 'Enter' || k === ' ')) {
+      e.preventDefault();
+      const first = cam.target ? firstChild(cam.target) : firstChild(root);
+      if (first) setFocus(first);
+      return;
+    }
+    if (!nd) return;
+    if (arrows[k]) {
+      e.preventDefault();
+      const next = nearestInDirection(nd, ...arrows[k]);
+      if (next) setFocus(next);
+      return;
+    }
+    if (k === 'Enter') {
+      e.preventDefault();
+      if ((nd.kind === 'social' || nd.kind === 'bm') && nd.kids.some((x) => !x.hid)) {
+        zoomTo({ kind: nd.kind, id: nd.id });
+        setFocus(firstChild(nd));
+      } else {
+        const t = targetOf(nd);
+        selected = t.kind === 'bm' ? { kind: 'bm', id: t.id } : t;
+        emit('select', t);
+      }
+      return;
+    }
+    if (k === ' ') {
+      e.preventDefault();
+      const t = targetOf(nd);
+      selected = t.kind === 'bm' ? { kind: 'bm', id: t.id } : t;
+      emit('select', t);
+      return;
+    }
+    if (k === 'Escape') {
+      if (selected) {
+        selected = null;
+        emit('select', null);
+        return;
+      }
+      const up = nd.parent;
+      if (up && up !== root) {
+        e.preventDefault();
+        setFocus(up);
+        zoomTo(up.parent && up.parent !== root ? { kind: up.parent.kind, id: up.parent.id } : null);
+      }
+      return;
+    }
+    if (k === 'm' || k === 'M' || k === 'ь' || k === 'Ь') {
+      e.preventDefault();
+      startKeyboardMove(nd);
+    }
+  }
+
+  /* ---- listeners */
+  const off = [];
+  const on = (el, type, fn, opts) => {
+    el.addEventListener(type, fn, opts);
+    off.push(() => el.removeEventListener(type, fn, opts));
+  };
+  on(cv, 'pointerdown', onDown);
+  on(cv, 'pointermove', onMove);
+  on(cv, 'pointerup', onUp);
+  on(cv, 'pointercancel', onCancel);
+  on(cv, 'lostpointercapture', () => {
+    if (drag) cancelDrag();
+  });
+  on(cv, 'pointerleave', onLeave);
+  on(cv, 'pointerenter', () => {
+    ptr.in = true;
+    wakeLoop();
+  });
+  on(cv, 'wheel', onWheel, { passive: false });
+  on(cv, 'touchmove', (e) => {
+    if (drag || pinch) e.preventDefault();
+  }, { passive: false });
+  on(cv, 'contextmenu', (e) => {
+    if (hold || drag) e.preventDefault();
+  });
+  on(cv, 'keydown', onKey);
+  on(cv, 'focus', () => {
+    if (!focusNode) {
+      const first = firstChild(cam.target || root);
+      if (first) setFocus(first);
+    } else wakeLoop();
+  });
+  on(cv, 'blur', () => {
+    kbMove = null;
+    wakeLoop();
+  });
+  on(window, 'blur', () => {
+    hold = null;
+    if (drag) cancelDrag();
+  });
+  on(document, 'visibilitychange', () => {
+    if (document.hidden && drag) cancelDrag();
+  });
+  const onRm = () => {
+    RM = rmQuery.matches;
+    wakeLoop();
+  };
+  rmQuery.addEventListener('change', onRm);
+  off.push(() => rmQuery.removeEventListener('change', onRm));
+  const themeQuery = matchMedia('(prefers-color-scheme: dark)');
+  const retheme = () => {
+    P = readPalette(host);
+    FONT = getComputedStyle(host).fontFamily || FONT;
+    gradCache.clear();
+    wakeLoop();
+  };
+  themeQuery.addEventListener('change', retheme);
+  off.push(() => themeQuery.removeEventListener('change', retheme));
+  const mo = new MutationObserver(retheme);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+  off.push(() => mo.disconnect());
+  const ro = new ResizeObserver(() => resize());
+  ro.observe(host);
+  off.push(() => ro.disconnect());
+  if (document.fonts?.ready) document.fonts.ready.then(() => !destroyed && wakeLoop());
+  const unsub = store.subscribe((change) => {
+    if (change.type === 'persist') return;
+    reconcile(change);
+  });
+  off.push(unsub);
+
+  /* ---- boot */
+  resize();
+  reconcile({ type: 'init' });
+  wakeLoop();
+
+  /* ---- api */
+  const api = {
+    setMode(m, { metric } = {}) {
+      mode = m === 'analytics' ? 'analytics' : 'state';
+      metricFn = mode === 'analytics' ? metric || null : null;
+      refreshDerived();
+      for (const nd of nodes) if (nd.kind === 'rk') nd.sv += 0.05;
+      relayout();
+      wakeLoop();
+    },
+    setFilter(f = {}) {
+      const before = { ...filter };
+      if ('match' in f) filter.match = f.match || null;
+      if ('showGhosts' in f) filter.showGhosts = f.showGhosts !== false;
+      if ('showArchive' in f) filter.showArchive = !!f.showArchive;
+      if (before.showGhosts !== filter.showGhosts || before.showArchive !== filter.showArchive) reconcile({ type: 'filter' });
+      else {
+        refreshDerived();
+        wakeLoop();
+      }
+    },
+    highlight(ids) {
+      highlight = ids && ids.length ? new Set(ids) : null;
+      refreshDerived();
+      wakeLoop();
+    },
+    select(t) {
+      selected = t ? { kind: t.kind, id: t.id } : null;
+      const nd = nodeOf(selected);
+      if (nd) nd.sv += 0.08;
+      wakeLoop();
+    },
+    focus(t) {
+      const nd = nodeOf(t);
+      if (!nd) return;
+      cv.focus({ preventScroll: true });
+      setFocus(nd);
+    },
+    zoomTo,
+    startKeyboardMove(t) {
+      const nd = nodeOf(t);
+      if (!nd) return;
+      cv.focus({ preventScroll: true });
+      startKeyboardMove(nd);
+    },
+    revert(id) {
+      const nd = byKey.get(keyFor.rk(id)) || byKey.get(keyFor.bm(id));
+      if (nd) returnHome(nd);
+    },
+    // Where a bubble is on the page (client px), for tests and for anchoring popovers.
+    locate(t) {
+      const nd = nodeOf(t);
+      if (!nd || nd.hid) return null;
+      const b = cv.getBoundingClientRect();
+      return { x: b.left + (nd.x - cam.x) * cam.k + W / 2, y: b.top + (nd.y - cam.y) * cam.k + H / 2, r: nd.r * nd.sc * cam.k, parent: nd.parent && nd.parent !== root ? targetOf(nd.parent) : null, moving: moving(nd) || !!nd.pendingDrop };
+    },
+    stats() {
+      const avg = frames.length ? frames.reduce((a, b) => a + b, 0) / frames.length : 0;
+      const layout = visibleSocials().map((n) => {
+        const a = anchors.get(n.key);
+        return { id: n.id, x: Math.round(n.x), y: Math.round(n.y), r: Math.round(n.r), anchor: a ? { x: Math.round(a.x), y: Math.round(a.y), r: Math.round(a.r) } : null };
+      });
+      return { fps, frameMs: +avg.toFixed(2), worstMs: +Math.max(0, ...frames).toFixed(2), nodes: nodes.length, sleeping, energy: +lastE.toFixed(3), scale: +S.toFixed(3), zoom: +cam.k.toFixed(2), size: { w: W, h: H, narrow }, layout };
+    },
+    on(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+      return () => listeners.get(type)?.delete(fn);
+    },
+    destroy() {
+      destroyed = true;
+      if (raf) cancelAnimationFrame(raf);
+      for (const f of off) f();
+      cv.remove();
+      live.remove();
+      summary.remove();
+      if (autoHeight) host.style.height = '';
+      if (globalThis.__map === api) delete globalThis.__map;
+    },
+  };
+  globalThis.__map = api;
+  return api;
+}
