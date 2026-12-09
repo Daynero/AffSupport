@@ -24,17 +24,17 @@ export function moveLabel(s, prev, rkId) {
   return rk ? `${M.sel.rkShort(rk, s)} → ${placeTo(s, { socialId: rk.socialId, bmId: rk.bmId ?? null })}` : '';
 }
 
-// Balance typed in the panel or the table. An empty field clears it: every
-// balance record up to today goes, so the RK reads «—» instead of an older
-// balance coming back unseen. One undo step («Скасувати» in the toast).
+// Balance typed in the panel or the table. An empty field clears it: the
+// store writes one «not given» record for today (clearBalance, CONTRACT
+// v1.11), so the RK reads «—» and the history of past days stays. One undo
+// step («Скасувати» in the toast). Already empty → nothing happens.
 export function setBalance(app, rkId, cents, via) {
   const s = app.state();
   const r = M.sel.rk(s, rkId);
   if (!r || cents === M.sel.balanceOf(s, rkId)) return false;
   const nm = M.sel.rkShort(r);
   if (cents != null) return app.act(() => app.store.setBalance(rkId, today(), cents, { via }), `Баланс ${nm}: ${M.money(cents)}`);
-  const days = M.sel.financeOf(s, rkId, { metric: 'balance', to: today() }).map((f) => f.date);
-  return app.act(() => app.store.transact(`Баланс ${nm} очищено`, () => days.forEach((d) => app.store.setBalance(rkId, d, null, { via })), { via }), 'Баланс очищено');
+  return app.act(() => app.store.clearBalance(rkId, { via }), 'Баланс очищено');
 }
 
 // RK to another BM or straight into a social. Another social → confirmation
