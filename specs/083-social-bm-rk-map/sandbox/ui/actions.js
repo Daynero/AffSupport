@@ -16,6 +16,14 @@ const rkCount = (n) => count(n, 'РК', 'РК', 'РК');
 const bmCount = (n) => count(n, 'БМ', 'БМ', 'БМ');
 const sName = (s, id) => M.sel.social(s, id)?.name ?? '—';
 
+// «Соц › БМ» or «Соц · без БМ»: where an RK is, for a move toast
+const placeTo = (s, to) => (to.bmId ? `${sName(s, to.socialId)} › ${M.bmShort(M.sel.bm(s, to.bmId))}` : `${sName(s, to.socialId)} · без БМ`);
+// the toast text of a move the map made itself (state after, state before)
+export function moveLabel(s, prev, rkId) {
+  const rk = M.sel.rk(s, rkId) ?? M.sel.rk(prev, rkId);
+  return rk ? `${M.sel.rkShort(rk, s)} → ${placeTo(s, { socialId: rk.socialId, bmId: rk.bmId ?? null })}` : '';
+}
+
 // RK to another BM or straight into a social. Another social → confirmation
 // (US4-3, FR-017); same social → silent, undo in the toast.
 export async function moveRk(app, rkId, to, via = 'menu') {
@@ -23,7 +31,7 @@ export async function moveRk(app, rkId, to, via = 'menu') {
   const rk = M.sel.rk(s, rkId);
   if (!rk) return false;
   if (rk.socialId === to.socialId && (rk.bmId ?? null) === (to.bmId ?? null)) return false;
-  const toLabel = to.bmId ? `${sName(s, to.socialId)} › ${M.bmShort(M.sel.bm(s, to.bmId))}` : `${sName(s, to.socialId)} · без БМ`;
+  const toLabel = placeTo(s, to);
   if (rk.socialId !== to.socialId) {
     const ok = await confirm({
       title: `${M.sel.rkShort(rk)} → ${sName(s, to.socialId)}`,
@@ -122,7 +130,7 @@ export async function addReserve(app, bmId) {
 
 export function unshare(app, bmId, socialId, via = 'panel') {
   const s = app.state();
-  return app.act(() => app.store.unshareBm(bmId, socialId, { via }), `${sName(s, socialId)} більше не має доступу до ${M.sel.bm(s, bmId).name}`);
+  return app.act(() => app.store.unshareBm(bmId, socialId, { via }), `${sName(s, socialId)} більше не має доступу до ${M.bmSay(M.sel.bm(s, bmId))}`);
 }
 
 // ---------------------------------------------------------------- archive social

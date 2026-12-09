@@ -74,6 +74,8 @@ function periodRange() {
 // ---------------------------------------------------------------- app
 let map = null;
 const events = (window.__083events = []);
+// > 0 while app.act runs a store call (its toast is its own)
+let inAct = 0;
 const app = {
   store,
   state: () => store.getState(),
@@ -118,11 +120,14 @@ const app = {
   // the store says it is retryable). Returns true on success.
   act(fn, text, retry, action) {
     try {
+      inAct++;
       fn();
     } catch (e) {
       if (e?.name !== 'StoreError') throw e;
       app.fail(e, retry ?? (e.retryable ? () => app.act(fn, text, null, action) : null));
       return false;
+    } finally {
+      inAct--;
     }
     app.done(text, action);
     return true;
@@ -707,6 +712,11 @@ function renderStats(s) {
 }
 
 store.subscribe((ch) => {
+  // The map writes a same-social move itself (drag or M + arrows): it gets
+  // the same «… → …» toast with «Скасувати» as a move made from the menu.
+  // Moves made through app.act already have theirs.
+  if (ch.type === 'action' && !inAct && (ch.via === 'drag' || ch.via === 'keyboard'))
+    app.done(ch.action === 'moveRk' && ch.touched?.rks?.length === 1 ? A.moveLabel(ch.state, ch.prev, ch.touched.rks[0]) : ch.label);
   if (ch.type === 'persist') {
     if (!ch.ok) toast('Не вдалось зберегти в браузері.', { tone: 'error', action: 'Експорт', onAction: exportJSON, ms: 12000 });
     return;
