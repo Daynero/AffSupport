@@ -142,11 +142,11 @@ interface TeamAccountInsightFact {
 | `add_team_account_bm_access` | `p_bm_id`, `p_account_id` | доступ, `access_added`; вже є → `noop` | `ACCOUNT_ARCHIVED`, `BM_NOT_FOUND` |
 | `remove_team_account_bm_access` | `p_bm_id`, `p_account_id`, `p_expected_version` | `access_removed` | `BM_ACCESS_LAST`, `BM_DISPLAY_NOT_ACCESS` (спершу перенесіть показ) |
 | `set_team_account_bm_display` | `p_bm_id`, `p_account_id`, `p_expected_version` | показ + похідна синхронізація РК і відкритих placements (R4), **один** `display_moved` | `BM_DISPLAY_NOT_ACCESS`, `ACCOUNT_ARCHIVED`, `AGENT_ID_CONFLICT` (+ список `agentId`) |
-| `transfer_team_account_bm` | `p_bm_id`, `p_target_account_id`, `p_expected_version`, `p_timezone` | доступ цілі (якщо нема) + показ + прибрати доступ старого соца + перенос 038 кожного РК; `bm_transferred` | як вище + коди `move_team_account_agent` |
+| `transfer_team_account_bm` | `p_bm_id`, `p_target_account_id`, `p_expected_version`, `p_timezone` | доступ цілі (якщо нема) + показ у цілі + прибрати доступ соца-джерела (колишнього соца показу); інші доступи без змін; перенос 038 кожного РК; `bm_transferred`. Ціль із доступом — той самий ефект | як вище + коди `move_team_account_agent` |
 
 `set_team_account_bm_display` **не** пише `team_agent_transfer_events` і не потребує підтвердження. Суми фінансів не змінюються. Відкритий placement кожного РК отримує новий `account_id` (внутрішня `private.team_bm_sync_agent_social`). Лічильники `content_revisions` старого й нового соца й БМ зростають.
 
-Перетягування БМ на соц без доступу (US4-7) — клієнт питає «Додати резервний доступ» (= лише `add_team_account_bm_access`; соц показу не змінюється) або «Перенести» (= `transfer_team_account_bm`, атомарно). На соц, що вже має доступ, — лише «Перенести». Показ змінює тільки `set_team_account_bm_display` з панелі БМ.
+Перетягування БМ на соц без доступу (US4-7) — клієнт питає «Додати резервний доступ» (= лише `add_team_account_bm_access`; соц показу не змінюється) або «Перенести» (= `transfer_team_account_bm`, атомарно). На соц, що вже має доступ, — лише «Перенести» (`transfer_team_account_bm`, той самий ефект). Показ без переїзду змінює тільки `set_team_account_bm_display` з панелі БМ.
 
 ## Мутації — РК
 
