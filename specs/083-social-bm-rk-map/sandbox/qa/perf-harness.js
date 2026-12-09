@@ -27,3 +27,24 @@ window.dragRk = async (rkId, bmId) => {
   for (let i = 0; i < 300; i++) { tg = m.locate({ kind: 'bm', id: bmId }) || tg; const dx = tg.x - x, dy = tg.y - y, d = Math.hypot(dx, dy); if (d < 4) break; const s = Math.min(6, d); x += dx / d * s; y += dy / d * s; ev('pointermove', x, y); await sl(28); }
   await sl(600); ev('pointerup', x, y);
 };
+
+// Camera helpers (S13/S14). Pan: mouse drag on an empty spot; zoom: wheel at a point.
+window.emptySpot = () => {
+  const m = window.__083app.map, st = m.stats(), cv = document.querySelector('canvas'), r = cv.getBoundingClientRect();
+  const circles = st.layout.map(l => ({ x: l.x + r.left, y: l.y + r.top, r: l.r }));
+  for (let y = r.top + 10; y < r.bottom - 10; y += 15) for (let x = r.left + 10; x < r.right - 10; x += 15) if (circles.every(c => Math.hypot(c.x - x, c.y - y) > c.r + 8)) return { x, y };
+  return null;
+};
+window.panBy = async (dx, dy, steps = 40) => {
+  const cv = document.querySelector('canvas'), p = window.emptySpot(); if (!p) throw new Error('no empty spot');
+  const ev = (t, x, y) => cv.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, pointerId: 5, pointerType: 'mouse', bubbles: true, button: 0, buttons: t === 'pointerup' ? 0 : 1, isPrimary: true }));
+  ev('pointerdown', p.x, p.y); await sl(40);
+  for (let i = 1; i <= steps; i++) { ev('pointermove', p.x + dx * i / steps, p.y + dy * i / steps); await sl(16); }
+  ev('pointerup', p.x + dx, p.y + dy);
+};
+window.wheelAt = (x, y, deltaY) => document.querySelector('canvas').dispatchEvent(new WheelEvent('wheel', { clientX: x, clientY: y, deltaY, bubbles: true, cancelable: true }));
+window.zoomSweep = async (ms = 3000, from = 1, to = -1) => { // continuous wheel for ms, centre of the canvas
+  const r = document.querySelector('canvas').getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, t0 = performance.now();
+  while (performance.now() - t0 < ms) { const k = (performance.now() - t0) / ms; wheelAt(x, y, (k < .5 ? from : to) * 40); await sl(16); }
+};
+// Example: R.push(await measure('пан 3 с', () => panBy(300, 120, 180), 800)); R.push(await measure('зум 3 с', () => zoomSweep(3000), 800));
