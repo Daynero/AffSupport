@@ -20,6 +20,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { useSyncExternalStore } from 'react';
 import { Replace } from 'lucide-react';
 import type {
+  CatalogMaterialItem,
   RestitchSlot,
   RestitchSourceInput,
   RestitchSourcesListing,
@@ -51,6 +52,7 @@ import { SaveStateWord, useSaveState } from './SaveStateWord';
 import type { RestitchSourcePoolClient } from './RestitchSourcePool';
 import { fetchCompressorState } from '../../stitcher/api';
 import { transferLegacyRestitchImages } from '../restitch/migrate-legacy';
+import { r2ResultPicture } from '../explorer/r2ResultPictures';
 import { useThumbnailSession, type ThumbnailSessionClient } from '../explorer/useThumbnailSession';
 import {
   BUILTIN_PICTURES,
@@ -367,7 +369,15 @@ export function RestitchDefaultsSection({
   });
   const thumbnailFor = useCallback(
     (materialId: string) =>
-      session && thumbnails ? thumbnails.thumbnailUrl(session, materialId) : null,
+      session && thumbnails
+        ? (thumbnails.thumbnailUrl(session, materialId) ??
+          // R2: a folder read knows the content, not whether the tile is made; ask by address.
+          r2ResultPicture(session, {
+            id: materialId,
+            kind: 'file',
+            category: 'image'
+          } as CatalogMaterialItem))
+        : null,
     [session, thumbnails]
   );
 

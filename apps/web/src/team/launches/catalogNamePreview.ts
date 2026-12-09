@@ -59,3 +59,21 @@ export function catalogVariantMisplaced(
   const next = blocks[marker + 1];
   return !(next?.kind === 'field' && next.field === 'variant');
 }
+
+/**
+ * The same blocks with the variation number put right after the `_v` marker: the number moves
+ * from where it stood (before the marker) or is added when the template has none.
+ */
+export function catalogVariantAfterMarker(
+  blocks: readonly LaunchNameBlock<CatalogNameField>[]
+): LaunchNameBlock<CatalogNameField>[] {
+  const marker = blocks.findIndex(block => block.kind === 'text' && /v$/iu.test(block.text.trim()));
+  if (marker < 0) return [...blocks];
+  const number = blocks.find(
+    (block): block is Extract<LaunchNameBlock<CatalogNameField>, { kind: 'field' }> =>
+      block.kind === 'field' && block.field === 'variant'
+  ) ?? { kind: 'field' as const, field: 'variant' as const };
+  const rest = blocks.filter(block => block !== number);
+  const at = rest.findIndex(block => block.kind === 'text' && /v$/iu.test(block.text.trim()));
+  return [...rest.slice(0, at + 1), number, ...rest.slice(at + 1)];
+}

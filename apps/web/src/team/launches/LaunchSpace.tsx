@@ -849,7 +849,13 @@ function LaunchSpaceContent({
             placeholder={t('launchesSearch')}
             clearLabel={t('teamSearchClear')}
             value={search}
-            onChange={next => changeFilters(() => setSearch(next))}
+            // Typed text lands at once, never inside a crossfade: the view transition runs its
+            // update a frame later, so a fast «qa-percy» was overwritten by a stale «qa»
+            // (1.8.2 click test). The list still answers the newest words only.
+            onChange={next => {
+              resetListCursor();
+              setSearch(next);
+            }}
           />
           <TaskDateFilterControl
             value={dates}

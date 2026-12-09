@@ -142,6 +142,13 @@ export function CatalogIconControls({
       : videoState === 'preparing' && measured
         ? Math.min(99, Math.max(0, restitchProgress))
         : 0;
+  /*
+   * An R2 catalog of several creatives or variations never keeps a spare video (760000): a manual
+   * update stitches each creative's video itself and swaps it in. «Not prepared» would read as
+   * a fault on a catalog that is fine; the label says what happens instead.
+   */
+  const stitchedOnUpdate =
+    spaceR2 && ((profile.creatives?.length ?? 1) > 1 || (profile.videoVariantCount ?? 1) > 1);
   const videoLabel =
     videoState === 'ready'
       ? t('catalogSpareVideoReady')
@@ -150,7 +157,7 @@ export function CatalogIconControls({
         : videoState === 'blocked'
           ? t('catalogRunNextVideoFailed')
           : updatePending === false
-            ? t('catalogRunVideoNotPrepared')
+            ? t(stitchedOnUpdate ? 'catalogRunVideoOnUpdate' : 'catalogRunVideoNotPrepared')
             : t('catalogRunVideoWaiting');
 
   return (

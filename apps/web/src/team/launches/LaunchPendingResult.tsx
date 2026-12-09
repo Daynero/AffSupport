@@ -1,5 +1,7 @@
 import {
   launchNamingPreview,
+  type CampaignNameField,
+  type LaunchNameBlock,
   type LaunchDraft,
   type LaunchGenerationState,
   type LaunchSourceSnapshot
@@ -83,6 +85,7 @@ export function LaunchPendingResult({
   config,
   sources,
   catalogName,
+  campaignTemplate,
   copies,
   onCopied,
   onCopyOutcome,
@@ -91,6 +94,12 @@ export function LaunchPendingResult({
   config: LaunchDraft;
   sources: LaunchSourceSnapshot | null;
   catalogName?: string | null;
+  /**
+   * The team's campaign name template: the names shown here are the ones the result will carry,
+   * not the default shape (which has «adv+» whatever the template says). With a «catalog name»
+   * block they wait for the catalog's name, as the generation does.
+   */
+  campaignTemplate?: readonly LaunchNameBlock<CampaignNameField>[] | null;
   /** What was copied from this run, by field; kept by the session, not by this card. */
   copies?: Readonly<Record<string, string>>;
   onCopied?: (field: string, value: string) => void;
@@ -99,7 +108,21 @@ export function LaunchPendingResult({
   showNotes?: boolean;
 }) {
   const { t } = useI18n();
-  const campaigns = launchNamingPreview(config, sources ?? {});
+  const hasCatalogBlock = Boolean(
+    campaignTemplate?.some(block => block.kind === 'field' && block.field === 'catalogName')
+  );
+  // The catalog's name is a variable of the template; once reserved it stands where the block is,
+  // so the shared preview renders the same name the generation will.
+  const template =
+    campaignTemplate && catalogName
+      ? campaignTemplate.map(block =>
+          block.kind === 'field' && block.field === 'catalogName'
+            ? { kind: 'text' as const, text: catalogName }
+            : block
+        )
+      : campaignTemplate;
+  const campaigns =
+    hasCatalogBlock && !catalogName ? [] : launchNamingPreview(config, sources ?? {}, template);
   const card = (
     <Card>
       <div className="flex min-w-0 flex-col gap-4">

@@ -700,6 +700,7 @@ export const uk: Record<keyof typeof en, string> = {
     'Без блоку «Креатив» каталоги з різних відео матимуть однакову назву.',
   launchNameCatalogNumbersRunTogether:
     'Номер стоїть упритул до іншого блоку, і числа злипаються: «+1» і «2» дають «+12». Поставте між ними текст, наприклад «_v».',
+  launchNameCatalogVariantFix: 'Поставити номер після «_v»',
   launchNameCatalogVariantAfterMarker:
     'Номер варіації стоїть не одразу після «_v», тому назва буде «{example}». Поставте блок «Варіант каталогу» після тексту «_v».',
   launchNameCatalog: 'Назва каталогу',
@@ -3241,6 +3242,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Запис таблиці ще не підтверджено. Автоматично перевіряємо, що збережено; повторний запуск заблокований, щоб не застосувати зміни двічі.',
   catalogRunPreparingVideo: 'Готуємо відео для заміни…',
   catalogSpareVideoReady: 'Відео готове до наступного оновлення',
+  catalogRunVideoOnUpdate:
+    'Відео перешивається під час оновлення, приблизно 10 хв. Комп’ютер із Soty має не засинати',
   catalogRunVideoNotPrepared: 'Відео ще не підготовлене',
   catalogRunVideoWaiting: 'Очікуємо підготовку відео…',
   catalogBackgroundStalled:

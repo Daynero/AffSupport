@@ -159,6 +159,7 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
       launchDate: string;
       maxBudget: number;
       notes?: Array<{ id: string; title: string; text: string }>;
+      catalog?: { finalDurationMode?: string; finalDurationRangeSeconds?: number[] };
     };
     onChange: (patch: {
       age?: number;
@@ -179,6 +180,10 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
         <span>Age: {config.age}</span>
         <span>Date: {config.launchDate}</span>
         <span>Max budget: {config.maxBudget}</span>
+        <span>
+          Stitch duration: {config.catalog?.finalDurationMode}{' '}
+          {config.catalog?.finalDurationRangeSeconds?.join('-')}
+        </span>
         <span>Notes: {(config.notes ?? []).map(note => note.text).join('|')}</span>
         <button
           disabled={disabled}
@@ -411,6 +416,38 @@ it('closes a clean new draft without an unsaved-change prompt', async () => {
     window.history.replaceState({}, '', '/');
   }
 });
+it('a new full launch starts from the stitch duration chosen earlier, in a space without saved defaults', async () => {
+  // 1.8.2 (next click test): the choice reached the quick catalogs but not a new full launch,
+  // because the form only took the remembered value when the space had a defaults profile.
+  const { buildTeamRoute } = await import('../apps/web/src/team/routes');
+  const { catalogDurationPreferenceKey } =
+    await import('../apps/web/src/team/product-catalog/duration-preference');
+  seams.edit = true;
+  const key = catalogDurationPreferenceKey(seams.actor, TEAM)!;
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      finalDurationMode: 'random-centered',
+      customFinalDurationSeconds: 2400,
+      finalDurationRangeSeconds: [1800, 3000]
+    })
+  );
+  const newQuery = { ...query, launchId: 'new', launchTab: 'settings' as const };
+  window.history.replaceState(
+    {},
+    '',
+    buildTeamRoute({ spaceId: TEAM, section: 'launches', query: newQuery })
+  );
+  try {
+    render(<LaunchSpace teamId={TEAM} query={newQuery} />);
+    // The built-in value is the automatic 30-40; the chosen 30-50 must be what the form holds.
+    expect(await screen.findByText('Stitch duration: random-centered 1800-3000')).toBeTruthy();
+  } finally {
+    localStorage.removeItem(key);
+    window.history.replaceState({}, '', '/');
+  }
+  // A full launch form renders through several round trips: over 5 s on a loaded machine.
+}, 30_000);
 it('saves an edited new draft when clicking outside the dialog', async () => {
   const { buildTeamRoute } = await import('../apps/web/src/team/routes');
   seams.edit = true;
@@ -2301,6 +2338,47 @@ it.each(['section', 'outside while saving', 'save failure'] as const)(
   }
 );
 
+it('keeps every typed character of a fast search while the board crossfades (1.8.2)', async () => {
+  const { resetNavigationForTests } = await import('../apps/web/src/lib/navigation');
+  resetNavigationForTests();
+  // As a browser does: the update runs a frame later, after the old picture is taken.
+  const transitions: Promise<void>[] = [];
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  Object.defineProperty(document, 'startViewTransition', {
+    configurable: true,
+    value: (update: () => Promise<void> | void) => {
+      let finish!: () => void;
+      const finished = new Promise<void>(resolve => {
+        finish = resolve;
+      });
+      transitions.push(finished);
+      setTimeout(() => void Promise.resolve(update()).finally(finish), 16);
+      return { finished, ready: Promise.resolve(), updateCallbackDone: finished };
+    }
+  });
+  try {
+    render(<LaunchSpace teamId={TEAM} query={emptyTeamRouteQuery()} />);
+    const box = (await screen.findByRole('searchbox', { name: 'Search' })) as HTMLInputElement;
+    for (const value of ['q', 'qa', 'qa-', 'qa-p', 'qa-pe', 'qa-per', 'qa-perc', 'qa-percy'])
+      fireEvent.change(box, { target: { value } });
+    await waitFor(() =>
+      expect(seams.list).toHaveBeenCalledWith(TEAM, { sort: 'created', search: 'qa-percy' })
+    );
+    // Every crossfade has run its update: none of them may put an older value back.
+    await act(async () => {
+      for (let seen = -1; seen !== transitions.length;) {
+        seen = transitions.length;
+        await Promise.all(transitions);
+      }
+    });
+    expect(box.value).toBe('qa-percy');
+  } finally {
+    Reflect.deleteProperty(document, 'startViewTransition');
+    Reflect.deleteProperty(document, 'visibilityState');
+    resetNavigationForTests();
+  }
+});
+
 it('keeps the date filter and reports where to find a scheduled copy', async () => {
   const { ToastContextOverride } = await import('../apps/web/src/components/toast');
   seams.edit = true;
@@ -2444,6 +2522,32 @@ it('names what is missing instead of a bare «check the value» when sources can
   ).toBeTruthy();
   expect(seams.generate).not.toHaveBeenCalled();
   expect(screen.queryByText('Check the value')).toBeNull();
+});
+
+it('drops «Check these fields» once the named field passes, as its caption does (1.8.2)', async () => {
+  seams.edit = true;
+  seams.realGeneration = true;
+  const config = launchConfig({ originalUrl: 'not a link' });
+  // The autosave stays in flight: the banner must follow the draft, not a later read.
+  seams.save.mockReturnValue(new Promise(() => {}));
+  seams.saveWorkingCopy.mockReturnValue(new Promise(() => {}));
+  seams.detail.mockResolvedValue({
+    ...detail(config.originalUrl),
+    draft: config,
+    expectedSourceSnapshot: null
+  });
+  render(<LaunchSpace teamId={TEAM} query={query} />);
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Generate launch' })).toHaveProperty(
+      'disabled',
+      false
+    )
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Generate launch' }));
+  expect(await screen.findByText('Check these fields: URL.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic URL' }));
+  await waitFor(() => expect(screen.queryByText('Check these fields: URL.')).toBeNull());
+  expect(seams.generate).not.toHaveBeenCalled();
 });
 
 it('correlates a copied regeneration preview with its new request, not the previous generation', async () => {

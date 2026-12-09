@@ -385,6 +385,8 @@ function CatalogStatusDetailsScope({
                     {attempt.failureCode && reasonOf(attempt.failureCode)}
                     {attempt.failureCode && (note || attempt.actualChanges) ? ' ' : ''}
                     {note}
+                    {/* The two sentences each end with a full stop: without a space they ran together. */}
+                    {note && attempt.deliveryVerifiedAt && attempt.actualChanges ? ' ' : ''}
                     {attempt.deliveryVerifiedAt &&
                       attempt.actualChanges &&
                       t('catalogUpdaterActualChanges', {

@@ -186,3 +186,63 @@ it('keeps «Copied» of a result still being made through a refresh and a remoun
   first.unmount();
   forgetPreviewCopies();
 });
+
+// The names shown while a launch generates are the ones the result will carry: the team's
+// template, not the default shape, which has «adv+» whatever the template says (1.8.2, A10).
+it('shows the campaign names of the team template during generation, without adv+ it does not have', () => {
+  const config = launchConfig({ method: 'catalog', advantagePlus: true });
+  const sources = {
+    ...launchSources,
+    schemaVersion: 1 as const,
+    agentRowId: config.agentRowId,
+    offerId: config.offerId,
+    buyerId: config.buyerId,
+    materialId: config.materialId,
+    catalogSettingsVersion: null
+  };
+  const template = [
+    { kind: 'field' as const, field: 'gender' as const },
+    { kind: 'field' as const, field: 'age' as const },
+    { kind: 'text' as const, text: '+' }
+  ];
+  const withDefault = render(<LaunchPendingResult config={config} sources={sources} />);
+  expect(withDefault.container.textContent).toContain('adv+');
+  withDefault.unmount();
+  const withTemplate = render(
+    <LaunchPendingResult config={config} sources={sources} campaignTemplate={template} />
+  );
+  expect(withTemplate.container.textContent).not.toContain('adv+');
+  expect(withTemplate.container.textContent).toContain(
+    `${config.gender.toLowerCase()}${config.age}+`
+  );
+});
+
+it('waits for the catalog name when the template has that block, then shows it in the names', () => {
+  const config = launchConfig({ method: 'catalog' });
+  const sources = {
+    ...launchSources,
+    schemaVersion: 1 as const,
+    agentRowId: config.agentRowId,
+    offerId: config.offerId,
+    buyerId: config.buyerId,
+    materialId: config.materialId,
+    catalogSettingsVersion: null
+  };
+  const template = [
+    { kind: 'text' as const, text: 'C ' },
+    { kind: 'field' as const, field: 'catalogName' as const }
+  ];
+  const view = render(
+    <LaunchPendingResult config={config} sources={sources} campaignTemplate={template} />
+  );
+  expect(screen.queryAllByRole('button', { name: /Copy Campaign name/ })).toHaveLength(0);
+  view.rerender(
+    <LaunchPendingResult
+      config={config}
+      sources={sources}
+      campaignTemplate={template}
+      catalogName="Reserved V2"
+    />
+  );
+  expect(view.container.textContent).toContain('C Reserved V2');
+});

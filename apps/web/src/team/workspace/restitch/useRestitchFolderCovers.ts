@@ -16,6 +16,7 @@
 import { useEffect, useState } from 'react';
 import { RESTITCH_SCREEN_MIME_TYPES, type RestitchSourcesListing } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../../api/team';
+import { isR2Space, spaceMaterialOf, spaceStorageApi } from '../../../api/space-storage';
 import { privateCacheEpoch, registerPrivateCache } from '../../private-cache-scope';
 
 type ListMaterials = (
@@ -54,6 +55,24 @@ export function folderPictures(materials: readonly TeamMaterialSummary[]): strin
     .map(material => material.id);
 }
 
+/*
+ * A folder read in an R2 space says which file is which, not which content it holds: the files
+ * host needs the content id to draw a tile. The explorer's folder page carries it; this listing
+ * does not (and a read says nothing of whether the tile is made yet, so it is asked for by
+ * address, as the pickers do). So the candidates' content is read once, remembered for the tile.
+ * A read that fails leaves the folder with its glyph, never an error.
+ */
+async function teachR2Pictures(teamId: string, pictures: readonly string[]): Promise<void> {
+  if (!isR2Space(teamId)) return;
+  const unknown = pictures.filter(id => !spaceMaterialOf(teamId, id)?.contentId);
+  if (unknown.length === 0) return;
+  try {
+    await spaceStorageApi.readMaterials(teamId, unknown);
+  } catch {
+    /* the glyph stays */
+  }
+}
+
 function keyOf(teamId: string, folderId: string): string {
   return `${privateCacheEpoch()}:${teamId}:${folderId}`;
 }
@@ -70,8 +89,9 @@ function readFolder(
   if (pending) return pending;
   const epoch = privateCacheEpoch();
   const read = list(teamId, folderId)
-    .then(materials => {
+    .then(async materials => {
       const pictures = folderPictures(materials);
+      await teachR2Pictures(teamId, pictures);
       if (epoch === privateCacheEpoch()) mapOf(coversByClient, client).set(key, pictures);
       return pictures;
     })

@@ -5174,11 +5174,60 @@ exactly the lines the migration put in — in the claim, the line
 `catalog_wants_restitch`, the comment marked `20261231760000` and the line
 `and not private.catalog_r2_spare_unserved(p_catalog)` — then drop the predicate. Do not recreate
 the bodies from before: 1.8.2 also changes the claim (20261230660000), and an old body would undo
-that. Roll back `20261231761000` first if it is applied. The script, which refuses when a line is
+that. Roll back `20261231830000` first if it is applied. The script, which refuses when a line is
 not found exactly once, is
 `/Volumes/LaCie/DevData/Soty/fleur/bill-hotfix-20261231760000/rollback-20261231760000.sql`. The
 migration writes no rows, so nothing else is to be put back; the next sync orders a spare for such
 catalogs again.
+
+## 20261231830000 — a person's round of an R2 catalog re-stitches each creative
+
+Adds `round_catalog_id`/`round_segment` to `private.space_catalog_variant_sets` (a set made for a
+catalog's round, no creation intent), the table `private.catalog_r2_slot_swaps`, ten functions
+(`private.catalog_r2_round_*`, `private.queue_catalog_r2_round_sets`,
+`private.confirm_catalog_r2_slot_swap`, `public.service_catalog_r2_slot_swap`), and patches nine
+functions at marked seams (`20261231830000`): `private.queue_restitch_jobs`,
+`public.service_claim_space_catalog_variant`, `private.space_catalog_variant_finalized`,
+`private.claim_catalog_updater_items`, `public.service_catalog_publication_allows_legacy_write`,
+`public.service_begin_catalog_update_write`, `public.service_complete_catalog_update`,
+`private.catalog_video_r2_reconcile`, `public.list_team_catalog_update_profiles`. Undo, in order:
+
+1. Deploy the `catalog-updater` edge from before this change (it asks for a swap only when the
+   function exists).
+2. Cancel the sets still being made (`state = 'canceled'` where `round_catalog_id` is set and no
+   catalog owns them); their files stay as files of the space.
+3. Put each patched seam back as it was, last first, in the bodies as they are now (not bodies
+   saved from before: other migrations change some of these functions too), then drop the ten
+   functions and the swap table. The script, which refuses when a patched fragment is not found
+   exactly once, is
+   `/Volumes/LaCie/DevData/Soty/fleur/bill-hotfix-20261231830000/rollback-20261231830000.sql`.
+4. The two columns may stay. A catalog whose round already swapped keeps its new videos, sets and
+   copies: nothing writes the old ones back.
+
+## 20261231860000 — a deleted launch does not open by its address
+
+Patches one function at a marked seam (`20261231860000`): `private.get_launch_pre_assignment`,
+the innermost body of `public.get_launch`, reads the launch only when `archived_at is null`, so a
+deleted launch (and any result of it) is refused NOT_FOUND. Undo: put the seam back — replace the
+fragment that carries `20261231860000` by the one the migration found, in the body as it is now,
+refusing when it is not found exactly once. The script is
+`/Volumes/LaCie/DevData/Soty/fleur/kingsley-get-launch-860000/rollback-20261231860000.sql`.
+Nothing else: the migration writes no rows, and no edge or web build depends on it.
+
+## 20261231840000 — a growing round of an R2 catalog of one creative re-stitches too
+
+Patches one function of `20261231830000` at a marked seam (`20261231840000`):
+`private.catalog_r2_round_sets_wanted` lets a round that adds products ask for the sets when the
+catalog has one segment. Undo, in order:
+
+1. Deploy the `catalog-updater` edge of `20261231830000` (it refuses a growing swap: 'growth').
+2. Put the seam back: replace the fragment that carries `20261231840000` by the one the migration
+   found, in the body as it is now, refusing when it is not found exactly once. The script is
+   `/Volumes/LaCie/DevData/Soty/fleur/bill-hotfix-20261231840000/rollback-20261231840000.sql`.
+3. Nothing else: the migration writes no rows. A growing round already swapped keeps its new
+   videos and its grown rows. Sets made for a growing round that has not swapped yet wait for the
+   catalog's next person's round, as a set whose round went without it does (20261231830000); the
+   growing round itself goes as before 20261231840000 (old video).
 
 ## 20261231800000 — the catalog manager finds every catalog's video set at once
 
@@ -5223,6 +5272,20 @@ two lines marked `20261231810000` with the original single line
 `if coalesce((a.profile_snapshot->>'restitch')::boolean,false)or not coalesce((a.profile_snapshot->>'growProducts')::boolean,false)then return;end if;`
 and run the body as `create or replace`. Not advised: such a round then fails with
 CATALOG_PUBLICATION_PENDING without end. Growth recipes already written stay valid.
+
+## 20261231850000 — a catalog made with re-stitching on seeds its update profile with re-stitching on
+
+Patches one fragment of the trigger function `private.seed_catalog_update_profile()`: `restitch` is
+seeded true when the space default is true OR the new catalog's settings snapshot carries
+`restitchRequested: true` (written by the drive-ops edge when the catalog was made with re-stitching
+on). Production md5 of `pg_get_functiondef` before: `9876983cf704925ac7261a4de2d61044`, after:
+`43f6cba9d81adca883dc31df8921368b` (replay of the full chain on a disposable database, 2026-12-09;
+the replay's body before the change equals production's). Undo: replace the two lines of the patched
+fragment (the one marked `20261231850000`) with the original single line
+`coalesce(updater.default_restitch, false) and private.catalog_multi_creative_kind(new.material_id) is distinct from 'image'`
+and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
+package. Profiles already seeded keep their value; the key left in settings snapshots is read by
+nothing once the seam is back.
 
 ## 20261231900000 — the admin's list of Soty storage limits with usage, changed in the row
 
