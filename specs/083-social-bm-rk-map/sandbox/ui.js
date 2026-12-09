@@ -418,7 +418,14 @@ function importDone(res, from) {
   const tmp = res?.migrated?.length ?? 0;
   app.done(`Імпортовано з ${from}: ${count(c.socials ?? 0, 'соц', 'соци', 'соців')}, ${count(c.bms ?? 0, 'БМ', 'БМ', 'БМ')}, ${count(c.rks ?? 0, 'РК', 'РК', 'РК')}${tmp ? ` · ${tmp} БМ з тимчасовим ID` : ''}`);
 }
-const importFailText = (err) => `${err.message}${err?.details?.length ? ` ${err.details.slice(0, 3).join('; ')}${err.details.length > 3 ? '…' : ''}` : ''} Дані не змінено.`;
+// Each store detail is a whole sentence with its full stop: joined by a
+// space, the rest counted («Ще 4.»), and «Дані не змінено.» said once.
+function importFailText(err) {
+  const d = err?.details ?? [];
+  const parts = [err.message, ...d.slice(0, 3), d.length > 3 ? `Ще ${d.length - 3}.` : ''];
+  if (!String(err.message).includes('Дані не змінено')) parts.push('Дані не змінено.');
+  return parts.filter(Boolean).join(' ');
+}
 
 // a file picked from the import dialog closes it on success
 let closeImportDialog = null;

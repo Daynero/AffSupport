@@ -5,7 +5,7 @@
 // Each returns true when the store changed, false when the user cancelled —
 // the map reverts a pending drop on false (CONTRACT.md §7).
 
-import { html, raw, count } from './dom.js';
+import { html, raw, count, today } from './dom.js';
 import { icon } from './icons.js';
 import { modal, confirm } from './overlay.js';
 import * as M from './model.js';
@@ -22,6 +22,19 @@ const placeTo = (s, to) => (to.bmId ? `${sName(s, to.socialId)} › ${M.bmShort(
 export function moveLabel(s, prev, rkId) {
   const rk = M.sel.rk(s, rkId) ?? M.sel.rk(prev, rkId);
   return rk ? `${M.sel.rkShort(rk, s)} → ${placeTo(s, { socialId: rk.socialId, bmId: rk.bmId ?? null })}` : '';
+}
+
+// Balance typed in the panel or the table. An empty field clears it: every
+// balance record up to today goes, so the RK reads «—» instead of an older
+// balance coming back unseen. One undo step («Скасувати» in the toast).
+export function setBalance(app, rkId, cents, via) {
+  const s = app.state();
+  const r = M.sel.rk(s, rkId);
+  if (!r || cents === M.sel.balanceOf(s, rkId)) return false;
+  const nm = M.sel.rkShort(r);
+  if (cents != null) return app.act(() => app.store.setBalance(rkId, today(), cents, { via }), `Баланс ${nm}: ${M.money(cents)}`);
+  const days = M.sel.financeOf(s, rkId, { metric: 'balance', to: today() }).map((f) => f.date);
+  return app.act(() => app.store.transact(`Баланс ${nm} очищено`, () => days.forEach((d) => app.store.setBalance(rkId, d, null, { via })), { via }), 'Баланс очищено');
 }
 
 // RK to another BM or straight into a social. Another social → confirmation
