@@ -2222,6 +2222,18 @@ body.has-modal .toast.is-on {
   }
 }
 
+/* JSON as text: export in a frame that blocks downloads, paste on import */
+.json-box {
+  width: 100%;
+  min-height: 160px;
+  max-height: 50dvh;
+  resize: vertical;
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+  white-space: pre;
+  overflow: auto;
+}
+
 /* ---------------------------------------------------------------- one screen
    Map view on a laptop: header, bars, map and legend fit one screen (the
    floor is a MacBook Air, 1440×800). The map takes whatever height is left;
