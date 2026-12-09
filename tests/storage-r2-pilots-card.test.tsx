@@ -374,3 +374,34 @@ it('adds up what everyone holds and what it costs a month, now and if every limi
   expect(value('≈ per month')).toBe('$1.26');
   expect(value('If everything is filled')).toBe('$5.49366 GB');
 });
+
+it('colours the fill apart from the brand: usual, nearly full from 80 %, full from 95 %', async () => {
+  const at = (email: string, gigabytes: number) =>
+    person({
+      user_id: `05319000-0000-4000-8000-0000000001${gigabytes}`,
+      email,
+      used_bytes: String(gigabytes * GB),
+      largest_space_bytes: String(gigabytes * GB)
+    });
+  withUsage([
+    at('half@test.invalid', 50),
+    at('near@test.invalid', 85),
+    at('full@test.invalid', 96)
+  ]);
+  render(<StorageR2PilotsCard />);
+  await screen.findByText('half@test.invalid');
+  const tone = (email: string) =>
+    screen.getByRole('progressbar', { name: `Fill ${email}` }).className;
+  expect(tone('half@test.invalid')).toContain('ui-color-success');
+  expect(tone('near@test.invalid')).toContain('ui-color-warning');
+  expect(tone('full@test.invalid')).toContain('ui-color-error');
+});
+
+it('puts the usual-limit mark under the email, in its own line of the cell', async () => {
+  withUsage([FULL]);
+  render(<StorageR2PilotsCard />);
+  const address = await screen.findByText('almost-full@test.invalid');
+  const cell = address.parentElement!;
+  expect(cell.className).toBe('storage-r2-pilots-email');
+  expect(cell.lastElementChild?.textContent).toBe('usual limit');
+});

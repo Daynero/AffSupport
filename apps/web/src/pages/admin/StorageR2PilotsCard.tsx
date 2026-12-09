@@ -105,10 +105,11 @@ function fillOf(person: Person): number | null {
   return largest / limit;
 }
 
+/** Green, amber, red: the brand's honey is the warning's hue, so the usual fill is not it. */
 function fillColor(share: number): UiColor {
   if (share >= 0.95) return 'error';
   if (share >= 0.8) return 'warning';
-  return 'primary';
+  return 'success';
 }
 
 function sortValue(person: Person, key: SortKey): number | string | null {
@@ -449,7 +450,7 @@ export function StorageR2PilotsCard() {
         <Table
           size="sm"
           className="admin-table storage-r2-pilots-table"
-          columns="minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto"
+          columns="minmax(max-content, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto"
           aria-labelledby={headingId}
         >
           <TableHeader>

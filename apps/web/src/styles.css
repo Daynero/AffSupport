@@ -15907,7 +15907,6 @@ a.history-subject {
   min-width: 1040px;
 }
 
-.storage-r2-pilots-email,
 .storage-r2-pilots-fill,
 .storage-r2-pilots-actions {
   display: flex;
@@ -15916,9 +15915,10 @@ a.history-subject {
   min-width: 0;
 }
 
-.storage-r2-pilots-email > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.storage-r2-pilots-email {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
 }
 
 .storage-r2-pilots-fill .ui-progress {
