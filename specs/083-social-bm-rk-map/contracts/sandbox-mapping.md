@@ -16,7 +16,10 @@
 | `markEvents` | `team_account_agent_mark_events` | |
 | `structureEvents` | `team_account_structure_events` | назви `kind` різняться, див. нижче |
 | `purchase {…, items}` | `team_account_purchases` + `team_account_purchase_items` | партія = ≥2 items |
-| `shops`, `accountTypes` | `team_account_shops`, `team_account_types` | |
+| `shops`, `accountTypes`, `purchase.accountTypeId` | `team_account_shops`, `team_account_purchase_types`, `purchase_type_id` | «Тип покупки» в UI. У пісочниці ключі лишились `accountType*` (v1.7) |
+| `purchase.order` (один рядок, ≤ 300) | `order_ref` («Замовлення», один рядок, 1–500) | **Різниця меж**: пісочниця 300, продукт 500 (довгі партнерські посилання). Імпорт пісочниця → продукт без втрат; у зворотний бік пісочниця не обрізає: посилання понад 300 іде в `sellerNote`, як у міграції v1.7 |
+| `purchase.sellerNote` (≤ 20 000 кодових точок) | `team_account_purchase_seller_data` (шифротекст, `text_length` ≤ 20 000, R21) | Межа й нормалізація однакові. У пісочниці — відкритий текст у localStorage: лише вигадані дані, справжні паролі не вставляти. `sel.sellerNoteOf` ↔ читання через `account-seller-data` за `purchaseId` (партія — один текст) |
+| `purchase.note` (до v1.7) | нема | Коротку нотатку покупки прибрано в обох: вільний текст — «Дані від продавця» |
 | `finance [{rkId, date, metric, amountCents}]` | `team_agent_finance_values` (USD) | |
 
 ## Дії
@@ -34,7 +37,7 @@
 | селфі / працює | `set_team_account_access_state` |
 | архів / відновити соц | `set_team_account_archived` (038, розширено) |
 | покупка | `upsert_team_account_purchase`, `remove_team_account_purchase_item` |
-| магазин / тип одним рядком | `ensure_team_account_shop`, `ensure_team_account_type` |
+| магазин / тип одним рядком | `ensure_team_account_shop`, `ensure_team_account_purchase_type` |
 | скасування (undo) | у продукті — зворотна дія з новим `request_id`; окремого журналу undo нема |
 
 ## Що змінюється при перенесенні

@@ -134,7 +134,7 @@ function checkBmName(v) {
   if (clen(n) > NAME_MAX) fail('NAME_TOO_LONG', `Назва довша за ${NAME_MAX} символів.`);
   return n;
 }
-const LIMITS = { note: 1000, externalId: 200, tag: 60, markText: 300, runText: 300, orderRef: 100, site: 300, url: 2000, warrantyDays: 3650 };
+const LIMITS = { note: 1000, externalId: 200, tag: 60, markText: 300, runText: 300, order: 300, sellerNote: 20000, site: 300, warrantyDays: 3650 };
 function checkText(v, max = LIMITS.note, label = 'Нотатка') {
   const t = String(v ?? '').trim();
   if (clen(t) > max) fail('INVALID_VALUE', `${label}: не довше за ${max} символів.`);
@@ -619,6 +619,8 @@ export const sel = Object.freeze({
   balanceOf,
   sumFinance,
   purchaseOf,
+  // «Дані від продавця» of the purchase a social, a BM or an RK belongs to ('' if none).
+  sellerNoteOf: (s, kind, id) => purchaseOf(s, kind, id)?.sellerNote ?? '',
   purchaseShare,
   historyOf,
   bmNameTaken,
@@ -641,6 +643,7 @@ export const sel = Object.freeze({
 const T = {
   id: (v) => (typeof v === 'string' && v ? v : undefined),
   str: (v) => (v == null ? '' : typeof v === 'string' ? v : undefined),
+  strMax: (n) => (v) => (v == null ? '' : typeof v === 'string' && clen(v) <= n ? v : undefined),
   strN: (v) => (v == null ? null : typeof v === 'string' ? v : undefined),
   name: (v) => (typeof v === 'string' && normName(v) && clen(normName(v)) <= NAME_MAX ? normName(v) : undefined),
   nameOpt: (v) => (v == null ? '' : typeof v === 'string' && clen(normName(v)) <= NAME_MAX ? normName(v) : undefined),
@@ -669,7 +672,7 @@ const SPEC = {
   rks: { id: T.id, name: T.rkName, externalId: T.str, note: T.str, socialId: T.id, bmId: (v) => (v == null ? null : T.id(v)), mark: T.en(null, 'disabled', 'inactive'), markReason: T.en(null, 'ban', 'restricted', 'stopped', 'other'), markText: T.str, markAt: T.isoN, busy: T.bool, tags: T.strs, archivedAt: T.isoN, sortRank: T.num, createdAt: T.iso, createdBy: T.strN },
   runs: { id: T.id, rkId: T.id, text: T.str, marker: T.en('', ...RUN_MARKERS), active: T.bool, startedAt: T.iso, startedBy: T.strN, endedAt: T.isoN, endedBy: T.strN },
   finance: { id: T.id, rkId: T.id, date: T.date, metric: T.en('balance', 'topup', 'spend'), amountCents: T.int },
-  purchases: { id: T.id, shopId: (v) => (v == null ? null : T.id(v)), priceCents: T.intN, currency: (v) => (v == null ? null : typeof v === 'string' && /^[A-Z]{3}$/.test(v) ? v : undefined), url: T.str, purchasedOn: T.dateN, orderRef: T.str, warrantyDays: T.intN, accountTypeId: (v) => (v == null ? null : T.id(v)), note: T.str, items: T.items, createdAt: T.iso },
+  purchases: { id: T.id, shopId: (v) => (v == null ? null : T.id(v)), priceCents: T.intN, currency: (v) => (v == null ? null : typeof v === 'string' && /^[A-Z]{3}$/.test(v) ? v : undefined), order: T.strMax(LIMITS.order), purchasedOn: T.dateN, warrantyDays: T.intN, accountTypeId: (v) => (v == null ? null : T.id(v)), sellerNote: T.strMax(LIMITS.sellerNote), items: T.items, createdAt: T.iso },
   shops: { id: T.id, name: T.name, site: T.str, note: T.str, createdAt: T.iso },
   accountTypes: { id: T.id, name: T.name, createdAt: T.iso },
   markEvents: { id: T.id, rkId: T.id, from: T.en(null, 'disabled', 'inactive'), to: T.en(null, 'disabled', 'inactive'), reason: T.en(null, 'ban', 'restricted', 'stopped', 'other'), text: T.str, at: T.iso, by: T.strN },
@@ -678,6 +681,28 @@ const SPEC = {
 const DEFAULTS = { socials: { accessState: 'working' }, runs: { marker: '' } };
 const EVENT_KINDS = ['rk_moved', 'rk_archived', 'rk_restored', 'access_added', 'access_removed', 'display_moved', 'bm_transferred', 'bm_created', 'bm_deleted', 'selfie_set', 'selfie_cleared', 'social_archived', 'social_restored'];
 const EVENT_FIELDS = { rkId: T.id, bmId: T.id, socialId: T.id, fromSocialId: T.id, toSocialId: T.id, fromBmId: (v) => (v == null ? null : T.id(v)), toBmId: (v) => (v == null ? null : T.id(v)), rkIds: T.strs, archivedBmIds: T.strs, moves: T.moves, name: T.str };
+
+// Until v1.7 a purchase had a link, an order number and a short note. Now:
+// one `order` line (a number or a link, the UI tells them apart) and
+// `sellerNote`, what the seller sent. Both link and number → the link stays
+// the order, the number moves to the seller's data.
+function legacyPurchase(row) {
+  if (!row || typeof row !== 'object' || 'order' in row || 'sellerNote' in row) return row;
+  if (!('url' in row) && !('orderRef' in row) && !('note' in row)) return row;
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
+  const url = str(row.url);
+  const ref = str(row.orderRef);
+  const extra = [];
+  let order = '';
+  if (url && clen(url) <= LIMITS.order) {
+    order = url;
+    if (ref) extra.push(`Замовлення: ${ref}`);
+  } else {
+    order = ref.slice(0, LIMITS.order);
+    if (url) extra.push(url);
+  }
+  return { ...row, order, sellerNote: [str(row.note), ...extra].filter(Boolean).join('\n') };
+}
 
 function normalize(raw) {
   const problems = [];
@@ -691,6 +716,7 @@ function normalize(raw) {
     }
     const spec = SPEC[t];
     s[t] = rows.map((row, i) => {
+      if (t === 'purchases') row = legacyPurchase(row);
       if (!row || typeof row !== 'object') {
         problems.push(`${t}[${i}]: не запис.`);
         return null;
@@ -715,7 +741,8 @@ function normalize(raw) {
         let v = row[f];
         if (v === undefined && DEFAULTS[t]?.[f] !== undefined) v = DEFAULTS[t][f];
         const c = check(v);
-        if (c === undefined) problems.push(`${t}[${i}].${f}: некоректне значення${v === undefined ? ' (немає поля)' : ''}.`);
+        if (c === undefined && t === 'purchases' && f === 'sellerNote' && typeof v === 'string') problems.push(`Покупка ${row.id}: дані від продавця довші за 20 000 символів.`);
+        else if (c === undefined) problems.push(`${t}[${i}].${f}: некоректне значення${v === undefined ? ' (немає поля)' : ''}.`);
         out[f] = c;
       }
       return out;
@@ -971,7 +998,15 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
   }
 
   /* ---- purchase fields */
-  const PURCHASE_KEYS = ['shopId', 'shopName', 'priceCents', 'currency', 'url', 'purchasedOn', 'orderRef', 'warrantyDays', 'accountTypeId', 'accountTypeName', 'note'];
+  // `url`, `orderRef`, `note` — the names before v1.7, still accepted: they fill `order` and `sellerNote`.
+  const PURCHASE_KEYS = ['shopId', 'shopName', 'priceCents', 'currency', 'order', 'purchasedOn', 'warrantyDays', 'accountTypeId', 'accountTypeName', 'sellerNote', 'url', 'orderRef', 'note'];
+  const oneLine = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+  // What the seller sent: many lines, pasted from files. Line ends unified, the tail trimmed.
+  function checkSellerNote(v) {
+    const t = String(v ?? '').replace(/\r\n?/g, '\n').replace(/^\s*\n/, '').replace(/\s+$/, '');
+    if (clen(t) > LIMITS.sellerNote) fail('INVALID_VALUE', 'Дані від продавця — до 20 000 символів.');
+    return t;
+  }
   function purchaseFields(d, fields) {
     allowOnly(fields, PURCHASE_KEYS);
     const out = {};
@@ -986,12 +1021,8 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       if (c && !/^[A-Z]{3}$/.test(c)) fail('INVALID_CURRENCY');
       out.currency = c || null;
     }
-    if (has('url')) {
-      const u = String(fields.url ?? '').trim();
-      if (u && !/^https?:\/\/[^\s]+\.[^\s]+/i.test(u)) fail('INVALID_URL');
-      if (clen(u) > LIMITS.url) fail('INVALID_VALUE', `Посилання: не довше за ${LIMITS.url} символів.`);
-      out.url = u;
-    }
+    if (has('order')) out.order = checkText(oneLine(fields.order), LIMITS.order, 'Замовлення');
+    else if (has('url') || has('orderRef')) out.order = checkText(oneLine(fields.url) || oneLine(fields.orderRef), LIMITS.order, 'Замовлення');
     if (has('purchasedOn')) {
       const v = fields.purchasedOn || null;
       if (v != null && (!isDate(v) || v > d.today)) fail('INVALID_DATE');
@@ -1002,11 +1033,11 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       if (w != null && (!Number.isInteger(w) || w < 0 || w > LIMITS.warrantyDays)) fail('INVALID_WARRANTY', `Гарантія — ціле число днів від 0 до ${LIMITS.warrantyDays}.`);
       out.warrantyDays = w ?? null;
     }
-    if (has('orderRef')) out.orderRef = checkText(fields.orderRef, LIMITS.orderRef, 'Номер замовлення');
-    if (has('note')) out.note = checkText(fields.note);
+    if (has('sellerNote')) out.sellerNote = checkSellerNote(fields.sellerNote);
+    else if (has('note')) out.sellerNote = checkSellerNote(fields.note);
     return out;
   }
-  const BLANK_PURCHASE = { shopId: null, priceCents: null, currency: null, url: '', purchasedOn: null, orderRef: '', warrantyDays: null, accountTypeId: null, note: '' };
+  const BLANK_PURCHASE = { shopId: null, priceCents: null, currency: null, order: '', purchasedOn: null, warrantyDays: null, accountTypeId: null, sellerNote: '' };
   // Toasts name a cabinet the way the map does: the short form of its ID.
   function targetName(d, t) {
     if (!t || typeof t !== 'object' || !Object.hasOwn(KIND_TABLE, t.kind) || typeof t.id !== 'string') fail('INVALID_VALUE', 'Ціль покупки — { kind: "social" | "bm" | "rk", id }.');
@@ -1744,7 +1775,7 @@ function buildDemo(size, now) {
   const types = {};
   const type = (name) => (types[name] ||= (s.accountTypes.push({ id: id('type'), name, createdAt: at(70) }), s.accountTypes[s.accountTypes.length - 1].id));
   const purchase = (items, f) => {
-    s.purchases.push({ id: id('pur'), shopId: null, priceCents: null, currency: 'USD', url: '', purchasedOn: null, orderRef: '', warrantyDays: null, accountTypeId: null, note: '', ...f, items, createdAt: at(f.daysAgo ?? 30) });
+    s.purchases.push({ id: id('pur'), shopId: null, priceCents: null, currency: 'USD', order: '', purchasedOn: null, warrantyDays: null, accountTypeId: null, sellerNote: '', ...f, items, createdAt: at(f.daysAgo ?? 30) });
     delete s.purchases[s.purchases.length - 1].daysAgo;
   };
   const fin = (rk, daysAgo, metric, cents) => {
@@ -1820,7 +1851,7 @@ function buildDemo(size, now) {
       const lifeDays = kind === 'off' ? Math.min(bought, Math.round(l0 + rnd() * (l1 - l0))) : bought;
       const ran = kind === 'on' || kind === 'off' || rnd() < 0.3;
       const r = rkLife(soc, b, adId(), { bought, created: bought, life: lifeDays, ran, mark: kind === 'off' ? 'disabled' : kind === 'idle' ? 'inactive' : null, reason: kind === 'off' ? (rnd() < 0.7 ? 'ban' : 'restricted') : null, spendTotal: ran ? Math.round(lifeDays * (2000 + rnd() * 4000)) : 0, balance: Math.round(rnd() * 20000), conflict: kind === 'off' && rnd() < 0.1 });
-      if (rnd() < 0.85) purchase([{ kind: 'rk', id: r.id }], { shopId: shop(sh), priceCents: Math.round(price * (0.85 + rnd() * 0.3)), purchasedOn: day(bought), warrantyDays: war, accountTypeId: type(['Автореги', 'Фарм', 'Кінг'][Math.floor(rnd() * 3)]), daysAgo: bought, orderRef: 'ORD-' + (5000 + k) });
+      if (rnd() < 0.85) purchase([{ kind: 'rk', id: r.id }], { shopId: shop(sh), priceCents: Math.round(price * (0.85 + rnd() * 0.3)), purchasedOn: day(bought), warrantyDays: war, accountTypeId: type(['Автореги', 'Фарм', 'Кінг'][Math.floor(rnd() * 3)]), daysAgo: bought, order: 'ORD-' + (5000 + k) });
     };
     const big = socs[0];
     for (let i = 0; i < 4; i++) {
@@ -1873,7 +1904,7 @@ function buildDemo(size, now) {
       const spendTotal = ran ? Math.round(life * (sh ? sh[4] : 3000) * (0.6 + rnd() * 0.8)) : 0;
       const r = rkLife(soc, b, adId(), { bought, created: bought, life, ran: ran && t !== 'idle' && t !== 'free' ? true : ran && t === 'free' ? false : ran, mark: off ? 'disabled' : t === 'idle' ? 'inactive' : null, reason: early ? 'ban' : off ? (rnd() < 0.8 ? 'ban' : 'restricted') : null, conflict: t === 'offw', spendTotal, balance: off ? Math.round(1000 + rnd() * 11000) : Math.round(rnd() * 20000) });
       if (sh) {
-        const f = { shopId: shop(sh[0], `https://${sh[6]}.example`), priceCents: Math.round(sh[1] * (0.85 + rnd() * 0.3)), purchasedOn: day(bought), warrantyDays: sh[2], accountTypeId: type(sh[5]), url: `https://${sh[6]}.example/order/${7000 + num}`, orderRef: `#${7000 + num}`, daysAgo: bought };
+        const f = { shopId: shop(sh[0], `https://${sh[6]}.example`), priceCents: Math.round(sh[1] * (0.85 + rnd() * 0.3)), purchasedOn: day(bought), warrantyDays: sh[2], accountTypeId: type(sh[5]), order: num % 3 ? `https://${sh[6]}.example/order/${7000 + num}` : `#${7000 + num}`, daysAgo: bought };
         if (pick === 'C' && !eurDone && !off) {
           eurDone = true;
           f.currency = 'EUR';
@@ -1884,11 +1915,11 @@ function buildDemo(size, now) {
     }
   }
   // An uneven batch: three cabinets for $100.00 → 33.34 + 33.33 + 33.33.
-  if (batchA.length >= 2) purchase(batchA.map((r) => ({ kind: 'rk', id: r.id })), { shopId: shop('Магазин А'), priceCents: 10000, purchasedOn: day(Math.max(...batchA.map((r) => Math.round((now - Date.parse(r.createdAt)) / dayMs)))), warrantyDays: 3, accountTypeId: type('Автореги'), orderRef: 'A-BATCH-1', url: 'https://shop-a.example/order/A-BATCH-1', note: 'Партія з трьох', daysAgo: 20 });
+  if (batchA.length >= 2) purchase(batchA.map((r) => ({ kind: 'rk', id: r.id })), { shopId: shop('Магазин А'), priceCents: 10000, purchasedOn: day(Math.max(...batchA.map((r) => Math.round((now - Date.parse(r.createdAt)) / dayMs)))), warrantyDays: 3, accountTypeId: type('Автореги'), order: 'https://shop-a.example.com/order/A-BATCH-1', sellerNote: 'Партія з трьох кабінетів.\nПошта акаунта: farm.batch17@example.com\nІнвайт у кабінети: https://shop-a.example.com/invite/A-BATCH-1\nЗаміна протягом 3 днів, якщо бан до першого запуску.', daysAgo: 20 });
   // Purchases on a BM and on a social, and one in another currency.
-  purchase([{ kind: 'bm', id: B.alpha.id }], { shopId: shop('Магазин В'), priceCents: 14000, purchasedOn: day(60), warrantyDays: 14, accountTypeId: type('Кінг'), orderRef: '#BM-1', url: 'https://shop-v.example/order/BM-1', daysAgo: 60 });
+  purchase([{ kind: 'bm', id: B.alpha.id }], { shopId: shop('Магазин В'), priceCents: 14000, purchasedOn: day(60), warrantyDays: 14, accountTypeId: type('Кінг'), order: '#BM-1', sellerNote: 'ID БМ: 284019553310721\nІнвайт адміна: https://business.example.com/invitation/?token=demo-4f7a91\nІнвайт діє 30 днів.\nПошта для прийняття: king.alpha@example.com', daysAgo: 60 });
   purchase([{ kind: 'bm', id: B.beta.id }], { shopId: shop('Магазин Б'), priceCents: 6500, purchasedOn: day(58), warrantyDays: 7, daysAgo: 58 });
-  purchase([{ kind: 'social', id: ihor.id }], { shopId: shop('Магазин Євро'), priceCents: 4500, currency: 'EUR', purchasedOn: day(70), warrantyDays: 10, accountTypeId: type('Фарм'), note: 'Куплено в євро', daysAgo: 70 });
+  purchase([{ kind: 'social', id: ihor.id }], { shopId: shop('Магазин Євро'), priceCents: 4500, currency: 'EUR', purchasedOn: day(70), warrantyDays: 10, accountTypeId: type('Фарм'), sellerNote: 'Профіль: https://social.example.com/profile/ihor-demo\nПошта: ihor.demo@example.com\nКуплено в євро. Селфі-перевірку проходив продавець, документи на те саме ім\'я.', daysAgo: 70 });
   return finish(s);
 
   function referenceSet() {
@@ -1907,21 +1938,21 @@ function buildDemo(size, now) {
     const a1 = mk(ref, 'a1', { created: 38, life: 2, ran: true, mark: 'disabled', reason: 'ban', spendTotal: 400, balance: 600 });
     const a2 = mk(ref, 'a2', { created: 38, life: 5, ran: true, mark: 'disabled', reason: 'ban', spendTotal: 1200, balance: 0 });
     const a3 = mk(ref, 'a3', { created: 38, ran: true, spendTotal: 4000, balance: 2500 });
-    purchase([a1, a2, a3].map((r) => ({ kind: 'rk', id: r.id })), { shopId: A, priceCents: 3000, purchasedOn: day(38), warrantyDays: 7, accountTypeId: tA, orderRef: 'A-1', url: 'https://shop-a.example/order/A-1', daysAgo: 38 });
+    purchase([a1, a2, a3].map((r) => ({ kind: 'rk', id: r.id })), { shopId: A, priceCents: 3000, purchasedOn: day(38), warrantyDays: 7, accountTypeId: tA, order: 'https://shop-a.example/order/A-1', daysAgo: 38 });
     // Магазин Б, партія B-1: $100 for three (uneven: 33.34 + 33.33 + 33.33), 34 days ago, warranty 30.
     const b1 = mk(ref, 'b1', { created: 34, life: 20, ran: true, mark: 'disabled', reason: 'ban', spendTotal: 10000, balance: 3500 });
     const b2 = mk(ref, 'b2', { created: 34, ran: true, spendTotal: 16000, balance: 4000 });
     const b3 = mk(ref, 'b3', { created: 34, ran: false, balance: 5000 });
-    purchase([b1, b2, b3].map((r) => ({ kind: 'rk', id: r.id })), { shopId: Bs, priceCents: 10000, purchasedOn: day(34), warrantyDays: 30, accountTypeId: tB, orderRef: 'B-1', url: 'https://shop-b.example/order/B-1', daysAgo: 34 });
+    purchase([b1, b2, b3].map((r) => ({ kind: 'rk', id: r.id })), { shopId: Bs, priceCents: 10000, purchasedOn: day(34), warrantyDays: 30, accountTypeId: tB, order: 'https://shop-b.example/order/B-1', daysAgo: 34 });
     // Магазин В: c1 in EUR, restricted (not a ban); c2 banned outside warranty.
     const c1 = mk(null, 'c1', { created: 29, life: 12, ran: true, mark: 'disabled', reason: 'restricted', spendTotal: 3000, balance: 800 });
-    purchase([{ kind: 'rk', id: c1.id }], { shopId: C, priceCents: 1500, currency: 'EUR', purchasedOn: day(29), warrantyDays: 0, accountTypeId: tC, orderRef: 'C-1', url: 'https://shop-v.example/order/C-1', daysAgo: 29 });
+    purchase([{ kind: 'rk', id: c1.id }], { shopId: C, priceCents: 1500, currency: 'EUR', purchasedOn: day(29), warrantyDays: 0, accountTypeId: tC, order: 'C-1', daysAgo: 29 });
     const c2 = mk(null, 'c2', { created: 25, life: 9, ran: true, mark: 'disabled', reason: 'ban', spendTotal: 4500, balance: 1200 });
-    purchase([{ kind: 'rk', id: c2.id }], { shopId: C, priceCents: 2000, purchasedOn: day(25), warrantyDays: 3, accountTypeId: tC, orderRef: 'C-2', url: 'https://shop-v.example/order/C-2', daysAgo: 25 });
+    purchase([{ kind: 'rk', id: c2.id }], { shopId: C, priceCents: 2000, purchasedOn: day(25), warrantyDays: 3, accountTypeId: tC, order: 'https://shop-v.example/order/C-2', daysAgo: 25 });
     // d1: no purchase at all.
     mk(null, 'd1', { created: 15, ran: true, spendTotal: 2000, balance: 1000 });
     // A purchase on the BM itself.
-    purchase([{ kind: 'bm', id: ref.id }], { shopId: Bs, priceCents: 5000, purchasedOn: day(34), warrantyDays: 7, accountTypeId: tB, orderRef: 'BM-REF', daysAgo: 34 });
+    purchase([{ kind: 'bm', id: ref.id }], { shopId: Bs, priceCents: 5000, purchasedOn: day(34), warrantyDays: 7, accountTypeId: tB, order: 'BM-REF', daysAgo: 34 });
     return s;
   }
 

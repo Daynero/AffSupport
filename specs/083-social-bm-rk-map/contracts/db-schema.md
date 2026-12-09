@@ -153,7 +153,7 @@ create table public.team_account_shops (
 );
 create unique index team_account_shops_name_idx on public.team_account_shops (team_id, lower(name));
 
-create table public.team_account_types (
+create table public.team_account_purchase_types (
   id uuid primary key default gen_random_uuid(),
   team_id uuid not null references public.teams on delete cascade,
   name text not null check (char_length(btrim(name)) between 1 and 60 and name = btrim(name)),
@@ -161,20 +161,19 @@ create table public.team_account_types (
   created_at timestamptz not null default now(),
   unique (id, team_id)
 );
-create unique index team_account_types_name_idx on public.team_account_types (team_id, lower(name));
+create unique index team_account_purchase_types_name_idx on public.team_account_purchase_types (team_id, lower(name));
 
 create table public.team_account_purchases (
   id uuid primary key default gen_random_uuid(),
   team_id uuid not null references public.teams on delete cascade,
   shop_id uuid,
-  account_type_id uuid,
+  purchase_type_id uuid,
   price_cents bigint check (price_cents is null or price_cents between 0 and 99999999999),
   currency text check (currency is null or currency ~ '^[A-Z]{3}$'),
-  url text check (url is null or (char_length(url) <= 500 and url ~ '^https://')),
   purchased_on date,
-  order_ref text check (order_ref is null or char_length(order_ref) between 1 and 120),
+  -- «Замовлення»: номер або посилання, одне поле (рішення власника 09.12)
+  order_ref text check (order_ref is null or (char_length(btrim(order_ref)) between 1 and 500 and order_ref = btrim(order_ref) and order_ref !~ '[\r\n]')),
   warranty_days integer check (warranty_days is null or warranty_days between 0 and 365),
-  note text check (note is null or char_length(note) between 1 and 500),
   source text not null default 'manual' check (source in ('manual','scanner')),
   version bigint not null default 1 check (version > 0),
   created_by uuid not null references auth.users on delete restrict,
@@ -185,7 +184,7 @@ create table public.team_account_purchases (
   unique (id, team_id),
   -- Postgres 15+: обнуляємо лише посилання, team_id лишається
   foreign key (shop_id, team_id) references public.team_account_shops (id, team_id) on delete set null (shop_id),
-  foreign key (account_type_id, team_id) references public.team_account_types (id, team_id) on delete set null (account_type_id)
+  foreign key (purchase_type_id, team_id) references public.team_account_purchase_types (id, team_id) on delete set null (purchase_type_id)
 );
 
 create table public.team_account_purchase_items (
@@ -209,6 +208,41 @@ commit;
 ```
 
 **Увага до гейту.** Прямого `select` на `team_account_purchases` нема ні для кого: ціна читається лише через RPC з гейтом фінансів (R15).
+
+### Дані від продавця (R21) — у тій самій міграції B
+
+```sql
+create table public.team_account_purchase_seller_data (
+  purchase_id uuid primary key,
+  team_id uuid not null references public.teams on delete cascade,
+  -- AES-256-GCM, шифрує Edge Function account-seller-data; відкритого тексту в базі нема
+  ciphertext bytea not null check (octet_length(ciphertext) between 29 and 131072),
+  key_version smallint not null check (key_version > 0),
+  text_length integer not null check (text_length between 1 and 20000),
+  version bigint not null default 1 check (version > 0),
+  updated_by uuid references auth.users on delete set null,
+  updated_at timestamptz not null default now(),
+  foreign key (purchase_id, team_id) references public.team_account_purchases (id, team_id) on delete cascade
+);
+
+create table public.team_account_seller_data_reads (
+  id bigint generated always as identity primary key,
+  purchase_id uuid not null,
+  team_id uuid not null references public.teams on delete cascade,
+  user_id uuid references auth.users on delete set null,
+  read_at timestamptz not null default now(),
+  foreign key (purchase_id, team_id) references public.team_account_purchases (id, team_id) on delete cascade
+);
+create index team_account_seller_data_reads_purchase_idx on public.team_account_seller_data_reads (team_id, purchase_id, read_at desc);
+
+alter table public.team_account_purchase_seller_data enable row level security;
+alter table public.team_account_purchase_seller_data force row level security;
+alter table public.team_account_seller_data_reads enable row level security;
+alter table public.team_account_seller_data_reads force row level security;
+revoke all on public.team_account_purchase_seller_data, public.team_account_seller_data_reads from public, anon, authenticated;
+-- Жодної RPC для authenticated, що віддає ciphertext. Пише й читає лише service_role з функції account-seller-data.
+-- Ретенція журналу: cron soty-seller-data-reads-retention, 180 днів.
+```
 
 ## Міграція C — `<ts>_account_bm_functions.sql`
 
@@ -234,5 +268,6 @@ commit;
 - `account-bm-display.test.sql` — показ: один `display_moved`, нуль `team_agent_transfer_events`, суми не змінились, фінанси v2 групують за новим соцом, `AGENT_ID_CONFLICT` нічого не пише.
 - `account-bm-archive.test.sql` — архів із резервом і без; undo повертає показ; конфлікт після зміни БМ.
 - `account-bm-locking.test.sql` — порядок блокувань, конкурентні переноси (перший виграє, другий — `VERSION_CONFLICT`).
-- `account-purchases.test.sql` — гейт ціни, партія (сума часток = ціна), каскад, осиротіла покупка.
+- `account-purchases.test.sql` — гейт ціни, партія (сума часток = ціна), каскад, осиротіла покупка; «Замовлення» до 500 символів.
+- `account-seller-data.test.sql` — `authenticated` не читає й не пише обидві таблиці напряму; гейт `check_team_account_seller_data_access` (view → ні; edit без `finance` → ні; edit з `finance` → так; не учасник → ні); каскад з покупкою й останнім елементом; у `analytics_events` і `team_account_structure_events` нема тексту; ретенція журналу.
 - `account-bm-migration.test.sql` — SC-001, `task_cleanup_coverage_verified()` = true.

@@ -117,7 +117,7 @@ free      — інакше
 
 Посилання без FK очищаються функціями видалення 038 (`accounts_destructive_delete`), щоб видалений РК не лишав слідів (приватність).
 
-### Довідники — `team_account_shops`, `team_account_types` (нові)
+### Довідники — `team_account_shops`, `team_account_purchase_types` (нові)
 
 | Поле | Правило |
 |---|---|
@@ -133,18 +133,36 @@ free      — інакше
 |---|---|---|
 | `id`, `team_id` | | |
 | `shop_id` | uuid null | FK on delete set null |
-| `account_type_id` | uuid null | FK on delete set null |
+| `purchase_type_id` | uuid null | FK on delete set null |
 | `price_cents` | bigint null | 0 … 99 999 999 999 |
 | `currency` | text null | `^[A-Z]{3}$`; обов'язкова, якщо є ціна |
-| `url` | text null | 1–500, `https://…` |
 | `purchased_on` | date null | не в майбутньому (за часовим поясом запиту) |
-| `order_ref` | text null | 1–120 |
+| `order_ref` | text null | «Замовлення»: один рядок (без переносів), номер або посилання, 1–500 символів. Посилання `https://…` UI робить клікабельним (одне поле замість «посилання» й «номер замовлення»). Пісочниця: `order` ≤ 300 |
 | `warranty_days` | integer null | 0–365 |
-| `note` | text null | 1–500 |
 | `source` | text not null default `'manual'` | `'manual'` \| `'scanner'` (084) |
 | `version`, `created_by`, `created_at`, `updated_by`, `updated_at` | | |
 
-Жодне поле не обов'язкове (FR-023). Покупка без елементів не існує: функція видаляє її разом з останнім елементом.
+Жодне поле не обов'язкове (FR-023). Короткої нотатки покупки нема: вільний текст — «Дані від продавця» (нижче), як `sellerNote` пісочниці v1.7. Покупка без елементів не існує: функція видаляє її разом з останнім елементом.
+
+### Дані від продавця — `team_account_purchase_seller_data` (нова, R21)
+
+| Поле | Тип | Правило |
+|---|---|---|
+| `purchase_id` | uuid pk | FK `(purchase_id, team_id) → team_account_purchases` **on delete cascade** — зникає з покупкою |
+| `team_id` | uuid not null | |
+| `ciphertext` | bytea not null | AES-256-GCM: `nonce ‖ шифротекст ‖ тег`, ≤ 128 КБ. AAD = `team_id ‖ purchase_id` — шифротекст не перенести в інший рядок |
+| `key_version` | smallint not null | версія ключа з `SELLER_DATA_KEYS` (ротація без простою) |
+| `text_length` | integer not null | 1–20 000 кодових точок відкритого тексту (після нормалізації: кінці рядків → `\n`, хвіст обрізано, як `sellerNote` пісочниці); єдине, що видно без розшифрування |
+| `version` | bigint not null default 1 | CAS |
+| `updated_by`, `updated_at` | | |
+
+Відкритого тексту в базі нема ніде: ні в колонках, ні в історії, ні в `analytics_events`. Шифрує й розшифровує лише функція `account-seller-data` (R21). Порожній текст = рядка нема.
+
+### Журнал переглядів — `team_account_seller_data_reads` (нова, лише додавання)
+
+`purchase_id`, `team_id`, `user_id`, `read_at`. Без вмісту. Ретенція 180 днів (cron). Каскад з покупкою.
+
+Обидві таблиці — `team_*`, тому з тригером прибирання вкладень (R14, `task_cleanup_reference_fence`).
 
 ### Елемент покупки — `team_account_purchase_items` (нова)
 
@@ -237,6 +255,7 @@ FK `display_account_id` — `on delete restrict`. Функція видален�
 | Бачити поля покупки без ціни | Так | Так | Ні |
 | Бачити ціни, режим «Аналітика» | Так, якщо тариф має `finance` | Так, якщо тариф має `finance` | Ні |
 | Змінювати покупки, довідники | Ні | Так | Ні |
+| Бачити й змінювати «Дані від продавця» | Ні | Так, якщо тариф має `finance` | Ні |
 
 Усі нові таблиці: RLS увімкнено й примусово, `revoke all` від `public, anon, authenticated`. Читання — лише через RPC (`security definer`, `set search_path = ''`, повні імена). Прямого `select` на покупки нема, щоб ціна не втекла повз гейт.
 

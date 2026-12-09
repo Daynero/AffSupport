@@ -71,15 +71,15 @@ function teamAccountBmReach(bm, socials): { kind: 'shown' } | { kind: 'via'; acc
 interface TeamAccountPurchase {
   id: string;
   shopId: string | null;
-  accountTypeId: string | null;
+  purchaseTypeId: string | null;
   priceCents: number | null;      // null, якщо гейт фінансів не пройдено
   currency: string | null;
   priceVisible: boolean;          // false → ціни приховано правами, не «нема»
-  url: string | null;
   purchasedOn: string | null;     // YYYY-MM-DD
-  orderRef: string | null;
+  orderRef: string | null;         // «Замовлення»: номер або посилання (1–500)
   warrantyDays: number | null;
-  note: string | null;
+  sellerDataLength: number | null; // кількість символів «Даних від продавця»; null — нема або гейт не пройдено
+  sellerDataVisible: boolean;      // гейт FR-023б: edit + finance; false → розділу в UI нема
   source: 'manual' | 'scanner';
   version: string;
   items: { kind: 'social' | 'bm' | 'agent'; id: string }[];
@@ -87,7 +87,7 @@ interface TeamAccountPurchase {
 interface TeamAccountPurchasesRead {
   purchases: TeamAccountPurchase[];
   shops: { id: string; name: string; site: string | null; note: string | null }[];
-  accountTypes: { id: string; name: string }[];
+  purchaseTypes: { id: string; name: string }[];
 }
 ```
 
@@ -105,7 +105,7 @@ interface TeamAccountInsightFact {
   // успадковуються РК → БМ → соц («рівень, де покупку записано»)
   purchaseLevel: 'agent' | 'bm' | 'social' | null;
   shopId: string | null;
-  accountTypeId: string | null;
+  purchaseTypeId: string | null;
   // лише ВЛАСНА покупка РК: ціну, дату й гарантію БМ чи соца на РК не переносимо
   purchaseId: string | null;
   priceShareCents: number | null;     // частка в партії (R10)
@@ -175,11 +175,28 @@ interface TeamAccountInsightFact {
 | `upsert_team_account_purchase` | `p_purchase_id?`, `p_expected_version?`, поля, `p_items: {kind,id}[]` (≥1), `p_source` | покупка + елементи; елемент, що вже мав іншу покупку, переходить у цю (стара без елементів зникає) | `VERSION_CONFLICT`, `INVALID_INPUT`, `PERMISSION_DENIED` (ціна без гейту фінансів) |
 | `remove_team_account_purchase_item` | `p_purchase_id`, `p_item`, `p_expected_version` | елемент прибрано; останній — покупка зникає | `VERSION_CONFLICT` |
 | `ensure_team_account_shop` | `p_name`, `p_site?`, `p_note?` | наявний або новий запис (без дублікатів за `lower(name)`) | `INVALID_INPUT` |
-| `ensure_team_account_type` | `p_name` | так само | `INVALID_INPUT` |
+| `ensure_team_account_purchase_type` | `p_name` | так само | `INVALID_INPUT` |
 
 Без гейту фінансів редактор може змінювати поля покупки, але не ціну: `p_price_cents` має бути `null`, а наявна ціна лишається як є.
 
-Сканер 084 викликає `upsert_team_account_purchase` з `p_source = 'scanner'` (US6-4). Поля 084 «що куплено» → `note`, «кількість» → кількість елементів (партія).
+## Дані від продавця (R21)
+
+Текст не проходить через PostgREST-RPC. Його читає й пише Edge Function `account-seller-data` (Deno), яка тримає ключі `SELLER_DATA_KEYS` (версії, як `SPACE_READ_GRANT_KEYS`).
+
+| Виклик | Вхід | Результат | Коди |
+|---|---|---|---|
+| RPC `check_team_account_seller_data_access` (authenticated, JWT учасника) | `p_team`, `p_purchase_id` | `true` або відмова | `PERMISSION_DENIED` (не edit, нема `finance`, не учасник), `PURCHASE_NOT_FOUND` |
+| `POST /account-seller-data/read` | `team`, `purchaseId` | `{ text, version, updatedAt, updatedBy }`; запис у журнал переглядів | ті самі + `SELLER_DATA_KEY_MISSING` |
+| `POST /account-seller-data/append` | `team`, `purchaseId`, `expectedVersion`, `text` (разом із наявним ≤ 20 000 кодових точок після нормалізації), `label` («назва файла» або `null`) | дописує `\n\n— label · дата —\n` + текст; нова версія | `VERSION_CONFLICT`, `SELLER_DATA_TOO_LONG`, `PERMISSION_DENIED` |
+| `POST /account-seller-data/replace` | `team`, `purchaseId`, `expectedVersion`, `text` (`''` — очистити) | нова версія або видалення рядка | ті самі |
+
+Правила функції:
+- спершу `check_team_account_seller_data_access` з JWT учасника, лише потім `service_role`;
+- шифрування AES-256-GCM, свіжий nonce на кожен запис, AAD = `team_id ‖ purchase_id`; читання розшифровує ключем `key_version`, запис — завжди поточним;
+- відповідь `Cache-Control: no-store`; тіла запитів і відповідей не журналюються, у помилках лише коди;
+- подія аналітики `seller_data` з полем `action: 'read' | 'append' | 'replace'` і `source: 'paste' | 'txt' | 'docx' | 'pdf' | 'link'` — без тексту, довжин і назв файлів.
+
+Сканер 084 викликає `upsert_team_account_purchase` з `p_source = 'scanner'` (US6-4). Поля 084 «що куплено» → «Тип покупки» (`ensure_team_account_purchase_type` за назвою), «кількість» → кількість елементів (партія). «Дані від продавця» сканер не пише.
 
 ## Конфлікти й одночасна робота
 
