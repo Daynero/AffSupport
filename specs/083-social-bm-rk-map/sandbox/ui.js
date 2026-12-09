@@ -1,9 +1,10 @@
-// Sandbox shell for 083 «Соц → БМ → РК». Wires the store (../store.js by
-// bm-core, or the temporary ui/dev-store.js), the map (map.js by bm-core),
-// the panel, the table and the analytics. Owns the toolbar, filters, period,
-// view and mode, undo shortcuts, empty states and the cross-tab banner.
+// Sandbox shell for 083 «Соц → БМ → РК». Wires store.js and map.js (bm-core),
+// analytics.js (bm-plan), the panel, the table and the analytics summary.
+// Owns the toolbar, filters, period, view and mode, undo shortcuts, toasts for
+// store errors, empty states, the map tooltip and breadcrumbs, and the
+// cross-tab notice. UI preferences live under their own localStorage key.
 
-import { $, html, raw, count, debounce, isoDate, DAY, today, isPhone } from './ui/dom.js';
+import { $, html, count, debounce, isoDate, DAY, today } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { menu, toast, modal } from './ui/overlay.js';
 import * as M from './ui/model.js';
@@ -20,61 +21,41 @@ const PERIODS = [
   ['month', 'Цей місяць', 'цей місяць'],
   ['all', 'Весь час', 'весь час'],
 ];
-const STATES = [
-  ['all', 'Усі'],
-  ['on', 'Запущені'],
-  ['free', 'Вільні'],
-  ['off', 'Вимкнені'],
-  ['idle', 'Неактивні'],
-];
+const STATES = ['all', 'running', 'free', 'disabled', 'inactive'];
+const OLD_ST = { on: 'running', off: 'disabled', idle: 'inactive' };
 
 window.__sandboxBooted = true;
 
-// ---------------------------------------------------------------- store
-async function loadStore() {
-  try {
-    const mod = await import('./store.js');
-    const make = mod.createStore ?? mod.default;
-    const st = typeof make === 'function' ? make() : mod.store;
-    if (st) return { store: st, mod, real: true };
-  } catch (e) {
-    if (!/Failed to fetch|Cannot find|404|Importing a module script failed|error loading dynamically/i.test(String(e))) console.error('[083] store.js failed to load', e);
-  }
-  const mod = await import('./ui/dev-store.js');
-  return { store: mod.createStore(), mod, real: false };
+// ---------------------------------------------------------------- modules
+let storeMod;
+try {
+  storeMod = await import('./store.js');
+} catch (e) {
+  console.error('[083] store.js не завантажився', e);
+  document.body.classList.add('is-ready');
+  $('#workspace').hidden = true;
+  $('#empty').hidden = false;
+  $('#empty').innerHTML = String(html`<div class="onboard"><h2>Модель не завантажилась</h2><p class="muted">Не вдалось відкрити <code>store.js</code>: ${String(e?.message ?? e)}</p></div>`);
+  throw e;
 }
-
-async function loadMap() {
-  try {
-    return await import('./map.js');
-  } catch {
-    return null;
-  }
-}
+M.bind(storeMod);
+const store = storeMod.store;
+const mapMod = await import('./map.js').catch(() => null);
+await AN.loadAnalytics();
 
 // ---------------------------------------------------------------- ui state
-const ui = {
-  view: 'map',
-  mode: 'state',
-  period: 'month',
-  q: '',
-  st: 'all',
-  ghosts: true,
-  archive: false,
-  aq: 'life',
-  by: 'shop',
-  hl: null,
-  hlIds: new Set(),
-};
+const ui = { view: 'map', mode: 'state', period: 'month', q: '', st: 'all', ghosts: true, archive: false, aq: 'A1', hl: null, hlIds: new Set() };
 try {
   Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}'), { q: '', hl: null, hlIds: new Set() });
 } catch {
   /* fresh */
 }
+ui.st = OLD_ST[ui.st] ?? (STATES.includes(ui.st) ? ui.st : 'all');
+if (!/^A[1-8]$/.test(ui.aq)) ui.aq = 'A1';
 const saveUi = () => {
   try {
-    const { view, mode, period, st, ghosts, archive, aq, by } = ui;
-    localStorage.setItem(UI_KEY, JSON.stringify({ view, mode, period, st, ghosts, archive, aq, by }));
+    const { view, mode, period, st, ghosts, archive, aq } = ui;
+    localStorage.setItem(UI_KEY, JSON.stringify({ view, mode, period, st, ghosts, archive, aq }));
   } catch {
     /* ignore */
   }
@@ -82,28 +63,26 @@ const saveUi = () => {
 
 function periodRange() {
   const t = today();
-  const lab = PERIODS.find((p) => p[0] === ui.period)?.[2] ?? '';
-  if (ui.period === 'today') return { from: t, to: t, label: lab, key: ui.period };
-  if (ui.period === '7d') return { from: isoDate(Date.now() - 6 * DAY), to: t, label: lab, key: ui.period };
-  if (ui.period === 'month') return { from: `${t.slice(0, 8)}01`, to: t, label: lab, key: ui.period };
-  return { from: null, to: null, label: lab, key: ui.period };
+  const label = PERIODS.find((p) => p[0] === ui.period)?.[2] ?? '';
+  const r = (from) => ({ from, to: t, label, key: ui.period, today: t });
+  if (ui.period === 'today') return r(t);
+  if (ui.period === '7d') return r(isoDate(Date.now() - 6 * DAY));
+  if (ui.period === 'month') return r(`${t.slice(0, 8)}01`);
+  return { from: null, to: null, label, key: ui.period, today: t };
 }
 
-// ---------------------------------------------------------------- boot
-const { store, real } = await loadStore();
-const mapMod = await loadMap();
+// ---------------------------------------------------------------- app
 let map = null;
-
 const events = (window.__083events = []);
 const app = {
   store,
   state: () => store.getState(),
-  select: (k, id) => {
-    panel.open(k, id);
-    map?.select?.(k, id);
+  select(kind, id) {
+    panel.open(kind, id);
+    map?.select({ kind, id });
   },
   closePanel: () => panel.close(),
-  onPanelClose: () => map?.select?.(null),
+  onPanelClose: () => map?.select(null),
   period: periodRange,
   filters: () => ui,
   matches: (rk) => matches(rk),
@@ -112,34 +91,44 @@ const app = {
     ui.q = '';
     ui.st = 'all';
     $('#q').value = '';
+    saveUi();
     renderAll();
   },
   toast,
-  tx(label, fn) {
-    if (store.transact) return store.transact(label, fn);
-    return fn();
-  },
   done(text, action = 'Скасувати') {
+    if (!text) return;
     toast(text, {
-      action: store.canUndo?.() ? action : null,
+      action: store.canUndo() ? action : null,
       onAction: () => {
         const l = store.undo();
         if (l) toast(`Скасовано: ${l}`, { action: 'Повторити', onAction: () => store.redo() });
       },
     });
   },
+  // Runs one store call; a StoreError becomes a toast (with «Повторити» when
+  // the store says it is retryable). Returns true on success.
+  act(fn, text, retry, action) {
+    try {
+      fn();
+    } catch (e) {
+      if (e?.name !== 'StoreError') throw e;
+      app.fail(e, retry ?? (e.retryable ? () => app.act(fn, text, null, action) : null));
+      return false;
+    }
+    app.done(text, action);
+    return true;
+  },
   fail(err, retry) {
-    console.error('[083]', err);
-    toast(`Не вдалось: ${err?.message ?? err}`, { tone: 'error', action: retry ? 'Повторити' : null, onAction: retry });
+    console.warn('[083]', err?.code ?? '', err?.message ?? err);
+    toast(err?.message ?? String(err), { tone: 'error', action: retry ? 'Повторити' : null, onAction: retry, ms: 8000 });
   },
   signal(name, data = {}) {
     const ev = { name: `accounts.${name}`, at: new Date().toISOString(), ...data };
     events.push(ev);
     if (events.length > 200) events.shift();
-    console.debug('[083 signal]', ev.name, data);
   },
   exportJSON,
-  moveRk: (id, to, path) => A.moveRk(app, id, to, path),
+  moveRk: (id, to, via) => A.moveRk(app, id, to, via),
 };
 window.__083app = app;
 
@@ -147,7 +136,7 @@ const panel = createPanel(app);
 const table = createTable(app, $('#tableView'));
 
 function matches(rk) {
-  if (ui.st !== 'all' && M.stateOf(app.state(), rk) !== ui.st) return false;
+  if (ui.st !== 'all' && M.sel.stateOf(app.state(), rk) !== ui.st) return false;
   return M.matchesQuery(app.state(), rk, ui.q);
 }
 
@@ -159,49 +148,44 @@ function renderToolbar() {
   setPressed('#stateSeg', 'st', ui.st);
   $('#ghosts').checked = ui.ghosts;
   $('#archive').checked = ui.archive;
-  $('#undoBtn').disabled = !store.canUndo?.();
-  $('#redoBtn').disabled = !store.canRedo?.();
-  $('#undoBtn').title = store.undoLabel?.() ? `Скасувати: ${store.undoLabel()} (⌘Z)` : 'Скасувати (⌘Z)';
-  $('#redoBtn').title = store.redoLabel?.() ? `Повторити: ${store.redoLabel()} (⇧⌘Z)` : 'Повторити (⇧⌘Z)';
+  $('#undoBtn').disabled = !store.canUndo();
+  $('#redoBtn').disabled = !store.canRedo();
+  $('#undoBtn').title = store.undoLabel() ? `Скасувати: ${store.undoLabel()} (⌘Z)` : 'Скасувати (⌘Z)';
+  $('#redoBtn').title = store.redoLabel() ? `Повторити: ${store.redoLabel()} (⇧⌘Z)` : 'Повторити (⇧⌘Z)';
   document.body.dataset.view = ui.view;
   document.body.dataset.mode = ui.mode;
   $('#anBar').hidden = ui.mode !== 'an';
-  $('#qs').innerHTML = AN.QUESTIONS.map((q) => `<button type="button" role="radio" aria-checked="${q.k === ui.aq}" data-q="${q.k}" title="${q.what.replace(/"/g, '&quot;')}"><span class="qn">${q.n}</span>${q.t}</button>`).join('');
+  $('#qs').innerHTML = AN.questions()
+    .map((q) => `<button type="button" role="radio" aria-checked="${q.k === ui.aq}" data-q="${q.k}" title="${q.title.replace(/"/g, '&quot;')}"><span class="qn">${q.n}</span>${q.t}</button>`)
+    .join('');
 }
 function setPressed(sel, key, val) {
   for (const b of $(sel).querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset[key] === val));
 }
-
-$('#viewSeg').addEventListener('click', (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  ui.view = b.dataset.view;
+const onSeg = (sel, fn) =>
+  $(sel).addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    fn(b.dataset);
+    saveUi();
+    renderAll();
+  });
+onSeg('#viewSeg', (d) => {
+  ui.view = d.view;
   app.signal('view_mode_changed', { view: ui.view });
-  saveUi();
-  renderAll();
 });
-$('#modeSeg').addEventListener('click', (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  ui.mode = b.dataset.mode;
+onSeg('#modeSeg', (d) => {
+  ui.mode = d.mode;
   ui.hl = null;
   ui.hlIds = new Set();
-  saveUi();
-  renderAll();
 });
-$('#periodSeg').addEventListener('click', (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  ui.period = b.dataset.period;
-  saveUi();
-  renderAll();
-});
-$('#stateSeg').addEventListener('click', (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  ui.st = b.dataset.st;
-  saveUi();
-  renderAll();
+onSeg('#periodSeg', (d) => (ui.period = d.period));
+onSeg('#stateSeg', (d) => (ui.st = d.st));
+onSeg('#qs', (d) => {
+  ui.aq = d.q;
+  ui.hl = null;
+  ui.hlIds = new Set();
+  app.signal('analytics_question', { q: ui.aq });
 });
 $('#q').addEventListener(
   'input',
@@ -220,59 +204,61 @@ $('#archive').addEventListener('change', (e) => {
   saveUi();
   renderAll();
 });
-$('#qs').addEventListener('click', (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  ui.aq = b.dataset.q;
-  ui.hl = null;
-  ui.hlIds = new Set();
-  app.signal('analytics_question', { q: ui.aq });
-  saveUi();
-  renderAll();
-});
 $('#undoBtn').addEventListener('click', undo);
 $('#redoBtn').addEventListener('click', redo);
 function undo() {
-  const l = store.undo?.();
+  const l = store.undo();
   if (l) toast(`Скасовано: ${l}`, { action: 'Повторити', onAction: redo });
 }
 function redo() {
-  const l = store.redo?.();
+  const l = store.redo();
   if (l) toast(`Повторено: ${l}`, { action: 'Скасувати', onAction: undo });
 }
 
 $('#addBtn').addEventListener('click', async (e) => {
   const s = app.state();
   const cur = panel.current();
-  const ctxSocial = cur?.kind === 'social' ? cur.id : cur?.kind === 'bm' ? M.bmOf(s, cur.id)?.homeSocialId : cur?.kind === 'rk' ? M.rkOf(s, cur.id)?.socialId : undefined;
-  const ctxBm = cur?.kind === 'bm' ? cur.id : cur?.kind === 'rk' ? M.rkOf(s, cur.id)?.bmId : null;
-  const none = !M.liveSocials(s).length;
-  const v = await menu(e.currentTarget, [
-    { label: 'Соц', icon: 'user', value: 'social', hint: 'профіль' },
-    { label: 'БМ', icon: 'briefcase', value: 'bm', disabled: none, hint: none ? 'спершу соц' : '' },
-    { label: 'РК', icon: 'megaphone', value: 'rk', disabled: none, hint: none ? 'спершу соц' : '' },
-    '-',
-    { label: 'Покупку партією…', icon: 'layers', value: 'batch', disabled: !s.rks.length && !s.bms.length },
-  ], { label: 'Додати' });
+  const obj = cur ? M.objOf(s, cur.kind, cur.id) : null;
+  const ctxSocial = cur?.kind === 'social' ? cur.id : cur?.kind === 'bm' ? obj?.displaySocialId : cur?.kind === 'rk' ? obj?.socialId : undefined;
+  const ctxBm = cur?.kind === 'bm' ? cur.id : cur?.kind === 'rk' ? obj?.bmId : null;
+  const live = ctxSocial && !M.sel.social(s, ctxSocial)?.archivedAt;
+  const none = !M.sel.socials(s).length;
+  const v = await menu(
+    e.currentTarget,
+    [
+      { label: 'Соц', icon: 'user', value: 'social', hint: 'профіль' },
+      { label: 'БМ', icon: 'briefcase', value: 'bm', disabled: none, hint: none ? 'спершу соц' : '' },
+      { label: 'РК', icon: 'megaphone', value: 'rk', disabled: none, hint: none ? 'спершу соц' : '' },
+      '-',
+      { label: 'Покупку партією…', icon: 'layers', value: 'batch', disabled: s.rks.length + s.bms.length + s.socials.length < 2 },
+    ],
+    { label: 'Додати' },
+  );
   if (v === 'social') F.socialForm(app);
-  if (v === 'bm') F.bmForm(app, null, ctxSocial ? { socialId: ctxSocial } : {});
-  if (v === 'rk') F.rkForm(app, null, ctxSocial ? { socialId: ctxSocial, bmId: ctxBm ?? null } : {});
+  if (v === 'bm') F.bmForm(app, null, live ? { socialId: ctxSocial } : {});
+  if (v === 'rk') F.rkForm(app, null, live ? { socialId: ctxSocial, bmId: ctxBm ?? null } : {});
   if (v === 'batch') F.batchForm(app);
 });
 
 $('#moreBtn').addEventListener('click', async (e) => {
   const s = app.state();
-  const v = await menu(e.currentTarget, [
-    { label: 'Завантажити демо-дані', icon: 'sparkles', value: 'demo' },
-    { label: 'Магазини…', icon: 'store', value: 'shops' },
-    '-',
-    { label: 'Експорт JSON', icon: 'download', value: 'export' },
-    { label: 'Імпорт JSON…', icon: 'upload', value: 'import' },
-    '-',
-    { label: 'Очистити все…', icon: 'trash', value: 'reset', danger: true, disabled: !s.socials.length },
-    { label: 'Про пісочницю', icon: 'help', value: 'about' },
-  ], { label: 'Ще дії' });
-  if (v === 'demo') loadDemo();
+  const v = await menu(
+    e.currentTarget,
+    [
+      { label: 'Демо-дані', icon: 'sparkles', value: 'small', hint: '3 соци, 44 РК' },
+      { label: 'Еталонний набір', icon: 'check', value: 'reference', hint: 'для перевірки A1–A8' },
+      { label: 'Великий набір', icon: 'layers', value: 'big', hint: '300 РК' },
+      { label: 'Магазини…', icon: 'store', value: 'shops' },
+      '-',
+      { label: 'Експорт JSON', icon: 'download', value: 'export', disabled: M.sel.isEmpty(s) },
+      { label: 'Імпорт JSON…', icon: 'upload', value: 'import' },
+      '-',
+      { label: 'Очистити все…', icon: 'trash', value: 'reset', danger: true, disabled: M.sel.isEmpty(s) },
+      { label: 'Про пісочницю', icon: 'help', value: 'about' },
+    ],
+    { label: 'Ще дії' },
+  );
+  if (v === 'small' || v === 'reference' || v === 'big') loadDemo(v);
   if (v === 'shops') F.shopsDialog(app);
   if (v === 'export') exportJSON();
   if (v === 'import') $('#importFile').click();
@@ -280,9 +266,9 @@ $('#moreBtn').addEventListener('click', async (e) => {
   if (v === 'about') about();
 });
 
-async function loadDemo() {
+async function loadDemo(kind = 'small') {
   const s = app.state();
-  if (s.socials.length) {
+  if (!M.sel.isEmpty(s)) {
     const ok = await modal({
       title: 'Замінити дані демо-даними?',
       body: html`<p>Зараз у пісочниці ${count(s.socials.length, 'соц', 'соци', 'соців')} і ${count(s.rks.length, 'РК', 'РК', 'РК')}. Демо-дані їх замінять. Скасувати можна в тості.</p>`,
@@ -295,14 +281,13 @@ async function loadDemo() {
     if (ok === 'export') return exportJSON();
     if (!ok) return;
   }
-  store.loadDemo();
   panel.close();
-  app.done('Демо-дані завантажено');
+  store.loadDemo(kind);
+  app.done(store.undoLabel() ?? 'Демо-дані завантажено');
 }
 
 function exportJSON() {
-  const text = store.exportJSON();
-  const blob = new Blob([text], { type: 'application/json' });
+  const blob = new Blob([store.exportJSON()], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `soty-083-sandbox-${today()}.json`;
@@ -316,22 +301,17 @@ $('#importFile').addEventListener('change', async (e) => {
   const f = e.target.files?.[0];
   e.target.value = '';
   if (!f) return;
-  let text = '';
+  let res;
   try {
-    text = await f.text();
-    if (!text.trim()) throw new Error('Файл порожній.');
-    try {
-      JSON.parse(text);
-    } catch {
-      throw new Error('Це не JSON.');
-    }
-    store.importJSON(text);
+    res = store.importJSON(await f.text());
   } catch (err) {
-    toast(`Імпорт не вдався: ${err.message} Дані не змінено.`, { tone: 'error', ms: 9000 });
+    const more = err?.details?.length ? ` ${err.details.slice(0, 3).join('; ')}${err.details.length > 3 ? '…' : ''}` : '';
+    toast(`Імпорт не вдався: ${err.message}${more} Дані не змінено.`, { tone: 'error', ms: 10000 });
     return;
   }
   panel.close();
-  app.done(`Імпортовано з «${f.name}»`);
+  const c = res?.counts ?? {};
+  app.done(`Імпортовано з «${f.name}»: ${count(c.socials ?? 0, 'соц', 'соци', 'соців')}, ${count(c.bms ?? 0, 'БМ', 'БМ', 'БМ')}, ${count(c.rks ?? 0, 'РК', 'РК', 'РК')}`);
 });
 
 function about() {
@@ -339,10 +319,11 @@ function about() {
     title: 'Пісочниця 083 · Соц → БМ → РК',
     body: html`<ul class="plain about">
       <li>${icon('info', 16)} Працює без сервера. Дані — лише в цьому браузері (localStorage).</li>
-      <li>${icon('undo', 16)} ⌘Z / Ctrl+Z — скасувати, ⇧⌘Z / Ctrl+Y — повторити.</li>
-      <li>${icon('map', 16)} На карті: клік — панель; затиснути й тягнути — перенести РК чи БМ.</li>
+      <li>${icon('undo', 16)} ⌘Z / Ctrl+Z — скасувати, ⇧⌘Z / Ctrl+Y — повторити. «/» — пошук.</li>
+      <li>${icon('map', 16)} На карті: клік — панель; затиснути й тягнути — перенести РК чи БМ; подвійний клік — наблизити.</li>
       <li>${icon('download', 16)} Експорт/імпорт JSON — щоб перенести дані в інший браузер.</li>
-      <li class="muted">${real ? 'Модель — store.js.' : 'Модель — тимчасова ui/dev-store.js (store.js ще не підключено).'} ${mapMod ? '' : 'Карта (map.js) ще не підключена.'}</li>
+      ${mapMod ? '' : html`<li class="muted">Карта (map.js) ще не підключена.</li>`}
+      ${AN.ready() ? '' : html`<li class="muted">Аналітика (analytics.js) ще не підключена.</li>`}
     </ul>`,
   });
 }
@@ -351,30 +332,34 @@ function about() {
 document.addEventListener('keydown', (e) => {
   const inField = e.target.closest('input, textarea, select, [contenteditable]');
   const mod = e.metaKey || e.ctrlKey;
-  if (mod && e.key.toLowerCase() === 'z' && !inField && !document.querySelector('.modal-back')) {
+  const modalOpen = !!document.querySelector('.modal-back');
+  if (mod && e.key.toLowerCase() === 'z' && !inField && !modalOpen) {
     e.preventDefault();
     e.shiftKey ? redo() : undo();
-  } else if (mod && e.key.toLowerCase() === 'y' && !inField) {
+  } else if (mod && e.key.toLowerCase() === 'y' && !inField && !modalOpen) {
     e.preventDefault();
     redo();
-  } else if (e.key === '/' && !inField && !document.querySelector('.modal-back')) {
+  } else if (e.key === '/' && !inField && !modalOpen) {
     e.preventDefault();
     $('#q').focus();
-  } else if (e.key === 'Escape' && !document.querySelector('.modal-back, .menu') && panel.current()) {
+  } else if (e.key === 'Escape' && !modalOpen && !document.querySelector('.menu') && panel.current() && !e.target.closest('canvas')) {
     panel.close();
   }
 });
 
 // ---------------------------------------------------------------- analytics summary
+let anRes = null;
 $('#anSum').addEventListener('click', (e) => {
-  const by = e.target.closest('[data-by]');
-  if (by) {
-    ui.by = by.dataset.by;
-    saveUi();
-    return renderAll();
-  }
   const an = e.target.closest('[data-an]');
-  if (an) return an.dataset.an === 'demo' ? loadDemo() : F.batchForm(app);
+  if (an) {
+    if (an.dataset.an === 'demo') return loadDemo('small');
+    if (an.dataset.an === 'all') {
+      ui.period = 'all';
+      saveUi();
+      return renderAll();
+    }
+    return F.batchForm(app);
+  }
   const row = e.target.closest('[data-row]');
   if (row && !e.target.closest('a')) toggleHl(Number(row.dataset.row));
 });
@@ -387,18 +372,19 @@ $('#anSum').addEventListener('keydown', (e) => {
 });
 function toggleHl(i) {
   const rows = $('#anSum')._rows || [];
-  if (ui.hl === i) {
+  if (ui.hl === i || !rows[i]?.ids.length) {
     ui.hl = null;
     ui.hlIds = new Set();
   } else {
     ui.hl = i;
-    ui.hlIds = new Set(rows[i]?.ids || []);
+    ui.hlIds = new Set(rows[i].ids);
   }
   renderAll();
   for (const tr of $('#anSum').querySelectorAll('[data-row]')) if (Number(tr.dataset.row) === i) tr.focus();
 }
 
 // ---------------------------------------------------------------- map
+const tip = $('#mapTip');
 function mountMap() {
   const host = $('#mapHost');
   if (!mapMod) {
@@ -410,40 +396,98 @@ function mountMap() {
     });
     return;
   }
-  const make = mapMod.createMap ?? mapMod.default;
   try {
-    map = make({
-      host,
-      canvas: $('#cv'),
-      store,
-      onSelect: (k, id) => (k ? panel.open(k, id) : panel.close()),
-      onDropRequest: dropRequest,
-      onHover: () => {},
-    });
+    map = mapMod.createMap(host, store, { autoHeight: true });
   } catch (err) {
-    console.error('[083] map failed', err);
+    console.error('[083] карта не запустилась', err);
+    host.innerHTML = String(html`<div class="map-missing">${icon('alert', 28)}<p>Карта не запустилась: ${String(err?.message ?? err)}</p></div>`);
     map = null;
+    return;
   }
+  map.on('select', (t) => {
+    hideTip();
+    if (!t) return panel.close();
+    panel.open(t.kind, t.id);
+  });
+  map.on('hover', (h) => (h ? showTip(h) : hideTip()));
+  map.on('dropRequest', async (req) => {
+    hideTip();
+    const ok = req.kind === 'rk' ? await A.moveRk(app, req.id, { socialId: req.to.socialId, bmId: req.to.bmId ?? null }, req.via) : await A.bmToSocial(app, req.id, req.to.socialId, req.via);
+    if (!ok) map.revert(req.id);
+  });
+  map.on('error', ({ error, retry }) => app.fail(error, error?.retryable ? retry : null));
+  map.on('path', renderCrumbs);
 }
-// Drop decisions the map hands back (contract: kind, id, to). Returns a promise
-// of true (saved) / false (cancelled) so the map can settle the bubble.
-async function dropRequest(req) {
-  if (req.kind === 'rk') return A.moveRk(app, req.id, { socialId: req.to.socialId, bmId: req.to.bmId ?? null }, 'drag');
-  if (req.kind === 'bm') return A.bmToSocial(app, req.id, req.to.socialId);
-  return false;
+
+function showTip({ target, clientX, clientY }) {
+  const s = app.state();
+  let body = null;
+  if (target.kind === 'rk') {
+    const r = M.sel.rk(s, target.id);
+    if (!r) return hideTip();
+    const st = M.sel.stateOf(s, r);
+    const runs = M.sel.activeRuns(s, r.id);
+    const bal = M.sel.balanceOf(s, r.id);
+    body = html`<b class="mono">${r.name}</b><span>${M.STATE_LABEL[st]}${r.mark === 'disabled' && r.markReason ? ` · ${M.reasonLabel(r.markReason)}` : ''}${M.sel.hasConflict(s, r) ? ' · має запуск!' : ''}</span>${runs.length ? html`<br><span class="muted">${runs.map((u) => u.text).join('; ')}</span>` : ''}${bal != null ? html`<br><span class="muted">Баланс ${M.money(bal)}</span>` : ''}`;
+  } else if (target.kind === 'bm') {
+    const b = M.sel.bm(s, target.id);
+    if (!b) return hideTip();
+    const c = M.sel.bmSummary(s, b.id);
+    const n = M.sel.accessOf(s, b.id).filter((a) => !a.display && !a.archived).length;
+    body = html`<b>${b.name}</b><span>${count(c.total, 'РК', 'РК', 'РК')}${c.running ? ` · ${c.running} запущено` : ''}</span><br><span class="muted">${n ? `доступ ще в ${count(n, 'соці', 'соцах', 'соцах')}` : 'без резервного соца'}</span>`;
+  } else if (target.kind === 'ghost') {
+    const b = M.sel.bm(s, target.bmId);
+    if (!b) return hideTip();
+    body = html`<b>${icon('key', 14)} ${b.name}</b><span class="muted">Резервний доступ. БМ показано в ${M.sel.social(s, b.displaySocialId)?.name}.</span>`;
+  } else if (target.kind === 'social') {
+    const o = M.sel.social(s, target.id);
+    if (!o) return hideTip();
+    const c = M.sel.socialSummary(s, o.id);
+    body = html`<b>${o.name}</b><span>${count(c.bms, 'БМ', 'БМ', 'БМ')} · ${count(c.rks, 'РК', 'РК', 'РК')}${o.accessState === 'selfie' ? ' · на селфі' : ''}</span>`;
+  }
+  if (!body) return hideTip();
+  tip.innerHTML = String(body);
+  tip.hidden = false;
+  const w = tip.offsetWidth;
+  const h = tip.offsetHeight;
+  tip.style.left = `${Math.min(clientX + 14, innerWidth - w - 8)}px`;
+  tip.style.top = `${clientY + 16 + h > innerHeight ? clientY - h - 12 : clientY + 16}px`;
 }
+function hideTip() {
+  tip.hidden = true;
+}
+
+function renderCrumbs(path) {
+  const nav = $('#mapCrumbs');
+  if (!path?.length) {
+    nav.hidden = true;
+    nav.innerHTML = '';
+    return;
+  }
+  nav.hidden = false;
+  nav.innerHTML = String(html`<button type="button" data-zoom="">${icon('map', 14)} Усі соци</button>${path.map(
+    (p, i) => html`<span class="muted" aria-hidden="true">›</span><button type="button" data-zoom="${p.kind}:${p.id}" ${i === path.length - 1 ? html`aria-current="location"` : ''}>${p.name}</button>`,
+  )}`);
+}
+$('#mapCrumbs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-zoom]');
+  if (!b || !map) return;
+  const [kind, id] = b.dataset.zoom.split(':');
+  map.zoomTo(kind ? { kind, id } : null);
+});
+
 function pushMapView() {
   if (!map) return;
-  const s = app.state();
-  map.setFilter?.({ match: (rk) => matches(rk), showGhosts: ui.ghosts, showArchive: ui.archive });
-  if (ui.mode === 'an') map.setMode?.('analytics', { metric: AN.metricFor(s, ui.aq, periodRange()) });
-  else map.setMode?.('state');
-  map.highlight?.([...ui.hlIds]);
+  map.setFilter({ match: (rk) => matches(rk), showGhosts: ui.ghosts, showArchive: ui.archive });
+  const metric = ui.mode === 'an' ? AN.metricFor(anRes) : null;
+  if (metric) map.setMode('analytics', { metric });
+  else map.setMode('state');
+  map.highlight(ui.hlIds.size ? [...ui.hlIds] : null);
 }
 
 // ---------------------------------------------------------------- empty state
 function renderEmpty(s) {
-  const empty = !s.socials.length;
+  const empty = M.sel.isEmpty(s);
   $('#empty').hidden = !empty;
   $('#workspace').hidden = empty;
   document.body.classList.toggle('is-empty', empty);
@@ -461,7 +505,7 @@ $('#empty').addEventListener('click', (e) => {
   const b = e.target.closest('[data-ob]');
   if (!b) return;
   if (b.dataset.ob === 'social') F.socialForm(app);
-  if (b.dataset.ob === 'demo') loadDemo();
+  if (b.dataset.ob === 'demo') loadDemo('small');
   if (b.dataset.ob === 'import') $('#importFile').click();
 });
 
@@ -470,39 +514,42 @@ function renderAll() {
   const s = app.state();
   renderToolbar();
   renderEmpty(s);
-  if (s.socials.length) {
+  if (!M.sel.isEmpty(s)) {
     if (ui.view === 'table') table.render();
-    if (ui.mode === 'an') AN.renderSummary($('#anSum'), app, { q: ui.aq, by: ui.by, hl: ui.hl });
+    anRes = ui.mode === 'an' ? AN.renderSummary($('#anSum'), app, { q: ui.aq, hl: ui.hl }) : null;
     pushMapView();
     renderStats(s);
   }
   panel.render();
 }
 function renderStats(s) {
-  const live = s.rks.filter((r) => !r.archived);
-  const c = M.counts(s, live);
-  const noRes = s.bms.filter((b) => !b.archived && M.accessOf(s, b.id).length < 2).length;
-  $('#stats').innerHTML = String(html`<span>${count(M.liveSocials(s).length, 'соц', 'соци', 'соців')}</span><span>${count(s.bms.filter((b) => !b.archived).length, 'БМ', 'БМ', 'БМ')}</span><span>${count(c.total, 'РК', 'РК', 'РК')}</span>${c.on ? html`<span class="text-success">${c.on} запущено</span>` : ''}${c.off ? html`<span class="text-error">${c.off} вимкнено</span>` : ''}${c.conflict ? html`<span class="text-warning">${icon('alert', 14)} ${c.conflict} з розбіжністю</span>` : ''}${noRes ? html`<span class="text-warning" title="БМ без резервного соца">${icon('key', 14)} ${noRes} без резерву</span>` : ''}`);
+  const t = { rks: 0, running: 0, disabled: 0, conflict: 0, noRes: 0 };
+  for (const soc of M.sel.socials(s)) {
+    const c = M.sel.socialSummary(s, soc.id);
+    t.rks += c.rks;
+    t.running += c.running;
+    t.disabled += c.disabled;
+    t.conflict += c.conflict;
+    t.noRes += c.ownWithoutReserve;
+  }
+  const bms = M.sel.socials(s).reduce((n, x) => n + M.sel.bmsIn(s, x.id).length, 0);
+  $('#stats').innerHTML = String(html`<span>${count(M.sel.socials(s).length, 'соц', 'соци', 'соців')}</span><span>${count(bms, 'БМ', 'БМ', 'БМ')}</span><span>${count(t.rks, 'РК', 'РК', 'РК')}</span>${t.running ? html`<span class="text-success">${t.running} запущено</span>` : ''}${t.disabled ? html`<span class="text-error">${t.disabled} вимкнено</span>` : ''}${t.conflict ? html`<span class="text-warning">${icon('alert', 14)} ${t.conflict} з розбіжністю</span>` : ''}${t.noRes ? html`<span class="text-warning" title="БМ без резервного соца">${icon('key', 14)} ${t.noRes} без резерву</span>` : ''}`);
 }
 
 store.subscribe((ch) => {
-  if (ch?.type === 'save-error') {
-    toast('Не вдалось зберегти в браузері. Зробіть експорт, щоб не втратити зміни.', { tone: 'error', action: 'Експорт', onAction: exportJSON, ms: 12000 });
+  if (ch.type === 'persist') {
+    if (!ch.ok) toast('Не вдалось зберегти в браузері. Зробіть експорт, щоб не втратити зміни.', { tone: 'error', action: 'Експорт', onAction: exportJSON, ms: 12000 });
     return;
+  }
+  if (ch.type === 'external') $('#staleBar').hidden = false;
+  // Highlights from an analytics row may point at deleted records.
+  if (ui.hlIds.size && ch.type !== 'action') {
+    ui.hl = null;
+    ui.hlIds = new Set();
   }
   renderAll();
 });
-
-// Another tab changed the data (S0.8): offer a reload instead of silently
-// overwriting it on the next change here.
-window.addEventListener('storage', (e) => {
-  if (!e.key || e.key === UI_KEY || e.key.startsWith('soty-083-table')) return;
-  if (!e.key.startsWith('soty-083')) return;
-  const bar = $('#staleBar');
-  bar.hidden = false;
-});
 $('#staleBar').addEventListener('click', (e) => {
-  if (e.target.closest('[data-reload]')) location.reload();
   if (e.target.closest('[data-dismiss]')) $('#staleBar').hidden = true;
 });
 
@@ -510,6 +557,3 @@ matchMedia('(max-width: 700px)').addEventListener('change', () => renderAll());
 mountMap();
 renderAll();
 document.body.classList.add('is-ready');
-if (!real) console.info('[083] store.js не знайдено — працює тимчасова ui/dev-store.js');
-void raw;
-void isPhone;

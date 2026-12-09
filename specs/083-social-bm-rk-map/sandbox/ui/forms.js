@@ -1,21 +1,26 @@
 // Create/edit forms for socials, BMs, RKs, purchases, runs, spends and the
-// shop dictionary. Every form is a modal; every save is one store action, so
-// one undo step. Validation shows only after the user tried to save
-// (DESIGN.md «Валідація»).
+// shop dictionary (CONTRACT.md §3). Every form is a modal; every save is one
+// store action or one transact, so one undo step. Validation shows only after
+// the user tried to save (DESIGN.md «Валідація»); a StoreError from the save
+// shows inside the dialog, which stays open.
 
 import { html, raw, esc, readForm, today, count } from './dom.js';
 import { icon } from './icons.js';
 import { modal, toast } from './overlay.js';
 import * as M from './model.js';
 
-const NAME_MAX = 80;
+// Name rules (CONTRACT.md v1.1): a social is 1–40 characters without «[ ]»
+// and unique in the space; an RK name is its cabinet ID — 1–64, no spaces.
+const NAME_MAX = 120;
+const SOCIAL_MAX = 40;
+const RK_MAX = 64;
 
 export const field = (label, control, { hint = '', id = '', wide = false } = {}) =>
   html`<label class="field ${wide ? 'is-wide' : ''}" ${raw(id ? `for="${id}"` : '')}><span class="field-label">${label}</span>${control}${hint ? html`<span class="field-hint">${hint}</span>` : ''}</label>`;
 
 const opt = (v, label, sel) => html`<option value="${v}" ${raw(sel ? 'selected' : '')}>${label}</option>`;
 
-function invalid(form, name, msg) {
+export function invalid(form, name, msg) {
   const el = form.elements[name];
   if (el) {
     el.setAttribute('aria-invalid', 'true');
@@ -23,30 +28,61 @@ function invalid(form, name, msg) {
   }
   return msg;
 }
-function checkName(form, name = 'name', what = 'назву') {
-  const v = form.elements[name].value.trim();
-  if (!v) return invalid(form, name, `Вкажіть ${what}. З одних пробілів назва не складається.`);
-  if (v.length > NAME_MAX) return invalid(form, name, `Назва задовга: ${v.length} символів, можна до ${NAME_MAX}.`);
+function checkName(form, max = NAME_MAX, what = 'назву') {
+  const v = form.elements.name.value.trim();
+  if (!v) return invalid(form, 'name', `Вкажіть ${what}. З одних пробілів назва не складається.`);
+  if (v.length > max) return invalid(form, 'name', `Задовго: ${v.length} символів, можна до ${max}.`);
   return null;
 }
-const nameInput = (value = '', placeholder = '') =>
-  html`<input name="name" class="input" maxlength="${NAME_MAX + 40}" value="${value}" placeholder="${placeholder}" autocomplete="off" autofocus required>`;
+function checkSocialName(form, s, exceptId) {
+  const e = checkName(form, SOCIAL_MAX);
+  if (e) return e;
+  const v = form.elements.name.value.trim();
+  if (/[[\]]/.test(v)) return invalid(form, 'name', 'Назва соца не може містити «[» чи «]» — ними задачі позначають соц.');
+  if (M.sel.socialNameTaken(s, v, exceptId)) return invalid(form, 'name', `Соц «${v}» уже є (можливо, в архіві). Назва соца має бути унікальною.`);
+  return null;
+}
+function checkRkId(form) {
+  const e = checkName(form, RK_MAX, 'ID кабінету');
+  if (e) return e;
+  if (/\s/.test(form.elements.name.value.trim())) return invalid(form, 'name', 'ID кабінету — без пробілів.');
+  return null;
+}
+const nameInput = (value = '', placeholder = '', max = NAME_MAX, cls = '') =>
+  html`<input name="name" class="input ${cls}" maxlength="${max + 20}" value="${value}" placeholder="${placeholder}" autocomplete="off" spellcheck="false" autofocus required>`;
+const noteInput = (v) => field('Нотатка', html`<textarea name="note" class="input" rows="2" placeholder="Необов'язково">${v ?? ''}</textarea>`, { wide: true });
+const moneyInput = (name, cents, cur = 'USD', ph = '0') =>
+  html`<span class="input-suffix"><input name="${name}" class="input input-num" inputmode="decimal" value="${M.fromCents(cents)}" placeholder="${ph}" autocomplete="off"><span>${cur}</span></span>`;
+function checkMoney(f, name, what) {
+  const c = M.toCents(f.elements[name]?.value);
+  if (Number.isNaN(c)) return invalid(f, name, `${what} — число, не менше нуля.`);
+  return null;
+}
 
 // Where an RK can live: every live social, directly or in a BM shown there.
-function placeOptions(s, cur) {
+export function placeOptions(s, cur) {
   const out = [];
-  for (const soc of M.liveSocials(s)) {
+  for (const soc of M.sel.socials(s)) {
     out.push(html`<optgroup label="${soc.name}">`);
     out.push(opt(`${soc.id}|`, `${soc.name} — прямо в соці`, cur && cur.socialId === soc.id && !cur.bmId));
-    for (const b of M.bmsShownIn(s, soc.id)) out.push(opt(`${soc.id}|${b.id}`, `${soc.name} › ${b.name}`, cur && cur.bmId === b.id));
+    for (const b of M.sel.bmsIn(s, soc.id)) out.push(opt(`${soc.id}|${b.id}`, `${soc.name} › ${b.name}`, cur && cur.bmId === b.id));
     out.push(raw('</optgroup>'));
   }
   return out;
 }
-const parsePlace = (v) => {
+export const parsePlace = (v) => {
   const [socialId, bmId] = String(v).split('|');
   return { socialId, bmId: bmId || null };
 };
+
+// «act_017» → «act_017», «act_018»…; without a trailing number → «id-1», «id-2».
+function numbered(name, n) {
+  if (n === 1) return [name];
+  const m = name.match(/^(.*?)(\d+)$/);
+  if (!m) return Array.from({ length: n }, (_, i) => `${name}-${i + 1}`);
+  const [, head, num] = m;
+  return Array.from({ length: n }, (_, i) => head + String(Number(num) + i).padStart(num.length, '0'));
+}
 
 // ---------------------------------------------------------------- social
 export async function socialForm(app, social = null) {
@@ -56,52 +92,51 @@ export async function socialForm(app, social = null) {
     sub: social ? '' : 'Соц — профіль. У ньому будуть БМ і РК.',
     form: true,
     body: html`<div class="form-grid">
-      ${field('Назва', nameInput(social?.name, 'Напр. Соц Олена'))}
-      ${field('Нотатка', html`<textarea name="note" class="input" rows="2" placeholder="Необов'язково">${social?.note ?? ''}</textarea>`, { wide: true })}
+      ${field('Назва', nameInput(social?.name, 'Напр. Соц Олена', SOCIAL_MAX), { hint: 'До 40 символів, без «[ ]». Унікальна в просторі.' })}
+      ${noteInput(social?.note)}
     </div>`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
       { label: social ? 'Зберегти' : 'Створити соц', kind: 'primary', submit: true, value: 'save' },
     ],
-    validate: (f) => checkName(f),
+    validate: (f) => checkSocialName(f, s, social?.id),
+    submit(f) {
+      const v = readForm(f);
+      if (social) return app.store.updateSocial(social.id, { name: v.name, note: v.note ?? '' }, { via: 'panel' });
+      return app.store.createSocial({ name: v.name, note: v.note ?? '' }, { via: 'menu' });
+    },
   });
-  if (!res) return null;
+  if (!res || social) return social?.id ?? null;
   const v = readForm(res.form);
-  if (social) {
-    app.store.updateSocial(social.id, { name: v.name, note: v.note });
-    return social.id;
-  }
-  const id = app.store.createSocial({ name: v.name, note: v.note });
-  const same = s.socials.filter((x) => x.name.trim().toLowerCase() === v.name.toLowerCase()).length;
-  app.done(same ? `Соц «${v.name}» створено. Така назва вже є — розрізняйте за нотаткою.` : `Соц «${v.name}» створено`);
-  app.select('social', id);
-  return id;
+  app.done(`Соц «${v.name}» створено`);
+  app.select('social', res.result);
+  return res.result;
 }
 
 // ---------------------------------------------------------------- BM
 export async function bmForm(app, bm = null, preset = {}) {
   const s = app.state();
-  const socials = M.liveSocials(s);
+  const socials = M.sel.socials(s);
   if (!socials.length) {
     toast('Спершу створіть соц: БМ живе в соці.');
     return null;
   }
-  const home = bm?.homeSocialId ?? preset.socialId ?? socials[0].id;
+  const home = bm?.displaySocialId ?? preset.socialId ?? socials[0].id;
   const res = await modal({
     title: bm ? 'Змінити БМ' : 'Новий БМ',
     form: true,
     body: html`<div class="form-grid">
       ${field('Назва', nameInput(bm?.name, 'Напр. БМ Альфа'))}
-      ${field('Ідентифікатор', html`<input name="extId" class="input mono" inputmode="numeric" value="${bm?.extId ?? ''}" placeholder="Необов'язково" autocomplete="off">`, { hint: 'Розрізняє БМ з однаковою назвою' })}
+      ${field('Ідентифікатор', html`<input name="externalId" class="input mono" inputmode="numeric" value="${bm?.externalId ?? ''}" placeholder="Необов'язково" autocomplete="off">`, { hint: 'Розрізняє БМ з однаковою назвою' })}
       ${bm ? '' : field('Соц показу', html`<select name="socialId" class="input">${socials.map((x) => opt(x.id, x.name, x.id === home))}</select>`, { hint: 'Де БМ намальовано. На права не впливає.' })}
       ${
         bm || socials.length < 2
           ? ''
           : html`<fieldset class="field is-wide"><legend class="field-label">Пошарити також у</legend>
-            <div class="check-list" data-share>${socials.map((x) => html`<label class="check"><input type="checkbox" name="shareWith" data-multi value="${x.id}" ${raw(x.id === home ? 'disabled' : '')}><span>${x.name}</span></label>`)}</div>
+            <div class="check-list" data-share>${socials.map((x) => html`<label class="check"><input type="checkbox" name="shareWith" data-multi value="${x.id}" ${raw(x.id === home ? 'disabled' : '')}><span>${x.name}</span>${x.accessState === 'selfie' ? html`<span class="badge badge-warning">селфі</span>` : ''}</label>`)}</div>
             <span class="field-hint">Права в усіх соців рівні. Якщо один вилетить на селфі, у БМ зайдуть через інший.</span></fieldset>`
       }
-      ${field('Нотатка', html`<textarea name="note" class="input" rows="2" placeholder="Необов'язково">${bm?.note ?? ''}</textarea>`, { wide: true })}
+      ${noteInput(bm?.note)}
       <p class="note note-warning is-wide" data-dup hidden>${icon('alert', 16)}<span></span></p>
     </div>`,
     actions: [
@@ -112,13 +147,13 @@ export async function bmForm(app, bm = null, preset = {}) {
       const sel = el.elements.socialId;
       const dup = el.querySelector('[data-dup]');
       const sync = () => {
-        const sid = sel ? sel.value : bm.homeSocialId;
+        const sid = sel ? sel.value : bm.displaySocialId;
         for (const c of el.querySelectorAll('[data-share] input')) {
           c.disabled = c.value === sid;
           if (c.disabled) c.checked = false;
         }
-        const name = el.elements.name.value.trim().toLowerCase();
-        const clash = name && s.bms.some((b) => b.id !== bm?.id && !b.archived && b.homeSocialId === sid && b.name.trim().toLowerCase() === name);
+        const name = el.elements.name.value.trim();
+        const clash = !!name && M.sel.bmNameTaken(s, sid, name, bm?.id);
         dup.hidden = !clash;
         if (clash) dup.querySelector('span').textContent = 'У цьому соці вже є БМ з такою назвою. Можна, але вкажіть ідентифікатор, щоб їх розрізнити.';
       };
@@ -127,37 +162,44 @@ export async function bmForm(app, bm = null, preset = {}) {
       sync();
     },
     validate: (f) => checkName(f),
+    submit(f) {
+      const v = readForm(f);
+      if (bm) return app.store.updateBm(bm.id, { name: v.name, externalId: v.externalId ?? '', note: v.note ?? '' }, { via: 'panel' });
+      const share = v.shareWith || [];
+      const make = () => {
+        const id = app.store.createBm({ name: v.name, socialId: v.socialId, externalId: v.externalId ?? '', note: v.note ?? '' }, { via: 'menu' });
+        for (const sid of share) app.store.shareBm(id, sid, { via: 'menu' });
+        return id;
+      };
+      return share.length ? app.store.transact(`БМ «${v.name}» створено й пошарено`, make, { via: 'menu' }) : make();
+    },
   });
-  if (!res) return null;
+  if (!res || bm) return bm?.id ?? null;
   const v = readForm(res.form);
-  if (bm) {
-    app.store.updateBm(bm.id, { name: v.name, extId: v.extId, note: v.note });
-    return bm.id;
-  }
-  const id = app.store.createBm({ name: v.name, extId: v.extId, note: v.note, socialId: v.socialId, shareWith: v.shareWith || [] });
-  app.done(`БМ «${v.name}» створено`);
-  app.select('bm', id);
-  return id;
+  const n = (v.shareWith || []).length;
+  app.done(n ? `БМ «${v.name}» створено, доступ також у ${count(n, 'соці', 'соцах', 'соцах')}` : `БМ «${v.name}» створено`);
+  app.select('bm', res.result);
+  return res.result;
 }
 
 // ---------------------------------------------------------------- RK
 export async function rkForm(app, rk = null, preset = {}) {
   const s = app.state();
-  if (!M.liveSocials(s).length) {
+  const socials = M.sel.socials(s);
+  if (!socials.length) {
     toast('Спершу створіть соц: РК лежить у соці або в його БМ.');
     return null;
   }
-  const cur = rk ? { socialId: rk.socialId, bmId: rk.bmId } : preset.socialId ? preset : { socialId: M.liveSocials(s)[0].id, bmId: null };
+  const cur = rk ? { socialId: rk.socialId, bmId: rk.bmId } : preset.socialId ? preset : { socialId: socials[0].id, bmId: null };
   const res = await modal({
     title: rk ? 'Змінити РК' : 'Новий РК',
     form: true,
     body: html`<div class="form-grid">
-      ${field('Назва', nameInput(rk?.name, 'Напр. РК 01'), rk ? {} : { hint: 'Якщо РК кілька, назва з числом на кінці продовжиться: РК 01, РК 02…' })}
+      ${field('ID кабінету', nameInput(rk?.name, 'Напр. 120210000017734', RK_MAX, 'mono'), { hint: rk ? 'Без пробілів, унікальний у соці.' : 'Без пробілів, унікальний у соці. Кілька РК: число в кінці ID продовжиться.' })}
       ${rk ? '' : field('Скільки', html`<input name="count" class="input input-num" type="number" min="1" max="100" step="1" value="1">`)}
-      ${field('Ідентифікатор', html`<input name="extId" class="input mono" value="${rk?.extId ?? ''}" placeholder="Необов'язково" autocomplete="off">`)}
       ${rk ? '' : field('Де лежить', html`<select name="place" class="input">${placeOptions(s, cur)}</select>`, { wide: true })}
-      ${rk ? '' : field('Баланс', html`<span class="input-suffix"><input name="balance" class="input input-num" inputmode="decimal" data-num placeholder="0"><span>USD</span></span>`)}
-      ${field('Нотатка', html`<textarea name="note" class="input" rows="2" placeholder="Необов'язково">${rk?.note ?? ''}</textarea>`, { wide: true })}
+      ${rk ? '' : field('Баланс зараз', moneyInput('balance', null, 'USD', 'Необов’язково'), { hint: 'Запишеться як баланс на сьогодні' })}
+      ${noteInput(rk?.note)}
     </div>`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
@@ -172,131 +214,135 @@ export async function rkForm(app, rk = null, preset = {}) {
       });
     },
     validate(f) {
-      const e = checkName(f);
+      const e = checkRkId(f);
       if (e) return e;
       if (f.elements.count) {
         const n = Number(f.elements.count.value);
         if (!Number.isInteger(n) || n < 1 || n > 100) return invalid(f, 'count', 'Кількість — ціле число від 1 до 100.');
       }
-      if (f.elements.balance && f.elements.balance.value.trim()) {
-        const b = Number(f.elements.balance.value.replace(',', '.'));
-        if (!Number.isFinite(b) || b < 0) return invalid(f, 'balance', 'Баланс — число, не менше нуля.');
-      }
-      return null;
+      return f.elements.balance ? checkMoney(f, 'balance', 'Баланс') : null;
+    },
+    submit(f) {
+      const v = readForm(f);
+      if (rk) return app.store.updateRk(rk.id, { name: v.name, note: v.note ?? '' }, { via: 'panel' });
+      const place = parsePlace(v.place);
+      const names = numbered(v.name, v.count || 1);
+      const balanceCents = M.toCents(f.elements.balance.value);
+      const one = (name) => app.store.createRk({ name, ...place, note: v.note ?? '', ...(balanceCents != null ? { balanceCents } : {}) }, { via: 'menu' });
+      return names.length > 1 ? app.store.transact(`Створено ${count(names.length, 'РК', 'РК', 'РК')}`, () => names.map(one), { via: 'menu' }) : [one(names[0])];
     },
   });
-  if (!res) return null;
-  const v = readForm(res.form);
-  if (rk) {
-    app.store.updateRk(rk.id, { name: v.name, extId: v.extId, note: v.note });
-    return rk.id;
-  }
-  const place = parsePlace(v.place);
-  const ids = app.store.createRk({ name: v.name, extId: v.extId, note: v.note, ...place, balance: v.balance ?? 0, count: v.count || 1 });
-  const list = Array.isArray(ids) ? ids : [ids];
-  app.done(list.length > 1 ? `Створено ${count(list.length, 'РК', 'РК', 'РК')}` : `РК «${v.name}» створено`);
-  if (list.length === 1) app.select('rk', list[0]);
-  return list;
+  if (!res || rk) return rk?.id ?? null;
+  const ids = res.result;
+  app.done(ids.length > 1 ? `Створено ${count(ids.length, 'РК', 'РК', 'РК')}` : `РК ${readForm(res.form).name} створено`);
+  if (ids.length === 1) app.select('rk', ids[0]);
+  return ids;
 }
 
 // ---------------------------------------------------------------- mark (one action)
-export async function markForm(app, rk, mark) {
-  const isOff = mark === 'off';
+// From a table cell or a menu: the mark and its reason in one dialog (SC-004).
+export async function markForm(app, rk, mark, via = 'menu') {
+  const isOff = mark === 'disabled';
   const res = await modal({
-    title: isOff ? `Позначити ${rk.name} вимкненим` : `Позначити ${rk.name} неактивним`,
+    title: isOff ? `Позначити ${M.sel.rkShort(rk)} вимкненим` : `Позначити ${M.sel.rkShort(rk)} неактивним`,
     sub: isOff ? 'Причина необов’язкова, але без неї аналітика не відрізнить бан від зупинки.' : 'Живий, але зараз не використовується.',
     form: true,
     body: isOff
       ? html`<div class="form-grid">
         <fieldset class="field is-wide"><legend class="field-label">Причина</legend>
-          <div class="chip-radio" role="radiogroup">${M.REASONS.map(([k, l], i) => html`<label class="chip-opt"><input type="radio" name="reasonCode" value="${k}" ${raw(i === 0 ? 'checked' : '')}><span>${l}</span></label>`)}</div></fieldset>
-        ${field('Коротко', html`<input name="reasonText" class="input" maxlength="120" placeholder="Необов'язково: напр. «policy, реклама алко»">`, { wide: true })}
+          <div class="chip-radio" role="radiogroup">${M.REASONS().map(([k, l], i) => html`<label class="chip-opt"><input type="radio" name="reason" value="${k}" ${raw(i === 0 ? 'checked' : '')}><span>${l}</span></label>`)}</div></fieldset>
+        ${field('Коротко', html`<input name="text" class="input" maxlength="200" placeholder="Необов'язково: напр. «policy, реклама алко»">`, { wide: true })}
       </div>`
       : '',
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
       { label: isOff ? 'Позначити вимкненим' : 'Позначити неактивним', kind: isOff ? 'danger' : 'primary', submit: true, value: 'ok' },
     ],
+    submit(f) {
+      const v = readForm(f);
+      app.store.setRkMark(rk.id, mark, isOff ? { reason: v.reason ?? null, text: v.text ?? '', via } : { via });
+    },
   });
-  if (!res) return;
-  const v = readForm(res.form);
-  app.store.setRkMark(rk.id, mark, v.reasonCode ?? null, v.reasonText ?? null);
-  app.done(isOff ? `${rk.name}: вимкнений` : `${rk.name}: неактивний`);
+  if (!res) return false;
+  const runs = M.sel.activeRuns(app.state(), rk.id).length;
+  app.done(isOff && runs ? `${M.sel.rkShort(rk)}: вимкнений, але має запуск — перевірте` : isOff ? `${M.sel.rkShort(rk)}: вимкнений` : `${M.sel.rkShort(rk)}: неактивний`);
+  return true;
 }
 
 // ---------------------------------------------------------------- run
-export const MARKERS = [
-  ['green', 'Зелений'],
-  ['blue', 'Синій'],
-  ['purple', 'Фіолетовий'],
-  ['honey', 'Медовий'],
-  ['red', 'Червоний'],
-  ['slate', 'Сірий'],
-];
-export async function runForm(app, rk) {
+export async function runForm(app, rk, run = null) {
   const res = await modal({
-    title: `Де запущений ${rk.name}`,
-    sub: 'Нотатка запуску: офер, кампанія, гео. Поки запуск активний, РК — «запущений».',
+    title: run ? 'Змінити запуск' : `Де запущений ${M.sel.rkShort(rk)}`,
+    sub: run ? '' : 'Нотатка запуску: офер, кампанія, гео. Поки запуск активний, РК — «запущений».',
     form: true,
     body: html`<div class="form-grid">
-      ${field('Де запущений', html`<input name="text" class="input" maxlength="140" placeholder="Напр. Nutra DE · кампанія 12" autofocus autocomplete="off">`, { wide: true })}
+      ${field('Де запущений', html`<input name="text" class="input" maxlength="200" value="${run?.text ?? ''}" placeholder="Напр. Nutra DE · кампанія 12" autofocus autocomplete="off">`, { wide: true })}
       <fieldset class="field is-wide"><legend class="field-label">Маркер</legend>
-        <div class="chip-radio" role="radiogroup">${MARKERS.map(([k, l], i) => html`<label class="chip-opt" title="${l}"><input type="radio" name="marker" value="${k}" ${raw(i === 0 ? 'checked' : '')}><span><i class="marker" data-m="${k}"></i>${l}</span></label>`)}</div>
+        <div class="chip-radio" role="radiogroup">${M.MARKERS.map(([k, l], i) => html`<label class="chip-opt" title="${l}"><input type="radio" name="marker" value="${k}" ${raw((run ? run.marker === k : i === 0) ? 'checked' : '')}><span><i class="marker" data-m="${k}"></i>${l}</span></label>`)}</div>
       </fieldset>
     </div>`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
-      { label: 'Додати запуск', kind: 'primary', submit: true, value: 'ok' },
+      { label: run ? 'Зберегти' : 'Додати запуск', kind: 'primary', submit: true, value: 'ok' },
     ],
     validate: (f) => (f.elements.text.value.trim() ? null : invalid(f, 'text', 'Напишіть, де запущений РК.')),
+    submit(f) {
+      const v = readForm(f);
+      if (run) return app.store.updateRun(run.id, { text: v.text, marker: v.marker ?? '' });
+      return app.store.addRun(rk.id, { text: v.text, marker: v.marker ?? '' }, { via: 'panel' });
+    },
   });
   if (!res) return;
-  const v = readForm(res.form);
-  app.store.addRun(rk.id, { text: v.text, marker: v.marker });
-  app.done(rk.mark === 'off' ? `${rk.name} вимкнений, але тепер має запуск` : `${rk.name}: запущений`);
+  if (!run) app.done(rk.mark === 'disabled' ? `${M.sel.rkShort(rk)} вимкнений, але тепер має запуск` : `${M.sel.rkShort(rk)}: запущений`);
 }
 
-// ---------------------------------------------------------------- spend
-export async function spendForm(app, rk, spend = null) {
+// ---------------------------------------------------------------- spend (finance 038)
+// One record per RK, date and metric; editing the date moves the record.
+export async function spendForm(app, rk, rec = null) {
   const res = await modal({
-    title: spend ? 'Змінити витрати' : `Витрати ${rk.name}`,
-    sub: 'Скільки РК проспендив за день. Аналітика бере витрати лише звідси.',
+    title: rec ? 'Змінити витрати' : `Витрати ${M.sel.rkShort(rk)}`,
+    sub: 'Скільки РК проспендив за день. Запис на ту саму дату замінить попередній.',
     form: true,
     body: html`<div class="form-grid">
-      ${field('Дата', html`<input name="date" class="input" type="date" max="${today()}" value="${spend?.date ?? today()}">`)}
-      ${field('Сума', html`<span class="input-suffix"><input name="amount" class="input input-num" inputmode="decimal" data-num value="${spend?.amount ?? ''}" autofocus placeholder="0"><span>USD</span></span>`)}
+      ${field('Дата', html`<input name="date" class="input" type="date" max="${today()}" value="${rec?.date ?? today()}">`)}
+      ${field('Сума', html`<span class="input-suffix"><input name="amount" class="input input-num" inputmode="decimal" value="${M.fromCents(rec?.amountCents)}" autofocus placeholder="0" autocomplete="off"><span>USD</span></span>`)}
     </div>`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
-      { label: spend ? 'Зберегти' : 'Додати', kind: 'primary', submit: true, value: 'ok' },
+      { label: rec ? 'Зберегти' : 'Додати', kind: 'primary', submit: true, value: 'ok' },
     ],
     validate(f) {
       if (!f.elements.date.value) return invalid(f, 'date', 'Вкажіть дату.');
       if (f.elements.date.value > today()) return invalid(f, 'date', 'Витрати не можуть бути в майбутньому.');
-      const a = Number(f.elements.amount.value.replace(',', '.'));
-      if (!f.elements.amount.value.trim() || !Number.isFinite(a) || a < 0) return invalid(f, 'amount', 'Сума — число, не менше нуля.');
-      return null;
+      if (!f.elements.amount.value.trim()) return invalid(f, 'amount', 'Вкажіть суму.');
+      return checkMoney(f, 'amount', 'Сума');
+    },
+    submit(f) {
+      const date = f.elements.date.value;
+      const cents = M.toCents(f.elements.amount.value);
+      if (rec && rec.date !== date)
+        return app.store.transact('Витрати змінено', () => {
+          app.store.setSpend(rk.id, rec.date, null);
+          app.store.setSpend(rk.id, date, cents);
+        }, { via: 'panel' });
+      return app.store.setSpend(rk.id, date, cents, { via: 'panel' });
     },
   });
-  if (!res) return;
-  const v = readForm(res.form);
-  if (spend) app.store.updateSpend(spend.id, { date: v.date, amount: v.amount });
-  else app.store.addSpend(rk.id, { date: v.date, amount: v.amount });
-  app.done(spend ? 'Витрати змінено' : 'Витрати додано');
+  if (res) app.done(rec ? 'Витрати змінено' : 'Витрати додано');
 }
 
 // ---------------------------------------------------------------- purchase
 const NEW = '__new__';
-function purchaseFields(s, p) {
+function purchaseFields(s, p, size = 1) {
   return html`<div class="form-grid">
-    ${field('Магазин', html`<select name="shopId" class="input" data-dict="shop"><option value="">— не вказано —</option>${s.shops.map((x) => opt(x.id, x.name, p?.shopId === x.id))}<option value="${NEW}">+ Новий магазин…</option></select><input name="shopNew" class="input" placeholder="Назва нового магазину" hidden autocomplete="off">`)}
-    ${field('Ціна', html`<span class="input-row"><input name="price" class="input input-num" inputmode="decimal" data-num value="${p?.price ?? ''}" placeholder="—"><select name="currency" class="input input-cur" aria-label="Валюта">${M.CURRENCIES.map((c) => opt(c, c, (p?.currency ?? 'USD') === c))}</select></span>`, { hint: p?.batchSize > 1 ? `Уся партія: ${p.batchSize} шт., на кожен — порівну` : '' })}
-    ${field('Дата покупки', html`<input name="date" class="input" type="date" max="${today()}" value="${p?.date ?? ''}">`)}
-    ${field('Гарантія', html`<span class="input-suffix"><input name="warrantyDays" class="input input-num" inputmode="numeric" data-num value="${p?.warrantyDays ?? ''}" placeholder="—"><span>днів</span></span>`)}
-    ${field('Тип акаунта', html`<select name="typeId" class="input" data-dict="type"><option value="">— не вказано —</option>${s.accountTypes.map((x) => opt(x.id, x.name, p?.typeId === x.id))}<option value="${NEW}">+ Новий тип…</option></select><input name="typeNew" class="input" placeholder="Напр. Фарм" hidden autocomplete="off">`)}
-    ${field('Номер замовлення', html`<input name="orderNo" class="input mono" value="${p?.orderNo ?? ''}" placeholder="—" autocomplete="off">`)}
+    ${field('Магазин', html`<select name="shopId" class="input" data-dict="shop"><option value="">— не вказано —</option>${s.shops.map((x) => opt(x.id, x.name, p?.shopId === x.id))}<option value="${NEW}">+ Новий магазин…</option></select><input name="shopName" class="input" placeholder="Назва нового магазину" hidden autocomplete="off">`)}
+    ${field('Ціна', html`<span class="input-row"><input name="price" class="input input-num" inputmode="decimal" value="${M.fromCents(p?.priceCents)}" placeholder="—" autocomplete="off"><select name="currency" class="input input-cur" aria-label="Валюта">${M.CURRENCIES.map((c) => opt(c, c, (p?.currency ?? 'USD') === c))}</select></span>`, { hint: size > 1 ? `Уся партія: ${size} шт., на кожен — порівну` : '' })}
+    ${field('Дата покупки', html`<input name="purchasedOn" class="input" type="date" max="${today()}" value="${p?.purchasedOn ?? ''}">`)}
+    ${field('Гарантія', html`<span class="input-suffix"><input name="warrantyDays" class="input input-num" inputmode="numeric" value="${p?.warrantyDays ?? ''}" placeholder="—" autocomplete="off"><span>днів</span></span>`)}
+    ${field('Тип акаунта', html`<select name="accountTypeId" class="input" data-dict="type"><option value="">— не вказано —</option>${s.accountTypes.map((x) => opt(x.id, x.name, p?.accountTypeId === x.id))}<option value="${NEW}">+ Новий тип…</option></select><input name="accountTypeName" class="input" placeholder="Напр. Фарм" hidden autocomplete="off">`)}
+    ${field('Номер замовлення', html`<input name="orderRef" class="input mono" value="${p?.orderRef ?? ''}" placeholder="—" autocomplete="off">`)}
     ${field('Посилання', html`<input name="url" class="input" type="url" inputmode="url" value="${p?.url ?? ''}" placeholder="https://…" autocomplete="off">`, { wide: true })}
-    ${field('Нотатка', html`<textarea name="note" class="input" rows="2" placeholder="Необов'язково">${p?.note ?? ''}</textarea>`, { wide: true })}
+    ${noteInput(p?.note)}
   </div>`;
 }
 function wireDicts(el) {
@@ -309,66 +355,75 @@ function wireDicts(el) {
   }
 }
 function validatePurchase(f) {
-  const num = (n) => f.elements[n].value.trim();
-  if (num('price')) {
-    const v = Number(num('price').replace(',', '.'));
-    if (!Number.isFinite(v) || v < 0) return invalid(f, 'price', 'Ціна — число, не менше нуля.');
-  }
-  if (num('warrantyDays')) {
-    const v = Number(num('warrantyDays'));
+  const e = checkMoney(f, 'price', 'Ціна');
+  if (e) return e;
+  const w = f.elements.warrantyDays.value.trim();
+  if (w) {
+    const v = Number(w);
     if (!Number.isInteger(v) || v < 0 || v > 3650) return invalid(f, 'warrantyDays', 'Гарантія — ціле число днів.');
   }
-  if (f.elements.date.value && f.elements.date.value > today()) return invalid(f, 'date', 'Дата покупки не може бути в майбутньому.');
-  if (num('url') && !/^https?:\/\/\S+\.\S+/i.test(num('url'))) return invalid(f, 'url', 'Посилання має починатись з http:// або https://');
-  if (f.elements.shopId.value === NEW && !f.elements.shopNew.value.trim()) return invalid(f, 'shopNew', 'Вкажіть назву нового магазину або оберіть наявний.');
-  if (f.elements.typeId.value === NEW && !f.elements.typeNew.value.trim()) return invalid(f, 'typeNew', 'Вкажіть новий тип або оберіть наявний.');
+  if (f.elements.purchasedOn.value && f.elements.purchasedOn.value > today()) return invalid(f, 'purchasedOn', 'Дата покупки не може бути в майбутньому.');
+  const url = f.elements.url.value.trim();
+  if (url && !/^https?:\/\/\S+\.\S+/i.test(url)) return invalid(f, 'url', 'Посилання має починатись з http:// або https://');
+  if (f.elements.shopId.value === NEW && !f.elements.shopName.value.trim()) return invalid(f, 'shopName', 'Вкажіть назву нового магазину або оберіть наявний.');
+  if (f.elements.accountTypeId.value === NEW && !f.elements.accountTypeName.value.trim()) return invalid(f, 'accountTypeName', 'Вкажіть новий тип або оберіть наявний.');
   return null;
 }
-function purchaseValues(app, v) {
-  let shopId = v.shopId;
-  if (shopId === NEW) shopId = app.store.createShop({ name: v.shopNew });
-  let typeId = v.typeId;
-  if (typeId === NEW) typeId = app.store.addAccountType(v.typeNew);
-  return { shopId: shopId || null, typeId: typeId || null, price: v.price, currency: v.currency, date: v.date, warrantyDays: v.warrantyDays, orderNo: v.orderNo, url: v.url, note: v.note };
+// Contract fields; a new shop or type goes by name and the store ensures it.
+function purchaseValues(f) {
+  const v = readForm(f);
+  const o = {
+    priceCents: M.toCents(f.elements.price.value),
+    currency: v.currency || 'USD',
+    purchasedOn: v.purchasedOn || null,
+    warrantyDays: v.warrantyDays == null ? null : Number(v.warrantyDays),
+    orderRef: v.orderRef ?? '',
+    url: v.url ?? '',
+    note: v.note ?? '',
+  };
+  if (v.shopId === NEW) o.shopName = v.shopName;
+  else o.shopId = v.shopId || null;
+  if (v.accountTypeId === NEW) o.accountTypeName = v.accountTypeName;
+  else o.accountTypeId = v.accountTypeId || null;
+  return o;
 }
 
 export async function purchaseForm(app, target, name) {
   const s = app.state();
-  const p = M.purchaseOf(s, target.kind, target.id);
+  const sh = M.sel.purchaseShare(s, target.kind, target.id);
+  const p = sh?.purchase;
   const res = await modal({
     title: `Покупка · ${name}`,
-    sub: p?.batchSize > 1 ? `Це партія з ${p.batchSize} елементів: зміни торкнуться всієї партії.` : 'Жодне поле не обов’язкове. Без покупки все працює так само.',
+    sub: sh?.size > 1 ? `Це партія з ${sh.size} елементів: зміни торкнуться всієї партії.` : 'Жодне поле не обов’язкове. Без покупки все працює так само.',
     form: true,
     wide: true,
-    body: purchaseFields(s, p),
+    body: purchaseFields(s, p, sh?.size ?? 1),
     actions: [
-      ...(p ? [{ label: p.batchSize > 1 ? 'Прибрати з партії' : 'Прибрати покупку', kind: 'ghost', value: 'clear' }] : []),
+      ...(p ? [{ label: sh.size > 1 ? 'Вийти з партії' : 'Прибрати покупку', kind: 'ghost', value: 'clear' }] : []),
       { label: 'Скасувати', kind: 'ghost', value: null },
       { label: 'Зберегти', kind: 'primary', submit: true, value: 'save' },
     ],
     onMount: wireDicts,
     validate: validatePurchase,
+    submit: (f) => app.store.setPurchase(target, purchaseValues(f), { via: 'panel' }),
   });
   if (!res) return;
   if (res === 'clear') {
-    app.store.clearPurchase(target);
-    app.done('Покупку прибрано');
+    app.act(() => app.store.clearPurchase(target, { via: 'panel' }), sh.size > 1 ? `${name} вийшов з партії` : 'Покупку прибрано');
     return;
   }
-  const v = readForm(res.form);
-  app.tx('Покупку записано', () => app.store.setPurchase(target, purchaseValues(app, v)));
-  app.done('Покупку записано');
+  app.done(sh?.size > 1 ? 'Партію змінено' : 'Покупку записано');
 }
 
 // Batch: one purchase for several elements; price splits evenly (US6-3).
 export async function batchForm(app, preset = []) {
   const s = app.state();
   const groups = [];
-  for (const soc of M.liveSocials(s)) {
+  for (const soc of M.sel.socials(s)) {
     const items = [
       { kind: 'social', id: soc.id, label: soc.name, sub: 'соц' },
-      ...M.bmsShownIn(s, soc.id).map((b) => ({ kind: 'bm', id: b.id, label: b.name, sub: 'БМ' })),
-      ...M.allRksOfSocial(s, soc.id).map((r) => ({ kind: 'rk', id: r.id, label: r.name, sub: r.bmId ? M.bmOf(s, r.bmId)?.name : 'без БМ' })),
+      ...M.sel.bmsIn(s, soc.id).map((b) => ({ kind: 'bm', id: b.id, label: b.name, sub: 'БМ' })),
+      ...M.sel.allRksOfSocial(s, soc.id).map((r) => ({ kind: 'rk', id: r.id, label: r.name, sub: r.bmId ? M.sel.bm(s, r.bmId)?.name : 'без БМ' })),
     ];
     groups.push({ soc, items });
   }
@@ -382,7 +437,7 @@ export async function batchForm(app, preset = []) {
       <input class="input" type="search" placeholder="Знайти соц, БМ чи РК" data-filter aria-label="Фільтр елементів">
       <div class="pick-list">${groups.map(
         (g) => html`<div class="pick-group"><div class="pick-head">${g.soc.name}</div>${g.items.map(
-          (it) => html`<label class="check" data-hay="${(it.label + ' ' + (it.sub ?? '')).toLowerCase()}"><input type="checkbox" name="targets" data-multi value="${it.kind}:${it.id}" ${raw(isPre(it) ? 'checked' : '')}><span>${it.label}</span><span class="muted">${it.sub ?? ''}</span>${M.purchaseOf(s, it.kind, it.id) ? html`<span class="badge badge-neutral" title="Вже має покупку: її замінить ця партія">${icon('receipt', 14)}</span>` : ''}</label>`,
+          (it) => html`<label class="check" data-hay="${(it.label + ' ' + (it.sub ?? '')).toLowerCase()}"><input type="checkbox" name="targets" data-multi value="${it.kind}:${it.id}" ${raw(isPre(it) ? 'checked' : '')}><span>${it.label}</span><span class="muted">${it.sub ?? ''}</span>${M.sel.purchaseOf(s, it.kind, it.id) ? html`<span class="badge badge-neutral" title="Вже має покупку: її замінить ця партія">${icon('receipt', 14)}</span>` : ''}</label>`,
         )}</div>`,
       )}</div></fieldset>
       ${purchaseFields(s, null)}`,
@@ -394,11 +449,12 @@ export async function batchForm(app, preset = []) {
       wireDicts(el);
       const flt = el.querySelector('[data-filter]');
       const picked = el.querySelector('[data-picked]');
+      const btn = el.querySelector('footer [type=submit]');
       const sync = () => {
         const n = el.querySelectorAll('[name=targets]:checked').length;
         picked.textContent = n ? `· обрано ${n}` : '';
-        const price = Number(el.elements.price.value.replace(',', '.'));
-        el.querySelector('footer [type=submit]').textContent = n > 1 && price ? `Записати партію · по ${Math.round((price / n) * 100) / 100}` : 'Записати партію';
+        const c = M.toCents(el.elements.price.value);
+        btn.textContent = n > 1 && c ? `Записати партію · по ${M.money(Math.floor(c / n), el.elements.currency.value)}` : 'Записати партію';
       };
       flt.addEventListener('input', () => {
         const q = flt.value.trim().toLowerCase();
@@ -413,15 +469,16 @@ export async function batchForm(app, preset = []) {
       if (n < 2) return 'Партія — це щонайменше два елементи. Для одного запишіть покупку в його панелі.';
       return validatePurchase(f);
     },
+    submit(f) {
+      const targets = readForm(f).targets.map((x) => {
+        const [kind, id] = x.split(':');
+        return { kind, id };
+      });
+      app.store.createBatch(targets, purchaseValues(f), { via: 'menu' });
+      return targets.length;
+    },
   });
-  if (!res) return;
-  const v = readForm(res.form);
-  const targets = v.targets.map((x) => {
-    const [kind, id] = x.split(':');
-    return { kind, id };
-  });
-  app.tx(`Партія: ${targets.length}`, () => app.store.createBatch(targets, purchaseValues(app, v)));
-  app.done(`Партію з ${targets.length} записано`);
+  if (res) app.done(`Партію з ${res.result} записано`);
 }
 
 // ---------------------------------------------------------------- shops dictionary
@@ -437,7 +494,7 @@ export async function shopsDialog(app) {
         s.shops.length
           ? s.shops.map(
               (x) => html`<li class="dict-row"><span class="dict-name">${x.name}</span><span class="muted">${x.site ?? ''}</span><span class="muted">${count(used(x.id), 'покупка', 'покупки', 'покупок')}</span>
-            <button type="button" class="icon-btn" data-del="${x.id}" aria-label="Видалити ${x.name}" title="Видалити">${icon('trash', 18)}</button></li>`,
+            <button type="button" class="icon-btn" data-del="${x.id}" aria-label="Видалити ${x.name}" title="${used(x.id) ? 'Використано в покупках — не видалити' : 'Видалити'}" ${raw(used(x.id) ? 'disabled' : '')}>${icon('trash', 18)}</button></li>`,
             )
           : html`<li class="muted">Магазинів ще немає.</li>`
       }</ul>
@@ -449,7 +506,7 @@ export async function shopsDialog(app) {
       onMount(el, { close }) {
         el.addEventListener('click', (e) => {
           const b = e.target.closest('[data-del]');
-          if (b) close({ del: b.dataset.del });
+          if (b && !b.disabled) close({ del: b.dataset.del });
         });
       },
       validate(f) {
@@ -458,17 +515,21 @@ export async function shopsDialog(app) {
         if (s.shops.some((x) => x.name.trim().toLowerCase() === n.toLowerCase())) return invalid(f, 'name', `«${n}» вже є в довіднику.`);
         return null;
       },
+      submit(f) {
+        const v = readForm(f);
+        app.store.transact(`Магазин «${v.name}» додано`, () => {
+          const id = app.store.ensureShop(v.name);
+          if (v.site) app.store.updateShop(id, { site: v.site });
+        });
+      },
     });
     if (!res) return;
     if (res.del) {
-      const x = M.shopOf(s, res.del);
-      app.store.deleteShop(res.del);
-      app.done(`Магазин «${x?.name}» видалено`);
+      const x = M.sel.shop(s, res.del);
+      app.act(() => app.store.deleteShop(res.del), `Магазин «${x?.name}» видалено`);
       continue;
     }
-    const v = readForm(res.form);
-    app.store.createShop({ name: v.name, site: v.site });
-    app.done(`Магазин «${v.name}» додано`);
+    app.done(`Магазин «${readForm(res.form).name}» додано`);
   }
 }
 
@@ -476,8 +537,8 @@ export async function shopsDialog(app) {
 export async function moveRkForm(app, rk) {
   const s = app.state();
   const res = await modal({
-    title: `Перемістити ${rk.name}`,
-    sub: `Зараз: ${M.placeLabel(s, rk)}. Запуски, фінанси, мітки й історія лишаються при РК.`,
+    title: `Перемістити ${M.sel.rkShort(rk)}`,
+    sub: `Зараз: ${M.sel.placeLabel(s, rk)}. Запуски, фінанси, позначки й історія лишаються при РК.`,
     form: true,
     body: field('Куди', html`<select name="place" class="input" autofocus>${placeOptions(s, rk)}</select>`, { wide: true }),
     actions: [

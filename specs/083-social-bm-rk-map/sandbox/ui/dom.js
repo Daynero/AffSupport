@@ -20,7 +20,10 @@ export const raw = (s) => new Raw(String(s ?? ''));
 export function html(strings, ...vals) {
   let out = strings[0];
   for (let i = 0; i < vals.length; i++) {
-    out += flat(vals[i]) + strings[i + 1];
+    // Inside an attribute value (aria-checked="${x}") a boolean is spelled
+    // out; elsewhere false renders nothing, so `${cond && part}` works.
+    const v = vals[i];
+    out += (typeof v === 'boolean' && strings[i].endsWith('="') ? String(v) : flat(v)) + strings[i + 1];
   }
   return raw(out);
 }

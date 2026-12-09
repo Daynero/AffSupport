@@ -674,15 +674,15 @@ select.input {
   border: 1.5px solid var(--st-free);
   background: transparent;
 }
-.state-dot[data-st='on'] {
+.state-dot[data-st='running'] {
   background: var(--st-on);
   border-color: var(--st-on);
 }
-.state-dot[data-st='off'] {
+.state-dot[data-st='disabled'] {
   border-color: var(--st-off);
   background: linear-gradient(45deg, transparent 42%, var(--st-off) 42% 58%, transparent 58%);
 }
-.state-dot[data-st='idle'] {
+.state-dot[data-st='inactive'] {
   border-style: dashed;
   border-color: var(--st-idle);
 }
@@ -708,8 +708,12 @@ select.input {
 .marker[data-m='purple'] {
   background: var(--task-tag-purple);
 }
+.marker[data-m='yellow'],
 .marker[data-m='honey'] {
   background: var(--task-tag-honey);
+}
+.marker[data-m='orange'] {
+  background: var(--task-tag-orange);
 }
 .marker[data-m='red'] {
   background: var(--task-tag-red);
@@ -789,18 +793,69 @@ body[data-view='table'] .legend {
   background: var(--color-neutral-surface-subtle);
   overflow: hidden;
 }
-.map-host,
-.map-host canvas {
+.map-host {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
 }
 .map-host canvas {
-  touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+/* breadcrumbs «Усі соци › Соц › БМ» while zoomed (map «path» event) */
+.map-crumbs {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: calc(100% - var(--space-4));
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface);
+  border: 1px solid var(--color-neutral-border);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--text-sm);
+}
+.map-crumbs button {
+  min-height: var(--tap);
+  padding: 0 var(--space-1-5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-primary-text);
+  font: inherit;
+  cursor: pointer;
+}
+.map-crumbs button:hover {
+  background: var(--color-neutral-surface-muted);
+}
+.map-crumbs [aria-current] {
+  color: var(--color-neutral-text);
+  font-weight: var(--weight-emphasis);
+}
+/* hover tooltip drawn by the UI (map «hover» event) */
+.map-tip {
+  position: fixed;
+  z-index: 40;
+  max-width: 280px;
+  padding: var(--space-1-5) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface-raised);
+  border: 1px solid var(--color-neutral-border);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-sm);
+  line-height: var(--leading-caption);
+  pointer-events: none;
+}
+.map-tip b {
+  display: block;
+}
+.map-tip .mono {
+  font-size: var(--text-xs);
 }
 .map-missing {
   position: absolute;
@@ -829,7 +884,12 @@ body[data-view='map'] .table-host {
 }
 @media (max-width: 700px) {
   .map-box {
-    height: max(560px, calc(100dvh - 220px));
+    height: auto;
+    min-height: 360px;
+  }
+  .map-host {
+    position: relative;
+    inset: auto;
   }
 }
 
@@ -1980,6 +2040,16 @@ details > summary::-webkit-details-marker {
     flex: 1 0 auto;
     justify-content: center;
   }
+  /* 44 px targets on a phone (QA 11): segments and inline links in the panel */
+  .seg button {
+    min-height: var(--tap);
+  }
+  .panel-sub .link,
+  .crumbs .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
   .form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1998,7 +2068,8 @@ details > summary::-webkit-details-marker {
     transform: translateY(100%);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .panel.is-open {
+  .panel.is-open,
+  body[data-view='table'] .panel.is-open {
     transform: none;
   }
   .panel-grip {

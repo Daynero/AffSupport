@@ -57,7 +57,7 @@ document.addEventListener(
  * with the form element so the caller can read and validate it, and
  * `validate(form)` may return an error string to keep the dialog open.
  */
-export function modal({ title, body = '', actions = [{ label: 'Закрити', value: null }], form = false, validate, onMount, wide = false, sub = '' }) {
+export function modal({ title, body = '', actions = [{ label: 'Закрити', value: null }], form = false, validate, submit, onMount, wide = false, sub = '' }) {
   return new Promise((resolve) => {
     const id = `dlg${Math.random().toString(36).slice(2, 8)}`;
     const back = document.createElement('div');
@@ -110,7 +110,20 @@ export function modal({ title, body = '', actions = [{ label: 'Закрити', 
           el.querySelector('[aria-invalid="true"]')?.focus();
           return;
         }
-        done({ value: a.value, form: el });
+        // submit(form) runs the store action while the dialog is still open:
+        // a StoreError (name taken, bad date…) shows here instead of a toast.
+        let result;
+        if (submit) {
+          try {
+            result = submit(el);
+          } catch (e) {
+            if (e?.name !== 'StoreError') throw e;
+            errEl.textContent = e.message + (e.details?.length ? ` ${e.details.join('; ')}` : '');
+            errEl.hidden = false;
+            return;
+          }
+        }
+        done({ value: a.value, form: el, result });
         return;
       }
       done(a.value ?? null);
