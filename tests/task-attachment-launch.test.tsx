@@ -29,6 +29,7 @@ import { TaskEditor } from '../apps/web/src/team/tasks/TaskEditor';
 
 const TEAM_ID = '18200000-0000-4000-8000-000000000001';
 const TASK_ID = '18200000-0000-4000-8000-000000000002';
+const TASK_ROUTE = `/team/${TEAM_ID}/tasks?task=${TASK_ID}`;
 const STAMP = '2026-12-07T10:00:00.000Z';
 const id = (n: number) => `18200000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -100,7 +101,7 @@ function landed() {
 beforeEach(() => {
   localStorage.setItem('language', 'en');
   localStorage.setItem('wishly.active-team.v1', TEAM_ID);
-  window.history.replaceState(null, '', `/team/${TEAM_ID}/tasks?task=${TASK_ID}`);
+  window.history.replaceState(null, '', TASK_ROUTE);
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
 });
 afterEach(() => {
@@ -123,7 +124,9 @@ describe("a task's attachment", () => {
     expect(seed).toEqual({
       mode: 'quick',
       kind: 'video',
-      materials: [{ id: video.materialId, name: 'hook.mp4' }]
+      materials: [{ id: video.materialId, name: 'hook.mp4' }],
+      // Closing the quick launch unsent comes back to this task (1.8.2).
+      returnTo: TASK_ROUTE
     });
   });
 
@@ -238,7 +241,8 @@ describe("a task's heading", () => {
       materials: [
         { id: first.materialId, name: 'hook.mp4' },
         { id: second.materialId, name: 'body.mp4' }
-      ]
+      ],
+      returnTo: TASK_ROUTE
     });
   });
 

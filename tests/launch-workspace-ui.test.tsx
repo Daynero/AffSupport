@@ -159,6 +159,7 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
       launchDate: string;
       maxBudget: number;
       notes?: Array<{ id: string; title: string; text: string }>;
+      catalog?: { finalDurationMode?: string; finalDurationRangeSeconds?: number[] };
     };
     onChange: (patch: {
       age?: number;
@@ -179,6 +180,10 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
         <span>Age: {config.age}</span>
         <span>Date: {config.launchDate}</span>
         <span>Max budget: {config.maxBudget}</span>
+        <span>
+          Stitch duration: {config.catalog?.finalDurationMode}{' '}
+          {config.catalog?.finalDurationRangeSeconds?.join('-')}
+        </span>
         <span>Notes: {(config.notes ?? []).map(note => note.text).join('|')}</span>
         <button
           disabled={disabled}
@@ -435,15 +440,14 @@ it('a new full launch starts from the stitch duration chosen earlier, in a space
   );
   try {
     render(<LaunchSpace teamId={TEAM} query={newQuery} />);
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Restitch video' }));
-    const label = await screen.findByText(/Stitch duration/u);
-    expect(label.textContent).toContain('30–50');
-    expect(label.textContent).not.toContain('30–40');
+    // The built-in value is the automatic 30-40; the chosen 30-50 must be what the form holds.
+    expect(await screen.findByText('Stitch duration: random-centered 1800-3000')).toBeTruthy();
   } finally {
     localStorage.removeItem(key);
     window.history.replaceState({}, '', '/');
   }
-});
+  // A full launch form renders through several round trips: over 5 s on a loaded machine.
+}, 30_000);
 it('saves an edited new draft when clicking outside the dialog', async () => {
   const { buildTeamRoute } = await import('../apps/web/src/team/routes');
   seams.edit = true;
