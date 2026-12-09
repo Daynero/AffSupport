@@ -398,7 +398,7 @@ function execute({ startDemo, steps, gen, replay, stopAt }) {
         if (entry.meta === 'transact') entry = { meta: 'transact', ops: entry.ops.map(([o, a]) => [o, al.enc(a)]) };
       }
       events = [];
-      let threw = null, label = '';
+      let threw = null, label = '', importRes = null;
       const structBefore = (beforeState.structureEvents || []).length;
 
       try {
@@ -421,7 +421,7 @@ function execute({ startDemo, steps, gen, replay, stopAt }) {
           }
         } else if (entry.meta === 'roundtrip') {
           const text = store.exportJSON();
-          store.importJSON(text);
+          importRes = store.importJSON(text);
           label = 'exportJSON → importJSON';
           const got = snap();
           if (canon(JSON.parse(got)) !== canon(JSON.parse(before))) fail(i, 'roundtrip', 'експорт → імпорт змінив стан', { diff: firstDiff(before, got) });
@@ -448,7 +448,7 @@ function execute({ startDemo, steps, gen, replay, stopAt }) {
           });
           const touched = new Set(broken);
           if (bms.length >= 3) { bms[2].externalId = flipCaseOf(bms[bms.length - 1].externalId || 'dup'); touched.add(bms[2].id); }
-          const res = store.importJSON(JSON.stringify(o));
+          const res = importRes = store.importJSON(JSON.stringify(o));
           const got = JSON.parse(snap());
           const mig = new Set((res && res.migrated || []).map(m => m.bmId));
           for (const id of broken) if (!mig.has(id)) fail(i, 'legacyBmId', `БМ ${id} без ID не потрапив у migrated`);
@@ -481,6 +481,12 @@ function execute({ startDemo, steps, gen, replay, stopAt }) {
       const after = snap();
       const state = store.getState();
 
+      // v1.4 (735ba6ac): importing a file equal to the current data is no step — no undo, no event, unchanged: true.
+      if (!threw && (entry.meta === 'roundtrip' || (entry.meta === 'legacyBmId' && after === before))) {
+        if (events.length) fail(i, 'importNoop', `${label}: імпорт без змін надіслав подію ${events.join(',')} (зайвий крок скасування)`);
+        if (importRes && importRes.unchanged !== true) fail(i, 'importNoop', `${label}: імпорт без змін повернув unchanged=${importRes.unchanged}`);
+      }
+      if (!threw && entry.meta === 'legacyBmId' && after !== before && importRes && importRes.unchanged !== false) fail(i, 'importNoop', `${label}: імпорт змінив дані, а unchanged=${importRes.unchanged}`);
       if (threw) {
         if (after !== before) fail(i, 'failedNoChange', `${label} кинув ${threw.code} і змінив стан`, { diff: firstDiff(before, after) });
         if (events.length) fail(i, 'failedNoEvent', `${label} кинув ${threw.code}, але надіслав подію ${events.join(',')}`);
