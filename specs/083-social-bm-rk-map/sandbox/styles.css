@@ -754,6 +754,30 @@ select.input {
   line-clamp: 6;
   overflow: hidden;
 }
+/* panels: every small control and inline link button is a 34 px target
+   (QA: ≥ 32 px), grown by padding, not by type */
+@media (min-width: 701px) {
+  .panel button.link,
+  .panel a.link,
+  .panel .run-text,
+  .panel .seg button,
+  .panel .chip-btn,
+  .panel .btn-xs,
+  .panel .btn-sm {
+    min-height: calc(var(--control-height-sm) + var(--space-1));
+  }
+  .panel button.link,
+  .panel a.link,
+  .panel .run-text {
+    display: inline-flex;
+    align-items: center;
+    padding-block: var(--space-1);
+  }
+  .panel .icon-btn-sm {
+    width: calc(var(--control-height-sm) + var(--space-1));
+    height: calc(var(--control-height-sm) + var(--space-1));
+  }
+}
 /* «Копіювати»: a small button with a target of at least 32 px */
 .seller-view [data-copyseller] {
   min-height: calc(var(--control-height-sm) + var(--space-1));
@@ -1833,7 +1857,15 @@ details > summary::-webkit-details-marker {
 .tbl-an tbody th {
   font-weight: var(--weight-label);
   white-space: normal;
-  min-width: 120px;
+  min-width: 96px;
+}
+.an-pct,
+.an-of {
+  display: block;
+}
+.an-of {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-micro);
 }
 .an-row {
   cursor: pointer;

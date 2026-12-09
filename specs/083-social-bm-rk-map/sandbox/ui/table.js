@@ -177,17 +177,25 @@ export function createTable(app, root) {
     }
     if (t.dataset.bal) {
       const r = M.sel.rk(s, t.dataset.bal);
-      const c = M.toCents(t.value);
-      if (Number.isNaN(c)) {
+      const issue = M.moneyIssue(t.value, 'Баланс');
+      if (issue) {
         t.setAttribute('aria-invalid', 'true');
-        app.toast('Баланс — число, не менше нуля.', { tone: 'error' });
+        app.toast(issue, { tone: 'error' });
         return;
       }
+      t.removeAttribute('aria-invalid');
+      const c = M.toCents(t.value);
       if (c !== M.sel.balanceOf(s, r.id)) app.act(() => app.store.setBalance(r.id, today(), c, VIA), c == null ? `Баланс ${M.sel.rkShort(r)} прибрано` : `Баланс ${M.sel.rkShort(r)}: ${M.money(c)}`);
     }
   });
   root.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.matches('.cell-bal')) e.target.blur();
+    if (e.key === 'Escape' && e.target.matches('.cell-bal')) {
+      e.preventDefault();
+      e.target.value = e.target.defaultValue;
+      e.target.removeAttribute('aria-invalid');
+      e.target.blur();
+    }
   });
 
   async function rkMenu(anchor, r) {
