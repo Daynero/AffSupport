@@ -33,7 +33,7 @@ function script(src) {
         s.onload = ok;
         s.onerror = () => {
           loaded.delete(src);
-          fail(new Error('Бібліотека не завантажилась'));
+          fail(new Plain('Бібліотека не завантажилась'));
         };
         document.head.append(s);
       }),
@@ -60,7 +60,7 @@ async function docxText(file) {
   await script(CDN.jszip);
   const zip = await window.JSZip.loadAsync(await file.arrayBuffer());
   const xml = await zip.file('word/document.xml')?.async('string');
-  if (!xml) throw new Error('Це не документ Word');
+  if (!xml) throw new Plain('Файл пошкоджено або це не документ Word');
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   return [...doc.getElementsByTagNameNS(W, 'p')]
@@ -97,10 +97,19 @@ async function pdfText(file) {
   }
   return pages.join('\n\n');
 }
+class Plain extends Error {}
+async function plain(work, msg) {
+  try {
+    return await work;
+  } catch (err) {
+    throw err instanceof Plain ? err : new Plain(msg);
+  }
+}
 async function readFile(file) {
   if (IMAGE.test(file.type)) return { text: '', image: true };
-  if (/\.docx$/i.test(file.name)) return { text: await docxText(file) };
-  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') return { text: await pdfText(file) };
+  // the libraries speak English about a broken file; say it plainly
+  if (/\.docx$/i.test(file.name)) return { text: await plain(docxText(file), 'Файл пошкоджено або це не документ Word') };
+  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') return { text: await plain(pdfText(file), 'Файл пошкоджено або це не документ PDF') };
   if (TEXT_EXT.test(file.name) || file.type.startsWith('text/') || file.type === 'application/json') {
     const t = await file.text();
     // an HTML page: its words, not its markup
