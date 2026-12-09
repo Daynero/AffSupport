@@ -742,6 +742,11 @@ select.input {
   line-clamp: 6;
   overflow: hidden;
 }
+/* «Копіювати»: a small button with a target of at least 32 px */
+.seller-view [data-copyseller] {
+  min-height: calc(var(--control-height-sm) + var(--space-1));
+  padding-block: var(--space-1);
+}
 .seller-view > .link {
   align-self: flex-start;
 }
