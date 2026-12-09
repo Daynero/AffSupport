@@ -2342,6 +2342,7 @@ it('keeps every typed character of a fast search while the board crossfades (1.8
   const { resetNavigationForTests } = await import('../apps/web/src/lib/navigation');
   resetNavigationForTests();
   // As a browser does: the update runs a frame later, after the old picture is taken.
+  const transitions: Promise<void>[] = [];
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   Object.defineProperty(document, 'startViewTransition', {
     configurable: true,
@@ -2350,6 +2351,7 @@ it('keeps every typed character of a fast search while the board crossfades (1.8
       const finished = new Promise<void>(resolve => {
         finish = resolve;
       });
+      transitions.push(finished);
       setTimeout(() => void Promise.resolve(update()).finally(finish), 16);
       return { finished, ready: Promise.resolve(), updateCallbackDone: finished };
     }
@@ -2362,7 +2364,13 @@ it('keeps every typed character of a fast search while the board crossfades (1.8
     await waitFor(() =>
       expect(seams.list).toHaveBeenCalledWith(TEAM, { sort: 'created', search: 'qa-percy' })
     );
-    await new Promise(resolve => setTimeout(resolve, 100));
+    // Every crossfade has run its update: none of them may put an older value back.
+    await act(async () => {
+      for (let seen = -1; seen !== transitions.length;) {
+        seen = transitions.length;
+        await Promise.all(transitions);
+      }
+    });
     expect(box.value).toBe('qa-percy');
   } finally {
     Reflect.deleteProperty(document, 'startViewTransition');
