@@ -237,7 +237,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   cv.tabIndex = 0;
   cv.setAttribute('role', 'application');
   cv.setAttribute('aria-roledescription', 'карта');
-  cv.setAttribute('aria-label', 'Карта акаунтів. Стрілки — вибір, M — перенести.');
+  cv.setAttribute('aria-label', 'Карта акаунтів. Стрілки — вибір, M — перенести, C — скопіювати ID.');
   cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;outline:none';
   const hidden = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0';
   const live = document.createElement('div');
@@ -328,12 +328,21 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   const REF = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48, 64, 96, 128];
   let fontW = 500;
   let fontPx = 10;
-  function setFont(w, px) {
+  // What tw() measures with: a weight and a size on screen, css px.
+  const measureAs = (w, px) => {
     fontW = w;
     fontPx = px;
-    ctx.font = `${w} ${px.toFixed(2)}px ${FONT}`;
-  }
-  const font = (w, px) => setFont(w, px * FS());
+  };
+  // Rims, rings and dashes are in world px and grow with the zoom. Past 2.5×
+  // they stop: closer than that a 1.6 px rim would be a band (27 px at 17×).
+  const thinAt = (ck) => (ck > 2.5 ? 2.5 / ck : 1);
+  let TH = 1; // thinAt(cam.k), set for each frame
+  // Type grows with the zoom up to here, then keeps its size on screen.
+  const zoomType = () => Math.min(cam.k, 1 / 0.7);
+  const ss = (v, a, b) => {
+    const t = clamp((v - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
   const widths = new Map();
   let mctx = null;
   let mW = 0; // weight·1000 + size the measuring context is set to
@@ -430,8 +439,11 @@ export function createMap(host, store, { autoHeight = true } = {}) {
 
   function reconcile(change) {
     state = store.getState();
+    infoV++; // what bubbles say up close is read again
+    restFrames = 0;
     const want = desiredTree(state);
     const bulk = !change || ['import', 'demo', 'reset', 'external', 'init'].includes(change.type);
+    if (bulk) textRush = true; // a whole new map: its labels are painted at once
     const fresh = [];
     // 1. create, in tree order so parents exist first
     for (const [key, w] of want) {
@@ -800,7 +812,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
   }
   function resize() {
-    DPR = Math.min(2, devicePixelRatio || 1);
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (dpr !== DPR) dropSprites(); // painted for another pixel density
+    DPR = dpr;
     const w = host.clientWidth;
     const h = host.clientHeight;
     const wasNarrow = narrow;
@@ -992,12 +1006,14 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         const dist = Math.hypot(dx, dy) || 1;
         const max = Pn.r - k.r - (Pn.kind === 'social' ? 10 : 5) * Math.min(1, S);
         if (Pn.kind === 'social') {
-          // keep clear of the social's title and chips (and of a BM's own name above it)
-          const f = FS();
-          const s1 = Math.min(1.5, S) * (f / clamp(S, 0.92, 1.45));
+          // Keep clear of the social's title and chips (and of a BM's own name
+          // above it). Sizes are those of the overview: zoomed in, type is
+          // smaller against the bubble, so the same room holds it — and the
+          // layout never depends on the camera.
+          const f = clamp(S, 0.92, 1.45);
           // header = title + chips + a gap; a BM also needs its own name clear of the chips
-          let header = 30 * s1 + 30 * f;
-          if (k.kind === 'bm') header += k.labelOutside ? 16 * f : Math.max(0, 7 * f - 16 * Math.min(1.4, S) * (f / clamp(S, 0.92, 1.45)));
+          let header = 30 * Math.min(1.5, S) + 30 * f;
+          if (k.kind === 'bm') header += k.labelOut1 ? 16 * f : Math.max(0, 7 * f - 16 * Math.min(1.4, S));
           const top = Pn.y - Pn.r * Pn.sc + header + k.r;
           const half = (Pn.headerHalfW || Pn.r * 0.55) + (k.labelHalfW || k.r);
           if (k.y < top && Math.abs(k.x - Pn.x) < half) {
@@ -1158,9 +1174,13 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   let fam = null;
   function physics(t, warm) {
     fam = family();
+    let busy = warm || !!drag; // something pushes the bubbles this frame
     if (W && !warm) {
       const f = fitS();
-      if (Math.abs(f - S) > 0.004) S += (f - S) * (RM ? 1 : 0.09);
+      if (Math.abs(f - S) > 0.004) {
+        S += (f - S) * (RM ? 1 : 0.09);
+        busy = true;
+      }
     }
     for (const nd of nodes) nd.tr = targetR(nd);
     const hk = hold && !drag && draggable(hold.nd) ? Math.min(1, (t - hold.t0) / HOLD) : 0;
@@ -1169,10 +1189,12 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       const dr = (nd.tr - nd.r) * (warm ? 1 : 0.15);
       nd.r += dr;
       e += Math.abs(dr);
+      if (dr > 0.003 || dr < -0.003) busy = true;
       const tgt = nd === drag ? 1.12 : hold && nd === hold.nd && draggable(nd) ? 1 - 0.05 + 0.17 * hk : nd === hov && nd.kind === 'rk' ? 1.1 : nd === hov && (nd.kind === 'bm' || nd.kind === 'ghost') ? 1.03 : 1;
       nd.sv += (tgt - nd.sc) * 0.14;
       nd.sv *= 0.8;
       nd.sc += nd.sv;
+      if (nd.sv > 2e-4 || nd.sv < -2e-4) busy = true; // a bubble that grows pushes its neighbours
       e += Math.abs(nd.sv) * 20;
       const inFam = fam && fam.has(nd);
       const ta = nd.hid ? 0 : nd.dim ? 0.28 : fam && !inFam ? 0.6 : 1;
@@ -1193,7 +1215,25 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       interact(drag);
       e += 10;
     }
-    walk(root);
+    let sig = 0;
+    for (const a of anchors.values()) sig += a.x * 3 + a.y * 7 + a.r * 13;
+    if (sig !== anchorSig) {
+      anchorSig = sig;
+      busy = true;
+    }
+    if (!busy) {
+      for (const nd of nodes) {
+        if (nd.seek) {
+          busy = true;
+          break;
+        }
+      }
+    }
+    if (busy) restFrames = 0;
+    // Gravity against collisions is the costly part (17 000 pairs a frame on
+    // the big demo). When nothing has moved for half a second and nothing
+    // pushes, it would only repeat itself: the bubbles rest until a push.
+    if (restFrames < REST_AFTER) walk(root);
     for (const nd of nodes) {
       if (nd.seek && !nd.hid) {
         seekStep(nd);
@@ -1205,6 +1245,11 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     return e;
   }
 
+  let restFrames = 0; // frames in a row in which no bubble moved
+  let anchorSig = 0;
+  let lastFar = 0;
+  const REST_AFTER = 30;
+  const REST_MOVE = 0.02; // px a frame: 1 px a second, nobody sees it
   // Energy = how much actually moved this frame. Velocities alone never reach
   // zero: gravity keeps pressing bubbles against each other at rest.
   function step(t) {
@@ -1215,7 +1260,15 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       nd.py = nd.y;
     }
     let e = physics(t, false);
-    for (const nd of nodes) if (!nd.hid) e += Math.abs(nd.x - nd.px) + Math.abs(nd.y - nd.py);
+    let far = 0; // the longest way one bubble went this frame
+    for (const nd of nodes) {
+      if (nd.hid) continue;
+      const m = Math.abs(nd.x - nd.px) + Math.abs(nd.y - nd.py);
+      e += m;
+      if (m > far) far = m;
+    }
+    lastFar = far;
+    restFrames = far < REST_MOVE ? restFrames + 1 : 0;
     let em = 0;
     for (const nd of nodes) em += membrane(nd, ambient);
     e += em * 0.05;
@@ -1373,7 +1426,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       ctx.fill();
     }
     ctx.strokeStyle = css(P.white, a * 0.22);
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.2 * TH;
     ctx.beginPath();
     ctx.arc(0, 0, R * 0.86, Math.PI * 0.15, Math.PI * 0.85);
     ctx.stroke();
@@ -1401,13 +1454,30 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
     return lo ? text.slice(0, lo) + '…' : '…';
   }
-  function label(text, x, y, color, outline = 3) {
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = outline / Math.max(1, cam.k * 0.7);
-    ctx.strokeStyle = P.outline;
-    ctx.strokeText(text, x, y);
-    ctx.fillStyle = color;
-    ctx.fillText(text, x, y);
+  // The longest tail of an ID that fits: «…0123721».
+  function fitTail(text, maxW) {
+    if (tw(text) <= maxW) return text;
+    let lo = 0;
+    let hi = text.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (tw('…' + text.slice(-mid)) <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo ? '…' + text.slice(-lo) : '…';
+  }
+  // Fitting gives the same words until the words, the type or the room (in
+  // type sizes) change: a label remembers its last answer in its slot.
+  function fitIn(slot, text, maxW, tail) {
+    const r = Math.floor((maxW / fontPx) * 6);
+    const px = Math.round(fontPx);
+    if (slot.ft === text && slot.fr === r && slot.fp === px && slot.fw === fontW) return slot.fo;
+    slot.ft = text;
+    slot.fr = r;
+    slot.fp = px;
+    slot.fw = fontW;
+    const room = (r / 6) * fontPx; // rounded down: never wider than given
+    return (slot.fo = tail ? fitTail(text, room) : fitText(text, room));
   }
   // Centre a text block of width w at x, but keep it inside the visible
   // canvas. A bubble whose centre is off screen keeps its text with it:
@@ -1419,53 +1489,361 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (x < left || x > right) return x;
     return clampMid(x, left + w / 2, right - w / 2);
   }
-  function chipsText(x, y, list) {
-    font(500, 10.5);
-    const f = FS();
-    let w = 0;
-    const KEY = 6 * f; // key icon size in a chip
-    const lead = (p) => (p.key ? KEY * 1.7 + 4 * f : p.dot ? 9 * f : 0);
-    const ws = list.map((p) => {
-      const pw = tw(p.t) + lead(p);
-      w += pw;
-      return pw;
-    });
-    w += (list.length - 1) * 8 * f;
-    let cx = keepIn(x, w) - w / 2;
-    ctx.textAlign = 'left';
-    list.forEach((p, i) => {
-      if (p.key) {
-        keyIcon(cx + KEY * 0.83, y, KEY, p.key);
-        cx += lead(p);
-      } else if (p.dot) {
-        ctx.fillStyle = p.dot;
-        ctx.beginPath();
-        ctx.arc(cx + 3 * f, y, 3 * f, 0, TAU);
-        ctx.fill();
-        cx += 9 * f;
-      }
-      label(p.t, cx, y, p.c || css(P.mut), 3.5);
-      cx += ws[i] - lead(p) + 8 * f;
-    });
-    ctx.textAlign = 'center'; // the default every other label expects
-    return w;
+  function keyIconAt(c, x, y, s, col, minW) {
+    c.strokeStyle = col;
+    c.lineWidth = Math.max(minW, s * 0.22);
+    c.lineCap = 'round';
+    c.beginPath();
+    c.arc(x - s * 0.45, y, s * 0.38, 0, TAU);
+    c.moveTo(x - s * 0.07, y);
+    c.lineTo(x + s * 0.85, y);
+    c.moveTo(x + s * 0.55, y);
+    c.lineTo(x + s * 0.55, y + s * 0.32);
+    c.moveTo(x + s * 0.82, y);
+    c.lineTo(x + s * 0.82, y + s * 0.26);
+    c.stroke();
+    c.lineCap = 'butt';
   }
   function keyIcon(x, y, s, col) {
     ctx.save();
-    ctx.strokeStyle = col;
-    ctx.lineWidth = Math.max(1.3 / cam.k, s * 0.22);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(x - s * 0.45, y, s * 0.38, 0, TAU);
-    ctx.moveTo(x - s * 0.07, y);
-    ctx.lineTo(x + s * 0.85, y);
-    ctx.moveTo(x + s * 0.55, y);
-    ctx.lineTo(x + s * 0.55, y + s * 0.32);
-    ctx.moveTo(x + s * 0.82, y);
-    ctx.lineTo(x + s * 0.82, y + s * 0.26);
-    ctx.stroke();
+    keyIconAt(ctx, x, y, s, col, 1.3 / cam.k);
     ctx.restore();
   }
+  // «Copy»: two sheets, the back one showing its top and left edge.
+  function copyIconAt(c, x, y, s, col) {
+    c.strokeStyle = col;
+    c.lineWidth = Math.max(1.2, s * 0.26);
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.beginPath();
+    c.roundRect(x - s * 0.35, y - s * 0.35, s * 1.25, s * 1.25, s * 0.28);
+    c.moveTo(x + s * 0.3, y - s * 0.9);
+    c.arcTo(x - s * 0.9, y - s * 0.9, x - s * 0.9, y + s * 0.3, s * 0.28);
+    c.lineTo(x - s * 0.9, y + s * 0.3);
+    c.stroke();
+    c.lineCap = 'butt';
+  }
+  function tickIconAt(c, x, y, s, col) {
+    c.strokeStyle = col;
+    c.lineWidth = Math.max(1.4, s * 0.32);
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(x - s * 0.8, y + s * 0.05);
+    c.lineTo(x - s * 0.2, y + s * 0.62);
+    c.lineTo(x + s * 0.85, y - s * 0.6);
+    c.stroke();
+    c.lineCap = 'butt';
+  }
+
+  /* ---- labels as bitmaps */
+  // A label looks the same while the camera or the scale moves, but its size
+  // is new every frame, and stroking glyphs at a new size costs ~0.1 ms a
+  // label: 160 labels were most of a frame. So a label is painted once into
+  // a small canvas and stamped. While its size changes the stamp is resized;
+  // it is painted again when the size settles or has drifted far, a few
+  // labels per frame.
+  const tsprites = new Map();
+  let tspritePx = 0;
+  // A sprite's picture: painted off screen on the CPU and handed over as a
+  // bitmap. A canvas of its own per sprite costs about 1 ms to create and use
+  // for the first time (12 new labels in a frame: 12 ms, p95 77; as bitmaps
+  // 2 ms, p95 3).
+  function bitmapOf(w, h, paint) {
+    if (typeof OffscreenCanvas === 'function') {
+      const oc = new OffscreenCanvas(w, h);
+      const c = oc.getContext('2d', { willReadFrequently: true });
+      if (c) {
+        paint(c);
+        return oc.transferToImageBitmap ? oc.transferToImageBitmap() : oc;
+      }
+    }
+    const c2 = document.createElement('canvas');
+    c2.width = w;
+    c2.height = h;
+    paint(c2.getContext('2d', { willReadFrequently: true }));
+    return c2;
+  }
+  // Painting labels may take this much of a frame, ms: what the frame has to
+  // spare, between TEXT_MS and TEXT_MAX. A map shown for the first time (or
+  // with new data) paints all of its labels in a few long frames instead of
+  // letting them arrive one by one for a second.
+  const TEXT_MS = 3;
+  const TEXT_MAX = 8;
+  const TEXT_RUSH = 36;
+  const FRAME_MS = 11; // what a frame may cost with labels painted
+  let textRush = true;
+  let textSpent = 0; // this frame, ms
+  let bareCost = 0; // the last frame without its labels' painting, ms
+  let camMoving = false; // the scale is on its way to a target: stamps are resized until it stops
+  let textBudget = 0;
+  let textDue = false; // a label waits for its turn: one more frame is due
+  // A row is a list of pieces drawn left to right. { t, c }: words in a
+  // colour. `dot`, `key`, `copy`, `tick` (a colour each) put a mark before
+  // the words. `u` is the size of one nominal px: marks and gaps grow with
+  // the type.
+  const leadOf = (p, u) => (p.dot ? 9 * u : p.key ? 10.2 * u + (p.t ? 4 * u : 0) : p.copy || p.tick ? 10 * u + (p.t ? 4 * u : 0) : 0);
+  // Width of a row, css px, in the type set by measureAs().
+  function rowW(list, u, gap) {
+    let w = (list.length - 1) * gap * u;
+    for (const p of list) w += leadOf(p, u) + (p.t ? tw(p.t) : 0);
+    return w;
+  }
+  function rowSprite(key, sig, list, weight, px, halo, u, gap) {
+    const t0 = performance.now();
+    if (!mctx) mctx = document.createElement('canvas').getContext('2d');
+    mctx.font = `${weight} ${px}px ${FONT}`;
+    mW = 0;
+    let w = (list.length - 1) * gap * u;
+    const ws = [];
+    for (const p of list) {
+      const x = p.t ? mctx.measureText(p.t).width : 0;
+      ws.push(x);
+      w += leadOf(p, u) + x;
+    }
+    const pad = Math.ceil(halo / 2) + 2;
+    const cw = Math.ceil((w + pad * 2) * DPR);
+    const ch = Math.ceil((px * 1.5 + pad * 2) * DPR);
+    const pic = bitmapOf(cw, ch, (c) => {
+      c.setTransform(DPR, 0, 0, DPR, pad * DPR, ch / 2);
+      c.font = `${weight} ${px}px ${FONT}`;
+      c.textBaseline = 'middle';
+      c.textAlign = 'left';
+      c.lineJoin = 'round';
+      let x = 0;
+      for (let i = 0; i < list.length; i++) {
+        const piece = list[i];
+        if (piece.dot) {
+          c.fillStyle = piece.dot;
+          c.beginPath();
+          c.arc(x + 3 * u, 0, 3 * u, 0, TAU);
+          c.fill();
+        } else if (piece.key) keyIconAt(c, x + 6 * u * 0.83, 0, 6 * u, piece.key, 1.3);
+        else if (piece.copy) copyIconAt(c, x + 5 * u, 0, 4.4 * u, piece.copy);
+        else if (piece.tick) tickIconAt(c, x + 5 * u, 0, 4.4 * u, piece.tick);
+        x += leadOf(piece, u);
+        if (piece.t) {
+          if (halo) {
+            c.lineJoin = 'round';
+            c.lineWidth = halo;
+            c.strokeStyle = P.outline;
+            c.strokeText(piece.t, x, 0);
+          }
+          c.fillStyle = piece.c || css(P.mut);
+          c.fillText(piece.t, x, 0);
+        }
+        x += ws[i] + gap * u;
+      }
+    });
+    const sp = { cv: pic, w: cw, h: ch, px, sig, used: frameNo, bytes: cw * ch * 4, dead: false };
+    tsprites.set(key, sp);
+    tspritePx += sp.bytes;
+    if (tsprites.size > 3000 || tspritePx > 24e6) {
+      for (const [k2, v] of tsprites) {
+        if (v.used >= frameNo - 30) continue;
+        tspritePx -= v.bytes;
+        tsprites.delete(k2);
+        retire(v);
+      }
+    }
+    const dt = performance.now() - t0;
+    textBudget -= dt;
+    textSpent += dt;
+    if (prof) {
+      prof.text += dt;
+      prof.paints++;
+    }
+    return sp;
+  }
+  // Stamp a row centred at (wx, wy), world px. `px` and `halo`: its type and
+  // outline on screen, css px; `base`: the nominal size of that type (marks
+  // are drawn for it). `slot` is what the label remembers between frames;
+  // `sig` names everything that changes its look except the size.
+  function stampRow(slot, sig, list, weight, px, halo, base, gap, wx, wy, alpha) {
+    if (alpha <= 0.01) return;
+    // Half-pixel steps of type: the browser sets up a face once per size
+    // (2–10 ms each), so the fewer sizes, the fewer such frames.
+    const q = Math.max(3, Math.round(px * 2) / 2);
+    if (slot.sp && slot.sp.dead) slot.sp = null; // its picture was dropped while it was off screen
+    let sp = slot.sig === sig ? slot.sp : null;
+    if (!sp || sp.px !== q) {
+      const hq = Math.round(halo * 4) / 4;
+      const key = sig + '@' + q + '@' + hq;
+      const hit = tsprites.get(key);
+      if (hit) sp = hit;
+      else {
+        const far = !sp || q > sp.px * (camMoving ? 1.7 : 1.3) || q < sp.px * (camMoving ? 0.45 : 0.7);
+        if (textBudget > 0 && (far || slot.q === q)) sp = rowSprite(key, sig, list, weight, q, hq, q / base, gap);
+        else {
+          // not its turn: the old stamp serves, resized (or with the old words) for a frame or two
+          textDue = true;
+          sp = sp || slot.sp;
+        }
+      }
+    }
+    slot.q = q;
+    if (!sp) return;
+    slot.sp = sp;
+    slot.sig = sp.sig;
+    sp.used = frameNo;
+    toDev();
+    const k = cam.k;
+    const X = DPR * (W / 2 + (wx - cam.x) * k);
+    const Y = DPR * (H / 2 + (wy - cam.y) * k);
+    ctx.globalAlpha = alpha;
+    if (sp.px === q) ctx.drawImage(sp.cv, Math.round(X - sp.w / 2), Math.round(Y - sp.h / 2));
+    else {
+      const r = px / sp.px;
+      ctx.drawImage(sp.cv, X - (sp.w * r) / 2, Y - (sp.h * r) / 2, sp.w * r, sp.h * r);
+    }
+  }
+  // A sprite leaves the cache: its picture's memory is given back now, not at the next GC.
+  function retire(sp) {
+    sp.dead = true;
+    if (sp.cv && sp.cv.close) sp.cv.close();
+  }
+  const ONE = [{ t: '', c: '' }];
+  const one = (t, c) => {
+    ONE[0].t = t;
+    ONE[0].c = c;
+    return ONE;
+  };
+  const KEY1 = [{ key: '' }];
+  const slotOf = (nd, name) => {
+    const T = nd.ts || (nd.ts = {});
+    return T[name] || (T[name] = {});
+  };
+  // A row of counters with marks, centred at wx and kept on screen. Returns its width, css px.
+  function chips(slot, list, wx, wy, alpha) {
+    const F = FS() * cam.k;
+    measureAs(500, 10.5 * F);
+    const w = rowW(list, F, 8);
+    let sig = 'c';
+    for (const piece of list) sig += '|' + (piece.dot || piece.key || '') + '~' + (piece.c || '') + '~' + piece.t;
+    stampRow(slot, sig, list, 500, 10.5 * F, 3.5 * zoomType(), 10.5, 8, keepIn(wx, w / cam.k), wy, alpha);
+    return w;
+  }
+
+  /* ---- what a bubble says up close */
+  // The closer levels of detail read the same selectors as the panel. The
+  // facts are worked out when a bubble first needs them and kept until the
+  // data or the period changes.
+  let infoV = 1;
+  let period = null; // { from, to } for «spend»; null — all time
+  const NO_INFO = Object.freeze({});
+  function money(cents) {
+    const v = cents / 100;
+    const whole = Number.isInteger(v);
+    return '$' + v.toLocaleString('uk-UA', { maximumFractionDigits: whole ? 0 : 2, minimumFractionDigits: whole ? 0 : 2 });
+  }
+  function spendOf(rks) {
+    const rg = period ? { from: period.from ?? undefined, to: period.to ?? undefined } : {};
+    let sum = null;
+    for (const r of rks) {
+      const v = sel.sumFinance(state, r.id, 'spend', rg);
+      if (v != null) sum = (sum ?? 0) + v;
+    }
+    return sum == null ? '' : 'Витрати ' + money(sum);
+  }
+  function infoOf(nd) {
+    if (nd.infoV === infoV) return nd.info;
+    nd.infoV = infoV;
+    nd.info = NO_INFO;
+    try {
+      if (nd.kind === 'rk') {
+        const r = nd.data;
+        const runs = sel.activeRuns(state, r.id);
+        const bal = sel.balanceOf(state, r.id);
+        const life = sel.lifeOf(state, r.id);
+        const w = sel.warrantyOf(state, r.id);
+        const why = r.mark === 'disabled' && r.markReason ? MARK_REASONS[r.markReason] : '';
+        const st = RK_STATES[nd.st] || '';
+        nd.info = {
+          run: runs.length ? (runs[0].text || '') + (runs.length > 1 ? ` +${runs.length - 1}` : '') : '',
+          bal: bal == null ? '' : money(bal),
+          balL: bal == null ? '' : 'Баланс ' + money(bal),
+          spendL: spendOf([r]),
+          st,
+          why,
+          age: life ? `живе ${life.days} д` : '',
+          war: w ? (w.left >= 0 ? `гарантія ${w.left} д` : 'гарантія минула') : '',
+        };
+      } else if (nd.kind === 'bm') {
+        const b = nd.data;
+        const acc = sel.accessOf(state, b.id).filter((x) => !x.display && !x.archived);
+        nd.info = {
+          id: b.externalId || '',
+          soc: sel.social(state, b.displaySocialId)?.name ?? '',
+          reserve: acc.map((x) => sel.social(state, x.socialId)?.name).filter(Boolean).join(', '),
+          spendL: spendOf(sel.rksIn(state, { socialId: b.displaySocialId, bmId: b.id }, { archived: true })),
+        };
+      } else if (nd.kind === 'social') {
+        nd.info = { spendL: spendOf(sel.allRksOfSocial(state, nd.id, { archived: true })) };
+      }
+    } catch (e) {
+      console.error('[map] detail failed', e);
+    }
+    return nd.info;
+  }
+  // Places on the canvas that copy an ID when clicked (canvas px).
+  let hot = [];
+  let copied = null; // { key, until }: the mark is a tick for a moment
+  function hotZone(wx, wy, w, h, text, kind, id) {
+    const sx = W / 2 + (wx - cam.x) * cam.k;
+    const sy = H / 2 + (wy - cam.y) * cam.k;
+    hot.push({ x0: sx - w / 2 - 5, y0: sy - h / 2 - 3, x1: sx + w / 2 + 5, y1: sy + h / 2 + 3, text, kind, id });
+  }
+  function hotAt(sx, sy) {
+    for (let i = hot.length - 1; i >= 0; i--) {
+      const h = hot[i];
+      if (sx >= h.x0 && sx <= h.x1 && sy >= h.y0 && sy <= h.y1) return h;
+    }
+    return null;
+  }
+  const justCopied = (kind, id) => !!copied && copied.key === kind + ':' + id && performance.now() < copied.until;
+  function copyId(h) {
+    const done = (ok) => {
+      if (destroyed) return;
+      if (ok) {
+        copied = { key: h.kind + ':' + h.id, until: performance.now() + 1400 };
+        setTimeout(wakeLoop, 1450);
+        wakeLoop();
+      }
+      emit('copy', { text: h.text, kind: h.kind, id: h.id, ok });
+    };
+    // for a page without the clipboard API (not https, an old browser)
+    const legacy = () => {
+      const ta = document.createElement('textarea');
+      ta.value = h.text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try {
+        ok = document.execCommand('copy');
+      } catch {}
+      ta.remove();
+      cv.focus({ preventScroll: true });
+      return ok;
+    };
+    try {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(h.text).then(
+          () => done(true),
+          () => done(legacy()),
+        );
+        return;
+      }
+    } catch {}
+    done(legacy());
+  }
+  const copyTarget = (nd) => {
+    if (!nd) return null;
+    if (nd.kind === 'rk') return { text: nd.data.name, kind: 'rk', id: nd.id };
+    const b = nd.kind === 'ghost' ? bmNodeOfGhost(nd) : nd.kind === 'bm' ? nd : null;
+    return b && b.data.externalId ? { text: b.data.externalId, kind: 'bm', id: b.id } : null;
+  };
 
   /* ---- RK sprites */
   // An RK at rest looks like every other RK of its state and size: it is
@@ -1483,6 +1861,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   }
   function worldT() {
     if (!devMode) return;
+    ctx.globalAlpha = 1;
     const k = cam.k;
     ctx.setTransform(DPR * k, 0, 0, DPR * k, DPR * (W / 2 - cam.x * k), DPR * (H / 2 - cam.y * k));
     devMode = false;
@@ -1518,94 +1897,105 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
     return L;
   }
-  // The body of an RK around (0,0): shadow, fill, rim, highlight, state icon.
-  // `outline()` leaves the bubble's outline as the current path; `ck` is the
-  // camera scale it is painted for.
-  function paintRk(R, L, lift, showName, ck, outline) {
+  // The state mark of an RK at (x, y); `s` is its half size.
+  function rkIcon(st, x, y, s, ck) {
+    if (st === 'running') {
+      ctx.fillStyle = P.icon.running;
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.5, y - s * 0.72);
+      ctx.quadraticCurveTo(x - s * 0.62, y, x - s * 0.5, y + s * 0.72);
+      ctx.lineTo(x + s * 0.82, y);
+      ctx.closePath();
+      ctx.fill();
+    } else if (st === 'disabled') {
+      ctx.strokeStyle = P.icon.disabled;
+      ctx.lineWidth = Math.max(1.6 / ck, s * 0.325);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.62, y - s * 0.62);
+      ctx.lineTo(x + s * 0.62, y + s * 0.62);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+    } else if (st === 'inactive') {
+      ctx.fillStyle = P.icon.inactive;
+      const w = s * 0.36;
+      ctx.beginPath();
+      ctx.roundRect(x - s * 0.6, y - s * 0.62, w, s * 1.24, w / 2);
+      ctx.roundRect(x + s * 0.24, y - s * 0.62, w, s * 1.24, w / 2);
+      ctx.fill();
+    } else if (st === 'archived') {
+      ctx.strokeStyle = P.icon.archived;
+      ctx.lineWidth = Math.max(1.2 / ck, s * 0.225);
+      ctx.strokeRect(x - s * 0.6, y - s * 0.3, s * 1.2, s * 0.8);
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.7, y - s * 0.5);
+      ctx.lineTo(x + s * 0.7, y - s * 0.5);
+      ctx.stroke();
+    }
+  }
+  // Where the state mark sits: alone it fills the middle; with the digits
+  // under it, it is smaller and higher.
+  const ICON_ALONE = 0.4; // half size, in radii
+  const ICON_OVER = 0.26;
+  const ICON_OVER_Y = -0.42;
+  // The body of an RK around (0,0): shadow, fill, rim, highlight and, by
+  // `iconMode`, its state mark (0 — alone, 1 — over the digits, 2 — none: the
+  // caller draws it). `outline()` leaves the bubble's outline as the current
+  // path; `ck` is the camera scale it is painted for.
+  function paintRk(R, L, lift, iconMode, ck, outline) {
     const st = L.st;
     const an = L.an;
+    const th = thinAt(ck);
     shade(R, lift ? 0.45 : 0.32, lift);
     outline();
     const Rq = q(R);
     ctx.fillStyle = radial(`rk${L.c0}${L.c1}${Rq}`, -Rq * 0.35, -Rq * 0.45, Rq * 0.05, 0, 0, Rq * 1.15, () => [[0, L.c0], [1, L.c1]]);
     ctx.fill();
     if (!an && (st === 'inactive' || st === 'archived')) {
-      ctx.setLineDash(st === 'archived' ? [2, 3] : [3, 2.5]);
-      ctx.lineWidth = 1.6;
+      ctx.setLineDash(st === 'archived' ? [2 * th, 3 * th] : [3 * th, 2.5 * th]);
+      ctx.lineWidth = 1.6 * th;
       ctx.strokeStyle = L.rim;
       ctx.stroke();
       ctx.setLineDash([]);
     } else {
-      ctx.lineWidth = st === 'running' || an ? 1 : 1.6;
+      ctx.lineWidth = (st === 'running' || an ? 1 : 1.6) * th;
       ctx.strokeStyle = L.rim;
       ctx.stroke();
     }
     spec(R, st === 'running' || an ? 0.55 : 0.32, 0.62, null);
     if (an) return;
-    const s = R * 0.4;
-    ctx.save();
-    if (showName) {
-      ctx.translate(0, -R * 0.22);
-      ctx.scale(0.75, 0.75);
-    }
-    if (st === 'running') {
-      ctx.fillStyle = P.icon.running;
-      ctx.beginPath();
-      ctx.moveTo(-s * 0.5, -s * 0.72);
-      ctx.quadraticCurveTo(-s * 0.62, 0, -s * 0.5, s * 0.72);
-      ctx.lineTo(s * 0.82, 0);
-      ctx.closePath();
-      ctx.fill();
-    } else if (st === 'disabled') {
-      ctx.strokeStyle = P.icon.disabled;
-      ctx.lineWidth = Math.max(1.6 / ck, R * 0.13);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-s * 0.62, -s * 0.62);
-      ctx.lineTo(s * 0.62, s * 0.62);
-      ctx.stroke();
-    } else if (st === 'inactive') {
-      ctx.fillStyle = P.icon.inactive;
-      const w = s * 0.36;
-      ctx.beginPath();
-      ctx.roundRect(-s * 0.6, -s * 0.62, w, s * 1.24, w / 2);
-      ctx.roundRect(s * 0.24, -s * 0.62, w, s * 1.24, w / 2);
-      ctx.fill();
-    } else if (st === 'archived') {
-      ctx.strokeStyle = P.icon.archived;
-      ctx.lineWidth = Math.max(1.2 / ck, R * 0.09);
-      ctx.strokeRect(-s * 0.6, -s * 0.3, s * 1.2, s * 0.8);
-      ctx.beginPath();
-      ctx.moveTo(-s * 0.7, -s * 0.5);
-      ctx.lineTo(s * 0.7, -s * 0.5);
-      ctx.stroke();
-    }
-    ctx.restore();
+    if (iconMode === 0) rkIcon(st, 0, 0, R * ICON_ALONE, ck);
+    else if (iconMode === 1) rkIcon(st, 0, R * ICON_OVER_Y, R * ICON_OVER, ck);
   }
   const SPRITE_MAX_R = 96; // device px; closer than that few RKs are on screen and they are drawn directly
-  function rkSprite(L, R, showName) {
+  function rkSprite(L, R, iconMode) {
     const sdev = DPR * spriteK;
     const Rk = Math.round(R * sdev * 2) / 2; // device px, in half-pixel steps
     if (Rk > SPRITE_MAX_R || Rk < 1) return null;
-    const key = `${L.an ? L.c0 + L.c1 + L.rim : L.st}|${showName ? 1 : 0}|${Rk}|${sdev.toFixed(3)}`;
+    const key = `${L.an ? L.c0 + L.c1 + L.rim : L.st}|${iconMode}|${Rk}|${sdev.toFixed(3)}`;
     let sp = sprites.get(key);
     if (!sp) {
       const half = Math.ceil(Rk * 1.1) + 3; // the shadow reaches 1.06 R below the centre
-      const c = document.createElement('canvas');
-      c.width = c.height = half * 2;
       const main = ctx;
-      ctx = c.getContext('2d');
-      try {
-        const Rw = Rk / sdev;
-        ctx.setTransform(sdev, 0, 0, sdev, half, half);
-        paintRk(Rw, L, 0, showName, spriteK, () => {
-          ctx.beginPath();
-          ctx.arc(0, 0, Rw * RK_COS, 0, TAU);
-        });
-      } finally {
-        ctx = main;
+      const t0 = prof ? performance.now() : 0;
+      const pic = bitmapOf(half * 2, half * 2, (c) => {
+        ctx = c; // the painting functions draw on `ctx`
+        try {
+          const Rw = Rk / sdev;
+          ctx.setTransform(sdev, 0, 0, sdev, half, half);
+          paintRk(Rw, L, 0, iconMode, spriteK, () => {
+            ctx.beginPath();
+            ctx.arc(0, 0, Rw * RK_COS, 0, TAU);
+          });
+        } finally {
+          ctx = main;
+        }
+      });
+      sp = { cv: pic, half, dev: sdev, used: frameNo, px: half * half * 4 };
+      if (prof) {
+        prof.rk++;
+        prof.rkMs += performance.now() - t0;
       }
-      sp = { cv: c, half, dev: sdev, used: frameNo, px: half * half * 4 };
       sprites.set(key, sp);
       spritePx += sp.px;
       if (sprites.size > 160 || spritePx > 6e6) {
@@ -1614,6 +2004,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
           if (v.used >= keep) continue;
           spritePx -= v.px;
           sprites.delete(k2);
+          retire(v);
         }
       }
     }
@@ -1622,8 +2013,13 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   }
   const RK_COS = Math.cos(Math.PI / MEMBRANE_POINTS.rk);
   function dropSprites() {
+    textRush = true;
+    for (const v of sprites.values()) retire(v);
+    for (const v of tsprites.values()) retire(v);
     sprites.clear();
     spritePx = 0;
+    tsprites.clear();
+    tspritePx = 0;
   }
   // Stamp a sprite at a bubble's place. Standing still it sits on whole
   // device pixels (crisp, as the vector drawing is); moving, it glides.
@@ -1648,6 +2044,38 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     nd.sx = X;
     nd.sy = Y;
   }
+  // Room for a line of type `f` whose middle is `y` from the centre of a circle of radius Rk.
+  const chord = (Rk, y, f) => 2 * Math.sqrt(Math.max(0, Rk * Rk - (Math.abs(y) + 0.62 * f) ** 2)) - 0.14 * Rk - 2;
+  // Words for a line inside an RK: whole if they fit, cut if not, '' if there is no room.
+  function fitRk(nd, name, text, weight, f, room, tail) {
+    if (!text || room < f * 1.5) return '';
+    measureAs(weight, f);
+    if (tw(text) <= room) return text;
+    const t = fitIn(slotOf(nd, name), text, room, tail);
+    return t === '…' ? '' : t;
+  }
+  const fitRk2 = (nd, name, long, short, weight, f, room) => fitRk(nd, name, long, weight, f, room) === long ? long : fitRk(nd, name, short, weight, f, room);
+  function putRk(nd, name, t, weight, f, x, y, col, alpha) {
+    if (!t) return;
+    stampRow(slotOf(nd, name), 'r' + weight + col + t, one(t, col), weight, f, 0, 10, 0, nd.x + x / cam.k, nd.y + y / cam.k, alpha);
+  }
+  // The digits an RK is known by: its short ID without the dots.
+  function digitsOf(nd) {
+    if (nd.sidV !== infoV) {
+      nd.sidV = infoV;
+      nd.sid = sel.rkShort(nd.data, state).replace(/^…/, '');
+    }
+    return nd.sid;
+  }
+  // An RK says more the larger it is on screen (its diameter, px):
+  //   < 14   the circle with its state
+  //   14–40  + the last three digits of its ID
+  //   40–90  + where it runs, its balance
+  //   > 90   the whole ID with «copy», state and reason, where it runs,
+  //          balance, spend for the period, age, warranty
+  // Each level fades in over a few px and what stays glides to its new
+  // place: nothing jumps. Every line is kept inside the circle: cut, or
+  // left out when there is no room.
   function drawRk(nd) {
     const R = nd.r * nd.sc;
     if (R < 0.5 || nd.a < 0.02) return;
@@ -1655,59 +2083,176 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const L = rkLook(nd, R);
     const st = L.st;
     const an = L.an;
+    const k = cam.k;
+    const Rk = R * k;
+    const d = 2 * Rk;
     const lift = nd === drag ? 16 : nd.seek ? 10 : nd === hov ? 3 : 0;
-    const showName = !an && R * cam.k >= 22;
     const isSel = selected && selected.kind === 'rk' && selected.id === nd.id;
     const hl = highlight && highlight.has(nd.id);
-    const sp = !lift && Math.abs(nd.sc - 1) < 0.004 && round(nd, R) ? rkSprite(L, R, showName) : null;
-    if (sp) {
-      stamp(nd, sp);
-      if (!showName && !L.txt && !isSel && !hl && !nd.conflict) return;
+    const t1 = an ? 0 : ss(d, 13, 18);
+    const t2 = t1 < 1 ? 0 : ss(d, 38, 50);
+    const t3 = t2 < 1 ? 0 : ss(d, 84, 104);
+    const hasIcon = !an && st !== 'free';
+    // while the mark is on its way between two places it is drawn here, not kept in the sprite
+    const iconMode = !hasIcon ? 2 : t1 === 0 ? 0 : t1 === 1 && t2 === 0 ? 1 : 2;
+    const info = t2 > 0 ? infoOf(nd) : null;
+    const w1 = t1 * (1 - t2);
+    const w2 = t2 * (1 - t3);
+    const w3 = t3;
+    // level 1: the digits alone
+    const y1 = hasIcon ? 0.26 * Rk : 0.04 * Rk;
+    const f1 = Math.min((hasIcon ? 0.66 : 0.8) * Rk, 13);
+    // level 2: ID, where it runs, balance
+    let n2 = 1;
+    let n3 = 2;
+    let idAt = 1; // the ID's line on level 3
+    if (info) {
+      const more = (info.run ? 1 : 0) + (info.bal ? 1 : 0);
+      if (info.why) idAt = 2;
+      n2 += more;
+      n3 += more + idAt - 1 + (info.spendL ? 1 : 0) + (info.age ? 1 : 0) + (info.war ? 1 : 0);
     }
-    worldT();
-    ctx.save();
-    ctx.translate(nd.x, nd.y);
-    ctx.globalAlpha = nd.a;
-    if (!sp) paintRk(R, L, lift, showName, cam.k, () => blob(nd));
-    if (!an && nd.conflict) {
-      blob(nd, 3.5);
-      ctx.lineWidth = 1.8;
-      ctx.strokeStyle = css(P.warn);
-      ctx.stroke();
+    const p2 = Math.min(0.39 * Rk, 18);
+    const f2 = Math.min(p2 * 0.76, 11.5);
+    const f2id = Math.min(p2 * 0.86, 12.5);
+    const b2 = (hasIcon ? 0.14 * Rk : 0) - ((n2 - 1) / 2) * p2; // its first line
+    // level 3: state, its reason, ID, where it runs, balance, spend, warranty, age
+    const p3 = Math.min((1.6 * Rk) / Math.max(n3, 5), 20);
+    const f3 = Math.min(p3 * 0.78, 12.5);
+    const b3 = -((n3 - 1) / 2) * p3;
+    const s3 = f3 * 0.42; // the mark beside the state's words
+    let stT = '';
+    if (t3 > 0) stT = fitRk(nd, 'st', info.st, 500, f3, chord(Rk, b3, f3) - (hasIcon ? 2 * s3 + 0.5 * f3 : 0));
+    const vecIcon = hasIcon && iconMode === 2;
+    const sp = !lift && Math.abs(nd.sc - 1) < 0.004 && round(nd, R) ? rkSprite(L, R, iconMode) : null;
+    if (sp) stamp(nd, sp);
+    if (!sp || vecIcon || isSel || hl || nd.conflict) {
+      worldT();
+      ctx.save();
+      ctx.translate(nd.x, nd.y);
+      ctx.globalAlpha = nd.a;
+      if (!sp) {
+        if (prof) prof.vec++;
+        paintRk(R, L, lift, iconMode, k, () => blob(nd));
+      }
+      if (vecIcon) {
+        if (prof) prof.icons++;
+        const s2 = Math.min(0.17 * Rk, 8);
+        const iy2 = b2 - f2id * 0.62 - s2 - 1;
+        const ix3 = stT ? -(2 * s3 + 0.5 * f3 + measured(500, f3, stT)) / 2 + s3 : 0;
+        const iy = w1 * ICON_OVER_Y * Rk + w2 * iy2 + w3 * b3;
+        const ih = (1 - t1) * ICON_ALONE * Rk + w1 * ICON_OVER * Rk + w2 * s2 + w3 * s3;
+        rkIcon(st, (w3 * ix3) / k, iy / k, ih / k, k);
+      }
+      if (!an && nd.conflict) {
+        blob(nd, 3.5 * TH);
+        ctx.lineWidth = 1.8 * TH;
+        ctx.strokeStyle = css(P.warn);
+        ctx.stroke();
+      }
+      if (isSel) {
+        blob(nd, 5 * TH);
+        ctx.lineWidth = 2 * TH;
+        ctx.strokeStyle = css(P.violetText, 0.95);
+        ctx.stroke();
+      }
+      if (hl) {
+        blob(nd, 4 * TH);
+        ctx.lineWidth = 2 * TH;
+        ctx.strokeStyle = css(P.honey);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
-    if (showName) {
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      setFont(600, Math.min(R * 0.36, 11 / cam.k));
-      ctx.fillStyle = st === 'running' ? P.icon.running : css(P.ink);
-      ctx.fillText(fitText(sel.rkShort(nd.data), R * 1.6), 0, R * 0.38);
+    const a = nd.a;
+    if (an) {
+      if (L.txt) {
+        const f = Math.max(Math.min(12 * Math.min(1.4, S) * zoomType(), Rk * 0.5), 7.5);
+        putRk(nd, 'm', fitRk(nd, 'm', L.txt, 600, f, Rk * 1.8), 600, f, 0, 0.5 * k, L.tc, a);
+      }
+      return;
     }
-    if (isSel) {
-      blob(nd, 5);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = css(P.violetText, 0.95);
-      ctx.stroke();
+    if (t1 <= 0) return;
+    const col = st === 'running' ? P.icon.running : css(P.ink);
+    // the ID
+    const wAll = w1 + w2 + w3;
+    const yid = (w1 * y1 + w2 * b2 + w3 * (b3 + idAt * p3)) / wAll;
+    const fid = (w1 * f1 + w2 * f2id + w3 * f3) / wAll;
+    if (t3 < 1) {
+      let t = digitsOf(nd);
+      const room = chord(Rk, yid, fid);
+      measureAs(600, fid);
+      let need = tw(t);
+      let f = fid;
+      // One digit more than usual (two IDs of the social end alike): smaller
+      // type first; where even that has no room, the usual three.
+      if (need > room && need * 0.72 > room && t.length > 3 && /^\d+$/.test(t)) {
+        t = t.slice(-3);
+        need = tw(t);
+      }
+      if (need > room && need * 0.72 <= room) f = (fid * room * 0.98) / need;
+      else if (need > room) t = fitRk(nd, 'i', t, 600, fid, room);
+      putRk(nd, 'i', t, 600, f, 0, yid, col, a * t1 * (1 - t3));
     }
-    if (hl) {
-      blob(nd, 4);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = css(P.honey);
-      ctx.stroke();
+    if (t3 > 0) {
+      // the whole ID: smaller type before cutting its head off
+      const full = nd.data.name;
+      const room = chord(Rk, yid, fid);
+      const need = measured(600, fid, full) + (14 * fid) / 11;
+      const f = need > room ? Math.max(fid * 0.74, (fid * room * 0.98) / need) : fid;
+      const u = f / 11;
+      const t = fitRk(nd, 'f', full, 600, f, room - 14 * u, true);
+      if (t) {
+        const done = justCopied('rk', nd.id);
+        const w = measured(600, f, t) + 14 * u;
+        stampRow(slotOf(nd, 'f'), 'f' + (done ? 'v' : 'c') + col + t, [{ t, c: col }, done ? { tick: col } : { copy: col }], 600, f, 0, 11, 3, nd.x, nd.y + yid / k, a * t3);
+        if (t3 > 0.6) hotZone(nd.x, nd.y + yid / k, w, f * 1.5, full, 'rk', nd.id);
+      }
     }
-    if (L.txt) {
-      ctx.fillStyle = L.tc;
-      setFont(600, Math.max(Math.min((12 * Math.min(1.4, S)) / Math.max(1, cam.k * 0.7), R * 0.5), 7.5 / cam.k));
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(fitText(L.txt, R * 1.8), 0, 0.5);
+    if (t2 <= 0) return;
+    const w23 = w2 + w3;
+    const f23 = (w2 * f2 + w3 * f3) / w23;
+    const a2 = a * t2 * 0.86;
+    let i2 = 1;
+    let i3 = idAt + 1;
+    if (info.run) {
+      const y = (w2 * (b2 + i2 * p2) + w3 * (b3 + i3 * p3)) / w23;
+      putRk(nd, 'u', fitRk(nd, 'u', info.run, 500, f23, chord(Rk, y, f23)), 500, f23, 0, y, col, a2);
+      i2++;
+      i3++;
     }
-    ctx.restore();
+    if (info.bal) {
+      const y = (w2 * (b2 + i2 * p2) + w3 * (b3 + i3 * p3)) / w23;
+      const room = chord(Rk, y, f23);
+      if (t3 < 1) putRk(nd, 'b', fitRk(nd, 'b', info.bal, 500, f23, room), 500, f23, 0, y, col, a2 * (1 - t3));
+      if (t3 > 0) putRk(nd, 'B', fitRk2(nd, 'B', info.balL, info.bal, 500, f23, room), 500, f23, 0, y, col, a2 * t3);
+      i3++;
+    }
+    if (t3 <= 0) return;
+    const a3 = a * t3 * 0.86;
+    if (stT) putRk(nd, 'st', stT, 500, f3, hasIcon ? (2 * s3 + 0.5 * f3) / 2 : 0, b3, col, a3);
+    if (info.why) putRk(nd, 'y', fitRk(nd, 'y', info.why, 500, f3, chord(Rk, b3 + p3, f3)), 500, f3, 0, b3 + p3, col, a3);
+    i3 = rkTail(nd, 's', info.spendL, f3, b3, p3, i3, Rk, col, a3);
+    i3 = rkTail(nd, 'w', info.war, f3, b3, p3, i3, Rk, col, a3);
+    rkTail(nd, 'a', info.age, f3, b3, p3, i3, Rk, col, a3);
   }
+  // One of the last lines of the closest level; returns the next line's number.
+  function rkTail(nd, name, text, f, b, p, i, Rk, col, alpha) {
+    if (!text) return i;
+    const y = b + i * p;
+    putRk(nd, name, fitRk(nd, name, text, 500, f, chord(Rk, y, f)), 500, f, 0, y, col, alpha);
+    return i + 1;
+  }
+  const measured = (weight, f, text) => {
+    measureAs(weight, f);
+    return tw(text);
+  };
   function drawBm(nd) {
     if (nd.hid && nd.a < 0.02) return;
     const R = nd.r * nd.sc;
     if (!seen(nd.x, nd.y, R * 1.1 + 34)) return;
     const mv = moving(nd);
+    worldT();
     ctx.save();
     ctx.translate(nd.x, nd.y);
     ctx.globalAlpha = nd.a;
@@ -1716,7 +2261,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const Rq = q(R);
     ctx.fillStyle = radial(`bm${Rq}`, -Rq * 0.2, -Rq * 0.55, Rq * 0.1, 0, 0, Rq * 1.12, () => [[0, P.bm[0]], [0.7, P.bm[1]], [1, P.bm[2]]]);
     ctx.fill();
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.4 * TH;
     ctx.strokeStyle = linear(`bl${Rq}`, 0, -Rq, 0, Rq, () => [[0, css(P.violetText, 0.5)], [1, css(P.bd2, 0.55)]]);
     ctx.stroke();
     spec(R, 0.09, 0.9, nd);
@@ -1729,7 +2274,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (L > 0.02) {
       blob(nd, 1);
       ctx.globalAlpha = nd.a * L;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.2 * TH;
       ctx.strokeStyle = honey ? css(P.honey) : css(P.violetText);
       ctx.shadowColor = honey ? css(P.honey, 0.55) : css(P.violet, 0.55);
       ctx.shadowBlur = 16;
@@ -1738,53 +2283,116 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     }
     ctx.restore();
   }
+  // A BM says more the larger it is on screen:
+  //   small    its name (or the last three digits of its ID)
+  //   larger   + RK counters by state, the reserve key
+  //   close    + the whole ID with «copy», its social and the reserve
+  //            socials, spend for the period — line by line, as the room
+  //            above its RKs allows
   function bmLabel(nd) {
     if (nd.hid && nd.a < 0.02) return;
-    if (!seen(nd.x, nd.y, nd.r * nd.sc + 70)) return;
-    const ks = nd.kids.filter((k) => !k.hid);
+    const R = nd.r * nd.sc;
+    if (!seen(nd.x, nd.y, R + 70)) return;
+    const k = cam.k;
+    const f = FS(); // world px per nominal px of type
+    const F = f * k; // the same on screen
+    const Z = zoomType();
+    const Rk = R * k;
+    const d = 2 * Rk;
+    let total = 0;
     let on = 0;
     let off = 0;
-    for (const k of ks) {
-      if (k.st === 'running') on++;
-      else if (k.st === 'disabled') off++;
+    for (const c of nd.kids) {
+      if (c.hid) continue;
+      total++;
+      if (c.st === 'running') on++;
+      else if (c.st === 'disabled') off++;
     }
-    const R = nd.r * nd.sc;
-    const f = FS();
     const gs = ghostsOf(nd);
     const s = socOf(nd);
-    const y = nd.y - R + 16 * Math.min(1.4, S) * (FS() / clamp(S, 0.92, 1.45));
-    ctx.globalAlpha = nd.a;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'center';
-    font(600, 12.5);
-    const keyW = gs.length ? 20 * f : 0;
-    const inside = R * 1.5 - keyW;
-    const enough = tw('Великий'); // about 7 letters
+    const a = nd.a;
+    const tMid = ss(d, 56, 72);
+    const top = nd.y - R;
+    const y = top + 16 * Math.min(1.4, S) * (f / clamp(S, 0.92, 1.45));
+    const keyW = gs.length ? 20 * F * tMid : 0;
+    measureAs(600, 12.5 * F);
+    const inside = Rk * 1.5 - keyW;
+    const full = sel.bmShort(nd.data, state);
+    const bare = full.replace(BM_PREFIX, '') || full;
     // A bubble too small for a readable name gets it above, outside the rim.
-    const full = sel.bmShort(nd.data);
-    const bare = full.replace(/^(бм|bm)[\s\-_.:#№]+/iu, '') || full;
     const outside = tw(full) > inside && tw(bare) > inside;
-    nd.labelOutside = outside;
-    const ly = outside ? nd.y - R - 9 * f : y;
+    // the same question at the overview's sizes, for the layout
+    const in1 = R * 1.5 - (gs.length ? 20 * clamp(S, 0.92, 1.45) * ss(2 * R, 56, 72) : 0);
+    nd.labelOut1 = tw(full) / Z > in1 && tw(bare) / Z > in1;
+    const ly = outside ? top - 9 * f : y;
     // above the bubble the name goes without the prefix: shorter, so neighbours do not collide
-    const name = outside ? fitText(bare, Math.max(R * 2.4, enough * 1.6) - keyW) : mapName(full, inside);
-    const nw = tw(name) + keyW;
-    nd.labelHalfW = Math.max(R, nw / 2);
-    const lx = keepIn(nd.x, nw) - keyW / 2;
-    label(name, lx, ly, css(P.ink), 4);
-    if (gs.length) keyIcon(lx + (nw - keyW) / 2 + 9 * f, ly, 6 * f, css(P.honeyText));
-    const grp = mode === 'analytics' ? nd.group : null;
-    if (grp) chipsText(nd.x, outside ? nd.y - R + 6 * f : y + 14 * f, [{ t: grp, c: css(P.ink), dot: css(P.honey) }]);
-    else if (R > 34 * S) chipsText(nd.x, y + 14 * f, [{ t: ks.length + ' РК' }, ...(on ? [{ t: String(on), dot: css(P.ok), c: P.chip.ok }] : []), ...(off ? [{ t: String(off), dot: css(P.err), c: P.chip.err }] : [])]);
-    if (s && down(s) && R > 34 * S) {
-      const via = gs.find((g) => !down(g.parent));
-      const fit = (opts) => {
-        font(500, 10.5);
-        return opts.find((t) => tw(t) + 9 * f <= R * 2.2) ?? fitText(opts.at(-1), R * 2.2 - 9 * f);
-      };
-      chipsText(nd.x, nd.y + R - 14 * f, [via ? { t: fit(['доступ через ' + via.parent.data.name, 'через ' + via.parent.data.name, via.parent.data.name]), c: css(P.honeyText), dot: css(P.honey) } : { t: fit(['немає доступу', 'без доступу']), c: P.chip.err, dot: css(P.err) }]);
+    const name = outside ? fitIn(slotOf(nd, 'n'), bare, Math.max(Rk * 2.4, tw('Великий') * 1.6) - keyW) : tw(full) <= inside ? full : fitIn(slotOf(nd, 'n'), bare, inside);
+    const nameW = tw(name);
+    const nw = nameW + keyW;
+    nd.labelHalfW = Math.max(R, nw / 2 / Z);
+    const cx = keepIn(nd.x, nw / k) - keyW / 2 / k; // the middle of the name
+    stampRow(slotOf(nd, 'n'), 'n|' + name, one(name, css(P.ink)), 600, 12.5 * F, 4 * Z, 12.5, 0, cx, ly, a);
+    if (keyW > 0.5) {
+      KEY1[0].key = css(P.honeyText);
+      stampRow(slotOf(nd, 'k'), 'k|' + KEY1[0].key, KEY1, 600, 12.5 * F, 0, 12.5, 0, cx + (nameW / 2 + 9 * F) / k, ly, a * tMid);
     }
-    ctx.globalAlpha = 1;
+    const grp = mode === 'analytics' ? nd.group : null;
+    if (grp) chips(slotOf(nd, 'c'), [{ t: grp, c: css(P.ink), dot: css(P.honey) }], nd.x, outside ? top + 6 * f : y + 14 * f, a);
+    else if (tMid > 0) {
+      const list = [{ t: total + ' РК', c: css(P.mut) }];
+      if (on) list.push({ t: String(on), dot: css(P.ok), c: P.chip.ok });
+      if (off) list.push({ t: String(off), dot: css(P.err), c: P.chip.err });
+      chips(slotOf(nd, 'c'), list, nd.x, y + 14 * f, a * tMid);
+    }
+    if (s && down(s)) {
+      const via = gs.find((g) => !down(g.parent));
+      measureAs(500, 10.5 * F);
+      const fit = (opts) => opts.find((t) => tw(t) + 9 * F <= Rk * 2.2) ?? fitText(opts.at(-1), Rk * 2.2 - 9 * F);
+      chips(slotOf(nd, 'v'), [via ? { t: fit(['доступ через ' + via.parent.data.name, 'через ' + via.parent.data.name, via.parent.data.name]), c: css(P.honeyText), dot: css(P.honey) } : { t: fit(['немає доступу', 'без доступу']), c: P.chip.err, dot: css(P.err) }], nd.x, nd.y + R - 14 * f, a);
+    }
+    const tClose = grp || outside ? 0 : ss(d, 190, 240);
+    if (tClose <= 0) return;
+    const info = infoOf(nd);
+    let kidTop = nd.y + R;
+    for (const c of nd.kids) if (!c.hid) kidTop = Math.min(kidTop, c.y - c.r * c.sc);
+    const band = (kidTop - top) * k; // free room above the topmost RK, on screen
+    const lineH = 15 * F;
+    let dep = (y - top) * k + 14 * F + lineH; // the first line under the counters, px below the top
+    // room across the bubble at that depth
+    const across = (dp) => 2 * Math.sqrt(Math.max(0, 2 * Rk * (dp + 7 * F) - (dp + 7 * F) ** 2)) - 18;
+    if (info.id) {
+      const al = a * tClose * ss(band, dep + 4, dep + 16);
+      if (al > 0.01) {
+        measureAs(600, 11 * F);
+        const t = fitIn(slotOf(nd, 'di'), info.id, across(dep) - 14 * F, true);
+        if (t !== '…') {
+          const done = justCopied('bm', nd.id);
+          const mark = css(P.mut);
+          const w = tw(t) + 14 * F;
+          stampRow(slotOf(nd, 'di'), 'd' + (done ? 'v' : 'c') + t, [{ t, c: css(P.ink) }, done ? { tick: mark } : { copy: mark }], 600, 11 * F, 3.5 * Z, 11, 3, nd.x, top + dep / k, al);
+          if (al > 0.6) hotZone(nd.x, top + dep / k, w, 16 * F, info.id, 'bm', nd.id);
+        }
+      }
+      dep += lineH;
+    }
+    if (info.soc) {
+      const al = a * tClose * ss(band, dep + 4, dep + 16);
+      if (al > 0.01) {
+        measureAs(500, 10.5 * F);
+        const room = across(dep);
+        const soc = fitIn(slotOf(nd, 'ds'), info.soc, room * (info.reserve ? 0.45 : 0.6));
+        const rest = room - tw(soc) - 8 * F;
+        const list = [{ t: soc, c: css(P.mut) }];
+        if (info.reserve) list.push({ key: css(P.honeyText), t: fitIn(slotOf(nd, 'dr'), info.reserve, rest - 14.2 * F), c: css(P.honeyText) });
+        else if (tw('без резерву') <= rest) list.push({ t: 'без резерву', c: css(P.mut) });
+        chips(slotOf(nd, 'dl'), list, nd.x, top + dep / k, al);
+      }
+      dep += lineH;
+    }
+    if (info.spendL) {
+      const al = a * tClose * ss(band, dep + 4, dep + 16);
+      if (al > 0.01) chips(slotOf(nd, 'dp'), [{ t: info.spendL, c: css(P.mut) }], nd.x, top + dep / k, al);
+    }
   }
   let dragLine = 0; // 0..1, eased in while the target differs from the origin
   function drawDragLine() {
@@ -1810,16 +2418,16 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     // the empty place it came from
     ctx.beginPath();
     ctx.arc(sx, sy, R, 0, TAU);
-    ctx.setLineDash([3, 4]);
-    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3 * TH, 4 * TH]);
+    ctx.lineWidth = 1.2 * TH;
     ctx.strokeStyle = css(P.honey, 0.55);
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(sx + ux * R, sy + uy * R);
     ctx.quadraticCurveTo(mx, my, ex, ey);
-    ctx.setLineDash([6, 5]);
-    ctx.lineDashOffset = RM ? 0 : -T / 40;
-    ctx.lineWidth = 2;
+    ctx.setLineDash([6 * TH, 5 * TH]);
+    ctx.lineDashOffset = RM ? 0 : (-T / 40) * TH;
+    ctx.lineWidth = 2 * TH;
     ctx.strokeStyle = css(P.honey, 0.85);
     ctx.shadowColor = css(P.honey, 0.5);
     ctx.shadowBlur = 6;
@@ -1869,9 +2477,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.quadraticCurveTo(mx, my, ex, ey);
-      ctx.setLineDash([5, 6]);
-      ctx.lineDashOffset = RM ? 0 : -T / (act ? 30 : 70);
-      ctx.lineWidth = 1.2 + 0.9 * L;
+      ctx.setLineDash([5 * TH, 6 * TH]);
+      ctx.lineDashOffset = RM ? 0 : (-T / (act ? 30 : 70)) * TH;
+      ctx.lineWidth = (1.2 + 0.9 * L) * TH;
       ctx.strokeStyle = css(P.honey, 0.13 + 0.77 * L);
       if (hl) {
         ctx.shadowColor = css(P.honey, 0.6 * L);
@@ -1898,6 +2506,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const dn = down(g.parent);
     const L = Math.max(act ? 1 : 0, g.lit);
     const f = FS();
+    worldT();
     ctx.save();
     ctx.translate(g.x, g.y);
     ctx.globalAlpha = g.a * (dn ? 0.55 : 1);
@@ -1905,9 +2514,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const Rq = q(R);
     ctx.fillStyle = radial(`gh${Rq}:${act}`, 0, -Rq * 0.4, Rq * 0.1, 0, 0, Rq * 1.05, () => [[0, css(P.honey, act ? 0.2 : 0.09)], [1, css(P.honey, act ? 0.08 : 0.02)]]);
     ctx.fill();
-    ctx.setLineDash(act ? [] : [4, 4]);
-    ctx.lineWidth = act ? 2 : 1.3;
-    ctx.lineWidth = (act ? 2 : 1.3) + 0.8 * g.lit;
+    ctx.setLineDash(act ? [] : [4 * TH, 4 * TH]);
+    ctx.lineWidth = ((act ? 2 : 1.3) + 0.8 * g.lit) * TH;
     ctx.strokeStyle = act ? css(P.honeyText, 0.6 + 0.35 * L) : css(P.honey, 0.6 + 0.35 * L);
     if (act) {
       ctx.shadowColor = css(P.honey, 0.7);
@@ -1923,11 +2531,11 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       return;
     }
     keyIcon(-1, -R * 0.3, 5.5 * f, act ? P.ghostKeyHot : css(P.honeyText));
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    font(600, 10.5);
-    label(mapName(sel.bmShort(b.data), R * 1.8), 0, R * 0.18, P.ghostLabel);
     ctx.restore();
+    const F = f * cam.k;
+    measureAs(600, 10.5 * F);
+    const name = mapName(sel.bmShort(b.data, state), R * cam.k * 1.8);
+    stampRow(slotOf(g, 'n'), 'g|' + name, one(name, P.ghostLabel), 600, 10.5 * F, 3 * zoomType(), 10.5, 0, g.x, g.y + R * 0.18, g.a * (dn ? 0.55 : 1));
   }
   function drawSoc(nd) {
     if (nd.hid && nd.a < 0.02) return;
@@ -1936,6 +2544,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const dn = down(nd);
     const archived = !!nd.data.archivedAt;
     const isSel = selected && selected.kind === 'social' && selected.id === nd.id;
+    worldT();
     ctx.save();
     ctx.translate(nd.x, nd.y);
     ctx.globalAlpha = nd.a * (archived ? 0.55 : 1);
@@ -1947,8 +2556,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const c = dn ? P.socSelfie : P.soc;
     ctx.fillStyle = radial(`sf${q(R)}:${dn}`, -R * 0.25, -R * 0.6, R * 0.05, 0, 0, R * 1.05, () => [[0, c[0]], [0.65, c[1]], [1, c[2]]]);
     ctx.fill();
-    if (dn || archived) ctx.setLineDash(archived ? [3, 5] : [8, 6]);
-    ctx.lineWidth = isSel ? 2.4 : 1.5;
+    if (dn || archived) ctx.setLineDash(archived ? [3 * TH, 5 * TH] : [8 * TH, 6 * TH]);
+    ctx.lineWidth = (isSel ? 2.4 : 1.5) * TH;
     ctx.strokeStyle = isSel
       ? dn
         ? P.socSelfieInk
@@ -1963,7 +2572,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const dropHere = drag && drag.parent === nd && drag.origin !== nd;
     if (dropHere || nd.lit > 0.02) {
       ctx.globalAlpha = nd.a * (dropHere ? 1 : 0.45 * nd.lit);
-      ctx.lineWidth = dropHere ? 2.4 : 2;
+      ctx.lineWidth = (dropHere ? 2.4 : 2) * TH;
       ctx.strokeStyle = dropHere ? css(P.honey) : css(P.violetText);
       ctx.shadowColor = dropHere ? css(P.honey, 0.5) : css(P.violet, 0.5);
       ctx.shadowBlur = 14;
@@ -1986,51 +2595,63 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         for (const x of k.kids) if (!x.hid) rks++;
       }
     }
+    // Small: the name and the counters. Close: + spend for the period.
+    const k = cam.k;
     const f = FS();
+    const F = f * k;
     const y = nd.y - R + 30 * Math.min(1.5, S) * (f / clamp(S, 0.92, 1.45));
-    ctx.globalAlpha = nd.a * (archived ? 0.7 : 1);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    font(600, 17);
-    ctx.fillStyle = dn ? P.socSelfieInk : css(P.ink);
-    const title = mapName(nd.data.name, R * 1.3, SOC_PREFIX);
+    const al = nd.a * (archived ? 0.7 : 1);
+    measureAs(600, 17 * F);
+    const title = mapName(nd.data.name, R * k * 1.3, SOC_PREFIX);
     const titleW = tw(title);
-    ctx.fillText(title, keepIn(nd.x, titleW), y);
-    nd.headerHalfW = titleW / 2;
-    nd.headerHalfW = Math.max(nd.headerHalfW, chipsText(nd.x, y + 19 * f, [
-      ...(mode === 'analytics' && nd.group ? [{ t: nd.group, c: css(P.ink), dot: css(P.honey) }] : []),
-      ...(archived ? [{ t: 'в архіві', c: css(P.mut) }] : []),
-      ...(dn ? [{ t: 'на селфі', dot: css(P.err), c: P.chip.err }] : []),
-      { t: rks + ' РК', c: P.chip.violet },
-      { t: bmN + ' БМ', c: P.chip.violet },
-      ...(ghostN && filter.showGhosts ? [{ t: String(ghostN), key: css(P.honeyText), c: P.chip.honey }] : []),
-    ]) / 2);
-    if (!nd.kids.some((k) => !k.hid)) {
-      emptyHint(nd, R, y + 19 * f, f);
-    } else if (!bmN && rks >= 40) {
-      chipsText(nd.x, nd.y + R - 18 * f, [{ t: 'Створіть БМ, щоб розкласти РК', c: css(P.mut) }]);
+    const ink = dn ? P.socSelfieInk : css(P.ink);
+    stampRow(slotOf(nd, 't'), 't|' + ink + title, one(title, ink), 600, 17 * F, 0, 17, 0, keepIn(nd.x, titleW / k), y, al);
+    const list = [];
+    if (mode === 'analytics' && nd.group) list.push({ t: nd.group, c: css(P.ink), dot: css(P.honey) });
+    if (archived) list.push({ t: 'в архіві', c: css(P.mut) });
+    if (dn) list.push({ t: 'на селфі', dot: css(P.err), c: P.chip.err });
+    list.push({ t: rks + ' РК', c: P.chip.violet }, { t: bmN + ' БМ', c: P.chip.violet });
+    if (ghostN && filter.showGhosts) list.push({ t: String(ghostN), key: css(P.honeyText), c: P.chip.honey });
+    const chipsW = chips(slotOf(nd, 'c'), list, nd.x, y + 19 * f, al);
+    nd.headerHalfW = Math.max(titleW, chipsW) / 2 / zoomType(); // at the overview's sizes, for the layout
+    let under = y + 19 * f;
+    const tx = socClose();
+    if (tx > 0) {
+      const info = infoOf(nd);
+      if (info.spendL) {
+        chips(slotOf(nd, 'x'), [{ t: info.spendL, c: css(P.mut) }], nd.x, y + 34 * f, al * tx);
+        under += 15 * f * tx;
+      }
     }
-    ctx.globalAlpha = 1;
+    if (!nd.kids.some((c2) => !c2.hid)) emptyHint(nd, R, under, al);
+    else if (!bmN && rks >= 40) chips(slotOf(nd, 'h'), [{ t: 'Створіть БМ, щоб розкласти РК', c: css(P.mut) }], nd.x, nd.y + R - 18 * f, al);
   }
+  // The third line of a social's header shows from this zoom on. By then the
+  // type has stopped growing, so three lines take less of the bubble than two
+  // did on the overview: nothing inside has to move for it.
+  const socClose = () => ss(cam.k, 1.5, 1.9);
   // The hint inside an empty social: centred, below the chips, and only in a
   // form that fits the circle's width at its height.
-  function emptyHint(nd, R, chipsY, f) {
-    font(500, 12);
-    ctx.textAlign = 'center';
+  const EMPTY_LINES = [['Додайте БМ або РК'], ['Додайте БМ', 'або РК'], ['Порожньо']];
+  function emptyHint(nd, R, chipsY, al) {
+    const k = cam.k;
+    const f = FS();
+    const F = f * k;
+    measureAs(500, 12 * F);
     const lh = 15 * f;
     const top = Math.max(nd.y + 8 * f - lh / 2, chipsY + 13 * f);
-    const chord = (yy) => {
+    const room = (yy) => {
       const dy = Math.abs(yy - nd.y) + 7 * f; // the far edge of the line
-      return dy >= R ? 0 : 2 * Math.sqrt(R * R - dy * dy) - 14 * f;
+      return dy >= R ? 0 : (2 * Math.sqrt(R * R - dy * dy) - 14 * f) * k;
     };
     const fits = (lines) => {
       if (top + lines.length * lh > nd.y + R - 6 * f) return false;
-      return lines.every((t, i) => tw(t) <= chord(top + lh / 2 + i * lh));
+      return lines.every((t, i) => tw(t) <= room(top + lh / 2 + i * lh));
     };
-    const lines = [['Додайте БМ або РК'], ['Додайте БМ', 'або РК'], ['Порожньо']].find(fits);
+    const lines = EMPTY_LINES.find(fits);
     if (!lines) return;
-    ctx.fillStyle = css(P.mut);
-    lines.forEach((t, i) => ctx.fillText(t, nd.x, top + lh / 2 + i * lh));
+    const col = css(P.mut);
+    lines.forEach((t, i) => stampRow(slotOf(nd, 'e' + i), 'e|' + t, one(t, col), 500, 12 * F, 0, 12, 0, nd.x, top + lh / 2 + i * lh, al));
   }
   function ring(nd, gap, color, width, dash) {
     const R = nd.r * nd.sc + gap;
@@ -2048,6 +2669,13 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   function draw() {
     frameNo++;
     devMode = false;
+    hot.length = 0;
+    TH = thinAt(cam.k);
+    camMoving = Math.abs(cam.tk - cam.k) > 0.004 * cam.tk;
+    textBudget = textRush ? TEXT_RUSH : clamp(FRAME_MS - bareCost, TEXT_MS, TEXT_MAX);
+    textSpent = 0;
+    textDue = false;
+    ctx.globalAlpha = 1;
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const k = cam.k;
@@ -2074,6 +2702,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       b.tnShow = m;
     }
     for (const s of root.kids) drawSoc(s);
+    worldT();
     drawThreads();
     drawDragLine();
     for (const g of nodes) if (g.kind === 'ghost') drawGhost(g);
@@ -2111,10 +2740,10 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     if (hold && !drag && draggable(hold.nd)) {
       const kk = Math.min(1, (performance.now() - hold.t0) / HOLD);
       const nd = hold.nd;
-      const R = nd.r * nd.sc + 6;
+      const R = nd.r * nd.sc + 6 * TH;
       ctx.beginPath();
       ctx.arc(nd.x, nd.y, R, 0, TAU);
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.5 * TH;
       ctx.strokeStyle = css(P.honey, 0.15);
       ctx.stroke();
       ctx.beginPath();
@@ -2159,18 +2788,25 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const t1 = performance.now();
     draw();
     const t2 = performance.now();
+    bareCost = t2 - t0 - textSpent;
+    if (!textDue) textRush = false; // every label on screen has its picture
     frames.push(t2 - t0);
     if (prof) {
-      prof.rows.push({ step: t1 - t0, draw: t2 - t1, text: prof.text, saves: prof.saves, pairs, nodes: nodes.length, live: nodes.filter((n) => !n.hid || n.a > 0.02).length });
+      prof.rows.push({ step: t1 - t0, draw: t2 - t1, text: prof.text, paints: prof.paints, vec: prof.vec, rk: prof.rk, rkMs: prof.rkMs, icons: prof.icons, saves: prof.saves, far: lastFar, rest: restFrames, pairs, nodes: nodes.length, live: nodes.filter((n) => !n.hid || n.a > 0.02).length });
       if (prof.rows.length > 600) prof.rows.shift();
       prof.text = 0;
+      prof.paints = 0;
+      prof.vec = 0;
+      prof.rk = 0;
+      prof.rkMs = 0;
+      prof.icons = 0;
       prof.saves = 0;
     }
     if (frames.length > 60) frames.shift();
     const ambient = !RM && (ptr.in || t - lastActive < IDLE_AFTER);
     // ~0.01 px per bubble per frame is below what the eye can see
     calm = e < 0.3 + nodes.length * 0.01 && !ambient ? calm + 1 : 0;
-    if (calm > 45) {
+    if (calm > 45 && !textDue) {
       sleeping = true;
       fps = 0;
       return;
@@ -2236,7 +2872,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       return;
     }
     if (nd.pendingDrop) return;
-    hold = { nd, t0: performance.now(), x0: p.x, y0: p.y, sx: p.sx, sy: p.sy, type: e.pointerType };
+    hold = { nd, t0: performance.now(), x0: p.x, y0: p.y, sx: p.sx, sy: p.sy, type: e.pointerType, hot: hotAt(p.sx, p.sy) };
     const ang = Math.atan2(p.y - nd.y, p.x - nd.x);
     kick(nd, ang, nd.kind === 'rk' ? -1.6 : -2.2, 0.7);
     nd.sv -= 0.04;
@@ -2294,7 +2930,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       const nd = hit(p.x, p.y);
       if (nd !== hov) hov = nd;
       // a hand everywhere the press drags something: a bubble or the whole map
-      cv.style.cursor = nd && nd.kind !== 'social' && !draggable(nd) ? 'pointer' : 'grab';
+      cv.style.cursor = hotAt(p.sx, p.sy) || (nd && nd.kind !== 'social' && !draggable(nd)) ? 'pointer' : 'grab';
       emit('hover', nd ? { target: nd.kind === 'ghost' ? { kind: 'ghost', bmId: nd.data.bmId, socialId: nd.data.socialId } : { kind: nd.kind, id: nd.id }, clientX: e.clientX, clientY: e.clientY } : null);
     }
   }
@@ -2383,6 +3019,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       const h = hold;
       const nd = h.nd;
       hold = null;
+      // a click on «copy» copies; it selects nothing
+      if (h.hot) return copyId(h.hot);
       const now = performance.now();
       const dbl = lastTap.key === (nd ? nd.key : 'empty') && now - lastTap.t < 320;
       lastTap = { key: dbl ? null : nd ? nd.key : 'empty', t: now };
@@ -2791,6 +3429,14 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         return panBy(arrows[k][0] * A.w * 0.15, arrows[k][1] * A.h * 0.15);
       }
     }
+    // C (also ⌘C / Ctrl+C): the ID of the bubble in focus
+    if (e.code === 'KeyC' && !e.altKey && !e.shiftKey && !kbMove && !drag) {
+      const t = copyTarget(focusNode);
+      if (t) {
+        e.preventDefault();
+        return copyId(t);
+      }
+    }
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (kbMove) {
       if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowUp') {
@@ -2976,6 +3622,15 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         wakeLoop();
       }
     },
+    // The days «spend» on the closest level of detail is summed over:
+    // { from, to } as dates (either may be null); null — all time.
+    setPeriod(next) {
+      const v = next && (next.from || next.to) ? { from: next.from || null, to: next.to || null } : null;
+      if ((v?.from ?? null) === (period?.from ?? null) && (v?.to ?? null) === (period?.to ?? null)) return;
+      period = v;
+      infoV++;
+      wakeLoop();
+    },
     highlight(ids) {
       highlight = ids && ids.length ? new Set(ids) : null;
       refreshDerived();
@@ -3054,7 +3709,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     // pairs. profile(true) starts, profile() returns the rows, profile(false) stops.
     profile(on) {
       if (on === true) {
-        prof = { rows: [], text: 0, saves: 0 };
+        prof = { rows: [], text: 0, paints: 0, vec: 0, rk: 0, rkMs: 0, icons: 0, saves: 0 };
         for (const m of ['fillText', 'measureText', 'strokeText']) {
           const orig = CanvasRenderingContext2D.prototype[m];
           ctx[m] = function (...a) {
