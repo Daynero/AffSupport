@@ -79,6 +79,12 @@ const isDate = (v) => {
   return d.getFullYear() === +m[1] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3];
 };
 const isIso = (v) => typeof v === 'string' && v.length >= 10 && !Number.isNaN(Date.parse(v));
+const clen = (s) => [...s].length;
+const given = (o, k) => o != null && o[k] !== undefined;
+function allowOnly(obj, keys) {
+  if (obj == null) return;
+  for (const k of Object.keys(obj)) if (k !== 'via' && !keys.includes(k)) fail('INVALID_VALUE', `Невідоме поле «${k}».`);
+}
 const normName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ');
 const foldName = (s) => normName(s).toLocaleLowerCase('uk');
 let idSeq = 0;
@@ -95,7 +101,7 @@ function deepFreeze(o) {
 function checkName(v, max = NAME_MAX) {
   const n = normName(v);
   if (!n) fail('NAME_REQUIRED');
-  if (n.length > max) fail('NAME_TOO_LONG', `Назва довша за ${max} символів.`);
+  if (clen(n) > max) fail('NAME_TOO_LONG', `Назва довша за ${max} символів.`);
   return n;
 }
 function checkSocialName(v) {
@@ -107,10 +113,16 @@ function checkRkName(v) {
   const n = String(v ?? '').trim();
   if (!n) fail('NAME_REQUIRED', 'Вкажіть ID кабінету.');
   if (/\s/.test(n)) fail('NAME_INVALID', 'ID кабінету — без пробілів.');
-  if (n.length > RK_NAME_MAX) fail('NAME_TOO_LONG', `ID кабінету довший за ${RK_NAME_MAX} символи.`);
+  if (clen(n) > RK_NAME_MAX) fail('NAME_TOO_LONG', `ID кабінету довший за ${RK_NAME_MAX} символи.`);
   return n;
 }
-const checkText = (v, max = 2000) => String(v ?? '').trim().slice(0, max);
+const LIMITS = { note: 1000, externalId: 200, tag: 60, markText: 300, runText: 300, orderRef: 100, site: 300, url: 2000, warrantyDays: 3650 };
+function checkText(v, max = LIMITS.note, label = 'Нотатка') {
+  const t = String(v ?? '').trim();
+  if (clen(t) > max) fail('INVALID_VALUE', `${label}: не довше за ${max} символів.`);
+  return t;
+}
+const checkTags = (tags) => (tags || []).map((t) => checkText(t, LIMITS.tag, 'Мітка')).filter(Boolean);
 function checkCents(v, code = 'INVALID_AMOUNT') {
   if (!Number.isInteger(v) || v < 0) fail(code);
   return v;
@@ -121,18 +133,23 @@ function checkCents(v, code = 'INVALID_AMOUNT') {
 // replaced, never mutated, so every earlier snapshot stays intact for undo.
 
 class Draft {
-  constructor(base, now, actor, via) {
+  constructor(base, now, actor, via, stamp) {
     this.base = base;
+    this.stamp = stamp;
     this.maps = {};
     this.snap = null;
     this.dirty = false;
     this.now = now;
-    this.nowIso = now.toISOString();
     this.today = localDate(now);
     this.actor = actor;
     this.via = via ?? null;
     this.label = '';
     this.touched = { socials: new Set(), bms: new Set(), rks: new Set() };
+  }
+  // Each read gives a later moment than the last one (+1 ms at most), so
+  // history keeps its order even when the clock does not move.
+  get nowIso() {
+    return this.stamp(this.now);
   }
   map(t) {
     let m = this.maps[t];
@@ -388,7 +405,9 @@ function historyOf(s, kind, id) {
   const bn = (bid) => x.byKey.bms.get(bid)?.name ?? 'видалений БМ';
   const place = (sid, bid) => (bid ? bn(bid) : `${sn(sid)} (без БМ)`);
   const out = [];
-  const add = (at, by, k, text) => out.push({ at, by, kind: k, text });
+  const add = (at, by, k, text) => out.push({ at, by, kind: k, text, seq: out.length });
+  const own = x.byKey[KIND_TABLE[kind]]?.get(id);
+  if (own) add(own.createdAt, own.createdBy ?? null, 'created', 'Створено');
   for (const e of s.structureEvents) {
     const mine =
       (kind === 'rk' && (e.rkId === id || (e.rkIds && e.rkIds.includes(id)))) ||
@@ -419,7 +438,8 @@ function historyOf(s, kind, id) {
         t = kind === 'rk' ? `${bn(e.bmId)} перенесено повністю: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}` : kind === 'social' ? `${bn(e.bmId)} перенесено повністю: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}` : `Перенесено повністю: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}`;
         break;
       case 'bm_created':
-        t = kind === 'bm' ? 'Створено' : `Створено БМ ${e.name}`;
+        if (kind === 'bm') continue;
+        t = `Створено БМ «${e.name}»`;
         break;
       case 'bm_deleted':
         t = kind === 'rk' ? `БМ «${e.name}» видалено, РК лишився в соці` : `Видалено БМ «${e.name}»`;
@@ -446,17 +466,14 @@ function historyOf(s, kind, id) {
       add(m.at, m.by, 'mark', `${MARK_NAMES[m.from]} → ${MARK_NAMES[m.to]}${m.reason ? `, «${MARK_REASONS[m.reason]}»` : ''}${m.text ? ` — ${m.text}` : ''}`);
     }
     for (const r of x.runsByRk.get(id) || EMPTY) {
-      add(r.startedAt, null, 'run_started', `Запуск: ${r.text || 'без нотатки'}`);
-      if (r.endedAt) add(r.endedAt, null, 'run_ended', `Запуск завершено: ${r.text || 'без нотатки'}`);
+      add(r.startedAt, r.startedBy ?? null, 'run_started', `Запуск: ${r.text || 'без нотатки'}`);
+      if (r.endedAt) add(r.endedAt, r.endedBy ?? null, 'run_ended', `Запуск завершено: ${r.text || 'без нотатки'}`);
     }
-    const rk = x.byKey.rks.get(id);
-    if (rk) add(rk.createdAt, null, 'created', 'Створено');
   }
-  if (kind === 'social') {
-    const soc = x.byKey.socials.get(id);
-    if (soc) add(soc.createdAt, null, 'created', 'Створено');
-  }
-  return out.sort((p, q) => (p.at < q.at ? 1 : p.at > q.at ? -1 : 0));
+  // Newest first; equal moments keep the order they were written in, reversed.
+  return out
+    .sort((p, q) => (p.at < q.at ? 1 : p.at > q.at ? -1 : q.seq - p.seq))
+    .map(({ seq, ...e }) => e);
 }
 
 function validate(s) {
@@ -586,9 +603,9 @@ const T = {
   id: (v) => (typeof v === 'string' && v ? v : undefined),
   str: (v) => (v == null ? '' : typeof v === 'string' ? v : undefined),
   strN: (v) => (v == null ? null : typeof v === 'string' ? v : undefined),
-  name: (v) => (typeof v === 'string' && normName(v) && normName(v).length <= NAME_MAX ? normName(v) : undefined),
-  socName: (v) => (typeof v === 'string' && normName(v) && normName(v).length <= SOCIAL_NAME_MAX && !/[\[\]]/.test(v) ? normName(v) : undefined),
-  rkName: (v) => (typeof v === 'string' && v.trim() && v.trim().length <= RK_NAME_MAX && !/\s/.test(v.trim()) ? v.trim() : undefined),
+  name: (v) => (typeof v === 'string' && normName(v) && clen(normName(v)) <= NAME_MAX ? normName(v) : undefined),
+  socName: (v) => (typeof v === 'string' && normName(v) && clen(normName(v)) <= SOCIAL_NAME_MAX && !/[\[\]]/.test(v) ? normName(v) : undefined),
+  rkName: (v) => (typeof v === 'string' && v.trim() && clen(v.trim()) <= RK_NAME_MAX && !/\s/.test(v.trim()) ? v.trim() : undefined),
   num: (v) => (v == null ? 0 : Number.isFinite(v) ? v : undefined),
   intN: (v) => (v == null ? null : Number.isInteger(v) && v >= 0 ? v : undefined),
   int: (v) => (Number.isInteger(v) && v >= 0 ? v : undefined),
@@ -605,11 +622,11 @@ const T = {
 };
 
 const SPEC = {
-  socials: { id: T.id, name: T.socName, note: T.str, accessState: T.en('working', 'selfie'), accessStateAt: T.isoN, accessStateBy: T.strN, archivedAt: T.isoN, sortRank: T.num, createdAt: T.iso },
-  bms: { id: T.id, name: T.name, externalId: T.str, note: T.str, displaySocialId: T.id, sortRank: T.num, createdAt: T.iso },
+  socials: { id: T.id, name: T.socName, note: T.str, accessState: T.en('working', 'selfie'), accessStateAt: T.isoN, accessStateBy: T.strN, archivedAt: T.isoN, sortRank: T.num, createdAt: T.iso, createdBy: T.strN },
+  bms: { id: T.id, name: T.name, externalId: T.str, note: T.str, displaySocialId: T.id, sortRank: T.num, createdAt: T.iso, createdBy: T.strN },
   bmAccess: { bmId: T.id, socialId: T.id, addedAt: T.iso, addedBy: T.str },
-  rks: { id: T.id, name: T.rkName, externalId: T.str, note: T.str, socialId: T.id, bmId: (v) => (v == null ? null : T.id(v)), mark: T.en(null, 'disabled', 'inactive'), markReason: T.en(null, 'ban', 'restricted', 'stopped', 'other'), markText: T.str, markAt: T.isoN, busy: T.bool, tags: T.strs, archivedAt: T.isoN, sortRank: T.num, createdAt: T.iso },
-  runs: { id: T.id, rkId: T.id, text: T.str, marker: T.en('', ...RUN_MARKERS), active: T.bool, startedAt: T.iso, endedAt: T.isoN },
+  rks: { id: T.id, name: T.rkName, externalId: T.str, note: T.str, socialId: T.id, bmId: (v) => (v == null ? null : T.id(v)), mark: T.en(null, 'disabled', 'inactive'), markReason: T.en(null, 'ban', 'restricted', 'stopped', 'other'), markText: T.str, markAt: T.isoN, busy: T.bool, tags: T.strs, archivedAt: T.isoN, sortRank: T.num, createdAt: T.iso, createdBy: T.strN },
+  runs: { id: T.id, rkId: T.id, text: T.str, marker: T.en('', ...RUN_MARKERS), active: T.bool, startedAt: T.iso, startedBy: T.strN, endedAt: T.isoN, endedBy: T.strN },
   finance: { id: T.id, rkId: T.id, date: T.date, metric: T.en('balance', 'topup', 'spend'), amountCents: T.int },
   purchases: { id: T.id, shopId: (v) => (v == null ? null : T.id(v)), priceCents: T.intN, currency: (v) => (v == null ? null : typeof v === 'string' && /^[A-Z]{3}$/.test(v) ? v : undefined), url: T.str, purchasedOn: T.dateN, orderRef: T.str, warrantyDays: T.intN, accountTypeId: (v) => (v == null ? null : T.id(v)), note: T.str, items: T.items, createdAt: T.iso },
   shops: { id: T.id, name: T.name, site: T.str, note: T.str, createdAt: T.iso },
@@ -707,6 +724,12 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
   let failNextCode = null;
   let persist = { ok: true, at: null, error: null };
   const subs = new Set();
+  let lastMs = 0;
+  const stamp = (now) => {
+    const t = Math.max(now.getTime(), lastMs + 1);
+    lastMs = t;
+    return new Date(t).toISOString();
+  };
 
   /* ---- persistence */
   function readStored() {
@@ -784,7 +807,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       failNextCode = null;
       throw new StoreError(code, undefined, { retryable: true });
     }
-    const d = new Draft(state, clock(), actor, opts?.via);
+    const d = new Draft(state, clock(), actor, opts?.via, stamp);
     draft = d;
     let result;
     try {
@@ -856,9 +879,11 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
   }
 
   /* ---- purchase fields */
+  const PURCHASE_KEYS = ['shopId', 'shopName', 'priceCents', 'currency', 'url', 'purchasedOn', 'orderRef', 'warrantyDays', 'accountTypeId', 'accountTypeName', 'note'];
   function purchaseFields(d, fields) {
+    allowOnly(fields, PURCHASE_KEYS);
     const out = {};
-    const has = (k) => Object.prototype.hasOwnProperty.call(fields, k);
+    const has = (k) => given(fields, k);
     if (has('shopName')) out.shopId = fields.shopName && normName(fields.shopName) ? ensureShopIn(d, fields.shopName) : null;
     else if (has('shopId')) out.shopId = fields.shopId ? must(d, 'shops', fields.shopId).id : null;
     if (has('accountTypeName')) out.accountTypeId = fields.accountTypeName && normName(fields.accountTypeName) ? ensureTypeIn(d, fields.accountTypeName) : null;
@@ -872,6 +897,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
     if (has('url')) {
       const u = String(fields.url ?? '').trim();
       if (u && !/^https?:\/\/[^\s]+\.[^\s]+/i.test(u)) fail('INVALID_URL');
+      if (clen(u) > LIMITS.url) fail('INVALID_VALUE', `Посилання: не довше за ${LIMITS.url} символів.`);
       out.url = u;
     }
     if (has('purchasedOn')) {
@@ -881,17 +907,18 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
     }
     if (has('warrantyDays')) {
       const w = fields.warrantyDays;
-      if (w != null && (!Number.isInteger(w) || w < 0)) fail('INVALID_WARRANTY');
+      if (w != null && (!Number.isInteger(w) || w < 0 || w > LIMITS.warrantyDays)) fail('INVALID_WARRANTY', `Гарантія — ціле число днів від 0 до ${LIMITS.warrantyDays}.`);
       out.warrantyDays = w ?? null;
     }
-    if (has('orderRef')) out.orderRef = checkText(fields.orderRef, 200);
+    if (has('orderRef')) out.orderRef = checkText(fields.orderRef, LIMITS.orderRef, 'Номер замовлення');
     if (has('note')) out.note = checkText(fields.note);
     return out;
   }
   const BLANK_PURCHASE = { shopId: null, priceCents: null, currency: null, url: '', purchasedOn: null, orderRef: '', warrantyDays: null, accountTypeId: null, note: '' };
+  // Toasts name a cabinet the way the map does: the short form of its ID.
   function targetName(d, t) {
     const r = must(d, KIND_TABLE[t.kind], t.id);
-    return r.name;
+    return t.kind === 'rk' ? rkShort(r) : r.name;
   }
   function ensureNamed(d, table, prefix, name, extra = {}) {
     const n = checkName(name);
@@ -907,23 +934,26 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
 
   /* ---- actions: socials */
   const actions = {
-    createSocial: act('createSocial', 1, (d, { name, note } = {}) => {
+    createSocial: act('createSocial', 1, (d, fields = {}) => {
+      allowOnly(fields, ['name', 'note']);
+      const { name, note } = fields;
       const id = newId('soc');
       const n = checkSocialName(name);
       assertSocialNameFree(d, n);
-      d.put('socials', { id, name: n, note: checkText(note), accessState: 'working', accessStateAt: null, accessStateBy: null, archivedAt: null, sortRank: nextRank(d.all('socials')), createdAt: d.nowIso });
+      d.put('socials', { id, name: n, note: checkText(note), accessState: 'working', accessStateAt: null, accessStateBy: null, archivedAt: null, sortRank: nextRank(d.all('socials')), createdAt: d.nowIso, createdBy: d.actor });
       d.touch('socials', id);
       d.label = `Створено ${n}`;
       return id;
     }),
     updateSocial: act('updateSocial', 2, (d, id, patch = {}) => {
+      allowOnly(patch, ['name', 'note']);
       const s = must(d, 'socials', id);
       const next = {};
-      if ('name' in patch) {
+      if (given(patch, 'name')) {
         next.name = checkSocialName(patch.name);
         assertSocialNameFree(d, next.name, id);
       }
-      if ('note' in patch) next.note = checkText(patch.note);
+      if (given(patch, 'note')) next.note = checkText(patch.note);
       if (Object.keys(next).every((k) => next[k] === s[k])) return;
       d.patch('socials', id, next);
       d.touch('socials', id);
@@ -939,7 +969,9 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       for (const a of d.all('bmAccess')) if (a.socialId === id) d.touch('bms', a.bmId);
       d.label = value === 'selfie' ? `${s.name} вилетів на селфі` : `${s.name} знову працює`;
     }),
-    archiveSocial: act('archiveSocial', 1, (d, id, { moves = {} } = {}) => {
+    archiveSocial: act('archiveSocial', 1, (d, id, opts = {}) => {
+      allowOnly(opts, ['moves']);
+      const moves = opts.moves || {};
       const s = liveSocial(d, id);
       const plan = archivePlan(d.state(), id, moves);
       for (const m of plan.moves) {
@@ -964,7 +996,9 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.touch('rks', ...d.all('rks').filter((r) => r.socialId === id).map((r) => r.id));
       d.label = `${s.name} відновлено`;
     }),
-    deleteSocial: act('deleteSocial', 1, (d, id, { cascade = false } = {}) => {
+    deleteSocial: act('deleteSocial', 1, (d, id, opts = {}) => {
+      allowOnly(opts, ['cascade']);
+      const cascade = !!opts.cascade;
       const s = must(d, 'socials', id);
       const ownBms = d.all('bms').filter((b) => b.displaySocialId === id);
       const ownRks = d.all('rks').filter((r) => r.socialId === id);
@@ -993,11 +1027,13 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
     }),
 
     /* ---- BMs */
-    createBm: act('createBm', 1, (d, { name, socialId, externalId, note } = {}) => {
+    createBm: act('createBm', 1, (d, fields = {}) => {
+      allowOnly(fields, ['name', 'socialId', 'externalId', 'note']);
+      const { name, socialId, externalId, note } = fields;
       const soc = liveSocial(d, socialId);
       const id = newId('bm');
       const n = checkName(name);
-      d.put('bms', { id, name: n, externalId: checkText(externalId, 200), note: checkText(note), displaySocialId: socialId, sortRank: nextRank(d.all('bms').filter((b) => b.displaySocialId === socialId)), createdAt: d.nowIso });
+      d.put('bms', { id, name: n, externalId: checkText(externalId, LIMITS.externalId, 'Зовнішній ID'), note: checkText(note), displaySocialId: socialId, sortRank: nextRank(d.all('bms').filter((b) => b.displaySocialId === socialId)), createdAt: d.nowIso, createdBy: d.actor });
       d.put('bmAccess', { bmId: id, socialId, addedAt: d.nowIso, addedBy: d.actor });
       d.event('bm_created', { bmId: id, socialId, name: n, rkIds: [] });
       d.touch('bms', id);
@@ -1006,11 +1042,12 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       return id;
     }),
     updateBm: act('updateBm', 2, (d, id, patch = {}) => {
+      allowOnly(patch, ['name', 'externalId', 'note']);
       const b = must(d, 'bms', id);
       const next = {};
-      if ('name' in patch) next.name = checkName(patch.name);
-      if ('externalId' in patch) next.externalId = checkText(patch.externalId, 200);
-      if ('note' in patch) next.note = checkText(patch.note);
+      if (given(patch, 'name')) next.name = checkName(patch.name);
+      if (given(patch, 'externalId')) next.externalId = checkText(patch.externalId, LIMITS.externalId, 'Зовнішній ID');
+      if (given(patch, 'note')) next.note = checkText(patch.note);
       if (Object.keys(next).every((k) => next[k] === b[k])) return;
       d.patch('bms', id, next);
       d.touch('bms', id);
@@ -1033,7 +1070,9 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.touch('rks', ...rks.map((r) => r.id));
       d.label = `Видалено ${b.name}${rks.length ? `, ${rks.length} РК лишились у соці` : ''}`;
     }),
-    shareBm: act('shareBm', 2, (d, bmId, socialId, { show = false } = {}) => {
+    shareBm: act('shareBm', 2, (d, bmId, socialId, opts = {}) => {
+      allowOnly(opts, ['show']);
+      const show = !!opts.show;
       const b = must(d, 'bms', bmId);
       const soc = liveSocial(d, socialId);
       const exists = d.get('bmAccess', bmId + '|' + socialId);
@@ -1088,7 +1127,9 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
     }),
 
     /* ---- RKs */
-    createRk: act('createRk', 1, (d, { name, socialId, bmId = null, externalId, note, busy = false, tags = [], balanceCents } = {}) => {
+    createRk: act('createRk', 1, (d, fields = {}) => {
+      allowOnly(fields, ['name', 'socialId', 'bmId', 'externalId', 'note', 'busy', 'tags', 'balanceCents']);
+      const { name, socialId, bmId = null, externalId, note, busy = false, tags = [], balanceCents } = fields;
       const soc = liveSocial(d, socialId);
       if (bmId) {
         const b = must(d, 'bms', bmId);
@@ -1097,31 +1138,34 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       const n = checkRkName(name);
       assertRkNameFree(d, socialId, n);
       const id = newId('rk');
-      d.put('rks', { id, name: n, externalId: checkText(externalId, 200), note: checkText(note), socialId, bmId: bmId || null, mark: null, markReason: null, markText: '', markAt: null, busy: !!busy, tags: (tags || []).map((t) => checkText(t, 60)).filter(Boolean), archivedAt: null, sortRank: nextRank(rksAt(d, socialId, bmId)), createdAt: d.nowIso });
+      d.put('rks', { id, name: n, externalId: checkText(externalId, LIMITS.externalId, 'Зовнішній ID'), note: checkText(note), socialId, bmId: bmId || null, mark: null, markReason: null, markText: '', markAt: null, busy: !!busy, tags: checkTags(tags), archivedAt: null, sortRank: nextRank(rksAt(d, socialId, bmId)), createdAt: d.nowIso, createdBy: d.actor });
       if (balanceCents != null) d.put('finance', { id: newId('fin'), rkId: id, date: d.today, metric: 'balance', amountCents: checkCents(balanceCents) });
       d.touch('rks', id);
       d.touch('socials', socialId);
       if (bmId) d.touch('bms', bmId);
-      d.label = `Створено ${n} у ${bmId ? d.get('bms', bmId).name : soc.name}`;
+      d.label = `Створено ${rkShort({ name: n })} у ${bmId ? d.get('bms', bmId).name : soc.name}`;
       return id;
     }),
     updateRk: act('updateRk', 2, (d, id, patch = {}) => {
+      allowOnly(patch, ['name', 'externalId', 'note', 'busy', 'tags']);
       const r = must(d, 'rks', id);
       const next = {};
-      if ('name' in patch) {
+      if (given(patch, 'name')) {
         next.name = checkRkName(patch.name);
         assertRkNameFree(d, r.socialId, next.name, [id]);
       }
-      if ('externalId' in patch) next.externalId = checkText(patch.externalId, 200);
-      if ('note' in patch) next.note = checkText(patch.note);
-      if ('busy' in patch) next.busy = !!patch.busy;
-      if ('tags' in patch) next.tags = (patch.tags || []).map((t) => checkText(t, 60)).filter(Boolean);
+      if (given(patch, 'externalId')) next.externalId = checkText(patch.externalId, LIMITS.externalId, 'Зовнішній ID');
+      if (given(patch, 'note')) next.note = checkText(patch.note);
+      if (given(patch, 'busy')) next.busy = !!patch.busy;
+      if (given(patch, 'tags')) next.tags = checkTags(patch.tags);
       if (Object.keys(next).every((k) => JSON.stringify(next[k]) === JSON.stringify(r[k]))) return;
       d.patch('rks', id, next);
       d.touch('rks', id);
-      d.label = next.name && next.name !== r.name ? `${r.name} → ${next.name}` : 'busy' in next && Object.keys(next).length === 1 ? `${r.name}: ${next.busy ? 'зайнятий' : 'вільний'}` : `Змінено ${r.name}`;
+      d.label = next.name && next.name !== r.name ? `${r.name} → ${next.name}` : 'busy' in next && Object.keys(next).length === 1 ? `${rkShort(r)}: ${next.busy ? 'зайнятий' : 'вільний'}` : `Змінено ${rkShort(r)}`;
     }),
-    moveRk: act('moveRk', 2, (d, id, { socialId, bmId = null } = {}) => {
+    moveRk: act('moveRk', 2, (d, id, to = {}) => {
+      allowOnly(to, ['socialId', 'bmId']);
+      let { socialId, bmId = null } = to;
       const r = must(d, 'rks', id);
       if (r.archivedAt) fail('ARCHIVED');
       const toSoc = liveSocial(d, socialId);
@@ -1138,14 +1182,16 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.touch('rks', id);
       d.touch('socials', r.socialId, socialId);
       d.touch('bms', r.bmId, bmId);
-      d.label = `${r.name} → ${cross ? placeName(d, socialId, bmId, true) : bmId ? d.get('bms', bmId).name : `${toSoc.name} (без БМ)`}`;
+      d.label = `${rkShort(r)} → ${cross ? placeName(d, socialId, bmId, true) : bmId ? d.get('bms', bmId).name : `${toSoc.name} (без БМ)`}`;
     }),
-    setRkMark: act('setRkMark', 2, (d, id, mark, { reason = null, text = '' } = {}) => {
+    setRkMark: act('setRkMark', 2, (d, id, mark, opts = {}) => {
+      allowOnly(opts, ['reason', 'text']);
+      const { reason = null, text = '' } = opts;
       if (mark !== null && !MARKS.includes(mark)) fail('INVALID_VALUE');
       const r = must(d, 'rks', id);
       const rs = mark === 'disabled' ? reason || null : null;
       if (rs && !MARK_REASONS[rs]) fail('INVALID_VALUE');
-      const tx = checkText(text, 300);
+      const tx = checkText(text, LIMITS.markText, 'Пояснення');
       if (r.mark === mark && r.markReason === rs && r.markText === tx) return;
       const last = d.all('markEvents').filter((e) => e.rkId === id).sort((p, q) => (p.at < q.at ? 1 : -1))[0];
       if (r.mark === mark && last && last.to === mark) {
@@ -1159,7 +1205,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.touch('rks', id);
       d.touch('bms', r.bmId);
       d.touch('socials', r.socialId);
-      d.label = mark === 'disabled' ? `${r.name}: вимкнений${rs ? ` · ${MARK_REASONS[rs]}` : ''}` : mark === 'inactive' ? `${r.name}: неактивний` : `${r.name}: позначку знято`;
+      d.label = mark === 'disabled' ? `${rkShort(r)}: вимкнений${rs ? ` · ${MARK_REASONS[rs]}` : ''}` : mark === 'inactive' ? `${rkShort(r)}: неактивний` : `${rkShort(r)}: позначку знято`;
     }),
     archiveRk: act('archiveRk', 1, (d, id) => {
       const r = must(d, 'rks', id);
@@ -1169,7 +1215,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.touch('rks', id);
       d.touch('bms', r.bmId);
       d.touch('socials', r.socialId);
-      d.label = `${r.name} в архіві`;
+      d.label = `${rkShort(r)} в архіві`;
     }),
     restoreRk: act('restoreRk', 1, (d, id) => {
       const r = must(d, 'rks', id);
@@ -1180,12 +1226,12 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.touch('rks', id);
       d.touch('bms', r.bmId);
       d.touch('socials', r.socialId);
-      d.label = `${r.name} відновлено`;
+      d.label = `${rkShort(r)} відновлено`;
     }),
     deleteRk: act('deleteRk', 1, (d, id) => {
       const r = must(d, 'rks', id);
       deleteRkIn(d, id);
-      d.label = `Видалено ${r.name}`;
+      d.label = `Видалено ${rkShort(r)}`;
     }),
     reorderRks: act('reorderRks', 2, (d, { socialId, bmId = null }, ids) => {
       reorder(d, 'rks', rksAt(d, socialId, bmId), ids);
@@ -1194,39 +1240,42 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
     }),
 
     /* ---- runs and finance */
-    addRun: act('addRun', 2, (d, rkId, { text = '', marker = '', active = true } = {}) => {
+    addRun: act('addRun', 2, (d, rkId, fields = {}) => {
+      allowOnly(fields, ['text', 'marker', 'active']);
+      const { text = '', marker = '', active = true } = fields;
       const r = must(d, 'rks', rkId);
       if (marker && !RUN_MARKERS.includes(marker)) fail('INVALID_VALUE');
       const id = newId('run');
-      d.put('runs', { id, rkId, text: checkText(text, 300), marker: marker || '', active: !!active, startedAt: d.nowIso, endedAt: active ? null : d.nowIso });
+      d.put('runs', { id, rkId, text: checkText(text, LIMITS.runText, 'Запуск'), marker: marker || '', active: !!active, startedAt: d.nowIso, startedBy: d.actor, endedAt: active ? null : d.nowIso, endedBy: active ? null : d.actor });
       d.touch('rks', rkId);
       d.touch('bms', r.bmId);
       d.touch('socials', r.socialId);
-      d.label = `${r.name}: запуск додано`;
+      d.label = `${rkShort(r)}: запуск додано`;
       return id;
     }),
     updateRun: act('updateRun', 2, (d, id, patch = {}) => {
+      allowOnly(patch, ['text', 'marker']);
       const run = must(d, 'runs', id);
       const next = {};
-      if ('text' in patch) next.text = checkText(patch.text, 300);
-      if ('marker' in patch) {
+      if (given(patch, 'text')) next.text = checkText(patch.text, LIMITS.runText, 'Запуск');
+      if (given(patch, 'marker')) {
         if (patch.marker && !RUN_MARKERS.includes(patch.marker)) fail('INVALID_VALUE');
         next.marker = patch.marker || '';
       }
       if (Object.keys(next).every((k) => next[k] === run[k])) return;
       d.patch('runs', id, next);
       d.touch('rks', run.rkId);
-      d.label = `${d.get('rks', run.rkId)?.name}: запуск змінено`;
+      d.label = `${rkShort(d.get('rks', run.rkId) ?? { name: '' })}: запуск змінено`;
     }),
     endRun: act('endRun', 1, (d, id) => {
       const run = must(d, 'runs', id);
       if (!run.active) return;
-      d.patch('runs', id, { active: false, endedAt: d.nowIso });
+      d.patch('runs', id, { active: false, endedAt: d.nowIso, endedBy: d.actor });
       const r = d.get('rks', run.rkId);
       d.touch('rks', run.rkId);
       d.touch('bms', r?.bmId);
       d.touch('socials', r?.socialId);
-      d.label = `${r?.name}: запуск завершено`;
+      d.label = `${r ? rkShort(r) : ''}: запуск завершено`;
     }),
     removeRun: act('removeRun', 1, (d, id) => {
       const run = must(d, 'runs', id);
@@ -1235,7 +1284,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.touch('rks', run.rkId);
       d.touch('bms', r?.bmId);
       d.touch('socials', r?.socialId);
-      d.label = `${r?.name}: запуск видалено`;
+      d.label = `${r ? rkShort(r) : ''}: запуск видалено`;
     }),
     setFinance: act('setFinance', 4, (d, rkId, date, metric, amountCents) => setFinanceIn(d, rkId, date, metric, amountCents)),
     setBalance: act('setBalance', 3, (d, rkId, date, cents) => setFinanceIn(d, rkId, date, 'balance', cents)),
@@ -1249,7 +1298,9 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       const p = purchaseOf(d.state(), target.kind, target.id);
       touchTarget(d, target);
       if (p) {
-        d.put('purchases', { ...p, ...f });
+        const next = { ...p, ...f };
+        if (JSON.stringify(next) === JSON.stringify(p)) return p.id;
+        d.put('purchases', next);
         if (p.items.length > 1) for (const it of p.items) touchTarget(d, it);
         d.label = p.items.length > 1 ? `Партію (${p.items.length}) змінено` : `${name}: покупку змінено`;
         return p.id;
@@ -1296,7 +1347,9 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
     updatePurchase: act('updatePurchase', 2, (d, purchaseId, fields = {}) => {
       const p = must(d, 'purchases', purchaseId);
       const f = purchaseFields(d, fields);
-      d.put('purchases', { ...p, ...f });
+      const next = { ...p, ...f };
+      if (JSON.stringify(next) === JSON.stringify(p)) return;
+      d.put('purchases', next);
       for (const it of p.items) touchTarget(d, it);
       d.label = p.items.length > 1 ? `Партію (${p.items.length}) змінено` : 'Покупку змінено';
     }),
@@ -1319,15 +1372,16 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       return id;
     }),
     updateShop: act('updateShop', 2, (d, id, patch = {}) => {
+      allowOnly(patch, ['name', 'site', 'note']);
       const sh = must(d, 'shops', id);
       const next = {};
-      if ('name' in patch) {
+      if (given(patch, 'name')) {
         next.name = checkName(patch.name);
         const clash = d.all('shops').find((x) => x.id !== id && foldName(x.name) === foldName(next.name));
         if (clash) fail('INVALID_VALUE', `Магазин «${clash.name}» уже є.`);
       }
-      if ('site' in patch) next.site = checkText(patch.site, 300);
-      if ('note' in patch) next.note = checkText(patch.note);
+      if (given(patch, 'site')) next.site = checkText(patch.site, LIMITS.site, 'Сайт');
+      if (given(patch, 'note')) next.note = checkText(patch.note);
       d.patch('shops', id, next);
       d.label = `Магазин ${next.name ?? sh.name} змінено`;
     }),
@@ -1392,13 +1446,13 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
     d.touch('rks', rkId);
     if (amountCents == null) {
       if (existing) d.del('finance', existing.id);
-      d.label = `${r.name}: ${word} за ${date} прибрано`;
+      d.label = `${rkShort(r)}: ${word} за ${date} прибрано`;
       return;
     }
     checkCents(amountCents);
     if (existing && existing.amountCents === amountCents) return;
     d.put('finance', { id: existing?.id ?? newId('fin'), rkId, date, metric, amountCents });
-    d.label = `${r.name}: ${word} ${fmtMoney(amountCents)}`;
+    d.label = `${rkShort(r)}: ${word} ${fmtMoney(amountCents)}`;
   }
 
   /* ---- whole-state operations */
@@ -1535,13 +1589,13 @@ function buildDemo(size, now) {
   const by = 'Ви';
 
   const social = (name, { selfie = false, created = 60 } = {}) => {
-    const r = { id: id('soc'), name, note: '', accessState: selfie ? 'selfie' : 'working', accessStateAt: selfie ? at(1, 9) : null, accessStateBy: selfie ? by : null, archivedAt: null, sortRank: (s.socials.length + 1) * 1000, createdAt: at(created) };
+    const r = { id: id('soc'), name, note: '', accessState: selfie ? 'selfie' : 'working', accessStateAt: selfie ? at(1, 9) : null, accessStateBy: selfie ? by : null, archivedAt: null, sortRank: (s.socials.length + 1) * 1000, createdAt: at(created), createdBy: by };
     s.socials.push(r);
     if (selfie) s.structureEvents.push({ id: id('ev'), kind: 'selfie_set', at: r.accessStateAt, by, via: 'panel', socialId: r.id });
     return r;
   };
   const bm = (name, soc, shareTo = [], { created = 50, externalId = '' } = {}) => {
-    const r = { id: id('bm'), name, externalId, note: '', displaySocialId: soc.id, sortRank: (s.bms.filter((b) => b.displaySocialId === soc.id).length + 1) * 1000, createdAt: at(created) };
+    const r = { id: id('bm'), name, externalId, note: '', displaySocialId: soc.id, sortRank: (s.bms.filter((b) => b.displaySocialId === soc.id).length + 1) * 1000, createdAt: at(created), createdBy: by };
     s.bms.push(r);
     s.bmAccess.push({ bmId: r.id, socialId: soc.id, addedAt: r.createdAt, addedBy: by });
     s.structureEvents.push({ id: id('ev'), kind: 'bm_created', at: r.createdAt, by, via: 'panel', bmId: r.id, socialId: soc.id, name, rkIds: [] });
@@ -1584,7 +1638,7 @@ function buildDemo(size, now) {
   function rkLife(soc, b, name, o) {
     // o: { bought, life, launched, conflict, mark, reason, spendDaily, balance, purchase? }
     const created = o.created ?? o.bought ?? 20;
-    const r = { id: id('rk'), name, externalId: o.externalId ?? '', note: '', socialId: soc.id, bmId: b ? b.id : null, mark: null, markReason: null, markText: '', markAt: null, busy: false, tags: o.tags || [], archivedAt: null, sortRank: rankIn(soc, b), createdAt: at(created, 9) };
+    const r = { id: id('rk'), name, externalId: o.externalId ?? '', note: '', socialId: soc.id, bmId: b ? b.id : null, mark: null, markReason: null, markText: '', markAt: null, busy: false, tags: o.tags || [], archivedAt: null, sortRank: rankIn(soc, b), createdAt: at(created, 9), createdBy: by };
     s.rks.push(r);
     const endDay = o.mark ? Math.max(0, created - o.life) : 0; // days ago when it died
     if (o.mark) {
@@ -1598,7 +1652,7 @@ function buildDemo(size, now) {
       const startAgo = Math.max(endDay, created - (o.startAfter ?? 1));
       const text = `${OFFERS[Math.floor(rnd() * OFFERS.length)]} · ${GEO[Math.floor(rnd() * GEO.length)]}`;
       const active = !o.mark || o.conflict;
-      s.runs.push({ id: id('run'), rkId: r.id, text, marker: MARKER[Math.floor(rnd() * MARKER.length)], active, startedAt: at(startAgo, 11), endedAt: active ? null : at(endDay, 16) });
+      s.runs.push({ id: id('run'), rkId: r.id, text, marker: MARKER[Math.floor(rnd() * MARKER.length)], active, startedAt: at(startAgo, 11), startedBy: by, endedAt: active ? null : at(endDay, 16), endedBy: active ? null : by });
       if (o.spendTotal) {
         const days = Math.max(1, startAgo - (o.mark ? endDay : 0));
         const per = Math.floor(o.spendTotal / days);
@@ -1620,8 +1674,8 @@ function buildDemo(size, now) {
   if (size === 'big') {
     const names = ['Соц Великий', 'Соц Оля', 'Соц Петро', 'Соц Ліна', 'Соц Тарас', 'Соц Іра'];
     const socs = names.map((nm, i) => social(nm, { selfie: i === 4 }));
-    const shopNames = ['Shop A', 'Shop B', 'Shop C', 'Shop D'];
-    const life = { 'Shop A': [1, 7, 3500, 3], 'Shop B': [3, 22, 6000, 7], 'Shop C': [10, 55, 12000, 14], 'Shop D': [5, 30, 8000, 10] };
+    const shopNames = ['Магазин А', 'Магазин Б', 'Магазин В', 'Магазин Г'];
+    const life = { 'Магазин А': [1, 7, 3500, 3], 'Магазин Б': [3, 22, 6000, 7], 'Магазин В': [10, 55, 12000, 14], 'Магазин Г': [5, 30, 8000, 10] };
     let k = 0;
     const make = (soc, b) => {
       k++;
@@ -1637,13 +1691,13 @@ function buildDemo(size, now) {
     };
     const big = socs[0];
     for (let i = 0; i < 4; i++) {
-      const b = bm('BM Big-' + (i + 1), big, i % 2 ? [socs[1 + i]] : []);
+      const b = bm('БМ Великий-' + (i + 1), big, i % 2 ? [socs[1 + i]] : []);
       for (let j = 0; j < 30; j++) make(big, b);
     }
     for (let j = 0; j < 80; j++) make(big, null);
     for (let si = 1; si < socs.length; si++) {
       for (let i = 0; i < 2; i++) {
-        const b = bm(`BM ${names[si].split(' ')[1]}-${i + 1}`, socs[si], [socs[(si % (socs.length - 1)) + 1]].filter((x) => x !== socs[si]));
+        const b = bm(`БМ ${names[si].split(' ')[1]}-${i + 1}`, socs[si], [socs[(si % (socs.length - 1)) + 1]].filter((x) => x !== socs[si]));
         for (let j = 0; j < 9; j++) make(socs[si], b);
       }
       for (let j = 0; j < 2; j++) make(socs[si], null);
@@ -1656,15 +1710,15 @@ function buildDemo(size, now) {
   const mark = social('Соц Марк', { selfie: true, created: 80 });
   const ihor = social('Соц Ігор', { created: 70 });
   const B = {
-    alpha: bm('BM Alpha', olena, [ihor], { created: 60, externalId: '284019553310721' }),
-    beta: bm('BM Beta', olena, [], { created: 58 }),
-    gamma: bm('BM Gamma', olena, [mark], { created: 52 }),
-    mark: bm('BM Mark', mark, [ihor], { created: 50 }),
-    side: bm('BM Side', mark, [], { created: 40 }),
-    ig1: bm('BM Ihor', ihor, [olena], { created: 45 }),
-    ig2: bm('BM Ihor-2', ihor, [mark, olena], { created: 35 }),
+    alpha: bm('БМ Альфа', olena, [ihor], { created: 60, externalId: '284019553310721' }),
+    beta: bm('БМ Бета', olena, [], { created: 58 }),
+    gamma: bm('БМ Гамма', olena, [mark], { created: 52 }),
+    mark: bm('БМ Марк', mark, [ihor], { created: 50 }),
+    side: bm('БМ Дельта', mark, [], { created: 40 }),
+    ig1: bm('БМ Ігор', ihor, [olena], { created: 45 }),
+    ig2: bm('БМ Ігор-2', ihor, [mark, olena], { created: 35 }),
   };
-  const SHOP = { A: ['Shop A', 3500, 3, [1, 7], 2500, 'Автореги'], B: ['Shop B', 6000, 7, [3, 22], 4000, 'Фарм'], C: ['Shop C', 12000, 14, [10, 55], 6500, 'Кінг'] };
+  const SHOP = { A: ['Магазин А', 3500, 3, [1, 7], 2500, 'Автореги', 'shop-a'], B: ['Магазин Б', 6000, 7, [3, 22], 4000, 'Фарм', 'shop-b'], C: ['Магазин В', 12000, 14, [10, 55], 6500, 'Кінг', 'shop-v'] };
   const PLAN = { alpha: 'on on on off on free on offw on idle', beta: 'on on free on idle free', gamma: 'off free on off free', mark: 'on on on free off on', side: 'free off', ig1: 'on free on off on on', ig2: 'on on idle', [olena.id]: 'free on idle', [mark.id]: 'free', [ihor.id]: 'on free' };
   const places = [...Object.entries(B).map(([k, b]) => [k, b, s.socials.find((x) => x.id === b.displaySocialId)]), [olena.id, null, olena], [mark.id, null, mark], [ihor.id, null, ihor]];
   let num = 0;
@@ -1686,7 +1740,7 @@ function buildDemo(size, now) {
       const spendTotal = ran ? Math.round(life * (sh ? sh[4] : 3000) * (0.6 + rnd() * 0.8)) : 0;
       const r = rkLife(soc, b, adId(), { bought, created: bought, life, ran: ran && t !== 'idle' && t !== 'free' ? true : ran && t === 'free' ? false : ran, mark: off ? 'disabled' : t === 'idle' ? 'inactive' : null, reason: early ? 'ban' : off ? (rnd() < 0.8 ? 'ban' : 'restricted') : null, conflict: t === 'offw', spendTotal, balance: off ? Math.round(1000 + rnd() * 11000) : Math.round(rnd() * 20000) });
       if (sh) {
-        const f = { shopId: shop(sh[0], `https://${sh[0].toLowerCase().replace(' ', '-')}.example`), priceCents: Math.round(sh[1] * (0.85 + rnd() * 0.3)), purchasedOn: day(bought), warrantyDays: sh[2], accountTypeId: type(sh[5]), url: `https://${sh[0].toLowerCase().replace(' ', '-')}.example/order/${7000 + num}`, orderRef: `#${7000 + num}`, daysAgo: bought };
+        const f = { shopId: shop(sh[0], `https://${sh[6]}.example`), priceCents: Math.round(sh[1] * (0.85 + rnd() * 0.3)), purchasedOn: day(bought), warrantyDays: sh[2], accountTypeId: type(sh[5]), url: `https://${sh[6]}.example/order/${7000 + num}`, orderRef: `#${7000 + num}`, daysAgo: bought };
         if (pick === 'C' && !eurDone && !off) {
           eurDone = true;
           f.currency = 'EUR';
@@ -1697,40 +1751,40 @@ function buildDemo(size, now) {
     }
   }
   // An uneven batch: three cabinets for $100.00 → 33.34 + 33.33 + 33.33.
-  if (batchA.length >= 2) purchase(batchA.map((r) => ({ kind: 'rk', id: r.id })), { shopId: shop('Shop A'), priceCents: 10000, purchasedOn: day(Math.max(...batchA.map((r) => Math.round((now - Date.parse(r.createdAt)) / dayMs)))), warrantyDays: 3, accountTypeId: type('Автореги'), orderRef: 'A-BATCH-1', url: 'https://shop-a.example/order/A-BATCH-1', note: 'Партія з трьох', daysAgo: 20 });
+  if (batchA.length >= 2) purchase(batchA.map((r) => ({ kind: 'rk', id: r.id })), { shopId: shop('Магазин А'), priceCents: 10000, purchasedOn: day(Math.max(...batchA.map((r) => Math.round((now - Date.parse(r.createdAt)) / dayMs)))), warrantyDays: 3, accountTypeId: type('Автореги'), orderRef: 'A-BATCH-1', url: 'https://shop-a.example/order/A-BATCH-1', note: 'Партія з трьох', daysAgo: 20 });
   // Purchases on a BM and on a social, and one in another currency.
-  purchase([{ kind: 'bm', id: B.alpha.id }], { shopId: shop('Shop C'), priceCents: 14000, purchasedOn: day(60), warrantyDays: 14, accountTypeId: type('Кінг'), orderRef: '#BM-1', url: 'https://shop-c.example/order/BM-1', daysAgo: 60 });
-  purchase([{ kind: 'bm', id: B.beta.id }], { shopId: shop('Shop B'), priceCents: 6500, purchasedOn: day(58), warrantyDays: 7, daysAgo: 58 });
-  purchase([{ kind: 'social', id: ihor.id }], { shopId: shop('Shop EU'), priceCents: 4500, currency: 'EUR', purchasedOn: day(70), warrantyDays: 10, accountTypeId: type('Фарм'), note: 'Куплено в євро', daysAgo: 70 });
+  purchase([{ kind: 'bm', id: B.alpha.id }], { shopId: shop('Магазин В'), priceCents: 14000, purchasedOn: day(60), warrantyDays: 14, accountTypeId: type('Кінг'), orderRef: '#BM-1', url: 'https://shop-v.example/order/BM-1', daysAgo: 60 });
+  purchase([{ kind: 'bm', id: B.beta.id }], { shopId: shop('Магазин Б'), priceCents: 6500, purchasedOn: day(58), warrantyDays: 7, daysAgo: 58 });
+  purchase([{ kind: 'social', id: ihor.id }], { shopId: shop('Магазин Євро'), priceCents: 4500, currency: 'EUR', purchasedOn: day(70), warrantyDays: 10, accountTypeId: type('Фарм'), note: 'Куплено в євро', daysAgo: 70 });
   return finish(s);
 
   function referenceSet() {
     // Part 9 of SCENARIOS.md: every answer can be computed by hand.
     const soc = social('Соц Еталон', { created: 45 });
     const other = social('Соц Резерв', { created: 45 });
-    const ref = bm('BM Еталон', soc, [other], { created: 40 });
-    const A = shop('Shop A');
-    const Bs = shop('Shop B');
-    const C = shop('Shop C');
+    const ref = bm('БМ Еталон', soc, [other], { created: 40 });
+    const A = shop('Магазин А', 'https://shop-a.example');
+    const Bs = shop('Магазин Б', 'https://shop-b.example');
+    const C = shop('Магазин В', 'https://shop-v.example');
     const tA = type('Автореги');
     const tB = type('Фарм');
     const tC = type('Кінг');
     const mk = (b, name, o) => rkLife(soc, b, name, o);
-    // Shop A, batch A-1: $30 for three, bought 38 days ago, warranty 7.
+    // Магазин А, партія A-1: $30 for three, bought 38 days ago, warranty 7.
     const a1 = mk(ref, 'a1', { created: 38, life: 2, ran: true, mark: 'disabled', reason: 'ban', spendTotal: 400, balance: 600 });
     const a2 = mk(ref, 'a2', { created: 38, life: 5, ran: true, mark: 'disabled', reason: 'ban', spendTotal: 1200, balance: 0 });
     const a3 = mk(ref, 'a3', { created: 38, ran: true, spendTotal: 4000, balance: 2500 });
     purchase([a1, a2, a3].map((r) => ({ kind: 'rk', id: r.id })), { shopId: A, priceCents: 3000, purchasedOn: day(38), warrantyDays: 7, accountTypeId: tA, orderRef: 'A-1', url: 'https://shop-a.example/order/A-1', daysAgo: 38 });
-    // Shop B, batch B-1: $100 for three (uneven: 33.34 + 33.33 + 33.33), 34 days ago, warranty 30.
+    // Магазин Б, партія B-1: $100 for three (uneven: 33.34 + 33.33 + 33.33), 34 days ago, warranty 30.
     const b1 = mk(ref, 'b1', { created: 34, life: 20, ran: true, mark: 'disabled', reason: 'ban', spendTotal: 10000, balance: 3500 });
     const b2 = mk(ref, 'b2', { created: 34, ran: true, spendTotal: 16000, balance: 4000 });
     const b3 = mk(ref, 'b3', { created: 34, ran: false, balance: 5000 });
     purchase([b1, b2, b3].map((r) => ({ kind: 'rk', id: r.id })), { shopId: Bs, priceCents: 10000, purchasedOn: day(34), warrantyDays: 30, accountTypeId: tB, orderRef: 'B-1', url: 'https://shop-b.example/order/B-1', daysAgo: 34 });
-    // Shop C: c1 in EUR, restricted (not a ban); c2 banned outside warranty.
+    // Магазин В: c1 in EUR, restricted (not a ban); c2 banned outside warranty.
     const c1 = mk(null, 'c1', { created: 29, life: 12, ran: true, mark: 'disabled', reason: 'restricted', spendTotal: 3000, balance: 800 });
-    purchase([{ kind: 'rk', id: c1.id }], { shopId: C, priceCents: 1500, currency: 'EUR', purchasedOn: day(29), warrantyDays: 0, accountTypeId: tC, orderRef: 'C-1', url: 'https://shop-c.example/order/C-1', daysAgo: 29 });
+    purchase([{ kind: 'rk', id: c1.id }], { shopId: C, priceCents: 1500, currency: 'EUR', purchasedOn: day(29), warrantyDays: 0, accountTypeId: tC, orderRef: 'C-1', url: 'https://shop-v.example/order/C-1', daysAgo: 29 });
     const c2 = mk(null, 'c2', { created: 25, life: 9, ran: true, mark: 'disabled', reason: 'ban', spendTotal: 4500, balance: 1200 });
-    purchase([{ kind: 'rk', id: c2.id }], { shopId: C, priceCents: 2000, purchasedOn: day(25), warrantyDays: 3, accountTypeId: tC, orderRef: 'C-2', url: 'https://shop-c.example/order/C-2', daysAgo: 25 });
+    purchase([{ kind: 'rk', id: c2.id }], { shopId: C, priceCents: 2000, purchasedOn: day(25), warrantyDays: 3, accountTypeId: tC, orderRef: 'C-2', url: 'https://shop-v.example/order/C-2', daysAgo: 25 });
     // d1: no purchase at all.
     mk(null, 'd1', { created: 15, ran: true, spendTotal: 2000, balance: 1000 });
     // A purchase on the BM itself.
