@@ -82,6 +82,7 @@ agent_place · terminal      outcome=complete | cancelled(account_cancel) | fail
 
 - `purchase` · `terminal`: `account_fields`, `account_source`, `item_count` (елементів у партії).
 - `insight` · `applied`: `account_question`, `item_count` (враховано), `excluded_count`.
+  - A4: баланс на день бану невідомий, якщо останній запис `balance` на цей день або раніше очищено (`null`, R24). Такий РК іде в `item_count` частково (лише неокуплена ціна), якщо ціна відома. Інакше він іде в `excluded_count` як «нема фінансів». Невідомий баланс ніколи не рахується як 0.
 
 ### Міграція (SC-001)
 

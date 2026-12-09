@@ -143,7 +143,7 @@ async function readProduction() {
   const finance = await managementQuery(`
     select id, agent_row_id, entry_date::text as entry_date, metric, amount_cents::text as amount_cents, currency
     from public.team_agent_finance_values
-    where team_id = ${T} and entry_date >= ${since} and amount_cents is not null`);
+    where team_id = ${T} and entry_date >= ${since} and (amount_cents is not null or metric = 'balance')`);
 
   // Launches of Soty linked to an RK. They live partly in the private schema; a read-only role may not see it.
   let launches = [];
@@ -273,6 +273,13 @@ function convert(raw) {
     const rk = rkId.get(f.agent_row_id);
     if (!rk) { note('finance-skipped', 'фінансовий запис без РК — пропущено'); continue; }
     if (f.currency && f.currency !== 'USD') { note('finance-skipped', 'фінанси не в USD — пропущено'); continue; }
+    // A balance row without a sum is 038's "clear balance" for that day: from this day the
+    // balance is unknown (sandbox v1.11, amountCents: null). Top-up or spend without a sum
+    // is simply no value, as in 038's totals — the sandbox has no such record.
+    if (f.amount_cents === null || f.amount_cents === undefined) {
+      if (f.metric === 'balance') state.finance.push({ id: 'fin_' + short(f.id), rkId: rk, date: f.entry_date, metric: 'balance', amountCents: null });
+      continue;
+    }
     const cents = Number(f.amount_cents);
     if (!Number.isSafeInteger(cents) || cents < 0) { note('finance-skipped', 'сума поза межами — пропущено'); continue; }
     state.finance.push({ id: 'fin_' + short(f.id), rkId: rk, date: f.entry_date, metric: f.metric, amountCents: cents });
@@ -294,11 +301,19 @@ function convert(raw) {
 
 /* ------------------------------------------------------------------ validation with the real store.js */
 
-async function validate(text) {
-  const mod = await import(resolve(SANDBOX, 'store.js'));
+const storeModule = await import(resolve(SANDBOX, 'store.js'));
+function memoryStore() {
   const mem = new Map();
   const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
-  const store = mod.createStore({ storage, key: 'soty.083.sandbox.import-check', listenStorage: false });
+  return storeModule.createStore({ storage, key: 'soty.083.sandbox.import-check', listenStorage: false });
+}
+// store.js before CONTRACT v1.11 refuses a balance without a sum; such a store gets the file
+// without those records (the balance then falls back to the previous sum — said in the log).
+const STORE_KNOWS_CLEARED_BALANCE = typeof memoryStore().clearBalance === 'function';
+
+async function validate(text) {
+  const mod = storeModule;
+  const store = memoryStore();
   const result = store.importJSON(text);
   const problems = mod.sel.validate(store.getState());
   if (problems.length) throw new Error('sel.validate after import: ' + problems.slice(0, 5).join('; '));
@@ -313,6 +328,12 @@ if (RAW_OUT) {
   writeFileSync(RAW_OUT, JSON.stringify(raw), { mode: 0o600 });
 }
 const { state, log } = convert(raw);
+if (!STORE_KNOWS_CLEARED_BALANCE) {
+  const before = state.finance.length;
+  state.finance = state.finance.filter(f => f.amountCents !== null);
+  if (state.finance.length < before)
+    console.log(`Увага: store.js тут старіший за v1.11 — очищені баланси не перенесено: ${before - state.finance.length}.`);
+}
 const text = JSON.stringify({ format: 'soty-083-sandbox', schema: 1, exportedAt: new Date().toISOString(), source: { kind: 'production', days: raw.days, readAt: raw.readAt }, state }, null, 2);
 
 let counts;

@@ -179,6 +179,9 @@ free      — інакше
 - `team_account_order_scopes.scope`: check розширено до `('socials', 'agents', 'bms', 'bm_agents')`. `parent_id`: соц для `'agents'` і `'bms'`, БМ для `'bm_agents'`.
 - `team_account_content_revisions.entity_kind`: додається `'bm'`. Лічильник членства БМ росте при вході/виході РК і зміні доступу.
 - `team_account_workspace_signals.change_kind`: нове значення `'structure'`. Сигнал без вмісту, як і раніше.
+- Фінанси `team_agent_finance_values` — **схема без змін** (R24). `amount_cents` і так допускає `null`: так 038 зберігає очищене значення дня (рядок лишається, з версією для «Скасувати»). 083 лише читає ці рядки по-своєму:
+  - `balance` з `null` — «з цього дня баланс не вказано» (пісочниця v1.11: `amountCents: null`, `clearBalance`). Баланс на день = останній рядок `balance` на цей день або раніше; якщо в нього `null` — баланс **невідомий**. Не 0 і не попередня сума. Раніші дні — історія, не змінюються.
+  - `topup` чи `spend` з `null` — значення нема, як відсутній рядок. Суми його пропускають, як і зараз у 038.
 - Закритий список кодів `ACCOUNT_ANALYTICS_CODES` (shared): додаються `BM_NOT_FOUND`, `BM_ID_TAKEN` (ID БМ уже є в просторі), `BM_ACCESS_LAST` (спроба прибрати останній доступ), `BM_DISPLAY_NOT_ACCESS` (показ у соці без доступу), `AGENT_ID_CONFLICT` уже є.
 
 ## Порядок блокувань (розширює 038)

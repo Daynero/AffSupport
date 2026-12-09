@@ -178,7 +178,7 @@ US1 — MVP після фундаменту. US3 не залежить від US
 | FR-023а | `store.js` `purchase.sellerNote`, `sel.sellerNoteOf` (v1.7; відкритий текст, лише вигадані дані) | — | T093, T094, T096, T097, T098 |
 | FR-023б | — (лише продукт: гейт, шифрування, журнал) | — | T093, T094, T095, T098, T099 |
 | FR-025 | `analytics.js` `analyze`, `metricFor`; `ui/analytics.js`; `map.js` режим «Аналітика» | ч. 9; `analytics.test.html` | T069, T070, T072, T073, T074 |
-| FR-026 | `analytics.js` `factsFromState`: життя, спенд, «приблизно» | ч. 9; `analytics.test.html` | T070, T071 |
+| FR-026 | `analytics.js` `factsFromState`: життя, спенд, «приблизно», очищений баланс = невідомо (v1.11, R24) | ч. 9; `analytics.test.html` | T070, T071 |
 | FR-027 | `analytics.js` `excluded`, `excludedNote`; `ui/analytics.js` | ч. 9; `analytics.test.html` | T070, T073 |
 | FR-028–FR-030 (US8) | — (наступна фаза) | — | T100–T104 |
 
