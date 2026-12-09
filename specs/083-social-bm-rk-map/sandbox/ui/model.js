@@ -49,6 +49,19 @@ export function money(cents, cur = 'USD', compact = false) {
 // ---- small lookups
 export const kindName = { social: 'Соц', bm: 'БМ', rk: 'РК' };
 export const objOf = (s, kind, id) => (kind === 'social' ? sel.social(s, id) : kind === 'bm' ? sel.bm(s, id) : sel.rk(s, id));
+// A BM is known by its ID; the name is optional (owner, 09.12). Store
+// selectors when present (CONTRACT v1.4), the same rule otherwise.
+const tail = (id) => (id && id.length > 8 ? `…${id.slice(-6)}` : id || '');
+/** Name, else the full ID — panel, table, forms. */
+export const bmLabel = (bm) => (!bm ? '' : sel.bmLabel ? sel.bmLabel(bm) : bm.name || bm.externalId || '');
+/** Name, else the short ID «…310721» — toasts, map, crumbs. */
+export const bmShort = (bm) => (!bm ? '' : sel.bmShort ? sel.bmShort(bm) : bm.name || tail(bm.externalId));
+/** «БМ …310721» / «БМ Альфа»: a name that already says «БМ» is kept as is. */
+export const bmSay = (bm) => {
+  if (sel.bmTitle && bm) return sel.bmTitle(bm);
+  const t = bmShort(bm);
+  return bm?.name && /^(БМ|BM)(\s|$)/i.test(bm.name) ? t : `БМ ${t}`;
+};
 export const isSelfie = (s, socialId) => sel.social(s, socialId)?.accessState === 'selfie';
 export const bmArchived = (s, bm) => !!sel.social(s, bm.displaySocialId)?.archivedAt;
 
