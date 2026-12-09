@@ -721,7 +721,7 @@ node scripts/package-release-runner.mjs --build "$PWD/release/automation/probe"
 node scripts/release-runner.mjs preflight --intent <intent.json> --bindings <bindings.json>
 node scripts/release-runner.mjs start --intent <intent.json>
 node scripts/release-runner.mjs status <run-id>     # де воно зараз
-node scripts/release-runner.mjs resume <run-id>     # після перерви або поломки
+node scripts/release-runner.mjs resume <run-id> --intent <intent.json>  # після перерви або поломки; без --intent воркер не стартує
 node scripts/release-runner.mjs report <run-id>     # що вийшло
 ```
 
