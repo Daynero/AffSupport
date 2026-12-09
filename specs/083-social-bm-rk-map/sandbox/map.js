@@ -338,7 +338,8 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   const bmNodeOfGhost = (g) => byKey.get(keyFor.bm(g.data.bmId));
   const ghostsOf = (bmNode) => nodes.filter((g) => g.kind === 'ghost' && g.data.bmId === bmNode.id);
   const down = (socNode) => socNode?.data?.accessState === 'selfie';
-  const nameOf = (nd) => (nd.kind === 'ghost' ? bmNodeOfGhost(nd)?.data?.name ?? '' : nd.kind === 'rk' ? sel.rkShort(nd.data) : nd.data?.name ?? '');
+  // What a bubble is called on the map: a BM by its name, else the short ID.
+  const shown = (nd) => (nd.kind === 'bm' ? sel.bmShort(nd.data) : nd.kind === 'ghost' ? sel.bmShort(bmNodeOfGhost(nd)?.data) : nd.kind === 'rk' ? sel.rkShort(nd.data) : nd.data?.name ?? '');
 
   /* ---- reconcile: make the bubbles match the snapshot */
   function desiredTree(s) {
@@ -384,7 +385,11 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       const parent = w.parentKey === 'root' ? root : byKey.get(w.parentKey);
       if (!parent) continue;
       if (nd.pendingDrop) {
-        if (w.parentKey === nd.pendingDrop.fromKey) continue; // still waiting for the decision
+        // The decision is a store change that touches this bubble. Whatever it
+        // was, the bubble then follows the snapshot: a BM given a reserve
+        // access goes back home, its key copy stays where it was dropped.
+        const decided = !!change && !['filter', 'init'].includes(change.type) && (change.touched?.[nd.kind === 'bm' ? 'bms' : 'rks'] || []).includes(nd.id);
+        if (!decided && w.parentKey === nd.pendingDrop.fromKey) continue; // still waiting for the decision
         nd.pendingDrop = null;
       }
       if (nd === drag) continue;
@@ -428,6 +433,12 @@ export function createMap(host, store, { autoHeight = true } = {}) {
           const dd = rnd() * (p.r || 40) * 0.3;
           nd.x = p.x + Math.cos(a) * dd;
           nd.y = p.y + Math.sin(a) * dd + (nd.kind === 'ghost' ? (p.r || 40) * 0.25 : 0);
+          const b = nd.kind === 'ghost' && bmNodeOfGhost(nd);
+          if (b && b.parent === p && b.seek) {
+            // the BM was dropped here and is on its way home: the copy grows in its place
+            nd.x = b.x;
+            nd.y = b.y;
+          }
         }
         nd.r = nd.tr = targetR(nd);
         nd.sc = 0.3;
@@ -1213,8 +1224,10 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.font = F(500, 10.5);
     const f = FS();
     let w = 0;
+    const KEY = 6 * f; // key icon size in a chip
+    const lead = (p) => (p.key ? KEY * 1.7 + 4 * f : p.dot ? 9 * f : 0);
     const ws = list.map((p) => {
-      const tw = ctx.measureText(p.t).width + (p.dot ? 9 * f : 0);
+      const tw = ctx.measureText(p.t).width + lead(p);
       w += tw;
       return tw;
     });
@@ -1222,7 +1235,10 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     let cx = keepIn(x, w) - w / 2;
     ctx.textAlign = 'left';
     list.forEach((p, i) => {
-      if (p.dot) {
+      if (p.key) {
+        keyIcon(cx + KEY * 0.83, y, KEY, p.key);
+        cx += lead(p);
+      } else if (p.dot) {
         ctx.fillStyle = p.dot;
         ctx.beginPath();
         ctx.arc(cx + 3 * f, y, 3 * f, 0, TAU);
@@ -1230,7 +1246,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         cx += 9 * f;
       }
       label(p.t, cx, y, p.c || css(P.mut), 3.5);
-      cx += ws[i] - (p.dot ? 9 * f : 0) + 8 * f;
+      cx += ws[i] - lead(p) + 8 * f;
     });
     ctx.textAlign = 'center'; // the default every other label expects
     return w;
@@ -1426,12 +1442,13 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const inside = R * 1.5 - keyW;
     const enough = ctx.measureText('Великий').width; // about 7 letters
     // A bubble too small for a readable name gets it above, outside the rim.
-    const bare = nd.data.name.replace(/^(бм|bm)[\s\-_.:#№]+/iu, '') || nd.data.name;
-    const outside = ctx.measureText(nd.data.name).width > inside && ctx.measureText(bare).width > inside;
+    const full = sel.bmShort(nd.data);
+    const bare = full.replace(/^(бм|bm)[\s\-_.:#№]+/iu, '') || full;
+    const outside = ctx.measureText(full).width > inside && ctx.measureText(bare).width > inside;
     nd.labelOutside = outside;
     const ly = outside ? nd.y - R - 9 * f : y;
     // above the bubble the name goes without the prefix: shorter, so neighbours do not collide
-    const name = outside ? fitText(bare, Math.max(R * 2.4, enough * 1.6) - keyW) : mapName(nd.data.name, inside);
+    const name = outside ? fitText(bare, Math.max(R * 2.4, enough * 1.6) - keyW) : mapName(full, inside);
     const nw = ctx.measureText(name).width + keyW;
     nd.labelHalfW = Math.max(R, nw / 2);
     const lx = keepIn(nd.x, nw) - keyW / 2;
@@ -1527,14 +1544,11 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       ctx.restore();
       return;
     }
-    keyIcon(-1, -R * 0.42, 5.5 * f, act ? P.ghostKeyHot : css(P.honeyText));
+    keyIcon(-1, -R * 0.3, 5.5 * f, act ? P.ghostKeyHot : css(P.honeyText));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = F(600, 10.5);
-    label(mapName(b.data.name, R * 1.8), 0, R * 0.02, P.ghostLabel);
-    ctx.font = F(500, 9);
-    ctx.fillStyle = act ? P.ghostKeyHot : css(P.honeyText, 0.75);
-    ctx.fillText(act ? 'вхід тут' : dn ? 'теж на селфі' : 'пошарено', 0, R * 0.42);
+    label(mapName(sel.bmShort(b.data), R * 1.8), 0, R * 0.18, P.ghostLabel);
     ctx.restore();
   }
   function drawSoc(nd) {
@@ -1595,7 +1609,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       ...(dn ? [{ t: 'на селфі', dot: css(P.err), c: P.chip.err }] : []),
       { t: rks + ' РК', c: P.chip.violet },
       { t: bms.length + ' БМ', c: P.chip.violet },
-      ...(gs.length && filter.showGhosts ? [{ t: gs.length + ' пошарено', c: P.chip.honey }] : []),
+      ...(gs.length && filter.showGhosts ? [{ t: String(gs.length), key: css(P.honeyText), c: P.chip.honey }] : []),
     ]) / 2);
     if (!nd.kids.some((k) => !k.hid)) {
       emptyHint(nd, R, y + 19 * f, f);
@@ -1993,10 +2007,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         return;
       }
       const has = state.bmAccess.some((a) => a.bmId === c.id && a.socialId === toSoc.id);
-      if (has) return commit(c, () => store.setBmHome(c.id, toSoc.id, { via }));
       c.pendingDrop = { fromKey: stateParentKey(c), to: { socialId: toSoc.id, bmId: null } };
-      announce(`${describeShort(c)} над ${toSoc.data.name}. Оберіть: пошарити чи перенести повністю.`);
-      return emit('dropRequest', { kind: 'bm', id: c.id, from: { socialId: d.displaySocialId, bmId: null }, to: { socialId: toSoc.id, bmId: null }, crossSocial: true, targetHasAccess: false, via });
+      announce(`${describeShort(c)} над ${toSoc.data.name}. Оберіть дію.`);
+      return emit('dropRequest', { kind: 'bm', id: c.id, from: { socialId: d.displaySocialId, bmId: null }, to: { socialId: toSoc.id, bmId: null }, crossSocial: true, targetHasAccess: has, via });
     }
   }
   function commit(c, fn) {
@@ -2004,7 +2017,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     try {
       fn();
       const home = byKey.get(stateParentKey(c));
-      if (home) announce(`${describeShort(c)} перенесено: ${home.kind === 'social' ? home.data.name + ', прямо в соц' : kindName('bm', home.data.name) + ', ' + socOf(home)?.data?.name}.`);
+      if (home) announce(`${describeShort(c)} перенесено: ${home.kind === 'social' ? home.data.name + ', прямо в соц' : kindName('bm', shown(home)) + ', ' + socOf(home)?.data?.name}.`);
     } catch (error) {
       returnHome(c);
       if (!(error instanceof StoreError)) console.error(error);
@@ -2037,7 +2050,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   }
   function emitPath() {
     const out = [];
-    for (let x = cam.target; x && x !== root; x = x.parent) out.unshift({ kind: x.kind, id: x.id, name: x.data?.name ?? '' });
+    for (let x = cam.target; x && x !== root; x = x.parent) out.unshift({ kind: x.kind, id: x.id, name: shown(x) });
     emit('path', out);
   }
 
@@ -2052,8 +2065,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   const kindName = (kind, name = '') => (KIND_PREFIX[kind].test(name) ? name : `${kind === 'bm' ? 'БМ' : 'РК'} ${name}`);
   function describeShort(nd) {
     if (nd.kind === 'rk') return kindName('rk', nd.data.name);
-    if (nd.kind === 'bm') return kindName('bm', nd.data.name);
-    if (nd.kind === 'ghost') return kindName('bm', bmNodeOfGhost(nd)?.data?.name);
+    if (nd.kind === 'bm' || nd.kind === 'ghost') return kindName('bm', shown(nd));
     return nd.data.name;
   }
   function describe(nd) {
@@ -2063,20 +2075,20 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       const soc = sel.social(state, r.socialId);
       const stt = (RK_STATES[nd.st] || '').toLowerCase();
       const why = r.mark === 'disabled' && r.markReason ? ` (${MARK_REASONS[r.markReason]})` : '';
-      return `${kindName('rk', r.name)}, ${stt}${why}${nd.conflict ? ', але має запуск' : ''}, ${bm ? kindName('bm', bm.name) : 'без БМ'}, ${soc?.name ?? ''}`;
+      return `${kindName('rk', r.name)}, ${stt}${why}${nd.conflict ? ', але має запуск' : ''}, ${bm ? kindName('bm', sel.bmShort(bm)) : 'без БМ'}, ${soc?.name ?? ''}`;
     }
     if (nd.kind === 'bm') {
       const sum = sel.bmSummary(state, nd.id);
       const acc = sel.accessOf(state, nd.id).filter((a) => !a.display && !a.archived);
       const reach = sel.reachOf(state, nd.id);
-      return `${kindName('bm', nd.data.name)}, ${sum.total} РК, ${sum.running} запущено, ${sum.disabled} вимкнено, ${acc.length ? 'пошарено в ' + acc.map((a) => sel.social(state, a.socialId)?.name).join(', ') : 'без резерву'}${reach.status === 'via' ? ', доступ через ' + sel.social(state, reach.viaSocialId)?.name : reach.status === 'none' ? ', немає доступу' : ''}`;
+      return `${kindName('bm', shown(nd))}, ${sum.total} РК, ${sum.running} запущено, ${sum.disabled} вимкнено, ${acc.length ? 'резерв: ' + acc.map((a) => sel.social(state, a.socialId)?.name).join(', ') : 'без резерву'}${reach.status === 'via' ? ', доступ через ' + sel.social(state, reach.viaSocialId)?.name : reach.status === 'none' ? ', немає доступу' : ''}`;
     }
     if (nd.kind === 'ghost') {
       const b = bmNodeOfGhost(nd);
-      return `Пошарений ${kindName('bm', b?.data?.name)}, показано в ${b ? socOf(b)?.data?.name : ''}. Enter — відкрити.`;
+      return `${kindName('bm', shown(nd))}, резерв, ${b ? socOf(b)?.data?.name : ''}. Enter — відкрити.`;
     }
     const sum = sel.socialSummary(state, nd.id);
-    return `${nd.data.name}, соц${down(nd) ? ', на селфі' : ''}${nd.data.archivedAt ? ', в архіві' : ''}, ${sum.bms} БМ, ${sum.rks} РК, ${sum.running} запущено${sum.sharedIn ? ', пошарено сюди ' + sum.sharedIn : ''}`;
+    return `${nd.data.name}, соц${down(nd) ? ', на селфі' : ''}${nd.data.archivedAt ? ', в архіві' : ''}, ${sum.bms} БМ, ${sum.rks} РК, ${sum.running} запущено${sum.sharedIn ? ', резерв ' + sum.sharedIn : ''}`;
   }
   function setFocus(nd, { speak = true } = {}) {
     focusNode = nd;
@@ -2123,11 +2135,11 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   }
   function targetName(t) {
     if (t.kind === 'social') return `${t.data.name}, прямо в соц`;
-    return `${t.data.name}, ${socOf(t)?.data?.name}`;
+    return `${kindName('bm', shown(t))}, ${socOf(t)?.data?.name}`;
   }
   function startKeyboardMove(nd) {
     if (!nd) return;
-    if (nd.kind === 'ghost') return announce('Це копія пошареного БМ. Переносять сам БМ — він показаний у своєму соці.');
+    if (nd.kind === 'ghost') return announce('Резерв не переносять. Оберіть сам БМ.');
     if (nd.kind === 'social') return announce('Соц не переносять. Оберіть БМ або РК.');
     if (nd.pendingDrop) return announce('Чекає підтвердження.');
     const targets = moveTargets(nd);
