@@ -180,7 +180,7 @@ export function renderSummary(el, app, st) {
   el.innerHTML = String(html`<div class="an-head">
       <p class="an-q"><span class="badge badge-secondary">${q.n}</span> ${q.title}</p>
       <h3 class="an-find">${headline(q.k, res)}</h3>
-      <p class="muted small">${q.what} <span class="an-per">${icon('clock', 14)} ${PERIOD_NOTE[A.QUESTION_META[q.k].period]}</span></p>
+      <p class="muted small an-desc">${q.what} <span class="an-per">${icon('clock', 14)} ${PERIOD_NOTE[A.QUESTION_META[q.k].period]}</span></p>
       ${note.length ? html`<p class="small text-warning an-note">${icon('info', 14)} Не враховано — ${note.join(' · ')}.</p>` : ''}
     </div>
     ${

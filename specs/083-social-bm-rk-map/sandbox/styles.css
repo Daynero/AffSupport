@@ -1579,6 +1579,15 @@ details > summary::-webkit-details-marker {
   gap: var(--space-1);
   align-items: flex-start;
 }
+.an-head .an-desc {
+  display: block;
+}
+.an-per {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
 .an-sum > * {
   min-width: 0;
 }
