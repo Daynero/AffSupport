@@ -371,11 +371,17 @@ async function project(
         `const arch = process.argv.includes('--arch=x64') ? 'x64' : 'arm64';\n` +
         `if (existsSync(${JSON.stringify(join(root, 'untrusted-'))} + arch)) { process.stderr.write('MACOS_TRUST_GATE_FAILED: the fixture was told to refuse\\n'); process.exit(1); }\n`
     );
-    // The updater's descriptor, written beside the archive as the real signer does.
+    // The updater's descriptor, written beside the archive as the real signer
+    // does -- and, as the real one does, only once it has read the chain's
+    // summary: from `--signing=` when that is given, from beside the app if not.
     await writeFile(
       join(root, 'scripts/sign-native-update.mjs'),
-      logged('sign-native-update.mjs') +
-        `writeFileSync(process.argv[2] + '.native-update.json', '{}');\n`
+      `import { readFileSync } from 'node:fs';\nimport { dirname, join } from 'node:path';\n` +
+        logged('sign-native-update.mjs') +
+        `const named = process.argv.slice(2).find(value => value.startsWith('--signing='));\n` +
+        `const [archive, app] = process.argv.slice(2).filter(value => !value.startsWith('--signing='));\n` +
+        `readFileSync(named ? named.slice('--signing='.length) : join(dirname(app), 'signing.json'));\n` +
+        `writeFileSync(archive + '.native-update.json', '{}');\n`
     );
   }
   const internal = join(root, 'internal-disk');
@@ -1220,62 +1226,89 @@ describe('the Mac apps are built on GitHub, and signed and imaged by the release
     30_000
   );
 
-  itRequiring(
-    signingFixtureHost,
-    'signs the update descriptor here, where the seed is, over the archive that ships',
-    async () => {
-      const state = built('201', 'adhoc', 'deferred');
-      const made = await mkdtemp(join(tmpdir(), 'release-macos-cloud-seed-'));
-      roots.push(made);
-      const seed = randomBytes(32);
-      const key = createPrivateKey({
-        key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]),
-        format: 'der',
-        type: 'pkcs8'
-      });
-      const publicKey = Buffer.from(
-        String(createPublicKey(key).export({ format: 'jwk' }).x),
-        'base64url'
-      ).toString('base64');
-      const seedFile = join(made, 'updater-stable.seed');
-      await writeFile(seedFile, seed.toString('base64'), { mode: 0o600 });
+  // The app is signed and imaged where there is room for it: on the internal
+  // disk when it has some, in the release folder when not. The chain's summary
+  // is written to the release folder either way, and the descriptor is signed
+  // from it. Release 1.8.2 signed its apps on the internal disk and looked for
+  // the summary beside them, so both targets stopped at ENOENT.
+  for (const internalFreeBytes of [null, 8 * 1024 ** 3]) {
+    itRequiring(
+      signingFixtureHost,
+      `signs the update descriptor here, where the seed is, over the archive that ships (the app ${internalFreeBytes === null ? 'in the release folder' : 'on the internal disk'})`,
+      async () => {
+        const state = built('201', 'adhoc', 'deferred');
+        const made = await mkdtemp(join(tmpdir(), 'release-macos-cloud-seed-'));
+        roots.push(made);
+        const seed = randomBytes(32);
+        const key = createPrivateKey({
+          key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]),
+          format: 'der',
+          type: 'pkcs8'
+        });
+        const publicKey = Buffer.from(
+          String(createPublicKey(key).export({ format: 'jwk' }).x),
+          'base64url'
+        ).toString('base64');
+        const seedFile = join(made, 'updater-stable.seed');
+        await writeFile(seedFile, seed.toString('base64'), { mode: 0o600 });
 
-      const { root, adapter, calls, events } = await fixture(state, {
-        env: {
-          SOTY_NATIVE_UPDATES: 'qualification-deferred-until-promote',
-          SOTY_UPDATER_KEY_PATH: seedFile
-        },
-        usedBinding: { ...binding, previewBranch: 'next' },
-        signing: true
-      });
-      await mkdir(join(root, 'config'), { recursive: true });
-      await writeFile(
-        join(root, 'config/native-updates.json'),
-        JSON.stringify({ stable: { publicKey } })
-      );
-      expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
-
-      const seen = await calls();
-      // The hosted build compiles the updater in as this release asked, and signs nothing.
-      expect(dispatches(seen)[0]).toContain(`trust=${MACOS_CLOUD_BUILD_TRUST}`);
-      expect(dispatches(seen)[0]).toContain('native_updates=deferred');
-      for (const arch of ['arm64', 'x64'] as const) {
-        const directory = rootOf(root, arch);
-        const archive = join(directory, archiveOf(images[arch]));
-        const described = `node sign-native-update.mjs ${archive} ${macosPaths(root, 'production', arch).app} macos-${arch} stable`;
-        expect(seen).toContain(described);
-        // Over the archive that was signed here, and so after it was.
-        expect(seen.indexOf(described)).toBeGreaterThan(
-          seen.findIndex(
-            call => call.includes('finish-mac-package.sh') && call.includes(`--arch=${arch}`)
-          )
+        const { root, internal, adapter, calls, events } = await fixture(state, {
+          env: {
+            SOTY_NATIVE_UPDATES: 'qualification-deferred-until-promote',
+            SOTY_UPDATER_KEY_PATH: seedFile
+          },
+          usedBinding: { ...binding, previewBranch: 'next' },
+          signing: true,
+          internalFreeBytes
+        });
+        await mkdir(join(root, 'config'), { recursive: true });
+        await writeFile(
+          join(root, 'config/native-updates.json'),
+          JSON.stringify({ stable: { publicKey } })
         );
-        expect(existsSync(`${archive}.native-update.json`)).toBe(true);
-      }
-      expect(startedParts(await events())).toContain('native-update-arm64');
-    },
-    30_000
-  );
+        expect(await adapter.execute('macos_package')).toMatchObject({ ok: true });
+
+        const seen = await calls();
+        // The hosted build compiles the updater in as this release asked, and signs nothing.
+        expect(dispatches(seen)[0]).toContain(`trust=${MACOS_CLOUD_BUILD_TRUST}`);
+        expect(dispatches(seen)[0]).toContain('native_updates=deferred');
+        for (const arch of ['arm64', 'x64'] as const) {
+          const directory = rootOf(root, arch);
+          const archive = join(directory, archiveOf(images[arch]));
+          const summary = `--signing=${join(directory, 'signing.json')}`;
+          const described = seen.find(call =>
+            call.startsWith(`node sign-native-update.mjs ${archive} `)
+          );
+          // The app it was signed in, and the summary named where it was written.
+          if (internalFreeBytes === null)
+            expect(described).toBe(
+              `node sign-native-update.mjs ${archive} ${macosPaths(root, 'production', arch).app} macos-${arch} stable ${summary}`
+            );
+          else {
+            expect(
+              described?.startsWith(
+                `node sign-native-update.mjs ${archive} ${join(internal, 'soty-mac-')}`
+              )
+            ).toBe(true);
+            expect(described?.endsWith(`/${arch}/Soty.app macos-${arch} stable ${summary}`)).toBe(
+              true
+            );
+          }
+          if (described === undefined) throw new Error(`no descriptor was signed for ${arch}`);
+          // Over the archive that was signed here, and so after it was.
+          expect(seen.indexOf(described)).toBeGreaterThan(
+            seen.findIndex(
+              call => call.includes('finish-mac-package.sh') && call.includes(`--arch=${arch}`)
+            )
+          );
+          expect(existsSync(`${archive}.native-update.json`)).toBe(true);
+        }
+        expect(startedParts(await events())).toContain('native-update-arm64');
+        if (internalFreeBytes !== null) expect(await readdir(internal)).toEqual([]);
+      },
+      30_000
+    );
+  }
 
   itRequiring(
     posixReleaseHost,
@@ -2134,6 +2167,67 @@ describe('the scripts of the hosted build keep to their place', () => {
         expect((await readdir(join(root, 'package-signed'))).sort()).toEqual(
           Object.keys(packageOf('arm64', 'developer-id')).sort()
         );
+      } finally {
+        await removeTemporaryDirectory(root);
+      }
+    },
+    60_000
+  );
+});
+
+describe('the update descriptor is signed from the summary it is told of', () => {
+  // The real signer, stopped at the first thing it reads from the summary: an
+  // ad-hoc chain is not one an update may be signed over. Reaching that refusal
+  // is the proof it read the file it was given, and not one beside the app.
+  itRequiring(
+    macReleaseHost,
+    'reads the summary named by --signing=, beside the app only when none is named',
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'release-native-update-summary-'));
+      try {
+        const app = join(root, 'internal/arm64/Soty.app');
+        await mkdir(join(app, 'Contents/Resources'), { recursive: true });
+        await writeFile(
+          join(app, 'Contents/Info.plist'),
+          '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>' +
+            '<key>CFBundleIdentifier</key><string>app.soty.agent</string></dict></plist>\n'
+        );
+        await writeFile(
+          join(app, 'Contents/Resources/release.json'),
+          JSON.stringify({
+            channel: 'stable',
+            productVersion: '1.0.0',
+            buildNumber: '1',
+            buildId: '1.0.0+1'
+          })
+        );
+        const target = join(root, 'release');
+        await mkdir(target);
+        await writeFile(join(target, 'signing.json'), JSON.stringify({ identity: 'adhoc' }));
+        const archive = join(target, 'Soty-v1.0.0-macOS-arm64.zip');
+        await writeFile(archive, 'archive');
+        const sign = (...extra: string[]) =>
+          spawnSync(
+            process.execPath,
+            ['scripts/sign-native-update.mjs', archive, app, 'macos-arm64', 'stable', ...extra],
+            { cwd: process.cwd(), encoding: 'utf8', timeout: 30_000 }
+          );
+
+        const named = sign(`--signing=${join(target, 'signing.json')}`);
+        expect(named.status).not.toBe(0);
+        expect(named.stderr).toContain('NATIVE_UPDATE_APPLE_TRUST_REQUIRED');
+        // Unnamed, it is looked for beside the app -- where a scratch app has none.
+        const beside = sign();
+        expect(beside.status).not.toBe(0);
+        expect(beside.stderr).toContain('ENOENT');
+        expect(beside.stderr).toContain(join(root, 'internal/arm64/signing.json'));
+        // A flag given twice, or given empty, is a mistake, not a choice.
+        for (const extra of [
+          ['--signing='],
+          [`--signing=${join(target, 'signing.json')}`, `--signing=${join(target, 'signing.json')}`]
+        ])
+          expect(sign(...extra).stderr).toContain('NATIVE_UPDATE_SIGN_ARGUMENTS');
+        expect(existsSync(`${archive}.native-update.json`)).toBe(false);
       } finally {
         await removeTemporaryDirectory(root);
       }

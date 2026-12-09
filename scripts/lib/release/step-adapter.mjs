@@ -1443,7 +1443,9 @@ export async function createStepAdapter({
         if (!unpacked.ok) return unpacked;
       }
       // The updater seed never left this machine, so the descriptor is signed
-      // here, over the archive that ships and the app inside it.
+      // here, over the archive that ships and the app inside it. The app may lie
+      // on the internal disk; the chain's summary is always in the target
+      // folder, where `finish-mac-package.sh` wrote it, so it is named.
       if (undescribed) {
         const describedApp = (await place()).app;
         const described = await substep(
@@ -1459,7 +1461,8 @@ export async function createStepAdapter({
                 archive,
                 describedApp,
                 `macos-${arch}`,
-                'stable'
+                'stable',
+                `--signing=${path.join(root, 'signing.json')}`
               ],
               { cwd, env: packageEnv, admission }
             )

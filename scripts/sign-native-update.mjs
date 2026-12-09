@@ -13,8 +13,21 @@ import {
   RELEASE_ARTIFACT_ORIGIN,
   RELEASE_ARTIFACT_PATH_PREFIX
 } from '../packages/shared/dist/index.js';
-const [archive, app, target, channel = 'stable'] = process.argv.slice(2);
+// The chain's summary lies beside the app unless `--signing=` names it: a
+// release target finished on the internal disk (SOTY_MAC_WORK_DIR,
+// scripts/lib/release/mac-scratch.mjs) has its app there and its summary in the
+// target folder, where `finish-mac-package.sh` writes it.
+const argv = process.argv.slice(2);
+const signingFlags = argv.filter(value => value.startsWith('--signing='));
+const [archive, app, target, channel = 'stable', ...extra] = argv.filter(
+  value => !value.startsWith('--signing=')
+);
+const signingPath =
+  signingFlags.length === 1 ? signingFlags[0].slice('--signing='.length) : undefined;
 if (
+  extra.length > 0 ||
+  signingFlags.length > 1 ||
+  signingPath === '' ||
   !archive ||
   !app?.endsWith('.app') ||
   !['macos-arm64', 'macos-x64'].includes(target ?? '') ||
@@ -33,7 +46,9 @@ if (
   profile.buildId !== `${version}+${profile.buildNumber}`
 )
   throw new Error('NATIVE_UPDATE_PACKAGE_IDENTITY');
-const signing = JSON.parse(await readFile(path.join(path.dirname(app), 'signing.json'), 'utf8'));
+const signing = JSON.parse(
+  await readFile(signingPath ?? path.join(path.dirname(app), 'signing.json'), 'utf8')
+);
 if (signing.identity !== 'developer-id' || !signing.notarized || !signing.stapled)
   throw new Error('NATIVE_UPDATE_APPLE_TRUST_REQUIRED');
 const pins = JSON.parse(await readFile('config/native-updates.json', 'utf8'));
