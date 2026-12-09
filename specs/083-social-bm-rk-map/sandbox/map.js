@@ -805,6 +805,10 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     for (const k of nd.kids) move(k, dx, dy);
   }
   const moving = (x) => x === drag || !!x.seek;
+  const travelling = (soc) => {
+    const a = anchors.get(soc.key);
+    return !!a && Math.hypot(soc.x - a.x, soc.y - a.y) > Math.max(10, soc.r * 0.12);
+  };
   function stepKids(Pn) {
     const ks = Pn.kids.filter((k) => !k.hid);
     const gy = Pn.kind === 'root' ? 0 : Pn.r * (Pn.kind === 'social' ? 0.04 : 0.14);
@@ -827,9 +831,16 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         if (Pn.kind === 'social') {
           // keep clear of the social's title and chips (and of a BM's own name above it)
           const f = FS();
-          const header = 30 * Math.min(1.5, S) * (f / clamp(S, 0.92, 1.45)) + 27 * f + (k.kind === 'bm' && k.labelOutside ? 16 * f : 0);
+          const s1 = Math.min(1.5, S) * (f / clamp(S, 0.92, 1.45));
+          // header = title + chips + a gap; a BM also needs its own name clear of the chips
+          let header = 30 * s1 + 30 * f;
+          if (k.kind === 'bm') header += k.labelOutside ? 16 * f : Math.max(0, 7 * f - 16 * Math.min(1.4, S) * (f / clamp(S, 0.92, 1.45)));
           const top = Pn.y - Pn.r * Pn.sc + header + k.r;
-          if (k.y < top && Math.abs(k.x - Pn.x) < Pn.r * 0.55) move(k, 0, (top - k.y) * 0.12);
+          const half = (Pn.headerHalfW || Pn.r * 0.55) + (k.labelHalfW || k.r);
+          if (k.y < top && Math.abs(k.x - Pn.x) < half) {
+            move(k, 0, (top - k.y) * 0.35);
+            if (k.vy < 0) k.vy = 0;
+          }
         }
         if (dist > max) {
           const f = (dist - max) * 0.35;
@@ -847,6 +858,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
         for (let j = i + 1; j < ks.length; j++) {
           const b = ks[j];
           if ((moving(a) && canEnter(a, b) && !(a.seek && a.seekNext !== b)) || (moving(b) && canEnter(b, a) && !(b.seek && b.seekNext !== a))) continue;
+          // Socials on their way to a new place (resize, panel, new social) pass
+          // through each other; pushing would jam them in the wrong order.
+          if (Pn.kind === 'root' && (travelling(a) || travelling(b))) continue;
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const rr = a.r + b.r + gap;
@@ -1138,6 +1152,13 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.fillStyle = color;
     ctx.fillText(text, x, y);
   }
+  // Centre a text block of width w at x, but keep it inside the visible canvas.
+  function keepIn(x, w) {
+    const pad = 4 / cam.k;
+    const left = cam.x - W / 2 / cam.k + pad;
+    const right = cam.x + W / 2 / cam.k - pad;
+    return clampMid(x, left + w / 2, right - w / 2);
+  }
   function chipsText(x, y, list) {
     ctx.font = F(500, 10.5);
     const f = FS();
@@ -1148,7 +1169,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       return tw;
     });
     w += (list.length - 1) * 8 * f;
-    let cx = x - w / 2;
+    let cx = keepIn(x, w) - w / 2;
     ctx.textAlign = 'left';
     list.forEach((p, i) => {
       if (p.dot) {
@@ -1161,6 +1182,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       label(p.t, cx, y, p.c || css(P.mut), 3.5);
       cx += ws[i] - (p.dot ? 9 * f : 0) + 8 * f;
     });
+    return w;
   }
   function keyIcon(x, y, s, col) {
     ctx.save();
@@ -1353,21 +1375,27 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     const inside = R * 1.5 - keyW;
     const enough = ctx.measureText('Великий').width; // about 7 letters
     // A bubble too small for a readable name gets it above, outside the rim.
-    const outside = inside < enough && ctx.measureText(nd.data.name).width > inside;
+    const bare = nd.data.name.replace(/^(бм|bm)[\s\-_.:#№]+/iu, '') || nd.data.name;
+    const outside = ctx.measureText(nd.data.name).width > inside && ctx.measureText(bare).width > inside;
     nd.labelOutside = outside;
     const ly = outside ? nd.y - R - 9 * f : y;
-    const name = mapName(nd.data.name, outside ? Math.max(R * 2.6, enough * 1.4) - keyW : inside);
-    label(name, nd.x, ly, css(P.ink), 4);
-    if (gs.length) {
-      const w = ctx.measureText(name).width;
-      keyIcon(nd.x + w / 2 + 9 * f, ly, 6 * f, css(P.honeyText));
-    }
+    // above the bubble the name goes without the prefix: shorter, so neighbours do not collide
+    const name = outside ? fitText(bare, Math.max(R * 2.4, enough * 1.6) - keyW) : mapName(nd.data.name, inside);
+    const nw = ctx.measureText(name).width + keyW;
+    nd.labelHalfW = Math.max(R, nw / 2);
+    const lx = keepIn(nd.x, nw) - keyW / 2;
+    label(name, lx, ly, css(P.ink), 4);
+    if (gs.length) keyIcon(lx + (nw - keyW) / 2 + 9 * f, ly, 6 * f, css(P.honeyText));
     const grp = mode === 'analytics' ? nd.group : null;
     if (grp) chipsText(nd.x, outside ? nd.y - R + 6 * f : y + 14 * f, [{ t: grp, c: css(P.ink), dot: css(P.honey) }]);
     else if (R > 34 * S) chipsText(nd.x, y + 14 * f, [{ t: ks.length + ' РК' }, ...(on ? [{ t: String(on), dot: css(P.ok), c: P.chip.ok }] : []), ...(off ? [{ t: String(off), dot: css(P.err), c: P.chip.err }] : [])]);
     if (s && down(s) && R > 34 * S) {
       const via = gs.find((g) => !down(g.parent));
-      chipsText(nd.x, nd.y + R - 14 * f, [via ? { t: 'доступ через ' + via.parent.data.name, c: css(P.honeyText), dot: css(P.honey) } : { t: 'немає доступу', c: P.chip.err, dot: css(P.err) }]);
+      const fit = (opts) => {
+        ctx.font = F(500, 10.5);
+        return opts.find((t) => ctx.measureText(t).width + 9 * f <= R * 2.2) ?? fitText(opts.at(-1), R * 2.2 - 9 * f);
+      };
+      chipsText(nd.x, nd.y + R - 14 * f, [via ? { t: fit(['доступ через ' + via.parent.data.name, 'через ' + via.parent.data.name, via.parent.data.name]), c: css(P.honeyText), dot: css(P.honey) } : { t: fit(['немає доступу', 'без доступу']), c: P.chip.err, dot: css(P.err) }]);
     }
     ctx.globalAlpha = 1;
   }
@@ -1506,15 +1534,18 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.textBaseline = 'middle';
     ctx.font = F(600, 17);
     ctx.fillStyle = dn ? P.socSelfieInk : css(P.ink);
-    ctx.fillText(fitText(nd.data.name, R * 1.3), nd.x, y);
-    chipsText(nd.x, y + 19 * f, [
+    const title = fitText(nd.data.name, R * 1.3);
+    const tw = ctx.measureText(title).width;
+    ctx.fillText(title, keepIn(nd.x, tw), y);
+    nd.headerHalfW = tw / 2;
+    nd.headerHalfW = Math.max(nd.headerHalfW, chipsText(nd.x, y + 19 * f, [
       ...(mode === 'analytics' && nd.group ? [{ t: nd.group, c: css(P.ink), dot: css(P.honey) }] : []),
       ...(archived ? [{ t: 'в архіві', c: css(P.mut) }] : []),
       ...(dn ? [{ t: 'на селфі', dot: css(P.err), c: P.chip.err }] : []),
       { t: rks + ' РК', c: P.chip.violet },
       { t: bms.length + ' БМ', c: P.chip.violet },
       ...(gs.length && filter.showGhosts ? [{ t: gs.length + ' пошарено', c: P.chip.honey }] : []),
-    ]);
+    ]) / 2);
     if (!nd.kids.some((k) => !k.hid)) {
       ctx.font = F(500, 12);
       ctx.fillStyle = css(P.mut);
