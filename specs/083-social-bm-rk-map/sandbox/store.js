@@ -9,6 +9,7 @@ const UNDO_DEPTH = 100;
 const NAME_MAX = 120; // BM, shop, account type
 const SOCIAL_NAME_MAX = 40; // product: team_accounts.name, task labels point at it
 const RK_NAME_MAX = 64; // product: agent_id
+const BM_ID_MAX = 64; // a BM is known by its ID (owner, 09.12); the name is optional
 
 export const MARKS = Object.freeze(['disabled', 'inactive']);
 export const MARK_REASONS = Object.freeze({ ban: 'бан', restricted: 'обмеження', stopped: 'зупинено вручну', other: 'інше' });
@@ -29,10 +30,13 @@ const MESSAGES = {
   NAME_TAKEN: 'Така назва вже є.',
   NOT_FOUND: 'Запис не знайдено. Можливо, його вже видалено.',
   ARCHIVED: 'Запис в архіві. Спершу відновіть його.',
-  BM_SOCIAL_MISMATCH: 'Цей БМ показано в іншому соці.',
+  BM_ID_REQUIRED: 'Вкажіть ID БМ.',
+  BM_ID_INVALID: 'ID БМ — без пробілів, до 64 символів.',
+  BM_ID_TAKEN: 'БМ з таким ID уже є.',
+  BM_SOCIAL_MISMATCH: 'Цей БМ в іншому соці.',
   SAME_SOCIAL: 'Цей соц уже має доступ до БМ.',
-  ACCESS_MISSING: 'У цього соца немає доступу до БМ. Спершу пошарте БМ у нього.',
-  DISPLAY_ACCESS: 'Тут БМ показано. Спершу перенесіть показ в інший соц.',
+  ACCESS_MISSING: 'У цього соца немає доступу до БМ. Спершу додайте резервний доступ.',
+  DISPLAY_ACCESS: 'Це основний соц БМ. Спершу зробіть основним інший соц.',
   LAST_ACCESS: 'Це останній соц із доступом. БМ має бути хоча б в одному соці.',
   AGENT_ID_TAKEN: 'У цьому соці вже є РК з такою назвою.',
   SOCIAL_NOT_EMPTY: 'У соці є БМ або РК. Краще архівувати соц.',
@@ -114,6 +118,20 @@ function checkRkName(v) {
   if (!n) fail('NAME_REQUIRED', 'Вкажіть ID кабінету.');
   if (/\s/.test(n)) fail('NAME_INVALID', 'ID кабінету — без пробілів.');
   if (clen(n) > RK_NAME_MAX) fail('NAME_TOO_LONG', `ID кабінету довший за ${RK_NAME_MAX} символи.`);
+  return n;
+}
+function checkBmId(v) {
+  const n = String(v ?? '').trim();
+  if (!n) fail('BM_ID_REQUIRED');
+  if (/\s/.test(n)) fail('BM_ID_INVALID', 'ID БМ — без пробілів.');
+  if (clen(n) > BM_ID_MAX) fail('BM_ID_INVALID', `ID БМ довший за ${BM_ID_MAX} символи.`);
+  return n;
+}
+const isBmId = (v) => typeof v === 'string' && v !== '' && !/\s/.test(v) && clen(v) <= BM_ID_MAX;
+const foldId = (v) => String(v ?? '').toLocaleLowerCase('uk');
+function checkBmName(v) {
+  const n = normName(v);
+  if (clen(n) > NAME_MAX) fail('NAME_TOO_LONG', `Назва довша за ${NAME_MAX} символів.`);
   return n;
 }
 const LIMITS = { note: 1000, externalId: 200, tag: 60, markText: 300, runText: 300, orderRef: 100, site: 300, url: 2000, warrantyDays: 3650 };
@@ -383,18 +401,28 @@ function nameTaken(list, name, exceptId) {
 const bmNameTaken = (s, socialId, name, exceptId) => nameTaken(bmsIn(s, socialId), name, exceptId);
 const rkNameTaken = (s, socialId, name, exceptId) => nameTaken(ix(s).rksBySocial.get(socialId) || EMPTY, name, exceptId);
 const socialNameTaken = (s, name, exceptId) => nameTaken(s.socials, name, exceptId);
-// Short form of a cabinet ID for the map and the table: the last 6 digits of a long number.
-function rkShort(rk) {
-  const n = rk.name;
-  const m = /^(?:act_)?(\d{8,})$/.exec(n);
-  return m ? '…' + m[1].slice(-6) : n;
+// Short form of a long numeric ID for the map, the table and toasts: the last 6 digits.
+function shortId(v) {
+  const m = /^(?:act_)?(\d{8,})$/.exec(v ?? '');
+  return m ? '…' + m[1].slice(-6) : v ?? '';
 }
+const rkShort = (rk) => shortId(rk.name);
+// A BM is known by its ID; a name, when given, is what people read instead.
+const bmLabel = (b) => (b ? b.name || b.externalId : '');
+const bmShort = (b) => (b ? b.name || shortId(b.externalId) : '');
+// «БМ …310721», «БМ Альфа»; a name that already says БМ stays as it is.
+const titled = (t) => (/^(бм|bm)(?!\p{L})/iu.test(t) ? t : `БМ ${t}`);
+const bmTitle = (b) => titled(bmShort(b));
+const bmIdTaken = (s, v, exceptId) => {
+  const f = foldId(String(v ?? '').trim());
+  return s.bms.some((b) => b.id !== exceptId && foldId(b.externalId) === f);
+};
 
 function placeLabel(s, rk) {
   const x = ix(s);
   const soc = x.byKey.socials.get(rk.socialId);
   const bm = rk.bmId && x.byKey.bms.get(rk.bmId);
-  return bm ? `${soc?.name ?? '?'} › ${bm.name}` : `${soc?.name ?? '?'} · без БМ`;
+  return bm ? `${soc?.name ?? '?'} › ${bmShort(bm)}` : `${soc?.name ?? '?'} · без БМ`;
 }
 
 const fmtMoney = (c, cur = 'USD') => (c == null ? '—' : `${(c / 100).toLocaleString('uk', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })} ${cur === 'USD' ? '$' : cur}`);
@@ -402,7 +430,10 @@ const fmtMoney = (c, cur = 'USD') => (c == null ? '—' : `${(c / 100).toLocaleS
 function historyOf(s, kind, id) {
   const x = ix(s);
   const sn = (sid) => x.byKey.socials.get(sid)?.name ?? 'видалений соц';
-  const bn = (bid) => x.byKey.bms.get(bid)?.name ?? 'видалений БМ';
+  const bn = (bid) => {
+    const b = x.byKey.bms.get(bid);
+    return b ? bmTitle(b) : 'видалений БМ';
+  };
   const place = (sid, bid) => (bid ? bn(bid) : `${sn(sid)} (без БМ)`);
   const out = [];
   const add = (at, by, k, text) => out.push({ at, by, kind: k, text, seq: out.length });
@@ -432,17 +463,17 @@ function historyOf(s, kind, id) {
         t = kind === 'social' ? `Втратив доступ до ${bn(e.bmId)}` : `Прибрано доступ: ${sn(e.socialId)}`;
         break;
       case 'display_moved':
-        t = kind === 'rk' ? `${bn(e.bmId)} тепер показано в ${sn(e.toSocialId)} (з ${sn(e.fromSocialId)})` : kind === 'social' ? `Показ ${bn(e.bmId)}: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}` : `Показ перенесено: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}`;
+        t = kind === 'bm' ? `Основний соц: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}` : `Основний соц ${bn(e.bmId)}: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}`;
         break;
       case 'bm_transferred':
-        t = kind === 'rk' ? `${bn(e.bmId)} перенесено повністю: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}` : kind === 'social' ? `${bn(e.bmId)} перенесено повністю: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}` : `Перенесено повністю: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}`;
+        t = kind === 'bm' ? `Перенесено: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}` : `${bn(e.bmId)} перенесено: ${sn(e.fromSocialId)} → ${sn(e.toSocialId)}`;
         break;
       case 'bm_created':
         if (kind === 'bm') continue;
-        t = `Створено БМ «${e.name}»`;
+        t = `Створено ${titled(shortId(e.name))}`;
         break;
       case 'bm_deleted':
-        t = kind === 'rk' ? `БМ «${e.name}» видалено, РК лишився в соці` : `Видалено БМ «${e.name}»`;
+        t = kind === 'rk' ? `${titled(shortId(e.name))} видалено, РК лишився в соці` : `Видалено ${titled(shortId(e.name))}`;
         break;
       case 'selfie_set':
         t = 'Вилетів на селфі';
@@ -489,9 +520,13 @@ function validate(s) {
   if (out.length) return out;
   const soc = x.byKey.socials;
   const bms = x.byKey.bms;
+  const bmIds = new Map();
   for (const b of s.bms) {
-    if (!soc.has(b.displaySocialId)) out.push(`БМ ${b.name}: соц показу не існує.`);
-    if (!x.byKey.bmAccess.has(b.id + '|' + b.displaySocialId)) out.push(`БМ ${b.name}: соц показу не має доступу (I-1).`);
+    if (!soc.has(b.displaySocialId)) out.push(`${bmTitle(b)}: соц показу не існує.`);
+    if (!x.byKey.bmAccess.has(b.id + '|' + b.displaySocialId)) out.push(`${bmTitle(b)}: соц показу не має доступу (I-1).`);
+    if (!isBmId(b.externalId)) out.push(`${bmTitle(b)}: немає коректного ID.`);
+    else if (bmIds.has(foldId(b.externalId))) out.push(`Два БМ з ID ${b.externalId}.`);
+    bmIds.set(foldId(b.externalId), b.id);
   }
   for (const a of s.bmAccess) {
     if (!bms.has(a.bmId)) out.push(`Доступ до неіснуючого БМ ${a.bmId}.`);
@@ -587,6 +622,10 @@ export const sel = Object.freeze({
   purchaseShare,
   historyOf,
   bmNameTaken,
+  bmIdTaken,
+  bmLabel,
+  bmShort,
+  bmTitle,
   rkNameTaken,
   socialNameTaken,
   rkShort,
@@ -604,6 +643,8 @@ const T = {
   str: (v) => (v == null ? '' : typeof v === 'string' ? v : undefined),
   strN: (v) => (v == null ? null : typeof v === 'string' ? v : undefined),
   name: (v) => (typeof v === 'string' && normName(v) && clen(normName(v)) <= NAME_MAX ? normName(v) : undefined),
+  nameOpt: (v) => (v == null ? '' : typeof v === 'string' && clen(normName(v)) <= NAME_MAX ? normName(v) : undefined),
+  idRaw: (v) => (v == null ? '' : typeof v === 'string' || typeof v === 'number' ? String(v) : undefined),
   socName: (v) => (typeof v === 'string' && normName(v) && clen(normName(v)) <= SOCIAL_NAME_MAX && !/[\[\]]/.test(v) ? normName(v) : undefined),
   rkName: (v) => (typeof v === 'string' && v.trim() && clen(v.trim()) <= RK_NAME_MAX && !/\s/.test(v.trim()) ? v.trim() : undefined),
   num: (v) => (v == null ? 0 : Number.isFinite(v) ? v : undefined),
@@ -623,7 +664,7 @@ const T = {
 
 const SPEC = {
   socials: { id: T.id, name: T.socName, note: T.str, accessState: T.en('working', 'selfie'), accessStateAt: T.isoN, accessStateBy: T.strN, archivedAt: T.isoN, sortRank: T.num, createdAt: T.iso, createdBy: T.strN },
-  bms: { id: T.id, name: T.name, externalId: T.str, note: T.str, displaySocialId: T.id, sortRank: T.num, createdAt: T.iso, createdBy: T.strN },
+  bms: { id: T.id, name: T.nameOpt, externalId: T.idRaw, note: T.str, displaySocialId: T.id, sortRank: T.num, createdAt: T.iso, createdBy: T.strN },
   bmAccess: { bmId: T.id, socialId: T.id, addedAt: T.iso, addedBy: T.str },
   rks: { id: T.id, name: T.rkName, externalId: T.str, note: T.str, socialId: T.id, bmId: (v) => (v == null ? null : T.id(v)), mark: T.en(null, 'disabled', 'inactive'), markReason: T.en(null, 'ban', 'restricted', 'stopped', 'other'), markText: T.str, markAt: T.isoN, busy: T.bool, tags: T.strs, archivedAt: T.isoN, sortRank: T.num, createdAt: T.iso, createdBy: T.strN },
   runs: { id: T.id, rkId: T.id, text: T.str, marker: T.en('', ...RUN_MARKERS), active: T.bool, startedAt: T.iso, startedBy: T.strN, endedAt: T.isoN, endedBy: T.strN },
@@ -693,9 +734,38 @@ function normalize(raw) {
     rkNames.add(k);
   }
   if (problems.length) return { problems };
+  const migrated = migrateBmIds(s);
   const frozen = deepFreeze(s);
   const inv = validate(frozen);
-  return inv.length ? { problems: inv } : { state: frozen };
+  return inv.length ? { problems: inv } : { state: frozen, migrated };
+}
+
+// Before 09.12 a BM's ID was optional free text. A BM without a valid,
+// unique ID gets a stable one made from its record id; a former value that
+// does not fit moves to the note. Returns what changed, for the import report.
+function migrateBmIds(s) {
+  const seen = new Set();
+  const keep = new Set();
+  for (const b of s.bms) {
+    const v = b.externalId.trim();
+    if (isBmId(v) && !seen.has(foldId(v))) {
+      seen.add(foldId(v));
+      keep.add(b);
+    }
+  }
+  const migrated = [];
+  s.bms = s.bms.map((b) => {
+    const v = b.externalId.trim();
+    if (keep.has(b)) return v === b.externalId ? b : { ...b, externalId: v };
+    const base = ('auto-' + b.id.replace(/\s+/g, '')).slice(0, BM_ID_MAX - 4);
+    let to = base;
+    for (let i = 2; seen.has(foldId(to)); i++) to = `${base}-${i}`;
+    seen.add(foldId(to));
+    migrated.push({ bmId: b.id, from: v, to });
+    const note = v ? [b.note, `Попередній ID: ${v}`].filter(Boolean).join('\n') : b.note;
+    return { ...b, externalId: to, note };
+  });
+  return migrated;
 }
 
 export function emptyState() {
@@ -731,6 +801,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
   let actor = 'Ви';
   let failNextCode = null;
   let persist = { ok: true, at: null, error: null };
+  let lastMigrated = []; // BMs that got a generated ID in the last parsed import
   const subs = new Set();
   let lastMs = 0;
   const stamp = (now) => {
@@ -755,8 +826,10 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       const obj = JSON.parse(text);
       const res = normalize(obj.state ?? {});
       if (obj.schema > SCHEMA) throw new Error('future');
-      if (res.state) state = res.state;
-      else throw new Error(res.problems.join(' '));
+      if (res.state) {
+        state = res.state;
+        if (res.migrated.length) persist = { ...persist, migrated: res.migrated };
+      } else throw new Error(res.problems.join(' '));
     } catch (e) {
       try {
         storage.setItem(key + '.broken', text);
@@ -862,6 +935,11 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
     const clash = d.all('rks').find((r) => r.socialId === socialId && !exceptIds.includes(r.id) && foldName(r.name) === f);
     if (clash) fail('AGENT_ID_TAKEN', `У соці ${d.get('socials', socialId)?.name ?? ''} уже є РК «${clash.name}»${clash.archivedAt ? ' (в архіві)' : ''}.`);
   }
+  function assertBmIdFree(d, v, exceptId) {
+    const f = foldId(v);
+    const clash = d.all('bms').find((b) => b.id !== exceptId && foldId(b.externalId) === f);
+    if (clash) fail('BM_ID_TAKEN', `БМ з ID ${clash.externalId} уже є в ${d.get('socials', clash.displaySocialId)?.name ?? 'іншому соці'}.`);
+  }
   function assertSocialNameFree(d, name, exceptId) {
     const f = foldName(name);
     const clash = d.all('socials').find((x) => x.id !== exceptId && foldName(x.name) === f);
@@ -869,7 +947,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
   }
   const placeName = (d, socialId, bmId, withSocial) => {
     const soc = d.get('socials', socialId);
-    if (bmId) return withSocial ? `${soc?.name} › ${d.get('bms', bmId)?.name}` : d.get('bms', bmId)?.name;
+    if (bmId) return withSocial ? `${soc?.name} › ${bmShort(d.get('bms', bmId))}` : bmTitle(d.get('bms', bmId));
     return `${soc?.name} (без БМ)`;
   };
   function removeItemFromPurchases(d, kind, id) {
@@ -933,7 +1011,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
   function targetName(d, t) {
     if (!t || typeof t !== 'object' || !Object.hasOwn(KIND_TABLE, t.kind) || typeof t.id !== 'string') fail('INVALID_VALUE', 'Ціль покупки — { kind: "social" | "bm" | "rk", id }.');
     const r = must(d, KIND_TABLE[t.kind], t.id);
-    return t.kind === 'rk' ? rkShort(r) : r.name;
+    return t.kind === 'rk' ? rkShort(r) : t.kind === 'bm' ? bmTitle(r) : r.name;
   }
   function ensureNamed(d, table, prefix, name, extra = {}) {
     const n = checkName(name);
@@ -1046,27 +1124,34 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       allowOnly(fields, ['name', 'socialId', 'externalId', 'note']);
       const { name, socialId, externalId, note } = fields;
       const soc = liveSocial(d, socialId);
+      const ext = checkBmId(externalId);
+      assertBmIdFree(d, ext);
       const id = newId('bm');
-      const n = checkName(name);
-      d.put('bms', { id, name: n, externalId: checkText(externalId, LIMITS.externalId, 'Зовнішній ID'), note: checkText(note), displaySocialId: socialId, sortRank: nextRank(d.all('bms').filter((b) => b.displaySocialId === socialId)), createdAt: d.nowIso, createdBy: d.actor });
+      const row = { id, name: checkBmName(name), externalId: ext, note: checkText(note), displaySocialId: socialId, sortRank: nextRank(d.all('bms').filter((b) => b.displaySocialId === socialId)), createdAt: d.nowIso, createdBy: d.actor };
+      d.put('bms', row);
       d.put('bmAccess', { bmId: id, socialId, addedAt: d.nowIso, addedBy: d.actor });
-      d.event('bm_created', { bmId: id, socialId, name: n, rkIds: [] });
+      d.event('bm_created', { bmId: id, socialId, name: bmLabel(row), rkIds: [] });
       d.touch('bms', id);
       d.touch('socials', socialId);
-      d.label = `Створено ${n} у ${soc.name}`;
+      d.label = `Створено ${bmTitle(row)} у ${soc.name}`;
       return id;
     }),
     updateBm: act('updateBm', 2, (d, id, patch = {}) => {
       allowOnly(patch, ['name', 'externalId', 'note']);
       const b = must(d, 'bms', id);
       const next = {};
-      if (given(patch, 'name')) next.name = checkName(patch.name);
-      if (given(patch, 'externalId')) next.externalId = checkText(patch.externalId, LIMITS.externalId, 'Зовнішній ID');
+      if (patch && 'name' in patch) next.name = checkBmName(patch.name); // null or '' clears it
+      if (given(patch, 'externalId')) {
+        next.externalId = checkBmId(patch.externalId);
+        assertBmIdFree(d, next.externalId, id);
+      }
       if (given(patch, 'note')) next.note = checkText(patch.note);
       if (Object.keys(next).every((k) => next[k] === b[k])) return;
       d.patch('bms', id, next);
       d.touch('bms', id);
-      d.label = next.name && next.name !== b.name ? `${b.name} → ${next.name}` : `Змінено ${b.name}`;
+      const was = bmTitle(b);
+      const now = bmTitle({ ...b, ...next });
+      d.label = now !== was ? `${was} → ${now}` : `Змінено ${was}`;
     }),
     deleteBm: act('deleteBm', 1, (d, id) => {
       const b = must(d, 'bms', id);
@@ -1080,29 +1165,23 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.delWhere('bmAccess', (a) => a.bmId === id);
       removeItemFromPurchases(d, 'bm', id);
       d.del('bms', id);
-      d.event('bm_deleted', { bmId: id, socialId: b.displaySocialId, name: b.name, rkIds: rks.map((r) => r.id) });
+      d.event('bm_deleted', { bmId: id, socialId: b.displaySocialId, name: bmLabel(b), rkIds: rks.map((r) => r.id) });
       d.touch('bms', id);
       d.touch('rks', ...rks.map((r) => r.id));
-      d.label = `Видалено ${b.name}${rks.length ? `, ${rks.length} РК лишились у соці` : ''}`;
+      d.label = `Видалено ${bmTitle(b)}${rks.length ? `, ${rks.length} РК лишились у соці` : ''}`;
     }),
+    // Adds a reserve access only: where the BM stands does not change
+    // (owner, 09.12). Only setBmHome moves it, and moveBmFull.
     shareBm: act('shareBm', 2, (d, bmId, socialId, opts = {}) => {
-      allowOnly(opts, ['show']);
-      const show = !!opts.show;
+      allowOnly(opts, []);
       const b = must(d, 'bms', bmId);
       const soc = liveSocial(d, socialId);
-      const exists = d.get('bmAccess', bmId + '|' + socialId);
-      if (exists && !show) fail('SAME_SOCIAL', `${soc.name} уже має доступ до ${b.name}.`);
-      if (!exists) {
-        d.put('bmAccess', { bmId, socialId, addedAt: d.nowIso, addedBy: d.actor });
-        d.event('access_added', { bmId, socialId });
-      }
+      if (d.get('bmAccess', bmId + '|' + socialId)) fail('SAME_SOCIAL', `${soc.name} уже має доступ до ${bmTitle(b)}.`);
+      d.put('bmAccess', { bmId, socialId, addedAt: d.nowIso, addedBy: d.actor });
+      d.event('access_added', { bmId, socialId });
       d.touch('bms', bmId);
       d.touch('socials', socialId);
-      if (show && b.displaySocialId !== socialId) {
-        const { from, rkIds } = moveBmDisplay(d, b, socialId);
-        d.event('display_moved', { bmId, fromSocialId: from, toSocialId: socialId, rkIds });
-        d.label = `${b.name} пошарено й показано в ${soc.name}. Доступ в обох`;
-      } else d.label = `${b.name} пошарено в ${soc.name}`;
+      d.label = `${bmTitle(b)} додано в резерв ${soc.name}`;
     }),
     unshareBm: act('unshareBm', 2, (d, bmId, socialId) => {
       const b = must(d, 'bms', bmId);
@@ -1114,7 +1193,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.event('access_removed', { bmId, socialId });
       d.touch('bms', bmId);
       d.touch('socials', socialId);
-      d.label = `${d.get('socials', socialId)?.name} більше не має доступу до ${b.name}`;
+      d.label = `${d.get('socials', socialId)?.name} більше не має доступу до ${bmTitle(b)}`;
     }),
     setBmHome: act('setBmHome', 2, (d, bmId, socialId) => {
       const b = must(d, 'bms', bmId);
@@ -1123,17 +1202,17 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       if (!d.get('bmAccess', bmId + '|' + socialId)) fail('ACCESS_MISSING');
       const { from, rkIds } = moveBmDisplay(d, b, socialId);
       d.event('display_moved', { bmId, fromSocialId: from, toSocialId: socialId, rkIds });
-      d.label = `${b.name} тепер показано в ${soc.name}. Доступ лишився в обох`;
+      d.label = `Основний соц ${bmTitle(b)}: ${soc.name}`;
     }),
     moveBmFull: act('moveBmFull', 2, (d, bmId, socialId) => {
       const b = must(d, 'bms', bmId);
-      if (b.displaySocialId === socialId) fail('SAME_SOCIAL', `${b.name} уже показано в цьому соці.`);
+      if (b.displaySocialId === socialId) fail('SAME_SOCIAL', `${bmTitle(b)} уже в цьому соці.`);
       const soc = liveSocial(d, socialId);
       if (!d.get('bmAccess', bmId + '|' + socialId)) d.put('bmAccess', { bmId, socialId, addedAt: d.nowIso, addedBy: d.actor });
       const { from, rkIds } = moveBmDisplay(d, b, socialId);
       d.del('bmAccess', bmId + '|' + from);
       d.event('bm_transferred', { bmId, fromSocialId: from, toSocialId: socialId, rkIds });
-      d.label = `${b.name} перенесено в ${soc.name}. ${d.get('socials', from)?.name} втратив доступ`;
+      d.label = `${bmTitle(b)} перенесено в ${soc.name}`;
     }),
     reorderBms: act('reorderBms', 2, (d, socialId, ids) => {
       reorder(d, 'bms', d.all('bms').filter((b) => b.displaySocialId === socialId), ids);
@@ -1158,7 +1237,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.touch('rks', id);
       d.touch('socials', socialId);
       if (bmId) d.touch('bms', bmId);
-      d.label = `Створено ${rkShort({ name: n })} у ${bmId ? d.get('bms', bmId).name : soc.name}`;
+      d.label = `Створено ${rkShort({ name: n })} у ${bmId ? bmTitle(d.get('bms', bmId)) : soc.name}`;
       return id;
     }),
     updateRk: act('updateRk', 2, (d, id, patch = {}) => {
@@ -1197,7 +1276,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.touch('rks', id);
       d.touch('socials', r.socialId, socialId);
       d.touch('bms', r.bmId, bmId);
-      d.label = `${rkShort(r)} → ${cross ? placeName(d, socialId, bmId, true) : bmId ? d.get('bms', bmId).name : `${toSoc.name} (без БМ)`}`;
+      d.label = `${rkShort(r)} → ${cross ? placeName(d, socialId, bmId, true) : bmId ? bmTitle(d.get('bms', bmId)) : `${toSoc.name} (без БМ)`}`;
     }),
     setRkMark: act('setRkMark', 2, (d, id, mark, opts = {}) => {
       allowOnly(opts, ['reason', 'text']);
@@ -1533,12 +1612,14 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       if (obj.schema > SCHEMA) fail('IMPORT_FUTURE_SCHEMA');
       const res = normalize(obj.state);
       if (!res.state) fail('IMPORT_INVALID', undefined, { details: res.problems.slice(0, 50) });
+      lastMigrated = res.migrated;
       return res.state;
     },
     importJSON(text) {
       const next = api.parseImport(text);
+      const migrated = lastMigrated;
       replaceAll(next, 'import', 'Дані імпортовано');
-      return { counts: { socials: next.socials.length, bms: next.bms.length, rks: next.rks.length, purchases: next.purchases.length } };
+      return { counts: { socials: next.socials.length, bms: next.bms.length, rks: next.rks.length, purchases: next.purchases.length }, migrated };
     },
     loadDemo(size = 'small') {
       const next = buildDemo(size, clock());
@@ -1628,11 +1709,19 @@ function buildDemo(size, now) {
     if (selfie) s.structureEvents.push({ id: id('ev'), kind: 'selfie_set', at: r.accessStateAt, by, via: 'panel', socialId: r.id });
     return r;
   };
-  const bm = (name, soc, shareTo = [], { created = 50, externalId = '' } = {}) => {
+  // BM IDs: 15–16 digits like Meta business IDs, from their own sequence so
+  // the rest of the demo stays exactly as it was.
+  let bseed = size === 'big' ? 101 : 47;
+  const bmId = () => {
+    bseed = (bseed * 48271) % 2147483647;
+    const len = bseed % 2 ? 15 : 16;
+    return String(1 + (bseed % 9)) + String(bseed).padStart(10, '0').slice(-10) + String(bseed * 7).padStart(len - 11, '0').slice(-(len - 11));
+  };
+  const bm = (name, soc, shareTo = [], { created = 50, externalId = bmId() } = {}) => {
     const r = { id: id('bm'), name, externalId, note: '', displaySocialId: soc.id, sortRank: (s.bms.filter((b) => b.displaySocialId === soc.id).length + 1) * 1000, createdAt: at(created), createdBy: by };
     s.bms.push(r);
     s.bmAccess.push({ bmId: r.id, socialId: soc.id, addedAt: r.createdAt, addedBy: by });
-    s.structureEvents.push({ id: id('ev'), kind: 'bm_created', at: r.createdAt, by, via: 'panel', bmId: r.id, socialId: soc.id, name, rkIds: [] });
+    s.structureEvents.push({ id: id('ev'), kind: 'bm_created', at: r.createdAt, by, via: 'panel', bmId: r.id, socialId: soc.id, name: bmLabel(r), rkIds: [] });
     for (const t of shareTo) {
       const a = at(created - 3);
       s.bmAccess.push({ bmId: r.id, socialId: t.id, addedAt: a, addedBy: by });
@@ -1725,13 +1814,13 @@ function buildDemo(size, now) {
     };
     const big = socs[0];
     for (let i = 0; i < 4; i++) {
-      const b = bm('БМ Великий-' + (i + 1), big, i % 2 ? [socs[1 + i]] : []);
+      const b = bm(i % 2 ? '' : 'Великий-' + (i + 1), big, i % 2 ? [socs[1 + i]] : []);
       for (let j = 0; j < 30; j++) make(big, b);
     }
     for (let j = 0; j < 80; j++) make(big, null);
     for (let si = 1; si < socs.length; si++) {
       for (let i = 0; i < 2; i++) {
-        const b = bm(`БМ ${names[si].split(' ')[1]}-${i + 1}`, socs[si], [socs[(si % (socs.length - 1)) + 1]].filter((x) => x !== socs[si]));
+        const b = bm(i ? '' : `${names[si].split(' ')[1]}-1`, socs[si], [socs[(si % (socs.length - 1)) + 1]].filter((x) => x !== socs[si]));
         for (let j = 0; j < 9; j++) make(socs[si], b);
       }
       for (let j = 0; j < 2; j++) make(socs[si], null);
@@ -1744,13 +1833,13 @@ function buildDemo(size, now) {
   const mark = social('Соц Марк', { selfie: true, created: 80 });
   const ihor = social('Соц Ігор', { created: 70 });
   const B = {
-    alpha: bm('БМ Альфа', olena, [ihor], { created: 60, externalId: '284019553310721' }),
-    beta: bm('БМ Бета', olena, [], { created: 58 }),
-    gamma: bm('БМ Гамма', olena, [mark], { created: 52 }),
-    mark: bm('БМ Марк', mark, [ihor], { created: 50 }),
-    side: bm('БМ Дельта', mark, [], { created: 40 }),
-    ig1: bm('БМ Ігор', ihor, [olena], { created: 45 }),
-    ig2: bm('БМ Ігор-2', ihor, [mark, olena], { created: 35 }),
+    alpha: bm('Альфа', olena, [ihor], { created: 60, externalId: '284019553310721' }),
+    beta: bm('', olena, [], { created: 58 }),
+    gamma: bm('Гамма', olena, [mark], { created: 52 }),
+    mark: bm('', mark, [ihor], { created: 50 }),
+    side: bm('Дельта', mark, [], { created: 40 }),
+    ig1: bm('', ihor, [olena], { created: 45 }),
+    ig2: bm('Резерв Ігоря', ihor, [mark, olena], { created: 35 }),
   };
   const SHOP = { A: ['Магазин А', 3500, 3, [1, 7], 2500, 'Автореги', 'shop-a'], B: ['Магазин Б', 6000, 7, [3, 22], 4000, 'Фарм', 'shop-b'], C: ['Магазин В', 12000, 14, [10, 55], 6500, 'Кінг', 'shop-v'] };
   const PLAN = { alpha: 'on on on off on free on offw on idle', beta: 'on on free on idle free', gamma: 'off free on off free', mark: 'on on on free off on', side: 'free off', ig1: 'on free on off on on', ig2: 'on on idle', [olena.id]: 'free on idle', [mark.id]: 'free', [ihor.id]: 'on free' };
@@ -1796,7 +1885,7 @@ function buildDemo(size, now) {
     // Part 9 of SCENARIOS.md: every answer can be computed by hand.
     const soc = social('Соц Еталон', { created: 45 });
     const other = social('Соц Резерв', { created: 45 });
-    const ref = bm('БМ Еталон', soc, [other], { created: 40 });
+    const ref = bm('Еталон', soc, [other], { created: 40, externalId: '100200300400500' });
     const A = shop('Магазин А', 'https://shop-a.example');
     const Bs = shop('Магазин Б', 'https://shop-b.example');
     const C = shop('Магазин В', 'https://shop-v.example');
