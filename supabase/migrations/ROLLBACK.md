@@ -5247,3 +5247,17 @@ two lines marked `20261231810000` with the original single line
 `if coalesce((a.profile_snapshot->>'restitch')::boolean,false)or not coalesce((a.profile_snapshot->>'growProducts')::boolean,false)then return;end if;`
 and run the body as `create or replace`. Not advised: such a round then fails with
 CATALOG_PUBLICATION_PENDING without end. Growth recipes already written stay valid.
+
+## 20261231850000 — a catalog made with re-stitching on seeds its update profile with re-stitching on
+
+Patches one fragment of the trigger function `private.seed_catalog_update_profile()`: `restitch` is
+seeded true when the space default is true OR the new catalog's settings snapshot carries
+`restitchRequested: true` (written by the drive-ops edge when the catalog was made with re-stitching
+on). Production md5 of `pg_get_functiondef` before: `9876983cf704925ac7261a4de2d61044`, after:
+`43f6cba9d81adca883dc31df8921368b` (replay of the full chain on a disposable database, 2026-12-09;
+the replay's body before the change equals production's). Undo: replace the two lines of the patched
+fragment (the one marked `20261231850000`) with the original single line
+`coalesce(updater.default_restitch, false) and private.catalog_multi_creative_kind(new.material_id) is distinct from 'image'`
+and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
+package. Profiles already seeded keep their value; the key left in settings snapshots is read by
+nothing once the seam is back.
