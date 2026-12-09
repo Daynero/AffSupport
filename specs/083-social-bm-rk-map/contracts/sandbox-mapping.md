@@ -9,7 +9,7 @@
 | Пісочниця (`store.js`) | Продукт | Примітка |
 |---|---|---|
 | `social {id, name, note, accessState, accessStateAt, accessStateBy, archivedAt, sortRank}` | `team_accounts` + колонки 083 | `accessState`: `'working' \| 'selfie'` |
-| `bm {id, name, externalId, note, displaySocialId, sortRank}` | `team_account_bms` (`display_account_id`) | |
+| `bm {id, externalId, name, note, displaySocialId, sortRank}` | `team_account_bms` (`external_id`, `display_account_id`) | `externalId` — ID БМ, головне поле: обов'язковий, 1–64 без пробілів, унікальний у просторі без регістру (`BM_ID_TAKEN` в обох). `name` — необов'язкова (`''` у пісочниці = `null` у продукті), 1–120 |
 | `bmAccess [{bmId, socialId, addedAt}]` | `team_account_bm_access` | інваріант I-1 в обох |
 | `rk {id, socialId, bmId, name, externalId, mark, markReason, markText, markAt, busy, tags, archivedAt, sortRank}` | `team_account_agents` (`account_id`, `agent_id`, колонки 083) | `name` у пісочниці = `agent_id` у продукті; інваріант I-2 в обох |
 | `rk.busy` + `runs [{rkId, text, marker, active, startedAt, endedAt}]` | `team_agent_runs` + `private.team_launch_assignments` → зайнятість 038 | у пісочниці запуск має `active` і лишається після завершення |
@@ -63,7 +63,7 @@
 | 1 | Партія: +1 цент першим елементам **за порядком `items`** | Таблиця елементів не має порядку; +1 цент першим за `(kind, id)` (R10) | Пісочниця сортує `items` за `(kind, id)` у `sel.purchaseShare()`. `analytics.js` уже так рахує. Попрошено bm-core |
 | 2 | Назва соца 1–120, дублі дозволено | `team_accounts.name` 1–40, без `[` `]`, унікальна без регістру в просторі (мітки задач `v31-434` мусять вказувати на один соц) | Пісочниця: ті самі межі й `NAME_TAKEN`. Попрошено bm-core |
 | 3 | Назва РК 1–120, з пробілами («РК 01») | `agent_id` 1–64, без пробілів, унікальний у соці | Пісочниця: ті самі межі. Демо-назви без пробілів (`rk-01`). Попрошено bm-core |
-| 4 | Назва БМ 1–120 | `team_account_bms.name` 1–80 (data-model) | Продукт бере 120: БМ не потрапляє в мітки, довша назва нічого не ламає. Правка data-model і db-schema |
+| 4 | Назва БМ 1–120, ID необов'язковий | ID БМ обов'язковий і унікальний у просторі, назва необов'язкова (рішення власника 09.12) | Пісочниця й продукт однаково: `externalId` обов'язковий, `BM_ID_TAKEN`; `name` може бути порожньою. Попрошено bm-core |
 | 5 | Код `AGENT_ID_TAKEN` | Наявний код 038 `AGENT_ID_CONFLICT` | Лише назва коду; UI мапить. Без змін |
 | 6 | `rk_moved`, `rk_archived/restored`, `social_archived/restored`, `bm_deleted` з `name` | `agent_moved`; архів пишеться в `team_account_lifecycle_events` 038; назв у журналі нема (R9) | Без змін: пісочниця локальна, назва в історії там не витікає. У продукті історія бере поточні назви |
 | 7 | `display_moved` / `bm_transferred` мають `rkIds` | Один рядок на БМ; РК дістаються запитом за `bm_id` на момент події | Продукт: додати в історію РК записи БМ, у якому РК був на той час (через `agent_moved` і `bm_created`) |
