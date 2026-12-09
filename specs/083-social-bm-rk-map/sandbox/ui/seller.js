@@ -71,8 +71,12 @@ async function docxText(file) {
     )
     .join('\n');
 }
+// The claude.ai frame blocks a Worker from another origin and any fetch:
+// the worker code comes in as a plain <script> instead, and pdf.js then
+// parses on the main thread (its «fake worker»). Fine for receipts.
 async function pdfText(file) {
   await script(CDN.pdf);
+  await script(CDN.pdfWorker);
   const lib = window.pdfjsLib;
   lib.GlobalWorkerOptions.workerSrc = CDN.pdfWorker;
   const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;

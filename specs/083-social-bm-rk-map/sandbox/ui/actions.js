@@ -257,5 +257,7 @@ export async function resetAll(app) {
   }
   if (!ok) return false;
   app.closePanel();
-  return app.act(() => app.store.reset(), 'Пісочницю очищено');
+  const ok2 = app.act(() => app.store.reset(), 'Пісочницю очищено');
+  app.overview();
+  return ok2;
 }

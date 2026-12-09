@@ -1,7 +1,7 @@
 // Sandbox shell for 083 «Соц → БМ → РК». Wires store.js and map.js (bm-core),
 // analytics.js (bm-plan), the panel, the table and the analytics summary.
 // Owns the toolbar, filters, period, view and mode, undo shortcuts, toasts for
-// store errors, empty states, the map tooltip and breadcrumbs, and the
+// store errors, empty states, the map tooltip and the
 // cross-tab notice. UI preferences live under their own localStorage key.
 
 import { $, html, count, debounce, isoDate, DAY, today, copyText } from './ui/dom.js';
@@ -82,6 +82,8 @@ const app = {
     map?.select({ kind, id });
   },
   closePanel: () => panel.close(),
+  // new data (demo, import, reset): the whole map again
+  overview: () => map?.overview?.(),
   // The panel lies over the map; the map neither narrows nor moves
   // (owner, 09.12). It only learns what the panel covers, so «+», «−»
   // zoom around the centre of the part still in sight.
@@ -296,6 +298,7 @@ async function loadDemo(kind = 'small') {
   }
   panel.close();
   store.loadDemo(kind);
+  app.overview();
   app.done(store.undoLabel() ?? 'Демо-дані завантажено');
 }
 
@@ -370,6 +373,7 @@ function importDone(res, from) {
   // the same data again: nothing changed, no undo step (CONTRACT v1.5)
   if (res?.unchanged) return toast('Без змін');
   panel.close();
+  app.overview();
   const c = res?.counts ?? {};
   // BMs without a valid ID get a temporary one on import (CONTRACT v1.4)
   const tmp = res?.migrated?.length ?? 0;
@@ -562,7 +566,6 @@ function mountMap() {
     if (ok !== true) map.revert(req.id);
   });
   map.on('error', ({ error, retry }) => app.fail(error, error?.retryable ? retry : null));
-  map.on('path', renderCrumbs);
 }
 
 function showTip({ target, clientX, clientY }) {
@@ -603,25 +606,6 @@ function showTip({ target, clientX, clientY }) {
 function hideTip() {
   tip.hidden = true;
 }
-
-function renderCrumbs(path) {
-  const nav = $('#mapCrumbs');
-  if (!path?.length) {
-    nav.hidden = true;
-    nav.innerHTML = '';
-    return;
-  }
-  nav.hidden = false;
-  nav.innerHTML = String(html`<button type="button" data-zoom="">${icon('map', 14)} Усі соци</button>${path.map(
-    (p, i) => html`<span class="muted" aria-hidden="true">›</span><button type="button" data-zoom="${p.kind}:${p.id}" ${i === path.length - 1 ? html`aria-current="location"` : ''}>${p.name}</button>`,
-  )}`);
-}
-$('#mapCrumbs').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-zoom]');
-  if (!b || !map) return;
-  const [kind, id] = b.dataset.zoom.split(':');
-  map.zoomTo(kind ? { kind, id } : null);
-});
 
 function pushMapView() {
   if (!map) return;
