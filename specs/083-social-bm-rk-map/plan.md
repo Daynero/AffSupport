@@ -62,6 +62,7 @@
 
 ```text
 specs/083-social-bm-rk-map/
+├── OVERVIEW.md             # коротко для власника
 ├── spec.md                 # уточнено 09.12 (FR-001, FR-003, FR-023/024, Key Entities)
 ├── plan.md                 # цей файл
 ├── research.md             # R1–R20
@@ -71,7 +72,8 @@ specs/083-social-bm-rk-map/
 │   ├── db-schema.md        # ескіз DDL міграцій A–D, SQL-тести
 │   ├── rpc.md              # читання й мутації
 │   ├── analytics-events.md
-│   └── sandbox-mapping.md  # store.js → продукт
+│   ├── sandbox-mapping.md  # store.js → продукт
+│   └── ui-mapping.md       # екрани пісочниці → інвентар і токени
 ├── tasks.md
 ├── prototype/index.html    # погоджений орієнтир
 └── sandbox/                # етап 1, команда 083
@@ -137,6 +139,45 @@ tests/account-structure.test.ts, account-insights.test.ts, account-map-*.test.ts
 9. **Інтеграція.** Аналітика й CLI, приватність, доступність, продуктивність, `npm run verify`, бета-клік-тест на 1440×800 і 390×844.
 
 US1 — MVP після фундаменту. US3 не залежить від US2. US4 і US5 потребують карти. US6 можна робити паралельно з US4/US5 (інші файли), US7 — після US6. Міграції, `useAccounts` і `team.ts` спільні, їх зміни йдуть послідовно.
+
+## Матриця вимог: FR → пісочниця → задачі
+
+Де кожну вимогу вже можна побачити й перевірити в пісочниці і які задачі переносять її в продукт. Модулі пісочниці: `store.js` (дані й дії, bm-core), `map.js` (карта, bm-core), `analytics.js` (A1–A8, bm-plan), `ui.js` і `ui/*.js` (екрани, bm-ui). Як екрани стають компонентами інвентаря — [contracts/ui-mapping.md](contracts/ui-mapping.md). Перевірка — частина [SCENARIOS.md](sandbox/SCENARIOS.md) і автоматичні тести `sandbox/*.test.html`.
+
+| FR | Де в пісочниці | Перевірка | Задачі |
+|---|---|---|---|
+| FR-001 | `store.js`: `shareBm`, `unshareBm`, `setBmHome`, `sel.validate` (I-1, I-2) | ч. 5; `invariants.test.html` | T005, T007, T009, T010, T011, T012, T054 |
+| FR-002 | `store.js`: `createRk`/`moveRk` з `bmId: null`; `ui/table.js` — рядки під соцом над БМ | ч. 3, 8 | T005, T008, T012, T013, T016, T020 |
+| FR-003 | `store.js`: `createBm`, `updateBm`, `setBmHome`; `ui/forms.js` `bmForm`; `ui/panel.js` «Показувати тут» | ч. 2, 5 | T005, T017, T022, T054, T055, T060 |
+| FR-004 | `store.js`: `createBm`, `updateBm`, `deleteBm`, `reorderBms`; `ui/forms.js`, `ui/table.js` | ч. 2 | T015, T017, T018, T019, T020, T022, T079 |
+| FR-005 | `store.js`: запуски, фінанси, позначки прив'язані до `rkId`; перевірка «показ не чіпає фінанси» | ч. 4, 5; `invariants.test.html` | T005, T015, T053 |
+| FR-006 | `ui.js`: перемикач «Таблиця / Карта», вибір у localStorage | ч. 0, 7 | T038 |
+| FR-007 | `map.js`: вкладені бульбашки, наближення; `ui.js`: шлях «Соц › БМ» | ч. 7 | T035, T037, T088 |
+| FR-008 | `ui.js`: спільні пошук, фільтри, період | ч. 7, 8 | T030, T038 |
+| FR-009 | `ui/panel.js`: одна панель для бульбашки й рядка | ч. 3, 7, 8 | T029, T040, T085, T086 |
+| FR-010 | `map.js` + `ui.js`: клавіатура, дерево для читача екрана | ч. 12 | T032, T037, T045, T081, T089 |
+| FR-011 | `tokens.css`, `styles.css`: кольори лише з ролей | ч. 12 | T014, T033, T036, T087 |
+| FR-012 | `store.js`: `setRkMark`, `sel.stateOf` (пріоритет станів) | ч. 3 | T009, T010, T025, T026, T027, T028, T039, T087 |
+| FR-013 | `ui/panel.js`, `ui/table.js`: «вимкнений, але має запуск» | ч. 3 | T028 |
+| FR-014 | `store.js`: `markEvents` з автором і часом; `ui/panel.js` — історія | ч. 3 | T026, T029 |
+| FR-015 | `map.js`, `ui/table.js`: зведення станів на БМ | ч. 2, 7 | T028 |
+| FR-016 | `map.js` перетягування; `ui/actions.js` `moveRk` (меню, клавіатура) | ч. 4 | T021, T043, T044, T045 |
+| FR-017 | `ui/actions.js` `moveRk`: підтвердження для іншого соца | ч. 4 | T044 |
+| FR-018 | `store.js`: `structureEvents` (`rk_moved`) | ч. 4, 10 | T026, T049, T051 |
+| FR-019 | `map.js`: режими «Стан» / «Аналітика», однаковий розмір у «Стан» | ч. 7, 9 | T072 |
+| FR-019а | `map.js`: карта на все вікно, масштаб під екран; `loadDemo('big')` | ч. 7, 11 | T034, T037, T041 |
+| FR-020 | `store.js`: `shareBm`; `map.js` двійники й нитки; `ui/panel.js` «Доступ до БМ» | ч. 5 | T054, T055, T056 |
+| FR-020а | `store.js`: `setSocialState`; `ui/panel.js` «Вилетів на селфі», «доступ через …» | ч. 1, 5 | T057 |
+| FR-020б | `ui/panel.js`, `ui/table.js`: «без резервного доступу»; `ui.js` перемикач «Резервні доступи» | ч. 5, 8 | T058, T059 |
+| FR-021 | `store.js`: `moveBmFull`; `ui/actions.js` `bmToSocial` | ч. 4, 5 | T046, T047 |
+| FR-022 | `store.js`: `archiveSocial`, `sel.archivePlan`; `ui/actions.js` `archiveSocial` | ч. 1, 5 | T048, T049, T050 |
+| FR-023 | `store.js`: `setPurchase`, `createBatch`, `addToBatch`; `ui/forms.js` картка покупки | ч. 6 | T006, T062, T063, T064, T065, T067 |
+| FR-024 | `store.js`: магазини, типи, `sel.purchaseShare`; `ui/forms.js` довідник | ч. 6 | T006, T062, T063, T066 |
+| FR-025 | `analytics.js` `analyze`, `metricFor`; `ui/analytics.js`; `map.js` режим «Аналітика» | ч. 9; `analytics.test.html` | T069, T070, T072, T073, T074 |
+| FR-026 | `analytics.js` `factsFromState`: життя, спенд, «приблизно» | ч. 9; `analytics.test.html` | T070, T071 |
+| FR-027 | `analytics.js` `excluded`, `excludedNote`; `ui/analytics.js` | ч. 9; `analytics.test.html` | T070, T073 |
+
+Стан на 09.12: `store.js` і `analytics.js` злиті в `feat/083-sandbox`; `map.js` і `ui/*.js` у роботі. Задачі без FR (T001–T004, T023, T024, T031, T042, T052, T061, T068, T075–T078, T080, T082–T084) — підготовка, тексти, аналітика подій, приватність і перевірка.
 
 ## Межі даних і взаємодії
 

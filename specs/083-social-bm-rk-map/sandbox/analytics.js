@@ -41,6 +41,8 @@ export const QUESTION_META = {
 };
 
 export const MARK_REASONS = ['ban', 'restricted', 'stopped', 'other'];
+/** What a person reads for a reason code — on a bubble, in a column head. `none` = disabled without a reason. */
+export const MARK_REASON_LABELS = { ban: 'бан', restricted: 'обмеження', stopped: 'зупинено вручну', other: 'інше', none: '—' };
 export const FINANCE_CURRENCY = 'USD';
 
 /* ------------------------------------------------------------------ dates */
@@ -468,7 +470,7 @@ function a7(facts) {
   };
   for (const a of disabled) {
     if (!a.shopId) r.excluded.noPurchase++;
-    r.bubbles.agents[a.agentRowId] = { value: 1, text: a.markReason || '—' };
+    r.bubbles.agents[a.agentRowId] = { value: 1, text: MARK_REASON_LABELS[MARK_REASONS.includes(a.markReason) ? a.markReason : 'none'] };
   }
   r.counted = disabled.length;
   const rows = (group, key, list, label) => ({ key: group + ':' + (key || '-'), group, label, cells: { total: list.length, ...counts(list) }, agentIds: list.map(a => a.agentRowId), bmIds: [] });
@@ -476,7 +478,7 @@ function a7(facts) {
   const typeRows = [...groupBy(disabled, a => a.accountTypeId)].map(([id, l]) => rows('type', id, l, id ? nameOf(facts.accountTypes, id, NO_TYPE) : NO_TYPE));
   const order = (x, y) => y.cells.total - x.cells.total || x.label.localeCompare(y.label);
   r.rows = [...shopRows.sort(order), ...typeRows.sort(order)];
-  r.totals = counts(disabled);
+  r.totals = { total: disabled.length, ...counts(disabled) };
   r.empty = r.counted === 0;
   return r;
 }
