@@ -1216,6 +1216,11 @@ export async function createProductCatalog(
     imageLink: first.imageLink,
     randomLinkVariation,
     rows: planned,
+    // The person turned «Перезашити» on for this catalog: the database seeds its update profile
+    // with re-stitching on (20261231850000). Absent when it was off, so the space's default rules.
+    ...(restitched || (request.catalogVideoProtocolVersion === 1 && request.restitchEnabled)
+      ? { restitchRequested: true }
+      : {}),
     ...(settings.contentPolicyVersion === 1 ? { contentPolicyVersion: 1 } : {}),
     ...catalogCreativeSnapshot({ kind, creatives: snapshotCreatives, rowCreatives })
   };
