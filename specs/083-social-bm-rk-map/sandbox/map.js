@@ -563,7 +563,9 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       const R = A.w * 0.46;
       let y = A.y + 12;
       socs.forEach((s, i) => {
-        const r = Math.max(R * 0.55, Math.min(R, R * Math.sqrt(nr[i] / Math.max(...nr)) * 1.25));
+        // an empty social needs room only for its title and the hint
+        const empty = !s.kids.some((k) => !k.hid);
+        const r = empty ? R * 0.6 : Math.max(R * 0.55, Math.min(R, R * Math.sqrt(nr[i] / Math.max(...nr)) * 1.25));
         y += r;
         anchors.set(s.key, { x: A.x + A.w / 2, y, r });
         y += r + 22;
@@ -1172,9 +1174,13 @@ export function createMap(host, store, { autoHeight = true } = {}) {
   }
   // A BM's name on the map: whole if it fits, else without the «БМ» prefix
   // (the bubble already says it is a BM), else cut with «…».
-  function mapName(name, maxW) {
+  // The whole name if it fits; otherwise without the kind prefix (the bubble
+  // already says what it is), cut to fit.
+  const BM_PREFIX = /^(бм|bm)[\s\-_.:#№]+/iu;
+  const SOC_PREFIX = /^(соц|soc)[\s\-_.:#№]+/iu;
+  function mapName(name, maxW, prefix = BM_PREFIX) {
     if (ctx.measureText(name).width <= maxW) return name;
-    const bare = name.replace(/^(бм|bm)[\s\-_.:#№]+/iu, '');
+    const bare = name.replace(prefix, '');
     return fitText(bare || name, maxW);
   }
   function fitText(text, maxW) {
@@ -1226,6 +1232,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       label(p.t, cx, y, p.c || css(P.mut), 3.5);
       cx += ws[i] - (p.dot ? 9 * f : 0) + 8 * f;
     });
+    ctx.textAlign = 'center'; // the default every other label expects
     return w;
   }
   function keyIcon(x, y, s, col) {
@@ -1578,7 +1585,7 @@ export function createMap(host, store, { autoHeight = true } = {}) {
     ctx.textBaseline = 'middle';
     ctx.font = F(600, 17);
     ctx.fillStyle = dn ? P.socSelfieInk : css(P.ink);
-    const title = fitText(nd.data.name, R * 1.3);
+    const title = mapName(nd.data.name, R * 1.3, SOC_PREFIX);
     const tw = ctx.measureText(title).width;
     ctx.fillText(title, keepIn(nd.x, tw), y);
     nd.headerHalfW = tw / 2;
@@ -1591,13 +1598,31 @@ export function createMap(host, store, { autoHeight = true } = {}) {
       ...(gs.length && filter.showGhosts ? [{ t: gs.length + ' пошарено', c: P.chip.honey }] : []),
     ]) / 2);
     if (!nd.kids.some((k) => !k.hid)) {
-      ctx.font = F(500, 12);
-      ctx.fillStyle = css(P.mut);
-      ctx.fillText('Додайте БМ або РК', nd.x, nd.y + 8 * f);
+      emptyHint(nd, R, y + 19 * f, f);
     } else if (!bms.length && rks >= 40) {
       chipsText(nd.x, nd.y + R - 18 * f, [{ t: 'Створіть БМ, щоб розкласти РК', c: css(P.mut) }]);
     }
     ctx.globalAlpha = 1;
+  }
+  // The hint inside an empty social: centred, below the chips, and only in a
+  // form that fits the circle's width at its height.
+  function emptyHint(nd, R, chipsY, f) {
+    ctx.font = F(500, 12);
+    ctx.textAlign = 'center';
+    const lh = 15 * f;
+    const top = Math.max(nd.y + 8 * f - lh / 2, chipsY + 13 * f);
+    const chord = (yy) => {
+      const dy = Math.abs(yy - nd.y) + 7 * f; // the far edge of the line
+      return dy >= R ? 0 : 2 * Math.sqrt(R * R - dy * dy) - 14 * f;
+    };
+    const fits = (lines) => {
+      if (top + lines.length * lh > nd.y + R - 6 * f) return false;
+      return lines.every((t, i) => ctx.measureText(t).width <= chord(top + lh / 2 + i * lh));
+    };
+    const lines = [['Додайте БМ або РК'], ['Додайте БМ', 'або РК'], ['Порожньо']].find(fits);
+    if (!lines) return;
+    ctx.fillStyle = css(P.mut);
+    lines.forEach((t, i) => ctx.fillText(t, nd.x, top + lh / 2 + i * lh));
   }
   function ring(nd, gap, color, width, dash) {
     const R = nd.r * nd.sc + gap;
