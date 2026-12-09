@@ -195,6 +195,21 @@ it('shows delivered changes outside collapsed history details', async () => {
   expect(changes.closest('details')).toBeNull();
 });
 
+it('separates the kept-video note from the confirmed changes with a space', async () => {
+  const load = vi.fn().mockResolvedValue([
+    {
+      ...attempt('partial', '2026-10-18T10:00:00Z'),
+      deliveryVerifiedAt: '2026-10-18T10:01:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: { productIds: true, videoReplaced: false }
+    }
+  ]);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  const reason = (await screen.findByText(/Confirmed in delivered result:/)).closest('p')!;
+  expect(reason.textContent).toContain('still being prepared. Confirmed in delivered result:');
+  expect(reason.textContent).not.toContain('prepared.Confirmed');
+});
+
 it('shows automatic confirmation as progress and refreshes details when it becomes successful', async () => {
   const pending = attempt('running', '2026-10-19T10:00:00Z');
   const load = vi.fn().mockResolvedValue([pending]);
