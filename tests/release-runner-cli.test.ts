@@ -210,6 +210,34 @@ describe('release runner CLI', () => {
       // Heavy prerequisites are named as scheduled work, never performed here.
       expect(envelope.data.scheduledWork).toContain('macos_package');
       expect(envelope.data.scheduledWork).not.toContain('preflight');
+
+      // A path relative to where the command runs, in either flag form, reads
+      // the same files: the usage once said an absolute path was required.
+      const relative = spawnSync(
+        process.execPath,
+        [
+          'scripts/release-runner.mjs',
+          'preflight',
+          '--intent',
+          path.relative(process.cwd(), intentPath),
+          `--bindings=${path.relative(process.cwd(), bindingsPath)}`
+        ],
+        {
+          cwd: process.cwd(),
+          env: {
+            ...process.env,
+            SOTY_RELEASE_RUNNER_DIR: directory,
+            SOTY_RELEASE_PROBE: '',
+            SOTY_RELEASE_PROBE_DIGEST: '',
+            SOTY_RELEASE_BRIDGE_CONFIG: ''
+          },
+          encoding: 'utf8'
+        }
+      );
+      expect(JSON.parse(relative.stdout)).toMatchObject({
+        runId: sandboxIntent.runId,
+        error: { code: 'PROBE_UNAVAILABLE' }
+      });
     } finally {
       await removeTemporaryDirectory(directory);
     }

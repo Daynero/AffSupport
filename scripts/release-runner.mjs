@@ -286,6 +286,20 @@ export function statusProjection(snapshot) {
   };
 }
 
+/**
+ * A file named on the command line, relative to where the command runs.
+ *
+ * The usage said `<absolute-json-path>`, and `--intent=<file>` was not read at
+ * all, so a relative path or the `=` form read as "you must give an absolute
+ * path". Both are accepted; the error for a missing file names the full path.
+ *
+ * @param {string} value
+ * @param {string} [cwd]
+ */
+export function inputPath(value, cwd = process.cwd()) {
+  return path.resolve(cwd, value);
+}
+
 /** Flags that take the next argument as their value, which is then not a positional. */
 const VALUE_FLAGS = new Set(['--intent', '--bindings']);
 
@@ -295,6 +309,8 @@ function parseArguments(argv) {
     (value, index) => !value.startsWith('--') && !VALUE_FLAGS.has(argv[index - 1])
   );
   const flag = name => {
+    const inline = argv.find(value => value.startsWith(`--${name}=`));
+    if (inline !== undefined) return inline.slice(name.length + 3) || null;
     const index = argv.indexOf(`--${name}`);
     return index >= 0 ? (argv[index + 1] ?? null) : null;
   };
@@ -388,9 +404,9 @@ async function main(argv) {
     const intentPath = flag('intent');
     if (!['preflight', 'start', 'resume'].includes(command) || !intentPath)
       throw new Error(
-        'Usage: release <preflight|start> --intent <absolute-json-path> [--json] | release resume <run-id> --intent <absolute-json-path>'
+        'Usage: release <preflight|start> --intent <intent.json> [--json] | release resume <run-id> --intent <intent.json>'
       );
-    const intent = await readIntent(intentPath);
+    const intent = await readIntent(inputPath(intentPath));
     if (command === 'resume' && positional[0] !== intent.runId)
       throw new Error(
         `RUN_ID_MISMATCH: the intent is for run ${intent.runId}, not ${positional[0]}`
@@ -398,8 +414,8 @@ async function main(argv) {
 
     if (command === 'preflight') {
       const bindingsPath = flag('bindings');
-      if (!bindingsPath) throw new Error('preflight requires --bindings <absolute-json-path>');
-      const bindings = JSON.parse(await readFile(bindingsPath, 'utf8'));
+      if (!bindingsPath) throw new Error('preflight requires --bindings <bindings.json>');
+      const bindings = JSON.parse(await readFile(inputPath(bindingsPath), 'utf8'));
       const { ok, data } = await runPreflight(intent, { bindings });
       printEnvelope(
         envelope({
