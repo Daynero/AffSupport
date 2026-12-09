@@ -315,7 +315,7 @@ export function createPanel(app) {
     const long = t.split('\n').length > 6 || t.length > 480;
     const open = unfolded.has(p.id);
     return html`<div class="seller-view">
-      <div class="row-between"><span class="kv-k">Дані від продавця</span><button type="button" class="btn btn-xs btn-ghost" data-copyseller="${p.id}">${icon('copy', 14)} Копіювати</button></div>
+      <div class="row-between"><span class="kv-k">Дані від продавця</span><button type="button" class="btn btn-sm btn-ghost" data-copyseller="${p.id}">${icon('copy', 14)} Копіювати</button></div>
       <div class="seller-pre ${long && !open ? 'is-folded' : ''}">${t}</div>
       ${long ? html`<button type="button" class="link small" data-foldseller="${p.id}">${open ? 'Згорнути' : 'Показати все'}</button>` : ''}
     </div>`;

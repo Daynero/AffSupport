@@ -54,8 +54,10 @@ const nameInput = (value = '', placeholder = '', max = NAME_MAX, cls = '') =>
   html`<input name="name" class="input ${cls}" maxlength="${max + 20}" value="${value}" placeholder="${placeholder}" autocomplete="off" spellcheck="false" autofocus required>`;
 const noteInput = (v) => field('Нотатка', html`<textarea name="note" class="input" rows="2" placeholder="Необов'язково">${v ?? ''}</textarea>`, { wide: true });
 function checkMoney(f, name, what) {
-  const c = M.toCents(f.elements[name]?.value);
+  const raw = String(f.elements[name]?.value ?? '').trim().replace(',', '.');
+  const c = M.toCents(raw);
   if (Number.isNaN(c)) return invalid(f, name, `${what} — число, не менше нуля.`);
+  if (/\.\d{3,}$/.test(raw)) return invalid(f, name, `${what} — до двох знаків після коми.`);
   return null;
 }
 
@@ -406,7 +408,7 @@ function validatePurchase(f) {
   const w = f.elements.warrantyDays.value.trim();
   if (w) {
     const v = Number(w);
-    if (!Number.isInteger(v) || v < 0 || v > 3650) return invalid(f, 'warrantyDays', 'Гарантія — ціле число днів.');
+    if (!Number.isInteger(v) || v < 0 || v > 3650) return invalid(f, 'warrantyDays', 'Гарантія — ціле число днів від 0 до 3650.');
   }
   if (f.elements.purchasedOn.value && f.elements.purchasedOn.value > today()) return invalid(f, 'purchasedOn', 'Дата покупки не може бути в майбутньому.');
   if (f.elements.sellerNote.value.length > SELLER_MAX) return invalid(f, 'sellerNote', `Дані від продавця — до ${SELLER_MAX.toLocaleString('uk-UA')} символів.`);

@@ -6,7 +6,7 @@ import { $, esc, html, raw } from './dom.js';
 import { icon } from './icons.js';
 
 const stack = [];
-const FOCUSABLE = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button:not([disabled]),[href],input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 export function topLayer() {
   return stack.at(-1) ?? null;

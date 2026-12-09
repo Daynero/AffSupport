@@ -132,12 +132,14 @@ export function wireSeller(root) {
     const sep = ta.value && !ta.value.endsWith('\n') ? '\n\n' : ta.value ? '\n' : '';
     let add = `${sep}${head}\n${text.replace(/\r\n?/g, '\n').trim()}\n`;
     const room = SELLER_MAX - ta.value.length;
+    const full = `Поле заповнене: ${SELLER_MAX.toLocaleString('uk-UA')} символів`;
+    // the «— name —» line goes in whole, with at least some of the text
+    if (room < sep.length + head.length + 2) return toast(full, { tone: 'error' });
     let cut = false;
     if (add.length > room) {
-      add = add.slice(0, Math.max(0, room));
+      add = add.slice(0, room);
       cut = true;
     }
-    if (!add) return toast(`Текст обрізано до ${SELLER_MAX.toLocaleString('uk-UA')} символів`, { tone: 'error' });
     ta.value += add;
     ta.scrollTop = ta.scrollHeight;
     count();

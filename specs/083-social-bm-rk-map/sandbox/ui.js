@@ -183,7 +183,16 @@ const onSeg = (sel, fn) =>
     saveUi();
     renderAll();
   });
+// The hidden map refits when it comes back; its camera (zoom and pan) is
+// kept across «Таблиця ↔ Карта» and put back once the map has its size.
+let keptView = null;
 onSeg('#viewSeg', (d) => {
+  if (ui.view === 'map' && d.view !== 'map') keptView = map?.getView?.() ?? null;
+  if (d.view === 'map' && keptView && map?.setView) {
+    const v = keptView;
+    keptView = null;
+    requestAnimationFrame(() => requestAnimationFrame(() => map?.setView(v)));
+  }
   ui.view = d.view;
   app.signal('view_mode_changed', { view: ui.view });
 });
@@ -432,7 +441,7 @@ function about() {
       <li><span class="kbd">/</span> — пошук</li>
       <li><span class="kbd">Esc</span> — закрити</li>
       <li><span class="kbd">+</span> <span class="kbd">−</span> — масштаб</li>
-      <li><span class="kbd">0</span> — уся карта</li>
+      <li><span class="kbd">0</span> — вся карта</li>
       ${mapMod ? '' : html`<li class="muted">Карта не підключена.</li>`}
       ${AN.ready() ? '' : html`<li class="muted">Аналітика не підключена.</li>`}
     </ul>`,
