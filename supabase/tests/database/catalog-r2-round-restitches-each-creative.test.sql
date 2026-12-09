@@ -1,7 +1,7 @@
 begin;
-select plan(43);
+select plan(45);
 
--- 20261231761000 (production 2026-12-08, space «КАТАЛОГИ»): a person's update of an R2 catalog of
+-- 20261231830000 (production 2026-12-08, space «КАТАЛОГИ»): a person's update of an R2 catalog of
 -- three creatives with re-stitching on now re-stitches every creative. The member's computer makes
 -- one set per creative in the background, the round waits for their public copies, writes each
 -- creative's new videos over its rows (the swap) and ends «success» with the video replaced.
@@ -166,6 +166,15 @@ select pg_temp.round_variants('[0,1,2]', 3);
 -- 2. A person's round asks for them and waits -----------------------------------------------------
 select is(public.run_team_catalog_update_now(pg_temp.team(), array[pg_temp.catalog()]), 1, 'a person runs the update');
 select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), true, 'the round re-stitches each creative');
+update public.team_catalog_update_attempts set profile_snapshot = profile_snapshot || '{"growProducts":true}'
+ where attempt_id = (pg_temp.attempt()).attempt_id;
+select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), false,
+ 'a round that adds products keeps its lane (its new rows come from the growth recipe)');
+update public.team_catalog_update_attempts set profile_snapshot = profile_snapshot - 'growProducts'
+ where attempt_id = (pg_temp.attempt()).attempt_id;
+update public.team_catalog_update_profiles set grow_products = true where catalog_material_id = pg_temp.catalog();
+select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), false, 'so does one whose profile adds products');
+update public.team_catalog_update_profiles set grow_products = false where catalog_material_id = pg_temp.catalog();
 select private.queue_restitch_jobs(pg_temp.team());
 select is(pg_temp.live(), 3::bigint, 'a set is asked for each creative');
 select is(pg_temp.jobs(), 0::bigint, 'and no single spare (20261231760000)');

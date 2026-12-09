@@ -37,14 +37,16 @@
 -- 4. `private.catalog_video_r2_reconcile` leaves a catalog whose video a swap took over alone (it
 --    would republish the creatives' old videos), and the manager shows the sets' progress
 --    (`list_team_catalog_update_profiles`: 'preparing', then 'ready').
--- Drive spaces, scheduled rounds and a catalog of one video and one variation keep their paths.
+-- Drive spaces, scheduled rounds, rounds that add products and a catalog of one video and one
+-- variation keep their paths.
 --
 -- Each function is changed by exact replacement of one anchored fragment (marker
--- `20261231761000`), so a definition that moved under this migration fails loudly here. Applying
--- it twice changes nothing. Forward-only; ROLLBACK.md names the reverse steps.
+-- `20261231830000`), so a definition that moved under this migration fails loudly here. Applying
+-- it twice changes nothing. Numbered after 20261231810000 (applied to production 2026-12-09) so it
+-- applies in order after release 1.8.2. Forward-only; ROLLBACK.md names the reverse steps.
 begin;
 
-create function private.patch_function_1231761(p_function regprocedure, p_find text, p_replace text)
+create function private.patch_function_1231830(p_function regprocedure, p_find text, p_replace text)
 returns void language plpgsql set search_path = '' as $$
 declare d text; n integer;
 begin
@@ -52,7 +54,7 @@ begin
   -- Applied already: this very replacement is in the body (one function takes several).
   if pg_catalog.strpos(d, p_replace) > 0 then return; end if;
   n := (pg_catalog.length(d) - pg_catalog.length(pg_catalog.replace(d, p_find, ''))) / pg_catalog.length(p_find);
-  if n <> 1 then raise exception 'PATCH_1231761_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
+  if n <> 1 then raise exception 'PATCH_1231830_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
   execute pg_catalog.replace(d, p_find, p_replace);
 end $$;
 
@@ -203,7 +205,10 @@ returns boolean language sql stable security definer set search_path = '' as $$
       where item.catalog_material_id = p_catalog
         and attempt.trigger_kind in ('manual', 'retry')
         and attempt.result in ('running', 'unknown')
-        and coalesce((attempt.profile_snapshot ->> 'restitch')::boolean, profile.restitch))
+        and coalesce((attempt.profile_snapshot ->> 'restitch')::boolean, profile.restitch)
+        -- A round that adds products keeps its lane: its new rows come from the growth recipe
+        -- (20261231810000), and the round's worker swaps no video into a catalog that grows.
+        and not coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products, false))
     and exists (select 1 from private.catalog_r2_round_segments(p_catalog))
     and private.catalog_r2_round_actor(p_catalog) is not null;
 $$;
@@ -549,44 +554,44 @@ grant execute on function public.service_catalog_r2_slot_swap(uuid, text) to ser
 -- 5. Patched bodies ------------------------------------------------------------------------------------
 
 -- 5.1 The sets are asked for wherever the spares are.
-select private.patch_function_1231761(
+select private.patch_function_1231830(
   'private.queue_restitch_jobs(uuid)'::regprocedure,
   $find$  on conflict (catalog_material_id) do nothing;$find$,
   $repl$  on conflict (catalog_material_id) do nothing;
-  -- 20261231761000: a person's round of an R2 catalog no spare serves re-stitches each creative.
+  -- 20261231830000: a person's round of an R2 catalog no spare serves re-stitches each creative.
   if private.space_is_r2(p_team) then
     perform private.queue_catalog_r2_round_sets(item.catalog_material_id)
        from public.team_catalog_updater_items as item where item.team_id = p_team;
   end if;$repl$);
 
 -- 5.2 The member's computer is handed their variations after a creation's.
-select private.patch_function_1231761(
+select private.patch_function_1231830(
   'public.service_claim_space_catalog_variant(uuid,uuid,bytea,integer)'::regprocedure,
   $find$         join private.catalog_generation_intents i3 on i3.id = s3.catalog_intent_id$find$,
-  $repl$         left join private.catalog_generation_intents i3 on i3.id = s3.catalog_intent_id -- 20261231761000$repl$);
-select private.patch_function_1231761(
+  $repl$         left join private.catalog_generation_intents i3 on i3.id = s3.catalog_intent_id -- 20261231830000$repl$);
+select private.patch_function_1231830(
   'public.service_claim_space_catalog_variant(uuid,uuid,bytea,integer)'::regprocedure,
   $find$and s3.state = 'preparing' and i3.state not in ('canceled', 'registered')$find$,
-  $repl$and s3.state = 'preparing' and (i3.state not in ('canceled', 'registered') or s3.round_catalog_id is not null) -- 20261231761000$repl$);
-select private.patch_function_1231761(
+  $repl$and s3.state = 'preparing' and (i3.state not in ('canceled', 'registered') or s3.round_catalog_id is not null) -- 20261231830000$repl$);
+select private.patch_function_1231830(
   'public.service_claim_space_catalog_variant(uuid,uuid,bytea,integer)'::regprocedure,
   $find$  join private.catalog_generation_intents i on i.id = s2.catalog_intent_id$find$,
-  $repl$  left join private.catalog_generation_intents i on i.id = s2.catalog_intent_id -- 20261231761000: a round's set has none$repl$);
-select private.patch_function_1231761(
+  $repl$  left join private.catalog_generation_intents i on i.id = s2.catalog_intent_id -- 20261231830000: a round's set has none$repl$);
+select private.patch_function_1231830(
   'public.service_claim_space_catalog_variant(uuid,uuid,bytea,integer)'::regprocedure,
   $find$    and i.state not in ('canceled', 'registered')$find$,
-  $repl$    and (i.state not in ('canceled', 'registered') or s2.round_catalog_id is not null) -- 20261231761000$repl$);
-select private.patch_function_1231761(
+  $repl$    and (i.state not in ('canceled', 'registered') or s2.round_catalog_id is not null) -- 20261231830000$repl$);
+select private.patch_function_1231830(
   'public.service_claim_space_catalog_variant(uuid,uuid,bytea,integer)'::regprocedure,
   $find$  order by s2.created_at, s2.id, v2.ordinal$find$,
-  $repl$  order by s2.round_catalog_id is not null, s2.created_at, s2.id, v2.ordinal -- 20261231761000: creations first$repl$);
+  $repl$  order by s2.round_catalog_id is not null, s2.created_at, s2.id, v2.ordinal -- 20261231830000: creations first$repl$);
 
 -- 5.3 A round's output is used by its catalog from the first byte.
-select private.patch_function_1231761(
+select private.patch_function_1231830(
   'private.space_catalog_variant_finalized(uuid,uuid)'::regprocedure,
   $find$    perform private.space_material_ref_sync(p_material);$find$,
   $repl$    perform private.space_material_ref_sync(p_material);
-    -- 20261231761000: a round's re-stitch gets its public copy now.
+    -- 20261231830000: a round's re-stitch gets its public copy now.
     perform private.catalog_r2_round_output_used(variant_set.round_catalog_id, variant_set.team_id,
               variant_set.actor_id, p_material)
        from private.space_catalog_variants as variant
@@ -595,29 +600,29 @@ select private.patch_function_1231761(
         and variant_set.catalog_material_id is null and variant_set.state = 'preparing';$repl$);
 
 -- 5.4 A person's round waits for them, at most an hour after it was asked for.
-select private.patch_function_1231761(
+select private.patch_function_1231830(
   'private.claim_catalog_updater_items(text,integer,integer)'::regprocedure,
   $find$        or private.catalog_r2_spare_unserved(item.catalog_material_id) -- 20261231760000: no spare would serve it$find$,
   $repl$        or (private.catalog_r2_spare_unserved(item.catalog_material_id) -- 20261231760000: no spare would serve it
-            -- 20261231761000: unless the round re-stitches each creative and those are not ready yet.
+            -- 20261231830000: unless the round re-stitches each creative and those are not ready yet.
             and (not private.catalog_r2_round_sets_wanted(item.catalog_material_id)
                  or private.catalog_r2_round_sets_ready(item.catalog_material_id)
                  or item.round_due_at <= clock_timestamp() - interval '1 hour'))$repl$);
 
 -- 5.5 The publication gate lets such a round write the video column.
-select private.patch_function_1231761(
+select private.patch_function_1231830(
   'public.service_catalog_publication_allows_legacy_write(uuid)'::regprocedure,
   $find$  or private.catalog_r2_spare_takes_video(p_catalog);$find$,
   $repl$  or private.catalog_r2_spare_takes_video(p_catalog)
-  -- 20261231761000: a person's round of an R2 catalog with each creative re-stitched.
+  -- 20261231830000: a person's round of an R2 catalog with each creative re-stitched.
   or private.catalog_r2_round_sets_take_video(p_catalog);$repl$);
 
 -- 5.6 Its write is an ordinary one; the swap is marked as being written.
-select private.patch_function_1231761(
+select private.patch_function_1231830(
   'public.service_begin_catalog_update_write(uuid,text,uuid,text,integer,uuid,integer,jsonb)'::regprocedure,
   $find$           and private.catalog_r2_spare_takes_video(p_item)) then return false;end if;$find$,
   $repl$           and private.catalog_r2_spare_takes_video(p_item))
-  -- 20261231761000: the round that writes each creative's re-stitches (or keeps the cells).
+  -- 20261231830000: the round that writes each creative's re-stitches (or keeps the cells).
   and not (private.catalog_r2_round_sets_take_video(p_item)
            and (p_swapped_copy is null or exists (
              select 1 from private.catalog_r2_slot_swaps as swap
@@ -632,10 +637,10 @@ select private.patch_function_1231761(
  end if;$repl$);
 
 -- 5.7 It completes as an ordinary round; then the swap is confirmed.
-select private.patch_function_1231761(
+select private.patch_function_1231830(
   'public.service_complete_catalog_update(uuid,text,integer,uuid,integer,jsonb)'::regprocedure,
   $find$ native:=exists(select 1 from private.catalog_update_reconciliations where catalog_material_id=p_item and settings_snapshot->>'_nativeNonVideoWrite'='1');$find$,
-  $repl$ -- 20261231761000: a slot swap is no spare.
+  $repl$ -- 20261231830000: a slot swap is no spare.
  if p_swapped_copy is not null and exists (
    select 1 from private.catalog_r2_slot_swaps as swap
    where swap.id = p_swapped_copy and swap.catalog_material_id = p_item) then
@@ -646,22 +651,22 @@ select private.patch_function_1231761(
  native:=exists(select 1 from private.catalog_update_reconciliations where catalog_material_id=p_item and settings_snapshot->>'_nativeNonVideoWrite'='1');$repl$);
 
 -- 5.8 The reconciliation leaves a catalog whose video a swap took over alone.
-select private.patch_function_1231761(
+select private.patch_function_1231830(
   'private.catalog_video_r2_reconcile(uuid,boolean)'::regprocedure,
   $find$ if private.catalog_r2_spare_owns_video(p_catalog) then return 'none'; end if;$find$,
   $repl$ if private.catalog_r2_spare_owns_video(p_catalog) then return 'none'; end if;
- -- 20261231761000: so has a round that re-stitched each creative.
+ -- 20261231830000: so has a round that re-stitched each creative.
  if exists(select 1 from private.catalog_r2_slot_swaps w where w.catalog_material_id=p_catalog and w.state='confirmed') then return 'none'; end if;$repl$);
 
 -- 5.9 The manager shows the sets' progress.
-select private.patch_function_1231761(
+select private.patch_function_1231830(
   'public.list_team_catalog_update_profiles(uuid)'::regprocedure,
   $find$           case when spare.status is not null then spare.status$find$,
   $repl$           case when spare.status is not null then spare.status
-           -- 20261231761000: each creative's re-stitches of an R2 catalog.
+           -- 20261231830000: each creative's re-stitches of an R2 catalog.
            when private.catalog_r2_round_sets_status(profile.catalog_material_id) is not null
              then private.catalog_r2_round_sets_status(profile.catalog_material_id)$repl$);
 
-drop function private.patch_function_1231761(regprocedure, text, text);
+drop function private.patch_function_1231830(regprocedure, text, text);
 
 commit;
