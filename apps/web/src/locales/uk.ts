@@ -3230,6 +3230,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Запис таблиці ще не підтверджено. Автоматично перевіряємо, що збережено; повторний запуск заблокований, щоб не застосувати зміни двічі.',
   catalogRunPreparingVideo: 'Готуємо відео для заміни…',
   catalogSpareVideoReady: 'Відео готове до наступного оновлення',
+  catalogRunVideoOnUpdate:
+    'Відео перешивається під час оновлення, приблизно 10 хв. Комп’ютер із Soty має не засинати',
   catalogRunVideoNotPrepared: 'Відео ще не підготовлене',
   catalogRunVideoWaiting: 'Очікуємо підготовку відео…',
   catalogBackgroundStalled:
