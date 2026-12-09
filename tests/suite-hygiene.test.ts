@@ -29,6 +29,12 @@ const SLEEP_IS_THE_POINT: Record<string, string> = {
   'catalog-image-sharing.test.ts':
     'fake provider latency proves bounded concurrency, wave duration and receipt draining',
   'catalog-sync.test.ts': 'a staggered delay that is the ordering assertion',
+  'catalog-video-r2-permit.test.ts':
+    'readbacks that hold the lane for a while — one at a time, in arrival order, is the assertion',
+  'launch-recovery.test.ts':
+    'an execution that takes time, so that the peak of generations run at once is the assertion',
+  'quick-catalog-admission.test.ts':
+    'a claim that takes time, so that two lanes overlapping within the product budget is the assertion',
   'restitch-multi-variation-reuse.test.ts':
     'a stub tool that holds two variations in the body build at once to prove they share one',
   'restitch-outage-converge.test.ts': 'fake-clock outage windows that are the scenario under test',
