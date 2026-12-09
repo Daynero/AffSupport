@@ -9,13 +9,10 @@ import { icon } from './icons.js';
 import { modal, toast } from './overlay.js';
 import * as M from './model.js';
 import { combo, wireCombos } from './combo.js';
-import { sellerField, wireSeller, SELLER_MAX } from './seller.js';
+import { sellerField, wireSeller } from './seller.js';
 
 // Name rules (CONTRACT.md v1.1): a social is 1–40 characters without «[ ]»
 // and unique in the space; an RK name is its cabinet ID — 1–64, no spaces.
-const NAME_MAX = 120;
-const SOCIAL_MAX = 40;
-const RK_MAX = 64;
 
 export const field = (label, control, { id = '', wide = false } = {}) =>
   html`<label class="field ${wide ? 'is-wide' : ''}" ${raw(id ? `for="${id}"` : '')}><span class="field-label">${label}</span>${control}</label>`;
@@ -30,14 +27,14 @@ export function invalid(form, name, msg) {
   }
   return msg;
 }
-function checkName(form, max = NAME_MAX, what = 'назву') {
+function checkName(form, max = M.LIMITS.name, what = 'назву') {
   const v = form.elements.name.value.trim();
   if (!v) return invalid(form, 'name', `Вкажіть ${what}. З одних пробілів назва не складається.`);
   if (v.length > max) return invalid(form, 'name', `Задовго: ${v.length} символів, можна до ${max}.`);
   return null;
 }
 function checkSocialName(form, s, exceptId) {
-  const e = checkName(form, SOCIAL_MAX);
+  const e = checkName(form, M.LIMITS.socialName);
   if (e) return e;
   const v = form.elements.name.value.trim();
   if (/[[\]]/.test(v)) return invalid(form, 'name', 'Назва соца не може містити «[» чи «]» — ними задачі позначають соц.');
@@ -45,13 +42,13 @@ function checkSocialName(form, s, exceptId) {
   return null;
 }
 function checkRkId(form) {
-  const e = checkName(form, RK_MAX, 'ID кабінету');
+  const e = checkName(form, M.LIMITS.rkName, 'ID кабінету');
   if (e) return e;
   if (/\s/.test(form.elements.name.value.trim())) return invalid(form, 'name', 'ID кабінету — без пробілів.');
   return null;
 }
-const nameInput = (value = '', placeholder = '', max = NAME_MAX, cls = '') =>
-  html`<input name="name" class="input ${cls}" maxlength="${max + 20}" value="${value}" placeholder="${placeholder}" autocomplete="off" spellcheck="false" autofocus required>`;
+const nameInput = (value = '', placeholder = '', max = M.LIMITS.name, cls = '') =>
+  html`<input name="name" class="input ${cls}" maxlength="${max}" value="${value}" placeholder="${placeholder}" autocomplete="off" spellcheck="false" autofocus required>`;
 const noteInput = (v) => field('Нотатка', html`<textarea name="note" class="input" rows="2" placeholder="Необов'язково">${v ?? ''}</textarea>`, { wide: true });
 function checkMoney(f, name, what) {
   const e = M.moneyIssue(f.elements[name]?.value, what);
@@ -90,7 +87,7 @@ export async function socialForm(app, social = null) {
     title: social ? 'Змінити соц' : 'Новий соц',
     form: true,
     body: html`<div class="form-grid">
-      ${field('Назва', nameInput(social?.name, 'Напр. Соц Олена', SOCIAL_MAX))}
+      ${field('Назва', nameInput(social?.name, 'Напр. Соц Олена', M.LIMITS.socialName))}
       ${noteInput(social?.note)}
     </div>`,
     actions: [
@@ -112,12 +109,11 @@ export async function socialForm(app, social = null) {
 }
 
 // ---------------------------------------------------------------- BM
-const BM_ID_MAX = 64;
 function checkBmId(form, s, selfId) {
   const v = form.elements.externalId.value.trim();
   if (!v) return invalid(form, 'externalId', 'Вкажіть ID БМ.');
   if (/\s/.test(v)) return invalid(form, 'externalId', 'ID БМ без пробілів.');
-  if ([...v].length > BM_ID_MAX) return invalid(form, 'externalId', `Задовгий ID: до ${BM_ID_MAX} символів.`);
+  if ([...v].length > M.LIMITS.bmId) return invalid(form, 'externalId', `Задовгий ID: до ${M.LIMITS.bmId} символів.`);
   const twin = s.bms.find((b) => b.id !== selfId && (b.externalId || '').toLowerCase() === v.toLowerCase());
   if (twin || M.sel.bmIdTaken?.(s, v, selfId)) return invalid(form, 'externalId', `БМ з ID ${v} уже є${twin ? ` в ${M.sel.social(s, twin.displaySocialId)?.name}` : ''}.`);
   return null;
@@ -177,7 +173,7 @@ export async function bmForm(app, bm = null, preset = {}) {
     title: bm ? `Змінити ${M.bmSay(bm)}` : 'Новий БМ',
     form: true,
     body: html`<div class="form-grid">
-      ${field('ID БМ', html`<input name="externalId" class="input mono" value="${bm?.externalId ?? ''}" placeholder="Повний ID БМ" maxlength="${BM_ID_MAX}" autofocus autocomplete="off" spellcheck="false">`)}
+      ${field('ID БМ', html`<input name="externalId" class="input mono" value="${bm?.externalId ?? ''}" placeholder="Повний ID БМ" maxlength="${M.LIMITS.bmId}" autofocus autocomplete="off" spellcheck="false">`)}
       ${field('Назва', nameInput(bm?.name, "Необов'язково"))}
       ${bm ? '' : field('Соц', combo({ name: 'socialId', items: socials.map((x) => ({ value: x.id, label: x.name, hint: x.accessState === 'selfie' ? 'селфі' : '' })), value: home, placeholder: 'Виберіть соц', label: 'Соц' }), { wide: true })}
       ${bm || socials.length < 2 ? '' : html`<fieldset class="field is-wide"><legend class="field-label">Резервний доступ у</legend>${socialPick('shareWith', socials)}</fieldset>`}
@@ -197,7 +193,7 @@ export async function bmForm(app, bm = null, preset = {}) {
       const e = checkBmId(f, s, bm?.id);
       if (e) return e;
       const n = f.elements.name.value.trim();
-      return n.length > NAME_MAX ? invalid(f, 'name', `Задовго: ${n.length} символів, можна до ${NAME_MAX}.`) : null;
+      return n.length > M.LIMITS.name ? invalid(f, 'name', `Задовго: ${n.length} символів, можна до ${M.LIMITS.name}.`) : null;
     },
     submit(f) {
       const v = readForm(f);
@@ -233,7 +229,7 @@ export async function rkForm(app, rk = null, preset = {}) {
     title: rk ? 'Змінити РК' : 'Новий РК',
     form: true,
     body: html`<div class="form-grid">
-      ${field('ID РК', nameInput(rk?.name, 'Повний ID РК', RK_MAX, 'mono'))}
+      ${field('ID РК', nameInput(rk?.name, 'Повний ID РК', M.LIMITS.rkName, 'mono'))}
       ${rk ? '' : field('Скільки', html`<input name="count" class="input input-num" type="number" min="1" max="100" step="1" value="1">`)}
       ${rk ? '' : field('Де лежить', placeCombo(s, cur), { wide: true })}
       ${rk ? '' : field('Баланс', affix(html`<input name="balance" class="input input-num" inputmode="decimal" placeholder="0.00" autocomplete="off">`, 'USD'))}
@@ -408,7 +404,7 @@ function validatePurchase(f) {
     if (!Number.isInteger(v) || v < 0 || v > 3650) return invalid(f, 'warrantyDays', 'Гарантія — ціле число днів від 0 до 3650.');
   }
   if (f.elements.purchasedOn.value && f.elements.purchasedOn.value > today()) return invalid(f, 'purchasedOn', 'Дата покупки не може бути в майбутньому.');
-  if (f.elements.sellerNote.value.length > SELLER_MAX) return invalid(f, 'sellerNote', `Дані від продавця — до ${SELLER_MAX.toLocaleString('uk-UA')} символів.`);
+  if (f.elements.sellerNote.value.length > M.LIMITS.sellerNote) return invalid(f, 'sellerNote', `Дані від продавця — до ${M.LIMITS.sellerNote.toLocaleString('uk-UA')} символів.`);
   return null;
 }
 // Contract fields (v1.6); a new shop or type goes by name and the store

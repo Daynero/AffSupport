@@ -9,8 +9,10 @@
 import { html } from './dom.js';
 import { icon } from './icons.js';
 import { toast } from './overlay.js';
+import * as M from './model.js';
 
-export const SELLER_MAX = 20000;
+// the store's limit (LIMITS.sellerNote, 20 000), read when used
+const SELLER_MAX = () => M.LIMITS.sellerNote;
 const COUNTER_FROM = 18000;
 const FILE_MAX = 10 * 1024 * 1024;
 const TEXT_EXT = /\.(txt|md|csv|tsv|json|html?|xml|log)$/i;
@@ -45,7 +47,7 @@ export function sellerField(value = '') {
   return html`<div class="field is-wide seller" data-seller>
     <label class="field-label" for="sellerNote">Дані від продавця</label>
     <div class="seller-box">
-      <textarea id="sellerNote" name="sellerNote" class="input seller-text" rows="6" maxlength="${SELLER_MAX}" spellcheck="false">${value}</textarea>
+      <textarea id="sellerNote" name="sellerNote" class="input seller-text" rows="6" maxlength="${SELLER_MAX()}" spellcheck="false">${value}</textarea>
       <div class="seller-drop">
         <span class="muted small">${icon('upload', 16)} Перетягніть або вставте файл</span>
         <button type="button" class="btn btn-sm btn-ghost" data-seller-file>Додати файл</button>
@@ -130,8 +132,8 @@ export function wireSeller(root) {
   const count = () => {
     const n = ta.value.length;
     counter.hidden = n < COUNTER_FROM;
-    counter.textContent = `${n.toLocaleString('uk-UA')} / ${SELLER_MAX.toLocaleString('uk-UA')}`;
-    counter.classList.toggle('text-warning', n >= SELLER_MAX);
+    counter.textContent = `${n.toLocaleString('uk-UA')} / ${SELLER_MAX().toLocaleString('uk-UA')}`;
+    counter.classList.toggle('text-warning', n >= SELLER_MAX());
   };
   ta.addEventListener('input', count);
   count();
@@ -140,8 +142,8 @@ export function wireSeller(root) {
     const head = `— ${name} —`;
     const sep = ta.value && !ta.value.endsWith('\n') ? '\n\n' : ta.value ? '\n' : '';
     let add = `${sep}${head}\n${text.replace(/\r\n?/g, '\n').trim()}\n`;
-    const room = SELLER_MAX - ta.value.length;
-    const full = `Поле заповнене: ${SELLER_MAX.toLocaleString('uk-UA')} символів`;
+    const room = SELLER_MAX() - ta.value.length;
+    const full = `Поле заповнене: ${SELLER_MAX().toLocaleString('uk-UA')} символів`;
     // the «— name —» line goes in whole, with at least some of the text
     if (room < sep.length + head.length + 2) return toast(full, { tone: 'error' });
     let cut = false;
@@ -153,7 +155,7 @@ export function wireSeller(root) {
     ta.scrollTop = ta.scrollHeight;
     count();
     ta.dispatchEvent(new Event('input', { bubbles: true }));
-    if (cut) toast(`Текст обрізано до ${SELLER_MAX.toLocaleString('uk-UA')} символів`);
+    if (cut) toast(`Текст обрізано до ${SELLER_MAX().toLocaleString('uk-UA')} символів`);
   }
 
   async function take(files) {

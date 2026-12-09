@@ -10,7 +10,7 @@ export let REASON_LABEL = {};
 export let STATE_LABEL = {};
 // Text limits as the store checks them (CONTRACT); the store's own when it
 // exports them, so a field's maxlength and the error say one number.
-export let LIMITS = { runText: 300, markText: 300, order: 300, sellerNote: 20000 };
+export let LIMITS = { name: 120, socialName: 40, rkName: 64, bmId: 64, note: 1000, runText: 300, markText: 300, order: 300, sellerNote: 20000 };
 export function bind(mod) {
   sel = mod.sel;
   if (mod.LIMITS) LIMITS = { ...LIMITS, ...mod.LIMITS };
