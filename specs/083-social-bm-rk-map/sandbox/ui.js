@@ -255,6 +255,7 @@ $('#moreBtn').addEventListener('click', async (e) => {
       { label: 'Магазини…', icon: 'store', value: 'shops' },
       '-',
       { label: 'Експорт JSON', icon: 'download', value: 'export', disabled: M.sel.isEmpty(s) },
+      { label: 'Копіювати JSON', icon: 'copy', value: 'copy', disabled: M.sel.isEmpty(s) },
       { label: 'Імпорт JSON…', icon: 'upload', value: 'import' },
       '-',
       { label: 'Очистити все…', icon: 'trash', value: 'reset', danger: true, disabled: M.sel.isEmpty(s) },
@@ -265,7 +266,8 @@ $('#moreBtn').addEventListener('click', async (e) => {
   if (v === 'small' || v === 'reference' || v === 'big') loadDemo(v);
   if (v === 'shops') F.shopsDialog(app);
   if (v === 'export') exportJSON();
-  if (v === 'import') $('#importFile').click();
+  if (v === 'copy') copyJSON();
+  if (v === 'import') importDialog();
   if (v === 'reset') A.resetAll(app);
   if (v === 'about') about();
 });
@@ -290,17 +292,131 @@ async function loadDemo(kind = 'small') {
   app.done(store.undoLabel() ?? 'Демо-дані завантажено');
 }
 
+// ---------------------------------------------------------------- export / import
+// Inside a sandboxed frame (the published claude.ai page) the browser blocks
+// downloads silently, so there the export opens the JSON as text to copy.
+const FRAMED = (() => {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+})();
+const sizeOf = (text) => (text.length < 1024 ? `${text.length} Б` : `${Math.round(text.length / 1024)} КБ`);
+
 function exportJSON() {
-  const blob = new Blob([store.exportJSON()], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `soty-083-sandbox-${today()}.json`;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  toast('Експорт збережено у файл');
+  const text = store.exportJSON();
+  if (!FRAMED) {
+    try {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      a.download = `soty-083-sandbox-${today()}.json`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      toast('Експорт збережено у файл');
+      return;
+    } catch {
+      /* fall through to the text */
+    }
+  }
+  exportDialog(text, FRAMED ? 'Тут браузер не дає завантажити файл. Скопіюйте JSON і збережіть у будь-якому текстовому файлі — або вставте одразу в «Імпорт JSON» в іншому браузері.' : 'Файл не вдалось завантажити. Скопіюйте JSON нижче.');
 }
+
+/** Clipboard from the click handler; a frame without clipboard rights falls
+ * back to a selected textarea and execCommand. */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.className = 'sr-only';
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
+}
+
+async function copyJSON() {
+  const text = store.exportJSON();
+  if (await copyText(text)) return toast(`JSON скопійовано (${sizeOf(text)}). Вставте його в «Імпорт JSON».`);
+  exportDialog(text, 'Браузер не дав скопіювати автоматично. Виділіть текст нижче й скопіюйте (⌘C / Ctrl+C).');
+}
+
+function exportDialog(text, note) {
+  return modal({
+    title: 'Експорт JSON',
+    sub: sizeOf(text),
+    wide: true,
+    body: html`<p class="muted">${note}</p><textarea class="input mono json-box" readonly rows="12" spellcheck="false" aria-label="Дані пісочниці в JSON">${text}</textarea>`,
+    actions: [
+      { label: 'Закрити', kind: 'ghost', value: null },
+      { label: 'Копіювати', kind: 'primary', value: 'copy' },
+    ],
+    onMount(el, { setError }) {
+      const box = el.querySelector('.json-box');
+      box.addEventListener('focus', () => box.select());
+      const btn = el.querySelector('footer [data-i="1"]');
+      // copying keeps the dialog open: the text stays at hand if it failed
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        box.select();
+        const ok = await copyText(text);
+        setError(ok ? '' : 'Не вдалось скопіювати. Текст виділено — натисніть ⌘C / Ctrl+C.');
+        if (ok) {
+          btn.textContent = 'Скопійовано';
+          setTimeout(() => (btn.textContent = 'Копіювати'), 2000);
+        }
+      });
+    },
+  });
+}
+
+function importDone(res, from) {
+  panel.close();
+  const c = res?.counts ?? {};
+  app.done(`Імпортовано з ${from}: ${count(c.socials ?? 0, 'соц', 'соци', 'соців')}, ${count(c.bms ?? 0, 'БМ', 'БМ', 'БМ')}, ${count(c.rks ?? 0, 'РК', 'РК', 'РК')}`);
+}
+const importFailText = (err) => `${err.message}${err?.details?.length ? ` ${err.details.slice(0, 3).join('; ')}${err.details.length > 3 ? '…' : ''}` : ''} Дані не змінено.`;
+
+// a file picked from the import dialog closes it on success
+let closeImportDialog = null;
+async function importDialog() {
+  const res = await modal({
+    title: 'Імпорт JSON',
+    wide: true,
+    form: true,
+    body: html`<p class="muted">Дані з експорту цієї пісочниці. Імпорт замінить усе, що зараз тут; скасувати можна в тості.</p>
+      <p><button type="button" class="btn btn-secondary" data-file>${icon('upload', 18)} Вибрати файл…</button></p>
+      ${F.field('Або вставте JSON', html`<textarea name="json" class="input mono json-box" rows="10" spellcheck="false" autocomplete="off" placeholder="{ … }"></textarea>`, { wide: true })}`,
+    actions: [
+      { label: 'Скасувати', kind: 'ghost', value: null },
+      { label: 'Імпортувати', kind: 'primary', submit: true, value: 'go' },
+    ],
+    validate: (f) => (f.elements.json.value.trim() ? null : F.invalid(f, 'json', 'Вставте JSON або виберіть файл.')),
+    submit: (f) => store.importJSON(f.elements.json.value),
+    onMount(el, { close }) {
+      el.querySelector('[data-file]').addEventListener('click', () => {
+        closeImportDialog = close;
+        $('#importFile').click();
+      });
+    },
+  });
+  closeImportDialog = null;
+  if (res?.result) importDone(res.result, 'вставленого тексту');
+}
+
 $('#importFile').addEventListener('change', async (e) => {
   const f = e.target.files?.[0];
   e.target.value = '';
@@ -309,13 +425,12 @@ $('#importFile').addEventListener('change', async (e) => {
   try {
     res = store.importJSON(await f.text());
   } catch (err) {
-    const more = err?.details?.length ? ` ${err.details.slice(0, 3).join('; ')}${err.details.length > 3 ? '…' : ''}` : '';
-    toast(`Імпорт не вдався: ${err.message}${more} Дані не змінено.`, { tone: 'error', ms: 10000 });
+    toast(`Імпорт не вдався: ${importFailText(err)}`, { tone: 'error', ms: 10000 });
     return;
   }
-  panel.close();
-  const c = res?.counts ?? {};
-  app.done(`Імпортовано з «${f.name}»: ${count(c.socials ?? 0, 'соц', 'соци', 'соців')}, ${count(c.bms ?? 0, 'БМ', 'БМ', 'БМ')}, ${count(c.rks ?? 0, 'РК', 'РК', 'РК')}`);
+  closeImportDialog?.(null);
+  closeImportDialog = null;
+  importDone(res, `«${f.name}»`);
 });
 
 function about() {
@@ -512,7 +627,7 @@ $('#empty').addEventListener('click', (e) => {
   if (!b) return;
   if (b.dataset.ob === 'social') F.socialForm(app);
   if (b.dataset.ob === 'demo') loadDemo('small');
-  if (b.dataset.ob === 'import') $('#importFile').click();
+  if (b.dataset.ob === 'import') importDialog();
 });
 
 // ---------------------------------------------------------------- render
@@ -547,7 +662,11 @@ store.subscribe((ch) => {
     if (!ch.ok) toast('Не вдалось зберегти в браузері. Зробіть експорт, щоб не втратити зміни.', { tone: 'error', action: 'Експорт', onAction: exportJSON, ms: 12000 });
     return;
   }
-  if (ch.type === 'external') $('#staleBar').hidden = false;
+  if (ch.type === 'external') {
+    // the store names the writing page when it is another one (CONTRACT v1.3)
+    $('#staleBar span').textContent = `${ch.label || 'Дані змінено в іншій вкладці'} — показано новий стан. Скасування з цієї вкладки очищено.`;
+    $('#staleBar').hidden = false;
+  }
   // Highlights from an analytics row may point at deleted records.
   if (ui.hlIds.size && ch.type !== 'action') {
     ui.hl = null;
