@@ -715,6 +715,14 @@ function defaultStorage() {
   }
 }
 
+// JSON with object keys sorted: two snapshots with the same data compare equal
+// whatever order their fields were written in.
+function canonical(v) {
+  if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}';
+  return JSON.stringify(v ?? null);
+}
+
 export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clock = () => new Date(), listenStorage = true } = {}) {
   let state = emptyState();
   let undoStack = [];
@@ -742,6 +750,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       return;
     }
     if (!text) return;
+    lastText = text;
     try {
       const obj = JSON.parse(text);
       const res = normalize(obj.state ?? {});
@@ -755,10 +764,15 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       persist = { ok: false, at: null, error: 'Збережені дані пошкоджені. Почато з порожнього стану, копію збережено.' };
     }
   }
+  let lastText = null; // what this store last wrote or read under `key`
+  // Who wrote a snapshot: lets another tab say where a change came from.
+  const writer = { tab: Math.random().toString(36).slice(2, 10), page: typeof location !== 'undefined' ? location.pathname + location.search : '' };
   function write() {
     if (!storage) return;
     try {
-      storage.setItem(key, JSON.stringify({ format: FORMAT, schema: SCHEMA, savedAt: clock().toISOString(), state }));
+      const text = JSON.stringify({ format: FORMAT, schema: SCHEMA, savedAt: clock().toISOString(), writer, state });
+      lastText = text;
+      storage.setItem(key, text);
       const was = persist.ok;
       persist = { ok: true, at: clock().toISOString(), error: null };
       if (!was) emit({ type: 'persist', ok: true, label: 'Збережено' });
@@ -917,6 +931,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
   const BLANK_PURCHASE = { shopId: null, priceCents: null, currency: null, url: '', purchasedOn: null, orderRef: '', warrantyDays: null, accountTypeId: null, note: '' };
   // Toasts name a cabinet the way the map does: the short form of its ID.
   function targetName(d, t) {
+    if (!t || typeof t !== 'object' || !Object.hasOwn(KIND_TABLE, t.kind) || typeof t.id !== 'string') fail('INVALID_VALUE', 'Ціль покупки — { kind: "social" | "bm" | "rk", id }.');
     const r = must(d, KIND_TABLE[t.kind], t.id);
     return t.kind === 'rk' ? rkShort(r) : r.name;
   }
@@ -1328,6 +1343,7 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
       d.label = `${name} вийшов із партії`;
     }),
     createBatch: act('createBatch', 2, (d, targets, fields = {}) => {
+      if (!Array.isArray(targets)) fail('INVALID_VALUE', 'Партія — це список цілей { kind, id }.');
       const uniq = [];
       for (const t of targets || []) if (!uniq.some((u) => u.kind === t.kind && u.id === t.id)) uniq.push({ kind: t.kind, id: t.id });
       if (uniq.length < 2) fail('BATCH_TOO_SMALL');
@@ -1546,23 +1562,35 @@ export function createStore({ storage = defaultStorage(), key = STORAGE_KEY, clo
   readStored();
 
   if (listenStorage && typeof window !== 'undefined' && storage === defaultStorage()) {
+    // Only another tab or window of this origin can fire this event (never the
+    // writer itself). A snapshot equal to ours changes nothing: no banner, and
+    // the undo history stays.
     window.addEventListener('storage', (e) => {
-      if (e.key !== key) return;
+      if (e.key !== key || (e.storageArea && e.storageArea !== storage)) return;
+      if (e.newValue != null && e.newValue === lastText) return;
       const prev = state;
       let next = emptyState();
+      let from = null;
       if (e.newValue) {
         try {
-          const res = normalize(JSON.parse(e.newValue).state ?? {});
+          const obj = JSON.parse(e.newValue);
+          from = obj.writer && typeof obj.writer === 'object' ? { tab: String(obj.writer.tab ?? ''), page: String(obj.writer.page ?? '') } : null;
+          if (from && from.tab === writer.tab) return;
+          const res = normalize(obj.state ?? {});
           if (!res.state) return;
           next = res.state;
         } catch {
           return;
         }
       }
+      lastText = e.newValue;
+      if (canonical(next) === canonical(prev)) return;
       state = next;
       undoStack = [];
       redoStack = [];
-      emit({ type: 'external', action: 'external', label: 'Дані змінено в іншій вкладці', touched: allTouched(prev, next), state: next, prev });
+      const elsewhere = from && from.page && from.page !== writer.page ? ` (${from.page})` : '';
+      if (typeof console !== 'undefined') console.info(`[store] Дані змінила інша вкладка${elsewhere || ''}.`, from ?? { page: 'невідомо — запис без підпису (старий store.js?)' });
+      emit({ type: 'external', action: 'external', label: `Дані змінено в іншій вкладці${elsewhere}`, writer: from, touched: allTouched(prev, next), state: next, prev });
     });
   }
 
@@ -1579,9 +1607,15 @@ function buildDemo(size, now) {
   const s = { schema: SCHEMA };
   for (const t of TABLES) s[t] = [];
   const dayMs = 86400000;
+  // Moments planned from half an hour ago to the end of today are squeezed,
+  // in order, into the half hour before `now`: demo history never lies in the
+  // future, and an action made right after loading is the newest record.
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+  const edge = now.getTime() - 30 * 60000;
   const at = (daysAgo, hour = 10) => {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, hour, Math.floor(rnd() * 59));
-    return d.toISOString();
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, hour, Math.floor(rnd() * 59)).getTime();
+    const t = d < edge ? d : edge + ((d - edge) / Math.max(1, endOfToday - edge)) * 29 * 60000;
+    return new Date(Math.floor(t)).toISOString();
   };
   const day = (daysAgo) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo));
   let n = 0;
@@ -1802,4 +1836,15 @@ function buildDemo(size, now) {
 
 /* ------------------------------------------------------- default instance */
 
-export const store = createStore();
+// `?store=phone` in the page address keeps that page's data apart
+// (key `soty.083.sandbox.phone`): a phone frame or a test page next to the
+// sandbox then neither overwrites its data nor raises its «інша вкладка» notice.
+function keyFromUrl() {
+  try {
+    const name = new URLSearchParams(globalThis.location?.search ?? '').get('store');
+    return name && /^[a-z0-9-]{1,32}$/i.test(name) ? `${STORAGE_KEY}.${name}` : STORAGE_KEY;
+  } catch {
+    return STORAGE_KEY;
+  }
+}
+export const store = createStore({ key: keyFromUrl() });
