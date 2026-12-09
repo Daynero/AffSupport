@@ -5204,6 +5204,16 @@ functions at marked seams (`20261231830000`): `private.queue_restitch_jobs`,
 4. The two columns may stay. A catalog whose round already swapped keeps its new videos, sets and
    copies: nothing writes the old ones back.
 
+## 20261231860000 — a deleted launch does not open by its address
+
+Patches one function at a marked seam (`20261231860000`): `private.get_launch_pre_assignment`,
+the innermost body of `public.get_launch`, reads the launch only when `archived_at is null`, so a
+deleted launch (and any result of it) is refused NOT_FOUND. Undo: put the seam back — replace the
+fragment that carries `20261231860000` by the one the migration found, in the body as it is now,
+refusing when it is not found exactly once. The script is
+`/Volumes/LaCie/DevData/Soty/fleur/kingsley-get-launch-860000/rollback-20261231860000.sql`.
+Nothing else: the migration writes no rows, and no edge or web build depends on it.
+
 ## 20261231840000 — a growing round of an R2 catalog of one creative re-stitches too
 
 Patches one function of `20261231830000` at a marked seam (`20261231840000`):
