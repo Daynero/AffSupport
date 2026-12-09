@@ -57,6 +57,19 @@ export const DEFERRED_FAST_GATES = Object.freeze({
 export const STATIC_GATE_COMMAND = Object.freeze(['scripts/verify-all.mjs', '--form=fast', '--gates=static']);
 
 /**
+ * How long gate:static may run: a guard against a hang, not a budget.
+ *
+ * `--gates=static` is seed plus the static phase -- format, lint, typecheck,
+ * the design fences, audit, migrations -- about 5 minutes on the release Mac;
+ * the suite is not in it (see {@link DEFERRED_FAST_GATES}). Four times that
+ * leaves room for a loaded machine and a cold USB disk. It was 30 minutes
+ * while the command ran the suite by mistake, which takes about 50 here, so
+ * the bound was being raised to fit the wrong work. Do not raise it to fit the
+ * suite again: if the static group needs more, something selects the suite.
+ */
+export const STATIC_TIMEOUT_MS = 20 * 60_000;
+
+/**
  * Contract tests that read source, not behaviour: seconds each, and each has
  * failed CI or a release forty minutes into the suite (list from the flaky-test
  * team, 07.12). Run between the lint and the typecheck.
@@ -238,7 +251,7 @@ export async function runFastGates({
   cacheDirectory = null,
   env: callerEnv = process.env,
   base: givenBase = undefined,
-  staticTimeoutMs = 30 * 60_000,
+  staticTimeoutMs = STATIC_TIMEOUT_MS,
   runner = runCommand,
   onCheck = () => {}
 }) {

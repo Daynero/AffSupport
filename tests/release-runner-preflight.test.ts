@@ -25,6 +25,7 @@ import {
   prettierTargets,
   runFastGates,
   STATIC_GATE_COMMAND,
+  STATIC_TIMEOUT_MS,
   unformattedFiles
 } from '../scripts/lib/release/fast-gates.mjs';
 import { gateIdsFor, parseArgs } from '../scripts/verify-all.mjs';
@@ -190,14 +191,20 @@ describe('release preflight: CI fast gates', () => {
     const directory = await mkdtemp(join(tmpdir(), 'preflight-gates-env-'));
     try {
       const seen: NodeJS.ProcessEnv[] = [];
+      const staticTimeouts: number[] = [];
       const result = await runFastGates({
         cwd: directory,
         sourceSha: 'a'.repeat(40),
         base: null,
         gateIds: ['format'],
         env: { TMPDIR: '/Volumes/Release/tmp', SOTY_KEEP: '1' },
-        runner: async (_command: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
+        runner: async (
+          _command: string,
+          args: string[],
+          options: { env: NodeJS.ProcessEnv; timeoutMs: number }
+        ) => {
           seen.push(options.env);
+          if (args.includes('--gates=static')) staticTimeouts.push(options.timeoutMs);
           return { ok: true, output: '', durationMs: 1 };
         }
       });
@@ -207,6 +214,11 @@ describe('release preflight: CI fast gates', () => {
         expect(env.SOTY_KEEP).toBe('1');
         if (process.platform !== 'win32') expect(env.TMPDIR).toBe('/tmp');
       }
+      // The static group is about 5 minutes; its bound is a hang guard sized
+      // for that, not for the suite (which takes about 50 on the release Mac).
+      expect(staticTimeouts).toEqual([STATIC_TIMEOUT_MS]);
+      expect(STATIC_TIMEOUT_MS).toBeGreaterThanOrEqual(15 * 60_000);
+      expect(STATIC_TIMEOUT_MS).toBeLessThan(30 * 60_000);
     } finally {
       await removeTemporaryDirectory(directory);
     }
