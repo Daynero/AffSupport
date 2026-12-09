@@ -238,7 +238,6 @@ export function renderSummary(el, app, st) {
   if (!s.purchases.length || res.empty) {
     el.innerHTML = String(html`<div class="an-head"><p class="an-q"><span class="badge badge-secondary">${q.n}</span> ${q.title}</p></div>
       <div class="empty empty-sm">${icon('chart', 28)}<h3>${s.purchases.length ? 'Для цього питання даних немає' : 'Немає даних покупки'}</h3>
-      <p class="muted">${s.purchases.length ? `Період: ${PERIOD_NOTE[A.QUESTION_META[q.k].period]}. Спробуйте «Весь час».` : 'Аналітика рахує з покупок і витрат. Запишіть покупку на РК, БМ чи соц — і відповіді з’являться тут.'}</p>
       <div class="row row-center">${s.purchases.length ? html`<button type="button" class="btn btn-secondary" data-an="all">Весь час</button>` : html`<button type="button" class="btn btn-primary" data-an="batch">${icon('cart', 18)} Записати покупку</button><button type="button" class="btn btn-secondary" data-an="demo">Демо-дані</button>`}</div></div>`);
     el._rows = [];
     return res;
@@ -253,8 +252,7 @@ export function renderSummary(el, app, st) {
   el.innerHTML = String(html`<div class="an-head">
       <p class="an-q"><span class="badge badge-secondary">${q.n}</span> ${q.title}</p>
       <h3 class="an-find">${headline(q.k, res)}</h3>
-      <p class="muted small an-desc">${q.what} <span class="an-per">${icon('clock', 14)} ${PERIOD_NOTE[A.QUESTION_META[q.k].period]}</span></p>
-      ${note.length ? html`<p class="small text-warning an-note">${icon('info', 14)} Не враховано — ${note.join(' · ')}.</p>` : ''}
+      ${note.length ? html`<p class="small text-warning an-note">Не враховано: ${note.join(' · ')}</p>` : ''}
     </div>
     ${
       res.rows.length

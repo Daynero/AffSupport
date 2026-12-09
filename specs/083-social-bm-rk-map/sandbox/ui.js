@@ -4,7 +4,7 @@
 // store errors, empty states, the map tooltip and breadcrumbs, and the
 // cross-tab notice. UI preferences live under their own localStorage key.
 
-import { $, html, count, debounce, isoDate, DAY, today } from './ui/dom.js';
+import { $, html, count, debounce, isoDate, DAY, today, copyText } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { menu, toast, modal } from './ui/overlay.js';
 import * as M from './ui/model.js';
@@ -230,9 +230,9 @@ $('#addBtn').addEventListener('click', async (e) => {
   const v = await menu(
     e.currentTarget,
     [
-      { label: 'Соц', icon: 'user', value: 'social', hint: 'профіль' },
-      { label: 'БМ', icon: 'briefcase', value: 'bm', disabled: none, hint: none ? 'спершу соц' : '' },
-      { label: 'РК', icon: 'megaphone', value: 'rk', disabled: none, hint: none ? 'спершу соц' : '' },
+      { label: 'Соц', icon: 'user', value: 'social' },
+      { label: 'БМ', icon: 'briefcase', value: 'bm', disabled: none },
+      { label: 'РК', icon: 'megaphone', value: 'rk', disabled: none },
       '-',
       { label: 'Покупку партією…', icon: 'layers', value: 'batch', disabled: s.rks.length + s.bms.length + s.socials.length < 2 },
     ],
@@ -250,7 +250,7 @@ $('#moreBtn').addEventListener('click', async (e) => {
     e.currentTarget,
     [
       { label: 'Демо-дані', icon: 'sparkles', value: 'small', hint: '3 соци, 44 РК' },
-      { label: 'Еталонний набір', icon: 'check', value: 'reference', hint: 'для перевірки A1–A8' },
+      { label: 'Еталонний набір', icon: 'check', value: 'reference' },
       { label: 'Великий набір', icon: 'layers', value: 'big', hint: '300 РК' },
       { label: 'Магазини…', icon: 'store', value: 'shops' },
       '-',
@@ -277,7 +277,7 @@ async function loadDemo(kind = 'small') {
   if (!M.sel.isEmpty(s)) {
     const ok = await modal({
       title: 'Замінити дані демо-даними?',
-      body: html`<p>Зараз у пісочниці ${count(s.socials.length, 'соц', 'соци', 'соців')} і ${count(s.rks.length, 'РК', 'РК', 'РК')}. Демо-дані їх замінять. Скасувати можна в тості.</p>`,
+      body: html`<p>${count(s.socials.length, 'соц', 'соци', 'соців')} і ${count(s.rks.length, 'РК', 'РК', 'РК')} буде замінено.</p>`,
       actions: [
         { label: 'Скасувати', kind: 'ghost', value: false },
         { label: 'Спершу експорт', kind: 'secondary', value: 'export' },
@@ -321,37 +321,13 @@ function exportJSON() {
       /* fall through to the text */
     }
   }
-  exportDialog(text, FRAMED ? 'Тут браузер не дає завантажити файл. Скопіюйте JSON і збережіть у будь-якому текстовому файлі — або вставте одразу в «Імпорт JSON» в іншому браузері.' : 'Файл не вдалось завантажити. Скопіюйте JSON нижче.');
-}
-
-/** Clipboard from the click handler; a frame without clipboard rights falls
- * back to a selected textarea and execCommand. */
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.className = 'sr-only';
-    document.body.append(ta);
-    ta.select();
-    let ok = false;
-    try {
-      ok = document.execCommand('copy');
-    } catch {
-      ok = false;
-    }
-    ta.remove();
-    return ok;
-  }
+  exportDialog(text, FRAMED ? '' : 'Файл не вдалось завантажити.');
 }
 
 async function copyJSON() {
   const text = store.exportJSON();
   if (await copyText(text)) return toast(`JSON скопійовано (${sizeOf(text)}). Вставте його в «Імпорт JSON».`);
-  exportDialog(text, 'Браузер не дав скопіювати автоматично. Виділіть текст нижче й скопіюйте (⌘C / Ctrl+C).');
+  exportDialog(text, 'Не вдалось скопіювати автоматично.');
 }
 
 function exportDialog(text, note) {
@@ -359,7 +335,7 @@ function exportDialog(text, note) {
     title: 'Експорт JSON',
     sub: sizeOf(text),
     wide: true,
-    body: html`<p class="muted">${note}</p><textarea class="input mono json-box" readonly rows="12" spellcheck="false" aria-label="Дані пісочниці в JSON">${text}</textarea>`,
+    body: html`${note ? html`<p class="muted">${note}</p>` : ''}<textarea class="input mono json-box" readonly rows="12" spellcheck="false" aria-label="Дані пісочниці в JSON">${text}</textarea>`,
     actions: [
       { label: 'Закрити', kind: 'ghost', value: null },
       { label: 'Копіювати', kind: 'primary', value: 'copy' },
@@ -386,7 +362,9 @@ function exportDialog(text, note) {
 function importDone(res, from) {
   panel.close();
   const c = res?.counts ?? {};
-  app.done(`Імпортовано з ${from}: ${count(c.socials ?? 0, 'соц', 'соци', 'соців')}, ${count(c.bms ?? 0, 'БМ', 'БМ', 'БМ')}, ${count(c.rks ?? 0, 'РК', 'РК', 'РК')}`);
+  // BMs without a valid ID get a temporary one on import (CONTRACT v1.4)
+  const tmp = res?.migrated?.length ?? 0;
+  app.done(`Імпортовано з ${from}: ${count(c.socials ?? 0, 'соц', 'соци', 'соців')}, ${count(c.bms ?? 0, 'БМ', 'БМ', 'БМ')}, ${count(c.rks ?? 0, 'РК', 'РК', 'РК')}${tmp ? ` · ${tmp} БМ з тимчасовим ID` : ''}`);
 }
 const importFailText = (err) => `${err.message}${err?.details?.length ? ` ${err.details.slice(0, 3).join('; ')}${err.details.length > 3 ? '…' : ''}` : ''} Дані не змінено.`;
 
@@ -397,8 +375,7 @@ async function importDialog() {
     title: 'Імпорт JSON',
     wide: true,
     form: true,
-    body: html`<p class="muted">Дані з експорту цієї пісочниці. Імпорт замінить усе, що зараз тут; скасувати можна в тості.</p>
-      <p><button type="button" class="btn btn-secondary" data-file>${icon('upload', 18)} Вибрати файл…</button></p>
+    body: html`<p><button type="button" class="btn btn-secondary" data-file>${icon('upload', 18)} Вибрати файл…</button></p>
       ${F.field('Або вставте JSON', html`<textarea name="json" class="input mono json-box" rows="10" spellcheck="false" autocomplete="off" placeholder="{ … }"></textarea>`, { wide: true })}`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
@@ -435,14 +412,11 @@ $('#importFile').addEventListener('change', async (e) => {
 
 function about() {
   modal({
-    title: 'Пісочниця 083 · Соц → БМ → РК',
+    title: 'Пісочниця 083',
     body: html`<ul class="plain about">
-      <li>${icon('info', 16)} Дані — лише в цьому браузері (localStorage), сервер нічого не зберігає. Відкривати через <code>python3 -m http.server</code>, не як файл.</li>
-      <li>${icon('undo', 16)} ⌘Z / Ctrl+Z — скасувати, ⇧⌘Z / Ctrl+Y — повторити. «/» — пошук.</li>
-      <li>${icon('map', 16)} На карті: клік — панель; затиснути й тягнути — перенести РК чи БМ; подвійний клік — наблизити.</li>
-      <li>${icon('download', 16)} Експорт/імпорт JSON — щоб перенести дані в інший браузер.</li>
-      ${mapMod ? '' : html`<li class="muted">Карта (map.js) ще не підключена.</li>`}
-      ${AN.ready() ? '' : html`<li class="muted">Аналітика (analytics.js) ще не підключена.</li>`}
+      <li>${icon('undo', 16)} ⌘Z — скасувати · ⇧⌘Z — повторити · / — пошук</li>
+      ${mapMod ? '' : html`<li class="muted">Карта не підключена.</li>`}
+      ${AN.ready() ? '' : html`<li class="muted">Аналітика не підключена.</li>`}
     </ul>`,
   });
 }
@@ -509,7 +483,7 @@ const tip = $('#mapTip');
 function mountMap() {
   const host = $('#mapHost');
   if (!mapMod) {
-    host.innerHTML = String(html`<div class="map-missing">${icon('map', 28)}<p>Карта підключиться, коли з'явиться <code>map.js</code>. Таблиця, панелі й аналітика вже працюють.</p><button type="button" class="btn btn-secondary" data-goto="table">${icon('table', 18)} Відкрити таблицю</button></div>`);
+    host.innerHTML = String(html`<div class="map-missing">${icon('map', 28)}<p>Карта не підключена.</p><button type="button" class="btn btn-secondary" data-goto="table">${icon('table', 18)} Відкрити таблицю</button></div>`);
     host.querySelector('[data-goto]').addEventListener('click', () => {
       ui.view = 'table';
       saveUi();
@@ -534,7 +508,9 @@ function mountMap() {
   map.on('dropRequest', async (req) => {
     hideTip();
     const ok = req.kind === 'rk' ? await A.moveRk(app, req.id, { socialId: req.to.socialId, bmId: req.to.bmId ?? null }, req.via) : await A.bmToSocial(app, req.id, req.to.socialId, req.via);
-    if (!ok) map.revert(req.id);
+    // only a real move keeps the bubble where it was dropped; a reserve
+    // leaves the BM in its own social (owner, 09.12)
+    if (ok !== true) map.revert(req.id);
   });
   map.on('error', ({ error, retry }) => app.fail(error, error?.retryable ? retry : null));
   map.on('path', renderCrumbs);
@@ -549,17 +525,17 @@ function showTip({ target, clientX, clientY }) {
     const st = M.sel.stateOf(s, r);
     const runs = M.sel.activeRuns(s, r.id);
     const bal = M.sel.balanceOf(s, r.id);
-    body = html`<b class="mono">${r.name}</b><span>${M.STATE_LABEL[st]}${r.mark === 'disabled' && r.markReason ? ` · ${M.reasonLabel(r.markReason)}` : ''}${M.sel.hasConflict(s, r) ? ' · має запуск!' : ''}</span>${runs.length ? html`<br><span class="muted">${runs.map((u) => u.text).join('; ')}</span>` : ''}${bal != null ? html`<br><span class="muted">Баланс ${M.money(bal)}</span>` : ''}`;
+    body = html`<b class="mono">${r.name}</b><span>${M.STATE_LABEL[st]}${r.mark === 'disabled' && r.markReason ? ` · ${M.reasonLabel(r.markReason)}` : ''}${M.sel.hasConflict(s, r) ? ' · має запуск' : ''}</span>${runs.length ? html`<br><span class="muted">${runs.map((u) => u.text).join('; ')}</span>` : ''}${bal != null ? html`<br><span class="muted">Баланс ${M.money(bal)}</span>` : ''}`;
   } else if (target.kind === 'bm') {
     const b = M.sel.bm(s, target.id);
     if (!b) return hideTip();
     const c = M.sel.bmSummary(s, b.id);
     const n = M.sel.accessOf(s, b.id).filter((a) => !a.display && !a.archived).length;
-    body = html`<b>${b.name}</b><span>${count(c.total, 'РК', 'РК', 'РК')}${c.running ? ` · ${c.running} запущено` : ''}</span><br><span class="muted">${n ? `доступ ще в ${count(n, 'соці', 'соцах', 'соцах')}` : 'без резервного соца'}</span>`;
+    body = html`<b>${M.bmLabel(b)}</b><span>${count(c.total, 'РК', 'РК', 'РК')}${c.running ? ` · ${c.running} запущено` : ''}</span><br><span class="muted">${n ? `резерв у ${count(n, 'соці', 'соцах', 'соцах')}` : 'без резерву'}</span>`;
   } else if (target.kind === 'ghost') {
     const b = M.sel.bm(s, target.bmId);
     if (!b) return hideTip();
-    body = html`<b>${icon('key', 14)} ${b.name}</b><span class="muted">Резервний доступ. БМ показано в ${M.sel.social(s, b.displaySocialId)?.name}.</span>`;
+    body = html`<b>${icon('key', 14)} ${M.bmLabel(b)}</b><span class="muted">Резерв · ${M.sel.social(s, b.displaySocialId)?.name}</span>`;
   } else if (target.kind === 'social') {
     const o = M.sel.social(s, target.id);
     if (!o) return hideTip();
@@ -615,11 +591,8 @@ function renderEmpty(s) {
   if (!empty) return;
   $('#empty').innerHTML = String(html`<div class="onboard">
     <div class="onboard-art" aria-hidden="true"><span class="ob ob-soc">${icon('user', 28)}</span><span class="ob-arrow">${icon('chevronRight', 20)}</span><span class="ob ob-bm">${icon('briefcase', 24)}</span><span class="ob-arrow">${icon('chevronRight', 20)}</span><span class="ob ob-rk">${icon('megaphone', 20)}</span></div>
-    <h2>Почніть із соца</h2>
-    <p class="muted">Соц — профіль. У ньому БМ, у БМ — РК. РК може лежати й прямо в соці. Пошарте БМ в інші соци — якщо один вилетить на селфі, зайдете через інший.</p>
-    <ol class="onboard-steps"><li><b>Соц</b> — назва профілю.</li><li><b>БМ</b> — у соці; пошарте в інші соци.</li><li><b>РК</b> — у БМ або прямо в соці; стан, запуски, витрати, покупка.</li></ol>
-    <div class="row row-center"><button type="button" class="btn btn-primary btn-lg" data-ob="social">${icon('plus', 20)} Створити перший соц</button><button type="button" class="btn btn-secondary btn-lg" data-ob="demo">${icon('sparkles', 20)} Завантажити демо-дані</button></div>
-    <p class="small muted">Є файл експорту? <button type="button" class="link" data-ob="import">Імпорт JSON</button></p>
+    <h2>Акаунтів ще немає</h2>
+    <div class="row row-center"><button type="button" class="btn btn-primary btn-lg" data-ob="social">${icon('plus', 20)} Створити соц</button><button type="button" class="btn btn-secondary btn-lg" data-ob="demo">${icon('sparkles', 20)} Демо-дані</button><button type="button" class="btn btn-ghost btn-lg" data-ob="import">${icon('upload', 20)} Імпорт</button></div>
   </div>`);
 }
 $('#empty').addEventListener('click', (e) => {
@@ -659,12 +632,12 @@ function renderStats(s) {
 
 store.subscribe((ch) => {
   if (ch.type === 'persist') {
-    if (!ch.ok) toast('Не вдалось зберегти в браузері. Зробіть експорт, щоб не втратити зміни.', { tone: 'error', action: 'Експорт', onAction: exportJSON, ms: 12000 });
+    if (!ch.ok) toast('Не вдалось зберегти в браузері.', { tone: 'error', action: 'Експорт', onAction: exportJSON, ms: 12000 });
     return;
   }
   if (ch.type === 'external') {
     // the store names the writing page when it is another one (CONTRACT v1.3)
-    $('#staleBar span').textContent = `${ch.label || 'Дані змінено в іншій вкладці'} — показано новий стан. Скасування з цієї вкладки очищено.`;
+    $('#staleBar span').textContent = ch.label || 'Дані змінено в іншій вкладці';
     $('#staleBar').hidden = false;
   }
   // Highlights from an analytics row may point at deleted records.

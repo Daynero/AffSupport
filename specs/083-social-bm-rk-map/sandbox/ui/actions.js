@@ -9,6 +9,7 @@ import { html, raw, count } from './dom.js';
 import { icon } from './icons.js';
 import { modal, confirm } from './overlay.js';
 import * as M from './model.js';
+import * as F from './forms.js';
 
 const rkCount = (n) => count(n, 'РК', 'РК', 'РК');
 const bmCount = (n) => count(n, 'БМ', 'БМ', 'БМ');
@@ -21,11 +22,11 @@ export async function moveRk(app, rkId, to, via = 'menu') {
   const rk = M.sel.rk(s, rkId);
   if (!rk) return false;
   if (rk.socialId === to.socialId && (rk.bmId ?? null) === (to.bmId ?? null)) return false;
-  const toLabel = to.bmId ? `${sName(s, to.socialId)} › ${M.sel.bm(s, to.bmId).name}` : `${sName(s, to.socialId)}, прямо в соц`;
+  const toLabel = to.bmId ? `${sName(s, to.socialId)} › ${M.bmShort(M.sel.bm(s, to.bmId))}` : `${sName(s, to.socialId)} · без БМ`;
   if (rk.socialId !== to.socialId) {
     const ok = await confirm({
-      title: `Перенести ${M.sel.rkShort(rk)} в інший соц?`,
-      body: html`<p>${M.sel.placeLabel(s, rk)} → <b>${toLabel}</b>.</p><p class="muted">Запуски, баланс, витрати, покупка й історія переходять разом із РК.</p>`,
+      title: `${M.sel.rkShort(rk)} → ${sName(s, to.socialId)}`,
+      body: html`<p>${M.sel.placeLabel(s, rk)} → <b>${toLabel}</b></p>`,
       ok: 'Перенести',
     });
     if (!ok) {
@@ -38,48 +39,83 @@ export async function moveRk(app, rkId, to, via = 'menu') {
   return done;
 }
 
-// BM dropped on (or sent to) another social (US4-7, FR-021).
+const reserveToast = (bm, names) => `${M.bmSay(bm)}: резервний доступ у ${names.join(', ')}`;
+
+// BM dropped on (or sent to) another social (US4-7, FR-021). The main answer
+// adds a reserve there and the BM stays in its own social (owner, 09.12).
+// Returns true only when the BM itself moved — the map reverts otherwise.
 export async function bmToSocial(app, bmId, socialId, via = 'menu') {
   const s = app.state();
   const bm = M.sel.bm(s, bmId);
   const to = M.sel.social(s, socialId);
   if (!bm || !to || bm.displaySocialId === socialId) return false;
   const from = M.sel.social(s, bm.displaySocialId);
-  if (M.sel.accessOf(s, bmId).some((a) => a.socialId === socialId)) return app.act(() => app.store.setBmHome(bmId, socialId, { via }), `${bm.name} тепер показано в ${to.name}`);
+  if (M.sel.accessOf(s, bmId).some((a) => a.socialId === socialId)) return app.act(() => app.store.setBmHome(bmId, socialId, { via }), `${M.bmSay(bm)} → ${to.name}`);
   const n = M.sel.bmSummary(s, bmId).total;
-  // ConfirmDialog in the product (contracts/ui-mapping.md): the main action
-  // shares, the alternative moves fully, the third cancels. No choice cards.
   const choice = await modal({
-    title: `Пошарити ${bm.name} у ${to.name}?`,
-    body: html`<p>${to.name} отримає доступ з рівними правами, і БМ буде показано там. У ${from.name} лишиться двійник із ключем.</p>
-      <p class="muted">Або перенесіть повністю: ${from.name} втратить доступ, ${rkCount(n)} переходять разом із БМ.</p>`,
+    title: `${M.bmSay(bm)} → ${to.name}`,
+    body: html`<p class="muted">Перенести: ${from.name} втратить доступ${n ? `, ${rkCount(n)} переїдуть` : ''}.</p>`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
-      { label: 'Перенести повністю', kind: 'secondary', value: 'full' },
+      { label: 'Перенести', kind: 'secondary', value: 'full' },
       { label: 'Додати резервний доступ', kind: 'primary', value: 'share' },
     ],
   });
   app.signal('bm_drop', { via, result: choice ?? 'cancelled' });
   if (!choice) return false;
-  if (choice === 'share') return app.act(() => app.store.shareBm(bmId, socialId, { show: true, via }), `${bm.name} пошарено в ${to.name} і показано там`);
-  return app.act(() => app.store.moveBmFull(bmId, socialId, { via }), `${bm.name} перенесено в ${to.name}`);
+  if (choice === 'share') {
+    app.act(() => app.store.shareBm(bmId, socialId, { via }), reserveToast(bm, [to.name]));
+    return 'reserve';
+  }
+  return app.act(() => app.store.moveBmFull(bmId, socialId, { via }), `${M.bmSay(bm)} → ${to.name}`);
 }
 
 export async function moveBmFull(app, bmId, socialId) {
   const s = app.state();
   const bm = M.sel.bm(s, bmId);
+  const n = M.sel.bmSummary(s, bmId).total;
   const ok = await confirm({
-    title: `Перенести ${bm.name} повністю в ${sName(s, socialId)}?`,
-    body: html`<p>${sName(s, bm.displaySocialId)} втратить доступ. ${rkCount(M.sel.bmSummary(s, bmId).total)} переходять разом із БМ; запуски, фінанси й історія лишаються при них.</p>`,
+    title: `${M.bmSay(bm)} → ${sName(s, socialId)}`,
+    body: html`<p>${sName(s, bm.displaySocialId)} втратить доступ${n ? `, ${rkCount(n)} переїдуть` : ''}.</p>`,
     ok: 'Перенести',
   });
   if (!ok) return false;
-  return app.act(() => app.store.moveBmFull(bmId, socialId, { via: 'panel' }), `${bm.name} перенесено в ${sName(s, socialId)}`);
+  return app.act(() => app.store.moveBmFull(bmId, socialId, { via: 'panel' }), `${M.bmSay(bm)} → ${sName(s, socialId)}`);
 }
 
 export function share(app, bmId, socialId, via = 'panel') {
   const s = app.state();
-  return app.act(() => app.store.shareBm(bmId, socialId, { via }), `${M.sel.bm(s, bmId).name}: доступ також у ${sName(s, socialId)}`);
+  return app.act(() => app.store.shareBm(bmId, socialId, { via }), reserveToast(M.sel.bm(s, bmId), [sName(s, socialId)]));
+}
+
+/** «Додати резервний доступ…» in the BM panel: pick socials, one undo step. */
+export async function addReserve(app, bmId) {
+  const s = app.state();
+  const bm = M.sel.bm(s, bmId);
+  const has = new Set(M.sel.accessOf(s, bmId).map((a) => a.socialId));
+  const others = M.sel.socials(s).filter((x) => !has.has(x.id));
+  if (!others.length) return false;
+  const res = await modal({
+    title: `${M.bmSay(bm)} · резервний доступ`,
+    form: true,
+    body: F.socialPick('to', others),
+    actions: [
+      { label: 'Скасувати', kind: 'ghost', value: null },
+      { label: 'Додати', kind: 'primary', submit: true, value: 'ok' },
+    ],
+    onMount: (el) => F.wirePick(el),
+    validate: (f) => (f.querySelector('[name=to]:checked') ? null : 'Оберіть соц.'),
+    submit(f) {
+      const ids = [...f.querySelectorAll('[name=to]:checked')].map((c) => c.value);
+      const run = () => ids.forEach((id) => app.store.shareBm(bmId, id, { via: 'panel' }));
+      if (ids.length > 1) app.store.transact(reserveToast(bm, ids.map((id) => sName(s, id))), run, { via: 'panel' });
+      else run();
+      return ids;
+    },
+  });
+  if (!res) return false;
+  app.done(reserveToast(bm, res.result.map((id) => sName(s, id))));
+  return true;
 }
 
 export function unshare(app, bmId, socialId, via = 'panel') {
@@ -100,15 +136,15 @@ export async function archiveSocial(app, socialId) {
       title: `Архівувати ${soc.name}?`,
       wide: true,
       body: html`
-        <p>Разом із соцом в архів піде: <b>${bmCount(plan.counts.bms)}, ${rkCount(plan.counts.rks)}</b>${running.length ? html`, з них <b class="text-success">${running.length} запущено</b>` : ''}.</p>
-        ${running.length ? html`<div class="note note-warning">${icon('play', 16)}<span>Активні запуски: ${running.slice(0, 8).map((r) => M.sel.rkShort(r)).join(', ')}${running.length > 8 ? '…' : ''}. Soty їх не зупиняє.</span></div>` : ''}
+        <p>В архів: <b>${bmCount(plan.counts.bms)}, ${rkCount(plan.counts.rks)}</b>${running.length ? html`, з них <b class="text-success">${running.length} запущено</b>` : ''}.</p>
+        ${running.length ? html`<div class="note note-warning">${icon('play', 16)}<span>Запущені: ${running.slice(0, 8).map((r) => M.sel.rkShort(r)).join(', ')}${running.length > 8 ? '…' : ''}</span></div>` : ''}
         ${
           plan.moves.length
-            ? html`<h3 class="sec">Лишаться — переїдуть у соц з доступом</h3><ul class="plain">${plan.moves.map(
-                (m) => html`<li class="row-between"><span>${icon('key', 16)} ${M.sel.bm(s, m.bmId).name} · ${rkCount(M.sel.bmSummary(s, m.bmId).total)}</span>
+            ? html`<h3 class="sec">Переїдуть у резервний соц</h3><ul class="plain">${plan.moves.map(
+                (m) => html`<li class="row-between"><span>${icon('key', 16)} ${M.bmLabel(M.sel.bm(s, m.bmId))} · ${rkCount(M.sel.bmSummary(s, m.bmId).total)}</span>
                   ${
                     m.options.length > 1
-                      ? html`<select class="input input-sm" data-move="${m.bmId}" aria-label="Куди переїде ${M.sel.bm(s, m.bmId).name}">${m.options.map((o) => html`<option value="${o}" ${raw((moves[m.bmId] ?? m.toSocialId) === o ? 'selected' : '')}>${sName(s, o)}${M.isSelfie(s, o) ? ' · селфі' : ''}</option>`)}</select>`
+                      ? html`<select class="input input-sm" data-move="${m.bmId}" aria-label="Куди переїде ${M.bmLabel(M.sel.bm(s, m.bmId))}">${m.options.map((o) => html`<option value="${o}" ${raw((moves[m.bmId] ?? m.toSocialId) === o ? 'selected' : '')}>${sName(s, o)}${M.isSelfie(s, o) ? ' · селфі' : ''}</option>`)}</select>`
                       : html`<span>→ ${sName(s, m.toSocialId)}${M.isSelfie(s, m.toSocialId) ? html` <span class="badge badge-warning">селфі</span>` : ''}</span>`
                   }</li>`,
               )}</ul>`
@@ -116,15 +152,14 @@ export async function archiveSocial(app, socialId) {
         }
         ${
           plan.archiveBmIds.length
-            ? html`<h3 class="sec">Підуть в архів — без резерву</h3><ul class="plain">${plan.archiveBmIds.map((id) => {
+            ? html`<h3 class="sec">Без резерву — в архів</h3><ul class="plain">${plan.archiveBmIds.map((id) => {
                 const b = M.sel.bm(s, id);
-                return html`<li class="row-between"><span>${b.name} · ${rkCount(M.sel.bmSummary(s, id).total)}</span>
-                  ${others.length ? html`<button type="button" class="btn btn-sm btn-secondary" data-save="${id}">Спершу зберегти БМ…</button>` : ''}</li>`;
+                return html`<li class="row-between"><span>${M.bmLabel(b)} · ${rkCount(M.sel.bmSummary(s, id).total)}</span>
+                  ${others.length ? html`<button type="button" class="btn btn-sm btn-secondary" data-save="${id}">Додати резерв…</button>` : ''}</li>`;
               })}</ul>`
             : ''
         }
-        ${plan.lostAccessBmIds.length ? html`<h3 class="sec">Втратить резервний доступ до</h3><p class="muted">${plan.lostAccessBmIds.map((id) => `${M.sel.bm(s, id).name} (показано в ${sName(s, M.sel.bm(s, id).displaySocialId)})`).join(', ')}</p>` : ''}
-        <p class="muted">Архів можна відновити.</p>`,
+        ${plan.lostAccessBmIds.length ? html`<h3 class="sec">Зникне резервний доступ до</h3><p class="muted">${plan.lostAccessBmIds.map((id) => M.bmLabel(M.sel.bm(s, id))).join(', ')}</p>` : ''}`,
       actions: [
         { label: 'Скасувати', kind: 'ghost', value: null },
         { label: 'Архівувати', kind: 'danger', value: 'archive' },
@@ -157,9 +192,8 @@ async function saveBmFirst(app, bmId, fromSocialId) {
   const bm = M.sel.bm(s, bmId);
   const others = M.sel.socials(s).filter((x) => x.id !== fromSocialId);
   const res = await modal({
-    title: `Зберегти ${bm.name}`,
-    sub: 'Дайте доступ іншому соцу — тоді БМ переїде туди, а не в архів.',
-    body: html`<div class="list">${others.map((x) => html`<button type="button" class="list-btn" data-to="${x.id}"><span>${icon('key', 16)} ${x.name}</span><span class="muted">${M.isSelfie(s, x.id) ? 'на селфі' : '+ пошарити'}</span></button>`)}</div>`,
+    title: `${M.bmSay(bm)} · резервний доступ`,
+    body: html`<div class="list">${others.map((x) => html`<button type="button" class="list-btn" data-to="${x.id}"><span>${icon('key', 16)} ${x.name}</span><span class="muted">${M.isSelfie(s, x.id) ? 'на селфі' : ''}</span></button>`)}</div>`,
     actions: [{ label: 'Назад', kind: 'ghost', value: null }],
     onMount(el, { close }) {
       el.addEventListener('click', (e) => {
@@ -187,11 +221,10 @@ export async function deleteSocial(app, socialId) {
     title: `Видалити ${soc.name}?`,
     body: empty
       ? html`<p>Соц порожній.</p>`
-      : html`<p>Зникнуть назавжди: <b>${bmCount(bms.length)}, ${rkCount(rks.length)}</b>, їхні запуски, витрати, покупки й історія. Пошарені сюди БМ інших соців лишаться, але без цього доступу.</p>
-        <div class="note note-info">${icon('info', 16)}<span>Краще архівувати: архів можна відновити, і БМ з резервом переїдуть самі.</span></div>`,
+      : html`<p>Назавжди зникнуть ${bmCount(bms.length)} і ${rkCount(rks.length)} з усією історією.</p>`,
     ok: 'Видалити',
     kind: 'danger',
-    extra: empty || soc.archivedAt ? [] : [{ label: 'Архівувати замість цього', kind: 'secondary', value: 'archive' }],
+    extra: empty || soc.archivedAt ? [] : [{ label: 'Архівувати', kind: 'secondary', value: 'archive' }],
   });
   if (ok === 'archive') return archiveSocial(app, socialId);
   if (!ok) return false;
@@ -206,14 +239,14 @@ export async function deleteBm(app, bmId) {
   const n = M.sel.rksIn(s, { socialId: bm.displaySocialId, bmId }, { archived: true }).length;
   const reserve = M.sel.accessOf(s, bmId).filter((a) => !a.display);
   const ok = await confirm({
-    title: `Видалити ${bm.name}?`,
-    body: html`${n ? html`<p>У БМ ${rkCount(n)}. Вони лишаться прямо в ${sName(s, bm.displaySocialId)}; запуски, витрати, покупки й позначки — при них.</p>` : html`<p>БМ порожній.</p>`}
-      ${reserve.length ? html`<p class="muted">Двійники в ${reserve.map((a) => sName(s, a.socialId)).join(', ')} зникнуть разом із нитками.</p>` : ''}`,
+    title: `Видалити ${M.bmSay(bm)}?`,
+    body: html`${n ? html`<p>${rkCount(n)} лишаться в ${sName(s, bm.displaySocialId)} без БМ.</p>` : html`<p>БМ порожній.</p>`}
+      ${reserve.length ? html`<p class="muted">Зникне резервний доступ у ${reserve.map((a) => sName(s, a.socialId)).join(', ')}.</p>` : ''}`,
     ok: 'Видалити БМ',
     kind: 'danger',
   });
   if (!ok) return false;
-  const done = app.act(() => app.store.deleteBm(bmId, { via: 'panel' }), `${bm.name} видалено${n ? `, ${rkCount(n)} тепер прямо в соці` : ''}`);
+  const done = app.act(() => app.store.deleteBm(bmId, { via: 'panel' }), `${M.bmSay(bm)} видалено`);
   if (done) app.closePanel();
   return done;
 }
@@ -224,7 +257,7 @@ export async function deleteRk(app, rkId) {
   const fin = M.sel.financeOf(s, rkId).length;
   const ok = await confirm({
     title: `Видалити ${M.sel.rkShort(rk)}?`,
-    body: html`<p>Зникнуть запуски, ${count(fin, 'фінансовий запис', 'фінансові записи', 'фінансових записів')}, частка покупки й історія РК.</p><div class="note note-info">${icon('info', 16)}<span>Щоб зберегти дані для аналітики, краще архівувати.</span></div>`,
+    body: html`<p>Назавжди зникнуть запуски, ${count(fin, 'фінансовий запис', 'фінансові записи', 'фінансових записів')} та історія.</p>`,
     ok: 'Видалити',
     kind: 'danger',
     extra: rk.archivedAt ? [] : [{ label: 'Архівувати', kind: 'secondary', value: 'archive' }],
@@ -242,8 +275,8 @@ export async function archiveRk(app, rkId) {
   const runs = M.sel.activeRuns(s, rkId);
   if (runs.length) {
     const ok = await confirm({
-      title: `Архівувати ${M.sel.rkShort(rk)} з активним запуском?`,
-      body: html`<p>Запущено: ${runs.map((u) => u.text).join('; ')}.</p><p class="muted">Soty запуск не зупиняє — зупиніть його в рекламному кабінеті. Запуск лишиться в історії РК.</p>`,
+      title: `Архівувати ${M.sel.rkShort(rk)}?`,
+      body: html`<p>Запущений: ${runs.map((u) => u.text).join('; ')}.</p>`,
       ok: 'Архівувати',
       kind: 'danger',
     });
@@ -258,7 +291,7 @@ export async function resetAll(app) {
   const s = app.state();
   const ok = await confirm({
     title: 'Очистити пісочницю?',
-    body: html`<p>Зітре ${count(s.socials.length, 'соц', 'соци', 'соців')}, ${bmCount(s.bms.length)}, ${rkCount(s.rks.length)}, покупки й витрати.</p><p class="muted">Скасувати можна в тості. Щоб зберегти копію, спершу зробіть експорт.</p>`,
+    body: html`<p>Зникнуть ${count(s.socials.length, 'соц', 'соци', 'соців')}, ${bmCount(s.bms.length)} і ${rkCount(s.rks.length)}.</p>`,
     ok: 'Очистити',
     kind: 'danger',
     extra: [{ label: 'Спершу експорт', kind: 'secondary', value: 'export' }],

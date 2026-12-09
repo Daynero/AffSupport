@@ -62,7 +62,7 @@ export function createTable(app, root) {
         </div></th></tr>`);
       if (fs) continue;
       if (shared.length && f.ghosts)
-        rows.push(html`<tr class="grp-note"><td colspan="${COLS}"><span class="text-secondary">${icon('key', 14)} Резервний доступ:</span> ${shared.map((b, i) => html`${i ? ', ' : ''}<button type="button" class="link" data-open="bm:${b.id}">${b.name}</button> <span class="muted">(показано в ${sName(s, b.displaySocialId)})</span>`)}</td></tr>`);
+        rows.push(html`<tr class="grp-note"><td colspan="${COLS}"><span class="text-secondary">${icon('key', 14)} Резервний доступ:</span> ${shared.map((b, i) => html`${i ? ', ' : ''}<button type="button" class="link" data-open="bm:${b.id}">${M.bmLabel(b)}</button> <span class="muted">· ${sName(s, b.displaySocialId)}</span>`)}</td></tr>`);
       const direct = M.sel.rksIn(s, { socialId: soc.id, bmId: null }, arch);
       for (const r of direct) if (pass(r)) rows.push(rkRow(s, r, per, 1));
       const bms = M.sel.bmsIn(s, soc.id);
@@ -73,8 +73,8 @@ export function createTable(app, root) {
         const reach = M.sel.reachOf(s, b.id);
         const fb = folded.has(b.id);
         rows.push(html`<tr class="grp grp-bm ${socArch ? 'is-archived' : ''} ${app.isHighlighted(b.id) ? 'is-hl' : ''}" data-bm="${b.id}"><th colspan="${COLS}" scope="rowgroup"><div class="grp-line">
-          <button type="button" class="fold" aria-expanded="${!fb}" data-fold="${b.id}" aria-label="${fb ? 'Розгорнути' : 'Згорнути'} ${b.name}">${icon(fb ? 'chevronRight' : 'chevronDown', 18)}</button>
-          <button type="button" class="grp-name" data-open="bm:${b.id}">${icon('briefcase', 16)} ${b.name}</button>
+          <button type="button" class="fold" aria-expanded="${!fb}" data-fold="${b.id}" aria-label="${fb ? 'Розгорнути' : 'Згорнути'} ${M.bmLabel(b)}">${icon(fb ? 'chevronRight' : 'chevronDown', 18)}</button>
+          <button type="button" class="grp-name" data-open="bm:${b.id}">${icon('briefcase', 16)} ${M.bmLabel(b)}</button>
           <span class="muted small">${rkCount(bc.total)}${bc.running ? ` · ${bc.running} запущено` : ''}${bc.disabled ? ` · ${bc.disabled} вимкнено` : ''}</span>
           ${
             socArch
@@ -85,17 +85,17 @@ export function createTable(app, root) {
                   ? html`<span class="badge badge-error">немає доступу</span>`
                   : others.length
                     ? f.ghosts
-                      ? html`<span class="small text-secondary">${icon('key', 14)} доступ також у ${others.map((a) => sName(s, a.socialId)).join(', ')}</span>`
+                      ? html`<span class="small text-secondary">${icon('key', 14)} резерв у ${others.map((a) => sName(s, a.socialId)).join(', ')}</span>`
                       : ''
-                    : html`<span class="badge badge-warning">без резервного соца</span>`
+                    : html`<span class="badge badge-warning">без резерву</span>`
           }
-          <span class="grp-acts"><button type="button" class="icon-btn icon-btn-sm" data-gmenu="bm:${b.id}" aria-label="Дії для ${b.name}" aria-haspopup="menu" title="">${icon('more', 18)}</button></span>
+          <span class="grp-acts"><button type="button" class="icon-btn icon-btn-sm" data-gmenu="bm:${b.id}" aria-label="Дії для ${M.bmLabel(b)}" aria-haspopup="menu" title="">${icon('more', 18)}</button></span>
         </div></th></tr>`);
         if (fb) continue;
         for (const r of rks) if (pass(r)) rows.push(rkRow(s, r, per, 2));
-        if (!rks.length) rows.push(html`<tr class="row-empty"><td colspan="${COLS}" class="lvl-2 muted small">Порожній БМ.${socArch ? '' : html` <button type="button" class="link" data-addrk="${soc.id}|${b.id}">Додати РК</button>`}</td></tr>`);
+        if (!rks.length) rows.push(html`<tr class="row-empty"><td colspan="${COLS}" class="lvl-2 muted small">Немає РК.${socArch ? '' : html` <button type="button" class="link" data-addrk="${soc.id}|${b.id}">Додати РК</button>`}</td></tr>`);
       }
-      if (!direct.length && !bms.length && !socArch) rows.push(html`<tr class="row-empty"><td colspan="${COLS}" class="lvl-1 muted small">Порожній соц. <button type="button" class="link" data-addbm="${soc.id}">Додати БМ</button> або <button type="button" class="link" data-addrk="${soc.id}|">РК</button>.</td></tr>`);
+      if (!direct.length && !bms.length && !socArch) rows.push(html`<tr class="row-empty"><td colspan="${COLS}" class="lvl-1 muted small">Порожньо. <button type="button" class="link" data-addbm="${soc.id}">Додати БМ</button> · <button type="button" class="link" data-addrk="${soc.id}|">Додати РК</button></td></tr>`);
     }
     root.innerHTML = String(html`${hidden ? html`<p class="muted small filter-note">${icon('search', 14)} Фільтр сховав ${rkCount(hidden)}. <button type="button" class="link" data-clearfilter>Показати всі</button></p>` : ''}
       <div class="table-wrap"><table class="tbl tbl-acc">
@@ -130,7 +130,7 @@ export function createTable(app, root) {
       <td class="n">${archived ? M.money(bal) : html`<input class="input input-sm input-num cell-bal" data-bal="${r.id}" inputmode="decimal" value="${M.fromCents(bal)}" placeholder="—" aria-label="Баланс ${M.sel.rkShort(r)} на сьогодні">`}</td>
       <td class="n">${spend != null ? M.money(spend) : html`<span class="muted">—</span>`}</td>
       <td>${p ? html`<button type="button" class="link cell-buy" data-buy="${r.id}">${shop?.name ?? 'Без магазину'}${sh.shareCents != null ? ` · ${M.money(sh.shareCents, p.currency ?? 'USD')}` : ''}${sh.size > 1 ? html` <span class="badge badge-neutral" title="Партія з ${sh.size}">${icon('layers', 12)} ${sh.size}</span>` : ''}</button>` : html`<button type="button" class="link muted" data-buy="${r.id}">+ записати</button>`}</td>
-      <td>${w ? (w.claim ? (w.left >= 0 ? html`<span class="badge badge-secondary" title="Бан на ${w.banDay}-й день, лишилось ${w.left} д">${icon('shield', 12)} заміна</span>` : html`<span class="muted small" title="Бан у межах гарантії, але строк минув">заміну пропущено</span>`) : w.banDay != null ? html`<span class="muted small">бан поза гарантією</span>` : w.left >= 0 ? html`<span class="small">ще ${w.left} д</span>` : html`<span class="muted small">минула</span>`) : html`<span class="muted">—</span>`}</td>
+      <td>${w ? (w.claim ? (w.left >= 0 ? html`<span class="badge badge-secondary" title="Ще ${w.left} д">${icon('shield', 12)} заміна</span>` : html`<span class="muted small">заміну пропущено</span>`) : w.banDay != null ? html`<span class="muted small">бан поза гарантією</span>` : w.left >= 0 ? html`<span class="small">ще ${w.left} д</span>` : html`<span class="muted small">минула</span>`) : html`<span class="muted">—</span>`}</td>
       <td class="cell-acts"><button type="button" class="icon-btn icon-btn-sm" data-rkmenu="${r.id}" aria-label="Дії для ${M.sel.rkShort(r)}" aria-haspopup="menu" title="">${icon('more', 18)}</button></td>
     </tr>`;
   }
@@ -238,7 +238,7 @@ export function createTable(app, root) {
         '-',
         { label: 'Видалити БМ…', icon: 'trash', value: 'delete', danger: true },
       ],
-      { label: `Дії для ${b.name}` },
+      { label: `Дії для ${M.bmLabel(b)}` },
     );
     if (!v) return;
     if (v === 'addRk') return F.rkForm(app, null, { socialId: b.displaySocialId, bmId: b.id });
@@ -248,7 +248,7 @@ export function createTable(app, root) {
       const ids = sib.map((x) => x.id);
       const j = v === 'up' ? i - 1 : i + 1;
       [ids[i], ids[j]] = [ids[j], ids[i]];
-      return app.act(() => app.store.reorderBms(b.displaySocialId, ids, VIA), `${b.name} ${v === 'up' ? 'вище' : 'нижче'}`);
+      return app.act(() => app.store.reorderBms(b.displaySocialId, ids, VIA), `${M.bmLabel(b)} ${v === 'up' ? 'вище' : 'нижче'}`);
     }
     if (v === 'delete') return A.deleteBm(app, b.id);
   }
