@@ -7,9 +7,9 @@
   --st-on: var(--color-success-solid);
   --st-free: var(--color-neutral-text-muted);
   --st-off: var(--color-error-solid);
-  --st-idle: var(--grey-500);
+  --st-idle: var(--color-neutral-text-muted);
   --st-conflict: var(--color-warning-solid);
-  --st-archived: var(--grey-600);
+  --st-archived: var(--color-neutral-border-strong);
   --tap: var(--control-height-md);
   --panel-w: 384px;
   --an-w: clamp(420px, 34vw, 640px);
@@ -107,8 +107,8 @@ code,
 .small {
   font-size: var(--text-caption);
 }
-.text-primary {
-  color: var(--color-primary-text);
+.text-secondary {
+  color: var(--color-secondary-text);
 }
 .text-success {
   color: var(--color-success-text);
@@ -642,10 +642,10 @@ select.input {
   border-color: var(--color-error-border);
   color: var(--color-error-text);
 }
-.note-primary {
-  background: var(--color-primary-softer);
-  border-color: var(--color-primary-border);
-  color: var(--color-primary-text);
+.note-secondary {
+  background: var(--color-secondary-softer);
+  border-color: var(--color-secondary-border);
+  color: var(--color-secondary-text);
 }
 .note-info {
   background: var(--color-info-soft);
@@ -744,9 +744,9 @@ select.input {
   font-size: var(--text-caption);
 }
 .qs button[aria-checked='true'] {
-  border-color: var(--color-primary-border);
-  background: var(--color-primary-softer);
-  color: var(--color-primary-text);
+  border-color: var(--color-secondary-border);
+  background: var(--color-secondary-softer);
+  color: var(--color-secondary-text);
 }
 .qn {
   font-size: var(--text-micro);
@@ -826,7 +826,7 @@ body[data-view='table'] .legend {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--color-primary-text);
+  color: var(--color-secondary-text);
   font: inherit;
   cursor: pointer;
 }

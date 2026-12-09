@@ -62,7 +62,7 @@ export function createTable(app, root) {
         </div></th></tr>`);
       if (fs) continue;
       if (shared.length && f.ghosts)
-        rows.push(html`<tr class="grp-note"><td colspan="${COLS}"><span class="text-primary">${icon('key', 14)} Резервний доступ:</span> ${shared.map((b, i) => html`${i ? ', ' : ''}<button type="button" class="link" data-open="bm:${b.id}">${b.name}</button> <span class="muted">(показано в ${sName(s, b.displaySocialId)})</span>`)}</td></tr>`);
+        rows.push(html`<tr class="grp-note"><td colspan="${COLS}"><span class="text-secondary">${icon('key', 14)} Резервний доступ:</span> ${shared.map((b, i) => html`${i ? ', ' : ''}<button type="button" class="link" data-open="bm:${b.id}">${b.name}</button> <span class="muted">(показано в ${sName(s, b.displaySocialId)})</span>`)}</td></tr>`);
       const direct = M.sel.rksIn(s, { socialId: soc.id, bmId: null }, arch);
       for (const r of direct) if (pass(r)) rows.push(rkRow(s, r, per, 1));
       const bms = M.sel.bmsIn(s, soc.id);
@@ -80,12 +80,12 @@ export function createTable(app, root) {
             socArch
               ? ''
               : reach.status === 'via'
-                ? html`<span class="small text-primary">${icon('key', 14)} доступ через ${sName(s, reach.viaSocialId)}</span>`
+                ? html`<span class="small text-secondary">${icon('key', 14)} доступ через ${sName(s, reach.viaSocialId)}</span>`
                 : reach.status === 'none'
                   ? html`<span class="badge badge-error">немає доступу</span>`
                   : others.length
                     ? f.ghosts
-                      ? html`<span class="small text-primary">${icon('key', 14)} доступ також у ${others.map((a) => sName(s, a.socialId)).join(', ')}</span>`
+                      ? html`<span class="small text-secondary">${icon('key', 14)} доступ також у ${others.map((a) => sName(s, a.socialId)).join(', ')}</span>`
                       : ''
                     : html`<span class="badge badge-warning">без резервного соца</span>`
           }
@@ -130,7 +130,7 @@ export function createTable(app, root) {
       <td class="n">${archived ? M.money(bal) : html`<input class="input input-sm input-num cell-bal" data-bal="${r.id}" inputmode="decimal" value="${M.fromCents(bal)}" placeholder="—" aria-label="Баланс ${M.sel.rkShort(r)} на сьогодні">`}</td>
       <td class="n">${spend != null ? M.money(spend) : html`<span class="muted">—</span>`}</td>
       <td>${p ? html`<button type="button" class="link cell-buy" data-buy="${r.id}">${shop?.name ?? 'Без магазину'}${sh.shareCents != null ? ` · ${M.money(sh.shareCents, p.currency ?? 'USD')}` : ''}${sh.size > 1 ? html` <span class="badge badge-neutral" title="Партія з ${sh.size}">${icon('layers', 12)} ${sh.size}</span>` : ''}</button>` : html`<button type="button" class="link muted" data-buy="${r.id}">+ записати</button>`}</td>
-      <td>${w ? (w.claim ? (w.left >= 0 ? html`<span class="badge badge-primary" title="Бан на ${w.banDay}-й день, лишилось ${w.left} д">${icon('shield', 12)} заміна</span>` : html`<span class="muted small" title="Бан у межах гарантії, але строк минув">заміну пропущено</span>`) : w.banDay != null ? html`<span class="muted small">бан поза гарантією</span>` : w.left >= 0 ? html`<span class="small">ще ${w.left} д</span>` : html`<span class="muted small">минула</span>`) : html`<span class="muted">—</span>`}</td>
+      <td>${w ? (w.claim ? (w.left >= 0 ? html`<span class="badge badge-secondary" title="Бан на ${w.banDay}-й день, лишилось ${w.left} д">${icon('shield', 12)} заміна</span>` : html`<span class="muted small" title="Бан у межах гарантії, але строк минув">заміну пропущено</span>`) : w.banDay != null ? html`<span class="muted small">бан поза гарантією</span>` : w.left >= 0 ? html`<span class="small">ще ${w.left} д</span>` : html`<span class="muted small">минула</span>`) : html`<span class="muted">—</span>`}</td>
       <td class="cell-acts"><button type="button" class="icon-btn icon-btn-sm" data-rkmenu="${r.id}" aria-label="Дії для ${M.sel.rkShort(r)}" aria-haspopup="menu" title="">${icon('more', 18)}</button></td>
     </tr>`;
   }

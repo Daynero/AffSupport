@@ -94,7 +94,7 @@ export function createPanel(app) {
     return html`
       ${archived ? html`<div class="note note-neutral">${icon('archive', 16)}<span>${socArchived ? 'РК в архіві разом із соцом.' : html`РК в архіві. <button type="button" class="link" data-act="restoreRk">Відновити</button>`}</span></div>` : ''}
       ${M.sel.hasConflict(s, r) ? html`<div class="note note-warning" role="alert">${icon('alert', 16)}<span><b>Вимкнений, але має запуск.</b> Soty запуск не знімає — перевірте вручну й завершіть запуск нижче.</span></div>` : ''}
-      ${w?.claim && w.left >= 0 ? html`<div class="note note-primary">${icon('shield', 16)}<span><b>Можна вимагати заміну.</b> Бан на ${w.banDay}-й день, гарантія ${w.days} д · лишилось ${w.left} д.${w.purchase.url ? html` <a class="link" href="${w.purchase.url}" target="_blank" rel="noopener">Замовлення</a>` : ''}</span></div>` : ''}
+      ${w?.claim && w.left >= 0 ? html`<div class="note note-secondary">${icon('shield', 16)}<span><b>Можна вимагати заміну.</b> Бан на ${w.banDay}-й день, гарантія ${w.days} д · лишилось ${w.left} д.${w.purchase.url ? html` <a class="link" href="${w.purchase.url}" target="_blank" rel="noopener">Замовлення</a>` : ''}</span></div>` : ''}
 
       <section class="psec" aria-labelledby="ps-state"><h3 class="sec" id="ps-state">Стан</h3>
         <div class="state-line"><span class="state-dot" data-st="${st}" aria-hidden="true"></span><b>${M.STATE_LABEL[st]}</b><span class="muted"> · живе ${life.days} д${life.approx ? ' (приблизно)' : ''}</span></div>
@@ -169,7 +169,7 @@ export function createPanel(app) {
     return html`
       ${
         reach.status === 'via'
-          ? html`<div class="note note-primary">${icon('key', 16)}<span><b>${home.name} на селфі.</b> До БМ є доступ через ${acc.filter((a) => !a.display && !a.selfie && !a.archived).map((a) => sName(s, a.socialId)).join(', ')}.<br><button type="button" class="btn btn-sm btn-primary" data-home="${reach.viaSocialId}">Показувати в ${sName(s, reach.viaSocialId)}</button></span></div>`
+          ? html`<div class="note note-secondary">${icon('key', 16)}<span><b>${home.name} на селфі.</b> До БМ є доступ через ${acc.filter((a) => !a.display && !a.selfie && !a.archived).map((a) => sName(s, a.socialId)).join(', ')}.<br><button type="button" class="btn btn-sm btn-primary" data-home="${reach.viaSocialId}">Показувати в ${sName(s, reach.viaSocialId)}</button></span></div>`
           : reach.status === 'none'
             ? html`<div class="note note-error" role="alert">${icon('alert', 16)}<span><b>Робочого доступу немає.</b> ${home.accessState === 'selfie' ? `${home.name} на селфі, і жоден інший соц не має доступу.` : 'Усі соци з доступом недоступні.'} Поки соц не пройде селфі, у БМ не зайти.</span></div>`
             : ''
@@ -180,11 +180,11 @@ export function createPanel(app) {
       <section class="psec" aria-labelledby="ps-acc"><h3 class="sec" id="ps-acc">Доступ до БМ · ${count(acc.length, 'соц', 'соци', 'соців')}</h3>
         <p class="muted small">Права в усіх соців рівні. Якщо один вилетить на селфі, у БМ зайдуть через інший.</p>
         <ul class="acc-list">${acc.map(
-          (a) => html`<li class="acc-row"><span class="acc-name">${a.display ? '' : icon('key', 16, 'text-primary')}<button type="button" class="link" data-open="social:${a.socialId}">${sName(s, a.socialId)}</button>${a.selfie ? html` <span class="badge badge-error">на селфі</span>` : ''}${a.archived ? html` <span class="badge badge-neutral">в архіві</span>` : ''}</span>
+          (a) => html`<li class="acc-row"><span class="acc-name">${a.display ? '' : icon('key', 16, 'text-secondary')}<button type="button" class="link" data-open="social:${a.socialId}">${sName(s, a.socialId)}</button>${a.selfie ? html` <span class="badge badge-error">на селфі</span>` : ''}${a.archived ? html` <span class="badge badge-neutral">в архіві</span>` : ''}</span>
             ${a.display ? html`<span class="muted small">показано тут</span>` : html`<span class="acc-acts">${a.archived ? '' : html`<button type="button" class="btn btn-xs btn-ghost" data-home="${a.socialId}">Показувати тут</button>`}<button type="button" class="icon-btn icon-btn-sm" data-unshare="${a.socialId}" aria-label="Прибрати доступ ${sName(s, a.socialId)}" title="Прибрати доступ">${icon('x', 16)}</button></span>`}</li>`,
         )}</ul>
         ${M.sel.hasReserve(s, b.id) ? '' : html`<div class="note note-warning">${icon('alert', 16)}<span>Без резервного соца. Якщо ${home.name} вилетить на селфі, доступ до БМ пропаде.</span></div>`}
-        ${others.length ? html`<h4 class="sec-sub">Пошарити в соц</h4><div class="list">${others.map((x) => html`<button type="button" class="list-btn" data-share="${x.id}"><span>${icon('key', 16)} ${x.name}${x.accessState === 'selfie' ? html` <span class="badge badge-error">селфі</span>` : ''}</span><span class="text-primary small">+ пошарити</span></button>`)}</div>` : ''}
+        ${others.length ? html`<h4 class="sec-sub">Пошарити в соц</h4><div class="list">${others.map((x) => html`<button type="button" class="list-btn" data-share="${x.id}"><span>${icon('key', 16)} ${x.name}${x.accessState === 'selfie' ? html` <span class="badge badge-error">селфі</span>` : ''}</span><span class="text-secondary small">+ пошарити</span></button>`)}</div>` : ''}
       </section>
 
       <section class="psec" aria-labelledby="ps-rks"><h3 class="sec" id="ps-rks">РК у БМ</h3>
@@ -239,7 +239,7 @@ export function createPanel(app) {
           bms.length
             ? html`<div class="list">${bms.map((b) => {
                 const n = M.sel.accessOf(s, b.id).filter((a) => !a.display && !a.archived).length;
-                return html`<button type="button" class="list-btn" data-open="bm:${b.id}"><span>${b.name} <span class="muted">· ${rkCount(M.sel.bmSummary(s, b.id).total)}</span></span><span class="${n ? 'text-primary' : 'text-warning'} small">${n ? html`${icon('key', 14)} ще в ${count(n, 'соці', 'соцах', 'соцах')}` : 'без резерву'}</span></button>`;
+                return html`<button type="button" class="list-btn" data-open="bm:${b.id}"><span>${b.name} <span class="muted">· ${rkCount(M.sel.bmSummary(s, b.id).total)}</span></span><span class="${n ? 'text-secondary' : 'text-warning'} small">${n ? html`${icon('key', 14)} ще в ${count(n, 'соці', 'соцах', 'соцах')}` : 'без резерву'}</span></button>`;
               })}</div>`
             : html`<p class="muted">Немає.</p>`
         }
@@ -247,7 +247,7 @@ export function createPanel(app) {
       </section>
 
       <section class="psec" aria-labelledby="ps-res"><h3 class="sec" id="ps-res">Резервний доступ до</h3>
-        ${shared.length ? html`<div class="list">${shared.map((b) => html`<button type="button" class="list-btn" data-open="bm:${b.id}"><span>${icon('key', 14, 'text-primary')} ${b.name}</span><span class="muted small">показано в ${sName(s, b.displaySocialId)}</span></button>`)}</div>` : html`<p class="muted small">Немає. Відкрийте БМ іншого соца й пошарте його сюди.</p>`}
+        ${shared.length ? html`<div class="list">${shared.map((b) => html`<button type="button" class="list-btn" data-open="bm:${b.id}"><span>${icon('key', 14, 'text-secondary')} ${b.name}</span><span class="muted small">показано в ${sName(s, b.displaySocialId)}</span></button>`)}</div>` : html`<p class="muted small">Немає. Відкрийте БМ іншого соца й пошарте його сюди.</p>`}
       </section>
 
       <section class="psec" aria-labelledby="ps-direct"><h3 class="sec" id="ps-direct">РК прямо в соці</h3>

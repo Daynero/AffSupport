@@ -68,7 +68,7 @@ const COLS = {
     ['РК', (r) => r.label],
     ['Магазин', (r) => r.cells.shop],
     ['Бан', (r) => (r.cells.banDay == null ? '—' : `${r.cells.banDay}-й день`), 1],
-    ['Гарантія', (r) => (r.cells.status === 'open' ? html`<span class="badge badge-primary">ще ${r.cells.daysLeft} д</span>` : html`<span class="muted">минула</span>`), 1],
+    ['Гарантія', (r) => (r.cells.status === 'open' ? html`<span class="badge badge-secondary">ще ${r.cells.daysLeft} д</span>` : html`<span class="muted">минула</span>`), 1],
     ['Ціна', (r) => $m(r.cells.priceCents, r.cells.currency), 1],
     ['Покупка', (r) => (r.cells.url ? html`<a class="link" href="${r.cells.url}" target="_blank" rel="noopener">${r.cells.orderRef ? `№${r.cells.orderRef}` : 'замовлення'}</a>` : r.cells.orderRef ? `№${r.cells.orderRef}` : '—')],
   ],

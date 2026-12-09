@@ -47,12 +47,12 @@ export async function bmToSocial(app, bmId, socialId, via = 'menu') {
   const from = M.sel.social(s, bm.displaySocialId);
   if (M.sel.accessOf(s, bmId).some((a) => a.socialId === socialId)) return app.act(() => app.store.setBmHome(bmId, socialId, { via }), `${bm.name} тепер показано в ${to.name}`);
   const n = M.sel.bmSummary(s, bmId).total;
+  // ConfirmDialog in the product (contracts/ui-mapping.md): the main action
+  // shares, the alternative moves fully, the third cancels. No choice cards.
   const choice = await modal({
-    title: `${bm.name} → ${to.name}`,
-    body: html`<div class="choice-cards">
-      <div class="choice-card"><div class="choice-title">${icon('key', 18)} Додати резервний доступ</div><p class="muted">Доступ буде в обох соців з рівними правами. БМ показано в ${to.name}, у ${from.name} лишиться двійник із ключем.</p></div>
-      <div class="choice-card"><div class="choice-title">${icon('move', 18)} Перенести повністю</div><p class="muted">${from.name} втратить доступ. ${rkCount(n)} переходять разом із БМ; запуски, фінанси й історія лишаються при них.</p></div>
-    </div>`,
+    title: `Пошарити ${bm.name} у ${to.name}?`,
+    body: html`<p>${to.name} отримає доступ з рівними правами, і БМ буде показано там. У ${from.name} лишиться двійник із ключем.</p>
+      <p class="muted">Або перенесіть повністю: ${from.name} втратить доступ, ${rkCount(n)} переходять разом із БМ.</p>`,
     actions: [
       { label: 'Скасувати', kind: 'ghost', value: null },
       { label: 'Перенести повністю', kind: 'secondary', value: 'full' },
