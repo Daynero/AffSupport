@@ -49,7 +49,7 @@ import { createMap } from './map.js';
 | Поле | Тип | Опис |
 |---|---|---|
 | `id` | `'soc_…'` | |
-| `name` | string | 1–120 символів після обрізання пробілів. Однакові назви дозволено. |
+| `name` | string | 1–40 символів після обрізання пробілів, без «[» і «]». Унікальна в просторі без регістру (`NAME_TAKEN`), разом з архівними. Як `team_accounts.name` у продукті: мітки задач указують на один соц. |
 | `note` | string | `''`, якщо немає |
 | `accessState` | `'working' \| 'selfie'` | ручний стан «Працює» / «Вилетів на селфі» |
 | `accessStateAt` | ISO \| null | коли змінено стан |
@@ -83,7 +83,7 @@ import { createMap } from './map.js';
 | Поле | Тип | Опис |
 |---|---|---|
 | `id` | `'rk_…'` | |
-| `name` | string | 1–120. У продукті це `agent_id`. Унікальна в межах соца (без регістру) — `AGENT_ID_TAKEN`. |
+| `name` | string | ID кабінету (у продукті `agent_id`): 1–64 символи, **без пробілів**, унікальний у соці без регістру, разом з архівними (`AGENT_ID_TAKEN`). Коротка форма для карти й таблиці — `sel.rkShort(rk)` (`…017734`). |
 | `externalId` | string | `''`, якщо немає |
 | `note` | string | |
 | `socialId` | soc id | |
@@ -128,7 +128,7 @@ import { createMap } from './map.js';
 | `items` | `[{ kind: 'social' \| 'bm' \| 'rk', id }]` | ≥ 1. **Партія — це покупка з ≥ 2 елементами**, окремої сутності немає. |
 | `createdAt` | ISO | |
 
-Елемент належить щонайбільше одній покупці. Ціна ділиться порівну без втрати центів: кожен отримує `floor(price / n)`, перші `price % n` елементів (за порядком `items`) — ще +1 цент. Частку дає `sel.purchaseShare()`.
+Елемент належить щонайбільше одній покупці. Ціна ділиться порівну без втрати центів: кожен отримує `floor(price / n)`, перші `price % n` елементів — ще +1 цент. «Перші» — за `(kind, id)`, де `social < bm < rk`, далі `id` як рядок (у продукті таблиця елементів порядку не має). Порядок масиву `items` на частку не впливає. Частку дає `sel.purchaseShare()`.
 
 ### Shop, AccountType — довідники простору
 
@@ -170,7 +170,7 @@ import { createMap } from './map.js';
 
 ## 3. Дії
 
-Кожна дія — метод `store`. Останній необов'язковий аргумент — `opts = { via }` (див. `StructureEvent.via`). Дія повертає id створеного запису або `undefined`. Помилка — `StoreError` (розділ 6).
+Кожна дія — метод `store`. `via` (див. `StructureEvent.via`) передають в об'єкті опцій після обов'язкових аргументів: `moveRk(id, to, { via: 'menu' })`, `shareBm(bmId, socialId, { show: true, via })`. Якщо опцій немає, `via` можна покласти в об'єкт полів: `createRk({ name, socialId, via: 'table' })`. Дія повертає id створеного запису або `undefined`. Помилка — `StoreError` (розділ 6).
 
 ### Соци
 
@@ -206,7 +206,7 @@ import { createMap } from './map.js';
 | `createRk({ name, socialId, bmId?, externalId?, note?, busy?, tags?, balanceCents? }) → id` | у кінець БМ чи соца. `balanceCents` — запис `finance` на сьогодні. |
 | `updateRk(id, { name?, externalId?, note?, busy?, tags? })` | |
 | `moveRk(id, { socialId, bmId }, { via })` | `bmId: null` — прямо в соц. Інший соц — теж ця дія (UI питає підтвердження до виклику). У кінець цілі. `rk_moved`. |
-| `setRkMark(id, mark, { reason?, text? })` | `mark`: `null \| 'disabled' \| 'inactive'`. Запуск не чіпає. `MarkEvent`. |
+| `setRkMark(id, mark, { reason?, text? })` | `mark`: `null \| 'disabled' \| 'inactive'`. Запуск не чіпає. Новий `mark` — новий `MarkEvent`. Той самий `mark` з іншою причиною чи текстом — правка останнього `MarkEvent`, без нового (вибір причини після позначки — та сама дія, SC-004). |
 | `archiveRk(id)`, `restoreRk(id)` | відновлення — на те саме місце, якщо воно є; інакше прямо в соц |
 | `deleteRk(id)` | разом із запусками, фінансами, часткою покупки й подіями РК |
 | `reorderRks({ socialId, bmId }, ids)` | порядок усередині БМ / прямо в соці |
@@ -247,7 +247,7 @@ import { createMap } from './map.js';
 | `subscribe(fn) → unsubscribe` | розділ 4 |
 | `exportJSON() → string` | `{ format: 'soty-083-sandbox', schema: 1, exportedAt, state }`, з відступами |
 | `importJSON(text) → { counts }` | атомарно: або весь стан замінено, або нічого. Один крок скасування. Помилки — розділ 6. |
-| `loadDemo('small' \| 'big')` | `small` — набір прототипу + еталонний набір частини 9 SCENARIOS. `big` — 300 РК (200 в одному соці) для S7.8. Один крок скасування. |
+| `loadDemo('small' \| 'reference' \| 'big')` | `small` — набір прототипу (3 соци, 7 БМ, 44 РК) з покупками, партією 100 $ на 3, покупками в EUR, банами в межах гарантії й поза нею. `reference` — еталонний набір частини 9 SCENARIOS (a1…d1), щоб відповіді A1–A8 рахувались руками. `big` — 300 РК (200 в одному соці) для S7.8. Один крок скасування. |
 | `reset()` | порожній стан. Один крок скасування. |
 | `persistStatus() → { ok, at, error }` | чи вдалось записати в localStorage |
 | `setActor(name)` | ім'я автора записів історії, за замовчуванням `'Ви'` |
@@ -324,7 +324,8 @@ change = {
 
 **Історія й текст**
 - `sel.historyOf(s, kind, id) → [{ at, by, kind, text }]` — новіші зверху, `text` українською. Для РК: позначки, переноси, події його БМ (`rkIds`), запуски, створення. Для БМ: доступи, показ, перенос, створення. Для соца: селфі, архів, доступи.
-- `sel.bmNameTaken(s, socialId, name, exceptId?)`, `sel.rkNameTaken(s, socialId, name, exceptId?)`
+- `sel.bmNameTaken(s, socialId, name, exceptId?)`, `sel.rkNameTaken(s, socialId, name, exceptId?)`, `sel.socialNameTaken(s, name, exceptId?)` — для попередження ще до збереження
+- `sel.rkShort(rk)` — коротка форма ID: останні 6 цифр довгого числа з «…», інакше як є
 - `sel.placeLabel(s, rk)` — «Соц Олена › BM Alpha» або «Соц Олена · без БМ»
 - `sel.validate(s) → [string]` — порушення інваріантів, порожньо — добре
 
@@ -345,7 +346,9 @@ catch (e) { if (e instanceof StoreError) toast(e.message, e.retryable ? retry : 
 
 | Код | Коли |
 |---|---|
-| `NAME_REQUIRED`, `NAME_TOO_LONG` | порожня назва / понад 120 символів |
+| `NAME_REQUIRED`, `NAME_TOO_LONG` | порожня назва / задовга (соц 40, ID РК 64, решта 120) |
+| `NAME_INVALID` | «[» чи «]» у назві соца; пробіл в ID РК |
+| `NAME_TAKEN` | соц із такою назвою вже є (зокрема в архіві) |
 | `NOT_FOUND` | id не існує |
 | `ARCHIVED` | дія над архівним соцом чи РК, яка цього не дозволяє |
 | `BM_SOCIAL_MISMATCH` | `bmId` не показаний у `socialId` |
@@ -447,3 +450,4 @@ Escape, втрата захоплення чи кидок поза соцом �
 ## Журнал
 
 - **v1** (2026-12-09) — перша версія.
+- **v1.1** (2026-12-09) — за звіркою bm-plan з продуктом: назва соца 1–40 без «[ ]», унікальна (`NAME_TAKEN`); ID РК 1–64 без пробілів, унікальний разом з архівними; +1 цент партії за `(kind, id)`; `setRkMark` з тим самим `mark` править останній запис; `loadDemo('reference')`; `sel.rkShort`, `sel.socialNameTaken`; коди `NAME_INVALID`, `NAME_TAKEN`. Форма стану не змінилась.
