@@ -5223,3 +5223,12 @@ two lines marked `20261231810000` with the original single line
 `if coalesce((a.profile_snapshot->>'restitch')::boolean,false)or not coalesce((a.profile_snapshot->>'growProducts')::boolean,false)then return;end if;`
 and run the body as `create or replace`. Not advised: such a round then fails with
 CATALOG_PUBLICATION_PENDING without end. Growth recipes already written stay valid.
+
+## 20261231900000 — the admin's list of Soty storage limits with usage, changed in the row
+
+Adds two functions and changes nothing else: `public.admin_list_storage_r2_pilots_v2()` (everyone
+with an active override or an active R2 space, the limit in force and the ledger's usage) and
+`public.admin_set_storage_r2_pilot(uuid,bigint,integer)` (the override set by account). Undo:
+`drop function public.admin_list_storage_r2_pilots_v2(); drop function public.admin_set_storage_r2_pilot(uuid,bigint,integer);`
+after the web that calls them is withdrawn. Overrides written through the second stay, as rows
+written by `admin_add_storage_r2_pilot` do.
