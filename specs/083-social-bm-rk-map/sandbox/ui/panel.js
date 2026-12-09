@@ -109,7 +109,7 @@ export function createPanel(app) {
           r.mark === 'disabled'
             ? html`<div class="reason">
             <div class="chip-radio" role="radiogroup" aria-label="Причина">${M.REASONS().map(([k, l]) => html`<button type="button" role="radio" class="chip-btn" aria-checked="${r.markReason === k}" data-reason="${k}" data-key="reason-${k}" ${raw(archived ? 'disabled' : '')}>${l}</button>`)}</div>
-            <input class="input" data-reason-text data-key="reason-text" maxlength="200" value="${r.markText ?? ''}" placeholder="Коротко про причину (необов'язково)" aria-label="Причина текстом" ${raw(archived ? 'disabled' : '')}>
+            <input class="input input-sm" data-reason-text data-key="reason-text" maxlength="200" value="${r.markText ?? ''}" placeholder="Коротко про причину (необов'язково)" aria-label="Причина текстом" ${raw(archived ? 'disabled' : '')}>
           </div>`
             : ''
         }

@@ -725,10 +725,17 @@ select.input {
 }
 .qs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1-5);
-  overflow-x: auto;
   padding-bottom: var(--space-1);
-  scrollbar-width: thin;
+}
+@media (max-width: 700px) {
+  /* a phone scrolls the questions in one row instead of four */
+  .qs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
 }
 .qs button {
   flex: none;
@@ -1572,12 +1579,25 @@ details > summary::-webkit-details-marker {
   gap: var(--space-1);
   align-items: flex-start;
 }
+.an-sum > * {
+  min-width: 0;
+}
 .an-sum .table-wrap {
   max-height: none;
+  overflow-x: auto;
 }
 .tbl-an th,
 .tbl-an td {
   padding: var(--space-1-5) var(--space-2);
+  font-size: var(--text-caption);
+}
+/* the side column is narrow: long headers wrap, numbers never do */
+.tbl-an thead th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+.tbl-an td.n {
+  white-space: nowrap;
 }
 .tbl-an tbody th {
   font-weight: var(--weight-label);
