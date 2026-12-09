@@ -267,8 +267,49 @@ function ix(s) {
   for (const a of x.rksByPlace.values()) a.sort(byRank);
   for (const a of x.runsByRk.values()) a.sort((p, q) => (p.startedAt < q.startedAt ? 1 : -1));
   for (const a of x.finByRk.values()) a.sort((p, q) => (p.date < q.date ? -1 : p.date > q.date ? 1 : 0));
+  x.short = new Map();
+  for (const list of x.rksBySocial.values()) assignShort(list, (r) => r.name, x.short);
+  for (const list of x.bmsBySocial.values()) assignShort(list.filter((b) => !b.name), (b) => b.externalId, x.short);
+  lastShort = x.short;
   ixCache.set(s, x);
   return x;
+}
+
+// Short form of a long numeric ID for the map, the table and toasts: its last
+// three digits — people say «the social's name and three digits». Two IDs of
+// one social that end alike get a digit more, until they differ.
+const ID_RE = /^(?:act_)?(\d{8,})$/;
+const SHORT_DIGITS = 3;
+let lastShort = null; // of the state indexed last, for callers that have no state at hand
+function shortId(v, n = SHORT_DIGITS) {
+  const m = ID_RE.exec(v ?? '');
+  return m ? (m[1].length <= n ? m[1] : '…' + m[1].slice(-n)) : v ?? '';
+}
+function assignShort(rows, idOf, out) {
+  let rest = [];
+  for (const r of rows) {
+    const d = ID_RE.exec(idOf(r) ?? '')?.[1];
+    if (d) rest.push([r, d]);
+  }
+  for (let n = SHORT_DIGITS; rest.length; n++) {
+    const by = new Map();
+    for (const e of rest) push(by, e[1].slice(-n), e);
+    rest = [];
+    for (const g of by.values()) {
+      for (const e of g) {
+        if (g.length === 1 || e[1].length <= n) out.set(e[0].id, shortId(e[1], n));
+        else rest.push(e);
+      }
+    }
+  }
+}
+// The short form in state `s`; without a state, in the one indexed last. A
+// row that is not in that state (renamed since, or not saved yet) gets the plain form.
+function shortOf(row, id, s) {
+  const v = row?.id ? (s && Array.isArray(s.rks) ? ix(s).short : lastShort)?.get(row.id) : null;
+  if (!v) return shortId(id);
+  const tail = v.startsWith('…') ? v.slice(1) : v;
+  return String(id ?? '').endsWith(tail) ? v : shortId(id);
 }
 
 const EMPTY = Object.freeze([]);
@@ -401,18 +442,52 @@ function nameTaken(list, name, exceptId) {
 const bmNameTaken = (s, socialId, name, exceptId) => nameTaken(bmsIn(s, socialId), name, exceptId);
 const rkNameTaken = (s, socialId, name, exceptId) => nameTaken(ix(s).rksBySocial.get(socialId) || EMPTY, name, exceptId);
 const socialNameTaken = (s, name, exceptId) => nameTaken(s.socials, name, exceptId);
-// Short form of a long numeric ID for the map, the table and toasts: the last 6 digits.
-function shortId(v) {
-  const m = /^(?:act_)?(\d{8,})$/.exec(v ?? '');
-  return m ? '…' + m[1].slice(-6) : v ?? '';
-}
-const rkShort = (rk) => shortId(rk.name);
+const rkShort = (rk, s) => shortOf(rk, rk.name, s);
 // A BM is known by its ID; a name, when given, is what people read instead.
 const bmLabel = (b) => (b ? b.name || b.externalId : '');
-const bmShort = (b) => (b ? b.name || shortId(b.externalId) : '');
-// «БМ …310721», «БМ Альфа»; a name that already says БМ stays as it is.
+const bmShort = (b, s) => (b ? b.name || shortOf(b, b.externalId, s) : '');
+// «БМ …721», «БМ Альфа»; a name that already says БМ stays as it is.
 const titled = (t) => (/^(бм|bm)(?!\p{L})/iu.test(t) ? t : `БМ ${t}`);
-const bmTitle = (b) => titled(bmShort(b));
+const bmTitle = (b, s) => titled(bmShort(b, s));
+
+// Life and warranty of an RK, as the panel words them. Life: from its own
+// purchase date, else from its creation (`approx`); to the first «disabled ·
+// ban», else to the archive, else to today. Warranty: of its own purchase,
+// the boundary day included.
+const DAY_MS = 86400000;
+const dayOf = (iso) => (iso ? String(iso).slice(0, 10) : null);
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY_MS);
+function firstBanOn(s, rkId) {
+  let best = null;
+  for (const e of ix(s).marksByRk.get(rkId) || EMPTY) if (e.to === 'disabled' && e.reason === 'ban' && (!best || e.at < best)) best = e.at;
+  return dayOf(best);
+}
+function lifeOf(s, rkId, today = localDay()) {
+  const rk = ix(s).byKey.rks.get(rkId);
+  if (!rk) return null;
+  const p = purchaseOf(s, 'rk', rkId);
+  const start = p?.purchasedOn || dayOf(rk.createdAt);
+  const ban = firstBanOn(s, rkId);
+  const end = ban || dayOf(rk.archivedAt) || today;
+  return { start, end, days: Math.max(0, daysBetween(start, end)), banned: !!ban, approx: !p?.purchasedOn };
+}
+function warrantyOf(s, rkId, today = localDay()) {
+  const sh = purchaseShare(s, 'rk', rkId);
+  const p = sh?.purchase;
+  if (!p || p.warrantyDays == null || !p.purchasedOn) return null;
+  const ban = firstBanOn(s, rkId);
+  const banDay = ban ? daysBetween(p.purchasedOn, ban) : null;
+  return { days: p.warrantyDays, left: p.warrantyDays - daysBetween(p.purchasedOn, today), banDay, claim: banDay != null && banDay <= p.warrantyDays, purchase: p, shareCents: sh.shareCents };
+}
+// How a purchase is named to a person: by its shop and type, else by its
+// day; never by its internal id.
+function purchaseSay(p, shopName, typeName) {
+  const what = [shopName, typeName].filter(Boolean).join(' · ');
+  if (what) return `Покупка «${what}»`;
+  const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(p?.purchasedOn ?? '');
+  return d ? `Покупка від ${d[3]}.${d[2]}.${d[1]}` : 'Покупка без магазину';
+}
 const bmIdTaken = (s, v, exceptId) => {
   const f = foldId(String(v ?? '').trim());
   return s.bms.some((b) => b.id !== exceptId && foldId(b.externalId) === f);
@@ -552,14 +627,17 @@ function validate(s) {
   }
   const seen = new Set();
   for (const p of s.purchases) {
-    if (!p.items.length) out.push(`Покупка ${p.id} без елементів.`);
-    if (p.shopId && !x.byKey.shops.has(p.shopId)) out.push(`Покупка ${p.id}: магазин не існує.`);
-    if (p.accountTypeId && !x.byKey.accountTypes.has(p.accountTypeId)) out.push(`Покупка ${p.id}: тип не існує.`);
+    const say = purchaseSay(p, x.byKey.shops.get(p.shopId)?.name, x.byKey.accountTypes.get(p.accountTypeId)?.name);
+    if (!p.items.length) out.push(`${say}: немає елементів.`);
+    if (p.shopId && !x.byKey.shops.has(p.shopId)) out.push(`${say}: магазин не існує.`);
+    if (p.accountTypeId && !x.byKey.accountTypes.has(p.accountTypeId)) out.push(`${say}: тип не існує.`);
     for (const it of p.items) {
       const k = it.kind + ':' + it.id;
-      if (seen.has(k)) out.push(`Елемент ${k} у двох покупках (I-4).`);
+      const row = x.byKey[KIND_TABLE[it.kind]]?.get(it.id);
+      const itemSay = !row ? null : it.kind === 'rk' ? `РК ${row.name}` : it.kind === 'bm' ? bmTitle(row) : row.name;
+      if (seen.has(k)) out.push(`${itemSay ?? 'Елемент'} у двох покупках (I-4).`);
       seen.add(k);
-      if (!x.byKey[KIND_TABLE[it.kind]]?.has(it.id)) out.push(`Покупка ${p.id}: елемент ${k} не існує.`);
+      if (!row) out.push(`${say}: ${{ rk: 'РК', bm: 'БМ', social: 'соц' }[it.kind] ?? 'елемент'} з покупки не існує.`);
     }
   }
   for (const e of s.markEvents) if (!rks.has(e.rkId)) out.push(`Позначка ${e.id}: РК не існує.`);
@@ -622,6 +700,8 @@ export const sel = Object.freeze({
   // «Дані від продавця» of the purchase a social, a BM or an RK belongs to ('' if none).
   sellerNoteOf: (s, kind, id) => purchaseOf(s, kind, id)?.sellerNote ?? '',
   purchaseShare,
+  lifeOf,
+  warrantyOf,
   historyOf,
   bmNameTaken,
   bmIdTaken,
@@ -704,6 +784,11 @@ function legacyPurchase(row) {
   return { ...row, order, sellerNote: [str(row.note), ...extra].filter(Boolean).join('\n') };
 }
 
+// A row's name in a table that is not checked yet (an import in progress).
+const nameIn = (rows, id) => {
+  const r = Array.isArray(rows) ? rows.find((x) => x && x.id === id) : null;
+  return r && typeof r.name === 'string' ? r.name : '';
+};
 function normalize(raw) {
   const problems = [];
   const s = { schema: SCHEMA };
@@ -741,7 +826,7 @@ function normalize(raw) {
         let v = row[f];
         if (v === undefined && DEFAULTS[t]?.[f] !== undefined) v = DEFAULTS[t][f];
         const c = check(v);
-        if (c === undefined && t === 'purchases' && f === 'sellerNote' && typeof v === 'string') problems.push(`Покупка ${row.id}: дані від продавця довші за 20 000 символів.`);
+        if (c === undefined && t === 'purchases' && f === 'sellerNote' && typeof v === 'string') problems.push(`${purchaseSay(row, nameIn(raw.shops, row.shopId), nameIn(raw.accountTypes, row.accountTypeId))}: дані від продавця довші за 20 000 символів.`);
         else if (c === undefined) problems.push(`${t}[${i}].${f}: некоректне значення${v === undefined ? ' (немає поля)' : ''}.`);
         out[f] = c;
       }
