@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   gateIdsFor,
   judgeCoverage,
+  parseArgs,
   phasesFor,
   prepareSuiteArtifacts,
   readSuiteReport,
@@ -141,6 +142,23 @@ describe('gate lists', () => {
   it('refuses misspelled or empty selections instead of reporting zero gates as passed', () => {
     for (const selection of ['sutie', 'suite,typo', '', 'suite,', 'toString'])
       expect(() => phasesFor('release', selection)).toThrow('Unknown verification gate group');
+  });
+
+  it('refuses an argument it does not know instead of running everything', () => {
+    // `--group=static` was ignored and ran the whole fast form, suite included
+    // (release 1.8.2 preflight: 50 minutes instead of 5).
+    expect(() => parseArgs(['--form=fast', '--group=static'])).toThrow(
+      'Unknown argument: --group=static'
+    );
+    for (const typo of ['--gate=static', '--form', 'static', '--jsno'])
+      expect(() => parseArgs(['--form=fast', typo])).toThrow('Unknown argument');
+    expect(parseArgs(['--form=fast', '--gates=static', '--json'])).toEqual({
+      form: 'fast',
+      json: true,
+      gates: 'static',
+      updateCoverageBaseline: false
+    });
+    expect(gateIdsFor('fast', 'static')).not.toContain('suite');
   });
 });
 

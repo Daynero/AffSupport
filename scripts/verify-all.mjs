@@ -318,13 +318,28 @@ const GROUP_PHASES = {
   e2e: ['seed', 'build', 'e2e']
 };
 
-function parseArgs(argv) {
+/**
+ * Reads the command line, and refuses anything it does not know.
+ *
+ * An argument this function ignored used to be an argument that changed
+ * nothing: the release preflight asked for `--group=static`, which is not a
+ * flag, and got the whole fast form -- the unit suite included -- for 50
+ * minutes instead of the 5 it was written to take (release 1.8.2). A typo in a
+ * selection must fail as loudly as a typo in a group name does.
+ *
+ * @param {readonly string[]} argv
+ */
+export function parseArgs(argv) {
   const args = { form: null, json: false, gates: null, updateCoverageBaseline: false };
   for (const entry of argv) {
     if (entry.startsWith('--form=')) args.form = entry.slice('--form='.length);
     else if (entry === '--json') args.json = true;
     else if (entry.startsWith('--gates=')) args.gates = entry.slice('--gates='.length);
     else if (entry === '--update-coverage-baseline') args.updateCoverageBaseline = true;
+    else
+      throw new Error(
+        `Unknown argument: ${entry} (known: --form=fast|release, --gates=<groups>, --json, --update-coverage-baseline)`
+      );
   }
   return args;
 }
@@ -353,10 +368,11 @@ export function phasesFor(form, group = null) {
  * Every gate id a form would run. Exported so the self-test can compare lists.
  *
  * @param {'fast'|'release'} form
+ * @param {string|null} [group] as `--gates=` spells it; every group when null
  * @returns {string[]}
  */
-export function gateIdsFor(form) {
-  return phasesFor(form).flatMap(name => PHASES[name].gates(form).map(gate => gate.id));
+export function gateIdsFor(form, group = null) {
+  return phasesFor(form, group).flatMap(name => PHASES[name].gates(form).map(gate => gate.id));
 }
 
 function envelope({ ok, form, startedAt, gates, failure, suite }) {
@@ -609,7 +625,13 @@ function writeBaseline(coverage) {
 }
 
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`verify: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  }
   if (args.form !== 'fast' && args.form !== 'release') {
     process.stderr.write('verify: --form=fast|release is required.\n');
     process.exit(1);

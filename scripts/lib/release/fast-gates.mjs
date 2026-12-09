@@ -44,8 +44,17 @@ export const DEFERRED_FAST_GATES = Object.freeze({
     'it needs the machine for tens of minutes, which is not a preflight'
 });
 
-/** The `verify-all` invocation that is CI's fast form without the suite. */
-export const STATIC_GATE_COMMAND = Object.freeze(['scripts/verify-all.mjs', '--form=fast', '--group=static']);
+/**
+ * The `verify-all` invocation that is CI's fast form without the suite.
+ *
+ * Spelled exactly as `.github/workflows/verify.yml` spells it. It said
+ * `--group=static` until 1.8.2: not a flag `verify-all` knew, so it was
+ * ignored and the whole fast form ran -- the unit suite too, about 50 minutes
+ * on this Mac instead of about 5. `verify-all` now refuses an argument it does
+ * not know, and `tests/release-runner-preflight.test.ts` checks that this
+ * command selects the preflight's gates and not the suite.
+ */
+export const STATIC_GATE_COMMAND = Object.freeze(['scripts/verify-all.mjs', '--form=fast', '--gates=static']);
 
 /**
  * Contract tests that read source, not behaviour: seconds each, and each has
@@ -332,7 +341,9 @@ export async function runFastGates({
     message: full.ok
       ? 'Швидкі гейти CI (format, lint, typecheck, design та інші) пройшли.'
       : `Швидкий гейт CI не пройшов${failedGate ? `: ${failedGate}` : ''}.`,
-    fix: full.ok ? null : 'Запусти node scripts/verify-all.mjs --form=fast --group=static, виправ, закоміть і запусти реліз на новому SHA.',
+    fix: full.ok
+      ? null
+      : `Запусти node ${STATIC_GATE_COMMAND.join(' ')}, виправ, закоміть і запусти реліз на новому SHA.`,
     durationMs: full.durationMs,
     detail: { output: full.ok ? [] : tail(full.output, 30) }
   });

@@ -23,9 +23,10 @@ import {
   preflightGateIds,
   prettierTargets,
   runFastGates,
+  STATIC_GATE_COMMAND,
   unformattedFiles
 } from '../scripts/lib/release/fast-gates.mjs';
-import { gateIdsFor } from '../scripts/verify-all.mjs';
+import { gateIdsFor, parseArgs } from '../scripts/verify-all.mjs';
 import { environmentPreflightApplies } from '../scripts/release-runner.mjs';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
@@ -168,6 +169,18 @@ describe('release preflight: CI fast gates', () => {
     // The static group is what preflight invokes; it must hold exactly these.
     for (const id of ['format', 'lint', 'typecheck:projects', 'design-tokens', 'tailwind-classes'])
       expect(preflight).toContain(id);
+  });
+
+  it('invokes exactly the gates it claims, and never the suite', async () => {
+    // Until 1.8.2 the command said `--group=static`, which verify-all ignored:
+    // the claim above held while the command ran the whole fast form.
+    const [script, ...argv] = STATIC_GATE_COMMAND;
+    expect(script).toBe('scripts/verify-all.mjs');
+    const args = parseArgs(argv);
+    expect(args).toMatchObject({ form: 'fast', gates: 'static' });
+    const invoked = gateIdsFor(args.form as 'fast', args.gates);
+    expect(invoked).not.toContain('suite');
+    expect([...invoked].sort()).toEqual([...(await preflightGateIds())].sort());
   });
 
   it('narrows changed files to what format:check and lint cover', () => {
