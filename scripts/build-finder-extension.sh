@@ -40,6 +40,10 @@ cp packaging/FinderExtension/en.lproj/Localizable.strings \
   "$extension/Contents/Resources/en.lproj/Localizable.strings"
 cp packaging/FinderExtension/uk.lproj/Localizable.strings \
   "$extension/Contents/Resources/uk.lproj/Localizable.strings"
+# The root «Soty» item's template image; regenerate with scripts/render-obidok-icons.sh finder.
+cp packaging/FinderExtension/Resources/SotyMenuTemplate.png \
+  packaging/FinderExtension/Resources/SotyMenuTemplate@2x.png \
+  "$extension/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_identifier" \
   "$extension/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $display_name" \

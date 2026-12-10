@@ -177,6 +177,7 @@ final class SotyFinderSync: FIFinderSync {
     otherItems.forEach(actionMenu.addItem)
 
     let rootItem = NSMenuItem(title: rootMenuTitle, action: nil, keyEquivalent: "")
+    rootItem.image = rootMenuImage
     rootItem.submenu = actionMenu
     let menu = NSMenu()
     menu.addItem(rootItem)
@@ -319,6 +320,17 @@ private func selectedFileKind(_ url: URL) -> SelectedFileKind? {
   if contentType.conforms(to: .image), !contentType.conforms(to: .gif) { return .staticImage }
   return nil
 }
+
+/// «Обідок» at rest, the same mark as the menu bar. The PNGs are rendered by
+/// scripts/render-obidok-icons.sh from the launcher's own renderer: a 16 px pixel bitmap
+/// and its 32 px vector @2x. Bitmaps survive Finder's copy of the menu into its own
+/// process, which a drawing handler would not.
+private let rootMenuImage: NSImage? = {
+  guard let image = Bundle.main.image(forResource: "SotyMenuTemplate") else { return nil }
+  image.size = NSSize(width: 16, height: 16)
+  image.isTemplate = true
+  return image
+}()
 
 private func symbolImage(_ name: String) -> NSImage? {
   let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)

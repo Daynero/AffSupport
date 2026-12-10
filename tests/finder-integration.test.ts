@@ -181,6 +181,31 @@ describe('Soty Finder image conversion integration', () => {
     expect(development).toContain('Contents/MacOS/SotyDevAgent');
   });
 
+  it('marks the Soty root with the «Обідок» template from the extension bundle', () => {
+    expect(extension).toContain('rootItem.image = rootMenuImage');
+    expect(extension).toContain('Bundle.main.image(forResource: "SotyMenuTemplate")');
+    expect(extension).toContain('image.isTemplate = true');
+    const build = readFileSync('scripts/build-finder-extension.sh', 'utf8');
+    expect(build).toContain('packaging/FinderExtension/Resources/SotyMenuTemplate.png');
+    expect(build).toContain('packaging/FinderExtension/Resources/SotyMenuTemplate@2x.png');
+    // Copied before the extension is signed, so the seal covers them.
+    expect(build.indexOf('SotyMenuTemplate@2x.png')).toBeLessThan(build.indexOf('codesign'));
+    // A 16 pt menu image: 16 px for 1x and 32 px for 2x, RGBA so alpha carries the mark.
+    for (const [file, side] of [
+      ['packaging/FinderExtension/Resources/SotyMenuTemplate.png', 16],
+      ['packaging/FinderExtension/Resources/SotyMenuTemplate@2x.png', 32]
+    ] as const) {
+      const png = readFileSync(file);
+      expect(png.subarray(1, 4).toString('latin1')).toBe('PNG');
+      expect(png.readUInt32BE(16)).toBe(side);
+      expect(png.readUInt32BE(20)).toBe(side);
+      expect(png[25]).toBe(6);
+    }
+    // Rendered by the launcher's own renderer, not drawn a second time.
+    const render = readFileSync('scripts/render-obidok-icons.sh', 'utf8');
+    expect(render).toContain('packaging/MenuBar/ObidokIcon.swift');
+  });
+
   it('advertises the native capability for future media-action expansion', () => {
     expect(AGENT_CAPABILITIES).toContain('finder-image-conversion');
   });
