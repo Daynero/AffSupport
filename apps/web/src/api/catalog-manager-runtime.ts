@@ -30,6 +30,30 @@ export interface CatalogManagerRuntime {
    */
   executorSeenAt?: string | null;
   driveConnection?: CatalogDriveConnectionInfo | null;
+  /**
+   * How many of the running round's re-stitched videos are ready, while an R2 round has re-stitch
+   * sets in the making (migration 20261231890000); absent otherwise and on an older server.
+   */
+  restitchRound?: CatalogRestitchCount;
+}
+
+export interface CatalogRestitchCount {
+  ready: number;
+  total: number;
+}
+
+function restitchCountFrom(value: unknown): CatalogRestitchCount | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const { ready, total } = value as Record<string, unknown>;
+  return typeof ready === 'number' &&
+    typeof total === 'number' &&
+    Number.isSafeInteger(ready) &&
+    Number.isSafeInteger(total) &&
+    total > 0 &&
+    ready >= 0 &&
+    ready <= total
+    ? { ready, total }
+    : undefined;
 }
 
 const date = (value: unknown): string | null =>
@@ -68,8 +92,11 @@ const RUNTIME_KEYS = [
  * computer's last sighting with it (perf-bench, beta R2-A, 2026-12-08).
  */
 export function parseCatalogManagerRuntime(row: Record<string, unknown>): CatalogManagerRuntime {
-  if (!RUNTIME_KEYS.some(key => Object.prototype.hasOwnProperty.call(row, key))) return {};
+  const restitchRound = restitchCountFrom(row.restitch_round);
+  const restitch = restitchRound ? { restitchRound } : {};
+  if (!RUNTIME_KEYS.some(key => Object.prototype.hasOwnProperty.call(row, key))) return restitch;
   return {
+    ...restitch,
     lastUpdateErrorAt: date(row.last_update_error_at),
     workHeartbeatAt: date(row.work_heartbeat_at),
     roundNextAttemptAt: date(row.round_next_attempt_at),
