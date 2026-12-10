@@ -27,8 +27,20 @@
 -- patched: the person asked for those videos), end through `private.close_stalled_catalog_rounds`
 -- (20261231931000) on its next pass, with the same reason.
 --
--- One seam in `public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)`, found in
--- the live body; a seam that moved stops the migration. Additive and idempotent.
+-- A round that adds products is the exception and re-stitches as before. Its new rows come only
+-- with its own video set (`private.catalog_nonvideo_update_context`, 20261207178000: growth needs
+-- «the exact new pending recipe»), so without the set the ordinary write would answer
+-- CATALOG_PUBLICATION_PENDING on every try and the round would fail on every slot. Only a catalog
+-- whose publication target is 'source' grows without a set (20261231810000) and keeps the short
+-- path. The growing round then ends through the pass of 20261231931000 like the two above.
+--
+-- The catch-up of a deferred round (`private.open_catalog_video_catchups`, 20261230640000) opens
+-- a round only to re-stitch. Under a hold that round would re-stitch nothing, so the catch-up
+-- leaves a held catalog alone; it takes it again when the hold is lifted.
+--
+-- Two seams, each found in the live body (a seam that moved stops the migration):
+-- `public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)` and
+-- `private.open_catalog_video_catchups(integer)`. Additive and idempotent.
 
 begin;
 
@@ -65,6 +77,22 @@ end $$;
 revoke all on function private.keep_held_catalog_round_video(uuid)
   from public, anon, authenticated, service_role;
 
+-- The round adds products and its catalog's publication target is a video set: the new rows come
+-- only with the round's own set, so the round has to re-stitch whatever the publication's mode.
+create or replace function private.catalog_round_needs_its_set(p_attempt uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce((
+    select coalesce((a.profile_snapshot ->> 'growProducts')::boolean, false)
+       and not exists (
+         select 1 from private.catalog_video_publication_policies as p
+         join private.catalog_publication_targets as t on t.id = p.target_id and t.team_id = p.team_id
+         where p.catalog_material_id = a.catalog_material_id and p.team_id = a.team_id
+           and t.kind = 'source')
+    from public.team_catalog_update_attempts as a where a.attempt_id = p_attempt), false)
+$$;
+revoke all on function private.catalog_round_needs_its_set(uuid)
+  from public, anon, authenticated, service_role;
+
 do $patch$
 declare d text;
  needle constant text := $find$ if not private.team_workspace_allowed(p_team)then return private.note_catalog_variant_round_wait(p_attempt,'PERMISSION_DENIED');end if;$find$;
@@ -76,7 +104,8 @@ begin
  end if;
  d:=replace(d,needle,needle||$add$
  -- 20261231934000: a person holds the publication; the round keeps the video and does not re-stitch.
- if snap.source_kind='updater' and private.catalog_publication_held_by_person(p_catalog) then return private.keep_held_catalog_round_video(p_attempt);end if;$add$);
+ -- A round that adds products needs its own set and is adopted as before.
+ if snap.source_kind='updater' and private.catalog_publication_held_by_person(p_catalog) and not private.catalog_round_needs_its_set(p_attempt) then return private.keep_held_catalog_round_video(p_attempt);end if;$add$);
  execute d;
 end $patch$;
 
