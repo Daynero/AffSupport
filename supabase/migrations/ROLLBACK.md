@@ -5368,3 +5368,12 @@ same condition in its native non-video branch of a video round). Signatures and 
 Undo: run 20261217110000's version of the resolve (20261206152000's body with `_v3` names),
 20261206152000's body of the image completion wrapper and 20261207177000's body of the public
 completion as `create or replace`. Rounds settled meanwhile keep their result.
+
+## 20261231942100 — a delivered readback marks pictures it did not check again
+
+Patches five fragments of `private.publication_legacy_resolve_catalog_reconciliation(uuid,uuid,text,text)`
+(signature and grants unchanged): when one of the picture checks 20261231942000 turned into a
+warning refused, the settled round's attempt gets `_picturesUnverified: true` in
+`actual_changes`. Undo: run the resolve as 20261231942000 left it (`create or replace`, without
+the `unverified` variable and its update). The marks already written may stay: nothing but
+analytics reads them.

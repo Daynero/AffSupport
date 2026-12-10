@@ -149,3 +149,57 @@ it('a Drive round is handed back six times, then the edge is told to record its 
     )[0]!.answer
   ).toBe('lost');
 });
+
+it('a delivered write of a video round settles though its pool pictures are not ready now', async () => {
+  const f = await unknownRound(
+    `{"_nativeNonVideoWrite":"1","_catalogPublicIds":["p1","p2","p3"],"rows":[{"pictureImage":${PICTURE}}]}`
+  );
+  // The video round this native write belongs to (its set's preparation is covered elsewhere).
+  await db.root('set session_replication_role = replica');
+  try {
+    await db.root(
+      `insert into private.catalog_variant_round_snapshots(attempt_id,team_id,actor_id,catalog_material_id,requested_count,product_count,profile_version,
+         regular_released,settings_snapshot,recipe_row_ids,child_request_ids,assignment_seed)
+       values($1,$2,$3,$4,1,3,1,true,'{}','[]','[]',repeat('a',64))`,
+      [f.attempt, team, OWNER, f.id]
+    );
+  } finally {
+    await db.root('set session_replication_role = origin');
+  }
+  await db.root(
+    'update public.team_catalog_updater_items set lease_owner=null,lease_expires_at=null where catalog_material_id=$1',
+    [f.id]
+  );
+  expect((await resolveDelivered(f))[0]!.ok).toBe(true);
+  const count = await db.root<{ n: number }>(
+    'select update_count n from public.team_product_catalogs where material_id=$1',
+    [f.id]
+  );
+  expect(count[0]!.n).toBe(1);
+  expect(await changes(f.attempt)).toMatchObject({ _picturesUnverified: true });
+});
+
+it('the attempt of a delivered round says its pictures were not checked again', async () => {
+  const f = await unknownRound(`{"rows":[{"pictureImage":${PICTURE}}]}`);
+  await db.root(
+    'update public.team_catalog_updater_items set lease_owner=null,lease_expires_at=null where catalog_material_id=$1',
+    [f.id]
+  );
+  expect((await resolveDelivered(f))[0]!.ok).toBe(true);
+  const attempt = await db.root<{ result: string }>(
+    'select result from public.team_catalog_update_attempts where attempt_id=$1',
+    [f.attempt]
+  );
+  expect(attempt[0]!.result).toBe('success');
+  expect(await changes(f.attempt)).toMatchObject({ _picturesUnverified: true });
+});
+
+it('a round whose pictures could be checked carries no such mark', async () => {
+  const f = await unknownRound('{"randomLinkVariation":true}');
+  await db.root(
+    'update public.team_catalog_updater_items set lease_owner=null,lease_expires_at=null where catalog_material_id=$1',
+    [f.id]
+  );
+  expect((await resolveDelivered(f))[0]!.ok).toBe(true);
+  expect(await changes(f.attempt)).not.toHaveProperty('_picturesUnverified');
+});
