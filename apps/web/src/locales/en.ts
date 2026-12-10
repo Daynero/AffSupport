@@ -217,6 +217,9 @@ export const en = {
   catalogRowPublicationToday: 'Link at {time}',
   catalogRowPublicationOn: 'Link on {date} at {time}',
   catalogRowPublicationWaiting: 'Link waits for videos',
+  catalogRowPublicationHeld: 'Video publication paused',
+  catalogPublicationHeld: 'Video publication is paused.',
+  catalogPublicationResume: 'Resume publication',
   catalogPublicationVerify: 'Verify existing links',
 
   catalogPublicationSaved: 'Publication settings saved.',

@@ -5652,3 +5652,18 @@ else reads it); dropping it is a `-- soty:cleanup` migration. Not advised: a poo
 picture the computer refused holds the round's variations for an hour a time again, and the round
 ends «partial» after half an hour with no reason. Variations already failed this way stay failed
 (attempt 3); released leases stay released.
+
+## 20261231970000 — a held video link is said in the catalog manager's row
+
+Patches three fragments of `private.catalog_registry_video_publication(uuid,uuid)` (marked
+`20261231970000`): `waiting_for_videos` is false for a held policy; the job join also takes the
+current job of a held policy (`j.state = 'held'`, same revision); the filter also passes a held
+policy whose target `catalog_publication_target_observation` does not call `unavailable`. Other
+answers are unchanged. md5 of `pg_get_functiondef` before: `d9a23d6e4368aad3151bacd9fb5eac18`, after:
+`1463c5eca1a651f11d5d1177c0055522` (replay of the full chain on a disposable database, 2026-12-10;
+production's body was not readable from the read-only role). Undo: put back the three original fragments —
+`'waiting_for_videos', coalesce(`, `and j.state not in ('published', 'superseded', 'held')` and
+`and (p.mode = 'scheduled' or j.state in ('blocked', 'unknown'))` — and run the body as
+`create or replace`, or re-run section 4 of `20261224230000`. Not advised: a held link is then
+again invisible in the manager. The web reads the held row as it reads any timeless row; an older
+web shows nothing for it.

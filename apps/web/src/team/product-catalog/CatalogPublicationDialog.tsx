@@ -13,7 +13,7 @@ import {
 import { privateCacheActor, privateCacheEpoch, usePrivateCacheEpoch } from '../private-cache-scope';
 import { teamApi } from '../../api/team';
 import { Modal } from '../../components/Modal';
-import { Button } from '../../components/ui/index';
+import { Alert, Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorMessageFor } from '../errors';
 import { resolveCatalogPublicationDraft } from './catalogPublicationDraft';
@@ -204,6 +204,10 @@ export function CatalogPublicationDialog({
     let command: CatalogPublicationCommand;
     try {
       let publication: CatalogPublicationCommand['publication'];
+      // Production 2026-12-10 (ETH): «Зберегти» with the switch off wrote `held`, and a catalog's
+      // link stood still for ten days with nothing on screen saying so. The switch off means
+      // «not later»: the link goes out as soon as its videos are ready. Only a canceled creation
+      // or round holds a link, on the server.
       if (action === 'add_now') publication = { mode: 'immediate' };
       else if (delayed) {
         const resolved = resolveCatalogPublicationDraft(
@@ -220,7 +224,7 @@ export function CatalogPublicationDialog({
           return;
         }
         publication = resolved.publication;
-      } else publication = { mode: 'held' };
+      } else publication = { mode: 'immediate' };
       command = {
         requestId,
         catalogId,
@@ -305,6 +309,12 @@ export function CatalogPublicationDialog({
       saving.current = false;
     }
   };
+  // A held link goes nowhere until someone resumes it; the dialog says so first. A held link
+  // whose videos or source are gone has nothing left to publish: no way back is offered.
+  const held = snapshot?.mode === 'held';
+  const resumable = held && snapshot.targetObservation?.state !== 'unavailable';
+  // The switch off over an immediate link has nothing to save.
+  const unchanged = !delayed && snapshot?.mode === 'immediate';
   return (
     <Modal
       labelledBy={title}
@@ -335,6 +345,26 @@ export function CatalogPublicationDialog({
         </>
       ) : (
         <>
+          {held && (
+            <Alert
+              color="warning"
+              variant="subtle"
+              action={
+                resumable && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pending || verification.pending || publishing !== null}
+                    onClick={() => void save('add_now')}
+                  >
+                    {t('catalogPublicationResume')}
+                  </Button>
+                )
+              }
+            >
+              {t('catalogPublicationHeld')}
+            </Alert>
+          )}
           <CatalogPublicationFields
             value={{ delayed, date, time, zone, occurrence: choice }}
             disabled={pending || verification.pending || !snapshot}
@@ -351,14 +381,14 @@ export function CatalogPublicationDialog({
               публікацію зараз» on the dark dialog read as text, not as buttons. */}
           <Button
             color="primary"
-            disabled={pending || verification.pending || !snapshot || saved}
+            disabled={pending || verification.pending || !snapshot || saved || unchanged}
             onClick={() => void save()}
           >
             {t('catalogScheduleSave')}
           </Button>
           {/* Publishing now writes into the sheet at once: a secondary action with its
               own confirmation, not an equal button above «Зберегти» (1.4.3 QA). */}
-          {confirmNow ? (
+          {held ? null : confirmNow ? (
             <div className="catalog-publication-confirm" role="group">
               <p>{t(catalogFeedWording('catalogPublicationAddNowConfirm', feed))}</p>
               <Button
