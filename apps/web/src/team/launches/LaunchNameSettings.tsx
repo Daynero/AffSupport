@@ -249,7 +249,8 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   blocks: stored,
   editable,
   onChange,
-  fileName = false
+  fileName = false,
+  closeInspector = 0
 }: {
   /** A catalog's name is a file's: «/» reads «.» there (catalogFileName). */
   fileName?: boolean;
@@ -262,6 +263,8 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   blocks: LaunchNameBlock<Field>[] | null;
   editable: boolean;
   onChange: (blocks: LaunchNameBlock<Field>[] | null) => void;
+  /** Raised when the template is rewritten from outside, so an open block's menu closes. */
+  closeInspector?: number;
 }) {
   const { t } = useI18n();
   const blocks = stored ?? defaultBlocks;
@@ -280,6 +283,12 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   const [selected, select] = useState<string | null>(null);
   const [inspecting, inspect] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
+  // «Поставити номер після «_v»» moved the blocks under an open menu, which stayed over
+  // «Відновити типовий шаблон» (1.8.2 QA).
+  useEffect(() => {
+    inspect(false);
+    select(null);
+  }, [closeInspector]);
   const [mirror, setMirror] = useState<{ preview: boolean; from: number; to: number } | null>(null);
   const [history, setHistory] = useState<(typeof stored)[]>([]);
   const selectedIndex = blocks.findIndex(block => blockId(block) === selected);
@@ -410,7 +419,9 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               index={preview ? visibleIndices.indexOf(index) : index}
               kind={block.kind}
               editable={editable}
-              active={selected === id}
+              // Only the builder shows the chosen block: in the preview a one-letter value,
+              // tinted and underlined, read as a stray caret (1.8.2 QA).
+              active={!preview && selected === id}
               highlighted={hover === id}
               onHover={setHover}
               label={
@@ -829,6 +840,7 @@ export function LaunchNameSettings({
   const panelPrefix = useId();
   const [dragging, setDragging] = useState(false);
   const [templateTab, setTemplateTab] = useState(initialTab);
+  const [variantFixed, setVariantFixed] = useState(0);
   return (
     <Modal
       title={t('launchNameSettings')}
@@ -844,10 +856,12 @@ export function LaunchNameSettings({
                 {t(invalid.reason, { part: invalid.part })}
               </span>
             ) : (
+              // «Чернетку збережено» beside «Скасувати» read as the template being saved
+              // (1.8.2 QA); only a draft that could not be kept is worth a word.
               dirty &&
-              draftStored !== null && (
+              draftStored === false && (
                 <span role="status" className="mr-auto text-caption text-ink-muted">
-                  {t(draftStored ? 'launchNameDraftSaved' : 'launchNameDraftFailed')}
+                  {t('launchNameDraftFailed')}
                 </span>
               )
             )}
@@ -974,12 +988,13 @@ export function LaunchNameSettings({
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() =>
+                        onClick={() => {
                           updateDraft(
                             campaign,
                             catalogVariantAfterMarker(catalog ?? defaultCatalogBlocks)
-                          )
-                        }
+                          );
+                          setVariantFixed(count => count + 1);
+                        }}
                       >
                         {t('launchNameCatalogVariantFix')}
                       </Button>
@@ -1012,6 +1027,7 @@ export function LaunchNameSettings({
                 defaultBlocks={defaultCatalogBlocks}
                 blocks={catalog}
                 editable={editable && !busy}
+                closeInspector={variantFixed}
                 onChange={blocks => updateDraft(campaign, blocks)}
               />
             </div>
