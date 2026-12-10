@@ -913,6 +913,18 @@ export class JobQueue {
     return warning ? [warning] : [];
   }
 
+  /**
+   * Compressions a native host asked for from the file manager (`POST /native/actions`).
+   *
+   * STUB — the implementation lands from ft/compress; the route maps this error to 501.
+   */
+  async addFinderCompressions(
+    _paths: string[],
+    _options: { trimStaticEdges: boolean }
+  ): Promise<CompressionJob[]> {
+    throw new Error('FINDER_COMPRESSION_NOT_READY');
+  }
+
   async start(ids: string[]) {
     // Claimed synchronously, before the first await, so the queue is single-threaded with
     // respect to starting. A caller that arrives while another start is in flight waits for
