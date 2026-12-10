@@ -15866,6 +15866,11 @@ a.history-subject {
   bottom: var(--space-4);
   pointer-events: none;
 }
+/* Above every dialog it stood over their footers' buttons (1.8.2 QA). With one open it goes
+   under the dialog's veil: still read, dimmed, and never over the dialog. */
+body:has(.ui-overlay) .next-channel-badge {
+  z-index: var(--layer-overlay);
+}
 
 .release-tester-gate {
   display: grid;

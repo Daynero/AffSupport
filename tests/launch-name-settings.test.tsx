@@ -462,7 +462,12 @@ it('the preview tints a part without the underline that read as a caret', () => 
     /\.launch-name-preview\s+\.launch-name-block:is\(\[data-highlighted\][^{]*\{([^}]*)\}/u.exec(
       css
     );
-  expect(rule?.[1]).toMatch(/box-shadow:\s*none/u);
+  // A tint, never the underline; spread past the edges, so a «+» at the very edge reads as
+  // inside the part (1.8.2 QA: «+2» looked tinted at «2» only).
+  expect(rule?.[1]).not.toMatch(/inset/u);
+  expect(rule?.[1]).toMatch(
+    /box-shadow:\s*0 0 0 calc\(var\(--space-1\) \/ 2\) var\(--color-secondary-softer\)/u
+  );
 });
 
 it('«Undo change» goes once the draft is back at the applied template', async () => {
@@ -478,4 +483,16 @@ it('«Undo change» goes once the draft is back at the applied template', async 
   expect(catalog.getByRole('button', { name: 'Undo change' })).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: 'Put the number after «_v»' }));
   await waitFor(() => expect(catalog.queryByRole('button', { name: 'Undo change' })).toBeNull());
+});
+
+// 1.8.2 QA on next c055eeb0: the next build's badge stood over every dialog's footer.
+it('the next build badge goes under an open dialog, not over its buttons', () => {
+  const tokens = readFileSync('apps/web/src/styles/tokens.css', 'utf8');
+  const layer = (name: string) =>
+    Number(new RegExp(`--layer-${name}:\\s*(-?\\d+);`, 'u').exec(tokens)?.[1]);
+  const css = readFileSync('apps/web/src/styles.css', 'utf8');
+  const rule = /body:has\(\.ui-overlay\)\s+\.next-channel-badge\s*\{([^}]*)\}/u.exec(css);
+  const under = /z-index:\s*var\(--layer-([a-z-]+)\)/u.exec(rule?.[1] ?? '')?.[1];
+  expect(under).toBeTruthy();
+  expect(layer(under!)).toBeLessThan(layer('modal'));
 });
