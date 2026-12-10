@@ -297,3 +297,55 @@ describe('menu-bar widget panel', () => {
     expect(widget).toContain('weak var owner: SotyWidgetController?');
   });
 });
+
+describe('Finder action refused for lack of a subscription', () => {
+  it('tells 403 ENTITLEMENT_REQUIRED apart from every other refusal', () => {
+    const check = between(launcher, 'private func isEntitlementRequired', '\n}\n');
+    expect(check).toContain('status == 403');
+    expect(check).toContain('refusal.error == "ENTITLEMENT_REQUIRED"');
+    const send = between(
+      launcher,
+      'private func sendFinderAction',
+      'private func sendLegacyImageConversion'
+    );
+    expect(send).toContain(
+      'requestError == nil && isEntitlementRequired(status: status, body: data)'
+    );
+    // Handled before the widget would show and before the generic failure.
+    const branch = between(send, 'if entitlementRequired {', 'return\n');
+    expect(branch).toContain('self.showSubscriptionRequired()');
+    expect(branch).not.toContain('widget.show');
+    expect(send.indexOf('if entitlementRequired {')).toBeLessThan(
+      send.indexOf('self.widget.show(fromIcon: false)')
+    );
+    expect(send.indexOf('if entitlementRequired {')).toBeLessThan(
+      send.indexOf('finderRejectionMessage(')
+    );
+  });
+
+  it('says one short sentence in Ukrainian or English and opens Soty like «Open Soty»', () => {
+    const message = between(launcher, 'private func subscriptionRequiredMessage', '\n}\n');
+    expect(message).toContain('Locale.preferredLanguages');
+    expect(message).toContain('hasPrefix("uk")');
+    expect(message).toContain('"Потрібна підписка Soty"');
+    expect(message).toContain('"Soty subscription required"');
+    const show = between(
+      launcher,
+      'private func showSubscriptionRequired()',
+      '@objc private func showFinderFailureDetails'
+    );
+    // The launcher's notice: the red dot and the menu item, here worded as the sentence itself.
+    expect(show).toContain('showFinderActionFailure(message, headline: message)');
+    expect(show).toContain('openInterface()');
+    expect(show).not.toContain('widget');
+    expect(between(launcher, '@objc private func openInterface()', '\n  }\n')).toContain(
+      'agentBaseURL.appendingPathComponent("local")'
+    );
+    const details = between(
+      launcher,
+      '@objc private func showFinderFailureDetails',
+      'private func updateFinderIntegrationItem'
+    );
+    expect(details).toContain('lastFinderFailureHeadline ?? "Finder action failed"');
+  });
+});

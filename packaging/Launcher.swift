@@ -259,6 +259,28 @@ private func finderRejectionMessage(kind: String, status: Int?) -> String {
   }
 }
 
+/// `POST /native/actions` refuses transcription and compression for an account without a
+/// subscription with 403 `{error:"ENTITLEMENT_REQUIRED"}` (CONTRACT). That is not a fault
+/// of Soty and has its own answer, so it is told apart from every other refusal.
+private struct NativeActionRefusal: Decodable {
+  let error: String?
+}
+
+private func isEntitlementRequired(status: Int?, body: Data?) -> Bool {
+  guard status == 403, let body,
+    let refusal = try? JSONDecoder().decode(NativeActionRefusal.self, from: body)
+  else { return false }
+  return refusal.error == "ENTITLEMENT_REQUIRED"
+}
+
+/// The one sentence for that refusal, in the person's language: the launcher's other
+/// messages are English, but this one is read by someone who may not sign in in English.
+private func subscriptionRequiredMessage(preferredLanguages: [String] = Locale.preferredLanguages) -> String {
+  preferredLanguages.first?.lowercased().hasPrefix("uk") == true
+    ? "Потрібна підписка Soty"
+    : "Soty subscription required"
+}
+
 // Native startup evidence: closed fields only; no exception text or user paths.
 private enum NativeStartupCode: String, Codable {
   case begin = "STARTUP_BEGIN", nodeMissing = "STARTUP_NODE_MISSING", runtimeMissing = "STARTUP_RUNTIME_MISSING"
@@ -439,6 +461,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// feed (from the widget) then clears it too. Refusals that never reached the feed
   /// stay until the person reads them.
   private var lastFinderFailureFromFeed = false
+  /// Set when the failure is one plain sentence (no subscription): the menu item and the
+  /// alert say it instead of «Finder action failed».
+  private var lastFinderFailureHeadline: String?
+  /// Several actions refused at once must open Soty's window once, not once each.
+  private var lastSubscriptionPromptAt: Date?
   private var statusIcon: ObidokStatusIcon?
   private var statusMenu: NSMenu?
   private lazy var widget: SotyWidgetController = {
@@ -1397,8 +1424,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         requestError == nil && status == 202
         ? data.flatMap { try? JSONDecoder().decode(FinderActionAccepted.self, from: $0) }
         : nil
+      let entitlementRequired = requestError == nil && isEntitlementRequired(status: status, body: data)
       DispatchQueue.main.async {
         guard let self else { return }
+        if entitlementRequired {
+          // Nothing was started, so the widget stays closed; Soty's window is where the
+          // person signs in or subscribes.
+          launcherLogger.notice(
+            "Finder action needs a subscription: kind=\(action.kind, privacy: .public)")
+          self.showSubscriptionRequired()
+          return
+        }
         if let accepted, !accepted.items.isEmpty {
           launcherLogger.notice(
             "Local engine accepted Finder action: kind=\(action.kind, privacy: .public), items=\(accepted.items.count, privacy: .public)"
@@ -1691,19 +1727,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func clearFinderActionFailure() {
     lastFinderFailure = nil
     lastFinderFailureFromFeed = false
+    lastFinderFailureHeadline = nil
     refreshStatusIcon()
     finderStatusItem?.isHidden = true
   }
 
   /// The red dot on the icon, and the menu item that tells what happened.
-  private func showFinderActionFailure(_ details: String, fromFeed: Bool = false) {
+  private func showFinderActionFailure(
+    _ details: String, fromFeed: Bool = false, headline: String? = nil
+  ) {
     lastFinderFailure = details
     lastFinderFailureFromFeed = fromFeed
+    lastFinderFailureHeadline = headline
     if fromFeed { activityPicture.failed = true }
     refreshStatusIcon()
-    finderStatusItem?.title = "Finder action failed — Details…"
+    finderStatusItem?.title = headline ?? "Finder action failed — Details…"
     finderStatusItem?.isHidden = false
     NSApp.requestUserAttention(.informationalRequest)
+  }
+
+  /// 403 ENTITLEMENT_REQUIRED: one short sentence where Finder failures are told, and
+  /// Soty's own window, the way «Open Soty» opens it, so the person can sign in.
+  private func showSubscriptionRequired() {
+    let message = subscriptionRequiredMessage()
+    showFinderActionFailure(message, headline: message)
+    let now = Date()
+    if let last = lastSubscriptionPromptAt, now.timeIntervalSince(last) < 10 { return }
+    lastSubscriptionPromptAt = now
+    openInterface()
   }
 
   @objc private func showFinderFailureDetails() {
@@ -1711,8 +1762,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()
     alert.alertStyle = .warning
-    alert.messageText = "Finder action failed"
-    alert.informativeText = lastFinderFailure
+    alert.messageText = lastFinderFailureHeadline ?? "Finder action failed"
+    alert.informativeText = lastFinderFailureHeadline == nil ? lastFinderFailure : ""
     alert.addButton(withTitle: "OK")
     alert.runModal()
     clearFinderActionFailure()
