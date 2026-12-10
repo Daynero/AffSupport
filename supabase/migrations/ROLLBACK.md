@@ -4932,7 +4932,6 @@ re-create the function; to narrow the check back, first `update private.catalog_
 unstarted_requeues=8 where unstarted_requeues>8`. Nothing stored
 needs to go back: a requeued variant is an ordinary queued one.
 
-
 ## 20261230620000 — a scheduled round no longer waits hours for a sleeping computer
 
 Adds `private.catalog_variant_round_snapshots.video_deferred_at`, the function
@@ -5323,3 +5322,95 @@ Reads only; nothing is written. Undo: remove the lateral join marked `2026123189
 `||jsonb_strip_nulls(jsonb_build_object('restitch_round',r.progress))` after
 `catalog_manager_runtime(…)`, and run the body as `create or replace`. A web that reads the key then
 falls back to the stages it showed before.
+
+## 20261231910000 — the reconciliation claim hands out R2 catalogs' rounds too
+
+Adds `public.service_claim_catalog_reconciliations_v2(integer)`: the same due rows, order, limit,
+skip-locked and five-minute step as `service_claim_catalog_reconciliations`, plus the R2 rows
+(no Drive connection, a feed in `team_product_catalogs`) with two more columns, `feed_id` and
+`feed_revision`. The catalog-updater edge function reads such a round's feed back and settles it
+through the unchanged `service_resolve_catalog_reconciliation`; it falls back to the first claim
+on a database without this function. `service_claim_catalog_reconciliations` is not touched.
+Undo: `drop function public.service_claim_catalog_reconciliations_v2(integer);` — an edge
+function of this change then claims through the first function again (Drive only) and R2 rounds
+wait as before; nothing is stored differently.
+
+## 20261231911000 — a confirmation of pool picture uses waits its turn instead of timing out
+
+Patches one fragment of `public.service_catalog_global_confirm(uuid,uuid,uuid)` (signature,
+grants and `SET` clauses unchanged): before the first counter row of a call is locked, the call
+takes the transaction-scoped advisory lock `hashtextextended('catalog-global-confirm',520)`,
+waiting up to 6 s for it; every other wait keeps the 50 ms `lock_timeout`. md5 of
+`pg_get_functiondef` before: `8bd945656c237b78ae6fe016e6f43064`, after:
+`a8801dfbdd7b766fe20132355f69f508` (replay of the full chain on a disposable database,
+2026-12-10). Undo: remove the six lines of the `if delta=0 then … end if;` block marked
+`20261231911000` and run the body as `create or replace` (or run 20261208100000's body of the
+function as `create or replace`). Counts, receipts and the journal are written as before in
+both versions; without the turn, confirmations of a burst fail on each other's rows again.
+
+## 20261231940000 — a stale scheduled publication is published again by itself (catalog-flow 2.6)
+
+Adds two columns to `private.catalog_video_publication_jobs` (`stale_retries smallint not null
+default 0`, 0–3; `stale_retried_at timestamptz`), `private.retry_stale_catalog_publications(integer)`
+(no grants) and the cron job `soty-catalog-stale-publication-retry` (every 10 min), and patches two
+fragments of `private.settle_catalog_stuck_shapes(integer)`: the day a job is given counts from its
+last self-retry too (`coalesce(j.stale_retried_at,j.created_at)` in the `greatest(...)`), and the
+line `and not exists(select 1 from private.catalog_publication_cell_writes w where w.job_id=j.id)`
+is replaced by a comment, so a prepared job nobody dispatched is closed like any other. Undo:
+`select cron.unschedule(jobid) from cron.job where jobname='soty-catalog-stale-publication-retry';`,
+`drop function private.retry_stale_catalog_publications(integer);`, and restore the two fragments of
+the sweep (remove `,coalesce(j.stale_retried_at,j.created_at)`; put the `not exists` line back) as
+`create or replace`. The columns may stay; nothing else reads them. Jobs already sent back are
+ordinary `retry_wait` jobs.
+
+## 20261231941000 — a reconciliation nobody can confirm ends after a day
+
+Adds `readback_checks integer not null default 0` to `private.catalog_update_reconciliations`,
+replaces `public.service_claim_catalog_reconciliations_v2(integer)` (same signature, grants and
+rows; it also counts `readback_checks`), adds `private.close_overdue_catalog_reconciliations(integer)`
+(no grants) and the cron job `soty-catalog-overdue-reconciliations` (every 10 min). A legacy
+reconciliation (no publication job) older than 24 h with at least 12 readbacks and no live lease
+is deleted, its round's attempt ends `failed` / `PROCESS_RESULT_UNCERTAIN`, and the item is freed
+(`reconciliation_required=false`, `round_due_at=null`). Undo: unschedule the cron job, drop the
+function, and run 20261231910000's body of the v2 claim as `create or replace`. The column may
+stay. Rounds already closed stay closed (their next round has run since).
+
+## 20261231941500 — `unchanged` replays a round after a failed round's pauses
+
+Patches one fragment of `private.catalog_image_resolve_reconciliation_v1(uuid,uuid,text,text)`
+(the legacy resolve; signature and grants unchanged): on `unchanged` the item keeps its `attempts`
+and `next_attempt_at` is now + 0 s / 1 min / 5 min / 15 min for attempts ≤1 / 2 / 3 / more,
+instead of now with `attempts = 0`. Undo: put back
+`set reconciliation_required = false, next_attempt_at = clock_timestamp(),` / `attempts = 0`
+(20261203110000) in place of the marked fragment and run the body as `create or replace`.
+
+## 20261231941600 — a Drive round handed back by a tick without Drive is handed back an hour at most
+
+Adds `drive_handback_round timestamptz` and `drive_handbacks smallint not null default 0` to
+`public.team_catalog_updater_items` and `public.service_hand_back_catalog_update(uuid,text,timestamptz,integer)`
+(service_role). Undo: `drop function public.service_hand_back_catalog_update(uuid,text,timestamptz,integer);`
+after an edge function that defers with `service_defer_catalog_update` is deployed; the columns
+may stay.
+
+## 20261231942000 — a delivered readback is settled whatever the pictures' readiness now
+
+Patches `private.publication_legacy_resolve_catalog_reconciliation(uuid,uuid,text,text)` (three
+fragments: on `delivered` it sets the transaction-local `soty.catalog_readback_delivered` to the
+catalog id; a refusal of `validate_uses_v3` or `validate_rows_v2` with a code `GLOBAL_IMAGE_*`,
+`IMAGE_*` or `CATALOG_IMAGE_*` is a warning, not an error; a failing `finalize_uses_v3` is a
+warning) and `private.nonvideo_legacy_complete_catalog_update(uuid,text,integer,uuid,integer,jsonb)`
+(one fragment: it skips `validate_rows_v2` while that setting names the catalog) and
+`public.service_complete_catalog_update(uuid,text,integer,uuid,integer,jsonb)` (one fragment, the
+same condition in its native non-video branch of a video round). Signatures and grants unchanged.
+Undo: run 20261217110000's version of the resolve (20261206152000's body with `_v3` names),
+20261206152000's body of the image completion wrapper and 20261207177000's body of the public
+completion as `create or replace`. Rounds settled meanwhile keep their result.
+
+## 20261231942100 — a delivered readback marks pictures it did not check again
+
+Patches five fragments of `private.publication_legacy_resolve_catalog_reconciliation(uuid,uuid,text,text)`
+(signature and grants unchanged): when one of the picture checks 20261231942000 turned into a
+warning refused, the settled round's attempt gets `_picturesUnverified: true` in
+`actual_changes`. Undo: run the resolve as 20261231942000 left it (`create or replace`, without
+the `unverified` variable and its update). The marks already written may stay: nothing but
+analytics reads them.
