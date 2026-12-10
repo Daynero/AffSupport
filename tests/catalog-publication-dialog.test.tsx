@@ -107,6 +107,9 @@ it('says a held link is paused and resumes it as an immediate link', async () =>
   m.read.mockResolvedValue(held);
   view();
   expect(await screen.findByText('Video publication is paused.')).toBeTruthy();
+  // The way back sits inside the notice's frame (10.12: it hung out under the yellow plate).
+  const resume = screen.getByRole('button', { name: 'Resume publication' });
+  expect(resume.closest('.catalog-publication-held')?.getAttribute('role')).toBe('status');
   // One way back, not two buttons that do the same.
   expect(screen.queryByRole('button', { name: 'Request publication now' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Resume publication' }));
