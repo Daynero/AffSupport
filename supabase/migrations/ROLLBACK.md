@@ -5286,3 +5286,60 @@ fragment (the one marked `20261231850000`) with the original single line
 and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
 package. Profiles already seeded keep their value; the key left in settings snapshots is read by
 nothing once the seam is back.
+
+## 20261231935000 — a creation the server closes says why
+
+Adds the table `private.creation_closures`, the view `public.analytics_catalog_creation_closures`
+(select for `wishly_analytics_ro` only), the functions `private.creation_origin(uuid,uuid,text)`,
+`private.launch_creation_stop_code(text)`, `private.creation_close_plan(uuid,text)`,
+`private.close_catalog_creation(uuid,text,text)` and `private.creation_closure_answer(uuid,boolean)`,
+and patches one seam of `public.service_read_space_catalog_variants(uuid,uuid,text)`: the answer
+gains `cancelCode` when the creation is canceled and a closure is recorded. Nothing calls the closer
+until 20261231936000, 20261231937000 or 20261231939000 is applied. Undo (after undoing those three):
+remove the two lines marked `catalog-flow 2.2` from the read (its last expression ends
+`else '{}'::jsonb end;` again) and run the body as `create or replace`; then
+`drop view public.analytics_catalog_creation_closures;`, drop the five functions and
+`drop table private.creation_closures;`. An older web ignores `cancelCode`; a web that reads it
+shows «Catalog creation canceled.» without a reason once the key is gone.
+
+## 20261231936000 — a creation whose re-stitched video failed for good is closed at once
+
+Adds `private.close_failed_space_creation_videos(integer)` and the cron job
+`soty-catalog-creation-failed-videos` (every minute). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-catalog-creation-failed-videos';`
+then `drop function private.close_failed_space_creation_videos(integer);`. Creations already closed
+stay closed (their reservations are `canceled`, quick-catalog rows `failed`, launch generations
+`interrupted` with the video's code — a launch can be retried); nothing reopens them. Without the
+job such creations stand `interrupted` without a code again.
+
+## 20261231937000 — an abandoned reservation is released
+
+Adds the index `private.catalog_generation_unfinished_reservations`, the function
+`private.close_stale_catalog_reservations(integer,interval)` and the cron job
+`soty-catalog-creation-stale-reservations` (every five minutes). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-catalog-creation-stale-reservations';`
+then `drop function private.close_stale_catalog_reservations(integer,interval);` and
+`drop index private.catalog_generation_unfinished_reservations;`. Reservations already released stay
+`canceled`; nothing had been made for them.
+
+## 20261231938000 — a quick-catalog row cannot wait for ever on nothing
+
+Adds the columns `yields` and `idle_since` to `private.quick_catalog_rows`, the function
+`private.quick_catalog_idle_limit()` and patches three anchors of
+`public.service_settle_quick_catalog_row(uuid,integer,uuid,text,boolean,boolean,boolean)`: a wait is
+counted, and one with nothing being made for the row for two hours ends it `failed` with
+LAUNCH_RESULT_UNCERTAIN. Undo: in the function remove the declaration `videos_wait boolean;`, the
+block that begins `-- catalog-flow 2.3` and ends at its `end if;`, and the two lines `yields = …` and
+`idle_since = …` of the yield's update, and run the body as `create or replace`; then
+`drop function private.quick_catalog_idle_limit();`. The two columns may stay (nothing else reads
+them); to remove them: `alter table private.quick_catalog_rows drop column yields, drop column idle_since;`.
+Rows already ended stay `failed`.
+
+## 20261231939000 — unclaimed first videos of an R2 space are stopped like a Drive space's
+
+Adds `private.unclaimed_creation_video_origins()`,
+`private.settle_unclaimed_space_creation_videos(integer)` and the cron job
+`soty-space-creation-unclaimed-videos` (every five minutes). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-space-creation-unclaimed-videos';`
+then drop the two functions. Creations already closed stay `canceled`. Without the job a creation
+with re-stitching that no computer takes waits without end again.

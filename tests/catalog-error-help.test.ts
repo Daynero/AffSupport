@@ -69,6 +69,15 @@ describe('catalog failure messages', () => {
     });
   }
 
+  it('the audio mismatch a closed creation carries has its own sentence (catalog-flow 2.2)', () => {
+    for (const locale of ['en', 'uk'] as const) {
+      const t = say(locale);
+      const text = teamErrorMessage('STITCH_AUDIO_MISMATCH', t);
+      expect(text, locale).not.toBe(t('teamErrorUnknown'));
+      expect(text, locale).toMatch(locale === 'en' ? /incompatible sound/u : /несумісний звук/u);
+    }
+  });
+
   it('an unknown code never reaches the screen as raw text', () => {
     expect(teamErrorMessage('RESTITCH_SOMETHING_NEW', say('en'))).toBe(en.teamErrorUnknown);
   });
