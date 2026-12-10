@@ -27,6 +27,14 @@ import {
   runSpaceCatalogPublicationsSafely
 } from './publication-lane.ts';
 import { prepareCatalogClaims } from './claim-preparation.ts';
+import {
+  DRIVE_HANDBACK_MS,
+  driveUnavailable,
+  handBackDriveClaims,
+  readDriveAccess,
+  tickStep,
+  type TickLog
+} from './tick-guards.ts';
 import { callWithLockRetry, catalogUpdaterRpcError } from './rpc-error.ts';
 import {
   claimCatalogReconciliations,
@@ -217,7 +225,10 @@ Deno.serve(async request => {
       oauthMode: Deno.env.get('DRIVE_OAUTH_MODE'),
       siteUrl: Deno.env.get('WISHLY_SITE_URL')
     });
-    let publications: Awaited<ReturnType<typeof runCatalogPublicationScheduler>> | undefined;
+    // catalog-flow 2.7б: a step before the rounds that fails is logged and skipped (tick-guards.ts);
+    // it never again keeps every space's rounds from opening.
+    const log: TickLog = (message, detail) => console.error(message, detail);
+    let publications: Awaited<ReturnType<typeof runCatalogPublicationScheduler>> | null = null;
     // 057 T102: the jobs of R2 catalogs (their feed, no Drive) on the per-minute pass too: the
     // ten-second lane wakes only for recently due work.
     await runSpaceCatalogPublicationsSafely(
@@ -226,23 +237,23 @@ Deno.serve(async request => {
       catalogFeedStoreFromEnv(key => Deno.env.get(key))
     );
     if (!targetedNativeSheets)
-      publications = await runCatalogPublicationScheduler({
-        service,
-        workerId: publicationWorkerId,
-        io: null
-      });
-    const signals = { siteUrl: Deno.env.get('WISHLY_SITE_URL') };
-    const oauthMode = Deno.env.get('DRIVE_OAUTH_MODE');
-    requireDriveOAuthGate(signals, oauthMode);
-    const clientId = Deno.env.get('GOOGLE_CLIENT_ID');
-    const clientSecret = Deno.env.get('GOOGLE_CLIENT_SECRET');
-    if (!clientId || !clientSecret) {
-      throw new TeamFunctionError('DRIVE_UNAVAILABLE', { retryable: false });
-    }
+      publications = await tickStep(
+        'publication scheduler',
+        () => runCatalogPublicationScheduler({ service, workerId: publicationWorkerId, io: null }),
+        null,
+        log
+      );
+    // Drive's gate and Google's client are needed by Drive work only: without them the catalogs
+    // of R2 spaces still update, and no Drive step runs to record a failure that is not theirs.
+    const driveAccess = readDriveAccess(name => Deno.env.get(name), requireDriveOAuthGate);
+    const drive = driveAccess.available;
+    if (!driveAccess.available) log('[catalog-updater] Drive work skipped', driveAccess.code);
 
     // One access token per credential for the whole tick.
     const tokens = new Map<string, Promise<string>>();
     const tokenFor = (credentialId: string): Promise<string> => {
+      if (!driveAccess.available) return driveUnavailable();
+      const { clientId, clientSecret, oauthMode, signals } = driveAccess.config;
       let token = tokens.get(credentialId);
       if (!token) {
         token = readDriveCredential(service, credentialId)
@@ -264,20 +275,37 @@ Deno.serve(async request => {
     };
     const driveFor = async (credentialId: string): Promise<GoogleDriveClient> =>
       new GoogleDriveClient(await tokenFor(credentialId));
-    if (targetedNativeSheets)
-      publications = await runCatalogPublicationScheduler({
-        service,
-        workerId: publicationWorkerId,
-        io: createTargetedCatalogPublicationIo(service, publicationWorkerId, driveFor, {
-          // 062: an image catalog switched to R2 publishes its creatives' c1/ copies here.
-          publishImage: creativeImagePublisher(service, tokenFor, driveFor)
-        })
-      });
-    await settleCatalogUpdaterVariantTargets(service, driveFor);
+    // Without Drive the targeted scheduler is not run at all: with no writer it would block every
+    // due Drive publication as unsupported, which is not true.
+    if (targetedNativeSheets && drive)
+      publications = await tickStep(
+        'publication scheduler',
+        () =>
+          runCatalogPublicationScheduler({
+            service,
+            workerId: publicationWorkerId,
+            io: createTargetedCatalogPublicationIo(service, publicationWorkerId, driveFor, {
+              // 062: an image catalog switched to R2 publishes its creatives' c1/ copies here.
+              publishImage: creativeImagePublisher(service, tokenFor, driveFor)
+            })
+          }),
+        null,
+        log
+      );
+    if (drive)
+      await tickStep(
+        'variant targets',
+        () => settleCatalogUpdaterVariantTargets(service, driveFor),
+        null,
+        log
+      );
     // Start the bounded one-file cleanup independently of catalog work. Always
     // join it below, including catalog failure, so it survives a quiet catalog
     // without becoming unobserved work after the request has returned.
-    const processCleanup = runProcessOutputCleanupTick(service, driveFor).catch(() => ({
+    // Without Drive these lanes, all of them Drive's, are not started: nothing of theirs moves.
+    const processCleanup = (
+      drive ? runProcessOutputCleanupTick(service, driveFor) : driveUnavailable()
+    ).catch(() => ({
       completed: 0,
       pending: 1,
       retained: 0,
@@ -285,13 +313,15 @@ Deno.serve(async request => {
     }));
     // A catalog variant whose upload ended uncertain (agent silent for 2 min):
     // looked up by its generated Drive id and settled, instead of 12 hours.
-    const uncertainUploads = reconcileUncertainProcessUploads(service, driveFor, {
-      limit: 3
-    }).catch(() => ['waiting' as const]);
+    const uncertainUploads = (
+      drive ? reconcileUncertainProcessUploads(service, driveFor, { limit: 3 }) : driveUnavailable()
+    ).catch(() => ['waiting' as const]);
     // The task and Launch cleanup lanes share nothing with catalog rounds but this request:
     // they run beside the rounds instead of in front of them, so a person who pressed
     // «update now» does not wait for them. Joined below on every path, like the cleanup above.
     const cleanups = (async () => {
+      const skipped = { completed: 0, pending: 1, unavailable: true };
+      if (!drive) return { launchCleanup: skipped, launchVideoCleanup: skipped };
       // Cleanup failures retain their durable leases and must not starve regular
       // catalog rounds or the other Launch cleanup lane.
       await runTaskCleanupTick(service, driveFor).catch(() => ({ completed: 0, pending: 1 }));
@@ -309,7 +339,14 @@ Deno.serve(async request => {
     })();
     try {
       // 20261231910000: R2 catalogs too; a database without the function answers Drive's alone.
-      const pending = await claimCatalogReconciliations(service, 3);
+      // A claim that fails (a timeout, PostgREST, a type drifting) waits for the next tick; the
+      // rounds below do not wait on it.
+      const pending = await tickStep(
+        'reconciliation claim',
+        () => claimCatalogReconciliations(service, 3),
+        [] as unknown[],
+        log
+      );
       const reconcileFeeds = catalogFeedStoreFromEnv(key => Deno.env.get(key));
       for (const row of pending) {
         if (!row || typeof row !== 'object') continue;
@@ -340,6 +377,7 @@ Deno.serve(async request => {
           continue;
         }
         if (
+          !drive ||
           typeof item.catalog_material_id !== 'string' ||
           typeof item.marker !== 'string' ||
           typeof item.drive_file_id !== 'string' ||
@@ -535,7 +573,8 @@ Deno.serve(async request => {
           openRounds: async () =>
             Number(await rpcValue(service, 'service_open_catalog_updater_rounds', {})) || 0,
           claim: async (limit, leaseSeconds) => {
-            await prepareScheduledCatalogVideoSets(service, driveFor);
+            // Drive's variant rounds; without Drive they are handed back below, unprepared.
+            if (drive) await prepareScheduledCatalogVideoSets(service, driveFor);
             const rows = await rpcValue(service, 'service_claim_catalog_updater_items', {
               p_worker: workerId,
               p_limit: limit,
@@ -547,7 +586,18 @@ Deno.serve(async request => {
             );
             claimQuarantined += prepared.quarantined;
             claimStale += prepared.stale;
-            return prepared.rows;
+            if (drive) return prepared.rows;
+            // Without Drive a Drive catalog's round goes back to wait, its try returned.
+            return await handBackDriveClaims(
+              prepared.rows,
+              async catalogId =>
+                (await rpcValue(service, 'service_defer_catalog_update', {
+                  p_item: catalogId,
+                  p_worker: workerId,
+                  p_next_attempt_at: new Date(Date.now() + DRIVE_HANDBACK_MS).toISOString()
+                })) === true,
+              log
+            );
           },
           driveFor,
           progress: async (catalogId, stage) =>
@@ -628,6 +678,8 @@ Deno.serve(async request => {
                 : {})
             })) === true,
           claimOrphans: async (limit, leaseSeconds) => {
+            // Orphans are Drive files; without Drive none is claimed, so none is marked failed.
+            if (!drive) return [];
             const rows = await rpcValue(service, 'service_claim_orphan_cleanups', {
               p_worker: workerId,
               p_limit: limit,
@@ -665,6 +717,7 @@ Deno.serve(async request => {
             await rpcValue(service, 'service_retire_space_restitch_copies', {
               p_limit: limit
             }).catch(() => undefined);
+            if (!drive) return [];
             const rows = await rpcValue(service, 'service_claim_retired_restitch_copies', {
               p_limit: limit
             });
