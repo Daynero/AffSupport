@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 import {
+  DRIVE_HANDBACK_LIMIT,
   DRIVE_HANDBACK_MS,
+  DRIVE_HANDBACK_RECLAIMS,
   driveUnavailable,
   handBackDriveClaims,
   readDriveAccess,
@@ -163,6 +165,18 @@ describe('claimed rounds without Drive', () => {
 
   it('waits ten minutes, what the database holds a deferral to', () => {
     expect(DRIVE_HANDBACK_MS).toBe(600_000);
+  });
+
+  it('says so when the round has been handed back long enough and its failure is recorded', async () => {
+    const log = vi.fn();
+    await expect(
+      handBackDriveClaims([claimedRow('drive')], async () => 'recorded' as const, log)
+    ).resolves.toEqual([]);
+    expect(log).toHaveBeenCalledWith(
+      '[catalog-updater] Drive round failed: Drive stayed unavailable',
+      'drive DRIVE_UNAVAILABLE'
+    );
+    expect(DRIVE_HANDBACK_LIMIT).toBe(6);
   });
 });
 
@@ -344,12 +358,12 @@ describe('the per-minute tick', () => {
         data: claims++ === 0 ? [claimedRow('drive-catalog')] : [],
         error: null
       });
-      answers.service_defer_catalog_update = () => ({ data: true, error: null });
+      answers.service_hand_back_catalog_update = () => ({ data: 'deferred', error: null });
       const answer = await tick();
       expect(answer.status).toBe(200);
       expect(called('service_open_catalog_updater_rounds')).toHaveLength(1);
-      const [deferred] = called('service_defer_catalog_update');
-      expect(deferred?.[1]).toMatchObject({ p_item: 'drive-catalog' });
+      const [deferred] = called('service_hand_back_catalog_update');
+      expect(deferred?.[1]).toMatchObject({ p_item: 'drive-catalog', p_limit: 6 });
       // Nothing is recorded against the catalog, its credential or its variant rounds.
       for (const never of [
         'service_retry_catalog_update',
@@ -363,6 +377,50 @@ describe('the per-minute tick', () => {
         expect(called(never)).toEqual([]);
     }
   );
+  it('without Drive, a round handed back an hour records DRIVE_UNAVAILABLE as a try', async () => {
+    env = { ...env, GOOGLE_CLIENT_ID: '' };
+    let claims = 0;
+    answers.service_claim_catalog_updater_items = () => ({
+      data: claims++ === 0 ? [claimedRow('drive-catalog')] : [],
+      error: null
+    });
+    answers.service_hand_back_catalog_update = () => ({ data: 'exhausted', error: null });
+    answers.service_retry_catalog_update = () => ({ data: true, error: null });
+    expect((await tick()).status).toBe(200);
+    const [retried] = called('service_retry_catalog_update');
+    expect(retried?.[1]).toMatchObject({ p_item: 'drive-catalog', p_error: 'DRIVE_UNAVAILABLE' });
+  });
+
+  it('without Drive, a claim emptied by hand-backs claims again for the R2 rounds behind it', async () => {
+    env = { ...env, GOOGLE_CLIENT_ID: '' };
+    const batches = [
+      [claimedRow('drive-1'), claimedRow('drive-2'), claimedRow('drive-3')],
+      [feedRow('r2-catalog')]
+    ];
+    answers.service_claim_catalog_updater_items = () => ({
+      data: batches.shift() ?? [],
+      error: null
+    });
+    answers.service_hand_back_catalog_update = () => ({ data: 'deferred', error: null });
+    expect((await tick()).status).toBe(200);
+    expect(called('service_hand_back_catalog_update')).toHaveLength(3);
+    expect(called('service_claim_catalog_updater_items').length).toBeGreaterThanOrEqual(2);
+    // The R2 round was worked on: its feed was asked for.
+    expect(calls.some(([, parameters]) => parameters.p_item === 'r2-catalog')).toBe(true);
+  });
+
+  it('without Drive, claims again a few times at most when every claim is Drive rounds', async () => {
+    env = { ...env, GOOGLE_CLIENT_ID: '' };
+    answers.service_claim_catalog_updater_items = () => ({
+      data: [claimedRow(crypto.randomUUID())],
+      error: null
+    });
+    answers.service_hand_back_catalog_update = () => ({ data: 'deferred', error: null });
+    expect((await tick()).status).toBe(200);
+    // One claim and DRIVE_HANDBACK_RECLAIMS more, then the tick ends: its queue is empty.
+    expect(called('service_claim_catalog_updater_items')).toHaveLength(1 + DRIVE_HANDBACK_RECLAIMS);
+  });
+
   it('without Drive, the production writer is not run to block due publications as unsupported', async () => {
     env = { ...env, GOOGLE_CLIENT_SECRET: '' };
     delete env.SOTY_ENVIRONMENT; // production: the targeted writer

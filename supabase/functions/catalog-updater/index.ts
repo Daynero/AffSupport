@@ -28,7 +28,9 @@ import {
 } from './publication-lane.ts';
 import { prepareCatalogClaims } from './claim-preparation.ts';
 import {
+  DRIVE_HANDBACK_LIMIT,
   DRIVE_HANDBACK_MS,
+  DRIVE_HANDBACK_RECLAIMS,
   driveUnavailable,
   handBackDriveClaims,
   readDriveAccess,
@@ -597,29 +599,53 @@ Deno.serve(async request => {
                 null,
                 log
               );
-            const rows = await rpcValue(service, 'service_claim_catalog_updater_items', {
-              p_worker: workerId,
-              p_limit: limit,
-              p_lease_seconds: leaseSeconds
-            });
-            if (!Array.isArray(rows)) return [];
-            const prepared = await prepareCatalogClaims(rows, workerId, (name, parameters) =>
-              rpcValue(service, name, parameters)
-            );
-            claimQuarantined += prepared.quarantined;
-            claimStale += prepared.stale;
-            if (drive) return prepared.rows;
-            // Without Drive a Drive catalog's round goes back to wait, its try returned.
-            return await handBackDriveClaims(
-              prepared.rows,
-              async catalogId =>
-                (await rpcValue(service, 'service_defer_catalog_update', {
-                  p_item: catalogId,
-                  p_worker: workerId,
-                  p_next_attempt_at: new Date(Date.now() + DRIVE_HANDBACK_MS).toISOString()
-                })) === true,
-              log
-            );
+            const claimOnce = async () => {
+              const rows = await rpcValue(service, 'service_claim_catalog_updater_items', {
+                p_worker: workerId,
+                p_limit: limit,
+                p_lease_seconds: leaseSeconds
+              });
+              if (!Array.isArray(rows)) return { rows: [] as unknown[], handedBack: 0 };
+              const prepared = await prepareCatalogClaims(rows, workerId, (name, parameters) =>
+                rpcValue(service, name, parameters)
+              );
+              claimQuarantined += prepared.quarantined;
+              claimStale += prepared.stale;
+              if (drive) return { rows: prepared.rows, handedBack: 0 };
+              // Without Drive a Drive catalog's round goes back to wait, its try returned; after
+              // DRIVE_HANDBACK_LIMIT hand-backs of the round DRIVE_UNAVAILABLE is recorded.
+              const kept = await handBackDriveClaims(
+                prepared.rows,
+                async catalogId => {
+                  const next = new Date(Date.now() + DRIVE_HANDBACK_MS).toISOString();
+                  const answer = await rpcValue(service, 'service_hand_back_catalog_update', {
+                    p_item: catalogId,
+                    p_worker: workerId,
+                    p_next_attempt_at: next,
+                    p_limit: DRIVE_HANDBACK_LIMIT
+                  });
+                  if (answer === 'deferred') return true;
+                  if (answer !== 'exhausted') return false;
+                  return (await rpcValue(service, 'service_retry_catalog_update', {
+                    p_item: catalogId,
+                    p_worker: workerId,
+                    p_error: 'DRIVE_UNAVAILABLE',
+                    p_next_attempt_at: next
+                  })) === true
+                    ? 'recorded'
+                    : false;
+                },
+                log
+              );
+              return { rows: kept, handedBack: prepared.rows.length - kept.length };
+            };
+            // A claim that came back empty only because its Drive rounds were handed back is not
+            // an empty queue: R2 rounds behind them are claimed again, a few times at most.
+            for (let again = 0; ; again += 1) {
+              const { rows, handedBack } = await claimOnce();
+              if (rows.length > 0 || handedBack === 0 || again >= DRIVE_HANDBACK_RECLAIMS)
+                return rows;
+            }
           },
           driveFor,
           progress: async (catalogId, stage) =>

@@ -75,16 +75,22 @@ export function driveUnavailable(): Promise<never> {
 
 /** How long a Drive round handed back waits; the database holds a deferral to ten minutes. */
 export const DRIVE_HANDBACK_MS = 10 * 60_000;
+/** Hand-backs of one round before DRIVE_UNAVAILABLE is recorded: six, an hour at ten minutes. */
+export const DRIVE_HANDBACK_LIMIT = 6;
+/** Claims one tick makes again when a whole claim was Drive rounds handed back. */
+export const DRIVE_HANDBACK_RECLAIMS = 3;
 
 /**
  * Claimed rows a tick without Drive can work on: a feed (R2 space) catalog, and a row the worker
  * cannot read (it parks that one itself, as always). A Drive catalog's round is handed back with
  * `defer`, which returns the claim's try: the round is neither failed nor counted. A deferral that
- * does not land leaves the lease to run out — still nothing recorded against the catalog.
+ * does not land leaves the lease to run out — still nothing recorded against the catalog. After
+ * DRIVE_HANDBACK_LIMIT hand-backs of one round `defer` records DRIVE_UNAVAILABLE instead
+ * (`'recorded'`): the round then has a trace and the ordinary limit of tries.
  */
 export async function handBackDriveClaims(
   rows: unknown[],
-  defer: (catalogId: string) => Promise<boolean>,
+  defer: (catalogId: string) => Promise<boolean | 'recorded'>,
   log: TickLog
 ): Promise<unknown[]> {
   const kept: unknown[] = [];
@@ -99,11 +105,13 @@ export async function handBackDriveClaims(
       kept.push(row);
       continue;
     }
-    const handed = await defer(parsed.catalogId).catch(() => false);
+    const handed = await defer(parsed.catalogId).catch(() => false as const);
     log(
-      handed
-        ? '[catalog-updater] Drive round handed back'
-        : '[catalog-updater] Drive round left to its lease',
+      handed === 'recorded'
+        ? '[catalog-updater] Drive round failed: Drive stayed unavailable'
+        : handed
+          ? '[catalog-updater] Drive round handed back'
+          : '[catalog-updater] Drive round left to its lease',
       `${parsed.catalogId} DRIVE_UNAVAILABLE`
     );
   }

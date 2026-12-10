@@ -5347,6 +5347,14 @@ instead of now with `attempts = 0`. Undo: put back
 `set reconciliation_required = false, next_attempt_at = clock_timestamp(),` / `attempts = 0`
 (20261203110000) in place of the marked fragment and run the body as `create or replace`.
 
+## 20261231941600 — a Drive round handed back by a tick without Drive is handed back an hour at most
+
+Adds `drive_handback_round timestamptz` and `drive_handbacks smallint not null default 0` to
+`public.team_catalog_updater_items` and `public.service_hand_back_catalog_update(uuid,text,timestamptz,integer)`
+(service_role). Undo: `drop function public.service_hand_back_catalog_update(uuid,text,timestamptz,integer);`
+after an edge function that defers with `service_defer_catalog_update` is deployed; the columns
+may stay.
+
 ## 20261231942000 — a delivered readback is settled whatever the pictures' readiness now
 
 Patches `private.publication_legacy_resolve_catalog_reconciliation(uuid,uuid,text,text)` (three
