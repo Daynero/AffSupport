@@ -31,6 +31,13 @@
   inherits: false;
   initial-value: 0;
 }
+/* The honey arc round a hexagon glyph (Finder widget), 0…100 of the rim: registered so the arc grows
+   on a curve between two readings of the agent instead of jumping. */
+@property --hex-arc {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
 
 /*
  * The five widths a layout may change at (070, FR-040).
@@ -998,4 +1005,49 @@
   --catalog-success-column: 128px;
   --catalog-actions-column: 108px;
   --duration-spinner: 900ms;
+}
+
+/* ---- Activity widget (Finder widget) ---------------------------------------------------
+   The agent's progress panel under the menu-bar icon, as the owner approved it
+   (W-list, W-finishing, W-pill, W-done). A small floating surface with a
+   geometry of its own: the panel's width, the hexagon glyph's size, the hair-thin
+   bars, and the inks the glyph is drawn in. */
+:root {
+  --widget-width: 340px;
+  --widget-pill-name-width: 170px;
+  --widget-glyph: 22px;
+  --widget-glyph-pill: 24px;
+  --widget-bar: 4px;
+  --widget-row-bar: 3px;
+  --widget-gap: 10px;
+  --widget-row-pad-block: 7px;
+  --widget-head-pad-top: 14px;
+  --widget-pill-divider: 18px;
+  --widget-weight-action: 500;
+  /* The window is transparent and the page draws its own shadow, so the shadow
+     needs room inside the window: more below, where it falls. */
+  --widget-gutter-top: 20px;
+  --widget-gutter-inline: 28px;
+  --widget-gutter-bottom: 40px;
+  --widget-shadow: var(--shadow-menu), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --widget-track: var(--color-neutral-surface-muted);
+  --widget-sheen: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  /* The glyph: honey for work in flight (one step deeper than the bar's, so a 2px arc
+     holds on white), a quiet full rim for work that is done, the rim's track faint. */
+  --hex-honey: var(--honey-600);
+  --hex-done: var(--grey-400);
+  --hex-track-opacity: 0.34;
+  --hex-cancelled-opacity: 0.45;
+}
+
+:root[data-theme='dark'] {
+  --widget-shadow: var(--shadow-menu), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --widget-track: #2e2639;
+  --hex-honey: var(--color-primary-solid);
+  --hex-done: var(--grey-600);
 }
