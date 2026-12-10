@@ -75,8 +75,7 @@ export function functionsUrl(env: Record<string, string | undefined>): string {
 }
 
 function agentLabel(given: string | undefined, env: Record<string, string | undefined>): string {
-  const raw =
-    given ?? env.SOTY_VADY_AGENT ?? env.CLAUDE_CODE_SESSION_ID?.slice(0, 8) ?? 'cli';
+  const raw = given ?? env.SOTY_VADY_AGENT ?? env.CLAUDE_CODE_SESSION_ID?.slice(0, 8) ?? 'cli';
   const label = raw.replace(/[^A-Za-z0-9._-]/gu, '').slice(0, 64);
   if (!/^[A-Za-z0-9]/u.test(label))
     throw new Error('--as needs a latin label (letters, digits, . _ -).');

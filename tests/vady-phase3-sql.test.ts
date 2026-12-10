@@ -48,13 +48,17 @@ interface Claim {
   findings: Array<Json & { finding_id: string; reason: string }>;
 }
 const claim = () => call<Claim>('private.vady_claim_delivery(10)');
-const done = (kind: string, sent: boolean, id: string | null = null, message: number | null = null) =>
-  db.root('select private.vady_delivery_done($1, $2, $3, $4)', [kind, sent, id, message]);
-const connect = () =>
-  db.root('update private.vady_settings set tg_chat_id = $1 where id', [CHAT]);
+const done = (
+  kind: string,
+  sent: boolean,
+  id: string | null = null,
+  message: number | null = null
+) => db.root('select private.vady_delivery_done($1, $2, $3, $4)', [kind, sent, id, message]);
+const connect = () => db.root('update private.vady_settings set tg_chat_id = $1 where id', [CHAT]);
 const statusOf = async (id: string) =>
-  (await db.root<{ status: string }>('select status from public.vady_findings where id = $1', [id]))[0]!
-    .status;
+  (
+    await db.root<{ status: string }>('select status from public.vady_findings where id = $1', [id])
+  )[0]!.status;
 
 beforeAll(async () => {
   db = await createTeamTestDb();
@@ -173,7 +177,6 @@ describe('what is sent', () => {
     const hour = await call<number>("extract(hour from now() at time zone 'Europe/Kyiv')::int");
     const day = hour >= 8 && hour <= 22;
     expect((await claim()).budget !== null).toBe(day);
-    if (!day) return;
     await done('budget', true);
     expect((await claim()).budget).toBeNull();
   });

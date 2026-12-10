@@ -99,7 +99,9 @@ describe('where the edge function is', () => {
   it('follows the analytics database', () => {
     const at = `https://${ref}.supabase.co/functions/v1`;
     expect(
-      functionsUrl({ ANALYTICS_DATABASE_URL: `postgres://ro:p@db.${ref}.supabase.co:5432/postgres` })
+      functionsUrl({
+        ANALYTICS_DATABASE_URL: `postgres://ro:p@db.${ref}.supabase.co:5432/postgres`
+      })
     ).toBe(at);
     expect(
       functionsUrl({
