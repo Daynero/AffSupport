@@ -109,4 +109,19 @@ begin
  execute d;
 end $patch$;
 
+do $catchup$
+declare d text;
+ needle constant text := $find$    and p.restitch and not private.space_is_r2(s.team_id) and private.team_workspace_allowed(s.team_id)$find$;
+begin
+ select pg_get_functiondef('private.open_catalog_video_catchups(integer)'::regprocedure) into d;
+ if strpos(d,'catalog_publication_held_by_person')>0 then return;end if;
+ if (length(d)-length(replace(d,needle,'')))/length(needle)<>1 then
+  raise exception 'CATALOG_CATCHUP_HOLD_SEAM_MOVED';
+ end if;
+ d:=replace(d,needle,needle||$add$
+    -- 20261231934000: under a person's hold the catch-up round would re-stitch nothing.
+    and not private.catalog_publication_held_by_person(s.catalog_material_id)$add$);
+ execute d;
+end $catchup$;
+
 commit;

@@ -5344,14 +5344,17 @@ while that build is live.
 
 ## 20261231934000 — a round under a person's publication hold does not re-stitch
 
-Adds `private.keep_held_catalog_round_video(uuid)` and one seam in
-`public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)`: a round of a catalog whose
-video publication a person holds is released for the ordinary write with its video deferred
-(`regular_released`, `video_deferred_at`), and its attempt carries
-`actual_changes.videoKeptReason = 'PUBLICATION_HELD'`. Needs 20261231931000
+Adds `private.keep_held_catalog_round_video(uuid)`, `private.catalog_round_needs_its_set(uuid)`
+and two seams. In `public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)`: a round
+of a catalog whose video publication a person holds is released for the ordinary write with its
+video deferred (`regular_released`, `video_deferred_at`), and its attempt carries
+`actual_changes._videoKeptReason = 'PUBLICATION_HELD'`; a round that adds products on a video-set
+target is adopted as before. In `private.open_catalog_video_catchups(integer)`: the catch-up
+leaves a catalog under a person's hold alone. Needs 20261231931000
 (`private.catalog_publication_held_by_person`). Idempotent; a seam that moved raises
-`CATALOG_ADOPT_HOLD_SEAM_MOVED`. Undo: remove the two lines marked `20261231934000` from the body
-of `service_adopt_catalog_variant_round` and run it as `create or replace`. A held catalog's rounds
+`CATALOG_ADOPT_HOLD_SEAM_MOVED` / `CATALOG_CATCHUP_HOLD_SEAM_MOVED`. Undo: remove the three lines
+marked `20261231934000` from the body of `service_adopt_catalog_variant_round` and the two from
+`open_catalog_video_catchups`, and run each as `create or replace`. A held catalog's rounds
 then re-stitch again, copy the hold into their request and end `partial` a minute after the table
 is written (20261231931000), instead of at the write. Rounds already ended keep their result; the
 key in `actual_changes` is read only by the web build that shows the reason.
