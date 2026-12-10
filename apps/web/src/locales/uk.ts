@@ -5769,23 +5769,5 @@ export const uk: Record<keyof typeof en, string> = {
   driveSpaceMovedAskOwner: 'Попросіть власника додати вас.',
   driveSpaceNotMoved:
     'Простори на Google Диску ми більше не розвиваємо: нові можливості й виправлення — лише у сховищі Soty. Щоб перенести цей простір, напишіть нам.',
-  driveSpaceNotMovedWrite: 'Написати нам',
-  widgetCount: '{done} з {total}',
-  widgetEta: '≈ {minutes} хв',
-  widgetPercent: '{percent} %',
-  widgetDone: 'Готово',
-  widgetFinishAfterThis: 'Завершити після цього',
-  widgetCancelAll: 'Скасувати',
-  widgetCancelItem: 'Скасувати',
-  widgetRemoveItem: 'Прибрати',
-  widgetRetry: 'Ще раз',
-  widgetRevealFinder: 'Показати у Finder',
-  widgetRevealExplorer: 'Показати в Провіднику',
-  widgetCollapse: 'Згорнути',
-  widgetExpand: 'Розгорнути',
-  widgetClose: 'Закрити',
-  widgetKindTranscription: 'Транскрибація',
-  widgetKindCompress: 'Стиснення',
-  widgetKindCompressTrim: 'Стиснення й обрізка',
-  widgetKindConversion: 'Конвертація'
+  driveSpaceNotMovedWrite: 'Написати нам'
 };

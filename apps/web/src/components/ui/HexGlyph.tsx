@@ -45,7 +45,7 @@ const CY = 9;
 const R = 7.05;
 const CORNER = 1.35;
 /** The glyph's 16-unit box, centred on the hexagon and scaled into it. */
-const GLYPH_SPACE = `translate(${CX} ${CY}) scale(0.83) translate(-8 -8)`;
+const GLYPH_SPACE = 'translate(9 9) scale(0.83) translate(-8 -8)';
 /** The error dot and the gap cut round it. */
 const DOT = { x: 14.9, y: 3.45, r: 2.45, gap: 1.05 };
 /** The shortest arc drawn, so 1 % still reads as started. */
@@ -89,7 +89,13 @@ function hexagonPath(): string {
   return d;
 }
 
-const HEXAGON = hexagonPath();
+/*
+ * Worked out on first draw, not at import: the inventory's index re-exports this component,
+ * and a computation at module level is code no bundler may drop, so every site page that
+ * imports any component would carry it.
+ */
+let hexagon: string | undefined;
+const hexagonD = () => (hexagon ??= hexagonPath());
 
 /** The glyphs, in the 16-unit box. Stroked unless marked filled. */
 function GlyphShape({ glyph }: { glyph: HexGlyphName }) {
@@ -194,13 +200,13 @@ export function HexGlyph({
       <g mask={alert ? `url(#${maskId})` : undefined}>
         <path
           className={solidRim ? 'hex-glyph-rim is-solid' : 'hex-glyph-rim'}
-          d={HEXAGON}
+          d={hexagonD()}
           strokeWidth={1.4}
         />
         {showArc && (
           <path
             className="hex-glyph-arc"
-            d={HEXAGON}
+            d={hexagonD()}
             pathLength={100}
             strokeWidth={1.9}
             style={{ '--hex-arc': arc } as CSSProperties}
