@@ -5653,6 +5653,27 @@ picture the computer refused holds the round's variations for an hour a time aga
 ends «partial» after half an hour with no reason. Variations already failed this way stay failed
 (attempt 3); released leases stay released.
 
+## 20261231948000 — a run that failed on the computer is reported, not left open
+
+Patches one fragment of `private.service_team_recovery_before_automatic(text,bytea,jsonb)` (the
+`report_failure` step of a settle, marked `20261231948000`): beside the three picture codes it takes
+the failures of the run itself (RECOVERY_RUN_FAILURE_CODES of `packages/shared/src/team/recovery.ts`),
+and a code that `public.team_error_codes` does not hold closes the run as `PROCESS_FAILED`. Every
+guard of the report is unchanged. Undo, after team-recovery is back on the build that sends only the
+three picture codes (otherwise it answers `DRIVE_UNAVAILABLE` for the others): replace the fragment
+from the marker line to the `end if;` that follows `code:='PROCESS_FAILED';` with the original three
+lines
+
+```sql
+ if code is null or code not in ('RESTITCH_SCREEN_FETCH_FAILED','RESTITCH_SCREEN_UNAVAILABLE','RESTITCH_SCREEN_UNSUPPORTED') then
+  raise exception 'INVALID_INPUT' using errcode='22023';
+ end if;
+```
+
+and run the body as `create or replace`. A computer of the build that reports those failures then
+gets `INVALID_INPUT` for them and settles the job without the code, as it does on any server from
+before this migration; runs already closed stay closed.
+
 ## 20261231970000 — a held video link is said in the catalog manager's row
 
 Patches three fragments of `private.catalog_registry_video_publication(uuid,uuid)` (marked

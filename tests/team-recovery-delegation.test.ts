@@ -6,6 +6,10 @@ import {
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 import { beforeAll, afterAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { createTeamTestDb, createUser, type TeamTestDb } from './support/team-db';
+import {
+  RECOVERY_PREUPLOAD_FAILURE_CODES,
+  RECOVERY_RUN_FAILURE_CODES
+} from '@video-compressor/shared';
 const OWNER = '34000000-0000-4000-8000-000000000001';
 const ADMIN = '34000000-0000-4000-8000-000000000002';
 const INSTALL = '34000000-0000-4000-8000-000000000003';
@@ -622,6 +626,97 @@ describe('scoped background delegation', () => {
       call('report_failure', H(7), { ...input, failureCode: 'DRIVE_UNAVAILABLE' })
     ).rejects.toThrow('INVALID_INPUT');
     expect(await call('report_failure', H(7), input)).toMatchObject({ operationState: 'pending' });
+  });
+  // Beta 2026-12-10 (20261231948000): the failures of the run itself close it too.
+  it.each([
+    ['UNSUPPORTED_MEDIA', 'UNSUPPORTED_MEDIA'],
+    ['DISK_FULL', 'DISK_FULL'],
+    // Outside the operations' vocabulary (public.team_error_codes): closed as PROCESS_FAILED.
+    ['STITCH_AUDIO_MISMATCH', 'PROCESS_FAILED'],
+    ['BODY_RECOVERY_VERIFICATION_FAILED', 'PROCESS_FAILED']
+  ])('closes a run that failed before its upload with %s as %s', async (failureCode, stored) => {
+    const operation = await executionFixture();
+    await beginExecution(operation);
+    await db.root(
+      "update public.team_operations set state='running',stage='awaiting_agent' where id=$1",
+      [operation]
+    );
+    const input = { operationId: operation, jobId: REQUEST, failureCode };
+    expect(await call('report_failure', H(7), input)).toMatchObject({ operationState: 'failed' });
+    expect(await call('report_failure', H(7), input)).toMatchObject({ operationState: 'failed' });
+    expect((await beginExecution(operation)).executionAllowed).toBe(false);
+    expect(
+      await db.root(
+        'select state,stage,error_code code,retryable from public.team_operations where id=$1',
+        [operation]
+      )
+    ).toEqual([{ state: 'failed', stage: 'failed', code: stored, retryable: true }]);
+  });
+  it('does not close a run whose upload began, whatever the computer says of it', async () => {
+    const operation = await executionFixture();
+    await beginExecution(operation);
+    await db.root(
+      "update public.team_operations set state='running',stage='uploading' where id=$1",
+      [operation]
+    );
+    expect(
+      await call('report_failure', H(7), {
+        operationId: operation,
+        jobId: REQUEST,
+        failureCode: 'STITCH_AUDIO_MISMATCH'
+      })
+    ).toMatchObject({ operationState: 'running' });
+  });
+  it('takes exactly the failures a computer may report of a run, and no other', async () => {
+    const operation = await executionFixture();
+    const answer = async (failureCode: string) => {
+      await db.root('delete from private.team_recovery_rate_buckets');
+      return call('report_failure', H(7), {
+        operationId: operation,
+        jobId: REQUEST,
+        failureCode
+      }).then(
+        () => 'taken',
+        (error: unknown) => (String(error).includes('INVALID_INPUT') ? 'refused' : String(error))
+      );
+    };
+    const reportable = [...RECOVERY_PREUPLOAD_FAILURE_CODES, ...RECOVERY_RUN_FAILURE_CODES];
+    for (const code of reportable) expect([code, await answer(code)]).toEqual([code, 'taken']);
+    for (const code of [
+      'STORAGE_UNAVAILABLE',
+      'DRIVE_UNAVAILABLE',
+      'RATE_LIMITED',
+      'PROCESS_FAILED',
+      'PROCESS_CANCELED',
+      'PROCESS_RESULT_UNCERTAIN',
+      'STITCH_INTERRUPTED',
+      'AUTH_REQUIRED'
+    ])
+      expect([code, await answer(code)]).toEqual([code, 'refused']);
+    // And the database's list holds nothing the shared one does not: the two are one list.
+    const migration = readFileSync(
+      new URL(
+        '../supabase/migrations/20261231948000_recovery_run_failure_report.sql',
+        import.meta.url
+      ),
+      'utf8'
+    );
+    const list = migration.slice(migration.indexOf('$repl$'), migration.lastIndexOf('$repl$'));
+    const written = [
+      ...list.slice(list.indexOf('code not in ('), list.indexOf(') then')).matchAll(/'([A-Z_]+)'/gu)
+    ].map(match => match[1]!);
+    expect([...written].sort()).toEqual([...reportable].sort());
+    expect(new Set(written).size).toBe(written.length);
+    // Applied a second time, the migration leaves the function as it was.
+    const definition = async () =>
+      (
+        await db.root<{ d: string }>(
+          "select md5(pg_get_functiondef('private.service_team_recovery_before_automatic(text,bytea,jsonb)'::regprocedure)) d"
+        )
+      )[0]!.d;
+    const before = await definition();
+    await db.db.exec(migration);
+    expect(await definition()).toBe(before);
   });
   it('preserves provider results and terminal success instead of accepting a stale screen report', async () => {
     const operation = await executionFixture();
