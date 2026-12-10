@@ -25,10 +25,13 @@
 --    add products, does not wait for its sets and has none to take (no computer, a computer that
 --    fell silent, videos not ready in time, a publication a person holds, a scheduled round that
 --    does not re-stitch this time — 20261231977000) gets `growProducts: false` in its frozen
---    profile before the claim hands it out (`private.settle_catalog_r2_round_growth`, the first
---    statement of `public.service_claim_catalog_updater_items`). It writes texts, prices and
---    pictures over the rows it has and ends «partial» with the reason in `_videoKeptReason`,
---    as a round of one creative does. It never ends `failed` for the want of a video.
+--    profile where the claim hands it out (`private.claimed_catalog_r2_round_grows`, the
+--    `grow_products` column of `public.service_claim_catalog_updater_items`). It is asked there,
+--    after the claim has chosen the round, and not before it: the claim itself may send a round
+--    on without its sets (20261231880000 closes a failed set inside it). The round writes texts,
+--    prices and pictures over the rows it has and ends «partial» with the reason in
+--    `_videoKeptReason`, as a round of one creative does. It never ends `failed` for the want
+--    of a video.
 -- 4. Profiles that already say «add products» for several videos with re-stitching off (the
 --    flag could be stored before the catalog had several creatives; the old worker ignored it,
 --    the new one reads it) get `grow_products = false`: such a round has no set to grow with.
@@ -49,8 +52,8 @@ begin;
 do $need$
 begin
   if to_regprocedure('private.catalog_r2_round_awaits_sets(uuid)') is null
-     or to_regprocedure('private.note_held_catalog_r2_rounds()') is null
-     or to_regprocedure('private.catalog_r2_round_sets_take_video(uuid)') is null then
+     or to_regprocedure('private.catalog_r2_round_sets_take_video(uuid)') is null
+     or to_regprocedure('private.note_settle_row_failure(text,uuid,text,text)') is null then
     raise exception 'MIGRATION_ORDER: 20261231974000 applies after 20261231973000';
   end if;
 end $need$;
@@ -109,55 +112,50 @@ select private.patch_function_1231974(
 
 -- 3. Such a round adds products only when it takes its sets ----------------------------------------
 
--- Before every claim. An open R2 round of several videos that would add products, is not
--- waiting for its sets (the claim would leave it alone) and has no sets to take: it adds
--- nothing. A round whose swap is offered or written keeps what it was handed.
-create or replace function private.settle_catalog_r2_round_growth()
-returns integer language plpgsql security definer set search_path = '' as $$
-declare r record; n integer := 0;
+-- Asked for each round the claim hands out, with what its frozen profile says. An R2 round of
+-- several videos that would add products and has no sets to take adds nothing, and its frozen
+-- profile says so from then on. A round whose swap is being written, or is written, keeps what
+-- it was handed. Volatile on purpose: it reads what the claim did in the same statement.
+create or replace function private.claimed_catalog_r2_round_grows(p_catalog uuid, p_grows boolean)
+returns boolean language plpgsql volatile security definer set search_path = '' as $$
+declare a record;
 begin
-  for r in
-    select attempt.attempt_id
-    from public.team_catalog_updater_items as item
-    join public.team_catalog_update_profiles as profile on profile.catalog_material_id = item.catalog_material_id
-    join public.team_catalog_update_attempts as attempt
-      on attempt.catalog_material_id = item.catalog_material_id and attempt.round_due_at = item.round_due_at
-    where item.round_due_at is not null
-      and attempt.result = 'running'
-      and coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products, false)
-      and coalesce(attempt.actual_changes ->> 'videoReplaced', '') <> 'true'
-      and private.space_is_r2(item.team_id)
-      and private.catalog_multi_creative_kind(item.catalog_material_id) = 'videos'
-      and not private.catalog_r2_round_awaits_sets(item.catalog_material_id)
-      and not private.catalog_r2_round_sets_take_video(item.catalog_material_id)
-      and not exists (
-        select 1 from private.catalog_r2_slot_swaps as swap
-        where swap.catalog_material_id = item.catalog_material_id and swap.state <> 'confirmed')
-  loop
-    begin
-      update public.team_catalog_update_attempts
-         set profile_snapshot = coalesce(profile_snapshot, '{}'::jsonb) || '{"growProducts": false}'::jsonb
-       where attempt_id = r.attempt_id and result = 'running';
-      n := n + 1;
-    exception when others then
-      -- One round that cannot be settled does not hold the claim of the rest.
-      perform private.note_settle_row_failure('catalog_r2_round_growth', r.attempt_id, sqlstate, sqlerrm);
-    end;
-  end loop;
-  return n;
+  if p_grows is not true then return p_grows; end if;
+  select attempt.attempt_id, item.team_id, attempt.actual_changes into a
+  from public.team_catalog_updater_items as item
+  join public.team_catalog_update_attempts as attempt
+    on attempt.catalog_material_id = item.catalog_material_id and attempt.round_due_at = item.round_due_at
+  where item.catalog_material_id = p_catalog and attempt.result = 'running';
+  if a.attempt_id is null
+     or not private.space_is_r2(a.team_id)
+     or private.catalog_multi_creative_kind(p_catalog) is distinct from 'videos'
+     or coalesce(a.actual_changes ->> 'videoReplaced', '') = 'true'
+     or private.catalog_r2_round_sets_take_video(p_catalog)
+     or exists (select 1 from private.catalog_r2_slot_swaps as swap
+                where swap.catalog_material_id = p_catalog and swap.state = 'writing') then
+    return p_grows;
+  end if;
+  update public.team_catalog_update_attempts
+     set profile_snapshot = coalesce(profile_snapshot, '{}'::jsonb) || '{"growProducts": false}'::jsonb
+   where attempt_id = a.attempt_id and result = 'running';
+  return false;
+exception when others then
+  -- The round is handed out all the same, with nothing to add; the next claim asks again.
+  begin
+    perform private.note_settle_row_failure('catalog_r2_round_growth', p_catalog, sqlstate, sqlerrm);
+  exception when others then null;
+  end;
+  return false;
 end;
 $$;
-revoke all on function private.settle_catalog_r2_round_growth() from public, anon, authenticated, service_role;
+revoke all on function private.claimed_catalog_r2_round_grows(uuid, boolean) from public, anon, authenticated, service_role;
 
--- Before the held note of 20261231973000, whose own replacement stays whole in the body.
 select private.patch_function_1231974(
   'public.service_claim_catalog_updater_items(text,integer,integer)'::regprocedure,
-  $find$  -- 20261231973000: a publication held after an R2 round opened is noted before the claim.
-  select private.note_held_catalog_r2_rounds();$find$,
-  $repl$  -- 20261231974000: several creatives add products only in the round that takes their sets.
-  select private.settle_catalog_r2_round_growth();
-  -- 20261231973000: a publication held after an R2 round opened is noted before the claim.
-  select private.note_held_catalog_r2_rounds();$repl$);
+  $find$         coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products),$find$,
+  $repl$         -- 20261231974000: several creatives add products only in the round that takes their sets.
+         private.claimed_catalog_r2_round_grows(item.catalog_material_id,
+           coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products)),$repl$);
 
 -- 4. Stored flags no round can serve -----------------------------------------------------------------
 

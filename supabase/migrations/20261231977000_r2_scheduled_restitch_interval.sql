@@ -51,7 +51,7 @@
 -- (20261231973000) — the keys of the video deadline, so `catalog_r2_round_sets_wanted` already
 -- refuses it; `private.catalog_r2_spare_takes_video` learns the same here. Sets kept in the
 -- making by an earlier round are left as they are. A round of several creatives that keeps its
--- video adds no products (20261231974000, the statement after this one in the claim).
+-- video adds no products (20261231974000, asked where the claim hands the round out).
 -- Should the decision fail, it is recorded (`catalog_restitch_settle`) and the round re-stitches
 -- as before this migration.
 --
@@ -64,7 +64,7 @@ begin;
 do $need$
 begin
   if to_regprocedure('private.defer_catalog_r2_round(uuid,text,timestamptz,boolean)') is null
-     or to_regprocedure('private.settle_catalog_r2_round_growth()') is null
+     or to_regprocedure('private.claimed_catalog_r2_round_grows(uuid,boolean)') is null
      or to_regprocedure('private.defer_failed_catalog_r2_round(uuid,text)') is null
      or to_regprocedure('private.catalog_product_cap(uuid)') is null then
     raise exception 'MIGRATION_ORDER: 20261231977000 applies after 20261231974000 and 20261231975000';
@@ -259,15 +259,15 @@ select private.patch_function_1231977(
       and not (attempt.trigger_kind = 'schedule'
                and coalesce(attempt.actual_changes ? '_videoDeferredAt', false))$repl$);
 
--- Before the growth rule of 20261231974000, whose own replacement stays whole in the body.
+-- Before the held note of 20261231973000, whose own replacement stays whole in the body.
 select private.patch_function_1231977(
   'public.service_claim_catalog_updater_items(text,integer,integer)'::regprocedure,
-  $find$  -- 20261231974000: several creatives add products only in the round that takes their sets.
-  select private.settle_catalog_r2_round_growth();$find$,
+  $find$  -- 20261231973000: a publication held after an R2 round opened is noted before the claim.
+  select private.note_held_catalog_r2_rounds();$find$,
   $repl$  -- 20261231977000: a scheduled round that keeps its video this time is told so before the claim.
   select private.settle_scheduled_catalog_restitches();
-  -- 20261231974000: several creatives add products only in the round that takes their sets.
-  select private.settle_catalog_r2_round_growth();$repl$);
+  -- 20261231973000: a publication held after an R2 round opened is noted before the claim.
+  select private.note_held_catalog_r2_rounds();$repl$);
 
 drop function private.patch_function_1231977(regprocedure, text, text);
 

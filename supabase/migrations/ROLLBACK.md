@@ -5787,7 +5787,7 @@ before. The keys `_videoDeferredAt`, `_videoKeptReason` and `_computerSeenAt` al
 
 Applies after 20261231973000; it stops with `MIGRATION_ORDER` without it. Adds
 `private.catalog_grows_several_creatives(uuid,boolean)` and
-`private.settle_catalog_r2_round_growth()`; redefines nothing. Turns `grow_products` off in the
+`private.claimed_catalog_r2_round_grows(uuid,boolean)`; redefines nothing. Turns `grow_products` off in the
 profiles of R2 catalogs of several videos whose re-stitching is off (a data change: no round could
 serve that flag). Patches anchored fragments, each marked `20261231974000`:
 
@@ -5795,8 +5795,8 @@ serve that flag). Patches anchored fragments, each marked `20261231974000`:
   `growProducts` for several creatives (now only when `catalog_grows_several_creatives` says no),
   and the `grow_products = …` line of the update (off when re-stitching goes off);
 - `private.catalog_r2_round_sets_wanted(uuid)`: the one-creative limit of 20261231840000 is gone;
-- `public.service_claim_catalog_updater_items(text,integer,integer)`: the statement
-  `select private.settle_catalog_r2_round_growth();` before the held note of 20261231973000.
+- `public.service_claim_catalog_updater_items(text,integer,integer)`: the `grow_products` column
+  goes through `claimed_catalog_r2_round_grows`.
 
 Undo, in this order: turn «add products» off where the old rule forbids it
 (`update public.team_catalog_update_profiles set grow_products = false where grow_products and private.catalog_multi_creative_kind(catalog_material_id) is not null;`),
@@ -5805,8 +5805,10 @@ function `or p_patch->'growProducts' = 'true'::jsonb` ends the first line again 
 is the single `grow_products = coalesce((p_patch ->> 'growProducts')::boolean, profile.grow_products),`;
 in `catalog_r2_round_sets_wanted` the two lines of 20261231840000 come back:
 `and (not coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products, false)`
-`or (select count(*) from private.catalog_r2_round_segments(p_catalog)) = 1))`; in the claim delete
-the marked comment and its statement), then drop the two added functions. The catalog-updater edge
+`or (select count(*) from private.catalog_r2_round_segments(p_catalog)) = 1))`; in the claim the
+column is again the bare
+`coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products),`), then
+drop the two added functions. The catalog-updater edge
 of the same commit must go back first or with it: alone it would only refuse to grow such a
 catalog (MULTI_CREATIVE_UNSUPPORTED), as before. Products already added stay; their catalogs read
 as blocks of creatives as before. The flags turned off by the data change are not turned back on:
@@ -5856,7 +5858,7 @@ fragment in each of three functions, marked `20261231977000`:
   the first line;
 - `private.catalog_r2_spare_takes_video(uuid)`: not a scheduled round with `_videoDeferredAt`;
 - `public.service_claim_catalog_updater_items(text,integer,integer)`: the statement
-  `select private.settle_scheduled_catalog_restitches();` before the growth rule of 20261231974000.
+  `select private.settle_scheduled_catalog_restitches();` before the held note of 20261231973000.
 
 To change the interval no rollback is needed:
 `update private.catalog_video_r2_config set scheduled_restitch_interval = interval '12 hours' where singleton;`
