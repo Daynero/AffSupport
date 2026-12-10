@@ -4,10 +4,6 @@ import {
   catalogForegroundScope
 } from './catalog-video-foreground-client';
 import type { CatalogForegroundExecutor } from './catalog-video-foreground';
-import {
-  isCatalogUpdaterVariantsSnapshot,
-  type CatalogUpdaterVariantsSnapshot
-} from './catalog-updater-variants';
 import { parseCatalogManagerRuntime, type CatalogManagerRuntime } from './catalog-manager-runtime';
 import {
   parseCatalogVideoRowProgress,
@@ -3224,6 +3220,17 @@ export const teamApi = {
             ] as const) {
               if (typeof changes[key] === 'boolean') parsed[key] = changes[key];
             }
+            // The server's own keys begin with "_": they outlive the worker's summary.
+            if (
+              changes._videoKeptReason === 'PUBLICATION_HELD' ||
+              changes._videoKeptReason === 'COMPUTER_SILENT'
+            )
+              parsed.videoKeptReason = changes._videoKeptReason;
+            if (
+              typeof changes._computerSeenAt === 'string' &&
+              Number.isFinite(Date.parse(changes._computerSeenAt))
+            )
+              parsed.computerSeenAt = changes._computerSeenAt;
             return parsed;
           })(),
           profileSnapshot: (() => {
@@ -4184,100 +4191,6 @@ export const teamApi = {
       canRestitch: row.canRestitch,
       backgroundExecutor: row.backgroundExecutor
     };
-  },
-
-  async startCatalogUpdaterVariants(
-    input: {
-      teamId: string;
-      catalogMaterialId: string;
-      sourceMaterialId?: string;
-      requestId: string;
-      requestedCount: number;
-      profileVersion: number;
-      expectedExecutorId?: string;
-      foregroundExecutor?: CatalogForegroundExecutor;
-    },
-    options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot> {
-    const current = catalogForegroundScope(options?.signal);
-    const run = (foregroundExecutor: CatalogForegroundExecutor | undefined) => {
-      current();
-      return invokeTeamFunction(
-        'drive-ops/updater/variants',
-        {
-          ...input,
-          ...(foregroundExecutor ? { foregroundExecutor, expectedExecutorId: undefined } : {}),
-          expectedActorId: catalogMutationActor()
-        },
-        isCatalogUpdaterVariantsSnapshot,
-        { signal: options?.signal }
-      );
-    };
-    const result = input.sourceMaterialId
-      ? await catalogForeground.admit(
-          {
-            kind: 'updater',
-            teamId: input.teamId,
-            sourceMaterialId: input.sourceMaterialId!,
-            catalogMaterialId: input.catalogMaterialId,
-            requestId: input.requestId,
-            profileVersion: input.profileVersion
-          },
-          run,
-          options?.signal,
-          input.foregroundExecutor
-        )
-      : await run(undefined);
-
-    return attachCatalogForeground(input.teamId, result, current, options?.signal);
-  },
-  async resumeCatalogUpdaterVariants(
-    teamId: string,
-    catalogMaterialId: string,
-    requestId: string,
-    options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot> {
-    const current = catalogForegroundScope(options?.signal);
-    current();
-    const result = await invokeTeamFunction(
-      'drive-ops/updater/variants/resume',
-      { teamId, catalogMaterialId, requestId, expectedActorId: catalogMutationActor() },
-      isCatalogUpdaterVariantsSnapshot,
-      { signal: options?.signal }
-    );
-
-    return attachCatalogForeground(teamId, result, current, options?.signal);
-  },
-  async readCatalogUpdaterVariants(
-    teamId: string,
-    catalogMaterialId: string,
-    requestId?: string,
-    options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot | null> {
-    const current = catalogForegroundScope(options?.signal);
-    current();
-    const result = await invokeTeamFunction(
-      'drive-ops/updater/variants/read',
-      { teamId, catalogMaterialId, requestId, expectedActorId: catalogMutationActor() },
-      (value): value is CatalogUpdaterVariantsSnapshot | null =>
-        value === null || isCatalogUpdaterVariantsSnapshot(value),
-      { signal: options?.signal }
-    );
-
-    return attachCatalogForeground(teamId, result, current, options?.signal);
-  },
-  async cancelCatalogUpdaterVariants(
-    teamId: string,
-    catalogMaterialId: string,
-    requestId: string,
-    options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot> {
-    return invokeTeamFunction(
-      'drive-ops/updater/variants/cancel',
-      { teamId, catalogMaterialId, requestId, expectedActorId: catalogMutationActor() },
-      isCatalogUpdaterVariantsSnapshot,
-      { signal: options?.signal }
-    );
   },
 
   async resumeProductCatalogVideo(
@@ -7159,6 +7072,36 @@ export const teamApi = {
   },
 
   /**
+   * The trashed tables and videos whose catalog's schedule is on hold until they come back
+   * (20261231933000). Ids of the trash's own rows; the trash marks them.
+   */
+  async listCatalogScheduleHolds(input: {
+    teamId: string;
+    signal?: AbortSignal;
+  }): Promise<string[]> {
+    const { data, error } = await withFreshSession(
+      () =>
+        abortable(
+          requireSupabaseClient().rpc('list_team_catalog_schedule_holds', {
+            p_team: input.teamId
+          }),
+          input
+        ),
+      input
+    );
+    throwRpc(error);
+    if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
+    const ids: string[] = [];
+    for (const value of data) {
+      const row = asRecord(value);
+      if (!row || typeof row.material_id !== 'string')
+        throw new TeamApiError('INVALID_RESPONSE', false);
+      ids.push(row.material_id);
+    }
+    return ids;
+  },
+
+  /**
    * The space's re-stitching defaults, or `null` when nobody has set them.
    *
    * A space with no row and a space whose row says it is not configured are the same answer
@@ -7272,6 +7215,41 @@ export const teamApi = {
     const parsed = parseRestitchSourcesListing(data);
     if (!parsed.ok) throw new TeamApiError('INVALID_RESPONSE', false);
     return parsed.value;
+  },
+
+  /**
+   * How many pictures one slot's pool has, and how many of them a computer refused (its
+   * re-stitch refusals: material id and checksum) — the settings warn when it is all of them
+   * (20261231943000).
+   */
+  async restitchPoolRefused(
+    teamId: string,
+    scope: 'owner' | 'self',
+    slot: RestitchSlot,
+    refused: ReadonlyArray<{ materialId: string; checksum: string }>
+  ): Promise<{ images: number; refused: number }> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('restitch_pool_refused', {
+        p_team: teamId,
+        p_scope: scope,
+        p_slot: slot,
+        p_refused: refused.map(item => ({
+          materialId: item.materialId,
+          checksum: item.checksum
+        })) as unknown as Json
+      })
+    );
+    throwRpc(error);
+    const value = data as { images?: unknown; refused?: unknown } | null;
+    if (
+      !value ||
+      !Number.isSafeInteger(value.images) ||
+      !Number.isSafeInteger(value.refused) ||
+      (value.refused as number) < 0 ||
+      (value.refused as number) > (value.images as number)
+    )
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return { images: value.images as number, refused: value.refused as number };
   },
 
   /** Replace one slot of the space's pool (owner only). Flips the settings to drive mode. */

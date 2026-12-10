@@ -30,7 +30,8 @@ export function useUpdaterSummary(
 ): UpdaterSummary | null {
   const { t, language } = useI18n();
   const remaining = useRemaining(state?.nextRunAt ?? null, offsetMs);
-  if (!state || (state.state !== 'running' && !state.activeCount)) return null;
+  if (!state || (state.state !== 'running' && !state.activeCount && !state.restitchBlockedCode))
+    return null;
   const attention = state.failingCount > 0 || Boolean(state.restitchBlockedCode);
   const oneOff = state.state === 'stopped' || state.nextRunAt === null;
   const active = (state.activeCount ?? 0) > 0;

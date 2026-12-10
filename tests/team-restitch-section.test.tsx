@@ -549,6 +549,45 @@ describe('a space’s re-stitching settings', () => {
   });
 });
 
+describe('a pool this computer cannot read a picture of (20261231943000)', () => {
+  const PICTURE = { slot: 'start', materialId: 'picture-1', checksum: 'ab'.repeat(16) };
+  const warning = 'Soty cannot read any picture in this pool. Replace the pictures.';
+
+  it('says so on the pool when every picture of it is refused', async () => {
+    const value = client({
+      screenRefusals: vi.fn().mockResolvedValue([PICTURE, { ...PICTURE }]),
+      restitchPoolRefused: vi.fn().mockResolvedValue({ images: 3, refused: 3 })
+    });
+    renderSection(value);
+    expect((await screen.findByText(warning)).closest('.team-restitch-pool-start')).toBeTruthy();
+    // Only the slot that has refusals is asked about, each refusal once.
+    expect(value.restitchPoolRefused).toHaveBeenCalledTimes(1);
+    expect(value.restitchPoolRefused).toHaveBeenCalledWith(TEAM_ID, 'owner', 'start', [
+      { materialId: 'picture-1', checksum: 'ab'.repeat(16) }
+    ]);
+  });
+
+  it('says nothing while a picture of the pool is still usable, or without the app', async () => {
+    const some = client({
+      screenRefusals: vi.fn().mockResolvedValue([PICTURE]),
+      restitchPoolRefused: vi.fn().mockResolvedValue({ images: 3, refused: 1 })
+    });
+    renderSection(some);
+    await waitFor(() => expect(some.restitchPoolRefused).toHaveBeenCalled());
+    expect(screen.queryByText(warning)).toBeNull();
+    cleanup();
+
+    const away = client({
+      screenRefusals: vi.fn().mockResolvedValue([PICTURE]),
+      restitchPoolRefused: vi.fn().mockResolvedValue({ images: 3, refused: 3 })
+    });
+    renderSection(away, owned, 'disconnected');
+    expect(await screen.findByText('Openers')).toBeTruthy();
+    expect(away.restitchPoolRefused).not.toHaveBeenCalled();
+    expect(screen.queryByText(warning)).toBeNull();
+  });
+});
+
 describe('the pools follow the catalog (030)', () => {
   it('re-reads the pools when the catalog says it moved, through the one realtime seam', async () => {
     const value = client();

@@ -1,4 +1,5 @@
 import {
+  LAUNCH_POOL_WAIT_CODES,
   launchInputsLocked,
   type LaunchGenerationState,
   type LaunchSummary
@@ -11,6 +12,9 @@ export function launchCardState(
 ): LaunchCardState {
   const state = value.generation?.state ?? value.generationState;
   const video = value.generation?.videoGeneration;
+  // Waiting for the picture pool: the server takes it up again by itself (20261231949100).
+  const code = value.generation?.errorCode;
+  if (state === 'interrupted' && code && LAUNCH_POOL_WAIT_CODES.includes(code)) return 'running';
   if (state === 'failed' || state === 'interrupted') return 'failed';
   if (state === 'partial') return 'partial';
   if (state === 'canceled') return 'canceled';

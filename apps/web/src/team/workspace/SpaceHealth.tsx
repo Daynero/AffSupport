@@ -3,6 +3,7 @@ import { CircleCheck, CircleDashed, TriangleAlert } from 'lucide-react';
 import type { StorageHealth } from '@video-compressor/shared';
 import { useOptionalAgent } from '../../AgentContext';
 import { agentLocalUrl } from '../../api/client';
+import type { BackgroundRecoveryStatus } from '../../api/recovery';
 import type { CatalogUpdaterState } from '../../api/team';
 import { ReconnectAction } from '../../components/ReconnectAction';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -27,7 +28,16 @@ import { agentActionKind } from '../../lib/agent-mode';
 import { AgentLinkChip } from './AgentLinkChip';
 import { BackgroundWorkChip } from './BackgroundWorkChip';
 import { RealtimeChip } from './RealtimeChip';
-import { storageStale, useSpaceHealth, type HealthSource, type HealthTone } from './useSpaceHealth';
+import { BackgroundRepairButton } from '../catalog-updater/BackgroundRecoveryNotice';
+import { UpdateSotyAction, useUpdateSotyText } from '../catalog-updater/updateSoty';
+import {
+  backgroundIssue,
+  canRepairBackground,
+  storageStale,
+  useSpaceHealth,
+  type HealthSource,
+  type HealthTone
+} from './useSpaceHealth';
 import { WorkspaceChip } from './WorkspaceChip';
 
 /** How many chips the header gives the space's health at most (070, R3). */
@@ -59,6 +69,8 @@ export interface SpaceHealthProps {
   onStorageOpenChange: (open: boolean) => void;
   updater: CatalogUpdaterState | null;
   updaterOffsetMs: number;
+  /** The space's background work, as the banner reads it. */
+  background?: { status: BackgroundRecoveryStatus | null; errorCode: string | null };
   updaterHref: string;
   onUpdaterNavigate: (event: MouseEvent<HTMLAnchorElement>) => void;
   /** Opens the batch that is running. */
@@ -99,7 +111,8 @@ export function SpaceHealth(props: SpaceHealthProps) {
   const health = useSpaceHealth({
     storage: props.storage,
     staleSince: props.staleSince,
-    updater: props.updater
+    updater: props.updater,
+    background: props.background
   });
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);
@@ -126,7 +139,15 @@ export function SpaceHealth(props: SpaceHealthProps) {
     realtime: <RealtimeChip graceElapsed={health.realtimeGraceElapsed} />,
     /* Never one of `shown` (it is filtered out above); the header draws it. */
     updater: null,
-    work: <BackgroundWorkChip onOpen={props.onOpenProcess} />
+    work: (
+      <BackgroundWorkChip
+        onOpen={props.onOpenProcess}
+        blocked={Boolean(
+          backgroundIssue(props.background?.status ?? null, props.background?.errorCode ?? null)
+        )}
+        onBlocked={() => setOpen(true)}
+      />
+    )
   };
 
   return (
@@ -186,7 +207,7 @@ export function SpaceHealth(props: SpaceHealthProps) {
           >
             {t('spaceHealthMore', { count: hidden })}
           </WorkspaceChip>
-        ) : shown.length === 0 ? (
+        ) : shown.length === 0 && health.kind === 'ok' ? (
           <Button
             size="sm"
             variant="ghost"
@@ -200,6 +221,15 @@ export function SpaceHealth(props: SpaceHealthProps) {
           >
             {t('spaceHealthOk')}
           </Button>
+        ) : shown.length === 0 && health.kind === 'attention' ? (
+          <WorkspaceChip
+            tone="warn"
+            opensDialog
+            label={t('spaceHealthAttentionOpen')}
+            onPress={() => setOpen(true)}
+          >
+            {t('spaceHealthAttention')}
+          </WorkspaceChip>
         ) : null}
       </span>
       <Popover
@@ -255,6 +285,11 @@ function HealthPanel({
   const render = useOptionalBackgroundRender();
   const batch = useOptionalLibraryProcessing();
   const updater = useUpdaterSummary(props.updater, props.updaterOffsetMs);
+  const issue = backgroundIssue(
+    props.background?.status ?? null,
+    props.background?.errorCode ?? null
+  );
+  const updateText = useUpdateSotyText();
   const smallButton = uiClasses('button', { color: 'neutral', variant: 'outline', size: 'xs' });
   const storage = useSpaceStorage(props.teamId, { enabled: onR2 });
   const words = useStorageWords();
@@ -414,11 +449,23 @@ function HealthPanel({
                 1
               )
             })
-          : tones.work === 'attention'
-            ? t('teamWorkspaceSessionOnly')
-            : t('spaceHealthWorkIdle'),
+          : issue === 'update'
+            ? updateText
+            : issue
+              ? t('spaceHealthBackgroundSetup')
+              : tones.work === 'attention'
+                ? t('teamWorkspaceSessionOnly')
+                : t('spaceHealthWorkIdle'),
       action:
-        batch?.phase === 'running' ? (
+        issue === 'update' ? (
+          <UpdateSotyAction />
+        ) : issue &&
+          canRepairBackground(
+            props.background?.status ?? null,
+            props.background?.errorCode ?? null
+          ) ? (
+          <BackgroundRepairButton teamId={props.teamId} />
+        ) : batch?.phase === 'running' ? (
           <Button
             size="xs"
             variant="outline"

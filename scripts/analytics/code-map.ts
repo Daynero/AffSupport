@@ -441,7 +441,8 @@ export const STITCH_CODES: Readonly<Record<string, CodeSpec>> = {
   STITCH_AUDIO_MISMATCH: {
     stage: 'stitch',
     agent: [AGENT_STITCH_PIPELINE],
-    check: 'Why the segment audio parameters disagree before the join.'
+    check:
+      'The parts still disagreed about their sound after the pipeline tried to give them one shape. Read the stitcher:audio_normalized record with the same runId: disagreed names the fields, reason why the repair was refused.'
   },
   MEDIA_TOOL_UNAVAILABLE: {
     stage: 'stitch',
@@ -659,6 +660,11 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     check:
       'A copied body ended gapMs apart from its sound and was copied again with the sound fitted; at names the part. A body_recovery_started after it means the fit did not pass and the picture was re-encoded.'
   },
+  'stitcher:audio_normalized': {
+    files: [AGENT_STITCH_PIPELINE, 'apps/agent/src/stitcher/audio-normalize.ts'],
+    check:
+      'The screens and the body disagreed about their sound before the join; disagreed names the fields (presence, codec, profile, rate, channels). applied=true: they were given one shape (sampleRate, channels) — body kept means only the screens had their silence cut again (screens counts them), encoded that the body sound was rebuilt as AAC-LC, silence that a body with no sound was given silence. applied=false with reason is the run that ends in STITCH_AUDIO_MISMATCH. Absent on a run whose parts agreed.'
+  },
   'stitcher:result_body_first': {
     files: [AGENT_STITCH_PIPELINE],
     check:
@@ -707,6 +713,28 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     files: ['apps/agent/src/team-bridge/restitch.ts'],
     check:
       'Check cancellation and source decoding for the correlated operation; no image library or saved workspace setup is required.'
+  },
+  'stitcher:restitch_prep_rejected': {
+    files: [
+      'apps/agent/src/team-bridge/restitch.ts',
+      'supabase/migrations/20261231945000_restitch_prep_describes_its_material.sql'
+    ],
+    check:
+      'The stored preparation record was read from another file than the one this run downloaded, so the run looked for itself. reason size: preparedBytes against sourceBytes; reason content: preparedVersion against sourceVersion. The record stays in the database until it is removed; find it by the material of runId.'
+  },
+  'stitcher:restitch_prepare_source_changed': {
+    files: ['apps/agent/src/team-bridge/restitch-prepare.ts'],
+    check:
+      'The preparation button downloaded another version than the page asked for (askedVersion, readVersion), so nothing was recorded for that file. The page prepares it again once it has listed the change.'
+  },
+  'team:restitch_finding_dropped': {
+    files: [
+      'apps/agent/src/team-bridge/process.ts',
+      'apps/agent/src/team-bridge/source-integrity.ts',
+      'apps/agent/src/team-bridge/restitch.ts'
+    ],
+    check:
+      'A re-stitch handed back findings read from a file of another size than the one it downloaded (sourceBytes), and they were not reported. The run itself is not affected. One such record means runs share state: read the delegate before anything else.'
   },
   'stitcher:pipeline_stage_completed': {
     files: [AGENT_STITCH_PIPELINE, AGENT_STITCH_SILENCE, AGENT_STITCH_BODY],

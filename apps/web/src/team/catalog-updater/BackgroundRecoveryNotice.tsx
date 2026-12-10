@@ -3,6 +3,7 @@ import { disableBackgroundRecovery, type BackgroundRecoveryStatus } from '../../
 import { analytics } from '../../analytics/service.js';
 import { Alert, Button } from '../../components/ui/index.js';
 import { useI18n } from '../../i18n.js';
+import { canRepairBackground } from '../workspace/useSpaceHealth.js';
 import { teamErrorMessageFor } from '../errors.js';
 import { UpdateSotyAction, useAgentTooOldForSpace, useUpdateSotyText } from './updateSoty.js';
 
@@ -90,6 +91,36 @@ const codeOf = (error: unknown) =>
   error instanceof Error && /^[A-Z][A-Z0-9_]{1,63}$/u.test(error.message)
     ? error.message
     : 'NETWORK';
+
+/** The one repair: withdraw the refused credential; the page's setup loop sets up a new one. */
+export function BackgroundRepairButton({
+  teamId,
+  repair = disableBackgroundRecovery,
+  onError
+}: {
+  teamId: string;
+  repair?: (teamId: string) => Promise<unknown>;
+  onError?: (code: string | null) => void;
+}) {
+  const { t } = useI18n();
+  const [repairing, setRepairing] = useState(false);
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={repairing}
+      onClick={() => {
+        setRepairing(true);
+        onError?.(null);
+        void repair(teamId)
+          .catch(error => onError?.(codeOf(error)))
+          .finally(() => setRepairing(false));
+      }}
+    >
+      {t(repairing ? 'backgroundRecoveryRepairing' : 'backgroundRecoveryRepair')}
+    </Button>
+  );
+}
 
 export function BackgroundRecoveryNotice({
   teamId,
@@ -213,9 +244,17 @@ export function BackgroundRecoveryNotice({
     );
   }
   return (
-    <Alert color="warning" variant="subtle">
+    <Alert
+      color="warning"
+      variant="subtle"
+      action={
+        autoRepair && canRepairBackground(status, errorCode) ? (
+          <BackgroundRepairButton teamId={teamId} repair={repairCall} onError={setRepairError} />
+        ) : undefined
+      }
+    >
       <span>
-        {t('backgroundRecoveryAttention')} {teamErrorMessageFor({ code }, t)}
+        {t('backgroundRecoveryAttention')} {teamErrorMessageFor({ code: repairError ?? code }, t)}
       </span>
     </Alert>
   );

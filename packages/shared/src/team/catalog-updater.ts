@@ -129,5 +129,9 @@ export interface CatalogUpdateAttempt {
     textsRefreshed?: boolean;
     productsAdded?: boolean;
     videoReplaced?: boolean;
+    /** Why a round kept the previous video; absent when its new one is simply not ready yet. */
+    videoKeptReason?: 'PUBLICATION_HELD' | 'COMPUTER_SILENT';
+    /** With `COMPUTER_SILENT`: when the computer was last seen; absent if it never was. */
+    computerSeenAt?: string;
   } | null;
 }

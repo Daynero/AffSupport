@@ -4932,7 +4932,6 @@ re-create the function; to narrow the check back, first `update private.catalog_
 unstarted_requeues=8 where unstarted_requeues>8`. Nothing stored
 needs to go back: a requeued variant is an ordinary queued one.
 
-
 ## 20261230620000 — a scheduled round no longer waits hours for a sleeping computer
 
 Adds `private.catalog_variant_round_snapshots.video_deferred_at`, the function
@@ -5286,6 +5285,456 @@ fragment (the one marked `20261231850000`) with the original single line
 and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
 package. Profiles already seeded keep their value; the key left in settings snapshots is read by
 nothing once the seam is back.
+
+## 20261231870000 — a hidden file is never a picture of a re-stitch pool
+
+Replaces `private.restitch_image_ok(text,bigint,text,text)` with one more condition: the name's last
+path part must not start with a dot (`._*` AppleDouble from an unpacked zip's `__MACOSX` folder,
+`.DS_Store`). Signature, `immutable`, search_path and grants are unchanged; no index or generated
+column uses it. Undo: run the function as `20261029100000_restitch_sources.sql` defines it (section 3)
+as `create or replace`, then the same `revoke`. Not advised: such files join the pools again and a
+variation that draws one fails with RESTITCH_SCREEN_FETCH_FAILED. Nothing is stored differently.
+
+## 20261231880000 — a round's dead or orphaned re-stitch set is closed; a round waiting on one ends «failed»
+
+Adds `private.catalog_r2_round_set_failed(uuid)`, `private.catalog_open_round_started_at(uuid)` and
+`private.close_catalog_r2_round_sets()`, and patches one fragment each (marker `20261231880000`) of
+`private.claim_catalog_updater_items(text,integer,integer)` (calls the closer right after
+`private.close_unreachable_catalog_rounds()`) and `private.queue_catalog_r2_round_sets(uuid)` (a set
+with a variation out of attempts that was not made for the open round counts as stale). Each tick the
+closer cancels a round's set in the making that has a failed variation or whose round has ended; the
+round a failed set was made for ends «failed» with the run's error code (else PROCESS_FAILED), the
+catalog's last error is set and the updater item's round is cleared; an open round whose set came from
+an earlier round gets a fresh one. The migration runs the closer once on apply. Undo: remove the lines
+marked `20261231880000` from both bodies (restoring `queue_catalog_r2_round_sets`' original
+`and wanted.variant_count = variant_set.variant_count))` line) and run them as `create or replace`,
+then drop the three functions. Not advised: a round waits for a dead set for good again («чекає
+черги»), and every later round re-attaches to it. Rounds already closed stay «failed»; cancelled sets
+keep their files as files of the space; rows in `private.settle_row_failures` with scope
+`catalog_r2_round_set_failed` may be deleted.
+
+## 20261231890000 — the catalog manager says how many of a round's re-stitched videos are ready
+
+Patches two fragments of `public.list_team_catalog_manager_snapshot(uuid)` (marker
+`20261231890000`): a `left join lateral … r` over the catalog's R2 round re-stitch sets in the
+making, and `restitch_round` {ready, total} added to each catalog row (absent without such sets).
+Reads only; nothing is written. Undo: remove the lateral join marked `20261231890000` and the
+`||jsonb_strip_nulls(jsonb_build_object('restitch_round',r.progress))` after
+`catalog_manager_runtime(…)`, and run the body as `create or replace`. A web that reads the key then
+falls back to the stages it showed before.
+
+## 20261231910000 — the reconciliation claim hands out R2 catalogs' rounds too
+
+Adds `public.service_claim_catalog_reconciliations_v2(integer)`: the same due rows, order, limit,
+skip-locked and five-minute step as `service_claim_catalog_reconciliations`, plus the R2 rows
+(no Drive connection, a feed in `team_product_catalogs`) with two more columns, `feed_id` and
+`feed_revision`. The catalog-updater edge function reads such a round's feed back and settles it
+through the unchanged `service_resolve_catalog_reconciliation`; it falls back to the first claim
+on a database without this function. `service_claim_catalog_reconciliations` is not touched.
+Undo: `drop function public.service_claim_catalog_reconciliations_v2(integer);` — an edge
+function of this change then claims through the first function again (Drive only) and R2 rounds
+wait as before; nothing is stored differently.
+
+## 20261231911000 — a confirmation of pool picture uses waits its turn instead of timing out
+
+Patches one fragment of `public.service_catalog_global_confirm(uuid,uuid,uuid)` (signature,
+grants and `SET` clauses unchanged): before the first counter row of a call is locked, the call
+takes the transaction-scoped advisory lock `hashtextextended('catalog-global-confirm',520)`,
+waiting up to 6 s for it; every other wait keeps the 50 ms `lock_timeout`. md5 of
+`pg_get_functiondef` before: `8bd945656c237b78ae6fe016e6f43064`, after:
+`a8801dfbdd7b766fe20132355f69f508` (replay of the full chain on a disposable database,
+2026-12-10). Undo: remove the six lines of the `if delta=0 then … end if;` block marked
+`20261231911000` and run the body as `create or replace` (or run 20261208100000's body of the
+function as `create or replace`). Counts, receipts and the journal are written as before in
+both versions; without the turn, confirmations of a burst fail on each other's rows again.
+
+## 20261231930000 — the catalog invoker counts only workers' leases
+
+Patches one fragment each of `private.invoke_catalog_updater_worker()` and
+`private.recovery_safety_net()`: the count of live leases behind the limit of twelve leaves out
+`lease_owner like 'catalog-variants:%'` (a round waiting for its videos holds such a lease with
+`lease_expires_at = 'infinity'`). Idempotent (the fragment carries the marker `20261231930000`); a
+seam that moved raises `CATALOG_INVOKER_LEASE_SEAM_MOVED` / `CATALOG_SAFETY_NET_LEASE_SEAM_MOVED`
+and changes nothing. Undo: remove the two lines marked `20261231930000` from each body and run it
+as `create or replace` (in the invoker also restore the closing `) >= 12` on the line above). Not
+advised: twelve catalogs waiting for a computer then stop every scheduled update again.
+
+## 20261231931000 — a catalog's update round always ends
+
+Adds `private.catalog_round_try_limit()`, `private.catalog_round_idle_limit(text)`,
+`private.catalog_publication_held_by_person(uuid)`,
+`private.catalog_round_last_life(timestamptz,timestamptz,jsonb,timestamptz)`,
+`private.end_catalog_round(uuid,timestamptz,text,text,text)`,
+`private.close_stalled_catalog_rounds(integer)`, the trigger `catalog_round_tries_reset` on
+`public.team_catalog_updater_items` (function `private.reset_catalog_round_tries()`), the cron job
+`soty-catalog-round-ends` (every minute), and re-creates
+`public.service_retry_catalog_update(uuid,text,text,timestamptz)` with the fifth try as the last.
+Undo, in this order: `select cron.unschedule('soty-catalog-round-ends');` then
+`drop trigger catalog_round_tries_reset on public.team_catalog_updater_items;` then run the body of
+`service_retry_catalog_update` from 20261203110000 (lines 786–806) as `create or replace`; the new
+functions may stay (nothing calls them once the job and the seam are gone) or be dropped. Rounds
+already ended stay ended: their attempts are `partial`, `failed` or `unknown` with an end, and
+their items are free — nothing to restore. Not advised: the three production shapes (a verified
+round whose video never comes, a round retried without end, a worker that keeps dying) stand again
+and hold their catalogs' schedules.
+
+One statement touches data, once: when the trigger is first created,
+`private.forget_carried_catalog_round_tries()` sets `attempts = 0` on every item (the counter was
+carried from round to round by variant rounds, and read as one round's tries it would end live
+rounds on the first pass); an item that refuses the change (its catalog's video is being replaced)
+is left as it is. Nothing to undo: the counter only limits tries, and each round under way gets
+the whole ladder again.
+
+## 20261231932000 — a re-stitch job stops after its fifth failure in a row
+
+Adds the column `private.catalog_restitch_jobs.failed_tries` (smallint, default 0), the function
+`private.catalog_restitch_try_limit()` and the trigger `catalog_restitch_tries_cap`
+(`private.cap_catalog_restitch_tries()`), which sets `next_attempt_at = 'infinity'` on the fifth
+failure in a row. Undo: `drop trigger catalog_restitch_tries_cap on private.catalog_restitch_jobs;`
+then release the parked jobs:
+`update private.catalog_restitch_jobs set next_attempt_at = clock_timestamp() where next_attempt_at = 'infinity';`
+The column may stay (nothing else reads it). A person's own run of the catalog releases a parked
+job without any of this.
+
+## 20261231933000 — a catalog in the trash keeps its schedule on hold
+
+Adds the table `private.catalog_schedule_holds`, the functions
+`private.catalog_schedule_hold_reason(uuid)`, `private.settle_catalog_schedule_holds(integer)`,
+`private.keep_deleted_catalog_schedule(uuid,uuid,text)` and
+`public.list_team_catalog_schedule_holds(uuid)` (members with `view`), the cron job
+`soty-catalog-schedule-holds` (every minute), and one seam in
+`private.claim_catalog_updater_items(text,integer,integer)`: the loop that deletes the item of a
+catalog that is not live hands the item's interval to the hold first. Needs 20261231931000
+(`private.end_catalog_round`). Idempotent; a seam that moved raises
+`CATALOG_CLAIM_SCHEDULE_HOLD_SEAM_MOVED`.
+Undo: `select cron.unschedule('soty-catalog-schedule-holds');` — holds then neither appear nor
+resume; and in the body of `claim_catalog_updater_items` remove the two lines marked
+`20261231933000` and `, item.update_interval` from the `returning` above them, then run it as
+`create or replace`. To give the held schedules back before dropping anything, restore the trashed sources or
+re-insert the items by hand:
+`insert into public.team_catalog_updater_items (catalog_material_id, team_id, update_interval, next_run_at) select catalog_material_id, team_id, update_interval, clock_timestamp() + private.catalog_updater_interval(update_interval) from private.catalog_schedule_holds on conflict (catalog_material_id) do nothing;`
+followed by `select private.sync_catalog_updater(team_id)` for each team (a catalog still in the
+trash then fails `SOURCE_CHANGED` at every slot, as before). The web build that reads
+`list_team_catalog_schedule_holds` shows no note when the function is missing; keep the function
+while that build is live.
+
+## 20261231934000 — a round under a person's publication hold does not re-stitch
+
+Adds `private.keep_held_catalog_round_video(uuid)`, `private.catalog_round_needs_its_set(uuid)`
+and two seams. In `public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)`: a round
+of a catalog whose video publication a person holds is released for the ordinary write with its
+video deferred (`regular_released`, `video_deferred_at`), and its attempt carries
+`actual_changes._videoKeptReason = 'PUBLICATION_HELD'`; a round that adds products on a video-set
+target is adopted as before. In `private.open_catalog_video_catchups(integer)`: the catch-up
+leaves a catalog under a person's hold alone. Needs 20261231931000
+(`private.catalog_publication_held_by_person`). Idempotent; a seam that moved raises
+`CATALOG_ADOPT_HOLD_SEAM_MOVED` / `CATALOG_CATCHUP_HOLD_SEAM_MOVED`. Undo: remove the three lines
+marked `20261231934000` from the body of `service_adopt_catalog_variant_round` and the two from
+`open_catalog_video_catchups`, and run each as `create or replace`. A held catalog's rounds
+then re-stitch again, copy the hold into their request and end `partial` a minute after the table
+is written (20261231931000), instead of at the write. Rounds already ended keep their result; the
+key in `actual_changes` is read only by the web build that shows the reason.
+
+## 20261231934500 — a round is not handed to a computer silent for two hours
+
+Adds `private.catalog_executor_silence_limit()`,
+`private.catalog_executor_last_seen(uuid,uuid,uuid)`,
+`private.note_catalog_round_computer_silent(uuid)`, `private.catalog_video_kept_note(uuid,uuid)`
+and three seams: `public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)` counts as
+executors only computers seen within the limit; `private.defer_catalog_round_videos(integer)`
+writes `actual_changes._videoKeptReason = 'COMPUTER_SILENT'` (and `_computerSeenAt`) on a round it
+defers while its computer is silent; `private.catalog_manager_runtime(uuid,uuid,uuid)` gives the
+row `video_kept`. Idempotent; a seam that moved raises `CATALOG_ADOPT_EXECUTOR_SEAM_MOVED`,
+`CATALOG_DEADLINE_REASON_SEAM_MOVED` or `CATALOG_RUNTIME_VIDEO_KEPT_SEAM_MOVED`. Undo, each
+independent of the others: in `service_adopt_catalog_variant_round` remove the comment line marked
+`20261231934500` and the condition
+`and private.catalog_executor_last_seen(…)>clock_timestamp()-private.catalog_executor_silence_limit()`
+from the statement under it; in `defer_catalog_round_videos` and `catalog_manager_runtime` remove
+the two lines marked `20261231934500`; run each as `create or replace`. To change only the limit,
+re-create `private.catalog_executor_silence_limit()` with another interval. Rounds already ended
+keep their result; the keys in `actual_changes` and the row's `video_kept` are read only by the
+web build that shows the reason, and an older build ignores them.
+
+## 20261231934600 — a cancelled video set says when it was cancelled
+
+Adds the trigger `catalog_video_set_cancel_time` on `private.catalog_video_sets`
+(`private.stamp_catalog_video_set_cancel()`): the step into `cancel_requested` or `canceled` sets
+`updated_at` when the statement did not. Undo:
+`drop trigger catalog_video_set_cancel_time on private.catalog_video_sets;` — cancelled sets then
+keep the `updated_at` they had, as before. Rows are not rewritten either way.
+
+## 20261231934700 — a round that needs its own video set ends at the video deadline
+
+Adds `private.catalog_round_computer_seen(uuid)`, `private.catalog_round_set_verdict(uuid)`,
+`private.catalog_round_keeps_its_time(uuid)`, `private.end_catalog_round_without_its_set(uuid)`
+and two seams in `private.defer_catalog_round_videos(integer)`: a round that adds products on a
+video-set target is left out of the deadline's list while its computer is there and its time is
+not over, and otherwise ends `failed` with its reason (`AGENT_STALLED`, the computer's own block
+code, `AGENT_REQUIRED`, `AGENT_ID_CONFLICT`, `AGENT_UPDATE_REQUIRED` or `PROCESS_FAILED`; in
+`actual_changes._videoKeptReason`: `COMPUTER_SILENT` or `VIDEO_NOT_READY`) instead of being
+released for an ordinary write that cannot be made. Needs 20261231934000
+(`private.catalog_round_needs_its_set`) and 20261231934500
+(`private.catalog_executor_last_seen`). Idempotent; a seam that moved raises
+`CATALOG_DEADLINE_OWN_SET_SEAM_MOVED`. Undo: remove the ten lines marked `20261231934700` from the
+body of `defer_catalog_round_videos` (the comment and the condition under it in the list's
+`where`; the comment and the `if … end if;` block under it in the loop) and run it as
+`create or replace`. Such rounds are then released without their set again and end `failed`
+`CATALOG_PUBLICATION_PENDING` after five tries. The four functions may stay. Rounds already ended
+keep their result.
+
+## 20261231935000 — a creation the server closes says why
+
+Adds the table `private.creation_closures`, the view `public.analytics_catalog_creation_closures`
+(select for `wishly_analytics_ro` only), the functions `private.creation_origin(uuid,uuid,text)`,
+`private.launch_creation_stop_code(text)`, `private.creation_close_plan(uuid,text)`,
+`private.close_catalog_creation(uuid,text,text)` and `private.creation_closure_answer(uuid,boolean)`,
+and patches one seam of `public.service_read_space_catalog_variants(uuid,uuid,text)`: the answer
+gains `cancelCode` when the creation is canceled and a closure is recorded. Nothing calls the closer
+until 20261231936000, 20261231937000 or 20261231939000 is applied. Undo (after undoing those three):
+remove the two lines marked `catalog-flow 2.2` from the read (its last expression ends
+`else '{}'::jsonb end;` again) and run the body as `create or replace`; then
+`drop view public.analytics_catalog_creation_closures;`, drop the five functions and
+`drop table private.creation_closures;`. An older web ignores `cancelCode`; a web that reads it
+shows «Catalog creation canceled.» without a reason once the key is gone.
+
+## 20261231936000 — a creation whose re-stitched video failed for good is closed at once
+
+Adds `private.close_failed_space_creation_videos(integer)` and the cron job
+`soty-catalog-creation-failed-videos` (every minute). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-catalog-creation-failed-videos';`
+then `drop function private.close_failed_space_creation_videos(integer);`. Creations already closed
+stay closed (their reservations are `canceled`, quick-catalog rows `failed`, launch generations
+`interrupted` with the video's code — a launch can be retried); nothing reopens them. Without the
+job such creations stand `interrupted` without a code again.
+
+## 20261231937000 — an abandoned reservation is released
+
+Adds the index `private.catalog_generation_unfinished_reservations`, the function
+`private.close_stale_catalog_reservations(integer,interval)` and the cron job
+`soty-catalog-creation-stale-reservations` (every five minutes). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-catalog-creation-stale-reservations';`
+then `drop function private.close_stale_catalog_reservations(integer,interval);` and
+`drop index private.catalog_generation_unfinished_reservations;`. Reservations already released stay
+`canceled`; nothing had been made for them.
+
+## 20261231938000 — a quick-catalog row cannot wait for ever on nothing
+
+Adds the columns `yields` and `idle_since` to `private.quick_catalog_rows`, the function
+`private.quick_catalog_idle_limit()` and patches three anchors of
+`public.service_settle_quick_catalog_row(uuid,integer,uuid,text,boolean,boolean,boolean)`: a wait is
+counted, and one with nothing being made for the row for two hours ends it `failed` with
+LAUNCH_RESULT_UNCERTAIN. Undo: in the function remove the declaration `videos_wait boolean;`, the
+block that begins `-- catalog-flow 2.3` and ends at its `end if;`, and the two lines `yields = …` and
+`idle_since = …` of the yield's update, and run the body as `create or replace`; then
+`drop function private.quick_catalog_idle_limit();`. The two columns may stay (nothing else reads
+them); to remove them: `alter table private.quick_catalog_rows drop column yields, drop column idle_since;`.
+Rows already ended stay `failed`.
+
+## 20261231939000 — unclaimed first videos of an R2 space are stopped like a Drive space's
+
+Adds `private.unclaimed_creation_video_origins()`,
+`private.settle_unclaimed_space_creation_videos(integer)` and the cron job
+`soty-space-creation-unclaimed-videos` (every five minutes). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-space-creation-unclaimed-videos';`
+then drop the two functions. Creations already closed stay `canceled`. Without the job a creation
+with re-stitching that no computer takes waits without end again.
+
+## 20261231939500 — the same rule for launches and quick catalogs
+
+Redefines `private.unclaimed_creation_video_origins()` to answer `{standalone,quick,launch}`. This
+reverses the decision of 2026-12-07 recorded in 20261230670000 (a launch's and a quick catalog's
+videos wait for their computer up to a week). Undo, which restores that decision:
+`create or replace function private.unclaimed_creation_video_origins() returns text[] language sql stable set search_path = '' as $$ select array['standalone']::text[] $$;`
+Launches already stopped stay `interrupted` with AGENT_REQUIRED and can be retried; quick-catalog
+rows already ended stay `failed`.
+
+## 20261231939600 — a launch's and a quick catalog's videos close after thirty silent minutes
+
+Replaces 20261231939500: `private.unclaimed_creation_video_origins()` answers `{standalone}` again.
+Adds the column `private.creation_closures.reopened_at`, the functions
+`private.creation_videos_silence()`, `private.creation_retry_keep()`,
+`private.creation_videos_quiet_since(uuid)`, `private.stop_quick_creation_wait(uuid, text)`,
+`private.close_silent_creation_videos(integer)` and `public.retry_quick_catalog_row(uuid, uuid, integer, uuid)`,
+the cron job `soty-creation-videos-silent` (every five minutes), and two seams: the `retry` key of
+`private.quick_catalog_receipt(uuid)` and the «kept for a week» check of
+`private.creation_close_plan(uuid, text)`. Undo, in this order:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-creation-videos-silent';` —
+with the job gone nothing is closed for silence any more, and launches and quick catalogs wait for
+their computer up to a week as before (20261230670000). The rest may stay; to remove it, take
+`pg_get_functiondef` of the two seamed functions, cut the `'retry', … ,` key and the
+`if v_row_state = 'failed' and exists (… creation_retry_keep …) then return null; end if;` block,
+run each as `create or replace`, then drop the six functions and the column. Launches already
+stopped stay `interrupted` with AGENT_REQUIRED and can be retried; quick-catalog rows already
+stopped stay `failed`, and without `retry_quick_catalog_row` they are started over as a new batch.
+
+## 20261231940000 — a stale scheduled publication is published again by itself (catalog-flow 2.6)
+
+Adds two columns to `private.catalog_video_publication_jobs` (`stale_retries smallint not null
+default 0`, 0–3; `stale_retried_at timestamptz`), `private.retry_stale_catalog_publications(integer)`
+(no grants) and the cron job `soty-catalog-stale-publication-retry` (every 10 min), and patches two
+fragments of `private.settle_catalog_stuck_shapes(integer)`: the day a job is given counts from its
+last self-retry too (`coalesce(j.stale_retried_at,j.created_at)` in the `greatest(...)`), and the
+line `and not exists(select 1 from private.catalog_publication_cell_writes w where w.job_id=j.id)`
+is replaced by a comment, so a prepared job nobody dispatched is closed like any other. Undo:
+`select cron.unschedule(jobid) from cron.job where jobname='soty-catalog-stale-publication-retry';`,
+`drop function private.retry_stale_catalog_publications(integer);`, and restore the two fragments of
+the sweep (remove `,coalesce(j.stale_retried_at,j.created_at)`; put the `not exists` line back) as
+`create or replace`. The columns may stay; nothing else reads them. Jobs already sent back are
+ordinary `retry_wait` jobs.
+
+## 20261231941000 — a reconciliation nobody can confirm ends after a day
+
+Adds `readback_checks integer not null default 0` to `private.catalog_update_reconciliations`,
+replaces `public.service_claim_catalog_reconciliations_v2(integer)` (same signature, grants and
+rows; it also counts `readback_checks`), adds `private.close_overdue_catalog_reconciliations(integer)`
+(no grants) and the cron job `soty-catalog-overdue-reconciliations` (every 10 min). A legacy
+reconciliation (no publication job) older than 24 h with at least 12 readbacks and no live lease
+is deleted, its round's attempt ends `failed` / `PROCESS_RESULT_UNCERTAIN`, and the item is freed
+(`reconciliation_required=false`, `round_due_at=null`). Undo: unschedule the cron job, drop the
+function, and run 20261231910000's body of the v2 claim as `create or replace`. The column may
+stay. Rounds already closed stay closed (their next round has run since).
+
+## 20261231941500 — `unchanged` replays a round after a failed round's pauses
+
+Patches one fragment of `private.catalog_image_resolve_reconciliation_v1(uuid,uuid,text,text)`
+(the legacy resolve; signature and grants unchanged): on `unchanged` the item keeps its `attempts`
+and `next_attempt_at` is now + 0 s / 1 min / 5 min / 15 min for attempts ≤1 / 2 / 3 / more,
+instead of now with `attempts = 0`. Undo: put back
+`set reconciliation_required = false, next_attempt_at = clock_timestamp(),` / `attempts = 0`
+(20261203110000) in place of the marked fragment and run the body as `create or replace`.
+
+## 20261231941600 — a Drive round handed back by a tick without Drive is handed back an hour at most
+
+Adds `drive_handback_round timestamptz` and `drive_handbacks smallint not null default 0` to
+`public.team_catalog_updater_items` and `public.service_hand_back_catalog_update(uuid,text,timestamptz,integer)`
+(service_role). Undo: `drop function public.service_hand_back_catalog_update(uuid,text,timestamptz,integer);`
+after an edge function that defers with `service_defer_catalog_update` is deployed; the columns
+may stay.
+
+## 20261231942000 — a delivered readback is settled whatever the pictures' readiness now
+
+Patches `private.publication_legacy_resolve_catalog_reconciliation(uuid,uuid,text,text)` (three
+fragments: on `delivered` it sets the transaction-local `soty.catalog_readback_delivered` to the
+catalog id; a refusal of `validate_uses_v3` or `validate_rows_v2` with a code `GLOBAL_IMAGE_*`,
+`IMAGE_*` or `CATALOG_IMAGE_*` is a warning, not an error; a failing `finalize_uses_v3` is a
+warning) and `private.nonvideo_legacy_complete_catalog_update(uuid,text,integer,uuid,integer,jsonb)`
+(one fragment: it skips `validate_rows_v2` while that setting names the catalog) and
+`public.service_complete_catalog_update(uuid,text,integer,uuid,integer,jsonb)` (one fragment, the
+same condition in its native non-video branch of a video round). Signatures and grants unchanged.
+Undo: run 20261217110000's version of the resolve (20261206152000's body with `_v3` names),
+20261206152000's body of the image completion wrapper and 20261207177000's body of the public
+completion as `create or replace`. Rounds settled meanwhile keep their result.
+
+## 20261231942100 — a delivered readback marks pictures it did not check again
+
+Patches five fragments of `private.publication_legacy_resolve_catalog_reconciliation(uuid,uuid,text,text)`
+(signature and grants unchanged): when one of the picture checks 20261231942000 turned into a
+warning refused, the settled round's attempt gets `_picturesUnverified: true` in
+`actual_changes`. Undo: run the resolve as 20261231942000 left it (`create or replace`, without
+the `unverified` variable and its update). The marks already written may stay: nothing but
+analytics reads them.
+
+## 20261231943000 — a pool of refused pictures fails the variation; a cancelled set frees its leases
+
+Adds the nullable column `private.space_catalog_variants.failure_code` (with the check
+`space_catalog_variants_failure_code_check`), `public.service_fail_space_catalog_variant_job(uuid,
+uuid, bytea, text)`, `private.space_catalog_variant_set_canceled_releases()` with the trigger
+`space_catalog_variant_sets_canceled_releases` on `private.space_catalog_variant_sets`, and
+`public.restitch_pool_refused(uuid, text, text, jsonb)`; patches one fragment of
+`private.close_catalog_r2_round_sets()` (marker `20261231943000`: the failed variation's own
+`failure_code` before its run's error code, `left join` on the run). On apply, leases held by
+variations of cancelled sets with no run working are released. Undo: deploy the space-storage
+function of the previous release first (it calls the new service function and falls back to the
+hour-long hold when it is missing), then restore the fragment as 20261231880000 wrote it and run the
+body as `create or replace`, `drop trigger space_catalog_variant_sets_canceled_releases on
+private.space_catalog_variant_sets`, and drop the three functions. The column may stay (nothing
+else reads it); dropping it is a `-- soty:cleanup` migration. Not advised: a pool whose every
+picture the computer refused holds the round's variations for an hour a time again, and the round
+ends «partial» after half an hour with no reason. Variations already failed this way stay failed
+(attempt 3); released leases stay released.
+
+## 20261231945000 — a preparation record is kept only when it describes its own video
+
+Adds the trigger function `private.restitch_prep_describes_material()` and the trigger
+`restitch_prep_describes_material` (before insert, before update of `source_profile` or
+`drive_version`) on `public.team_material_restitch_prep`: a row whose profile names another byte
+count than its material has (the committed R2 object, else `team_materials.size_bytes`) is not
+written, and a warning `RESTITCH_PREP_OTHER_FILE` names the material. Rows without a profile,
+profiles without `sizeBytes` and materials of unknown size are written as before. No row is
+changed or removed by the migration. Undo:
+`drop trigger restitch_prep_describes_material on public.team_material_restitch_prep;` then
+`drop function private.restitch_prep_describes_material();`. Not advised while agents before
+1.8.2 are installed: two of their re-stitches running at once again store one video's profile as
+another's, and every background re-stitch of that video then fails (STITCH_AUDIO_MISMATCH) or
+hangs. Records written while the trigger was on stay valid.
+
+## 20261231948000 — a run that failed on the computer is reported, not left open
+
+Patches one fragment of `private.service_team_recovery_before_automatic(text,bytea,jsonb)` (the
+`report_failure` step of a settle, marked `20261231948000`): beside the three picture codes it takes
+the failures of the run itself (RECOVERY_RUN_FAILURE_CODES of `packages/shared/src/team/recovery.ts`),
+and one of those that `public.team_error_codes` does not hold closes the run as `PROCESS_FAILED`
+(the three picture codes are written as before). Every
+guard of the report is unchanged. Undo, after team-recovery is back on the build that sends only the
+three picture codes (otherwise it answers `DRIVE_UNAVAILABLE` for the others): replace the fragment
+from the marker line to the `end if;` that follows `code:='PROCESS_FAILED';` with the original three
+lines
+
+```sql
+ if code is null or code not in ('RESTITCH_SCREEN_FETCH_FAILED','RESTITCH_SCREEN_UNAVAILABLE','RESTITCH_SCREEN_UNSUPPORTED') then
+  raise exception 'INVALID_INPUT' using errcode='22023';
+ end if;
+```
+
+and run the body as `create or replace`. A computer of the build that reports those failures then
+gets `INVALID_INPUT` for them and settles the job without the code, as it does on any server from
+before this migration; runs already closed stay closed.
+
+## 20261231949000 — the picture pool proves its serving on every tick; one failed probe run is no longer a strike
+
+Adds `private.catalog_global_images.probe_failures` (smallint, default 0) and patches four fragments
+of `public.service_catalog_global_work(text,text,jsonb)` and one of
+`private.invoke_catalog_global_images_worker()`: candidates when serving is older than 15 s (was
+60 s) or a picture has a failed run; a ready picture with one failed run is probed first; a success
+sets `probe_failures=0` and the next probe in 25 s (was 60 s); a failed run of a ready picture with a
+valid content proof keeps it ready (`probe_failures=1`, next probe in 10 s), a second in a row sets
+it unknown as before; the worker call times out after 10 s (was 65 s). Undo: replace each fragment
+back (`interval '15 seconds' or z.probe_failures>0` → `interval '60 seconds'`; drop the
+`(z.state='ready' and z.probe_failures>0) desc,` order term; `probe_failures=0,` and
+`interval '25 seconds'` → `interval '60 seconds'` in the success update; the failure update back to
+`set state='unknown',next_probe_at=clock_timestamp()+interval '1 minute' where id=i.id`;
+`timeout_milliseconds:=10000` → `65000`) and run each body as `create or replace`. The column can
+stay: nothing else reads it. Not advised: serving is then proven every 80–100 s against a 120 s
+window again, and one passing network fault refuses every catalog holding a picture.
+
+## 20261231949100 — a catalog Launch waits for the picture pool instead of stopping
+
+Adds `public.team_launch_generations.pool_waits` (smallint, default 0), the trigger
+`launch_generation_retry_resets_pool_waits` (resets it when `attempt_no` changes) with
+`private.reset_launch_pool_waits()`, the function
+`public.service_wait_launch_generation_for_images(uuid,uuid,uuid,text,text,text)` (service_role),
+and patches one fragment of `public.service_list_launch_catalog_recovery(integer)`: a generation
+with `pool_waits between 1 and 20` and code GLOBAL_IMAGE_READINESS_UNKNOWN or
+GLOBAL_IMAGE_ALLOCATION_UNKNOWN is taken up again. Undo: remove the added
+`or (g.pool_waits between 1 and 20 and g.safe_error_code in(...))` term and run the body as
+`create or replace`; drop the trigger, then the two functions (the drive-ops edge falls back to
+`service_interrupt_launch_generation` when the wait is missing). The column can stay. Deploy order:
+database, then the drive-ops edge, then the web.
+
+## 20261231970000 — a held video link is said in the catalog manager's row
+
+Patches three fragments of `private.catalog_registry_video_publication(uuid,uuid)` (marked
+`20261231970000`): `waiting_for_videos` is false for a held policy; the job join also takes the
+current job of a held policy (`j.state = 'held'`, same revision); the filter also passes a held
+policy whose target `catalog_publication_target_observation` does not call `unavailable`. Other
+answers are unchanged. md5 of `pg_get_functiondef` before: `d9a23d6e4368aad3151bacd9fb5eac18`, after:
+`1463c5eca1a651f11d5d1177c0055522` (replay of the full chain on a disposable database, 2026-12-10;
+production's body was not readable from the read-only role). Undo: put back the three original fragments —
+`'waiting_for_videos', coalesce(`, `and j.state not in ('published', 'superseded', 'held')` and
+`and (p.mode = 'scheduled' or j.state in ('blocked', 'unknown'))` — and run the body as
+`create or replace`, or re-run section 4 of `20261224230000`. Not advised: a held link is then
+again invisible in the manager. The web reads the held row as it reads any timeless row; an older
+web shows nothing for it.
 
 ## 20261231973000 — a scheduled round of an R2 catalog re-stitches as a person's round does
 

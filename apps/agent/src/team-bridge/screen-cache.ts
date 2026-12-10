@@ -55,7 +55,9 @@ export class ScreenCacheError extends Error {
       | 'cache_write_failed'
       | 'source_missing'
       | 'source_changed' = 'transfer_failed',
-    requestId?: string
+    requestId?: string,
+    /** What the transfer itself said, when `code` deliberately says less (journal only). */
+    public readonly transferCode?: string
   ) {
     super(code);
     if (requestId !== undefined && UUID.test(requestId)) this.requestId = requestId.toLowerCase();
@@ -93,8 +95,22 @@ function screenTransferError(cause: unknown): ScreenCacheError {
       return mapped('RESTITCH_SCREEN_UNAVAILABLE', 'source_missing');
     if (cause.message === 'SOURCE_CHANGED') return mapped('SOURCE_CHANGED', 'source_changed');
     if (cause.message === 'DISK_FULL') return mapped('DISK_FULL', 'cache_write_failed');
+    // Production 2026-12-10: a picture address this agent refused (INVALID_INPUT) and a space's
+    // storage that did not answer both left as a bare RESTITCH_SCREEN_FETCH_FAILED. A refused
+    // address stays that classified screen failure, so the run settles and the space's background
+    // work goes on (INVALID_INPUT would park this computer for the space); the journal names it.
+    if (cause.message === 'INVALID_INPUT')
+      return new ScreenCacheError(
+        'RESTITCH_SCREEN_FETCH_FAILED',
+        'transfer_failed',
+        requestId,
+        'INVALID_INPUT'
+      );
+    // A storage that did not answer is retried; a raw network failure is that, as r2-transfer maps it.
+    if (cause instanceof TypeError) return mapped('STORAGE_UNAVAILABLE');
     if (
       [
+        'STORAGE_UNAVAILABLE',
         'EXPIRED',
         'PERMISSION_DENIED',
         'DRIVE_UNAVAILABLE',
@@ -474,7 +490,8 @@ export class TeamScreenCache {
             throw error;
           }
           diagnostics.record('team', 'screen_fetch_failed', {
-            reason: error.reason
+            reason: error.reason,
+            errorCode: error.transferCode ?? error.code
           });
           throw error;
         }

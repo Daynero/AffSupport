@@ -9041,6 +9041,15 @@ export type GeneratedDatabase = {
         };
         Returns: Json;
       };
+      retry_quick_catalog_row: {
+        Args: {
+          p_team: string;
+          p_attempt_key: string;
+          p_ordinal: number;
+          p_expected_actor: string;
+        };
+        Returns: Json;
+      };
       list_quick_catalog_attempts: {
         Args: {
           p_team: string;
@@ -9596,6 +9605,16 @@ export type GeneratedDatabase = {
       list_team_bulk_trash: { Args: { p_team: string }; Returns: Json };
       list_team_catalog_manager_snapshot: { Args: { p_team: string }; Returns: Json };
       list_team_catalog_progress_identity: { Args: { p_team: string }; Returns: Json };
+      list_team_catalog_schedule_holds: {
+        Args: { p_team: string };
+        Returns: {
+          catalog_material_id: string;
+          held_at: string;
+          material_id: string;
+          reason: string;
+          update_interval: string;
+        }[];
+      };
       list_team_catalog_update_attempts: {
         Args: { p_catalog: string; p_limit?: number; p_team: string };
         Returns: {
@@ -10089,6 +10108,10 @@ export type GeneratedDatabase = {
       };
       reset_share_preference: { Args: { p_team: string }; Returns: boolean };
       resolve_launch_selection: { Args: { p_config: Json; p_team: string }; Returns: Json };
+      restitch_pool_refused: {
+        Args: { p_refused: Json; p_scope: string; p_slot: string; p_team: string };
+        Returns: Json;
+      };
       resume_team_catalog_updater: { Args: { p_team: string }; Returns: boolean };
       retire_team_recovery_installation: { Args: { p_installation: string }; Returns: number };
       retire_team_recovery_installation_observed: {

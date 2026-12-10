@@ -757,6 +757,29 @@ it('shows the round stitching instead of the profile still waiting for video', a
   expect(feedback.classList.contains('sr-only')).toBe(false);
   expect(feedback.textContent).toBe('Preparing replacement video…');
 });
+it.each([
+  [undefined, 'Preparing the catalog update… · waiting its turn'],
+  [{ ready: 2, total: 4 }, 'Re-stitching videos · 2 of 4']
+] as const)(
+  'says an R2 round re-stitches instead of waiting its turn (%o)',
+  async (restitchRound, text) => {
+    // Production 2026-12-10: «Готуємо оновлення каталогу… · чекає черги» for the whole round.
+    const item = row('1', 'polo.mp4', {
+      updatePending: true,
+      updateStage: 'preparing',
+      ...(restitchRound ? { restitchRound } : {}),
+      profile: {
+        ...profileFor(row('1', '').catalogId),
+        restitch: true,
+        restitchStatus: 'preparing'
+      }
+    });
+    renderDialog(client([item], running));
+    const identity = await screen.findByLabelText('polo.mp4 catalog');
+    const feedback = identity.closest('tr')!.querySelector('.catalog-row-feedback')!;
+    expect(feedback.textContent).toBe(text);
+  }
+);
 it('keeps a frozen video failure visible after restitch is disabled for future runs', async () => {
   const item = row('1', 'polo.mp4', {
     updatePending: true,
@@ -1203,6 +1226,30 @@ it('does not count a catalog that kept its video while the next one is made as n
   renderDialog(client([kept, failed], running));
   const keptRow = (await screen.findByLabelText('kept.mp4 catalog')).closest('tr')!;
   expect(within(keptRow).getByRole('button', { name: 'Previous video · details' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Needs attention/ }).textContent).toContain('(1)');
+});
+
+it('says in the row that the video was not updated because the computer does not answer', async () => {
+  // Production 2026-12-10 (space ec7bc82c): the row read «Previous video» while no computer was
+  // going to make the next one.
+  const silent = row('1', 'silent.mp4', {
+    inUpdater: true,
+    videoKept: { reason: 'COMPUTER_SILENT', computerSeenAt: '2026-12-07T19:35:00Z' },
+    profile: {
+      ...profileFor(row('1', '').catalogId),
+      restitch: true,
+      restitchStatus: 'preparing',
+      lastResult: 'partial'
+    }
+  });
+  renderDialog(client([silent], running));
+  const silentRow = (await screen.findByLabelText('silent.mp4 catalog')).closest('tr')!;
+  expect(
+    within(silentRow).getByRole('button', { name: 'Video not updated · details' })
+  ).toBeTruthy();
+  expect(within(silentRow).queryByRole('button', { name: 'Previous video · details' })).toBeNull();
+  const said = within(silentRow).getByText(/the computer has not answered since/);
+  expect(said.textContent).toContain('Open Soty on your computer');
   expect(screen.getByRole('button', { name: /Needs attention/ }).textContent).toContain('(1)');
 });
 

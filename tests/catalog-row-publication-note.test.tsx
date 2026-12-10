@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { CatalogRowPublicationNote } from '../apps/web/src/team/catalog-updater/CatalogRowPublicationNote';
 
 /** 1.4.3 QA: the manager row showed nothing for a catalog whose link was deferred. */
@@ -54,4 +55,18 @@ it('says the link waits for its videos once its time has come', () => {
     />
   );
   expect(screen.getByRole('status').textContent).toBe('Посилання чекає на відео');
+});
+
+it('says a held link is paused and opens its window', async () => {
+  const open = vi.fn();
+  render(
+    <CatalogRowPublicationNote
+      now={now}
+      onOpen={open}
+      publication={{ dueAt: null, timeZone: null, waitingForVideos: false, jobState: 'held' }}
+    />
+  );
+  expect(screen.getByRole('status').textContent).toBe('Публікацію відео призупиненоПодробиці');
+  await userEvent.click(screen.getByRole('button', { name: 'Подробиці' }));
+  expect(open).toHaveBeenCalledTimes(1);
 });

@@ -9,6 +9,7 @@ import {
   storageTone,
   summarizeSpaceHealth,
   updaterTone,
+  backgroundIssue,
   workTone,
   type SpaceHealthInput
 } from '../apps/web/src/team/workspace/useSpaceHealth';
@@ -108,6 +109,20 @@ describe('each source on its own', () => {
     expect(updaterTone(updater({ failingCount: 1 }))).toBe('attention');
     expect(updaterTone(updater({ activeCount: 1, failingCount: 1 }))).toBe('attention');
     expect(updaterTone(updater({ restitchBlockedCode: 'PERMISSION_DENIED' }))).toBe('attention');
+    expect(
+      updaterTone(
+        updater({ state: 'stopped', activeCount: 0, restitchBlockedCode: 'PERMISSION_DENIED' })
+      )
+    ).toBe('attention');
+  });
+
+  it('work: blocked background setup is attention, never "all fine"', () => {
+    expect(workTone({ batchRunning: false, sessionOnly: false, backgroundBlocked: true })).toBe(
+      'attention'
+    );
+    expect(backgroundIssue(null, null)).toBeNull();
+    expect(backgroundIssue(null, 'WRONG_STATE')).toBe('setup');
+    expect(backgroundIssue(null, 'AGENT_UPDATE_REQUIRED')).toBe('update');
   });
 
   it('work: a running batch is work, a session-only journal needs a person', () => {

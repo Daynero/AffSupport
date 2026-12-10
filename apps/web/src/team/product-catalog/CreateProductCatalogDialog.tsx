@@ -20,9 +20,10 @@ import {
 } from './CatalogCreationVideoFields';
 import { resolveCatalogPublicationDraft } from './catalogPublicationDraft';
 import { privateCacheActor, privateCacheEpoch } from '../private-cache-scope';
-import type {
-  CatalogCreatedVideoProgress,
-  CatalogVideoPreparingResult
+import {
+  catalogCancelCode,
+  type CatalogCreatedVideoProgress,
+  type CatalogVideoPreparingResult
 } from '../../api/catalog-video-creation';
 import { prepareCatalogRestitch } from './catalog-orchestration';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
@@ -1616,14 +1617,19 @@ export function CreateProductCatalogDialog({
           />
           {videoPending && (
             <p role="status">
-              {t(
-                videoPending.state === 'canceled'
-                  ? 'catalogVideoCreationCanceled'
-                  : videoPending.state === 'cancel_requested'
-                    ? 'catalogVideoCreationCanceling'
-                    : 'catalogVideoCreationProgress',
-                { ready: videoPending.registeredCount, total: videoPending.requestedCount }
-              )}
+              {/* A creation the server stopped says why; one the person canceled only that. */}
+              {catalogCancelCode(videoPending)
+                ? t('catalogVideosAutoStopped', {
+                    reason: catalogCodeMessage(catalogCancelCode(videoPending), t)
+                  })
+                : t(
+                    videoPending.state === 'canceled'
+                      ? 'catalogVideoCreationCanceled'
+                      : videoPending.state === 'cancel_requested'
+                        ? 'catalogVideoCreationCanceling'
+                        : 'catalogVideoCreationProgress',
+                    { ready: videoPending.registeredCount, total: videoPending.requestedCount }
+                  )}
             </p>
           )}
           {/* 072: a creation nobody has picked up says why, and where it is fixed — it used to

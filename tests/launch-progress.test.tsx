@@ -154,6 +154,37 @@ it('keeps catalog progress steady through cache invalidation and preserves it on
   expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
 });
 
+it('says the computer does not answer when the server stopped an R2 launch for its silence', () => {
+  const stopped = { ...generation, state: 'interrupted', errorCode: 'AGENT_REQUIRED' };
+  const retry = <button type="button">Retry</button>;
+  const view = render(
+    <LaunchGenerationProgress
+      generation={stopped as LaunchGeneration}
+      onCancel={vi.fn()}
+      disabled={false}
+      method="catalog"
+      space
+      retryActions={retry}
+    />
+  );
+  expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
+  expect(screen.getByRole('alert').textContent).toContain(
+    'Failed — your computer is not answering.'
+  );
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  // Elsewhere the code keeps its own sentence.
+  view.rerender(
+    <LaunchGenerationProgress
+      generation={stopped as LaunchGeneration}
+      onCancel={vi.fn()}
+      disabled={false}
+      method="catalog"
+      retryActions={retry}
+    />
+  );
+  expect(screen.getByRole('alert').textContent).not.toContain('your computer is not answering');
+});
+
 it('retains measured fill through missing or older samples and resets it for another attempt', () => {
   const props = { onCancel: vi.fn(), disabled: false };
   const measured = {
@@ -1197,6 +1228,59 @@ it('shows an interruption the server recovers as continuing work, not a stopped 
     />
   );
   expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
+});
+
+it('waits for pictures without an error while the server waits for the picture pool (2026-12-10)', () => {
+  const view = render(
+    <LaunchGenerationProgress
+      generation={{
+        ...generation,
+        state: 'interrupted',
+        stage: 'catalog_planning',
+        errorCode: 'GLOBAL_IMAGE_READINESS_UNKNOWN'
+      }}
+      method="catalog"
+      retryActions={<button type="button">Retry</button>}
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('Waiting for pictures…')).toBeTruthy();
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  // The pass that tries again runs with the code still set: still a wait, not an error.
+  view.rerender(
+    <LaunchGenerationProgress
+      generation={{
+        ...generation,
+        state: 'running',
+        stage: 'catalog_planning',
+        errorCode: 'GLOBAL_IMAGE_ALLOCATION_UNKNOWN'
+      }}
+      method="catalog"
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('Waiting for pictures…')).toBeTruthy();
+  // Past the wait's bound the server stops it with another code: an error now.
+  view.rerender(
+    <LaunchGenerationProgress
+      generation={{
+        ...generation,
+        state: 'interrupted',
+        stage: 'catalog_planning',
+        errorCode: 'GLOBAL_IMAGE_POOL_UNAVAILABLE'
+      }}
+      method="catalog"
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
+  expect(screen.queryByText('Waiting for pictures…')).toBeNull();
 });
 
 it('keeps a non-catalog interruption a stop: nothing on the server picks it up again', () => {

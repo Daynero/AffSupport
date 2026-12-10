@@ -15,7 +15,10 @@
  * - `heartbeat` keeps the lease and says when to stop; `complete` releases it.
  *
  * Pictures that cannot be drawn now hold the lease for an hour without a run, as the Drive updater
- * defers a job whose pool is empty; a lost bind cancels the run before any agent sees it.
+ * defers a job whose pool is empty; a lost bind cancels the run before any agent sees it. A pool
+ * whose every picture this computer refused (it could not decode them) fails the variation at
+ * once with RESTITCH_SCREEN_UNSUPPORTED (20261231943000): an hour changes nothing there, and a
+ * round waiting for the variation's set would otherwise wait out its deadline with no reason.
  *
  * A run that never reached a computer (20261226830000): the claim's answer was lost — the
  * computer slept in the middle of the request, or the network went — after the variation was
@@ -53,7 +56,13 @@ export const SPACE_VARIANT_LEASE_SECONDS = 120;
 export const SPACE_VARIANT_SCREEN_DEFER_SECONDS = 3600;
 /** A name whose last part starts with a dot: `._x.png`, `.DS_Store`. */
 const HIDDEN_NAME = /(^|\/)\.[^/]*$/u;
-const SCREEN_ROUNDS = 8;
+/**
+ * Draws per claim. A draw that meets a refused picture leaves it out and draws again, so a pool of
+ * refused pictures costs one draw each; a pool past this many is held, as before, not failed.
+ */
+const SCREEN_ROUNDS = 32;
+/** Pictures whose ticket could not be issued before the claim gives up for now. */
+const TICKET_ROUNDS = 8;
 const LEASE_TOKEN = /^[A-Za-z0-9_-]{43}$/u;
 
 export interface SpaceVariantRecoveryDeps extends ProcessDeps {
@@ -156,15 +165,29 @@ export function remembered(history: unknown, revision: string) {
 }
 
 /**
+ * What a draw that hands nothing found: every picture left in a pool is one this computer refused
+ * before (it could not decode it, TeamScreens/index.json). Waiting changes nothing — the pool has
+ * to change — so the caller fails the work with this code instead of holding it for an hour.
+ */
+export const SCREENS_REFUSED = 'RESTITCH_SCREEN_UNSUPPORTED';
+
+/**
  * One picture per enabled slot from the space's pools, each with a ticket this member's agent
- * trades at `/agent/source`; null when none can be drawn or granted now.
+ * trades at `/agent/source`; null when none can be drawn or granted now (an empty pool, the
+ * database or a ticket out of reach: worth another try later); {@link SCREENS_REFUSED} when a
+ * pool's every picture is one this computer refused.
  */
 export async function drawScreens(
   deps: SpaceVariantRecoveryDeps,
   teamId: string,
   refusals: Array<{ slot: string; materialId: string; checksum: string }>
-): Promise<unknown[] | null> {
+): Promise<unknown[] | null | typeof SCREENS_REFUSED> {
   const excluded: string[] = [];
+  // The slots a refused picture was drawn around in: proof that their pool is not empty.
+  const refusedIn = new Set<string>();
+  // A picture left out because its ticket failed may be fine: then nothing is proven.
+  let ticketFailures = 0;
+  const exhausted = () => refusedIn.size > 0 && ticketFailures === 0;
   for (let round = 0; round < SCREEN_ROUNDS; round++) {
     let drawn: unknown;
     try {
@@ -173,36 +196,46 @@ export async function drawScreens(
         p_actor: deps.actorId,
         p_exclude: [...excluded]
       });
-    } catch {
-      return null;
+    } catch (cause) {
+      // Nothing left once the refused pictures are left out; anything else is passing.
+      return cause instanceof TeamFunctionError &&
+        cause.code === 'RESTITCH_POOL_EMPTY' &&
+        exhausted()
+        ? SCREENS_REFUSED
+        : null;
     }
     const picked = isRecord(drawn) && Array.isArray(drawn.screens) ? drawn.screens : [];
-    const refused = picked.filter(
-      entry =>
-        isRecord(entry) &&
-        // 20261231870000: a hidden file (`._*` AppleDouble of an unpacked zip) is never a
-        // picture; the database no longer draws one, and an older database is drawn around.
-        ((typeof entry.name === 'string' && HIDDEN_NAME.test(entry.name)) ||
-          refusals.some(
-            item =>
-              item.slot === entry.slot &&
-              item.materialId === entry.materialId &&
-              typeof entry.checksum === 'string' &&
-              item.checksum.toLowerCase() === entry.checksum.toLowerCase()
-          ))
-    );
+    const refused: Record<string, unknown>[] = [];
+    for (const entry of picked) {
+      if (!isRecord(entry)) continue;
+      // 20261231870000: a hidden file (`._*` AppleDouble of an unpacked zip) is never a
+      // picture; the database no longer draws one, and an older database is drawn around.
+      const hidden = typeof entry.name === 'string' && HIDDEN_NAME.test(entry.name);
+      const known = refusals.some(
+        item =>
+          item.slot === entry.slot &&
+          item.materialId === entry.materialId &&
+          typeof entry.checksum === 'string' &&
+          item.checksum.toLowerCase() === entry.checksum.toLowerCase()
+      );
+      if (known && typeof entry.slot === 'string') refusedIn.add(entry.slot);
+      if (hidden || known) refused.push(entry);
+    }
     if (refused.length) {
       const before = excluded.length;
       for (const entry of refused)
-        if (
-          isRecord(entry) &&
-          typeof entry.materialId === 'string' &&
-          !excluded.includes(entry.materialId)
-        )
+        if (typeof entry.materialId === 'string' && !excluded.includes(entry.materialId))
           excluded.push(entry.materialId);
       if (excluded.length === before) return null;
       continue;
     }
+    // A slot whose refused pictures were left out and that now gets none: its pool is spent,
+    // even when the other slot still has a picture (the video would lose this end silently).
+    if (
+      exhausted() &&
+      [...refusedIn].some(slot => !picked.some(entry => isRecord(entry) && entry.slot === slot))
+    )
+      return SCREENS_REFUSED;
     const screens: unknown[] = [];
     let failed: string | null = null;
     for (const entry of picked) {
@@ -220,6 +253,7 @@ export async function drawScreens(
     }
     if (failed === null) return screens;
     excluded.push(failed);
+    if (++ticketFailures >= TICKET_ROUNDS) return null;
   }
   return null;
 }
@@ -295,6 +329,18 @@ export async function claimSpaceCatalogVariantJob(
     }).catch(() => undefined);
   const giveBack = () => (again ? hold(SPACE_VARIANT_LEASE_SECONDS) : release());
   const defer = () => hold(SPACE_VARIANT_SCREEN_DEFER_SECONDS);
+  // 20261231943000: the variation out of attempts at once, with its code; false when the
+  // database did not take it (an older one, or the lease moved): the caller then holds it.
+  const failNow = (code: string) =>
+    call(deps, 'service_fail_space_catalog_variant_job', {
+      p_actor: deps.actorId,
+      p_job: leased.jobId,
+      p_lease_hash: hash,
+      p_code: code
+    }).then(
+      value => isRecord(value) && value.failed === true,
+      () => false
+    );
 
   // Pictures from the space's pools need the current executor; an older one is told before any run.
   let screens: unknown[] | null = null;
@@ -312,11 +358,18 @@ export async function claimSpaceCatalogVariantJob(
       await giveBack();
       throw new TeamFunctionError('RESTITCH_CLIENT_OUTDATED', { retryable: false });
     }
-    screens = await drawScreens(
+    const drawn = await drawScreens(
       deps,
       body.teamId,
       remembered(body.screenRefusals, leased.settings.updatedAt ?? '')
     );
+    if (drawn === SCREENS_REFUSED) {
+      // Nothing in the pool can be read by this computer: the variation fails now, with the
+      // reason, and the set (a round's set: its round) ends instead of waiting an hour a time.
+      if (!(await failNow(SCREENS_REFUSED))) await defer();
+      return { job: null };
+    }
+    screens = drawn;
     if (screens === null) {
       await defer();
       return { job: null };

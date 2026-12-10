@@ -117,9 +117,6 @@ export const en = {
     'The catalog is created with empty video fields; video generation and publication are separate.',
   catalogVideoGenerationCanceled: 'Video generation canceled. The created catalog is preserved.',
   catalogVideoResume: 'Continue catalog creation',
-  catalogVideoCreateVariations: 'Create video variations',
-  catalogVideoVariationsReady:
-    'All {total} videos are ready. Catalog publication requires a separate verified update.',
   catalogVideoCancel: 'Cancel video generation',
   catalogVideoCountFuture:
     'Used when re-stitching is enabled. The current run keeps its video count.',
@@ -220,6 +217,9 @@ export const en = {
   catalogRowPublicationToday: 'Link at {time}',
   catalogRowPublicationOn: 'Link on {date} at {time}',
   catalogRowPublicationWaiting: 'Link waits for videos',
+  catalogRowPublicationHeld: 'Video publication paused',
+  catalogPublicationHeld: 'Video publication is paused.',
+  catalogPublicationResume: 'Resume publication',
   catalogPublicationVerify: 'Verify existing links',
 
   catalogPublicationSaved: 'Publication settings saved.',
@@ -611,6 +611,7 @@ export const en = {
     'A video exceeds the catalog publication limit. Replace it with a smaller file and generate again.',
   launchesProgressRecovering:
     'The run was interrupted and continues on its own, usually within a minute or two. Confirmed stages are preserved.',
+  launchesProgressWaitingForImages: 'Waiting for pictures…',
   launchesProgressReconciling: 'Updating generation status. Confirmed stages are preserved.',
   launchesProgressCheckingResult:
     'Checking the video result. The generation continues on its own; confirmed stages are preserved.',
@@ -786,6 +787,7 @@ export const en = {
   computerSilent:
     'Your computer has not answered for over 30 minutes. Open Soty on it — nothing made is lost, and we carry on by ourselves.',
   computerStoppedTitle: 'Stopped: 7 days without your computer',
+  computerNoAnswer: 'Failed — your computer is not answering.',
   computerWaitRow: 'Waiting for your computer · video {done} of {total}',
   quickCatalogPasteHint: 'Paste several links at once: one catalog for each.',
   quickCatalogSplitHint: 'Each creative becomes its own catalog with the same link',
@@ -3249,6 +3251,8 @@ export const en = {
   catalogDeliveryUncertainHint:
     'The sheet write is not confirmed yet. We are checking what was saved automatically; another update is blocked to avoid applying changes twice.',
   catalogRunPreparingVideo: 'Preparing replacement video…',
+  catalogRestitchingVideos: 'Re-stitching videos',
+  catalogRestitchingVideosCount: 'Re-stitching videos · {ready} of {total}',
   catalogSpareVideoReady: 'Video ready for the next update',
   catalogRunVideoOnUpdate:
     'The video is re-stitched during an update, about 10 min. The computer with Soty must stay awake',
@@ -3262,6 +3266,10 @@ export const en = {
   catalogRunFailed: 'Update failed · open details',
   catalogRunPartial: 'Partially updated · details',
   catalogRunVideoKept: 'Previous video · details',
+  catalogRunVideoNotUpdated: 'Video not updated · details',
+  catalogVideoComputerSilentSince:
+    'The video was not updated — the computer has not answered since {date}.',
+  catalogVideoComputerSilent: 'The video was not updated — the computer does not answer.',
   catalogRunUnknown: 'Result unconfirmed · details',
   catalogRunNextVideoFailed: 'Next video preparation failed · details',
   catalogRestitchOffTitle: 'Re-stitching is off',
@@ -3377,6 +3385,16 @@ export const en = {
     'The video result is not confirmed yet. Soty keeps checking; stop this update if you do not want to wait.',
   catalogUpdaterPartialVideo:
     'The video stayed the previous one — the new one is still being prepared.',
+  catalogUpdaterPartialVideoHeld:
+    'The video stayed the previous one — video publication is on hold.',
+  catalogUpdaterPartialVideoComputerSince:
+    'The video was not updated — the computer had not answered since {date}.',
+  catalogUpdaterPartialVideoComputer: 'The video was not updated — the computer did not answer.',
+  catalogUpdaterPartialVideoReady:
+    'The video stayed the previous one — the new one is ready and the next update takes it.',
+  catalogUpdaterPartialVideoDropped:
+    'The video stayed the previous one — the new one was not made.',
+  catalogUpdaterPartialVideoKept: 'The video stayed the previous one.',
   catalogUpdaterPartialUnknown:
     'A partial result was recorded, but the delivered part cannot be verified. Check the sheet before retrying.',
   catalogUpdaterRestitchReadiness:
@@ -3478,6 +3496,7 @@ export const en = {
   catalogUpdaterResult_success: 'Updated',
   catalogUpdaterResult_partial: 'Partially updated',
   catalogUpdaterResult_videoKept: 'Sheet updated',
+  catalogUpdaterResult_videoNotUpdated: 'Video not updated',
   catalogUpdaterResult_failed: 'Failed',
   catalogUpdaterResult_cancelled: 'Cancelled',
   catalogUpdaterResult_unknown: 'Result unknown',
@@ -3585,7 +3604,10 @@ export const en = {
   teamRestitchScreenFetchFailed:
     'The chosen picture could not be fetched from the space. Check the connection and free space, then try again.',
   teamRestitchScreenUnsupported:
-    'The chosen picture is animated or cannot be decoded, so it was skipped.',
+    'The re-stitch picture is animated or damaged. Replace it in the space settings.',
+  catalogRestitchScreenUnsupported:
+    'A picture of the re-stitch pool is animated or damaged, so the new video was not made. Replace it in the space settings.',
+  teamRestitchPoolAllRefused: 'Soty cannot read any picture in this pool. Replace the pictures.',
   teamRestitchSourceDisconnected: 'The space is not connected to Google Drive.',
   teamRestitchSourceTrashed: 'In the bin',
   teamRestitchSourceUnavailable: 'Unavailable',
@@ -4067,6 +4089,7 @@ export const en = {
   teamTrashLoadFailed: 'Could not load the trash. Try again.',
   teamTrashEmpty: 'Nothing has been moved to trash.',
   teamTrashOrigin: 'Was in',
+  teamTrashSchedulePaused: 'Schedule paused',
   teamTrashLoadMore: 'Show older',
   teamTrashRetentionNoteR2:
     'This space keeps trashed files for 30 days, then deletes them for good. Emptying the trash frees the space at once.',
@@ -5688,6 +5711,9 @@ export const en = {
   spaceHealthRealtimeOk: 'Arriving',
   spaceHealthRealtimeWaiting: 'Connecting…',
   spaceHealthWorkIdle: 'Nothing is running',
+  spaceHealthBackgroundSetup: 'Background work needs setup',
+  spaceHealthAttention: 'Needs attention',
+  spaceHealthAttentionOpen: 'Open the space status',
   spaceHealthUpdaterIdle: 'Nothing on a schedule',
   spaceHealthAgentConnected: 'Connected',
   spaceHealthStorageCurrent: 'Up to date · {ago}',
