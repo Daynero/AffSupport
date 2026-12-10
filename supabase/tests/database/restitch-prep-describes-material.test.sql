@@ -1,5 +1,5 @@
 begin;
-select plan(11);
+select plan(12);
 -- catalog-flow (2026-12-10): a preparation record whose profile was read from a file of another
 -- size than its material is not kept, whoever writes it. An agent before 1.8.2 handed back a
 -- neighbour's findings when two re-stitches ran at once; the version was the run's own.
@@ -28,12 +28,26 @@ insert into public.team_materials(id,team_id,parent_folder_id,name,kind,category
   '05945000-0000-4000-8000-000000000201'),
  ('05945000-0000-4000-8000-000000000112','05945000-0000-4000-8000-000000000011',
   '05945000-0000-4000-8000-000000000101','TR 94.mp4','file','video','video/mp4',38061956,
-  '05945000-0000-4000-8000-000000000202'),
- -- A material whose size nobody knows: nothing to compare a profile with.
- ('05945000-0000-4000-8000-000000000113','05945000-0000-4000-8000-000000000011',
-  '05945000-0000-4000-8000-000000000101','Unknown size.mp4','file','video','video/mp4',null,null);
+  '05945000-0000-4000-8000-000000000202');
 insert into public.team_operations(id,team_id,actor_id,kind,state,source_material_id,idempotency_key,request_nonce,finished_at) values
  ('05945000-0000-4000-8000-000000000301','05945000-0000-4000-8000-000000000011','05945000-0000-4000-8000-000000000001','process','succeeded','05945000-0000-4000-8000-000000000111','prep-identity-1','prep-identity-nonce-1',now());
+
+
+-- A Drive space: one video whose size the index knows, and one it does not (nothing to compare).
+-- An admin account stands in for a paid space: private.can asks for workspace access first.
+insert into public.admin_users(user_id) values('05945000-0000-4000-8000-000000000001');
+insert into public.teams(id,name,owner_id) values
+ ('05945000-0000-4000-8000-000000000012','Identity Drive','05945000-0000-4000-8000-000000000001');
+insert into public.team_members(team_id,user_id,base_role) values
+ ('05945000-0000-4000-8000-000000000012','05945000-0000-4000-8000-000000000001','admin')
+ on conflict do nothing;
+insert into private.google_drive_credentials(id,connected_by,google_permission_id,google_account_email,vault_secret_id,scope) values
+ ('05945000-0000-4000-8000-000000000021','05945000-0000-4000-8000-000000000001','prep-identity','prep-identity@test.invalid',gen_random_uuid(),'https://www.googleapis.com/auth/drive.file');
+insert into public.team_drive_connections(id,team_id,credential_id,root_folder_id,root_folder_name,drive_kind,state,connected_at) values
+ ('05945000-0000-4000-8000-000000000031','05945000-0000-4000-8000-000000000012','05945000-0000-4000-8000-000000000021','identity-root','Identity root','my_drive','connected',now());
+insert into public.team_materials(id,team_id,connection_id,drive_file_id,parent_folder_id,name,kind,mime_type,drive_version,size_bytes) values
+ ('05945000-0000-4000-8000-000000000121','05945000-0000-4000-8000-000000000012','05945000-0000-4000-8000-000000000031','identity-video-1','identity-root','Drive video.mp4','file','video/mp4','v7',46687054),
+ ('05945000-0000-4000-8000-000000000122','05945000-0000-4000-8000-000000000012','05945000-0000-4000-8000-000000000031','identity-video-2','identity-root','Drive unknown.mp4','file','video/mp4','v3',null);
 
 create function pg_temp.finding(p_version text, p_bytes bigint, p_end numeric default 12)
 returns jsonb language sql as $$
@@ -85,13 +99,22 @@ reset role;
 select is((select count(*)::int from public.team_material_restitch_prep
   where material_id='05945000-0000-4000-8000-000000000112'),0,'and nothing is stored for it');
 
+-- A Drive video is judged by the size its index holds.
+insert into public.team_material_restitch_prep(material_id,team_id,drive_version,detector_version,
+  detected_start_seconds,detected_end_seconds,source_profile,unsupported_reason)
+values
+ ('05945000-0000-4000-8000-000000000121','05945000-0000-4000-8000-000000000012','v7',4,0,12,
+  '{"path":"source","sizeBytes":38061956,"width":640,"height":360}'::jsonb,null);
+select is((select count(*)::int from public.team_material_restitch_prep
+  where material_id='05945000-0000-4000-8000-000000000121'),0,
+  'a Drive video does not keep a profile of another size either');
 -- Nothing to compare with: written as before.
 insert into public.team_material_restitch_prep(material_id,team_id,drive_version,detector_version,
   detected_start_seconds,detected_end_seconds,source_profile,unsupported_reason)
 values
- ('05945000-0000-4000-8000-000000000113','05945000-0000-4000-8000-000000000011','v1',4,0,0,
+ ('05945000-0000-4000-8000-000000000122','05945000-0000-4000-8000-000000000012','v3',4,0,0,
   '{"path":"source","sizeBytes":5,"width":640,"height":360}'::jsonb,null);
-select is(pg_temp.kept_bytes('05945000-0000-4000-8000-000000000113'),5::bigint,
+select is(pg_temp.kept_bytes('05945000-0000-4000-8000-000000000122'),5::bigint,
   'a material of unknown size keeps what was read');
 update public.team_material_restitch_prep
    set source_profile=null, unsupported_reason='video-codec', drive_version=repeat('a',64)
