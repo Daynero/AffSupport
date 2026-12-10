@@ -54,7 +54,8 @@ import {
 import {
   classifyCatalogReadback,
   runCatalogUpdaterTick,
-  parseCatalogUpdateContentContext
+  parseCatalogUpdateContentContext,
+  parseGrowCount
 } from './worker.ts';
 import { runTaskCleanupTick } from '../drive-ops/task-cleanup.ts';
 import { runLaunchCleanupTick, runLaunchVideoCleanupTick } from '../drive-ops/launch-recovery.ts';
@@ -442,21 +443,14 @@ Deno.serve(async request => {
             (await rpcValue(service, 'service_catalog_publication_allows_legacy_write', {
               p_catalog: catalogId
             })) === true,
-          readGrowCount: async catalogId => {
-            const value = await rpcValue(service, 'service_catalog_update_grow_count', {
-              p_item: catalogId,
-              p_worker: workerId
-            });
-            if (value === null) return null;
-            if (
-              typeof value !== 'number' ||
-              !Number.isSafeInteger(value) ||
-              value < 1 ||
-              value > 50
-            )
-              throw new TeamFunctionError('INVALID_RESPONSE');
-            return value;
-          },
+          // 1–2 500, as the database and the page allow (catalog-flow 2.7в).
+          readGrowCount: async catalogId =>
+            parseGrowCount(
+              await rpcValue(service, 'service_catalog_update_grow_count', {
+                p_item: catalogId,
+                p_worker: workerId
+              })
+            ),
           readKeptIds: async catalogId => {
             const value = await rpcValue(service, 'service_catalog_update_kept_ids', {
               p_item: catalogId,
