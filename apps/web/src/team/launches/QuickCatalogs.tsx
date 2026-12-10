@@ -69,6 +69,9 @@ import {
   type QuickCatalogSettings
 } from './quickCatalogMemory';
 import { useDurationPreference } from '../product-catalog/useDurationPreference';
+import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
+import { publicationToRemember } from '../product-catalog/catalogPreferences';
+import { launchBrowserTimezone } from './launchTimezone';
 import { clampedCountText } from '../product-catalog/limits';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 
@@ -455,6 +458,8 @@ export function QuickCatalogs({
   const [checked, setChecked] = useState(false);
   /** What the user chose last wins over the space's defaults, in every launch and dialog. */
   const rememberedDuration = useDurationPreference(teamId);
+  /** The «add video later» time this person used last, shared with the launch editor. */
+  const rememberedCatalog = useRememberedCatalog(teamId);
   const [duration, setDuration] = useState<RestitchDurationValue>(
     () =>
       rememberedDuration.read() ??
@@ -1518,8 +1523,18 @@ export function QuickCatalogs({
                   attempted={checked}
                   media={allImages ? 'image' : 'video'}
                   value={shared}
+                  remembered={rememberedCatalog.read().publication}
                   disabled={busy}
-                  onChange={next => setPublication(next.videoPublication ?? { mode: 'immediate' })}
+                  onChange={next => {
+                    const after = next.videoPublication ?? { mode: 'immediate' };
+                    const remembered = publicationToRemember(
+                      after,
+                      rememberedCatalog.read().publication,
+                      launchBrowserTimezone()
+                    );
+                    if (remembered) rememberedCatalog.savePublication(remembered);
+                    setPublication(after);
+                  }}
                 />
               </div>
             </section>

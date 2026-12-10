@@ -55,6 +55,12 @@ vi.mock('../apps/web/src/team/launches/LaunchCreativePicker', () => ({
   )
 }));
 
+const USER = 'c0790000-0000-4000-8000-000000000009';
+vi.mock('../apps/web/src/auth/AuthContext', async importOriginal => {
+  const actual = await importOriginal<typeof import('../apps/web/src/auth/AuthContext')>();
+  return { ...actual, useOptionalAuth: () => ({ user: { id: USER } }) };
+});
+
 const runner = vi.hoisted(() => ({
   calls: [] as { active: boolean; sets: unknown[] }[],
   /** What the runner answers: this page's passes found no Soty on this computer. */
@@ -971,4 +977,34 @@ it('a batch that failed says so in the list, next to its fallback title (1.8.2 Q
   expect(await screen.findByText('Quick catalogs · 1 · failed')).toBeTruthy();
   // Still at work: not called failed before it has settled.
   expect(screen.getByText('Quick catalogs · 2')).toBeTruthy();
+});
+
+const PUBLICATION_KEY = `soty.catalog-preference.v1:publication:${USER}:${TEAM}`;
+
+it('starts the «add video later» time from the one the person used last, as the launch editor does', async () => {
+  localStorage.setItem(
+    PUBLICATION_KEY,
+    JSON.stringify({ delayed: true, time: '23:30', zone: 'Europe/Kyiv' })
+  );
+  api.read.mockResolvedValue(null);
+  renderCatalogs();
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Schedule the video link' }));
+  const time = (await screen.findByLabelText('Time')) as HTMLInputElement;
+  expect(time.value).toBe('23:30');
+});
+
+it('remembers the time chosen in the quick catalogs for the next form', async () => {
+  api.read.mockResolvedValue(null);
+  renderCatalogs();
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Schedule the video link' }));
+  const time = (await screen.findByLabelText('Time')) as HTMLInputElement;
+  fireEvent.change(time, { target: { value: '22:15' } });
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem(PUBLICATION_KEY) ?? 'null')).toMatchObject({
+      delayed: true,
+      time: '22:15'
+    })
+  );
 });
