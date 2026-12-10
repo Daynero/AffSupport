@@ -120,11 +120,12 @@ export function CatalogIconControls({
   const spaceR2 = Boolean(activeTeamId && isR2Space(activeTeamId));
   const legacyImages = useLegacyCatalogImageSettings();
   // 062: several videos keep restitch and texts; images keep texts (R2 is separate).
+  // In an R2 space several videos also add products, while they re-stitch.
   const fields = CATALOG_FIELDS.filter(
     ({ field }) =>
       (legacyImages || field !== 'refreshImages') &&
       (!spaceR2 || field !== 'randomLinkVariation') &&
-      catalogFieldAllowed(profile, field)
+      catalogFieldAllowed(profile, field, { r2: spaceR2 })
   );
   const { t } = useI18n();
   const count = fields.length + (videoR2 ? 1 : 0);

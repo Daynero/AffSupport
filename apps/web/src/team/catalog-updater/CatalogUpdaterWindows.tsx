@@ -1,6 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { catalogHasOneVideo, catalogUpdateFieldAllowed } from '@video-compressor/shared';
 import type { TeamPermissions } from '@video-compressor/shared';
+import { isR2Space } from '../../api/space-storage';
 import { TeamApiError, type CatalogRegistryRow } from '../../api/team';
 import { Modal } from '../../components/Modal';
 import { Alert, Button } from '../../components/ui/index';
@@ -283,7 +284,9 @@ export function CatalogUpdaterWindows({
                         says the number (absent = an older one). */}
                     {row.profile.growProducts &&
                       row.profile.growCount !== undefined &&
-                      catalogUpdateFieldAllowed(row.profile, 'growProducts') && (
+                      catalogUpdateFieldAllowed(row.profile, 'growProducts', {
+                        r2: isR2Space(teamId)
+                      }) && (
                         <CatalogProfileGrowCount
                           value={row.profile.growCount}
                           disabled={!mayRun || inline.blocked(row.catalogId) || editorPending}
