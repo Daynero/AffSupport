@@ -5286,3 +5286,12 @@ fragment (the one marked `20261231850000`) with the original single line
 and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
 package. Profiles already seeded keep their value; the key left in settings snapshots is read by
 nothing once the seam is back.
+
+## 20261231870000 — a hidden file is never a picture of a re-stitch pool
+
+Replaces `private.restitch_image_ok(text,bigint,text,text)` with one more condition: the name's last
+path part must not start with a dot (`._*` AppleDouble from an unpacked zip's `__MACOSX` folder,
+`.DS_Store`). Signature, `immutable`, search_path and grants are unchanged; no index or generated
+column uses it. Undo: run the function as `20261029100000_restitch_sources.sql` defines it (section 3)
+as `create or replace`, then the same `revoke`. Not advised: such files join the pools again and a
+variation that draws one fails with RESTITCH_SCREEN_FETCH_FAILED. Nothing is stored differently.
