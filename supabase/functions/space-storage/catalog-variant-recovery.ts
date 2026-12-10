@@ -51,6 +51,8 @@ import {
 export const SPACE_VARIANT_LEASE_SECONDS = 120;
 /** How long a variation whose pictures cannot be drawn waits before it is claimed again. */
 export const SPACE_VARIANT_SCREEN_DEFER_SECONDS = 3600;
+/** A name whose last part starts with a dot: `._x.png`, `.DS_Store`. */
+const HIDDEN_NAME = /(^|\/)\.[^/]*$/u;
 const SCREEN_ROUNDS = 8;
 const LEASE_TOKEN = /^[A-Za-z0-9_-]{43}$/u;
 
@@ -178,13 +180,16 @@ export async function drawScreens(
     const refused = picked.filter(
       entry =>
         isRecord(entry) &&
-        refusals.some(
-          item =>
-            item.slot === entry.slot &&
-            item.materialId === entry.materialId &&
-            typeof entry.checksum === 'string' &&
-            item.checksum.toLowerCase() === entry.checksum.toLowerCase()
-        )
+        // 20261231870000: a hidden file (`._*` AppleDouble of an unpacked zip) is never a
+        // picture; the database no longer draws one, and an older database is drawn around.
+        ((typeof entry.name === 'string' && HIDDEN_NAME.test(entry.name)) ||
+          refusals.some(
+            item =>
+              item.slot === entry.slot &&
+              item.materialId === entry.materialId &&
+              typeof entry.checksum === 'string' &&
+              item.checksum.toLowerCase() === entry.checksum.toLowerCase()
+          ))
     );
     if (refused.length) {
       const before = excluded.length;

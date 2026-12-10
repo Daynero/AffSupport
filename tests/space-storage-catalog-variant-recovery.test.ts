@@ -360,6 +360,16 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
     expect(f.names()).toContain('service_defer_space_catalog_variant_job');
   });
 
+  it('a hidden file (AppleDouble of an unpacked zip) is drawn around, never handed over', async () => {
+    const f = world(lease(), {
+      screens: [{ slot: 'start', materialId: PICTURE, checksum: 'c'.repeat(32), name: '._Start.png' }]
+    });
+    await claimSpaceCatalogVariantJob(f.deps, body);
+    const draws = f.calls.filter(([name]) => name === 'service_draw_restitch_screens');
+    expect(draws.map(([, args]) => args.p_exclude)).toEqual([[], [PICTURE]]);
+    expect(f.names()).toContain('service_defer_space_catalog_variant_job');
+  });
+
   it('an executor older than the space’s pictures is told before any run, and the lease is released', async () => {
     const f = world(lease());
     await expect(
