@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   isNativeActionKind,
   type AgentCapability,
@@ -15,6 +15,13 @@ export interface NativeActivityRoutesContext {
   activity: NativeActivity;
   acceptingNewTasks: () => boolean;
   /**
+   * Whether the account may start the entitled kinds (compression, transcription). True when
+   * entitlement is not enforced. Asked only where work starts — `/native/actions` and a retry
+   * — never on the feed: a widget must still show and stop work after a subscription lapses.
+   * Open by default, for a host that enforces nothing.
+   */
+  entitled?: () => boolean;
+  /**
    * Shows one file selected in the file manager; false when it does not exist. The
    * platform's by default — a test counts the windows instead of opening them.
    */
@@ -28,21 +35,60 @@ const REQUIRED_CAPABILITY: Record<NativeActionKind, AgentCapability> = {
   'image-conversion': 'finder-image-conversion'
 };
 
+/**
+ * The kinds that need an entitlement to start. Image conversion has always been a free
+ * Finder action, and stays one.
+ */
+const ENTITLED_KINDS: ReadonlySet<NativeActionKind> = new Set([
+  'transcription',
+  'compress',
+  'compress-trim'
+]);
+
 /** `compress-trim` → `COMPRESS_TRIM_UNSUPPORTED`: the stable code a host can switch on. */
 function unsupportedCode(kind: NativeActionKind): string {
   return `${kind.toUpperCase().replace(/-/gu, '_')}_UNSUPPORTED`;
 }
 
+/** At most this many file-manager windows for one "show in Finder" of the whole list. */
+const MAX_REVEALED_FOLDERS = 3;
+
+const ITEM_NOT_FOUND = 'NATIVE_ACTIVITY_ITEM_NOT_FOUND';
+/** Neither the result nor the source exists any more. */
+const NOTHING_TO_REVEAL = 'NATIVE_ACTIVITY_NOTHING_TO_REVEAL';
+
+type ItemRequest = FastifyRequest<{ Params: { id: string } }>;
+
 /**
  * The file-manager bridge: one route to start any action, and one feed for the progress
  * widget. `/native/actions` is under `/native/`, so only a host holding the native token
- * reaches it; the feed is mounted for both the host and the widget's page.
+ * reaches it.
+ *
+ * The feed is mounted twice: under `/native/activity` for the native hosts, which hold the
+ * native token, and under `/api/native-activity` for the widget's page, which is a page of
+ * the agent's own web app and holds the session token. The app's guard decides by prefix;
+ * the handlers are the same, so the two can never answer differently. Each path is spelled
+ * out in full, so a search for a route — or the Windows smoke contract — finds it.
  */
 export function registerNativeActivityRoutes(
   app: FastifyInstance,
   ctx: NativeActivityRoutesContext
 ): void {
   const { activity, acceptingNewTasks } = ctx;
+  const entitled = ctx.entitled ?? (() => true);
+  const reveal = ctx.reveal ?? revealInFileManager;
+
+  /** The gates every start meets, in order; null when the kind may start now. */
+  const refusal = (kind: NativeActionKind): { status: number; error: string } | null => {
+    if (!hasCapability(REQUIRED_CAPABILITY[kind])) {
+      return { status: 501, error: unsupportedCode(kind) };
+    }
+    if (ENTITLED_KINDS.has(kind) && !entitled()) {
+      return { status: 403, error: 'ENTITLEMENT_REQUIRED' };
+    }
+    if (!acceptingNewTasks()) return { status: 409, error: 'UPDATE_PENDING' };
+    return null;
+  };
 
   app.post<{ Body: { kind?: unknown; paths?: unknown; format?: unknown } }>(
     '/native/actions',
@@ -52,10 +98,8 @@ export function registerNativeActivityRoutes(
       if (!isNativeActionKind(kind)) {
         return reply.code(400).send({ error: 'INVALID_NATIVE_ACTION' });
       }
-      if (!hasCapability(REQUIRED_CAPABILITY[kind])) {
-        return reply.code(501).send({ error: unsupportedCode(kind) });
-      }
-      if (!acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
+      const refused = refusal(kind);
+      if (refused) return reply.code(refused.status).send({ error: refused.error });
       const paths = acceptedNativePaths(request.body?.paths);
       const format = request.body?.format;
       // A format means something only to a conversion; on anything else it is a malformed
@@ -83,60 +127,35 @@ export function registerNativeActivityRoutes(
     }
   );
 
-  registerActivityFeed(app, '/native/activity', ctx);
-  registerActivityFeed(app, '/api/native-activity', ctx);
-}
-
-/** At most this many file-manager windows for one "show in Finder" of the whole list. */
-const MAX_REVEALED_FOLDERS = 3;
-
-/**
- * The feed and what can be done to it, under one prefix.
- *
- * Mounted twice: under `/native/activity` for the native hosts, which hold the native token,
- * and under `/api/native-activity` for the widget's page, which is a page of the agent's
- * own web app and holds the session token like every other. The app's guard decides by
- * prefix; the handlers are the same, so the two can never answer differently.
- */
-function registerActivityFeed(
-  app: FastifyInstance,
-  prefix: string,
-  ctx: NativeActivityRoutesContext
-): void {
-  const { activity, acceptingNewTasks } = ctx;
-  const reveal = ctx.reveal ?? revealInFileManager;
-
   // Polled twice a second while the widget is open: the snapshot is built from memory
   // alone, and nothing on the way may cache it.
-  app.get(prefix, async (_request, reply) => {
+  const snapshot = async (_request: FastifyRequest, reply: FastifyReply) => {
     reply.header('Cache-Control', 'no-store');
     return activity.snapshot();
-  });
+  };
 
-  app.post(`${prefix}/cancel-all`, async () => {
+  const cancelAll = async () => {
     await activity.cancelAll();
     return activity.snapshot();
-  });
+  };
 
-  app.post(`${prefix}/finish-after-current`, async () => {
+  const finishAfterCurrent = async () => {
     await activity.finishAfterCurrent();
     return activity.snapshot();
-  });
+  };
 
-  app.post<{ Params: { id: string } }>(`${prefix}/items/:id/cancel`, async (request, reply) => {
+  const cancelItem = async (request: ItemRequest, reply: FastifyReply) => {
     const outcome = await activity.cancelItem(request.params.id);
     if (outcome === null) return reply.code(404).send({ error: ITEM_NOT_FOUND });
     return activity.snapshot();
-  });
+  };
 
-  app.post<{ Params: { id: string } }>(`${prefix}/items/:id/retry`, async (request, reply) => {
+  const retryItem = async (request: ItemRequest, reply: FastifyReply) => {
     const kind = activity.kindOf(request.params.id);
     if (kind === null) return reply.code(404).send({ error: ITEM_NOT_FOUND });
-    // A retry starts work like `/native/actions` does, so it meets the same two gates.
-    if (!hasCapability(REQUIRED_CAPABILITY[kind])) {
-      return reply.code(501).send({ error: unsupportedCode(kind) });
-    }
-    if (!acceptingNewTasks()) return reply.code(409).send({ error: 'UPDATE_PENDING' });
+    // A retry starts work like `/native/actions` does, so it meets the same gates.
+    const refused = refusal(kind);
+    if (refused) return reply.code(refused.status).send({ error: refused.error });
     try {
       const result = await activity.retry(request.params.id);
       switch (result.outcome) {
@@ -155,9 +174,9 @@ function registerActivityFeed(
       }
       throw error;
     }
-  });
+  };
 
-  app.post<{ Params: { id: string } }>(`${prefix}/items/:id/reveal`, async (request, reply) => {
+  const revealItem = async (request: ItemRequest, reply: FastifyReply) => {
     const candidates = activity.revealCandidates(request.params.id);
     if (candidates === null) return reply.code(404).send({ error: ITEM_NOT_FOUND });
     // The result if it is still there, else the source: one window either way.
@@ -165,9 +184,9 @@ function registerActivityFeed(
       return reply.code(409).send({ error: NOTHING_TO_REVEAL });
     }
     return activity.snapshot();
-  });
+  };
 
-  app.post(`${prefix}/reveal`, async (_request, reply) => {
+  const revealAll = async (_request: FastifyRequest, reply: FastifyReply) => {
     // One window per folder, each with one of its files selected, and never more than
     // three: a batch spread over twenty folders would otherwise bury the screen.
     let shown = 0;
@@ -177,17 +196,30 @@ function registerActivityFeed(
     }
     if (!shown) return reply.code(409).send({ error: NOTHING_TO_REVEAL });
     return activity.snapshot();
-  });
+  };
 
-  app.post(`${prefix}/clear`, async () => {
+  const clear = async () => {
     activity.clear();
     return activity.snapshot();
-  });
-}
+  };
 
-const ITEM_NOT_FOUND = 'NATIVE_ACTIVITY_ITEM_NOT_FOUND';
-/** Neither the result nor the source exists any more. */
-const NOTHING_TO_REVEAL = 'NATIVE_ACTIVITY_NOTHING_TO_REVEAL';
+  app.get('/native/activity', snapshot);
+  app.get('/api/native-activity', snapshot);
+  app.post('/native/activity/cancel-all', cancelAll);
+  app.post('/api/native-activity/cancel-all', cancelAll);
+  app.post('/native/activity/finish-after-current', finishAfterCurrent);
+  app.post('/api/native-activity/finish-after-current', finishAfterCurrent);
+  app.post<{ Params: { id: string } }>('/native/activity/items/:id/cancel', cancelItem);
+  app.post<{ Params: { id: string } }>('/api/native-activity/items/:id/cancel', cancelItem);
+  app.post<{ Params: { id: string } }>('/native/activity/items/:id/retry', retryItem);
+  app.post<{ Params: { id: string } }>('/api/native-activity/items/:id/retry', retryItem);
+  app.post<{ Params: { id: string } }>('/native/activity/items/:id/reveal', revealItem);
+  app.post<{ Params: { id: string } }>('/api/native-activity/items/:id/reveal', revealItem);
+  app.post('/native/activity/reveal', revealAll);
+  app.post('/api/native-activity/reveal', revealAll);
+  app.post('/native/activity/clear', clear);
+  app.post('/api/native-activity/clear', clear);
+}
 
 /** The platform's one door to the file manager, with the file selected. */
 function revealInFileManager(target: string): boolean {
