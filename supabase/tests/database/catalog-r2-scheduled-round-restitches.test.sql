@@ -1,5 +1,5 @@
 begin;
-select plan(60);
+select plan(64);
 
 -- 20261231973000: a scheduled round of an R2 catalog re-stitches its videos as a person's round
 -- does. It asks for a set per creative when it opens, the claim leaves it alone while the member's

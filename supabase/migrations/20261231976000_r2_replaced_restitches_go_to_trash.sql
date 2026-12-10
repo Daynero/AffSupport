@@ -23,6 +23,12 @@
 -- The public copy a table still links is a separate object: it retires after its grace window
 -- as before (20261231830000), whatever happens to the file in the space.
 --
+-- A set a round asked for claims a public copy for each video it makes, before the round writes
+-- them (`private.catalog_r2_round_output_used`). When such a set is cancelled the round will
+-- never write those videos, so the claim is given up first (`private.catalog_video_r2_uses`; a
+-- copy nobody uses retires by its own trigger) — unless a swap that is being written lists the
+-- video. Until now those claims stayed until the catalog's next successful swap.
+--
 -- Where it happens: one trigger on `private.space_catalog_variant_sets`, so every path that
 -- cancels such a set is covered, the ones written later too. A set a creation made and a person
 -- cancelled before it reached a catalog is not touched: that flow has its own cleanup. An output
@@ -65,11 +71,25 @@ end $$;
 -- What a cancelled set made, and nothing uses any more, goes to the trash. Returns how many.
 create or replace function private.trash_catalog_variant_set_outputs(p_set uuid)
 returns integer language plpgsql security definer set search_path = '' as $$
-declare v_team uuid; made record; n integer := 0;
+declare v_team uuid; v_round uuid; made record; n integer := 0;
 begin
-  select variant_set.team_id into v_team from private.space_catalog_variant_sets as variant_set
+  select variant_set.team_id, variant_set.round_catalog_id into v_team, v_round
+    from private.space_catalog_variant_sets as variant_set
    where variant_set.id = p_set and variant_set.state = 'canceled';
   if v_team is null then return 0; end if;
+  -- The round's claim on the public copies of what the set made: it will never write them.
+  if v_round is not null then
+    delete from private.catalog_video_r2_uses as use
+     using private.space_catalog_variants as variant
+     where variant.set_id = p_set and variant.output_material_id is not null
+       and use.catalog_material_id = v_round and use.source_material_id = variant.output_material_id
+       and not exists (
+         select 1 from private.catalog_r2_slot_swaps as swap
+         cross join lateral jsonb_array_elements(swap.segments) as segment
+         cross join lateral jsonb_array_elements_text(segment.value -> 'outputs') as listed
+         where swap.catalog_material_id = v_round and swap.state = 'writing'
+           and listed.value = variant.output_material_id::text);
+  end if;
   for made in
     select material.id
     from private.space_catalog_variants as variant

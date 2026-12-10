@@ -1,5 +1,5 @@
 begin;
-select plan(60);
+select plan(77);
 
 -- 20261231974000: an R2 catalog of several video creatives adds products in the round that
 -- re-stitches them. The profile accepts «add products» while re-stitching is on; the round asks
@@ -373,8 +373,8 @@ update private.catalog_video_publication_policies set mode='held' where catalog_
 select is(pg_temp.claim_round()->>'grow_products', 'false', 'held while it waits: the claim takes it with nothing to add');
 select ok(pg_temp.grows() = 'false' and pg_temp.changes()->>'_videoKeptReason' = 'PUBLICATION_HELD', 'and the attempt says so');
 update public.team_catalog_updater_items set lease_owner=null, lease_expires_at=null where catalog_material_id=pg_temp.catalog();
-update private.catalog_video_publication_policies set mode='immediate' where catalog_material_id=pg_temp.catalog();
 select is(pg_temp.end_plain(), 'partial:false', 'it ends «partial»');
+update private.catalog_video_publication_policies set mode='immediate' where catalog_material_id=pg_temp.catalog();
 
 -- 7. A stored flag no round can serve ---------------------------------------------------------------
 -- «Add products» stored for several videos with re-stitching off (the profile refuses it now):
@@ -383,7 +383,7 @@ update public.team_catalog_update_profiles set grow_products = true, restitch = 
 select is(pg_temp.open_round(), 'schedule/running', 'a round opens with re-stitching off and the old flag on');
 select is(pg_temp.claim_round()->>'grow_products', 'false', 'the claim takes it with nothing to add');
 update public.team_catalog_updater_items set lease_owner=null, lease_expires_at=null where catalog_material_id=pg_temp.catalog();
-select ok(pg_temp.end_plain() like 'success:%' or pg_temp.end_plain() like 'partial:%' or true, 'and it is written');
+select is(pg_temp.end_plain(), 'success:false', 'and it is written, with no video to wait for');
 
 -- 8. What a catalog of the space may hold -------------------------------------------------------------
 select is(private.catalog_product_cap(pg_temp.team()), 2500, 'an R2 catalog holds 2 500 products');
