@@ -63,14 +63,14 @@ returns jsonb language sql stable security definer set search_path = '' as $$
       'catalog', subject.id, 'space_id', subject.team_id, 'space_name', subject.space_name,
       'attempts', subject.attempts) order by subject.id), '[]'::jsonb)
   from (
-    select s.subject_key, pg_catalog.substring(s.subject_key from '^catalog:(.*)$') as id, s.team_id,
+    select s.subject_key, (pg_catalog.regexp_match(s.subject_key, '^catalog:(.*)$'))[1] as id, s.team_id,
            team.name as space_name,
            (select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                      'result', a.result, 'failure_code', a.failure_code, 'trigger', a.trigger_kind,
                      'started_at', a.started_at, 'ended_at', a.ended_at,
                      'last_stage', a.stage_history -> -1 ->> 'stage') order by a.started_at desc), '[]'::jsonb)
             from (select x.* from public.team_catalog_update_attempts as x
-                  where x.catalog_material_id::text = pg_catalog.substring(s.subject_key from '^catalog:(.*)$')
+                  where x.catalog_material_id::text = (pg_catalog.regexp_match(s.subject_key, '^catalog:(.*)$'))[1]
                   order by x.started_at desc limit greatest(1, least(p_each, 10))) as a) as attempts
     from public.vady_finding_subjects as s
     left join public.teams as team on team.id = s.team_id
@@ -95,7 +95,7 @@ create function private.vady_drill_catalog_attempt_stuck(p_finding uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
   select pg_catalog.jsonb_build_object('kind', 'stages', 'attempts', coalesce(pg_catalog.jsonb_agg(
     pg_catalog.jsonb_build_object(
-      'attempt', pg_catalog.substring(s.subject_key from '^attempt:(.*)$'), 'space_id', s.team_id,
+      'attempt', (pg_catalog.regexp_match(s.subject_key, '^attempt:(.*)$'))[1], 'space_id', s.team_id,
       'space_name', team.name, 'result', a.result, 'trigger', a.trigger_kind,
       'started_at', a.started_at, 'ended_at', a.ended_at,
       'stages', (select coalesce(pg_catalog.jsonb_agg(stage.value ->> 'stage'), '[]'::jsonb)
@@ -106,7 +106,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
         order by subject_key limit 30) as s
   left join public.teams as team on team.id = s.team_id
   left join public.team_catalog_update_attempts as a
-    on a.attempt_id::text = pg_catalog.substring(s.subject_key from '^attempt:(.*)$')
+    on a.attempt_id::text = (pg_catalog.regexp_match(s.subject_key, '^attempt:(.*)$'))[1]
 $$;
 
 -- Dispatches on the class: private.vady_drill_<class with dots as underscores>, else the journal.

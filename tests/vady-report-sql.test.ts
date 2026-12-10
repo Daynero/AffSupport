@@ -298,14 +298,9 @@ describe('waking the edge function', () => {
   it('calls /vady/tick once per pass, with the worker secret, only when there is something to write', async () => {
     await clear();
     await wake();
-    await db.root(
-      `select vault.create_secret('https://x.supabase.co/functions/v1/catalog-sync', 'wishly_catalog_sync_url', '');
-       select vault.create_secret('${'s'.repeat(40)}', 'wishly_catalog_sync_secret', '')`
-    ).catch(async () => {
-      await db.db.exec(`
-        select vault.create_secret('https://x.supabase.co/functions/v1/catalog-sync', 'wishly_catalog_sync_url', '');
-        select vault.create_secret('${'s'.repeat(40)}', 'wishly_catalog_sync_secret', '');`);
-    });
+    await db.db.exec(`
+      select vault.create_secret('https://x.supabase.co/functions/v1/catalog-sync', 'wishly_catalog_sync_url', '');
+      select vault.create_secret('${'s'.repeat(40)}', 'wishly_catalog_sync_secret', '');`);
     await db.root('delete from private.vady_test_posts');
     await one('select private.vady_run_pass()');
     expect(await posts()).toHaveLength(0);
