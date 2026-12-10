@@ -5392,3 +5392,11 @@ the two lines marked `20261231934500`; run each as `create or replace`. To chang
 re-create `private.catalog_executor_silence_limit()` with another interval. Rounds already ended
 keep their result; the keys in `actual_changes` and the row's `video_kept` are read only by the
 web build that shows the reason, and an older build ignores them.
+
+## 20261231934600 — a cancelled video set says when it was cancelled
+
+Adds the trigger `catalog_video_set_cancel_time` on `private.catalog_video_sets`
+(`private.stamp_catalog_video_set_cancel()`): the step into `cancel_requested` or `canceled` sets
+`updated_at` when the statement did not. Undo:
+`drop trigger catalog_video_set_cancel_time on private.catalog_video_sets;` — cancelled sets then
+keep the `updated_at` they had, as before. Rows are not rewritten either way.
