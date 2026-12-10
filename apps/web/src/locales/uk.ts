@@ -218,6 +218,9 @@ export const uk: Record<keyof typeof en, string> = {
   catalogRowPublicationToday: 'Посилання о {time}',
   catalogRowPublicationOn: 'Посилання {date} о {time}',
   catalogRowPublicationWaiting: 'Посилання чекає на відео',
+  catalogRowPublicationHeld: 'Публікацію відео призупинено',
+  catalogPublicationHeld: 'Публікацію відео призупинено.',
+  catalogPublicationResume: 'Відновити публікацію',
   catalogPublicationVerify: 'Перевірити посилання',
 
   catalogPublicationSaved: 'Збережено.',
