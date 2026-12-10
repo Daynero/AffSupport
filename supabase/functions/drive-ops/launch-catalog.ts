@@ -16,6 +16,7 @@ import {
   parseLaunchSources,
   launchPreview,
   launchRevisionImpact,
+  LAUNCH_POOL_WAIT_CODES,
   type LaunchRevision,
   type LaunchConfig
 } from '../../../packages/shared/dist/team/launches.js';
@@ -613,6 +614,22 @@ export async function executeLaunchCatalog(
     // here would stamp the winner's generation with a stale LEASE_MISMATCH and
     // show the person "Генерацію зупинено" while it is in fact continuing.
     if (LAUNCH_LEASE_LOST.has(failure.code)) return { id: generationId, state: 'running' };
+    // Production 2026-12-10: a picture pool not proven in the last two minutes stopped a Launch
+    // for good after seven minutes of video. It is a wait, not a failure: the generation is
+    // interrupted with the pool's code and the recovery pass takes it up again after a growing
+    // pause, keeping its videos; past the bound (about 52 minutes) it stops with
+    // GLOBAL_IMAGE_POOL_UNAVAILABLE. A database without the wait (before 20261231949100)
+    // stops it as before.
+    if (LAUNCH_POOL_WAIT_CODES.includes(failure.code)) {
+      const waited = await call(deps.service, 'service_wait_launch_generation_for_images', {
+        ...authority,
+        p_code: failure.code
+      }).catch(() => null);
+      if (waited === 'waiting')
+        return { id: generationId, state: 'interrupted', waiting: 'images' };
+      if (waited === 'stopped')
+        throw new TeamFunctionError('GLOBAL_IMAGE_POOL_UNAVAILABLE', { retryable: true });
+    }
     const retryAfterMs = launchRetryAfterMs(failure);
     await call(
       deps.service,

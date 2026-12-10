@@ -5689,6 +5689,37 @@ and run the body as `create or replace`. A computer of the build that reports th
 gets `INVALID_INPUT` for them and settles the job without the code, as it does on any server from
 before this migration; runs already closed stay closed.
 
+## 20261231949000 — the picture pool proves its serving on every tick; one failed probe run is no longer a strike
+
+Adds `private.catalog_global_images.probe_failures` (smallint, default 0) and patches four fragments
+of `public.service_catalog_global_work(text,text,jsonb)` and one of
+`private.invoke_catalog_global_images_worker()`: candidates when serving is older than 15 s (was
+60 s) or a picture has a failed run; a ready picture with one failed run is probed first; a success
+sets `probe_failures=0` and the next probe in 25 s (was 60 s); a failed run of a ready picture with a
+valid content proof keeps it ready (`probe_failures=1`, next probe in 10 s), a second in a row sets
+it unknown as before; the worker call times out after 10 s (was 65 s). Undo: replace each fragment
+back (`interval '15 seconds' or z.probe_failures>0` → `interval '60 seconds'`; drop the
+`(z.state='ready' and z.probe_failures>0) desc,` order term; `probe_failures=0,` and
+`interval '25 seconds'` → `interval '60 seconds'` in the success update; the failure update back to
+`set state='unknown',next_probe_at=clock_timestamp()+interval '1 minute' where id=i.id`;
+`timeout_milliseconds:=10000` → `65000`) and run each body as `create or replace`. The column can
+stay: nothing else reads it. Not advised: serving is then proven every 80–100 s against a 120 s
+window again, and one passing network fault refuses every catalog holding a picture.
+
+## 20261231949100 — a catalog Launch waits for the picture pool instead of stopping
+
+Adds `public.team_launch_generations.pool_waits` (smallint, default 0), the trigger
+`launch_generation_retry_resets_pool_waits` (resets it when `attempt_no` changes) with
+`private.reset_launch_pool_waits()`, the function
+`public.service_wait_launch_generation_for_images(uuid,uuid,uuid,text,text,text)` (service_role),
+and patches one fragment of `public.service_list_launch_catalog_recovery(integer)`: a generation
+with `pool_waits between 1 and 20` and code GLOBAL_IMAGE_READINESS_UNKNOWN or
+GLOBAL_IMAGE_ALLOCATION_UNKNOWN is taken up again. Undo: remove the added
+`or (g.pool_waits between 1 and 20 and g.safe_error_code in(...))` term and run the body as
+`create or replace`; drop the trigger, then the two functions (the drive-ops edge falls back to
+`service_interrupt_launch_generation` when the wait is missing). The column can stay. Deploy order:
+database, then the drive-ops edge, then the web.
+
 ## 20261231970000 — a held video link is said in the catalog manager's row
 
 Patches three fragments of `private.catalog_registry_video_publication(uuid,uuid)` (marked

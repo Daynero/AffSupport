@@ -1,4 +1,8 @@
-import type { LaunchGeneration, LaunchStage } from '@video-compressor/shared';
+import {
+  LAUNCH_POOL_WAIT_CODES,
+  type LaunchGeneration,
+  type LaunchStage
+} from '@video-compressor/shared';
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { CircleAlert, Clock3 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -139,11 +143,21 @@ export function LaunchGenerationProgress({
   // up again on its own: the agent resumes or the server takes the variant over,
   // and the launch recovery carries on (1.4.3). It used to say «Генерацію
   // зупинено» with «Повторити» while the run finished 5 of 5 seven minutes later.
-  const recovering = Boolean(
+  // A catalog step that met a picture pool not ready yet waits for it and is taken up again by
+  // the server (20261231949100), interrupted between tries and running during one. Past the
+  // wait's bound the server stops it with another code, which is said as an error.
+  const waitingForImages = Boolean(
     method === 'catalog' &&
-    current?.state === 'interrupted' &&
-    !childFailed &&
-    (!current.errorCode || RECOVERED_INTERRUPTIONS.has(current.errorCode))
+    current?.errorCode &&
+    LAUNCH_POOL_WAIT_CODES.includes(current.errorCode) &&
+    ['accepted', 'running', 'interrupted'].includes(current.state)
+  );
+  const recovering = Boolean(
+    waitingForImages ||
+    (method === 'catalog' &&
+      current?.state === 'interrupted' &&
+      !childFailed &&
+      (!current.errorCode || RECOVERED_INTERRUPTIONS.has(current.errorCode)))
   );
   const checkingVideoResult = recovering && retainedVideoInterruption;
   // Retry is not offered while the run is still picking itself up; it returns
@@ -513,9 +527,11 @@ export function LaunchGenerationProgress({
           {recovering && !uncertain ? (
             <p role="status">
               {t(
-                checkingVideoResult
-                  ? 'launchesProgressCheckingResult'
-                  : 'launchesProgressRecovering'
+                waitingForImages
+                  ? 'launchesProgressWaitingForImages'
+                  : checkingVideoResult
+                    ? 'launchesProgressCheckingResult'
+                    : 'launchesProgressRecovering'
               )}
             </p>
           ) : reconciling && !showError ? (

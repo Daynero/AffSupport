@@ -611,6 +611,7 @@ export const en = {
     'A video exceeds the catalog publication limit. Replace it with a smaller file and generate again.',
   launchesProgressRecovering:
     'The run was interrupted and continues on its own, usually within a minute or two. Confirmed stages are preserved.',
+  launchesProgressWaitingForImages: 'Waiting for pictures…',
   launchesProgressReconciling: 'Updating generation status. Confirmed stages are preserved.',
   launchesProgressCheckingResult:
     'Checking the video result. The generation continues on its own; confirmed stages are preserved.',
