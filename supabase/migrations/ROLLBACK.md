@@ -5372,3 +5372,23 @@ marked `20261231934000` from the body of `service_adopt_catalog_variant_round` a
 then re-stitch again, copy the hold into their request and end `partial` a minute after the table
 is written (20261231931000), instead of at the write. Rounds already ended keep their result; the
 key in `actual_changes` is read only by the web build that shows the reason.
+
+## 20261231934500 — a round is not handed to a computer silent for two hours
+
+Adds `private.catalog_executor_silence_limit()`,
+`private.catalog_executor_last_seen(uuid,uuid,uuid)`,
+`private.note_catalog_round_computer_silent(uuid)`, `private.catalog_video_kept_note(uuid,uuid)`
+and three seams: `public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)` counts as
+executors only computers seen within the limit; `private.defer_catalog_round_videos(integer)`
+writes `actual_changes._videoKeptReason = 'COMPUTER_SILENT'` (and `_computerSeenAt`) on a round it
+defers while its computer is silent; `private.catalog_manager_runtime(uuid,uuid,uuid)` gives the
+row `video_kept`. Idempotent; a seam that moved raises `CATALOG_ADOPT_EXECUTOR_SEAM_MOVED`,
+`CATALOG_DEADLINE_REASON_SEAM_MOVED` or `CATALOG_RUNTIME_VIDEO_KEPT_SEAM_MOVED`. Undo, each
+independent of the others: in `service_adopt_catalog_variant_round` remove the comment line marked
+`20261231934500` and the condition
+`and private.catalog_executor_last_seen(…)>clock_timestamp()-private.catalog_executor_silence_limit()`
+from the statement under it; in `defer_catalog_round_videos` and `catalog_manager_runtime` remove
+the two lines marked `20261231934500`; run each as `create or replace`. To change only the limit,
+re-create `private.catalog_executor_silence_limit()` with another interval. Rounds already ended
+keep their result; the keys in `actual_changes` and the row's `video_kept` are read only by the
+web build that shows the reason, and an older build ignores them.
