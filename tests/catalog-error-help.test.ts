@@ -23,6 +23,8 @@ const ACTIONABLE: Record<string, { en: RegExp; uk: RegExp }> = {
   },
   // missing source
   RESTITCH_SCREEN_UNAVAILABLE: { en: /Choose another picture/u, uk: /Оберіть іншу картинку/u },
+  // a picture the computer cannot decode: the run failed, it was not skipped
+  RESTITCH_SCREEN_UNSUPPORTED: { en: /Replace it/u, uk: /Замініть її/u },
   RESTITCH_LOCAL_IMAGE_MISSING: { en: /Add it again/u, uk: /Додайте його знову/u },
   IMAGE_SOURCE_UNAVAILABLE: { en: /select it again/u, uk: /оберіть його повторно/u },
   // rights

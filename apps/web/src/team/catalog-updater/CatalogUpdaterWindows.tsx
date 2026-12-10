@@ -408,6 +408,10 @@ export function CatalogUpdaterWindows({
                   currentFailureCode={row.lastUpdateError}
                   driveConnection={row.driveConnection}
                   sheetUrl={row.sheetUrl}
+                  restitchStatus={
+                    row.profile && !row.profile.restitch ? 'off' : row.profile?.restitchStatus
+                  }
+                  restitchBlockedCode={row.profile?.restitchBlockedCode}
                   checkingDelivery={Boolean(row.profile?.reconciliationRequired)}
                   retryDisabled={
                     inline.blocked(row.catalogId) ||

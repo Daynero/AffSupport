@@ -3386,6 +3386,11 @@ export const en = {
   catalogUpdaterPartialVideoComputerSince:
     'The video was not updated — the computer had not answered since {date}.',
   catalogUpdaterPartialVideoComputer: 'The video was not updated — the computer did not answer.',
+  catalogUpdaterPartialVideoReady:
+    'The video stayed the previous one — the new one is ready and the next update takes it.',
+  catalogUpdaterPartialVideoDropped:
+    'The video stayed the previous one — the new one was not made.',
+  catalogUpdaterPartialVideoKept: 'The video stayed the previous one.',
   catalogUpdaterPartialUnknown:
     'A partial result was recorded, but the delivered part cannot be verified. Check the sheet before retrying.',
   catalogUpdaterRestitchReadiness:
@@ -3595,7 +3600,10 @@ export const en = {
   teamRestitchScreenFetchFailed:
     'The chosen picture could not be fetched from the space. Check the connection and free space, then try again.',
   teamRestitchScreenUnsupported:
-    'The chosen picture is animated or cannot be decoded, so it was skipped.',
+    'The re-stitch picture is animated or damaged. Replace it in the space settings.',
+  catalogRestitchScreenUnsupported:
+    'A picture of the re-stitch pool is animated or damaged, so the new video was not made. Replace it in the space settings.',
+  teamRestitchPoolAllRefused: 'Soty cannot read any picture in this pool. Replace the pictures.',
   teamRestitchSourceDisconnected: 'The space is not connected to Google Drive.',
   teamRestitchSourceTrashed: 'In the bin',
   teamRestitchSourceUnavailable: 'Unavailable',

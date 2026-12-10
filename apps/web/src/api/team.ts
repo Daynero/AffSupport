@@ -7217,6 +7217,41 @@ export const teamApi = {
     return parsed.value;
   },
 
+  /**
+   * How many pictures one slot's pool has, and how many of them a computer refused (its
+   * re-stitch refusals: material id and checksum) — the settings warn when it is all of them
+   * (20261231943000).
+   */
+  async restitchPoolRefused(
+    teamId: string,
+    scope: 'owner' | 'self',
+    slot: RestitchSlot,
+    refused: ReadonlyArray<{ materialId: string; checksum: string }>
+  ): Promise<{ images: number; refused: number }> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('restitch_pool_refused', {
+        p_team: teamId,
+        p_scope: scope,
+        p_slot: slot,
+        p_refused: refused.map(item => ({
+          materialId: item.materialId,
+          checksum: item.checksum
+        })) as unknown as Json
+      })
+    );
+    throwRpc(error);
+    const value = data as { images?: unknown; refused?: unknown } | null;
+    if (
+      !value ||
+      !Number.isSafeInteger(value.images) ||
+      !Number.isSafeInteger(value.refused) ||
+      (value.refused as number) < 0 ||
+      (value.refused as number) > (value.images as number)
+    )
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return { images: value.images as number, refused: value.refused as number };
+  },
+
   /** Replace one slot of the space's pool (owner only). Flips the settings to drive mode. */
   async setRestitchSources(
     teamId: string,

@@ -2,7 +2,7 @@ import { growLabel } from './CatalogGrowCount';
 import { usePrivateCacheEpoch } from '../private-cache-scope';
 import { createReadCoordinator, withReadDeadline } from '../readCoordinator';
 import { useEffect, useRef, useState } from 'react';
-import type { CatalogUpdateAttempt } from '@video-compressor/shared';
+import type { CatalogUpdateAttempt, CatalogUpdateProfile } from '@video-compressor/shared';
 import { ChevronDown } from 'lucide-react';
 import type { CatalogDriveConnectionInfo } from '../../api/catalog-manager-runtime';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
@@ -62,7 +62,9 @@ function CatalogStatusDetailsScope({
   checkingDelivery = false,
   retryDisabled = false,
   driveConnection,
-  sheetUrl
+  sheetUrl,
+  restitchStatus,
+  restitchBlockedCode
 }: {
   teamId: string;
   catalogId: string;
@@ -83,6 +85,13 @@ function CatalogStatusDetailsScope({
   /** The Drive folder the catalog belongs to (072, П5): says whether a Drive failure still stands. */
   driveConnection?: CatalogDriveConnectionInfo | null;
   sheetUrl?: string;
+  /**
+   * Where the catalog's next video stands now (the manager's row): says whether a round that kept
+   * the previous video still has a new one coming; `off` when re-stitching is switched off now.
+   * Undefined on an older server.
+   */
+  restitchStatus?: CatalogUpdateProfile['restitchStatus'] | 'off';
+  restitchBlockedCode?: string | null;
 }) {
   const { t, language } = useI18n();
   const [attempts, setAttempts] = useState<CatalogUpdateAttempt[] | null>(null);
@@ -172,6 +181,21 @@ function CatalogStatusDetailsScope({
   // A catalog of a folder the space left cannot be updated: nothing to retry.
   const canRetry = Boolean(onRetry && retrySource) && !otherFolder;
   /** Why a past try failed: a Drive code on a catalog of the previous folder says that. */
+  /*
+   * A round that kept the previous video: whether a new one is still coming is the catalog's state
+   * now, so only the newest round says it. Its set may have been cancelled or failed since (beta
+   * 2026-12-10: «нове ще готується» under a cancelled set) — then it says so, with the reason when
+   * one is known; a reason the round itself recorded is already shown before this note.
+   */
+  const keptVideoNote = (attempt: CatalogUpdateAttempt, newest: boolean) => {
+    if (restitchStatus === undefined) return t('catalogUpdaterPartialVideo');
+    if (!newest || attempt.failureCode) return t('catalogUpdaterPartialVideoKept');
+    if (restitchStatus === 'preparing') return t('catalogUpdaterPartialVideo');
+    if (restitchStatus === 'ready') return t('catalogUpdaterPartialVideoReady');
+    return restitchStatus === 'blocked' && restitchBlockedCode
+      ? `${t('catalogUpdaterPartialVideoKept')} ${catalogCodeMessage(restitchBlockedCode, t)}`
+      : t('catalogUpdaterPartialVideoDropped');
+  };
   const reasonOf = (code: string) =>
     otherFolder && DRIVE_CODES.has(code)
       ? t('catalogOtherFolderAttemptReason')
@@ -323,11 +347,9 @@ function CatalogStatusDetailsScope({
               attempt.result === 'partial'
                 ? (silentNote ??
                   (videoKept
-                    ? t(
-                        attempt.actualChanges?.videoKeptReason === 'PUBLICATION_HELD'
-                          ? 'catalogUpdaterPartialVideoHeld'
-                          : 'catalogUpdaterPartialVideo'
-                      )
+                    ? attempt.actualChanges?.videoKeptReason === 'PUBLICATION_HELD'
+                      ? t('catalogUpdaterPartialVideoHeld')
+                      : keptVideoNote(attempt, attempt === latest)
                     : t('catalogUpdaterPartialUnknown')))
                 : attempt.result === 'unknown'
                   ? t(
