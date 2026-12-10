@@ -108,14 +108,16 @@ export function glyphFor(kind: NativeActionKind): HexGlyphName {
  * The end of a name is what tells two takes apart («…_v2.mp4», «…таргету.mp4»), so the tail is
  * the last word when it is short, otherwise the last few characters, always with the
  * extension. The cut itself is drawn by CSS on the head, so a name that fits is never touched.
+ * The space before a last word goes with the tail: the ellipsis then closes the head's last
+ * letter («п… таргету.mp4») instead of standing alone after a space.
  */
 export function splitName(name: string, tailLength = 9): { head: string; tail: string } {
   const dot = name.lastIndexOf('.');
   const base = dot > 0 ? name.slice(0, dot) : name;
   const space = base.lastIndexOf(' ');
   const cut =
-    space >= 0 && base.length - space - 1 <= tailLength
-      ? space + 1
+    space > 0 && base.length - space - 1 <= tailLength
+      ? space
       : Math.max(0, base.length - Math.min(tailLength, 6));
   return { head: name.slice(0, cut), tail: name.slice(cut) };
 }

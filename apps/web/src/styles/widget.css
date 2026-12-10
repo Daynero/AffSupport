@@ -236,6 +236,9 @@
 
 /* ---- The inventory's buttons, in the widget's quieter voice -------------- */
 .widget-card .ui-button.widget-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--control-height-sm);
   padding: var(--control-padding-sm);
   gap: var(--space-1-5);
