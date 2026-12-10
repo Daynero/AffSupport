@@ -362,7 +362,9 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
 
   it('a hidden file (AppleDouble of an unpacked zip) is drawn around, never handed over', async () => {
     const f = world(lease(), {
-      screens: [{ slot: 'start', materialId: PICTURE, checksum: 'c'.repeat(32), name: '._Start.png' }]
+      screens: [
+        { slot: 'start', materialId: PICTURE, checksum: 'c'.repeat(32), name: '._Start.png' }
+      ]
     });
     await claimSpaceCatalogVariantJob(f.deps, body);
     const draws = f.calls.filter(([name]) => name === 'service_draw_restitch_screens');
