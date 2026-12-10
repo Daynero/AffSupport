@@ -1374,7 +1374,7 @@ it('keeps the wait for pictures while words arrive, and says the silence when no
     teamId: 'team',
     retryActions: <button type="button">Retry</button>
   };
-  const waiting = (stateVersion: number) =>
+  const waiting = (stateVersion: string) =>
     ({
       ...generation,
       state: 'interrupted',
@@ -1382,12 +1382,12 @@ it('keeps the wait for pictures while words arrive, and says the silence when no
       stateVersion,
       errorCode: 'GLOBAL_IMAGE_READINESS_UNKNOWN'
     }) as LaunchGeneration;
-  const view = render(<LaunchGenerationProgress {...props} generation={waiting(1)} />);
+  const view = render(<LaunchGenerationProgress {...props} generation={waiting('1')} />);
   // A word on the run arrives before the silence is long: the wait is still the wait.
   await act(async () => {
     await vi.advanceTimersByTimeAsync(LAUNCH_SILENCE_MS - 5_000);
   });
-  view.rerender(<LaunchGenerationProgress {...props} generation={waiting(2)} />);
+  view.rerender(<LaunchGenerationProgress {...props} generation={waiting('2')} />);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(LAUNCH_SILENCE_MS - 5_000);
   });
@@ -1400,7 +1400,7 @@ it('keeps the wait for pictures while words arrive, and says the silence when no
   expect(screen.getByText(/The server has not answered since \d\d:\d\d/u)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   // The next word is contact: the note goes and the wait is said again.
-  view.rerender(<LaunchGenerationProgress {...props} generation={waiting(3)} />);
+  view.rerender(<LaunchGenerationProgress {...props} generation={waiting('3')} />);
   expect(screen.queryByText(/has not answered/u)).toBeNull();
   expect(screen.getByText('Waiting for pictures…')).toBeTruthy();
 });
