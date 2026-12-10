@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { defineConfig, type Plugin } from 'vite';
+import { build, defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import optimizeLocales from '@react-aria/optimize-locales-plugin';
@@ -49,6 +49,51 @@ function staticPublicPagesPlugin(): Plugin {
   };
 }
 
+/**
+ * The activity widget's page (Finder widget), built after the site as a build of its own.
+ *
+ * The agent opens it at `/local/widget` inside its menu-bar window. As a second entry of the
+ * site's build it shared chunks with the site, and the bundler re-cut the site's common chunks
+ * around it: every Launch chunk gained an import (+71 B gzip on the Launch graph) though the site
+ * never loads the widget. Built apart, the site's chunks stay exactly as they were; the widget
+ * carries its own copy of React and the inventory, which costs nothing from localhost. Its files
+ * go to `widget.html` and `widget-assets/`, outside the `assets/` the site's budget measures.
+ */
+function widgetPagePlugin(mode: string, revision: string): Plugin {
+  let outDir = '';
+  return {
+    name: 'soty-widget-page',
+    apply: 'build',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    async closeBundle() {
+      await build({
+        configFile: false,
+        root: import.meta.dirname,
+        mode,
+        envDir: '../..',
+        publicDir: false,
+        logLevel: 'warn',
+        define: { 'import.meta.env.VITE_WEB_REVISION': JSON.stringify(revision) },
+        plugins: [
+          optimizeLocales.vite({ locales: ['en-US', 'en-GB', 'uk-UA'] }),
+          compactLocalesPlugin(),
+          react(),
+          tailwindcss()
+        ],
+        build: {
+          outDir,
+          emptyOutDir: false,
+          assetsDir: 'widget-assets',
+          manifest: false,
+          rollupOptions: { input: { widget: path.resolve(import.meta.dirname, 'widget.html') } }
+        }
+      });
+    }
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     // Root's I18nProvider supports uk-UA and en-GB. React Aria uses en-US as
@@ -58,7 +103,8 @@ export default defineConfig(({ mode }) => ({
     react(),
     tailwindcss(),
     siteOriginPlugin(),
-    staticPublicPagesPlugin()
+    staticPublicPagesPlugin(),
+    widgetPagePlugin(mode, currentRevision())
   ],
   envDir: '../..',
   define: { 'import.meta.env.VITE_WEB_REVISION': JSON.stringify(currentRevision()) },
@@ -84,16 +130,6 @@ export default defineConfig(({ mode }) => ({
     outDir: 'dist',
     manifest: true,
     rollupOptions: {
-      /*
-       * Two pages. The application, and the activity widget the agent opens at
-       * `/local/widget` inside its menu-bar window: an entry of its own, so that window loads
-       * the widget's few kilobytes and the shared React and inventory chunks — not the router,
-       * the sign-in and the application's stylesheet.
-       */
-      input: {
-        index: path.resolve(import.meta.dirname, 'index.html'),
-        widget: path.resolve(import.meta.dirname, 'widget.html')
-      },
       output: {
         // Keep route names for manifest diagnostics. Shared chunks use their
         // content hash without repeating a long name in every importing chunk.
