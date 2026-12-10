@@ -5323,6 +5323,15 @@ Reads only; nothing is written. Undo: remove the lateral join marked `2026123189
 `catalog_manager_runtime(…)`, and run the body as `create or replace`. A web that reads the key then
 falls back to the stages it showed before.
 
+## 20261231900000 — the admin's list of Soty storage limits with usage, changed in the row
+
+Adds two functions and changes nothing else: `public.admin_list_storage_r2_pilots_v2()` (everyone
+with an active override or an active R2 space, the limit in force and the ledger's usage) and
+`public.admin_set_storage_r2_pilot(uuid,bigint,integer)` (the override set by account). Undo:
+`drop function public.admin_list_storage_r2_pilots_v2(); drop function public.admin_set_storage_r2_pilot(uuid,bigint,integer);`
+after the web that calls them is withdrawn. Overrides written through the second stay, as rows
+written by `admin_add_storage_r2_pilot` do.
+
 ## 20261231910000 — the reconciliation claim hands out R2 catalogs' rounds too
 
 Adds `public.service_claim_catalog_reconciliations_v2(integer)`: the same due rows, order, limit,

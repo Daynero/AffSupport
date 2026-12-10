@@ -8383,6 +8383,21 @@ export type GeneratedDatabase = {
           user_id: string;
         }[];
       };
+      admin_list_storage_r2_pilots_v2: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          added_at: string | null;
+          email: string;
+          largest_space_bytes: string;
+          max_space_bytes: string;
+          max_spaces: number;
+          owned_spaces: number;
+          pilot: boolean;
+          registered_at: string | null;
+          used_bytes: string;
+          user_id: string;
+        }[];
+      };
       admin_list_tariff_plans: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_list_tariff_seats: { Args: { p_team: string }; Returns: Json };
       admin_list_team_workspace_waitlist: {
@@ -8460,6 +8475,10 @@ export type GeneratedDatabase = {
       admin_set_account_status: {
         Args: { p_account_status: string; p_user_id: string };
         Returns: boolean;
+      };
+      admin_set_storage_r2_pilot: {
+        Args: { p_max_bytes: number; p_max_spaces: number; p_user_id: string };
+        Returns: string;
       };
       admin_set_tariff_settings: {
         Args: {

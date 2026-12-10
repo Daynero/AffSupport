@@ -639,11 +639,10 @@ export const en = {
   launchesProgressUnconfirmedHint:
     'The operation may still be running. Check its status before continuing.',
   launchesProgressLastConfirmed: 'Last confirmed: {stage}',
-  launchesProgressWaiting: 'No new confirmation yet. The operation may still be running.',
-  launchesProgressConnectionLost:
-    'Live progress is unavailable. The operation may still be running.',
-  launchesProgressRefreshFailed:
-    'Could not confirm the current status. Check your connection and try again.',
+  launchesProgressServerSilent:
+    'The server has not answered since {time}. Check your internet — progress updates by itself.',
+  launchesProgressOffline:
+    'No internet since {time}. Progress updates by itself once you are back online.',
   launchesProgressVideoReady: 'Video is ready. Waiting for server confirmation.',
   launchesStageValidation: 'Checking values',
   launchesStageDraftSaved: 'Configuration saved',
@@ -1643,6 +1642,17 @@ export const en = {
   adminStorageR2PilotsBadLimit: 'Set a limit from 1 to {max} GB.',
   adminStorageR2PilotsError: 'Could not save. Try again.',
   adminStorageR2PilotsLoadError: 'Could not load the pilot list. Reload the page.',
+  adminStorageR2PilotsUsed: 'Used',
+  adminStorageR2PilotsFill: 'Fill',
+  adminStorageR2PilotsFillValue: '{used} of {limit} in the largest space',
+  adminStorageR2PilotsLargest: 'largest {size}',
+  adminStorageR2PilotsUsual: 'usual limit',
+  adminStorageR2PilotsEdit: 'Change',
+  adminStorageR2PilotsSave: 'Save',
+  adminStorageR2PilotsCancel: 'Cancel',
+  adminStorageR2PilotsGigabytes: 'GB',
+  adminStorageR2PilotsMonthly: '≈ per month',
+  adminStorageR2PilotsIfFull: 'If everything is filled',
   openSoty: 'Open Soty',
   checkAgain: 'Check again',
   // 032 — the link between this page and the local app, and why it is not there.
