@@ -5311,3 +5311,14 @@ minutes). Undo: `select cron.unschedule('soty-vady-checks'); select cron.unsched
 then `drop function private.vady_heartbeat();`. With the jobs gone nothing writes to the Vady
 tables; what they hold stays readable. A pass that is running when its job is unscheduled ends on
 its own within its timeout.
+
+## 20261231922000 — Vady: the class catalog.r2_reconciliation_stuck
+
+Adds `private.vady_check_catalog_r2_reconciliation_stuck()` (reads
+`team_catalog_updater_items`, `teams`, `catalog_update_reconciliations`, `team_product_catalogs`,
+`team_catalog_update_attempts`; writes nothing) and its row in `private.vady_classes`. To silence
+the class without removing it: `update private.vady_classes set enabled = false where class =
+'catalog.r2_reconciliation_stuck';` — its open finding stays as it was. Undo: delete the class's
+findings (`delete from public.vady_findings where class = 'catalog.r2_reconciliation_stuck';`),
+then the row in `private.vady_classes`, then drop the function. No catalog, round or
+reconciliation row is touched by the check or by its removal.
