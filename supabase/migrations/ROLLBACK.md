@@ -5673,7 +5673,8 @@ hangs. Records written while the trigger was on stay valid.
 Patches one fragment of `private.service_team_recovery_before_automatic(text,bytea,jsonb)` (the
 `report_failure` step of a settle, marked `20261231948000`): beside the three picture codes it takes
 the failures of the run itself (RECOVERY_RUN_FAILURE_CODES of `packages/shared/src/team/recovery.ts`),
-and a code that `public.team_error_codes` does not hold closes the run as `PROCESS_FAILED`. Every
+and one of those that `public.team_error_codes` does not hold closes the run as `PROCESS_FAILED`
+(the three picture codes are written as before). Every
 guard of the report is unchanged. Undo, after team-recovery is back on the build that sends only the
 three picture codes (otherwise it answers `DRIVE_UNAVAILABLE` for the others): replace the fragment
 from the marker line to the `end if;` that follows `code:='PROCESS_FAILED';` with the original three

@@ -17,11 +17,12 @@
 --  * what is about the surroundings is still refused INVALID_INPUT (a storage or a network that did
 --    not answer, a stopped or interrupted run, PROCESS_FAILED): a computer gives such a run up, and
 --    the lapsed lease closes it without spending one of the job's attempts;
---  * public.team_operations.error_code holds only the operations' vocabulary
---    (public.team_error_codes), which most of the stitcher's codes are not in: such a code closes
---    the run as PROCESS_FAILED — what the lapsed lease writes for it today. The precise code stays
---    where it already goes: the updater's job (`complete`, last_error_code) and the computer's own
---    diagnostics.
+--  * most of the stitcher's codes are outside the operations' vocabulary
+--    (public.team_error_codes): such a code closes the run as PROCESS_FAILED — what the lapsed
+--    lease writes for it today, and what the completion of an updater's job does with the same
+--    codes (20261206149100). The precise code stays where it already goes: the updater's job
+--    (`complete`, last_error_code) and the computer's own diagnostics;
+--  * the three codes the report always took are written as before, as themselves.
 --
 -- The function is changed by exact replacement of one anchored fragment, so a definition that
 -- moved under this migration fails loudly here instead of being overwritten. Applying it twice
@@ -53,8 +54,10 @@ $repl$ -- run_failure_report (20261231948000): the failures of the run itself, n
   'UNSUPPORTED_MEDIA','SOURCE_CHANGED','TOO_LARGE','DISK_FULL') then
   raise exception 'INVALID_INPUT' using errcode='22023';
  end if;
- -- A code outside the operations' vocabulary closes the run as PROCESS_FAILED.
- if not exists(select 1 from public.team_error_codes known where known.code=p_input->>'failureCode') then
+ -- A new code outside the operations' vocabulary closes the run as PROCESS_FAILED; the three the
+ -- report always took are written as they were.
+ if code not in ('RESTITCH_SCREEN_FETCH_FAILED','RESTITCH_SCREEN_UNAVAILABLE','RESTITCH_SCREEN_UNSUPPORTED')
+  and not exists(select 1 from public.team_error_codes known where known.code=p_input->>'failureCode') then
   code:='PROCESS_FAILED';
  end if;
 $repl$;
