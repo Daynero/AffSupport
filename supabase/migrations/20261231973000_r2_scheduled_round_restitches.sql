@@ -1,0 +1,402 @@
+-- A scheduled update of an R2 catalog re-stitches its videos as a person's update does.
+--
+-- Production 2026-12-10 (read only, `analytics_catalog_updates`): of the 11 scheduled rounds R2
+-- catalogs with re-stitching on have run, 6 ended «partial» with `videoReplaced = false`, 4
+-- «success», 1 failed. The successes are one catalog without a publication policy; every round of
+-- a catalog with a policy kept its video.
+--
+-- Where the two paths part, from the code:
+-- 1. `private.catalog_r2_round_sets_wanted` (20261231830000) and
+--    `private.catalog_r2_spare_takes_video` (20261230900000) ask for a round a person started
+--    (`trigger_kind in ('manual', 'retry')`). A scheduled round therefore gets no set per creative,
+--    and the publication gate never lets it write the video column: it writes texts, pictures and
+--    IDs through the non-video lane and ends «partial».
+-- 2. `private.claim_catalog_updater_items` takes a scheduled round the moment it opens
+--    (`update_interval is not null and trigger_kind not in ('manual', 'retry')`), so it would not
+--    wait for its sets even if it had them.
+-- 3. `public.service_open_catalog_updater_rounds` opens the round and asks for nothing. A person's
+--    round asks for its sets through `private.sync_catalog_updater` -> `queue_restitch_jobs`.
+--
+-- What changes, in an R2 space only:
+-- 1. Both predicates take any open round, whoever opened it. The frozen profile of the round
+--    (`profile_snapshot`, else the profile) decides as before: re-stitching on, the variation
+--    count, one set per creative. A catalog of one video and one variation keeps its spare, made
+--    ahead of the round; a scheduled round of such a catalog with a publication policy now writes
+--    that spare, as a person's round does.
+-- 2. A scheduled round asks for its sets when it opens (`queue_catalog_r2_round_sets`, the same
+--    function the sync calls). A failure to ask is recorded (`catalog_r2_round_sets_open`) and
+--    the round goes on without them.
+-- 3. The claim leaves a round that waits for its sets alone, whoever opened it
+--    (`private.catalog_r2_round_awaits_sets`): one seam above the old alternatives, so the legacy
+--    30-minute rule (20261230660000) no longer sends a person's round off while a computer is
+--    still making its videos. Before, that rule ended the wait at 30 minutes although
+--    20261231830000 meant an hour: such a catalog has no re-stitch job, and the rule reads «no job»
+--    as «nothing is being made».
+-- 4. The wait ends where every round's wait for its videos ends: the video deadline
+--    (`private.defer_catalog_round_videos`, every minute, 20261230620000 and 20261230660000). It
+--    now also passes over R2 rounds (`private.defer_catalog_r2_round_videos`), with the same
+--    limits and the same words:
+--    * a scheduled round 10 minutes after it opened (a person's own: 30) with no sign of work on
+--      its videos in the last 3 minutes — a variation claimed, beating or finished, or a public
+--      copy being made — or 45 minutes (a person's own: 2 hours) whatever moves;
+--    * the round's sets in the making are cancelled (a run in progress is told to stop, what was
+--      made stays as files of the space), the attempt gets `actual_changes._videoDeferredAt`, and
+--      the claim takes the round: texts, pictures and IDs are written, the video stays, the
+--      round ends «partial»;
+--    * when the computer showed no life for 3 minutes (`private.catalog_executor_last_seen`,
+--      20261231934500, and the beats of the round's own variations) the attempt gets
+--      `_videoKeptReason = 'COMPUTER_SILENT'` and `_computerSeenAt`, the keys of 20261231934500;
+--      `private.catalog_video_kept_note` reads them for an R2 round too (one seam);
+--    * a round that cannot be written without its sets (`private.catalog_r2_round_needs_its_sets`:
+--      it adds products to a catalog of several creatives, 20261231974000) is not released. It
+--      ends there, `failed`, by the verdict of 20261231934700 — COMPUTER_SILENT with the code the
+--      computer reported, else AGENT_STALLED, or AGENT_REQUIRED with no background work at all;
+--      VIDEO_NOT_READY with PROCESS_FAILED when the computer works and the time is over — through
+--      the same `private.close_catalog_variant_round`.
+--    Should the deadline pass not run at all, the claim takes the round 5 minutes after its last
+--    limit (50 minutes; a person's own: 2 hours 5 minutes).
+--
+-- What stays: Drive spaces; a round with re-stitching off; a round with no computer in the
+-- background and no set (it goes at once, as before); a set with a variation out of attempts ends
+-- its round «failed» (20261231880000) whoever opened the round.
+--
+-- Order: after 20261231830000..20261231850000 (release 1.8.2), 20261231880000 (hotfix) and
+-- 20261231931000..20261231934700 (fix/catalog-round-sweeper), whose functions it calls; it stops
+-- with MIGRATION_ORDER when they are missing. Functions other work also changes
+-- (`claim_catalog_updater_items`: 20261231880000, 20261231933000; `defer_catalog_round_videos`:
+-- 20261231934500, 20261231934700; `catalog_video_kept_note`: 20261231934500) are changed by exact
+-- replacement of one anchored fragment each, found in the live body: a definition that moved
+-- fails loudly here. Applying it twice changes nothing. Forward-only; ROLLBACK.md names the
+-- reverse steps.
+begin;
+
+do $need$
+begin
+  if to_regprocedure('private.catalog_r2_round_sets_wanted(uuid)') is null
+     or to_regprocedure('private.catalog_executor_last_seen(uuid,uuid,uuid)') is null
+     or to_regprocedure('private.catalog_video_kept_note(uuid,uuid)') is null
+     or to_regprocedure('private.close_catalog_variant_round(uuid,text)') is null then
+    raise exception 'MIGRATION_ORDER: 20261231973000 applies after 20261231830000 and 20261231934500';
+  end if;
+end $need$;
+
+create function private.patch_function_1231973(p_function regprocedure, p_find text, p_replace text)
+returns void language plpgsql set search_path = '' as $$
+declare d text; n integer;
+begin
+  d := pg_catalog.pg_get_functiondef(p_function);
+  -- Applied already: this very replacement is in the body.
+  if pg_catalog.strpos(d, p_replace) > 0 then return; end if;
+  n := (pg_catalog.length(d) - pg_catalog.length(pg_catalog.replace(d, p_find, ''))) / pg_catalog.length(p_find);
+  if n <> 1 then raise exception 'PATCH_1231973_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
+  execute pg_catalog.replace(d, p_find, p_replace);
+end $$;
+
+-- 1. Any open round re-stitches --------------------------------------------------------------------
+
+select private.patch_function_1231973(
+  'private.catalog_r2_round_sets_wanted(uuid)'::regprocedure,
+  $find$        and attempt.trigger_kind in ('manual', 'retry')
+        and attempt.result in ('running', 'unknown')$find$,
+  $repl$        -- 20261231973000: a scheduled round re-stitches as a person's does; a round whose
+        -- videos the deadline deferred goes without them.
+        and not coalesce(attempt.actual_changes ? '_videoDeferredAt', false)
+        and attempt.result in ('running', 'unknown')$repl$);
+
+select private.patch_function_1231973(
+  'private.catalog_r2_spare_takes_video(uuid)'::regprocedure,
+  $find$      and attempt.trigger_kind in ('manual', 'retry')
+      and attempt.result in ('running', 'unknown')$find$,
+  $repl$      -- 20261231973000: a scheduled round takes its ready spare as a person's does.
+      and attempt.result in ('running', 'unknown')$repl$);
+
+-- 2. What a round waits for --------------------------------------------------------------------------
+
+-- The round open on the catalog adds products to several creatives: neither lane can write such
+-- a table without the round's own re-stitches (the publication's growth recipe refuses several
+-- creatives, and one link over the added rows would mix them).
+create or replace function private.catalog_r2_round_needs_its_sets(p_catalog uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1
+    from public.team_catalog_updater_items as item
+    join public.team_catalog_update_profiles as profile on profile.catalog_material_id = item.catalog_material_id
+    join public.team_catalog_update_attempts as attempt
+      on attempt.catalog_material_id = item.catalog_material_id and attempt.round_due_at = item.round_due_at
+    join public.team_product_catalogs as catalog on catalog.material_id = item.catalog_material_id
+    where item.catalog_material_id = p_catalog
+      and private.space_is_r2(item.team_id)
+      and attempt.result in ('running', 'unknown')
+      and not coalesce(attempt.actual_changes ? '_videoDeferredAt', false)
+      and coalesce((attempt.profile_snapshot ->> 'restitch')::boolean, profile.restitch)
+      and coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products, false)
+      and catalog.product_count < private.catalog_product_cap(item.team_id)
+      and (select count(*) from private.catalog_r2_round_segments(p_catalog)) > 1);
+$$;
+
+-- The claim leaves this round alone: its sets are in the making and not ready, or it cannot be
+-- written without them. Past the deadline's own last limit the claim takes it whatever happened.
+create or replace function private.catalog_r2_round_awaits_sets(p_catalog uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+      select 1
+      from public.team_catalog_updater_items as item
+      join public.team_catalog_update_attempts as attempt
+        on attempt.catalog_material_id = item.catalog_material_id and attempt.round_due_at = item.round_due_at
+      where item.catalog_material_id = p_catalog
+        and private.space_is_r2(item.team_id)
+        and attempt.result in ('running', 'unknown')
+        and attempt.started_at > clock_timestamp() - case when attempt.trigger_kind = 'schedule'
+              then interval '50 minutes' else interval '2 hours 5 minutes' end)
+    and (private.catalog_r2_round_needs_its_sets(p_catalog)
+         or (private.catalog_r2_round_sets_wanted(p_catalog)
+             and exists (
+               select 1 from private.space_catalog_variant_sets as variant_set
+               where variant_set.round_catalog_id = p_catalog and variant_set.catalog_material_id is null
+                 and variant_set.state = 'preparing')))
+    and not private.catalog_r2_round_sets_ready(p_catalog);
+$$;
+
+-- The last sign of work on the round's videos: a variation of its sets claimed, beating or
+-- finished (each moves `updated_at`), or a public copy of one being made now.
+create or replace function private.catalog_r2_round_beat(p_catalog uuid)
+returns timestamptz language sql stable security definer set search_path = '' as $$
+  select greatest(
+    (select max(variant.updated_at)
+       from private.space_catalog_variant_sets as variant_set
+       join private.space_catalog_variants as variant on variant.set_id = variant_set.id
+      where variant_set.round_catalog_id = p_catalog and variant_set.catalog_material_id is null
+        and variant_set.state = 'preparing'
+        and (variant.job_id is not null or variant.operation_id is not null or variant.output_material_id is not null)),
+    (select clock_timestamp()
+       from private.space_catalog_variant_sets as variant_set
+       join private.space_catalog_variants as variant on variant.set_id = variant_set.id
+       join private.catalog_video_r2_uses as use
+         on use.catalog_material_id = p_catalog and use.source_material_id = variant.output_material_id
+       join private.catalog_video_r2_copies as copy on copy.id = use.copy_id
+      where variant_set.round_catalog_id = p_catalog and variant_set.catalog_material_id is null
+        and variant_set.state = 'preparing' and copy.state in ('planned', 'uploading', 'verifying')
+      limit 1));
+$$;
+
+-- When the round's computer last showed life: the member its sets were made for (else the one
+-- they would be made for), by any of that member's computers, or a beat of the round's own
+-- variations. Null when there is none.
+create or replace function private.catalog_r2_round_computer_seen(p_catalog uuid)
+returns timestamptz language sql stable security definer set search_path = '' as $$
+  select greatest(
+    private.catalog_executor_last_seen(catalog.team_id, coalesce(
+      (select variant_set.actor_id from private.space_catalog_variant_sets as variant_set
+        where variant_set.round_catalog_id = p_catalog and variant_set.catalog_material_id is null
+          and variant_set.state = 'preparing'
+        order by variant_set.created_at desc limit 1),
+      private.catalog_r2_round_actor(p_catalog)), null),
+    private.catalog_r2_round_beat(p_catalog))
+  from public.team_product_catalogs as catalog where catalog.material_id = p_catalog;
+$$;
+
+-- What the video deadline does with an R2 round that waits for its sets. Null: it does not wait.
+-- {"keep": true}: its time is not over. {"defer": true, "reason"?, "computerSeenAt"?}: it goes
+-- without its videos. Else how it ends, as 20261231934700 words it:
+-- {"code", "reason"?, "computerSeenAt"?}.
+create or replace function private.catalog_r2_round_set_verdict(p_attempt uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select case
+    when not private.catalog_r2_round_awaits_sets(a.catalog_material_id) then null
+    when private.catalog_r2_round_needs_its_sets(a.catalog_material_id) then
+      case
+        when s.seen > clock_timestamp() - interval '3 minutes' then
+          case when not t.over then jsonb_build_object('keep', true)
+               else jsonb_build_object('code', 'PROCESS_FAILED', 'reason', 'VIDEO_NOT_READY') end
+        else jsonb_strip_nulls(jsonb_build_object(
+          'reason', 'COMPUTER_SILENT', 'computerSeenAt', s.seen,
+          'code', coalesce((
+            select case when d.agent_block_code ~ '^[A-Z_]{2,64}$' then d.agent_block_code
+                        else 'AGENT_STALLED' end
+              from private.team_recovery_delegations as d
+             where d.team_id = a.team_id and d.actor_id = private.catalog_r2_round_actor(a.catalog_material_id)
+               and d.revoked_at is null and d.expires_at > clock_timestamp()
+             order by d.created_at desc limit 1), 'AGENT_REQUIRED')))
+      end
+    when not t.over and s.beat > clock_timestamp() - interval '3 minutes' then jsonb_build_object('keep', true)
+    when s.seen > clock_timestamp() - interval '3 minutes' then jsonb_build_object('defer', true)
+    else jsonb_strip_nulls(jsonb_build_object(
+      'defer', true, 'reason', 'COMPUTER_SILENT', 'computerSeenAt', s.seen))
+  end
+  from public.team_catalog_update_attempts as a
+  cross join lateral (
+    select private.catalog_r2_round_computer_seen(a.catalog_material_id) as seen,
+           private.catalog_r2_round_beat(a.catalog_material_id) as beat) as s
+  cross join lateral (
+    select a.started_at < clock_timestamp() - case when a.trigger_kind = 'schedule'
+             then interval '45 minutes' else interval '2 hours' end as over) as t
+  where a.attempt_id = p_attempt;
+$$;
+
+-- The round's sets in the making stop; what they made stays as files of the space.
+create or replace function private.cancel_catalog_r2_round_sets(p_catalog uuid)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare live record; n integer := 0;
+begin
+  for live in
+    select variant_set.id from private.space_catalog_variant_sets as variant_set
+    where variant_set.round_catalog_id = p_catalog and variant_set.catalog_material_id is null
+      and variant_set.state = 'preparing'
+    for update of variant_set
+  loop
+    update private.space_catalog_variant_sets set state = 'canceled', updated_at = clock_timestamp()
+     where id = live.id;
+    perform private.space_material_ref_sync(variant.output_material_id)
+       from private.space_catalog_variants as variant
+      where variant.set_id = live.id and variant.output_material_id is not null;
+    n := n + 1;
+  end loop;
+  return n;
+end;
+$$;
+
+-- 3. The video deadline passes over R2 rounds --------------------------------------------------------
+
+create or replace function private.defer_catalog_r2_round_videos(p_limit integer default 10)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  c record;
+  i public.team_catalog_updater_items%rowtype;
+  a public.team_catalog_update_attempts%rowtype;
+  v jsonb;
+  done integer := 0;
+begin
+  if p_limit is null or p_limit not between 1 and 50 then raise exception 'INVALID_INPUT' using errcode = '22023'; end if;
+  for c in
+    select i0.team_id, i0.catalog_material_id, a0.attempt_id
+    from public.team_catalog_updater_items as i0
+    join public.team_catalog_update_attempts as a0
+      on a0.catalog_material_id = i0.catalog_material_id and a0.team_id = i0.team_id
+     and a0.round_due_at = i0.round_due_at
+    where i0.round_due_at is not null and not i0.reconciliation_required and i0.tariff_pause_id is null
+      and (i0.lease_owner is null or i0.lease_expires_at is null or i0.lease_expires_at <= clock_timestamp())
+      and a0.result = 'running' and a0.trigger_kind in ('schedule', 'manual', 'retry')
+      -- The limits of 20261230620000 and 20261230660000.
+      and a0.started_at < clock_timestamp() - case when a0.trigger_kind = 'schedule'
+            then interval '10 minutes' else interval '30 minutes' end
+      and private.space_is_r2(i0.team_id)
+      and private.catalog_r2_round_awaits_sets(i0.catalog_material_id)
+      and not coalesce((private.catalog_r2_round_set_verdict(a0.attempt_id) ->> 'keep')::boolean, false)
+      and not private.settle_row_deferred('catalog_round_video_deadline', a0.attempt_id)
+    order by a0.started_at limit p_limit
+  loop
+    begin
+      -- The lock order of the deadline: updater, item, attempt.
+      perform 1 from public.team_catalog_updaters where team_id = c.team_id for update;
+      select * into i from public.team_catalog_updater_items
+       where catalog_material_id = c.catalog_material_id and team_id = c.team_id for update;
+      select * into a from public.team_catalog_update_attempts where attempt_id = c.attempt_id for update;
+      if a.result <> 'running' or i.round_due_at is distinct from a.round_due_at
+         or i.reconciliation_required or i.tariff_pause_id is not null
+         or (i.lease_owner is not null and i.lease_expires_at > clock_timestamp()) then
+        continue;
+      end if;
+      v := private.catalog_r2_round_set_verdict(c.attempt_id);
+      if v is null or v ? 'keep' then continue; end if;
+      -- Before the end: the reason is written on a round that still runs.
+      update public.team_catalog_update_attempts
+         set actual_changes = coalesce(actual_changes, '{}'::jsonb) || jsonb_strip_nulls(
+               jsonb_build_object('_videoKeptReason', v -> 'reason', '_computerSeenAt', v -> 'computerSeenAt'))
+       where attempt_id = c.attempt_id and result = 'running' and v ? 'reason';
+      perform private.cancel_catalog_r2_round_sets(c.catalog_material_id);
+      if v ? 'code' then
+        -- It has no table to write without its sets: it ends here (20261231934700).
+        perform private.close_catalog_variant_round(c.attempt_id, v ->> 'code');
+      else
+        update public.team_catalog_update_attempts
+           set actual_changes = coalesce(actual_changes, '{}'::jsonb)
+                 || jsonb_build_object('_videoDeferredAt', clock_timestamp())
+         where attempt_id = c.attempt_id and result = 'running';
+        update public.team_catalog_updater_items
+           set lease_owner = null, lease_expires_at = null, next_attempt_at = clock_timestamp()
+         where catalog_material_id = c.catalog_material_id and team_id = c.team_id
+           and round_due_at = a.round_due_at;
+        insert into public.team_catalog_events (team_id, material_id, event_kind)
+        values (c.team_id, c.catalog_material_id, 'sync_state');
+      end if;
+      perform private.clear_settle_row_failure('catalog_round_video_deadline', c.attempt_id);
+      done := done + 1;
+    exception when others then
+      perform private.note_settle_row_failure('catalog_round_video_deadline', c.attempt_id, sqlstate, sqlerrm);
+    end;
+  end loop;
+  return done;
+end;
+$$;
+
+revoke all on function private.catalog_r2_round_needs_its_sets(uuid) from public, anon, authenticated, service_role;
+revoke all on function private.catalog_r2_round_awaits_sets(uuid) from public, anon, authenticated, service_role;
+revoke all on function private.catalog_r2_round_beat(uuid) from public, anon, authenticated, service_role;
+revoke all on function private.catalog_r2_round_computer_seen(uuid) from public, anon, authenticated, service_role;
+revoke all on function private.catalog_r2_round_set_verdict(uuid) from public, anon, authenticated, service_role;
+revoke all on function private.cancel_catalog_r2_round_sets(uuid) from public, anon, authenticated, service_role;
+revoke all on function private.defer_catalog_r2_round_videos(integer) from public, anon, authenticated, service_role;
+
+-- The same pass, every minute: Drive rounds first, then R2 rounds.
+select private.patch_function_1231973(
+  'private.defer_catalog_round_videos(integer)'::regprocedure,
+  $find$ end loop;
+ return done;$find$,
+  $repl$ end loop;
+ -- 20261231973000: an R2 round waits for its sets under the same deadline.
+ done:=done+private.defer_catalog_r2_round_videos(p_limit);
+ return done;$repl$);
+
+-- 4. The claim leaves a round that waits for its sets alone ------------------------------------------
+
+select private.patch_function_1231973(
+  'private.claim_catalog_updater_items(text,integer,integer)'::regprocedure,
+  $find$      and private.team_workspace_allowed(item.team_id)$find$,
+  $repl$      and private.team_workspace_allowed(item.team_id)
+      -- 20261231973000: an R2 round whose re-stitches are being made waits for them, whoever
+      -- opened it; the video deadline ends the wait.
+      and not private.catalog_r2_round_awaits_sets(item.catalog_material_id)$repl$);
+
+-- 5. A scheduled round asks for its sets when it opens -----------------------------------------------
+
+create or replace function private.open_catalog_r2_round_sets(p_team uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare opened record;
+begin
+  if not private.space_is_r2(p_team) then return; end if;
+  for opened in
+    select item.catalog_material_id from public.team_catalog_updater_items as item
+    where item.team_id = p_team and item.round_due_at is not null
+  loop
+    begin
+      perform private.queue_catalog_r2_round_sets(opened.catalog_material_id);
+      perform private.clear_settle_row_failure('catalog_r2_round_sets_open', opened.catalog_material_id);
+    exception when others then
+      -- The round goes on without its sets; the schedule of the space is not held by one catalog.
+      perform private.note_settle_row_failure('catalog_r2_round_sets_open', opened.catalog_material_id, sqlstate, sqlerrm);
+    end;
+  end loop;
+end;
+$$;
+revoke all on function private.open_catalog_r2_round_sets(uuid) from public, anon, authenticated, service_role;
+
+select private.patch_function_1231973(
+  'public.service_open_catalog_updater_rounds()'::regprocedure,
+  $find$    opened := opened + 1;$find$,
+  $repl$    opened := opened + 1;
+    -- 20261231973000: a scheduled round of an R2 catalog asks for its re-stitches as a person's does.
+    perform private.open_catalog_r2_round_sets(due.team_id);$repl$);
+
+-- 6. The manager's note reads an R2 round too --------------------------------------------------------
+
+select private.patch_function_1231973(
+  'private.catalog_video_kept_note(uuid,uuid)'::regprocedure,
+  $find$        from private.catalog_variant_round_snapshots as n where n.attempt_id = a.attempt_id), false) then$find$,
+  $repl$        from private.catalog_variant_round_snapshots as n where n.attempt_id = a.attempt_id),
+        -- 20261231973000: an R2 round has no snapshot; its computer is the round's member's.
+        private.catalog_executor_last_seen(p_team, private.catalog_r2_round_actor(p_catalog), null) > a.ended_at,
+        false) then$repl$);
+
+drop function private.patch_function_1231973(regprocedure, text, text);
+
+commit;
