@@ -144,6 +144,7 @@ async function server(options: Options = {}) {
     transcriptions: new FinderTranscriptions(transcriptionQueue as never)
   });
   let accepting = options.accepting ?? true;
+  let entitled = true;
   const exists = options.exists ?? (() => true);
   // Counts the windows instead of opening them.
   const reveal = vi.fn((target: string) => exists(target));
@@ -153,13 +154,29 @@ async function server(options: Options = {}) {
     compressorState: () => ({}) as never,
     onConversionsAccepted: jobs => activity.trackMediaActions(jobs)
   });
-  registerNativeActivityRoutes(app, { activity, acceptingNewTasks: () => accepting, reveal });
+  registerNativeActivityRoutes(app, {
+    activity,
+    acceptingNewTasks: () => accepting,
+    entitled: () => entitled,
+    reveal
+  });
   await app.ready();
   apps.push(app);
   const holdForUpdate = () => {
     accepting = false;
   };
-  return { app, mediaActions, transcriptionQueue, compressor, reveal, holdForUpdate };
+  const lapseEntitlement = () => {
+    entitled = false;
+  };
+  return {
+    app,
+    mediaActions,
+    transcriptionQueue,
+    compressor,
+    reveal,
+    holdForUpdate,
+    lapseEntitlement
+  };
 }
 
 // The first Fastify instance in a fresh worker pays its compile cost (seconds on a loaded
@@ -573,5 +590,59 @@ describe('reveal', () => {
     const nothing = await app.inject({ method: 'POST', url: '/native/activity/reveal' });
     expect(nothing.statusCode).toBe(409);
     expect(nothing.json()).toEqual({ error: 'NATIVE_ACTIVITY_NOTHING_TO_REVEAL' });
+  });
+});
+
+describe('entitlement', () => {
+  it('refuses to start compression or transcription without one, and starts nothing', async () => {
+    const { app, transcriptionQueue, compressor, lapseEntitlement } = await server();
+    lapseEntitlement();
+    for (const kind of ['transcription', 'compress', 'compress-trim']) {
+      const response = await post(app, { kind, paths: ['/v/a.mp4'] });
+      expect(response.statusCode, kind).toBe(403);
+      expect(response.json()).toEqual({ error: 'ENTITLEMENT_REQUIRED' });
+    }
+    expect(transcriptionQueue.addLocalTracked).not.toHaveBeenCalled();
+    expect(compressor.state().jobs).toHaveLength(0);
+    expect((await app.inject({ method: 'GET', url: '/api/native-activity' })).json().items).toEqual(
+      []
+    );
+  });
+
+  it('refuses a retry of an entitled kind on both prefixes, and keeps the old item', async () => {
+    const [notes] = await filesIn({ v: ['notes.txt'] });
+    const { app, lapseEntitlement } = await server();
+    const [item] = (await post(app, { kind: 'compress', paths: [notes] })).json().items;
+    lapseEntitlement();
+    for (const prefix of FEEDS) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `${prefix}/items/${item.id}/retry`
+      });
+      expect(response.statusCode, prefix).toBe(403);
+      expect(response.json()).toEqual({ error: 'ENTITLEMENT_REQUIRED' });
+    }
+    const feed = (await app.inject({ method: 'GET', url: '/api/native-activity' })).json();
+    expect(feed.items.map((entry: { id: string }) => entry.id)).toEqual([item.id]);
+  });
+
+  it('leaves image conversion free: started and retried without one', async () => {
+    const [source] = await filesIn({ i: ['photo.png'] });
+    const { app, mediaActions, lapseEntitlement } = await server();
+    lapseEntitlement();
+    const response = await post(app, { kind: 'image-conversion', paths: [source], format: 'jpeg' });
+    expect(response.statusCode).toBe(202);
+    await waitFor(() => !mediaActions.workActive(), { describe: 'the conversion to finish' });
+    const [item] = response.json().items;
+    const retried = await app.inject({
+      method: 'POST',
+      url: `/api/native-activity/items/${item.id}/retry`
+    });
+    expect(retried.statusCode).toBe(200);
+    expect(retried.json().items).toEqual([
+      expect.objectContaining({ kind: 'image-conversion', inputPath: source })
+    ]);
+    expect(retried.json().items[0].id).not.toBe(item.id);
+    await mediaActions.shutdown();
   });
 });

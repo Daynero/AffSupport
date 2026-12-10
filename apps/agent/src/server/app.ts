@@ -145,7 +145,20 @@ const ENTITLEMENT_EXEMPT_ROUTES = new Set([
   '/api/app-update',
   ...['check', 'prepare', 'accept', 'defer', 'cancel', 'ack-visible', 'set-auto-download'].map(
     action => `/api/app-update/${action}`
-  )
+  ),
+  // The progress widget's feed: it shows and stops work that has already started, which a
+  // lapsed subscription must not hide. Starting work is gated where it starts — a retry of
+  // an entitled kind answers ENTITLEMENT_REQUIRED from its own handler.
+  '/api/native-activity',
+  ...[
+    'cancel-all',
+    'finish-after-current',
+    'clear',
+    'reveal',
+    'items/:id/cancel',
+    'items/:id/retry',
+    'items/:id/reveal'
+  ].map(action => `/api/native-activity/${action}`)
 ]);
 
 /**

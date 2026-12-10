@@ -133,6 +133,12 @@ export interface ToolModulesDeps {
     trimUpload?: import('../team-bridge/process.js').TeamProcessDelegate;
     events: EventChannel<TeamOperationEvent>;
   };
+  /**
+   * Whether the account may start an entitled Finder action (compression, transcription);
+   * true when entitlement is not enforced. Asked where Finder work starts, never on the feed.
+   * Absent, nothing is gated — as for a host without entitlement.
+   */
+  finderWorkEntitled?: () => boolean;
 }
 
 /**
@@ -201,7 +207,8 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
         });
         registerNativeActivityRoutes(app, {
           activity: nativeActivity,
-          acceptingNewTasks: ctx.acceptingNewTasks
+          acceptingNewTasks: ctx.acceptingNewTasks,
+          entitled: deps.finderWorkEntitled
         });
       },
       busy: () => mediaActions.workActive(),
