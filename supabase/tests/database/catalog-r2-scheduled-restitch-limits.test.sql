@@ -1,5 +1,5 @@
 begin;
-select plan(1);
+select plan(76);
 
 -- The limits of a scheduled re-stitch in an R2 space, after the review of 20261231973000:
 -- * 20261231977000: a round the schedule opened re-stitches at most once in the interval the
@@ -358,6 +358,9 @@ select ok(pg_temp.reason() is null and pg_temp.live() = 3, 'it is tried again: t
 -- 5. A cancelled set's videos go to the trash (20261231976000) -------------------------------------
 select is(pg_temp.lifecycles(array(select jsonb_array_elements_text(pg_temp.v('kept-output'))::uuid)), 'active',
  'what a kept set made is a file of the space while the set is in the making');
+-- Its public copy landed long ago and the computer has been silent for an hour.
+update private.catalog_video_r2_copies set state='ready', ready_at=now()
+ where source_material_id = any(array(select jsonb_array_elements_text(pg_temp.v('kept-output'))::uuid));
 select pg_temp.computer_seen(interval '1 hour');
 update private.space_catalog_variants set updated_at = updated_at - interval '1 hour'
  where set_id in (select id from private.space_catalog_variant_sets where round_catalog_id=pg_temp.catalog() and state='preparing');
@@ -409,6 +412,39 @@ insert into seen select 'picked3', public.service_claim_space_catalog_variant(pg
 select is((select s.round_catalog_id from private.space_catalog_variants v join private.space_catalog_variant_sets s on s.id = v.set_id
             where v.request_id = (pg_temp.v('picked3')->>'requestId')::uuid), pg_temp.catalog(),
  'and only then the schedule''s');
+
+-- 7. Whose computer makes a scheduled round's re-stitches (20261231978000) --------------------------
+-- A member whose computer claimed work last. The catalog's last round by hand was the owner's.
+insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
+ ('05319770-0000-4000-8000-000000000002','authenticated','authenticated','sched-limit-member@test.invalid','{}','{}');
+insert into public.team_members(team_id,user_id,base_role) values (pg_temp.team(),'05319770-0000-4000-8000-000000000002','admin');
+insert into private.team_recovery_delegations(team_id,actor_id,installation_id,refresh_hash,last_claim_at)
+ values (pg_temp.team(),'05319770-0000-4000-8000-000000000002','05319770-0000-4000-8000-0000000000e2',pg_temp.lease(98),clock_timestamp());
+update private.team_recovery_delegations set last_claim_at = clock_timestamp() - interval '5 minutes' where actor_id = pg_temp.owner();
+-- The cron has no signed-in person.
+select set_config('request.jwt.claims', '', true);
+select is((pg_temp.attempt()).trigger_kind, 'schedule', 'the first catalog''s scheduled round is open (fixture)');
+select is(private.can(pg_temp.team(), 'process', '05319770-0000-4000-8000-000000000002'), true, 'the member may process (fixture)');
+select is(private.catalog_r2_round_actor(pg_temp.catalog()), pg_temp.owner(),
+ 'the owner ran the catalog by hand last: the owner''s computer makes its scheduled round, not the one that claimed last');
+update public.team_catalog_update_attempts set requested_by = '05319770-0000-4000-8000-000000000002'
+ where catalog_material_id = pg_temp.catalog() and trigger_kind = 'manual';
+select is(private.catalog_r2_round_actor(pg_temp.catalog()), '05319770-0000-4000-8000-000000000002'::uuid,
+ 'had the member run it by hand last, the member''s computer makes it — before the owner''s');
+update private.team_recovery_delegations set last_claim_at = clock_timestamp() - interval '3 hours', created_at = clock_timestamp() - interval '1 day'
+ where actor_id = '05319770-0000-4000-8000-000000000002';
+select is(private.catalog_r2_round_actor(pg_temp.catalog()), pg_temp.owner(),
+ 'that computer silent for hours: the owner of the space');
+update public.team_catalog_update_attempts set trigger_kind = 'retry', requested_by = null
+ where catalog_material_id = pg_temp.catalog() and trigger_kind = 'manual';
+delete from public.team_catalog_update_attempts where catalog_material_id = pg_temp.catalog() and trigger_kind = 'retry';
+update private.team_recovery_delegations set last_claim_at = clock_timestamp(), created_at = clock_timestamp() - interval '1 day'
+ where actor_id = '05319770-0000-4000-8000-000000000002';
+select is(private.catalog_r2_round_actor(pg_temp.catalog()), pg_temp.owner(),
+ 'nobody ever ran it by hand: the owner of the space, as before');
+update private.team_recovery_delegations set revoked_at = clock_timestamp() where actor_id = pg_temp.owner();
+select is(private.catalog_r2_round_actor(pg_temp.catalog()), '05319770-0000-4000-8000-000000000002'::uuid,
+ 'no computer of either: whoever''s computer is there, as before');
 
 select * from finish();
 rollback;

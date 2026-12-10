@@ -5878,7 +5878,7 @@ functions, marked `20261231978000`:
   pick (a person's round before the schedule's);
 - `private.recovery_safety_net()`: the line
   `and not private.catalog_r2_round_awaits_sets(i.catalog_material_id)` in the second probe;
-- `private.catalog_r2_round_actor(uuid)`: two keys of the `order by` after the first.
+- `private.catalog_r2_round_actor(uuid)`: one key of the `order by` before the first.
 
 Undo: in the claim the pick is ordered again by the single line
 `order by s2.round_catalog_id is not null, s2.created_at, s2.id, v2.ordinal -- 20261231830000: creations first`;

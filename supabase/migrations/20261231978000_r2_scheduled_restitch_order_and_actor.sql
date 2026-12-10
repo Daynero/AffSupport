@@ -14,13 +14,15 @@
 --    video deadline take it when the wait is over. The Drive rule beside it (a round with a
 --    re-stitch job) is untouched.
 -- 3. Whose computer makes a scheduled round's re-stitches. `private.catalog_r2_round_actor`
---    (20261231830000) takes the person who started the round, else whoever's computer claimed
---    work last. A round the schedule opened has no such person, so the work — with that
---    member's own re-stitch settings — fell to whichever computer happened to be the latest.
---    For a round the schedule opened the order is now: the person who last ran this catalog by
---    hand, else the owner of the space, then as before. Each still has to pass every condition
---    the function already has (a live delegation, the right to process, a computer seen within
---    `private.catalog_executor_silence_limit()`).
+--    (20261231830000) takes the person the round's attempt names (`requested_by`), else
+--    whoever's computer claimed work last. A round the schedule opened names the owner of the
+--    space (`recovery_attempt_actor`, the trigger on the attempts), so its re-stitches went to
+--    the owner's computer, with the owner's re-stitch settings, although another member looks
+--    after the catalog. For a round the schedule opened the order is now: the person who last
+--    ran this catalog by hand, else the owner of the space, then as before. Each still has to
+--    pass every condition the function already has (a live delegation, the right to process, a
+--    computer seen within `private.catalog_executor_silence_limit()`). A person's round is made
+--    by that person's computer, as before.
 --
 -- Order: after 20261231973000. Changes to existing functions are exact replacements of anchored
 -- fragments found in the live body; each leaves the replacements of earlier migrations whole.
@@ -88,16 +90,14 @@ create index if not exists team_catalog_update_attempts_by_hand
 select private.patch_function_1231978(
   'private.catalog_r2_round_actor(uuid)'::regprocedure,
   $find$  order by (delegation.actor_id = attempt.requested_by) desc nulls last,$find$,
-  $repl$  order by (delegation.actor_id = attempt.requested_by) desc nulls last,
-           -- 20261231978000: a round the schedule opened is made by the person who last ran the
-           -- catalog by hand, else by the owner of the space; then as before.
+  $repl$  order by -- 20261231978000: a round the schedule opened is made by the person who last ran the
+           -- catalog by hand; else by the owner of the space, whom its attempt names.
            (attempt.trigger_kind = 'schedule' and delegation.actor_id = (
               select manual.requested_by from public.team_catalog_update_attempts as manual
                where manual.catalog_material_id = catalog.material_id
                  and manual.trigger_kind in ('manual', 'retry') and manual.requested_by is not null
                order by manual.started_at desc limit 1)) desc nulls last,
-           (attempt.trigger_kind = 'schedule' and delegation.actor_id = (
-              select team.owner_id from public.teams as team where team.id = catalog.team_id)) desc nulls last,$repl$);
+           (delegation.actor_id = attempt.requested_by) desc nulls last,$repl$);
 
 drop function private.patch_function_1231978(regprocedure, text, text);
 
