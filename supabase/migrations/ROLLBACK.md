@@ -4932,7 +4932,6 @@ re-create the function; to narrow the check back, first `update private.catalog_
 unstarted_requeues=8 where unstarted_requeues>8`. Nothing stored
 needs to go back: a requeued variant is an ordinary queued one.
 
-
 ## 20261230620000 — a scheduled round no longer waits hours for a sleeping computer
 
 Adds `private.catalog_variant_round_snapshots.video_deferred_at`, the function
@@ -5322,3 +5321,57 @@ the class without removing it: `update private.vady_classes set enabled = false 
 findings (`delete from public.vady_findings where class = 'catalog.r2_reconciliation_stuck';`),
 then the row in `private.vady_classes`, then drop the function. No catalog, round or
 reconciliation row is touched by the check or by its removal.
+
+## 20261231923000 — Vady: the catalog watchdog's round checks (C01–C05, C12, C17)
+
+Adds `private.vady_catalog_live`, `private.vady_key`, `private.vady_catalog_failure_tails`,
+`private.vady_catalog_video_stale` and six checks — `vady_check_catalog_attempt_stuck`,
+`_schedule_not_opened`, `_schedule_slots_missed`, `_no_recent_success`, `_consecutive_failures`,
+`_video_not_refreshed` — with their six rows in `private.vady_classes`. They only read
+(`team_catalog_updater_items`, `team_catalog_update_attempts`, `team_product_catalogs`,
+`team_catalog_update_profiles`, `team_materials`, `catalog_restitch_jobs`, `catalog_settings_journal`).
+To silence a class: `update private.vady_classes set enabled = false where class = '<class>';`.
+Undo (after 924000–927000, which use `vady_catalog_live` and `vady_key`): delete the classes'
+findings (`delete from public.vady_findings where class in (…)`), their rows in `vady_classes`,
+then drop the ten functions. No product row is touched by the checks or by their removal.
+
+## 20261231924000 — Vady: links, videos and the desktop's work (C07–C09)
+
+Adds `private.vady_check_catalog_publication_overdue`, `_video_work_unfinished`,
+`_agent_work_waiting` and the classes `catalog.publication_overdue`, `catalog.video_work_unfinished`,
+`catalog.agent_work_waiting`. Read-only (publication policies and jobs, video sets, round video
+requests, video replacements, R2 copies, restitch jobs, recovery delegations; the claim blockers
+only for the catalogs reported). Undo: delete the three classes' findings, their rows, drop the
+three functions.
+
+## 20261231925000 — Vady: the other background queues (C06, C10, C11, C13, C14)
+
+Adds `private.vady_fingerprint_key` and `vady_check_catalog_retry_storm`, `_creation_stuck`,
+`_creation_failed`, `_new_error_fingerprint`, `_sync_stuck`, `_trash_operation_stuck` with their six
+classes. They read the analytics projections of those queues and `public.analytics_events`, and
+write nothing. Undo: delete the six classes' findings, their rows, drop the seven functions.
+
+## 20261231926000 — Vady: a schedule on a trashed catalog (C15); C16 joined into the first class
+
+Adds `private.vady_check_catalog_trashed_but_scheduled` and its class, replaces the body of
+`private.vady_check_catalog_r2_reconciliation_stuck` (R2 cause and threshold unchanged; Drive
+catalogs parked over 30 minutes become the cause `drive_reconciliation`) and the class's title.
+Undo: delete the findings of `catalog.trashed_but_scheduled` and its row, drop its function;
+restore the 20261231922000 body of the reconciliation check and its title, then
+`delete from public.vady_findings where class = 'catalog.r2_reconciliation_stuck' and cause_key =
+'drive_reconciliation';`.
+
+## 20261231927000 — Vady: space.background_status_mismatch
+
+Adds `private.vady_check_space_background_status_mismatch` and its class: an R2 space whose desktop
+reported needs_agent_setup / AUTH_REQUIRED for 30+ minutes while it has live schedules and no
+other working delegation. Reads `team_recovery_delegations`, `teams`, the schedule items and
+profiles; writes nothing. Undo: delete the class's findings, its row, drop the function.
+
+## 20261231928000 — Vady: the catalog updater's tick that answers 200 and skips work
+
+Adds `private.vady_catalog_updater_ticks`, `private.vady_catalog_updater_tick_state` and the checks
+`vady_check_catalog_updater_tick_degraded` / `_drive_down` with their two classes. They read
+`net._http_response` of the last 30 minutes (nothing where pg_net is absent) and write nothing.
+Undo: delete the two classes' findings, their rows in `private.vady_classes`, drop the four
+functions.
