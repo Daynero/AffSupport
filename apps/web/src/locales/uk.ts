@@ -703,6 +703,9 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameCatalogVariantAfterMarker:
     'Номер варіації стоїть не одразу після «_v», тому назва буде «{example}». Поставте блок «Варіант каталогу» після тексту «_v».',
   launchNameCatalog: 'Назва каталогу',
+  launchNameCatalogMine: 'Моя',
+  launchNameCatalogSpace: 'Простору',
+  launchNameCatalogAsSpace: 'Як у просторі',
   launchNameExample: 'Так виглядатиме назва',
   launchNameMarker: 'Позначка каталогу',
   launchNameSpace: 'Пробіл',

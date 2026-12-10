@@ -8,6 +8,7 @@ import {
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase.js';
 import { privateCacheActor, privateCacheActorEpoch } from '../team/private-cache-scope.js';
 import { invokeTeamFunction, TeamApiError, throwRpc } from './team.js';
+import { personalCatalogTemplateOf } from '../team/product-catalog/catalogPreferences.js';
 
 export function batchMatchesCommand(batch: DurableLaunchBatch, command: LaunchBatchCommand) {
   return (
@@ -36,9 +37,14 @@ export const launchBatchApi = {
     if (!parsed) throw new TeamApiError('INVALID_INPUT', false);
     if (parsed.expectedActorId !== privateCacheActor())
       throw new TeamApiError('PERMISSION_DENIED', false);
+    // The own catalog name template is part of the command, chosen once when the batch was made,
+    // so every retry sends the same intent (1.8.2).
+    const template = personalCatalogTemplateOf(
+      (command as { catalogNameTemplate?: unknown }).catalogNameTemplate
+    );
     const value = await invokeTeamFunction(
       'drive-ops/launches/batch',
-      { ...parsed },
+      { ...parsed, ...(template ? { catalogNameTemplate: template } : {}) },
       (data: unknown): data is DurableLaunchBatch => parseDurableLaunchBatch(data) !== null,
       { signal }
     );

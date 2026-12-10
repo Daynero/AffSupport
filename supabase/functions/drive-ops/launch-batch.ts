@@ -17,8 +17,31 @@ import { TeamFunctionError } from '../_shared/errors.ts';
 import { launchFailure, launchRetryAfterMs } from '../_shared/launch-failures.ts';
 import type { ServiceRpcClient } from '../_shared/credentials.ts';
 import { prepareLaunchCatalogVideoAdmission } from './launch-catalog-video.ts';
-import { campaignNameTemplate, type LaunchNameTemplateReader } from './launch-name-templates.ts';
+import {
+  campaignNameTemplate,
+  personalCatalogTemplate,
+  type LaunchNameTemplateReader
+} from './launch-name-templates.ts';
 import { assertSpaceLaunchCatalog } from './launch-space-source.ts';
+import type {
+  CatalogNameField,
+  LaunchNameBlock
+} from '../../../packages/shared/dist/team/launches/name-template.js';
+
+/**
+ * A batch's command with the member's own catalog name template (1.8.2), when they sent a usable
+ * one. It is part of the stored intent, so a recovered admission names the catalogs the same way
+ * and a replay with the same command compares equal.
+ */
+type BatchCommand = LaunchBatchCommand & {
+  catalogNameTemplate?: LaunchNameBlock<CatalogNameField>[];
+};
+function parseBatchCommand(raw: unknown): BatchCommand | null {
+  const command = parseLaunchBatchCommand(raw);
+  if (!command) return null;
+  const template = isRecord(raw) ? personalCatalogTemplate(raw.catalogNameTemplate) : null;
+  return template ? { ...command, catalogNameTemplate: template } : command;
+}
 
 /**
  * 057 T115: which spaces are R2 ones. A bulk launch there is admitted as a single Launch of an R2
@@ -53,7 +76,7 @@ const TRANSIENT = new Set([
  * admission, so an unavailable source cannot prevent healthy siblings starting. */
 async function prepareLaunchBatch(
   service: ServiceRpcClient,
-  command: LaunchBatchCommand,
+  command: BatchCommand,
   context: Record<string, unknown>,
   allowSkip = false,
   deps: LaunchBatchDeps = {}
@@ -129,6 +152,11 @@ async function prepareLaunchBatch(
           actorId
         ));
         const nameTemplateVersion = templates === null ? null : templates?.version;
+        // The member's own catalog template, kept with the batch's intent (1.8.2).
+        const catalogNameTemplate =
+          config.value.method === 'catalog' && nameTemplateVersion !== undefined
+            ? personalCatalogTemplate(command.catalogNameTemplate)
+            : null;
         const preview = launchPreview(
           config.value,
           sources,
@@ -179,7 +207,11 @@ async function prepareLaunchBatch(
           preview:
             nameTemplateVersion === undefined
               ? preview.value
-              : { ...preview.value, nameTemplateVersion },
+              : {
+                  ...preview.value,
+                  nameTemplateVersion,
+                  ...(catalogNameTemplate ? { catalogNameTemplate } : {})
+                },
           video,
           digest,
           errorCode: null
@@ -209,7 +241,7 @@ async function prepareLaunchBatch(
   return prepared;
 }
 
-function commandArgs(command: LaunchBatchCommand) {
+function commandArgs(command: BatchCommand) {
   return {
     p_team: command.teamId,
     p_actor: command.expectedActorId,
@@ -229,7 +261,7 @@ export async function acceptLaunchBatch(
   raw: unknown,
   deps: LaunchBatchDeps = {}
 ) {
-  const command = parseLaunchBatchCommand(raw);
+  const command = parseBatchCommand(raw);
   if (!command) throw new TeamFunctionError('INVALID_INPUT');
   if (command.expectedActorId !== actorId) throw new TeamFunctionError('PERMISSION_DENIED');
   const args = commandArgs(command),
@@ -252,7 +284,7 @@ export async function recoverLaunchBatchAdmission(
   if (claim === null) return null;
   if (!isRecord(claim) || !isLaunchUuid(claim.owner) || !isRecord(claim.context))
     throw new TeamFunctionError('INVALID_RESPONSE');
-  const command = parseLaunchBatchCommand(claim.command);
+  const command = parseBatchCommand(claim.command);
   if (!command) throw new TeamFunctionError('INVALID_RESPONSE');
   const prepared = await prepareLaunchBatch(service, command, claim.context, true, deps);
   return receipt(

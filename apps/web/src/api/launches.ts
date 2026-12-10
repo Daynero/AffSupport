@@ -29,6 +29,7 @@ import {
   type CatalogCreatedVideoProgress
 } from './catalog-video-creation';
 import { privateCacheActor } from '../team/private-cache-scope';
+import { personalCatalogTemplateFor } from '../team/product-catalog/catalogPreferences';
 import { requireSupabaseClient, withFreshSession } from '../lib/supabase';
 import type { Json } from '../lib/database.types';
 import { TeamApiError, invokeTeamFunction, throwRpc } from './team';
@@ -558,7 +559,9 @@ export const launchApi = {
           : expectedExecutorId
             ? { expectedExecutorId }
             : {}),
-        ...(options?.spaceForeground ? { spaceForeground: true } : {})
+        ...(options?.spaceForeground ? { spaceForeground: true } : {}),
+        // The member's own catalog name template, when they keep one (1.8.2).
+        ...personalCatalogTemplateFor(privateCacheActor(), teamId)
       },
       (v: unknown): v is { id: string; state: string } =>
         isRecord(v) && typeof v.id === 'string' && typeof v.state === 'string'
