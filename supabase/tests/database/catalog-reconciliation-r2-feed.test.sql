@@ -1,5 +1,5 @@
 begin;
-select plan(27);
+select plan(34);
 
 -- 20261231910000: a round of an R2 catalog (057, a feed and no Drive file) whose write began and
 -- then failed is «unknown» until a readback settles it. The first claim joined the catalog's
@@ -145,6 +145,51 @@ select is((select row(reconciliation_required,next_attempt_at<=clock_timestamp()
  'by running the same round again');
 select is((select count(*) from private.catalog_update_reconciliations where catalog_material_id in
  ('20261231-0900-4000-8000-000000000102','20261231-0900-4000-8000-000000000104')),0::bigint,'neither R2 round waits any longer');
+
+-- 20261231942000: a round of a picture-pool catalog was delivered (the feed holds its marker), but
+-- by the readback its pictures can no longer be handed out (the pool's serving check is stale, a
+-- picture left `ready`). The pool's own checks refused, so the readback raised on every try and
+-- the round stayed «unknown» for ever. What is written is the truth: the round is a success.
+insert into public.team_materials(id,team_id,parent_folder_id,name,kind,category,companion_of,companion_kind) values
+ ('20261231-0900-4000-8000-000000000106','20261231-0900-4000-8000-000000000011',
+  '20261231-0900-4000-8000-000000000101','Clip catalog 3','file','other',
+  '20261231-0900-4000-8000-000000000103','product_catalog');
+insert into public.team_product_catalogs(material_id,team_id,source_link,product_count,sheet_url,video_link,settings_snapshot) values
+ ('20261231-0900-4000-8000-000000000106','20261231-0900-4000-8000-000000000011','https://offer.test/?s=1',3,
+  'https://catalog-videos-beta.soty.pp.ua/feeds/'||repeat('e',32)||'.csv','https://catalog-videos-beta.soty.pp.ua/v/x.mp4','{}');
+select public.service_record_catalog_feed('20261231-0900-4000-8000-000000000106',repeat('e',32),9715,0);
+insert into public.team_catalog_updater_items(catalog_material_id,team_id,round_due_at,next_attempt_at,update_interval,next_run_at,lease_owner,lease_expires_at) values
+ ('20261231-0900-4000-8000-000000000106','20261231-0900-4000-8000-000000000011',clock_timestamp()-interval '1 minute',
+  clock_timestamp()-interval '1 minute','1h',clock_timestamp()+interval '1 hour','catalog-updater:test',clock_timestamp()+interval '5 minutes');
+select ok(public.service_begin_catalog_update_write('20261231-0900-4000-8000-000000000106','catalog-updater:test',
+ '20261231-0900-4000-8000-0000000000dd','1',1,null,3,
+ '{"randomLinkVariation":true,"rows":[{"pictureImage":{"kind":"global","assignmentId":"20261231-0900-4000-8000-0000000000ee"}}]}'::jsonb),
+ 'a pool catalog''s round begins its write, its rows carrying pool pictures');
+select ok(public.service_mark_catalog_update_unknown('20261231-0900-4000-8000-000000000106','catalog-updater:test','DRIVE_UNAVAILABLE'),
+ 'and fails after it: unknown');
+insert into private.catalog_global_pilot_teams(team_id) values('20261231-0900-4000-8000-000000000011');
+insert into private.catalog_global_identities(id,team_id,creation_intent,material_id) values
+ ('20261231-0900-4000-8000-000000000301','20261231-0900-4000-8000-000000000011',gen_random_uuid(),'20261231-0900-4000-8000-000000000106');
+insert into private.catalog_global_recipes(catalog_id,intent_id,scope,epoch,images,requested_count)
+select '20261231-0900-4000-8000-000000000301',a.attempt_id,'refresh',0,
+ '[{"kind":"global","assignmentId":"20261231-0900-4000-8000-0000000000ee"}]'::jsonb,1
+from public.team_catalog_update_attempts a join public.team_catalog_updater_items i
+  on i.catalog_material_id=a.catalog_material_id and i.round_due_at=a.round_due_at
+where i.catalog_material_id='20261231-0900-4000-8000-000000000106';
+select is((select count(*) from private.catalog_global_recipes where catalog_id='20261231-0900-4000-8000-000000000301'),1::bigint,
+ 'the round drew its pictures from the pool');
+select throws_ok($$select public.service_catalog_image_validate_uses_v3('20261231-0900-4000-8000-000000000011',
+ (select intent_id from private.catalog_global_recipes where catalog_id='20261231-0900-4000-8000-000000000301'))$$,
+ 'P0001','GLOBAL_IMAGE_READINESS_UNKNOWN','a day later the pool will not hand those pictures out again');
+select ok(public.service_resolve_catalog_reconciliation('20261231-0900-4000-8000-000000000106',
+ '20261231-0900-4000-8000-0000000000dd','delivered','catalog-updater:recon'),
+ 'yet the delivered round settles instead of raising on every readback');
+select is((select result from public.team_catalog_update_attempts where catalog_material_id='20261231-0900-4000-8000-000000000106'),'success',
+ 'a success in the history: the feed holds it');
+select is((select row(reconciliation_required,round_due_at is null)::text||'/'||
+  (select count(*) from private.catalog_update_reconciliations where catalog_material_id='20261231-0900-4000-8000-000000000106')
+ from public.team_catalog_updater_items where catalog_material_id='20261231-0900-4000-8000-000000000106'),'(f,t)/0',
+ 'and the catalog is free for its next round');
 
 select ok(has_function_privilege('service_role','public.service_claim_catalog_reconciliations_v2(integer)','execute'),
  'the worker can claim');
