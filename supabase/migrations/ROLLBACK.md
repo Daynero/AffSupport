@@ -5400,3 +5400,22 @@ Adds the trigger `catalog_video_set_cancel_time` on `private.catalog_video_sets`
 `updated_at` when the statement did not. Undo:
 `drop trigger catalog_video_set_cancel_time on private.catalog_video_sets;` — cancelled sets then
 keep the `updated_at` they had, as before. Rows are not rewritten either way.
+
+## 20261231934700 — a round that needs its own video set ends at the video deadline
+
+Adds `private.catalog_round_computer_seen(uuid)`, `private.catalog_round_set_verdict(uuid)`,
+`private.catalog_round_keeps_its_time(uuid)`, `private.end_catalog_round_without_its_set(uuid)`
+and two seams in `private.defer_catalog_round_videos(integer)`: a round that adds products on a
+video-set target is left out of the deadline's list while its computer is there and its time is
+not over, and otherwise ends `failed` with its reason (`AGENT_STALLED`, the computer's own block
+code, `AGENT_REQUIRED`, `AGENT_ID_CONFLICT`, `AGENT_UPDATE_REQUIRED` or `PROCESS_FAILED`; in
+`actual_changes._videoKeptReason`: `COMPUTER_SILENT` or `VIDEO_NOT_READY`) instead of being
+released for an ordinary write that cannot be made. Needs 20261231934000
+(`private.catalog_round_needs_its_set`) and 20261231934500
+(`private.catalog_executor_last_seen`). Idempotent; a seam that moved raises
+`CATALOG_DEADLINE_OWN_SET_SEAM_MOVED`. Undo: remove the ten lines marked `20261231934700` from the
+body of `defer_catalog_round_videos` (the comment and the condition under it in the list's
+`where`; the comment and the `if … end if;` block under it in the loop) and run it as
+`create or replace`. Such rounds are then released without their set again and end `failed`
+`CATALOG_PUBLICATION_PENDING` after five tries. The four functions may stay. Rounds already ended
+keep their result.
