@@ -121,3 +121,44 @@ export function splitName(name: string, tailLength = 9): { head: string; tail: s
       : Math.max(0, base.length - Math.min(tailLength, 6));
   return { head: name.slice(0, cut), tail: name.slice(cut) };
 }
+
+const ELLIPSIS = '…';
+
+/** User-perceived characters, so a cut never splits an emoji, a flag or a combining accent. */
+export function graphemes(text: string): string[] {
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    return Array.from(segmenter.segment(text), part => part.segment);
+  }
+  return Array.from(text);
+}
+
+/**
+ * The head of a name, cut so that head + «…» + tail fits `available` pixels, or null when the
+ * whole name fits.
+ *
+ * CSS `text-overflow` cannot do this: it ends the head on the last glyph that fits and leaves the
+ * rest of the head's box empty, so a gap of up to a character opens between «…» and the tail.
+ * Cutting the text itself puts the ellipsis tight against the tail. Spaces before the cut are
+ * dropped so the ellipsis never stands alone after a word.
+ */
+export function cutHead(
+  head: string,
+  tail: string,
+  available: number,
+  measure: (text: string) => number
+): string | null {
+  if (measure(head + tail) <= available) return null;
+  const room = available - measure(tail);
+  const parts = graphemes(head);
+  const at = (count: number) => parts.slice(0, count).join('').trimEnd() + ELLIPSIS;
+  // Widths grow with the count, so the longest fitting prefix is found by halving.
+  let low = 0;
+  let high = parts.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (measure(at(mid)) <= room) low = mid;
+    else high = mid - 1;
+  }
+  return at(low);
+}

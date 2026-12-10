@@ -13,7 +13,9 @@ import {
   WIDGET_LIST
 } from '../apps/web/src/widget/fixtures';
 import {
+  cutHead,
   etaMinutes,
+  graphemes,
   splitName,
   widgetState,
   widgetView,
@@ -194,6 +196,33 @@ describe('a file name is cut in the middle, keeping its end', () => {
       'Відгук клієнта 12 — повна версія для '
     );
     expect(name.querySelector('.widget-name-tail')!.textContent).toBe('таргету.mp4');
+  });
+
+  // One pixel per character: enough to check where the cut lands.
+  const chars = (text: string) => graphemes(text).length;
+
+  it('leaves a name that fits uncut', () => {
+    expect(cutHead('short ', 'name.mp4', 40, chars)).toBeNull();
+  });
+
+  it('puts the ellipsis tight against the tail, never after a space', () => {
+    const head = 'Відгук клієнта 12 — повна версія для ';
+    const cut = cutHead(head, 'таргету.mp4', 33, chars)!;
+    expect(chars(cut) + chars('таргету.mp4')).toBeLessThanOrEqual(33);
+    expect(cut.endsWith('…')).toBe(true);
+    expect(cut).not.toMatch(/\s…$/u);
+    expect(head.startsWith(cut.slice(0, -1))).toBe(true);
+    // The longest head that fits: one more character would not.
+    expect(chars(cut) + 1 + chars('таргету.mp4')).toBeGreaterThan(33);
+  });
+
+  it('cuts on whole characters, not inside an emoji or an accent', () => {
+    const cut = cutHead('a👩‍👩‍👧bc', '.mp4', 7, chars)!;
+    expect(cut).toBe('a👩‍👩‍👧…');
+  });
+
+  it('shows only the ellipsis and the tail when even one character does not fit', () => {
+    expect(cutHead('abcdef', '.mp4', 5, chars)).toBe('…');
   });
 });
 

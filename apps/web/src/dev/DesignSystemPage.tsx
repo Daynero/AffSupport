@@ -65,6 +65,7 @@ import {
 } from '../components/ui/index';
 import { useI18n } from '../i18n';
 import { ActivityWidget } from '../widget/ActivityWidget';
+import { widgetTranslator } from '../widget/widget-i18n';
 import { WIDGET_DONE, WIDGET_FINISHING, WIDGET_LIST } from '../widget/fixtures';
 /* The widget's sheets are loaded by its own page (widget/widget-entry.css), not by the
    application's cascade, which every reader downloads; this dev-only page brings them along. */
@@ -843,7 +844,8 @@ const storageSegments = (scale: number) => [
 
 /** The menu-bar widget in its four approved states, from the same fixtures the tests use. */
 function ActivityWidgetDemo() {
-  const { t } = useI18n();
+  const { language } = useI18n();
+  const t = widgetTranslator(language);
   const states = [
     { title: 'list', snapshot: WIDGET_LIST, mode: 'list' as const },
     { title: 'finishing', snapshot: WIDGET_FINISHING, mode: 'list' as const },

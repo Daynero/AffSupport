@@ -1,12 +1,12 @@
-import type { CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, ChevronDown, ChevronUp, FolderSearch, RotateCcw, X } from 'lucide-react';
 import type { NativeActionKind, NativeActivityItem } from '@video-compressor/shared';
 import { Button, IconButton } from '../components/ui/Button';
 import { HexGlyph } from '../components/ui/HexGlyph';
 import { ICON_STROKE } from '../components/icons';
-import type { Translate, TranslationKey } from '../i18n';
 import {
   clamp,
+  cutHead,
   etaMinutes,
   glyphFor,
   splitName,
@@ -15,6 +15,7 @@ import {
   type WidgetSnapshot,
   type WidgetView
 } from './model';
+import type { WidgetKey, WidgetTranslate } from './widget-strings';
 
 /**
  * The activity widget: the agent's progress panel under the menu-bar icon, in the four
@@ -43,7 +44,7 @@ export type WidgetPlatform = 'mac' | 'windows';
 export interface ActivityWidgetProps {
   snapshot: WidgetSnapshot;
   mode: WidgetMode;
-  t: Translate;
+  t: WidgetTranslate;
   platform?: WidgetPlatform;
   onAction: (action: WidgetAction) => void;
 }
@@ -51,7 +52,7 @@ export interface ActivityWidgetProps {
 /** The check of a finished row is a touch heavier than the line icons, as in the approved sheet. */
 const CHECK_STROKE = 2.25;
 
-const KIND_LABEL: Record<NativeActionKind, TranslationKey> = {
+const KIND_LABEL: Record<NativeActionKind, WidgetKey> = {
   transcription: 'widgetKindTranscription',
   compress: 'widgetKindCompress',
   'compress-trim': 'widgetKindCompressTrim',
@@ -63,11 +64,59 @@ function fill(percent: number): CSSProperties {
   return { '--fill-ratio': clamp(percent) / 100 } as CSSProperties;
 }
 
+let measuring: CanvasRenderingContext2D | null | undefined;
+
+/** Text width in the element's own font, from one shared canvas: no layout reads per try. */
+function textMeasure(element: HTMLElement): ((text: string) => number) | null {
+  if (measuring === undefined) measuring = document.createElement('canvas').getContext('2d');
+  const context = measuring;
+  if (!context) return null;
+  const style = getComputedStyle(element);
+  context.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`.trim();
+  return text => context.measureText(text).width;
+}
+
+/**
+ * The width the name may take. In the list the grid gives the cell its width whatever the text;
+ * in the pill the name shrinks to its text up to a cap, so the cap is the room — measuring the
+ * box there would shrink the cut on every pass.
+ */
+function roomFor(element: HTMLElement): number {
+  const cap = Number.parseFloat(getComputedStyle(element).maxWidth);
+  return Number.isFinite(cap) ? cap : element.clientWidth;
+}
+
+/**
+ * A file name cut in the middle with the ellipsis tight against the tail. The cut is measured
+ * once per width and redone only when the width or the name changes; until then (and wherever
+ * measuring is not possible) CSS `text-overflow` on the head is the fallback.
+ */
 function FileName({ name, tail }: { name: string; tail?: number }) {
   const parts = splitName(name, tail);
+  const box = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    let width = -1;
+    const fit = () => {
+      const room = roomFor(element);
+      if (room === width) return;
+      width = room;
+      // Nothing laid out (a hidden window, a test DOM): leave the CSS cut alone.
+      const measure = room > 0 ? textMeasure(element) : null;
+      // One pixel of slack: canvas and layout round sub-pixel widths differently.
+      setCut(measure ? cutHead(parts.head, parts.tail, room - 1, measure) : null);
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [parts.head, parts.tail]);
   return (
-    <span className="widget-name" title={name}>
-      <span className="widget-name-head">{parts.head}</span>
+    <span className="widget-name" title={name} ref={box}>
+      <span className="widget-name-head">{cut ?? parts.head}</span>
       <span className="widget-name-tail">{parts.tail}</span>
     </span>
   );
@@ -81,7 +130,7 @@ function Bar({ percent, tone }: { percent: number; tone: 'live' | 'failed' | 'to
   );
 }
 
-function RowGlyph({ item, t }: { item: NativeActivityItem; t: Translate }) {
+function RowGlyph({ item, t }: { item: NativeActivityItem; t: WidgetTranslate }) {
   const glyph = glyphFor(item.kind);
   const label = t(KIND_LABEL[item.kind]);
   switch (item.status) {
@@ -105,7 +154,7 @@ function Row({
   onAction
 }: {
   item: NativeActivityItem;
-  t: Translate;
+  t: WidgetTranslate;
   revealLabel: string;
   onAction: (action: WidgetAction) => void;
 }) {
@@ -195,7 +244,7 @@ function Footer({
   onAction
 }: {
   view: WidgetView;
-  t: Translate;
+  t: WidgetTranslate;
   revealLabel: string;
   onAction: (action: WidgetAction) => void;
 }) {
@@ -248,7 +297,7 @@ function Pill({
   onAction
 }: {
   view: WidgetView;
-  t: Translate;
+  t: WidgetTranslate;
   onAction: (action: WidgetAction) => void;
 }) {
   const current = view.current;

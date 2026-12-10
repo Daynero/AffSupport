@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Translate } from '../i18n';
+import type { WidgetTranslate } from './widget-strings';
 import type { ActivityClient } from './activity-client';
 import { ActivityWidget, type WidgetAction, type WidgetPlatform } from './ActivityWidget';
 import { widgetState, type WidgetMode, type WidgetSnapshot } from './model';
@@ -8,7 +8,7 @@ import { exposeWidgetApi, observeWidgetSize, postToShell } from './widget-bridge
 
 export interface WidgetAppProps {
   client: ActivityClient;
-  t: Translate;
+  t: WidgetTranslate;
   platform?: WidgetPlatform;
   initialMode?: WidgetMode;
 }
