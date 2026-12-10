@@ -9,7 +9,11 @@ import {
   catalogVideosAutoStopped,
   catalogVideosStoppable
 } from '../apps/web/src/team/catalog-updater/catalogRowActivity';
-import { needsAttention, videoKept } from '../apps/web/src/team/catalog-updater/catalogRowState';
+import {
+  needsAttention,
+  videoKept,
+  videoWaitsForComputer
+} from '../apps/web/src/team/catalog-updater/catalogRowState';
 
 /**
  * 072 П5: one answer for what a catalog row is doing — the stop button, the lock on its settings,
@@ -315,6 +319,7 @@ describe('parseCatalogManagerRuntime', () => {
       roundNextAttemptAt: '2026-11-25T12:01:00Z',
       roundWorkerLive: false,
       executorSeenAt: null,
+      videoKept: null,
       driveConnection: { state: 'detached', folderName: 'Old' }
     });
     expect(
@@ -337,6 +342,37 @@ describe('needsAttention', () => {
   it('does not count a catalog that kept its video while the next one is made', () => {
     expect(videoKept(kept)).toBe(true);
     expect(needsAttention(kept, NOW)).toBe(false);
+  });
+
+  it('counts a catalog whose video stayed because the computer does not answer', () => {
+    // Production 2026-12-10 (space ec7bc82c): «Previous video» for two days, the computer gone.
+    const silent = {
+      ...kept,
+      ...parseCatalogManagerRuntime({
+        video_kept: { reason: 'COMPUTER_SILENT', computerSeenAt: '2026-12-07T19:35:00+00:00' }
+      })
+    };
+    expect(silent.videoKept).toEqual({
+      reason: 'COMPUTER_SILENT',
+      computerSeenAt: '2026-12-07T19:35:00+00:00'
+    });
+    expect(videoWaitsForComputer(silent)).toBe(true);
+    expect(needsAttention(silent, NOW)).toBe(true);
+    // A held publication is the person's own choice: the row stays calm.
+    const held = {
+      ...kept,
+      ...parseCatalogManagerRuntime({ video_kept: { reason: 'PUBLICATION_HELD' } })
+    };
+    expect(videoWaitsForComputer(held)).toBe(false);
+    expect(needsAttention(held, NOW)).toBe(false);
+    // A value this web does not know is dropped, never the row.
+    expect(
+      parseCatalogManagerRuntime({ video_kept: { reason: 'SOMETHING_NEW' } }).videoKept
+    ).toBeNull();
+    expect(
+      parseCatalogManagerRuntime({ video_kept: { reason: 'COMPUTER_SILENT', computerSeenAt: 'x' } })
+        .videoKept
+    ).toEqual({ reason: 'COMPUTER_SILENT' });
   });
 
   it('still counts a partial round without re-stitch, with an error or with a refused re-stitch', () => {

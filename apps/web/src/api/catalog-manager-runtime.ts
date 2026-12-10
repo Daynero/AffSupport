@@ -29,6 +29,11 @@ export interface CatalogManagerRuntime {
    * (migration 20261230610000).
    */
   executorSeenAt?: string | null;
+  /**
+   * Why the catalog's latest round kept the previous video, when a person can act on it
+   * (migration 20261231934500). `COMPUTER_SILENT` is sent only while the computer stays silent.
+   */
+  videoKept?: CatalogVideoKept | null;
   driveConnection?: CatalogDriveConnectionInfo | null;
   /**
    * How many of the running round's re-stitched videos are ready, while an R2 round has re-stitch
@@ -56,6 +61,12 @@ function restitchCountFrom(value: unknown): CatalogRestitchCount | undefined {
     : undefined;
 }
 
+export interface CatalogVideoKept {
+  reason: 'PUBLICATION_HELD' | 'COMPUTER_SILENT';
+  /** When the silent computer was last seen; absent if it never was. */
+  computerSeenAt?: string;
+}
+
 const date = (value: unknown): string | null =>
   typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
 const text = (value: unknown): string | undefined =>
@@ -75,6 +86,14 @@ function connectionFrom(value: unknown): CatalogDriveConnectionInfo | null {
   };
 }
 
+function videoKeptFrom(value: unknown): CatalogVideoKept | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (row.reason !== 'PUBLICATION_HELD' && row.reason !== 'COMPUTER_SILENT') return null;
+  const seen = date(row.computerSeenAt);
+  return { reason: row.reason, ...(seen ? { computerSeenAt: seen } : {}) };
+}
+
 /** The snapshot's runtime keys; the server drops each one that is null. */
 const RUNTIME_KEYS = [
   'drive_connection',
@@ -82,7 +101,8 @@ const RUNTIME_KEYS = [
   'work_heartbeat_at',
   'round_next_attempt_at',
   'round_worker_live',
-  'executor_seen_at'
+  'executor_seen_at',
+  'video_kept'
 ] as const;
 
 /**
@@ -102,6 +122,7 @@ export function parseCatalogManagerRuntime(row: Record<string, unknown>): Catalo
     roundNextAttemptAt: date(row.round_next_attempt_at),
     roundWorkerLive: row.round_worker_live === true,
     executorSeenAt: date(row.executor_seen_at),
+    videoKept: videoKeptFrom(row.video_kept),
     driveConnection: connectionFrom(row.drive_connection)
   };
 }

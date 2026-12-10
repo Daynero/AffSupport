@@ -27,7 +27,13 @@ import { CatalogProgressRow, catalogRestitchCount } from './CatalogProgressRow';
 import { CatalogRowPublicationNote } from './CatalogRowPublicationNote';
 import { CatalogRowStage } from './CatalogRowStage';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
-import { catalogNameParts, lastSuccess, needsVideo, videoKept } from './catalogRowState';
+import {
+  catalogNameParts,
+  lastSuccess,
+  needsVideo,
+  videoKept,
+  videoWaitsForComputer
+} from './catalogRowState';
 import { UpdaterIntervalPicker } from './UpdaterIntervalPicker';
 import { UpdaterRowActions } from './UpdaterRowActions';
 import type { CatalogField, useCatalogInlineChanges, Value } from './useCatalogInlineChanges';
@@ -186,6 +192,7 @@ export function CatalogUpdaterRow({
     catalogVideosStoppable(row) &&
     Boolean(ctx.client.cancelCatalogInitialVideo);
   const autoStopped = activity.active ? null : catalogVideosAutoStopped(row);
+  const computerGone = !activity.active && videoWaitsForComputer(row);
   return (
     <CatalogProgressRow
       row={row}
@@ -362,6 +369,10 @@ export function CatalogUpdaterRow({
             <OutcomeButton quiet title={otherFolder} onClick={actions.history}>
               {t('catalogOtherFolderRow')}
             </OutcomeButton>
+          ) : computerGone ? (
+            <OutcomeButton onClick={actions.history}>
+              {t('catalogRunVideoNotUpdated')}
+            </OutcomeButton>
           ) : videoKept(row) ? (
             <OutcomeButton quiet onClick={actions.history}>
               {t('catalogRunVideoKept')}
@@ -428,6 +439,20 @@ export function CatalogUpdaterRow({
                 {row.profile?.restitch ? t('catalogVideosRunAgain') : t('catalogUpdaterConfigure')}
               </Button>
             )}
+          </div>
+        )}
+        {!restitchOff && computerGone && (
+          // The last round kept the previous video because its computer is silent: the row says
+          // so, with the way on. The next round, or the catch-up, re-stitches once Soty is open.
+          <div className="catalog-row-problem" role="status">
+            <span className="catalog-row-problem-text">
+              {row.videoKept?.computerSeenAt
+                ? t('catalogVideoComputerSilentSince', {
+                    date: ctx.when(row.videoKept.computerSeenAt)
+                  })
+                : t('catalogVideoComputerSilent')}{' '}
+              {t('computerWaiting')}
+            </span>
           </div>
         )}
         {restitchOff && (

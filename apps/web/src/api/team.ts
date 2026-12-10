@@ -3220,6 +3220,17 @@ export const teamApi = {
             ] as const) {
               if (typeof changes[key] === 'boolean') parsed[key] = changes[key];
             }
+            // The server's own keys begin with "_": they outlive the worker's summary.
+            if (
+              changes._videoKeptReason === 'PUBLICATION_HELD' ||
+              changes._videoKeptReason === 'COMPUTER_SILENT'
+            )
+              parsed.videoKeptReason = changes._videoKeptReason;
+            if (
+              typeof changes._computerSeenAt === 'string' &&
+              Number.isFinite(Date.parse(changes._computerSeenAt))
+            )
+              parsed.computerSeenAt = changes._computerSeenAt;
             return parsed;
           })(),
           profileSnapshot: (() => {
@@ -7058,6 +7069,36 @@ export const teamApi = {
     const rows = data.map(mapTrashedMaterial);
     if (rows.some(row => row === null)) throw new TeamApiError('INVALID_RESPONSE', false);
     return rows.filter((row): row is TeamTrashedMaterial => row !== null);
+  },
+
+  /**
+   * The trashed tables and videos whose catalog's schedule is on hold until they come back
+   * (20261231933000). Ids of the trash's own rows; the trash marks them.
+   */
+  async listCatalogScheduleHolds(input: {
+    teamId: string;
+    signal?: AbortSignal;
+  }): Promise<string[]> {
+    const { data, error } = await withFreshSession(
+      () =>
+        abortable(
+          requireSupabaseClient().rpc('list_team_catalog_schedule_holds', {
+            p_team: input.teamId
+          }),
+          input
+        ),
+      input
+    );
+    throwRpc(error);
+    if (!Array.isArray(data)) throw new TeamApiError('INVALID_RESPONSE', false);
+    const ids: string[] = [];
+    for (const value of data) {
+      const row = asRecord(value);
+      if (!row || typeof row.material_id !== 'string')
+        throw new TeamApiError('INVALID_RESPONSE', false);
+      ids.push(row.material_id);
+    }
+    return ids;
   },
 
   /**

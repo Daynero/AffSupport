@@ -5348,6 +5348,140 @@ waiting up to 6 s for it; every other wait keeps the 50 ms `lock_timeout`. md5 o
 function as `create or replace`). Counts, receipts and the journal are written as before in
 both versions; without the turn, confirmations of a burst fail on each other's rows again.
 
+## 20261231930000 — the catalog invoker counts only workers' leases
+
+Patches one fragment each of `private.invoke_catalog_updater_worker()` and
+`private.recovery_safety_net()`: the count of live leases behind the limit of twelve leaves out
+`lease_owner like 'catalog-variants:%'` (a round waiting for its videos holds such a lease with
+`lease_expires_at = 'infinity'`). Idempotent (the fragment carries the marker `20261231930000`); a
+seam that moved raises `CATALOG_INVOKER_LEASE_SEAM_MOVED` / `CATALOG_SAFETY_NET_LEASE_SEAM_MOVED`
+and changes nothing. Undo: remove the two lines marked `20261231930000` from each body and run it
+as `create or replace` (in the invoker also restore the closing `) >= 12` on the line above). Not
+advised: twelve catalogs waiting for a computer then stop every scheduled update again.
+
+## 20261231931000 — a catalog's update round always ends
+
+Adds `private.catalog_round_try_limit()`, `private.catalog_round_idle_limit(text)`,
+`private.catalog_publication_held_by_person(uuid)`,
+`private.catalog_round_last_life(timestamptz,timestamptz,jsonb,timestamptz)`,
+`private.end_catalog_round(uuid,timestamptz,text,text,text)`,
+`private.close_stalled_catalog_rounds(integer)`, the trigger `catalog_round_tries_reset` on
+`public.team_catalog_updater_items` (function `private.reset_catalog_round_tries()`), the cron job
+`soty-catalog-round-ends` (every minute), and re-creates
+`public.service_retry_catalog_update(uuid,text,text,timestamptz)` with the fifth try as the last.
+Undo, in this order: `select cron.unschedule('soty-catalog-round-ends');` then
+`drop trigger catalog_round_tries_reset on public.team_catalog_updater_items;` then run the body of
+`service_retry_catalog_update` from 20261203110000 (lines 786–806) as `create or replace`; the new
+functions may stay (nothing calls them once the job and the seam are gone) or be dropped. Rounds
+already ended stay ended: their attempts are `partial`, `failed` or `unknown` with an end, and
+their items are free — nothing to restore. Not advised: the three production shapes (a verified
+round whose video never comes, a round retried without end, a worker that keeps dying) stand again
+and hold their catalogs' schedules.
+
+One statement touches data, once: when the trigger is first created,
+`private.forget_carried_catalog_round_tries()` sets `attempts = 0` on every item (the counter was
+carried from round to round by variant rounds, and read as one round's tries it would end live
+rounds on the first pass); an item that refuses the change (its catalog's video is being replaced)
+is left as it is. Nothing to undo: the counter only limits tries, and each round under way gets
+the whole ladder again.
+
+## 20261231932000 — a re-stitch job stops after its fifth failure in a row
+
+Adds the column `private.catalog_restitch_jobs.failed_tries` (smallint, default 0), the function
+`private.catalog_restitch_try_limit()` and the trigger `catalog_restitch_tries_cap`
+(`private.cap_catalog_restitch_tries()`), which sets `next_attempt_at = 'infinity'` on the fifth
+failure in a row. Undo: `drop trigger catalog_restitch_tries_cap on private.catalog_restitch_jobs;`
+then release the parked jobs:
+`update private.catalog_restitch_jobs set next_attempt_at = clock_timestamp() where next_attempt_at = 'infinity';`
+The column may stay (nothing else reads it). A person's own run of the catalog releases a parked
+job without any of this.
+
+## 20261231933000 — a catalog in the trash keeps its schedule on hold
+
+Adds the table `private.catalog_schedule_holds`, the functions
+`private.catalog_schedule_hold_reason(uuid)`, `private.settle_catalog_schedule_holds(integer)`,
+`private.keep_deleted_catalog_schedule(uuid,uuid,text)` and
+`public.list_team_catalog_schedule_holds(uuid)` (members with `view`), the cron job
+`soty-catalog-schedule-holds` (every minute), and one seam in
+`private.claim_catalog_updater_items(text,integer,integer)`: the loop that deletes the item of a
+catalog that is not live hands the item's interval to the hold first. Needs 20261231931000
+(`private.end_catalog_round`). Idempotent; a seam that moved raises
+`CATALOG_CLAIM_SCHEDULE_HOLD_SEAM_MOVED`.
+Undo: `select cron.unschedule('soty-catalog-schedule-holds');` — holds then neither appear nor
+resume; and in the body of `claim_catalog_updater_items` remove the two lines marked
+`20261231933000` and `, item.update_interval` from the `returning` above them, then run it as
+`create or replace`. To give the held schedules back before dropping anything, restore the trashed sources or
+re-insert the items by hand:
+`insert into public.team_catalog_updater_items (catalog_material_id, team_id, update_interval, next_run_at) select catalog_material_id, team_id, update_interval, clock_timestamp() + private.catalog_updater_interval(update_interval) from private.catalog_schedule_holds on conflict (catalog_material_id) do nothing;`
+followed by `select private.sync_catalog_updater(team_id)` for each team (a catalog still in the
+trash then fails `SOURCE_CHANGED` at every slot, as before). The web build that reads
+`list_team_catalog_schedule_holds` shows no note when the function is missing; keep the function
+while that build is live.
+
+## 20261231934000 — a round under a person's publication hold does not re-stitch
+
+Adds `private.keep_held_catalog_round_video(uuid)`, `private.catalog_round_needs_its_set(uuid)`
+and two seams. In `public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)`: a round
+of a catalog whose video publication a person holds is released for the ordinary write with its
+video deferred (`regular_released`, `video_deferred_at`), and its attempt carries
+`actual_changes._videoKeptReason = 'PUBLICATION_HELD'`; a round that adds products on a video-set
+target is adopted as before. In `private.open_catalog_video_catchups(integer)`: the catch-up
+leaves a catalog under a person's hold alone. Needs 20261231931000
+(`private.catalog_publication_held_by_person`). Idempotent; a seam that moved raises
+`CATALOG_ADOPT_HOLD_SEAM_MOVED` / `CATALOG_CATCHUP_HOLD_SEAM_MOVED`. Undo: remove the three lines
+marked `20261231934000` from the body of `service_adopt_catalog_variant_round` and the two from
+`open_catalog_video_catchups`, and run each as `create or replace`. A held catalog's rounds
+then re-stitch again, copy the hold into their request and end `partial` a minute after the table
+is written (20261231931000), instead of at the write. Rounds already ended keep their result; the
+key in `actual_changes` is read only by the web build that shows the reason.
+
+## 20261231934500 — a round is not handed to a computer silent for two hours
+
+Adds `private.catalog_executor_silence_limit()`,
+`private.catalog_executor_last_seen(uuid,uuid,uuid)`,
+`private.note_catalog_round_computer_silent(uuid)`, `private.catalog_video_kept_note(uuid,uuid)`
+and three seams: `public.service_adopt_catalog_variant_round(uuid,uuid,uuid,uuid,uuid)` counts as
+executors only computers seen within the limit; `private.defer_catalog_round_videos(integer)`
+writes `actual_changes._videoKeptReason = 'COMPUTER_SILENT'` (and `_computerSeenAt`) on a round it
+defers while its computer is silent; `private.catalog_manager_runtime(uuid,uuid,uuid)` gives the
+row `video_kept`. Idempotent; a seam that moved raises `CATALOG_ADOPT_EXECUTOR_SEAM_MOVED`,
+`CATALOG_DEADLINE_REASON_SEAM_MOVED` or `CATALOG_RUNTIME_VIDEO_KEPT_SEAM_MOVED`. Undo, each
+independent of the others: in `service_adopt_catalog_variant_round` remove the comment line marked
+`20261231934500` and the condition
+`and private.catalog_executor_last_seen(…)>clock_timestamp()-private.catalog_executor_silence_limit()`
+from the statement under it; in `defer_catalog_round_videos` and `catalog_manager_runtime` remove
+the two lines marked `20261231934500`; run each as `create or replace`. To change only the limit,
+re-create `private.catalog_executor_silence_limit()` with another interval. Rounds already ended
+keep their result; the keys in `actual_changes` and the row's `video_kept` are read only by the
+web build that shows the reason, and an older build ignores them.
+
+## 20261231934600 — a cancelled video set says when it was cancelled
+
+Adds the trigger `catalog_video_set_cancel_time` on `private.catalog_video_sets`
+(`private.stamp_catalog_video_set_cancel()`): the step into `cancel_requested` or `canceled` sets
+`updated_at` when the statement did not. Undo:
+`drop trigger catalog_video_set_cancel_time on private.catalog_video_sets;` — cancelled sets then
+keep the `updated_at` they had, as before. Rows are not rewritten either way.
+
+## 20261231934700 — a round that needs its own video set ends at the video deadline
+
+Adds `private.catalog_round_computer_seen(uuid)`, `private.catalog_round_set_verdict(uuid)`,
+`private.catalog_round_keeps_its_time(uuid)`, `private.end_catalog_round_without_its_set(uuid)`
+and two seams in `private.defer_catalog_round_videos(integer)`: a round that adds products on a
+video-set target is left out of the deadline's list while its computer is there and its time is
+not over, and otherwise ends `failed` with its reason (`AGENT_STALLED`, the computer's own block
+code, `AGENT_REQUIRED`, `AGENT_ID_CONFLICT`, `AGENT_UPDATE_REQUIRED` or `PROCESS_FAILED`; in
+`actual_changes._videoKeptReason`: `COMPUTER_SILENT` or `VIDEO_NOT_READY`) instead of being
+released for an ordinary write that cannot be made. Needs 20261231934000
+(`private.catalog_round_needs_its_set`) and 20261231934500
+(`private.catalog_executor_last_seen`). Idempotent; a seam that moved raises
+`CATALOG_DEADLINE_OWN_SET_SEAM_MOVED`. Undo: remove the ten lines marked `20261231934700` from the
+body of `defer_catalog_round_videos` (the comment and the condition under it in the list's
+`where`; the comment and the `if … end if;` block under it in the loop) and run it as
+`create or replace`. Such rounds are then released without their set again and end `failed`
+`CATALOG_PUBLICATION_PENDING` after five tries. The four functions may stay. Rounds already ended
+keep their result.
+
 ## 20261231940000 — a stale scheduled publication is published again by itself (catalog-flow 2.6)
 
 Adds two columns to `private.catalog_video_publication_jobs` (`stale_retries smallint not null
