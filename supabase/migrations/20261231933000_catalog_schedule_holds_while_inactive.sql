@@ -101,8 +101,16 @@ begin
       on conflict (catalog_material_id) do update
         set update_interval = excluded.update_interval, reason = excluded.reason;
       if i.round_due_at is not null then
-        perform private.end_catalog_round(i.catalog_material_id, i.round_due_at, 'failed',
-          'SOURCE_CHANGED');
+        if exists (select 1 from public.team_catalog_update_attempts as a
+                    where a.catalog_material_id = i.catalog_material_id and a.team_id = i.team_id
+                      and a.round_due_at = i.round_due_at and a.result = 'running'
+                      and a.delivery_verified_at is not null) then
+          -- Its table is written and verified; only the video did not come. That is not a failure.
+          perform private.end_catalog_round(i.catalog_material_id, i.round_due_at, 'partial', null);
+        else
+          perform private.end_catalog_round(i.catalog_material_id, i.round_due_at, 'failed',
+            'SOURCE_CHANGED');
+        end if;
       end if;
       update public.team_catalog_updater_items
          set update_interval = null, next_run_at = null
