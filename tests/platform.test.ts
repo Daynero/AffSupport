@@ -106,6 +106,7 @@ describe('capabilities', () => {
       revealInFileManager: true,
       indexedFileSearch: true,
       shellContextMenuIntegration: true,
+      fileManagerMediaActions: true,
       processPause: true
     });
   });
@@ -121,6 +122,8 @@ describe('capabilities', () => {
       indexedFileSearch: true,
       // No Explorer shell extension ships.
       shellContextMenuIntegration: false,
+      // The host decides whether to show a menu; the agent can serve one.
+      fileManagerMediaActions: true,
       // Windows has no SIGSTOP, but it does have NtSuspendProcess: the power
       // throttle drives it through a resident PowerShell helper, so suspension
       // is genuinely available here now.
@@ -137,6 +140,7 @@ describe('capabilities', () => {
       revealInFileManager: true,
       indexedFileSearch: false,
       shellContextMenuIntegration: false,
+      fileManagerMediaActions: false,
       processPause: true
     });
   });

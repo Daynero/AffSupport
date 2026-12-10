@@ -107,6 +107,7 @@ export type { AppEnvironment, ParsedAppEnvironment } from './environment-runtime
 export * from './environment.js';
 export * from './lifecycle.js';
 export * from './media-metadata.js';
+export * from './native-activity.js';
 export * from './machine-load.js';
 export * from './stitcher.js';
 export * from './totp.js';
@@ -823,6 +824,13 @@ export const AGENT_CAPABILITIES = [
   'event-stream',
   'native-app-updates-v1',
   'finder-image-conversion',
+  /**
+   * `POST /native/actions` accepts `transcription` from the file manager: a `.txt` transcript
+   * is written next to the source, and `GET /native/activity` reports its progress.
+   */
+  'finder-transcription',
+  /** `POST /native/actions` accepts `compress` and `compress-trim` from the file manager. */
+  'finder-compression',
   'landing',
   'landing-preview',
   'local-file-paths',
