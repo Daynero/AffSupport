@@ -22,6 +22,14 @@ export type RateControl = 'crf' | 'bitrate';
 export type OutputMode = 'next-to-originals' | 'chosen-folder';
 export type EstimateStatus = 'waiting' | 'estimating' | 'estimated' | 'unavailable' | 'cancelled';
 export type SourceKind = 'local' | 'uploaded';
+/** Who asked for a compression. Absent on a job added from the compressor screen. */
+export type CompressionJobOrigin = 'finder';
+
+/** Seconds of visually static picture cut from each edge of a source. */
+export interface SourceTrim {
+  startSeconds: number;
+  endSeconds: number;
+}
 export type ImageSlot = 'start' | 'end';
 export type ImageFitMode = 'cover' | 'contain' | 'stretch';
 export type FinalImageDurationMode =
@@ -681,6 +689,21 @@ export interface CompressionJob {
   /** FIFO position for an estimate requested while the compression queue is running. */
   estimatePriorityOrder: number | null;
   estimateBreakdown: EstimateBreakdown | null;
+  /**
+   * Set on a job started from the file manager's context menu, so the native activity feed
+   * can tell its own jobs from the ones the person queued on the compressor screen. Such a
+   * job carries its own settings (the optimal profile, output beside the original) rather
+   * than the person's global ones. Absent on every other job.
+   */
+  origin?: CompressionJobOrigin;
+  /**
+   * Static edges cut from the source with no images embedded ("compress and trim").
+   *
+   * Present means the edges are measured when the job runs; the seconds read zero until
+   * then. Embedding's replace-existing keeps its own trim inside `imageEmbedding`, so this is
+   * absent on every job that is not a trim-only compression.
+   */
+  sourceTrim?: SourceTrim | null;
 }
 
 export interface QueueBatch {
