@@ -91,7 +91,7 @@ export function classifyCatalogFeedReadback(
  * A readback that proves nothing, and a settlement the database refuses (`false`: the round moved
  * on, a lease, a publication holding the catalog), are logged with the catalog: they used to be
  * silent, and a round read back every five minutes for days looked like nothing at all. What
- * keeps such a round from waiting for ever is the database's limit (20261231940000).
+ * keeps such a round from waiting for ever is the database's limit (20261231941000).
  */
 export async function reconcileCatalogFeedRound(
   deps: {
