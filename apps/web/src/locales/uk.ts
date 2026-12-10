@@ -818,6 +818,7 @@ export const uk: Record<keyof typeof en, string> = {
   quickCatalogDeleted: 'Каталог видалено',
   quickCatalogBatchDeleted: 'каталог видалено',
   quickCatalogBatchDeletedMany: 'каталоги видалено',
+  quickCatalogBatchFailed: 'не вдалося',
   quickCatalogNeedLink: 'Додайте посилання',
   quickCatalogNeedCreative: 'Додайте креатив',
   quickCatalogImagesNoRestitch: 'Картинки не перезашиваються',

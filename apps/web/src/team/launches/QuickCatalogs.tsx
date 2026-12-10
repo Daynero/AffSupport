@@ -529,6 +529,9 @@ export function QuickCatalogs({
     receipt?.canceled ||
     Boolean(receipt?.rows.every(row => ['ready', 'failed', 'canceled'].includes(rowState(row))));
   const readyCount = receipt?.rows.filter(row => rowState(row) === 'ready').length ?? 0;
+  /** Ready rows that still have a catalog: a deleted one has no name or link to copy. */
+  const linkCount =
+    receipt?.rows.filter(row => rowState(row) === 'ready' && row.name && row.url).length ?? 0;
   /**
    * An R2 batch's variations are handed to this computer's Soty while the batch is open, as a
    * Launch's are (T119): before, they waited for the background worker, one claim at a time with
@@ -888,7 +891,7 @@ export function QuickCatalogs({
       footer={
         attempt ? (
           <>
-            {readyCount > 0 && (
+            {linkCount > 0 && (
               <Button className="mr-auto" variant="ghost" onClick={() => void copyAll()}>
                 {copiedAll === 'copied' ? (
                   <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />

@@ -919,7 +919,56 @@ it('a batch whose ready catalogs were all deleted says so in the list (1.8.2 QA)
   render(<QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} onOpen={vi.fn()} />);
   expect(await screen.findByText('Quick catalogs · 1 · catalog deleted')).toBeTruthy();
   expect(screen.getByText('Quick catalogs · 3 · catalogs deleted')).toBeTruthy();
-  // Nothing was made, so nothing was deleted; a batch still holding one is named by it.
-  expect(screen.getAllByText('Quick catalogs · 1')).toHaveLength(1);
+  // Nothing was made, so nothing was deleted (it failed); a batch still holding one is named by it.
+  expect(screen.getByText('Quick catalogs · 1 · failed')).toBeTruthy();
   expect(screen.getByText('TR 84_v1_catalog and 1 more')).toBeTruthy();
+});
+
+it('a batch whose catalogs were all deleted offers no «Copy all links»; a row still goes', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  localStorage.setItem(storageKey, KEY);
+  const gone = {
+    ordinal: 1,
+    catalogId: 'c0790000-0000-4000-8000-0000000000c1',
+    state: 'ready',
+    name: null,
+    url: null,
+    errorCode: null
+  };
+  api.read.mockResolvedValue({ id: KEY, attemptKey: KEY, canceled: false, rows: [gone] });
+  api.cancelRow.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [{ ...gone, state: 'canceled' }]
+  });
+  renderCatalogs();
+  expect(await screen.findByText('Catalog deleted')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Copy all links' })).toBeNull();
+  // The row's trash only takes the row out of the batch: the server marks it canceled.
+  fireEvent.click(screen.getByRole('button', { name: 'Delete catalog 1' }));
+  expect(await screen.findByText('Canceled')).toBeTruthy();
+  expect(api.cancelRow).toHaveBeenCalledWith(TEAM, ACTOR, KEY, 1);
+  rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('a batch that failed says so in the list, next to its fallback title (1.8.2 QA)', async () => {
+  const batch = (id: string, ready: number, failed: number, active = 0) => ({
+    id: `c0790000-0000-4000-8000-0000000002${id}`,
+    attemptKey: `c0790000-0000-4000-8000-0000000003${id}`,
+    createdAt: '2026-12-02T10:00:00Z',
+    total: ready + failed + active,
+    ready,
+    failed,
+    active,
+    names: []
+  });
+  api.list.mockResolvedValue({
+    items: [batch('f1', 0, 1), batch('f2', 0, 1, 1)],
+    next: null
+  });
+  render(<QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} onOpen={vi.fn()} />);
+  expect(await screen.findByText('Quick catalogs · 1 · failed')).toBeTruthy();
+  // Still at work: not called failed before it has settled.
+  expect(screen.getByText('Quick catalogs · 2')).toBeTruthy();
 });
