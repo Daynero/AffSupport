@@ -1,5 +1,5 @@
 begin;
-select plan(83);
+select plan(102);
 
 -- A catalog's update round always ends and the schedule opens again (20261231930000–933000):
 -- the lease count of the invoker, the round nobody works on, the last try, the re-stitch job's
@@ -275,6 +275,75 @@ select ok(not exists(select 1 from private.catalog_updater_variant_requests q wh
 select is((select a.result||':'||(a.actual_changes->>'_videoKeptReason') from public.team_catalog_update_attempts a where a.attempt_id=(select attempt from cat where name='held-new')),'running:PUBLICATION_HELD','the attempt carries the reason to its end');
 select ok(exists(select 1 from public.service_claim_catalog_updater_items('worker-6',50,60) c where c.catalog_material_id=(select id from cat where name='held-new')),'the worker takes it for the ordinary write');
 select ok(not exists(select 1 from private.settle_row_failures where scope='catalog_round_end'),'no row raised');
+
+-- 7. Review of 2026-12-10.
+-- 7.1 The reason outlives the worker's summary: adoption -> recordChanges -> complete.
+select ok(public.service_record_catalog_update_changes((select id from cat where name='held-new'),'worker-6','{"productIds":true,"linksVaried":true,"imagesRefreshed":false,"textsRefreshed":false,"productsAdded":false}'::jsonb),'the worker records what it changed');
+select is((select a.actual_changes->>'_videoKeptReason'||':'||(a.actual_changes->>'productIds') from public.team_catalog_update_attempts a where a.attempt_id=(select attempt from cat where name='held-new')),'PUBLICATION_HELD:true','the summary does not drop the reason');
+insert into private.catalog_update_reconciliations(catalog_material_id,marker,expected_count,product_count,settings_snapshot)
+ select c.material_id,gen_random_uuid(),c.update_count+1,4,'{"_nativeNonVideoWrite":"1"}' from public.team_product_catalogs c where c.material_id=(select id from cat where name='held-new');
+select ok(public.service_complete_catalog_update((select id from cat where name='held-new'),'worker-6',(select c.update_count+1 from public.team_product_catalogs c where c.material_id=(select id from cat where name='held-new')),null,4,'{"_catalogPublicIds":["p1","p2","p3","p4"]}'::jsonb),'the ordinary write completes the round');
+delete from private.catalog_update_reconciliations where catalog_material_id=(select id from cat where name='held-new');
+select is((select a.result||':'||(a.actual_changes->>'_videoKeptReason')||':'||(a.actual_changes->>'videoReplaced')||':'||(a.actual_changes->>'productIds') from public.team_catalog_update_attempts a where a.attempt_id=(select attempt from cat where name='held-new')),
+ 'partial:PUBLICATION_HELD:false:true','the round ends partial with the reason beside the worker''s summary');
+select ok(not pg_temp.holds_round('held-new'),'and the item is free');
+
+-- 7.2 A round that adds products needs its own set: under a hold it is adopted as before.
+select pg_temp.catalog('held-grow');
+update public.team_catalog_update_profiles set restitch=true,video_variant_count=2,grow_products=true where catalog_material_id=(select id from cat where name='held-grow');
+select pg_temp.policy('held-grow','held');
+insert into public.team_catalog_updater_items(catalog_material_id,team_id,round_due_at,next_attempt_at,update_interval,next_run_at)
+ values((select id from cat where name='held-grow'),'c0931000-0000-4000-8000-000000000011',clock_timestamp(),clock_timestamp()-interval '1 minute','1h',clock_timestamp()-interval '5 minutes');
+update cat set attempt=(select a.attempt_id from public.team_catalog_update_attempts a where a.catalog_material_id=cat.id and a.result='running') where name='held-grow';
+select ok(private.catalog_round_needs_its_set((select attempt from cat where name='held-grow')) and not private.catalog_round_needs_its_set((select attempt from cat where name='held-new')),'a round that adds products on a video-set target needs its set');
+create temporary table adopted_grow as select public.service_resume_catalog_updater_variants('c0931000-0000-4000-8000-000000000011','c0931000-0000-4000-8000-000000000001',(select id from cat where name='held-grow'),(select attempt from cat where name='held-grow')) answer;
+select ok((select answer->>'failureCode' is distinct from 'PUBLICATION_HELD' from adopted_grow)
+ and (select n.video_deferred_at is null from private.catalog_variant_round_snapshots n where n.attempt_id=(select attempt from cat where name='held-grow'))
+ and (select a.actual_changes->>'_videoKeptReason' is null from public.team_catalog_update_attempts a where a.attempt_id=(select attempt from cat where name='held-grow')),'its video is not deferred: the hold does not take the short path');
+set local session_replication_role=replica;
+update private.catalog_publication_targets t set kind='source',source_material_id=(select video from cat where name='held-grow'),source_version='1'
+ from private.catalog_video_publication_policies p where p.target_id=t.id and p.catalog_material_id=(select id from cat where name='held-grow');
+set local session_replication_role=origin;
+select ok(not private.catalog_round_needs_its_set((select attempt from cat where name='held-grow')),'a source target grows without a set and keeps the short path');
+
+-- 7.3 Tries carried over from earlier rounds are forgotten once, when the per-round count begins.
+select pg_temp.round('carried','1h','schedule','5 minutes','1 minute',null);
+update public.team_catalog_updater_items set attempts=7,next_attempt_at=clock_timestamp()+interval '5 minutes' where catalog_material_id=(select id from cat where name='carried');
+select cmp_ok(private.forget_carried_catalog_round_tries(),'>=',1,'the carried counters are set to zero');
+select private.close_stalled_catalog_rounds(50);
+select ok(pg_temp.result('carried')='running:-' and pg_temp.holds_round('carried'),'a live round that carried seven tries is not ended');
+select is((select i.attempts from public.team_catalog_updater_items i where i.catalog_material_id=(select id from cat where name='carried')),0,'and has its whole ladder ahead');
+
+-- 7.4 The claim deletes the item of a catalog that is not live; its schedule goes to the hold.
+select pg_temp.round('claim-gone','2h','schedule','2 minutes','1 minute',null);
+update public.team_catalog_updater_items set lease_owner='catalog-variants:'||gen_random_uuid()::text,lease_expires_at='infinity' where catalog_material_id=(select id from cat where name='claim-gone');
+update public.team_materials set lifecycle='trashed',trashed_at=clock_timestamp() where id=(select video from cat where name='claim-gone');
+select private.settle_catalog_schedule_holds(50);
+select ok(exists(select 1 from public.team_catalog_updater_items i where i.catalog_material_id=(select id from cat where name='claim-gone'))
+ and not exists(select 1 from private.catalog_schedule_holds h where h.catalog_material_id=(select id from cat where name='claim-gone')),'the pass leaves a leased item alone');
+select count(*) from private.claim_catalog_updater_items('worker-7',10,60);
+select ok(not exists(select 1 from public.team_catalog_updater_items i where i.catalog_material_id=(select id from cat where name='claim-gone')),'the claim deletes the item, leased or not');
+select is((select h.update_interval||':'||h.reason from private.catalog_schedule_holds h where h.catalog_material_id=(select id from cat where name='claim-gone')),'2h:video_trashed','and hands its schedule to the hold first');
+update public.team_materials set lifecycle='active',trashed_at=null where id=(select video from cat where name='claim-gone');
+select private.settle_catalog_schedule_holds(50);
+select ok((select i.update_interval='2h' and i.next_run_at>clock_timestamp() and i.round_due_at is null from public.team_catalog_updater_items i where i.catalog_material_id=(select id from cat where name='claim-gone')),'the schedule is back when the video returns');
+
+-- 7.5 The catch-up of a deferred round leaves a held catalog alone.
+update public.team_catalog_updater_items set next_run_at=clock_timestamp()+interval '3 hours' where catalog_material_id=(select id from cat where name='held-new');
+insert into private.team_recovery_delegations(team_id,actor_id,installation_id,refresh_hash,last_claim_at)
+ values('c0931000-0000-4000-8000-000000000011','c0931000-0000-4000-8000-000000000001',gen_random_uuid(),decode(repeat('aa',32),'hex'),clock_timestamp());
+select is(private.open_catalog_video_catchups(5),0,'under a hold the catch-up opens nothing');
+set local session_replication_role=replica;
+update private.catalog_video_publication_policies set mode='immediate' where catalog_material_id=(select id from cat where name='held-new');
+set local session_replication_role=origin;
+select is(private.open_catalog_video_catchups(5),1,'once the hold is lifted the catch-up takes the catalog');
+
+-- 7.6 A round whose table was verified ends partial, not failed, when its catalog goes to the trash.
+select pg_temp.round('gone-verified','1h','schedule','5 minutes','4 minutes','4 minutes');
+update public.team_materials set lifecycle='trashed',trashed_at=clock_timestamp() where id=(select video from cat where name='gone-verified');
+select private.settle_catalog_schedule_holds(50);
+select is(pg_temp.result('gone-verified')||':'||(select a.actual_changes->>'videoReplaced' from public.team_catalog_update_attempts a where a.attempt_id=(select attempt from cat where name='gone-verified')),'partial:-:false','the written table stays a result; only the video did not come');
+select ok(not exists(select 1 from private.settle_row_failures where scope like 'catalog_%' and scope in ('catalog_round_end','catalog_schedule_hold','catalog_schedule_resume','catalog_round_video_catchup')),'no row raised in the review cases');
 
 select * from finish();
 rollback;
