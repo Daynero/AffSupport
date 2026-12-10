@@ -393,3 +393,48 @@ it('offers the fix in the editor and the warning goes once it is pressed', async
   );
   expect(api.setNameTemplates).not.toHaveBeenCalled();
 });
+
+// 1.8.2 QA on next: three marks of the variant fix.
+it('the fix closes an open block menu, so it no longer covers «Restore default»', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  const catalog = within(await screen.findByRole('region', { name: 'Catalog name' }));
+  fireEvent.click(catalog.getByRole('button', { name: 'Catalog variant' }));
+  expect(await screen.findByRole('dialog', { name: 'Catalog variant' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Put the number after «_v»' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Catalog variant' })).toBeNull());
+});
+
+it('an edit does not say «Draft saved» beside Cancel, as if the template were saved', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Put the number after «_v»' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Put the number after «_v»' })).toBeNull()
+  );
+  expect(sessionStorage.length).toBe(1);
+  expect(screen.queryByText('Draft saved')).toBeNull();
+});
+
+it('the preview does not mark the chosen block: a one-letter value read as a caret', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  const catalog = within(await screen.findByRole('region', { name: 'Catalog name' }));
+  fireEvent.click(catalog.getByRole('button', { name: 'Catalog variant' }));
+  expect(catalog.getByRole('button', { name: 'Catalog variant', pressed: true })).toBeTruthy();
+  expect(
+    catalog.getByRole('button', { name: 'Preview · Catalog variant' }).getAttribute('aria-pressed')
+  ).toBe('false');
+});

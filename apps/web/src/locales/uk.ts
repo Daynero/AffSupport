@@ -710,7 +710,6 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameAddBlock: 'Додати блок',
   launchNameSeparator: 'Роздільник',
   launchNameUndo: 'Скасувати зміну',
-  launchNameDraftSaved: 'Чернетку збережено',
   launchNameDraftFailed: 'Чернетка лише в пам’яті вкладки',
   launchNameApply: 'Застосувати',
   launchNameFields: 'Поля',

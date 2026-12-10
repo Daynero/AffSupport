@@ -714,7 +714,6 @@ export const en = {
   launchNameAddBlock: 'Add block',
   launchNameSeparator: 'Separator',
   launchNameUndo: 'Undo change',
-  launchNameDraftSaved: 'Draft saved',
   launchNameDraftFailed: 'Draft only in tab memory',
   launchNameApply: 'Apply',
   launchNameFields: 'Fields',
