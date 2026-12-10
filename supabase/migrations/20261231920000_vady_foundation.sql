@@ -407,6 +407,7 @@ declare
   skipped text[] := '{}';
   timing jsonb := '{}'::jsonb;
   check_started timestamptz;
+  written boolean;
   run_id bigint;
   max_rows constant integer := 5000;
   -- Past this the remaining classes wait for the next pass; the cron command's statement_timeout
@@ -427,6 +428,7 @@ begin
       continue;
     end if;
     check_started := pg_catalog.clock_timestamp();
+    written := false;
     begin
       if pg_catalog.to_regprocedure('private.' || pg_catalog.quote_ident(k.check_fn) || '()') is null then
         raise exception 'VADY_CHECK_FN_MISSING' using errcode = '42883';
@@ -440,6 +442,7 @@ begin
       end if;
       perform private.vady_apply(k.class, answer, started);
       passed := passed + 1;
+      written := true;
     exception when others then
       failed := failed || jsonb_build_object(
         'class', k.class, 'sqlstate', sqlstate, 'message', pg_catalog.left(sqlerrm, 300));
@@ -447,7 +450,8 @@ begin
         'cause_key', k.class, 'subject_key', 'class:' || k.class,
         'evidence', jsonb_build_object('sqlstate', sqlstate, 'message', pg_catalog.left(sqlerrm, 300)));
     end;
-    if k.auto_heal and k.heal_fn is not null then
+    -- Healing follows what this pass saw; after a check that failed, what is open is not known.
+    if written and k.auto_heal and k.heal_fn is not null then
       begin
         perform private.vady_heal_class(k.class, started);
       exception when others then
