@@ -5286,3 +5286,38 @@ fragment (the one marked `20261231850000`) with the original single line
 and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
 package. Profiles already seeded keep their value; the key left in settings snapshots is read by
 nothing once the seam is back.
+
+## 20261231973000 — a scheduled round of an R2 catalog re-stitches as a person's round does
+
+Applies after 20261231880000 (hotfix) and 20261231931000..20261231934700
+(fix/catalog-round-sweeper); it stops with `MIGRATION_ORDER` without them. Adds nine functions:
+`private.catalog_r2_round_awaits_sets(uuid)`, `catalog_r2_round_beat(uuid)`,
+`catalog_r2_round_member(uuid)`, `catalog_r2_round_computer_seen(uuid)`,
+`catalog_r2_round_set_verdict(uuid)`, `cancel_catalog_r2_round_sets(uuid)`,
+`defer_catalog_r2_round_videos(integer)`, `note_catalog_r2_round_video_kept(uuid)`,
+`open_catalog_r2_round_sets(uuid)`. Patches one anchored fragment in each of eight functions; every
+added fragment carries the mark `20261231973000`:
+
+- `private.catalog_r2_round_sets_wanted(uuid)` and `private.catalog_r2_spare_takes_video(uuid)`:
+  the line `and attempt.trigger_kind in ('manual', 'retry')` is gone (in the first, the lines about
+  `_videoDeferredAt` and a held policy stand in its place);
+- `private.catalog_r2_round_actor(uuid)`: the two-hour silence limit after the `private.can` line;
+- `private.claim_catalog_updater_items(text,integer,integer)`: the line
+  `and not private.catalog_r2_round_awaits_sets(item.catalog_material_id)`;
+- `private.defer_catalog_round_videos(integer)`: the call of `defer_catalog_r2_round_videos` before
+  `return done;`;
+- `private.queue_catalog_r2_round_sets(uuid)`: the call of `note_catalog_r2_round_video_kept`;
+- `public.service_open_catalog_updater_rounds()`: the call of `open_catalog_r2_round_sets`;
+- `private.catalog_video_kept_note(uuid,uuid)`: the R2 alternative inside the `coalesce`.
+
+Undo, in this order (the reverse of the dependencies): in each of the eight functions put the
+original fragment back and run the body as `create or replace` — for the two predicates restore
+`and attempt.trigger_kind in ('manual', 'retry')` in place of the marked lines; for the other six
+delete the marked lines (in `catalog_video_kept_note` the `coalesce` ends again with
+`where n.attempt_id = a.attempt_id), false) then`). Then drop the nine functions. Not advised: a
+scheduled round of an R2 catalog with a publication policy then keeps its video on every run
+(«partial», `videoReplaced = false`), as before. Round sets asked for by a scheduled round and
+still in the making are cancelled by the next claim once their round ends (20261231880000). The
+keys `_videoDeferredAt`, `_videoKeptReason` and `_computerSeenAt` already written to
+`team_catalog_update_attempts.actual_changes` stay and are read as before by
+`catalog_video_kept_note`.
