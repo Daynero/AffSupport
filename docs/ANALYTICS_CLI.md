@@ -803,7 +803,8 @@ not readable by the analytics role.
   `silent` (no pass for more than 20 minutes). A silent detector makes the list stale, not clean;
   the command says so first in `blind_spots`. Before the projections exist the answer is
   `status: "unsupported"` — never an empty list that reads as «nothing wrong».
-- `report` is null until a later phase writes one; `report.stale` is true when the evidence
+- `report` is written by the edge function `vady` (`/tick`, phase 2; model, line and text in
+  `owner_line`, `report_md`, `report_model`); `report.stale` is true when the evidence
   changed after the report was written.
 - `--as-of` is refused: findings are current state, and their history is the journal.
 

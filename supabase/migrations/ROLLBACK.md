@@ -5383,3 +5383,17 @@ profile size is not the material's own, and spaces whose desktops keep journalin
 `restitch_prep_rejected`. Reads `team_material_restitch_prep`, `team_materials`, `space_objects`,
 `team_recovery_delegations` and `agent_journal_records` (by installation and time); writes nothing.
 Undo: delete the class's findings, its row in `private.vady_classes`, drop the function.
+
+## 20261231929100 — Vady phase 2: the written report and the wake-up of /vady/tick
+
+Adds `private.vady_tick_candidates`, `_budget`, `_drill`, `_drill_catalog_attempts`,
+`_drill_catalog_r2_reconciliation_stuck`, `_drill_catalog_consecutive_failures`,
+`_drill_catalog_attempt_stuck`, `_packet`, `_record_attempt`, `_save_report`, `_tick_begin`,
+`_tick_end`, `_endpoint`, `_invoke_tick`, `_run_pass` and the service-key doors
+`public.service_vady_tick_begin`, `_tick_end`, `_packet`, `_record_attempt`, `_save_report`; points
+the cron job `soty-vady-checks` at `private.vady_run_pass()`. Journal kinds `report_attempt`,
+`report`, `tick_begin`, `tick_end`, `budget_exhausted` are new rows in `private.vady_events`; no
+column or table changes. Undo: reschedule the job with `select private.vady_run_checks()` (same
+`set statement_timeout = '30s'` prefix, `*/5 * * * *`), drop the twenty functions above, optionally
+`delete from private.vady_events where kind in ('report_attempt','report','tick_begin','tick_end','budget_exhausted')`
+and clear `owner_line, report_md, report_json, report_model, report_hash, report_at` of the findings.
