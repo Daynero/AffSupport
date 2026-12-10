@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   defaultImageEmbeddingSettings,
   type AgentEvent,
@@ -219,6 +219,7 @@ async function makeServer(options: { entitlementPublicKey?: string } = {}) {
     queue,
     power: new PowerGovernor({ pauseSupported: false }),
     modules: createToolModules({
+      finderWorkEntitled: () => entitlementGate.status().entitled,
       compressor: { queue, estimator, imageStore, events: agentEvents, tools },
       mediaActions,
       landing: { optimizer: landingOptimizer, events: landingEvents },
@@ -262,6 +263,13 @@ function entitlementKit() {
   };
   return { publicKeyBase64, issue };
 }
+
+// The first server in a fresh worker pays Fastify's and the routes' compile cost — seconds
+// on a loaded machine with the sources on a USB disk. Paid here, under the hook's budget, so
+// the first test's own timeout does not absorb it. The handle is closed by `afterEach`.
+beforeAll(async () => {
+  await makeServer();
+}, 60_000);
 
 describe('agent HTTP surface', () => {
   it('authenticates native directory selection and reads through the server guard', async () => {
@@ -617,6 +625,35 @@ describe('agent HTTP surface', () => {
         headers: good
       });
       expect(unknown.statusCode).toBe(404);
+    }
+  });
+
+  it('keeps the activity feed open without an entitlement, unlike the tools', async () => {
+    const app = await makeServer({ entitlementPublicKey: entitlementKit().publicKeyBase64 });
+    const headers = { 'x-session-token': TOKEN };
+    const tool = await app.inject({ url: '/api/queue', headers });
+    expect(tool.statusCode).toBe(403);
+    expect(tool.json()).toEqual({ error: 'ENTITLEMENT_REQUIRED' });
+
+    const feed = await app.inject({ url: '/api/native-activity', headers });
+    expect(feed.statusCode).toBe(200);
+    expect(feed.json().summary).toMatchObject({ total: 0, state: 'idle' });
+    for (const action of ['cancel-all', 'finish-after-current', 'clear']) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/native-activity/${action}`,
+        headers
+      });
+      expect(response.statusCode, action).toBe(200);
+    }
+    // Past the route gate to the handler, which knows no such item.
+    for (const action of ['cancel', 'retry', 'reveal']) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/native-activity/items/x/${action}`,
+        headers
+      });
+      expect(response.statusCode, action).toBe(404);
     }
   });
 
