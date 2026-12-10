@@ -1,0 +1,305 @@
+/* ============================================================
+   The activity widget — widget/ActivityWidget.tsx
+
+   The agent's progress panel under the menu-bar icon: a list, a pill
+   and an end state, as the owner approved them (W-*). Loaded by the
+   widget's own entry, and by the dev-only /design page on top of the
+   application's cascade — so the inventory's buttons are restated here
+   with enough weight to look the same under both.
+   ============================================================ */
+
+/* The page is a transparent native window: the card draws its own edge and shadow. */
+.soty-widget-page,
+.soty-widget-page body {
+  background: transparent;
+  overflow: hidden;
+}
+
+.widget-stage {
+  display: inline-block;
+  padding: var(--widget-gutter-top) var(--widget-gutter-inline) var(--widget-gutter-bottom);
+}
+.widget-stage:empty {
+  display: none;
+}
+
+.widget-card {
+  position: relative;
+  background: var(--color-neutral-surface);
+  border: 1px solid var(--color-neutral-border);
+  box-shadow: var(--widget-shadow);
+  color: var(--color-neutral-text);
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
+}
+
+.widget-number {
+  font-variant-numeric: tabular-nums;
+}
+.widget-muted {
+  color: var(--color-neutral-text-muted);
+}
+
+/* ---- The panel: list, finishing, done ----------------------------------- */
+.widget-panel {
+  width: var(--widget-width);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.widget-head {
+  padding: var(--widget-head-pad-top) var(--widget-gap) 0 var(--space-4);
+}
+.widget-panel.is-done .widget-head {
+  padding-bottom: var(--space-px);
+}
+.widget-head-row {
+  display: flex;
+  align-items: center;
+  gap: var(--widget-gap);
+  min-height: var(--control-height-xs);
+}
+.widget-title {
+  flex: 1;
+  font-size: var(--text-label);
+  font-weight: var(--weight-label);
+  letter-spacing: -0.01em;
+}
+.widget-meta {
+  display: flex;
+  gap: var(--space-1-5);
+  color: var(--color-neutral-text-muted);
+}
+.widget-meta-dot {
+  opacity: 0.6;
+}
+.widget-head .widget-bar {
+  margin: var(--widget-gap) var(--space-1-5) 0 0;
+}
+
+.widget-list {
+  margin: 0;
+  padding: var(--widget-gap) 0 var(--space-1-5);
+  list-style: none;
+}
+
+.widget-row {
+  display: grid;
+  grid-template-columns: var(--widget-glyph) minmax(0, 1fr) auto;
+  column-gap: var(--widget-gap);
+  align-items: center;
+  padding: var(--widget-row-pad-block) var(--space-4);
+}
+.widget-row .hex-glyph {
+  width: var(--widget-glyph);
+  height: var(--widget-glyph);
+}
+.widget-row.is-completed .widget-name,
+.widget-row.is-queued .widget-name,
+.widget-row.is-skipped .widget-name,
+.widget-row.is-cancelled .widget-name {
+  color: var(--color-neutral-text-muted);
+}
+.widget-row.is-cancelled .widget-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--tint-strong);
+}
+.widget-row .widget-bar {
+  grid-column: 2 / 4;
+  height: var(--widget-row-bar);
+  margin-top: var(--widget-row-pad-block);
+}
+
+.widget-row-trailing {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: var(--control-height-xs);
+  color: var(--color-neutral-text-muted);
+}
+.widget-row-trailing .widget-icon {
+  margin-right: calc(var(--space-1-5) * -1);
+}
+.widget-check {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+  color: var(--color-success-solid);
+}
+
+/*
+ * A row's own action shows when the row is pointed at or reached by keyboard, and takes no
+ * room before: the number beside it stays on the edge until then (W-list, the hovered row).
+ * Width rather than display, so the button stays in the tab order and focus can reveal it.
+ */
+.widget-row:not(:hover, :focus-within) .widget-icon.is-on-hover {
+  width: 0;
+  min-width: 0;
+  margin: 0;
+  opacity: 0;
+  overflow: hidden;
+  border-width: 0;
+}
+.widget-row:is(:hover, :focus-within) .is-off-hover {
+  display: none;
+}
+
+/* ---- A file name cut in the middle --------------------------------------- */
+.widget-name {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.widget-name-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.widget-name-tail {
+  flex: none;
+  white-space: pre;
+}
+
+/* ---- Bars: one hair of honey, moved by transform only --------------------- */
+.widget-bar {
+  position: relative;
+  height: var(--widget-bar);
+  border-radius: var(--radius-full);
+  background: var(--widget-track);
+  overflow: hidden;
+}
+.widget-bar-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--gradient-progress);
+  overflow: hidden;
+  transform: translateX(calc((var(--fill-ratio, 0) - 1) * 100%));
+  transition: transform var(--motion-progress) var(--ease-out-curve);
+}
+.widget-bar.is-failed .widget-bar-fill {
+  background: var(--color-error-solid);
+}
+/* The sheen says the work is live between two readings of the agent. */
+.widget-bar:is(.is-live, .is-total) .widget-bar-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: var(--widget-sheen);
+  animation: widget-sheen var(--motion-sheen) linear infinite;
+}
+@keyframes widget-sheen {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+/* ---- The pill ------------------------------------------------------------ */
+.widget-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--widget-gap);
+  height: var(--control-height-lg);
+  padding: 0 var(--space-1-5) 0 var(--widget-gap);
+  border-radius: var(--radius-full);
+}
+.widget-pill .hex-glyph {
+  width: var(--widget-glyph-pill);
+  height: var(--widget-glyph-pill);
+}
+.widget-pill .widget-name {
+  max-width: var(--widget-pill-name-width);
+  font-weight: var(--widget-weight-action);
+}
+.widget-pill-count {
+  display: flex;
+  align-items: center;
+  height: var(--widget-pill-divider);
+  padding-left: var(--widget-gap);
+  border-left: 1px solid var(--color-neutral-border);
+  color: var(--color-neutral-text-muted);
+}
+
+/* ---- Footer -------------------------------------------------------------- */
+.widget-foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--widget-gap);
+}
+
+/* ---- The inventory's buttons, in the widget's quieter voice -------------- */
+.widget-card .ui-button.widget-action {
+  min-height: var(--control-height-sm);
+  padding: var(--control-padding-sm);
+  gap: var(--space-1-5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-neutral-text);
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: var(--widget-weight-action);
+  cursor: default;
+}
+.widget-card .ui-button.widget-action.is-soft {
+  background: var(--tint-soft);
+}
+.widget-card .ui-button.widget-action.is-quiet {
+  color: var(--color-neutral-text-muted);
+}
+.widget-card .ui-button.widget-action:hover:not(:disabled) {
+  background: var(--tint-medium);
+  color: var(--color-neutral-text);
+}
+.widget-card .ui-button.widget-action.is-quiet:hover:not(:disabled) {
+  background: var(--tint-soft);
+}
+.widget-card .ui-button.widget-action .ui-button-leading svg {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
+.widget-card .ui-icon-button.widget-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--control-height-xs);
+  height: var(--control-height-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-neutral-text-muted);
+  cursor: default;
+  transition:
+    background-color var(--motion-fast) var(--ease-out-curve),
+    color var(--motion-fast) var(--ease-out-curve),
+    opacity var(--motion-fast) var(--ease-out-curve);
+}
+.widget-card .ui-icon-button.widget-icon:hover:not(:disabled) {
+  background: var(--tint-soft);
+  color: var(--color-neutral-text);
+}
+.widget-card .ui-icon-button.widget-icon svg {
+  max-width: none;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
+/* The bar still moves when motion is reduced — it is the reading — but at once, and without the sheen. */
+@media (prefers-reduced-motion: reduce) {
+  .widget-bar-fill {
+    transition-duration: var(--motion-fast);
+  }
+  .widget-bar:is(.is-live, .is-total) .widget-bar-fill::after {
+    animation: none;
+    opacity: 0;
+  }
+}

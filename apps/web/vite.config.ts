@@ -84,6 +84,16 @@ export default defineConfig(({ mode }) => ({
     outDir: 'dist',
     manifest: true,
     rollupOptions: {
+      /*
+       * Two pages. The application, and the activity widget the agent opens at
+       * `/local/widget` inside its menu-bar window: an entry of its own, so that window loads
+       * the widget's few kilobytes and the shared React and inventory chunks — not the router,
+       * the sign-in and the application's stylesheet.
+       */
+      input: {
+        index: path.resolve(import.meta.dirname, 'index.html'),
+        widget: path.resolve(import.meta.dirname, 'widget.html')
+      },
       output: {
         // Keep route names for manifest diagnostics. Shared chunks use their
         // content hash without repeating a long name in every importing chunk.

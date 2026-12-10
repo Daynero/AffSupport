@@ -5798,5 +5798,23 @@ export const en = {
   driveSpaceMovedAskOwner: 'Ask the owner to add you.',
   driveSpaceNotMoved:
     'Spaces on Google Drive are no longer developed: new features and fixes are only for Soty storage. To move this space, write to us.',
-  driveSpaceNotMovedWrite: 'Write to us'
+  driveSpaceNotMovedWrite: 'Write to us',
+  widgetCount: '{done} of {total}',
+  widgetEta: '≈ {minutes} min',
+  widgetPercent: '{percent}%',
+  widgetDone: 'Done',
+  widgetFinishAfterThis: 'Finish after this',
+  widgetCancelAll: 'Cancel',
+  widgetCancelItem: 'Cancel',
+  widgetRemoveItem: 'Remove',
+  widgetRetry: 'Try again',
+  widgetRevealFinder: 'Show in Finder',
+  widgetRevealExplorer: 'Show in Explorer',
+  widgetCollapse: 'Collapse',
+  widgetExpand: 'Expand',
+  widgetClose: 'Close',
+  widgetKindTranscription: 'Transcription',
+  widgetKindCompress: 'Compression',
+  widgetKindCompressTrim: 'Compression and trim',
+  widgetKindConversion: 'Conversion'
 } as const;
