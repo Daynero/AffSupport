@@ -757,6 +757,25 @@ it('shows the round stitching instead of the profile still waiting for video', a
   expect(feedback.classList.contains('sr-only')).toBe(false);
   expect(feedback.textContent).toBe('Preparing replacement video…');
 });
+it.each([
+  [undefined, 'Preparing the catalog update… · waiting its turn'],
+  [{ ready: 2, total: 4 }, 'Re-stitching videos · 2 of 4']
+] as const)(
+  'says an R2 round re-stitches instead of waiting its turn (%o)',
+  async (restitchRound, text) => {
+    // Production 2026-12-10: «Готуємо оновлення каталогу… · чекає черги» for the whole round.
+    const item = row('1', 'polo.mp4', {
+      updatePending: true,
+      updateStage: 'preparing',
+      ...(restitchRound ? { restitchRound } : {}),
+      profile: { ...profileFor(row('1', '').catalogId), restitch: true, restitchStatus: 'preparing' }
+    });
+    renderDialog(client([item], running));
+    const identity = await screen.findByLabelText('polo.mp4 catalog');
+    const feedback = identity.closest('tr')!.querySelector('.catalog-row-feedback')!;
+    expect(feedback.textContent).toBe(text);
+  }
+);
 it('keeps a frozen video failure visible after restitch is disabled for future runs', async () => {
   const item = row('1', 'polo.mp4', {
     updatePending: true,

@@ -3249,6 +3249,8 @@ export const en = {
   catalogDeliveryUncertainHint:
     'The sheet write is not confirmed yet. We are checking what was saved automatically; another update is blocked to avoid applying changes twice.',
   catalogRunPreparingVideo: 'Preparing replacement video…',
+  catalogRestitchingVideos: 'Re-stitching videos',
+  catalogRestitchingVideosCount: 'Re-stitching videos · {ready} of {total}',
   catalogSpareVideoReady: 'Video ready for the next update',
   catalogRunVideoOnUpdate:
     'The video is re-stitched during an update, about 10 min. The computer with Soty must stay awake',

@@ -23,7 +23,7 @@ import {
 } from './catalogRowActivity';
 import { CatalogIconControls } from './CatalogIconControls';
 import { CatalogIdentity } from './CatalogIdentity';
-import { CatalogProgressRow } from './CatalogProgressRow';
+import { CatalogProgressRow, catalogRestitchCount } from './CatalogProgressRow';
 import { CatalogRowPublicationNote } from './CatalogRowPublicationNote';
 import { CatalogRowStage } from './CatalogRowStage';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
@@ -342,8 +342,10 @@ export function CatalogUpdaterRow({
                     ? t('catalogComputerSilent')
                     : (nextTry ??
                       // «Waiting its turn» only before the round has started anything.
+                      // Not while it re-stitches: the count says what it does.
                       (activity.stop === 'round' &&
-                      (!row.updateStage || row.updateStage === 'preparing')
+                      (!row.updateStage || row.updateStage === 'preparing') &&
+                      !catalogRestitchCount(row)
                         ? t('catalogWorkQueued')
                         : null))
               }

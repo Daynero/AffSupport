@@ -5286,3 +5286,13 @@ fragment (the one marked `20261231850000`) with the original single line
 and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
 package. Profiles already seeded keep their value; the key left in settings snapshots is read by
 nothing once the seam is back.
+
+## 20261231890000 — the catalog manager says how many of a round's re-stitched videos are ready
+
+Patches two fragments of `public.list_team_catalog_manager_snapshot(uuid)` (marker
+`20261231890000`): a `left join lateral … r` over the catalog's R2 round re-stitch sets in the
+making, and `restitch_round` {ready, total} added to each catalog row (absent without such sets).
+Reads only; nothing is written. Undo: remove the lateral join marked `20261231890000` and the
+`||jsonb_strip_nulls(jsonb_build_object('restitch_round',r.progress))` after
+`catalog_manager_runtime(…)`, and run the body as `create or replace`. A web that reads the key then
+falls back to the stages it showed before.
