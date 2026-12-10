@@ -5354,7 +5354,9 @@ fragments: on `delivered` it sets the transaction-local `soty.catalog_readback_d
 catalog id; a refusal of `validate_uses_v3` or `validate_rows_v2` with a code `GLOBAL_IMAGE_*`,
 `IMAGE_*` or `CATALOG_IMAGE_*` is a warning, not an error; a failing `finalize_uses_v3` is a
 warning) and `private.nonvideo_legacy_complete_catalog_update(uuid,text,integer,uuid,integer,jsonb)`
-(one fragment: it skips `validate_rows_v2` while that setting names the catalog). Signatures and
-grants unchanged. Undo: run 20261217110000's version of the resolve (20261206152000's body with
-`_v3` names) and 20261206152000's body of the image completion wrapper as `create or replace`.
-Rounds settled meanwhile keep their result.
+(one fragment: it skips `validate_rows_v2` while that setting names the catalog) and
+`public.service_complete_catalog_update(uuid,text,integer,uuid,integer,jsonb)` (one fragment, the
+same condition in its native non-video branch of a video round). Signatures and grants unchanged.
+Undo: run 20261217110000's version of the resolve (20261206152000's body with `_v3` names),
+20261206152000's body of the image completion wrapper and 20261207177000's body of the public
+completion as `create or replace`. Rounds settled meanwhile keep their result.

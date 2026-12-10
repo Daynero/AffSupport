@@ -17,8 +17,9 @@
 -- picture checks are let through (GLOBAL_IMAGE_*, IMAGE_*, CATALOG_IMAGE_*); anything else still
 -- raises. `unchanged` and every ordinary (non-readback) completion check as before.
 --
--- Additive: three fragments of private.publication_legacy_resolve_catalog_reconciliation and one
--- of private.nonvideo_legacy_complete_catalog_update; signatures and grants unchanged. The flag
+-- Additive: three fragments of private.publication_legacy_resolve_catalog_reconciliation, one of
+-- private.nonvideo_legacy_complete_catalog_update and one of public.service_complete_catalog_update
+-- (its native non-video branch of a video round); signatures and grants unchanged. The flag
 -- between them is transaction-local (set_config(..., true)) and names the catalog.
 begin;
 
@@ -76,6 +77,14 @@ select private.patch_function_0296(
   if pg_catalog.current_setting('soty.catalog_readback_delivered', true) is distinct from p_item::text then
    perform public.service_catalog_image_validate_rows_v2(team,images);
   end if;$r$);
+
+-- The public completion's own branch for a native non-video write in a video round (20261207177000)
+-- checks the rows too.
+select private.patch_function_0296(
+  'public.service_complete_catalog_update(uuid,text,integer,uuid,integer,jsonb)'::regprocedure,
+  $f$ if jsonb_array_length(images)>0 then perform public.service_catalog_image_validate_rows_v2(item.team_id,images);end if;$f$,
+  $r$ -- 20261231942000: a readback of a delivered write completes what is already written.
+ if jsonb_array_length(images)>0 and pg_catalog.current_setting('soty.catalog_readback_delivered',true) is distinct from p_item::text then perform public.service_catalog_image_validate_rows_v2(item.team_id,images);end if;$r$);
 
 drop function private.patch_function_0296(regprocedure, text, text);
 
