@@ -79,7 +79,10 @@
 -- 20261231880000; `defer_catalog_round_videos`: 20261231934500, 20261231934700;
 -- `catalog_video_kept_note`: 20261231934500) are changed by exact replacement of one anchored
 -- fragment each, found in the live body: a definition that moved fails loudly here. Applying it
--- twice changes nothing. Forward-only; ROLLBACK.md names the reverse steps.
+-- twice changes nothing — with one exception: run again after 20261231974000, it puts back its
+-- own `catalog_r2_round_awaits_sets`, `catalog_r2_round_set_verdict` and
+-- `note_catalog_r2_round_video_kept`, which 20261231974000 extends, so 20261231974000 is then
+-- run again after it. Forward-only; ROLLBACK.md names the reverse steps.
 begin;
 
 do $need$
