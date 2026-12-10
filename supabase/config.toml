@@ -47,6 +47,10 @@ verify_jwt = false
 [functions.tariff-notices]
 verify_jwt = false
 
+# Vady (detector of silent failures): /tick is called by the database with the catalog-sync secret.
+[functions.vady]
+verify_jwt = false
+
 [functions.drive-transfer]
 verify_jwt = false
 

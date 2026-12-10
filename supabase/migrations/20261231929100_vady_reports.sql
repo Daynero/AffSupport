@@ -151,7 +151,13 @@ begin
       'escalate_model', k.escalate_model, 'cause_key', f.cause_key, 'status', f.status,
       'first_seen_at', f.first_seen_at, 'last_seen_at', f.last_seen_at, 'occurrences', f.occurrences,
       'open_subjects', f.open_subjects, 'teams', f.teams, 'peak_subjects', f.peak_subjects,
-      'reopened_count', f.reopened_count, 'fix_sha', f.fix_sha, 'evidence_hash', f.evidence_hash),
+      'reopened_count', f.reopened_count, 'fix_sha', f.fix_sha, 'evidence_hash', f.evidence_hash,
+      -- Failed model calls at this very evidence: the third one makes the template final.
+      'failed_attempts', (
+        select pg_catalog.count(*)::integer from private.vady_events as attempt
+        where attempt.finding_id = f.id and attempt.kind = 'report_attempt'
+          and attempt.detail ->> 'outcome' <> 'completed'
+          and attempt.detail ->> 'evidence_hash' is not distinct from f.evidence_hash)),
     'subjects', (
       select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
           'subject_key', s.subject_key, 'space_id', s.team_id, 'space_name', team.name,
