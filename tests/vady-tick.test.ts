@@ -183,7 +183,9 @@ describe('what leaves for the model', () => {
 
   it('every class has a system prompt of 512 tokens or more', () => {
     for (const klass of Object.keys(DOSSIERS))
-      expect(estimateTokens(systemPrompt(DOSSIERS[klass]!, klass)), klass).toBeGreaterThanOrEqual(512);
+      expect(estimateTokens(systemPrompt(DOSSIERS[klass]!, klass)), klass).toBeGreaterThanOrEqual(
+        512
+      );
     expect(estimateTokens(systemPrompt(null, 'x.y'))).toBeGreaterThanOrEqual(512);
   });
 });
@@ -202,8 +204,15 @@ describe('the answer', () => {
 
   it('the schema asks for every field of the contract', () => {
     expect(REPORT_SCHEMA.required).toEqual([
-      'owner_line', 'summary', 'impact', 'hypothesis', 'code_refs', 'confidence',
-      'next_steps', 'verify_sql', 'escalate'
+      'owner_line',
+      'summary',
+      'impact',
+      'hypothesis',
+      'code_refs',
+      'confidence',
+      'next_steps',
+      'verify_sql',
+      'escalate'
     ]);
   });
 });
@@ -224,7 +233,9 @@ describe('escalation', () => {
 
   it('asks Sonnet when Haiku says escalate or is not confident', async () => {
     for (const flag of [{ escalate: true }, { confidence: 'low' }]) {
-      const r = await run(x => (x.model === 'claude-haiku-5-5' ? good(flag) : good({ owner_line: 'Sonnet.' })));
+      const r = await run(x =>
+        x.model === 'claude-haiku-5-5' ? good(flag) : good({ owner_line: 'Sonnet.' })
+      );
       expect(r.requests.map(x => x.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
       expect(r.saved[0]).toMatchObject({ model: 'claude-sonnet-5-5', ownerLine: 'Sonnet.' });
       expect(r.summary.escalated).toBe(1);
@@ -236,8 +247,10 @@ describe('escalation', () => {
     expect(r.requests.map(x => x.model)).toEqual(['claude-sonnet-5-5']);
   });
 
-  it('keeps Haiku\'s answer when the strong model fails', async () => {
-    const r = await run(x => (x.model === 'claude-haiku-5-5' ? good({ confidence: 'low' }) : 'down'));
+  it("keeps Haiku's answer when the strong model fails", async () => {
+    const r = await run(x =>
+      x.model === 'claude-haiku-5-5' ? good({ confidence: 'low' }) : 'down'
+    );
     expect(r.saved[0]).toMatchObject({ model: 'claude-haiku-5-5', final: true });
     expect(r.attempts.map(a => a.outcome)).toEqual(['completed', 'failed']);
   });
@@ -245,14 +258,24 @@ describe('escalation', () => {
 
 describe('failures and the budget', () => {
   it('a failed call is a template with the raw report, retried until the third time', async () => {
-    for (const [failed, final] of [[0, false], [1, false], [2, true]] as const) {
+    for (const [failed, final] of [
+      [0, false],
+      [1, false],
+      [2, true]
+    ] as const) {
       const s = scripted(() => 'down');
-      const h = harness({ client: s.client, provider: 'claude', packets: [packet({ failed_attempts: failed })] });
+      const h = harness({
+        client: s.client,
+        provider: 'claude',
+        packets: [packet({ failed_attempts: failed })]
+      });
       const summary = await runTick(h.deps);
       expect(h.saved[0]).toMatchObject({ model: 'template', final });
       expect(h.saved[0]!.reportMd).toContain('## Досьє класу');
       expect(h.saved[0]!.ownerLine.length).toBeLessThanOrEqual(OWNER_LINE_MAX);
-      expect(h.attempts).toEqual([expect.objectContaining({ model: 'claude-haiku-5-5', outcome: 'failed', costUsd: 0 })]);
+      expect(h.attempts).toEqual([
+        expect.objectContaining({ model: 'claude-haiku-5-5', outcome: 'failed', costUsd: 0 })
+      ]);
       expect(summary).toMatchObject({ failed: 1, templates: 1 });
     }
   });

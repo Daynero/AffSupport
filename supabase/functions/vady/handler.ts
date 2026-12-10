@@ -169,7 +169,11 @@ export async function runTick(deps: VadyDeps): Promise<TickSummary> {
           reason: outcome.ok ? (report ? null : 'invalid_shape') : outcome.reason
         });
         if (!report) {
-          deps.log?.('vady call failed', { finding: id, model, reason: outcome.ok ? 'invalid_shape' : outcome.reason });
+          deps.log?.('vady call failed', {
+            finding: id,
+            model,
+            reason: outcome.ok ? 'invalid_shape' : outcome.reason
+          });
           return null;
         }
         summary.claude += 1;

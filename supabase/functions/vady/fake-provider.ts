@@ -12,7 +12,9 @@ import { ClaudeTransportError, type ClaudeClient, type ClaudeRequest } from '../
 export type FakeMode = 'fake' | 'fake-low' | 'fake-down' | 'fake-refuse';
 
 export function isFakeMode(value: string | undefined): value is FakeMode {
-  return value === 'fake' || value === 'fake-low' || value === 'fake-down' || value === 'fake-refuse';
+  return (
+    value === 'fake' || value === 'fake-low' || value === 'fake-down' || value === 'fake-refuse'
+  );
 }
 
 export function createFakeClient(mode: FakeMode): ClaudeClient {

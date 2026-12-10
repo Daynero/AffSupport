@@ -11,3 +11,4 @@ yarn.lock
 pnpm-lock.yaml
 tests/windows-host-health/bin
 tests/windows-host-health/obj
+supabase/functions/vady/dossiers.ts

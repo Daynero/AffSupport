@@ -37,9 +37,9 @@ async function finding(
   return row.id;
 }
 const candidates = async (limit = 5) =>
-  (
-    await db.root<{ c: string }>('select private.vady_tick_candidates($1) as c', [limit])
-  ).map(row => row.c);
+  (await db.root<{ c: string }>('select private.vady_tick_candidates($1) as c', [limit])).map(
+    row => row.c
+  );
 const attempt = (id: string, hash: string, outcome: string, cost = 0, at = 'now()') =>
   db.root(
     `insert into private.vady_events (at, finding_id, kind, detail, cost_usd)
@@ -47,7 +47,8 @@ const attempt = (id: string, hash: string, outcome: string, cost = 0, at = 'now(
     [id, outcome, hash, cost]
   );
 const clear = () =>
-  db.db.exec(`delete from private.vady_events where kind in ('report_attempt','tick_begin','tick_end','budget_exhausted');
+  db.db
+    .exec(`delete from private.vady_events where kind in ('report_attempt','tick_begin','tick_end','budget_exhausted');
     delete from public.vady_findings;`);
 
 beforeAll(async () => {
@@ -153,9 +154,7 @@ describe('saving a report', () => {
     const id = await finding('catalog.attempt_stuck');
     await expect(save(id, '   ')).rejects.toThrow(/INVALID_INPUT/u);
     await expect(save(id, 'x', 'gpt-4')).rejects.toThrow(/INVALID_INPUT/u);
-    expect(
-      (await save('00000000-0000-4000-8000-000000000001', 'x')).ok
-    ).toBe(false);
+    expect((await save('00000000-0000-4000-8000-000000000001', 'x')).ok).toBe(false);
   });
 });
 
@@ -164,9 +163,11 @@ describe('the month budget', () => {
     await clear();
     const id = await finding('catalog.attempt_stuck');
     const budget = async () =>
-      (await one<{ b: { cap_usd: string; spent_usd: string; exhausted: boolean } }>(
-        'select private.vady_budget() as b'
-      )).b;
+      (
+        await one<{ b: { cap_usd: string; spent_usd: string; exhausted: boolean } }>(
+          'select private.vady_budget() as b'
+        )
+      ).b;
     expect(await budget()).toMatchObject({ cap_usd: 15, spent_usd: 0, exhausted: false });
     await attempt(id, 'h', 'completed', 14.5);
     await attempt(id, 'h', 'completed', 100, "now() - interval '40 days'");
@@ -229,28 +230,36 @@ describe('the packet', () => {
         [id, `catalog:00000000-0000-4000-8000-${String(i).padStart(12, '0')}`]
       );
     const packet = (
-      await one<{ p: Record<string, unknown> & { subjects: unknown[]; finding: Record<string, unknown> } }>(
-        'select private.vady_packet($1) as p',
-        [id]
-      )
+      await one<{
+        p: Record<string, unknown> & { subjects: unknown[]; finding: Record<string, unknown> };
+      }>('select private.vady_packet($1) as p', [id])
     ).p;
     expect(packet.subjects).toHaveLength(30);
     expect(packet.subjects_more).toBe(3);
-    expect(packet.finding).toMatchObject({ class: 'catalog.r2_reconciliation_stuck', failed_attempts: 0 });
+    expect(packet.finding).toMatchObject({
+      class: 'catalog.r2_reconciliation_stuck',
+      failed_attempts: 0
+    });
     expect(JSON.stringify(packet)).not.toMatch(/@/u);
     expect(packet.drill).toMatchObject({ kind: 'attempts' });
   });
 
-  it('drills the class when it has a drill and falls back to the finding\'s journal', async () => {
+  it("drills the class when it has a drill and falls back to the finding's journal", async () => {
     await clear();
     const stuck = await finding('catalog.attempt_stuck');
-    expect((await one<{ d: { kind: string } }>('select private.vady_drill($1) as d', [stuck])).d.kind).toBe('stages');
+    expect(
+      (await one<{ d: { kind: string } }>('select private.vady_drill($1) as d', [stuck])).d.kind
+    ).toBe('stages');
     const other = await finding('vady.detector_stale');
     await db.root(
       "insert into private.vady_events (finding_id, kind, detail) values ($1, 'opened', '{}')",
       [other]
     );
-    const d = (await one<{ d: { kind: string; events: unknown[] } }>('select private.vady_drill($1) as d', [other])).d;
+    const d = (
+      await one<{ d: { kind: string; events: unknown[] } }>('select private.vady_drill($1) as d', [
+        other
+      ])
+    ).d;
     expect(d.kind).toBe('journal');
     expect(d.events).toHaveLength(1);
   });
@@ -271,7 +280,9 @@ describe('who may call what', () => {
               'private.vady_packet(uuid)', 'private.vady_invoke_tick()', 'private.vady_run_pass()']) f`
     );
     for (const row of rows)
-      expect(row.ok, `${row.r} ${row.f}`).toBe(row.r === 'service_role' && row.f.startsWith('public.'));
+      expect(row.ok, `${row.r} ${row.f}`).toBe(
+        row.r === 'service_role' && row.f.startsWith('public.')
+      );
   });
 });
 
@@ -285,7 +296,9 @@ describe('waking the edge function', () => {
       returns bigint language sql as $$ insert into private.vady_test_posts(url, headers) values ($1, $4) returning 7::bigint $$;`);
   };
   const posts = async () =>
-    db.root<{ url: string; headers: Record<string, string> }>('select url, headers from private.vady_test_posts');
+    db.root<{ url: string; headers: Record<string, string> }>(
+      'select url, headers from private.vady_test_posts'
+    );
 
   it('does nothing without the settings, and the pass still runs', async () => {
     await clear();
@@ -312,7 +325,9 @@ describe('waking the edge function', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.url).toBe('https://x.supabase.co/functions/v1/vady/tick');
     expect(sent[0]!.headers['x-catalog-sync-secret']).toBe('s'.repeat(40));
-    await db.root("update public.vady_findings set report_hash = evidence_hash where id = $1", [id]);
+    await db.root('update public.vady_findings set report_hash = evidence_hash where id = $1', [
+      id
+    ]);
     await db.root('delete from private.vady_test_posts');
     await one('select private.vady_run_pass()');
     expect(await posts()).toHaveLength(0);
