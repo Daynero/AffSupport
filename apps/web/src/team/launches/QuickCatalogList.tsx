@@ -161,7 +161,10 @@ export function QuickCatalogList({
                               ? 'quickCatalogBatchDeletedMany'
                               : 'quickCatalogBatchDeleted'
                           )}`
-                        : t('quickCatalogBatchTitle', { count: item.total })}
+                        : item.failed > 0 && item.active === 0
+                          ? // Nothing made and nothing still at work: the batch failed.
+                            `${t('quickCatalogBatchTitle', { count: item.total })} · ${t('quickCatalogBatchFailed')}`
+                          : t('quickCatalogBatchTitle', { count: item.total })}
                   </span>
                   <span className="text-caption text-ink-muted">
                     {item.names.length

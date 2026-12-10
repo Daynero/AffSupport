@@ -822,6 +822,7 @@ export const en = {
   quickCatalogDeleted: 'Catalog deleted',
   quickCatalogBatchDeleted: 'catalog deleted',
   quickCatalogBatchDeletedMany: 'catalogs deleted',
+  quickCatalogBatchFailed: 'failed',
   quickCatalogNeedLink: 'Add a link',
   quickCatalogNeedCreative: 'Add a creative',
   quickCatalogImagesNoRestitch: 'Images are not restitched',
