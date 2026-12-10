@@ -9,6 +9,13 @@ export interface LaunchAutosaveRequest {
   config: LaunchDraft;
   sources: LaunchSourceSnapshot | null;
 }
+/** What was saved; a save rebased onto a newer launch names the settings it sent instead. */
+export interface LaunchAutosaveResult {
+  id: string;
+  version: string;
+  config?: LaunchDraft;
+  sources?: LaunchSourceSnapshot | null;
+}
 /** One protected write at a time. Unknown replies retry the identical intent. */
 export function useLaunchAutosave(input: {
   enabled: boolean;
@@ -18,8 +25,8 @@ export function useLaunchAutosave(input: {
   version: string | null;
   config: LaunchDraft;
   sources: LaunchSourceSnapshot | null;
-  save: (request: LaunchAutosaveRequest) => Promise<{ id: string; version: string }>;
-  onSaved: (request: LaunchAutosaveRequest, result: { id: string; version: string }) => void;
+  save: (request: LaunchAutosaveRequest) => Promise<LaunchAutosaveResult>;
+  onSaved: (request: LaunchAutosaveRequest, result: LaunchAutosaveResult) => void;
   onSaving: (saving: boolean) => void;
   onError: (error: unknown) => void;
   retryable: (error: unknown) => boolean;

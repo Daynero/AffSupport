@@ -9028,6 +9028,10 @@ export type GeneratedDatabase = {
       get_launch_archive_warning: { Args: { p_launch: string; p_team: string }; Returns: Json };
       get_launch_assignment: { Args: { p_launch: string; p_team: string }; Returns: Json };
       get_launch_assignment_mutation: { Args: { p_key: string; p_team: string }; Returns: Json };
+      get_launch_draft_other_writers: {
+        Args: { p_after_version: string; p_launch: string; p_team: string };
+        Returns: Json;
+      };
       get_launch_batch: { Args: { p_key: string; p_team: string }; Returns: Json };
       get_launch_before_catalog_video: {
         Args: { p_launch: string; p_revision?: string; p_team: string };

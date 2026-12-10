@@ -5295,3 +5295,12 @@ with an active override or an active R2 space, the limit in force and the ledger
 `drop function public.admin_list_storage_r2_pilots_v2(); drop function public.admin_set_storage_r2_pilot(uuid,bigint,integer);`
 after the web that calls them is withdrawn. Overrides written through the second stay, as rows
 written by `admin_add_storage_r2_pilot` do.
+
+## 20261231980000 — a launch editor can ask whether another person saved its settings meanwhile
+
+Adds one read-only function, `public.get_launch_draft_other_writers(uuid,uuid,text)`, executable by
+`authenticated` only. It reads `public.team_launch_requests` ('draft-save' rows of the launch after
+the given version, by an actor other than the caller) and returns `{others: boolean}`; it writes no
+rows and changes no other function. Undo:
+`drop function public.get_launch_draft_other_writers(uuid,uuid,text);`. A web build that calls it
+treats a missing function as «no one else» and keeps saving, without the one-line field note.

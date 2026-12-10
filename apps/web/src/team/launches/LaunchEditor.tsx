@@ -92,7 +92,8 @@ export function LaunchEditor({
   onUploadBusyChange,
   sourceNotice,
   submitted = false,
-  submitAttempt = 0
+  submitAttempt = 0,
+  keptFields
 }: {
   templateReadError?: unknown;
   campaignTemplate?: Parameters<typeof launchNamingPreview>[2];
@@ -120,6 +121,8 @@ export function LaunchEditor({
   submitted?: boolean;
   /** Counts presses of «Згенерувати запуск», so every press, not only the first, finds the error. */
   submitAttempt?: number;
+  /** Fields another person also changed; the value on screen was kept and saved over theirs. */
+  keptFields?: ReadonlySet<string>;
 }) {
   const { t } = useI18n();
   // A Drive space's catalogs hold 400, an R2 space's 2 500 (owner, 2026-12-05): the field
@@ -327,6 +330,7 @@ export function LaunchEditor({
         label={t(shortLabels[key] ?? label)}
         htmlFor={`${prefix}-${key}`}
         hint={help ? helpHint(t(help)) : undefined}
+        help={keptFields?.has(key) ? t('launchesFieldKeptOverOther') : undefined}
         required={false}
         error={
           showError
