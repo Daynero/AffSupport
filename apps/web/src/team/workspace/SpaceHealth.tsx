@@ -32,6 +32,7 @@ import { BackgroundRepairButton } from '../catalog-updater/BackgroundRecoveryNot
 import { UpdateSotyAction, useUpdateSotyText } from '../catalog-updater/updateSoty';
 import {
   backgroundIssue,
+  canRepairBackground,
   storageStale,
   useSpaceHealth,
   type HealthSource,
@@ -458,7 +459,11 @@ function HealthPanel({
       action:
         issue === 'update' ? (
           <UpdateSotyAction />
-        ) : issue ? (
+        ) : issue &&
+          canRepairBackground(
+            props.background?.status ?? null,
+            props.background?.errorCode ?? null
+          ) ? (
           <BackgroundRepairButton teamId={props.teamId} />
         ) : batch?.phase === 'running' ? (
           <Button

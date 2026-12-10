@@ -128,6 +128,18 @@ export function backgroundIssue(
   return null;
 }
 
+/**
+ * Setting up again helps when the setup was lost or the page is in a wrong state; a revoked
+ * permission is the person's to restore, so it gets no repair button.
+ */
+export function canRepairBackground(
+  status: BackgroundRecoveryStatus | null,
+  errorCode: string | null
+): boolean {
+  if (errorCode) return errorCode !== 'PERMISSION_DENIED' && errorCode !== 'AGENT_UPDATE_REQUIRED';
+  return status?.automaticSetup === 'blocked' && status.reason === 'needs_agent_setup';
+}
+
 export function summarizeSpaceHealth(input: SpaceHealthInput): SpaceHealth {
   const tones: Record<HealthSource, HealthTone> = {
     storage: storageTone(input.storage.health, input.storage.stale),
