@@ -107,77 +107,6 @@ private func loadOrCreateUpdateHandoffToken() -> String? {
 
 private let updateHandoffToken = loadOrCreateUpdateHandoffToken()
 
-/// A compact, monochrome honeycomb mark for the macOS menu bar.  Template
-/// images let AppKit choose the correct foreground colour for light and dark
-/// menu bars while retaining the intentionally uneven half-fill.
-///
-/// While a tool is working, tightly packed columns grow out of the unchanged
-/// static fill. Their joined top edge reads as a wave, without dark slots.
-private func honeycombStatusImage(
-  accessibilityDescription: String,
-  levels: [CGFloat]? = nil
-) -> NSImage {
-  let image = NSImage(size: NSSize(width: 18, height: 18))
-  image.lockFocus()
-  defer { image.unlockFocus() }
-
-  let hexagon = NSBezierPath()
-  hexagon.move(to: NSPoint(x: 9, y: 1.2))
-  hexagon.line(to: NSPoint(x: 15.5, y: 4.95))
-  hexagon.line(to: NSPoint(x: 15.5, y: 13.05))
-  hexagon.line(to: NSPoint(x: 9, y: 16.8))
-  hexagon.line(to: NSPoint(x: 2.5, y: 13.05))
-  hexagon.line(to: NSPoint(x: 2.5, y: 4.95))
-  hexagon.close()
-
-  NSGraphicsContext.saveGraphicsState()
-  hexagon.addClip()
-  NSColor.black.setFill()
-  // This is deliberately drawn in every state: the first busy frame must be
-  // pixel-for-pixel identical to the idle mark.
-  let fill = NSBezierPath()
-  fill.move(to: NSPoint(x: 2.5, y: 9.35))
-  fill.line(to: NSPoint(x: 4.75, y: 8.85))
-  fill.line(to: NSPoint(x: 6.7, y: 9.6))
-  fill.line(to: NSPoint(x: 8.8, y: 7.95))
-  fill.line(to: NSPoint(x: 11, y: 8.75))
-  fill.line(to: NSPoint(x: 12.65, y: 8.15))
-  fill.line(to: NSPoint(x: 15.5, y: 10.5))
-  fill.line(to: NSPoint(x: 15.5, y: 13.05))
-  fill.line(to: NSPoint(x: 9, y: 16.8))
-  fill.line(to: NSPoint(x: 2.5, y: 13.05))
-  fill.close()
-  fill.fill()
-
-  if let levels, !levels.isEmpty {
-    let left: CGFloat = 2.45
-    let width = (15.55 - left) / CGFloat(levels.count)
-    let baseline: CGFloat = 8.25
-    let tallest: CGFloat = 6.35
-    for (index, level) in levels.enumerated() {
-      let height = tallest * min(max(level, 0), 1)
-      guard height > 0 else { continue }
-      // A tiny overlap absorbs antialiasing seams between adjacent columns.
-      NSBezierPath(rect: NSRect(
-        x: left + CGFloat(index) * width - 0.04,
-        y: baseline,
-        width: width + 0.08,
-        height: height
-      )).fill()
-    }
-  }
-  NSGraphicsContext.restoreGraphicsState()
-
-  hexagon.lineWidth = 1.35
-  hexagon.lineJoinStyle = .round
-  NSColor.black.setStroke()
-  hexagon.stroke()
-
-  image.isTemplate = true
-  image.accessibilityDescription = accessibilityDescription
-  return image
-}
-
 private struct AgentHealth: Decodable {
   let product: String
   let ready: Bool
@@ -219,6 +148,8 @@ private struct FinderActionAcceptedItem: Decodable {
 /// whether a pending id is finished and how to say why it failed.
 private struct FinderActivityItem: Decodable {
   let id: String
+  /// Nil only from the legacy feed, which held image conversions alone.
+  let kind: String?
   let name: String?
   let status: String
   // Double, not Int: the contract says integer, but one fractional value must not make
@@ -230,6 +161,55 @@ private struct FinderActivityItem: Decodable {
 
 private struct FinderActivityResponse: Decodable {
   let items: [FinderActivityItem]
+  let summary: FinderActivitySummary?
+}
+
+/// The batch as a whole: the menu-bar arc shows its progress, not one file's.
+private struct FinderActivitySummary: Decodable {
+  let progress: Double?
+}
+
+/// What the menu-bar icon needs from the activity feed.
+private struct FinderActivityPicture {
+  var current: FinderActivityItem?
+  var progress: Double = 0
+  var queued = 0
+  var failed = false
+  var empty = true
+
+  init() {}
+
+  init(items: [FinderActivityItem], summary: FinderActivitySummary?) {
+    // The feed is ordered by createdAt, so the first item being worked on is the current one.
+    current = items.first { $0.status == "processing" }
+    progress = summary?.progress ?? current?.progress ?? 0
+    queued = items.filter { $0.status == "queued" }.count
+    failed = items.contains { $0.status == "failed" }
+    empty = items.isEmpty
+  }
+}
+
+/// `GET /native/activity`, or the pre-actions `GET /native/media-actions` read as one.
+private func decodeFinderActivity(_ data: Data, legacy: Bool) -> FinderActivityResponse? {
+  guard legacy else { return try? JSONDecoder().decode(FinderActivityResponse.self, from: data) }
+  guard let state = try? JSONDecoder().decode(LegacyFinderActionStateResponse.self, from: data)
+  else { return nil }
+  return FinderActivityResponse(
+    items: state.jobs.map {
+      FinderActivityItem(
+        id: $0.id, kind: "image-conversion", name: nil, status: $0.status, progress: nil,
+        errorCode: $0.errorCode, error: $0.error)
+    },
+    summary: nil)
+}
+
+/// The sign inside the rim for a feed `kind`; both compressions share one.
+private func obidokTask(forActivityKind kind: String?) -> ObidokTask {
+  switch kind {
+  case "transcription": .transcription
+  case "compress", "compress-trim": .compression
+  default: .conversion
+  }
 }
 
 // The pre-actions Agent: `POST /native/media-actions/images/convert` answers with `jobs`,
@@ -448,9 +428,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var lastFinderFailure: String?
   private var busyPollTimer: Timer?
   private var busyPollInFlight = false
-  private var equalizerTimer: Timer?
-  private var equalizerPhase: Double = 0
   private var agentBusy = false
+  /// Health polls in a row the Agent did not answer; two make the icon say «offline».
+  private var healthMisses = 0
+  private var agentOffline = false
+  /// What the last activity snapshot said; drives the icon between Finder polls.
+  private var activityPicture = FinderActivityPicture()
+  private var activityPollInFlight = false
+  /// True when the shown failure came from a `failed` item in the feed: clearing the
+  /// feed (from the widget) then clears it too. Refusals that never reached the feed
+  /// stay until the person reads them.
+  private var lastFinderFailureFromFeed = false
+  private var statusIcon: ObidokStatusIcon?
+  private var statusMenu: NSMenu?
+  private lazy var widget: SotyWidgetController = {
+    let widget = SotyWidgetController(
+      agentBaseURL: agentBaseURL, inspectable: releaseChannel != "stable"
+    ) { [weak self] in self?.statusItem?.button }
+    return widget
+  }()
   private weak var finderStatusItem: NSMenuItem?
   private weak var finderIntegrationItem: NSMenuItem?
   private weak var updateStatusItem: NSMenuItem?
@@ -500,7 +496,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     updateMonitorTimer?.invalidate()
     updateWaitTimer?.invalidate()
     busyPollTimer?.invalidate()
-    equalizerTimer?.invalidate()
     NSApp.servicesProvider = nil
     if let process, process.isRunning {
       process.terminate()
@@ -581,7 +576,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func installMenuBarItem() {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    item.button?.image = honeycombStatusImage(accessibilityDescription: applicationName)
+    if let button = item.button {
+      statusIcon = ObidokStatusIcon(button: button, name: applicationName)
+      // Left click toggles the widget; right click and control-click open the menu.
+      // The menu is attached only while it is shown, or AppKit would open it on every click.
+      button.target = self
+      button.action = #selector(statusItemClicked(_:))
+      button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    }
     let menu = NSMenu()
     let openItem = menu.addItem(
       withTitle: "Open Soty",
@@ -634,8 +636,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       keyEquivalent: "q"
     )
     quitItem.target = self
-    item.menu = menu
+    statusMenu = menu
     statusItem = item
+  }
+
+  @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+    let event = NSApp.currentEvent
+    let wantsMenu = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
+    // Without an answering Agent there is no widget page to show; the menu (Open, Quit,
+    // update state) is what helps then.
+    if wantsMenu || !agentReady || agentOffline {
+      showStatusMenu()
+    } else {
+      widget.toggleFromIcon()
+    }
+  }
+
+  private func showStatusMenu() {
+    guard let statusItem, let statusMenu else { return }
+    widget.hide()
+    statusItem.menu = statusMenu
+    statusItem.button?.performClick(nil)
+    // performClick returns once the menu has closed.
+    statusItem.menu = nil
   }
 
   private func showUpdateStatus(_ message: String, canRestartNow: Bool) {
@@ -1382,6 +1405,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           )
           self.finderPollUsesLegacyFeed = false
           self.trackFinderItems(accepted.items)
+          self.activityPicture.empty = false
+          // The person just asked for work from Finder: show where it goes, without
+          // taking the keyboard from the app in front.
+          self.widget.show(fromIcon: false)
           return
         }
         // An Agent from before /native/actions can still be running while Soty updates.
@@ -1466,26 +1493,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     URLSession.shared.dataTask(with: request) { [weak self] data, response, requestError in
       let status = (response as? HTTPURLResponse)?.statusCode
       let ok = requestError == nil && status == 200
-      let items: [FinderActivityItem]? =
-        !ok
-        ? nil
-        : legacy
-          ? data.flatMap { try? JSONDecoder().decode(LegacyFinderActionStateResponse.self, from: $0) }?
-            .jobs.map {
-              FinderActivityItem(
-                id: $0.id, name: nil, status: $0.status, progress: nil,
-                errorCode: $0.errorCode, error: $0.error)
-            }
-          : data.flatMap { try? JSONDecoder().decode(FinderActivityResponse.self, from: $0) }?.items
+      let snapshot = ok ? data.flatMap { decodeFinderActivity($0, legacy: legacy) } : nil
       DispatchQueue.main.async {
         guard let self else { return }
         self.finderPollInFlight = false
+        if let snapshot { self.applyActivityPicture(snapshot) }
         guard !self.pendingFinderJobIDs.isEmpty else { return }
         if !legacy, requestError == nil, status == 404 {
           // The Agent answering is older than the activity feed (an update in flight).
           self.finderPollUsesLegacyFeed = true
-        } else if let items {
-          self.applyFinderActivity(items)
+        } else if let snapshot {
+          self.applyFinderActivity(snapshot.items)
         } else {
           self.finderPollStalls += 1
         }
@@ -1519,7 +1537,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         forgetFinderItem(id)
         moved = true
         let details = item.error ?? item.errorCode ?? "Unknown error."
-        showFinderActionFailure(item.name.map { "\($0): \(details)" } ?? details)
+        showFinderActionFailure(
+          item.name.map { "\($0): \(details)" } ?? details, fromFeed: !finderPollUsesLegacyFeed)
       default:
         let fingerprint = "\(item.status):\(item.progress ?? -1)"
         // Waiting in the queue is not a stall: one whisper run per machine can hold
@@ -1539,28 +1558,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     finderMissingPolls[id] = nil
   }
 
-  /// Menu-bar feedback for "a tool is running". `/health` already collapses
-  /// every module into one busy flag, so poll it and animate the cell while it
-  /// is true instead of teaching the launcher about individual tools.
+  /// Menu-bar feedback. `/health` says whether any tool is working (one `busy` flag, no
+  /// measure of how much); `/native/activity` says what Finder-started work is doing.
+  /// The icon is drawn from both, and says «offline» when the Agent stops answering.
   private func beginBusyMonitoring() {
     guard busyPollTimer == nil else { return }
+    healthMisses = 0
+    agentOffline = false
+    // Runs once per Agent that became ready. A new Agent has a new session; a widget page
+    // kept from the old one would be refused.
+    widget.agentSessionChanged()
     scheduleBusyPoll()
     checkBusyState()
   }
 
   /// Polls quickly while a tool is working, slowly while nothing is.
   ///
-  /// The equalizer has to stop within a beat of the work stopping, so the busy
-  /// cadence is tight.  Idle is the overwhelmingly common case and every poll
-  /// costs the agent a health snapshot, so paying that once a second forever —
-  /// to learn a boolean that has not changed since launch — is waste the user
-  /// pays for in battery.
+  /// Idle is the overwhelmingly common case and every poll costs the agent a health
+  /// snapshot, so paying that once a second forever — to learn a boolean that has not
+  /// changed since launch — is waste the user pays for in battery.
   private func scheduleBusyPoll() {
     busyPollTimer?.invalidate()
     let timer = Timer(timeInterval: agentBusy ? 1 : 3, repeats: true) { [weak self] _ in
       self?.checkBusyState()
     }
-    // .common keeps the poll and the animation running while a menu is open.
+    timer.tolerance = 0.2
+    // .common keeps the poll running while a menu is open.
     RunLoop.main.add(timer, forMode: .common)
     busyPollTimer = timer
   }
@@ -1568,17 +1591,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func stopBusyMonitoring() {
     busyPollTimer?.invalidate()
     busyPollTimer = nil
-    setAgentBusy(false)
+    agentBusy = false
+    // The Agent process is gone; until a new one answers, nothing is being done.
+    agentOffline = !isTerminating
+    activityPicture = FinderActivityPicture()
+    refreshStatusIcon()
   }
 
   private func checkBusyState() {
     guard !isTerminating, agentReady, !busyPollInFlight else { return }
     busyPollInFlight = true
-    probeHealth(timeout: 0.75) { [weak self] health in
+    // Two seconds, not less: a machine busy with whisper and ffmpeg can be slow to answer,
+    // and a slow answer must not read as «offline».
+    probeHealth(timeout: 2) { [weak self] health in
       guard let self else { return }
       self.busyPollInFlight = false
       guard !self.isTerminating, self.agentReady else { return }
-      self.setAgentBusy(health?.busy == true)
+      if let health {
+        self.healthMisses = 0
+        self.agentOffline = false
+        self.setAgentBusy(health.busy == true)
+        self.refreshActivityIfNeeded()
+      } else {
+        self.healthMisses += 1
+        if self.healthMisses >= 2 {
+          self.agentOffline = true
+          self.setAgentBusy(false)
+        }
+      }
+      self.refreshStatusIcon()
     }
   }
 
@@ -1587,58 +1628,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     agentBusy = busy
     // The poll rate follows the state it is polling for.
     if busyPollTimer != nil { scheduleBusyPoll() }
-    equalizerTimer?.invalidate()
-    equalizerTimer = nil
-    if busy {
-      equalizerPhase = 0
-      let timer = Timer(timeInterval: 1.0 / 12.0, repeats: true) { [weak self] _ in
-        self?.advanceEqualizer()
+  }
+
+  /// The Finder poll already reads the feed every 0.5 s while it waits for items. Between
+  /// those, the feed is read only when it can have changed: work is running, or it still
+  /// holds items (a failure the widget has not cleared yet keeps the red dot).
+  private func refreshActivityIfNeeded() {
+    guard pendingFinderJobIDs.isEmpty, !activityPollInFlight,
+      agentBusy || !activityPicture.empty
+    else { return }
+    activityPollInFlight = true
+    let request = nativeFinderRequest("native/activity", method: "GET", timeout: 2)
+    URLSession.shared.dataTask(with: request) { [weak self] data, response, requestError in
+      let ok = requestError == nil && (response as? HTTPURLResponse)?.statusCode == 200
+      let snapshot = ok ? data.flatMap { decodeFinderActivity($0, legacy: false) } : nil
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.activityPollInFlight = false
+        if let snapshot { self.applyActivityPicture(snapshot) }
       }
-      RunLoop.main.add(timer, forMode: .common)
-      equalizerTimer = timer
-    }
-    refreshStatusIcon()
+    }.resume()
   }
 
-  private func advanceEqualizer() {
-    equalizerPhase += 1
-    refreshStatusIcon()
-  }
-
-  /// A travelling wave with a short attack keeps phase zero identical to the
-  /// static icon, then lifts contiguous columns smoothly from its white half.
-  private func equalizerLevels() -> [CGFloat] {
-    let attack = min(equalizerPhase / 7, 1)
-    return (0..<7).map { index in
-      let position = Double(index) * 0.82
-      let primary = (sin(equalizerPhase * 0.48 - position) + 1) / 2
-      let ripple = (sin(equalizerPhase * 0.27 - position * 0.55 + 1.2) + 1) / 2
-      return CGFloat(attack * (0.12 + primary * 0.68 + ripple * 0.2))
+  private func applyActivityPicture(_ snapshot: FinderActivityResponse) {
+    activityPicture = FinderActivityPicture(items: snapshot.items, summary: snapshot.summary)
+    // A failure the feed reported goes when the feed no longer holds it (cleared or retried).
+    if lastFinderFailure != nil, lastFinderFailureFromFeed, !activityPicture.failed {
+      clearFinderActionFailure()
+    } else {
+      refreshStatusIcon()
     }
   }
 
-  /// A Finder failure owns the icon until the user dismisses it, so never let
-  /// the animation paint over that warning.
+  /// The state the icon shows, from everything the launcher knows.
+  ///
+  /// `/health` has no load measure, only `busy`. Light, medium and heavy are therefore
+  /// counted: the work Soty is known to have on its hands is the Finder items waiting in
+  /// the feed plus one for whatever made the Agent busy. One is light, two or three
+  /// medium, four or more heavy. A Finder item being processed shows its task and the
+  /// batch progress instead of the comet.
+  private func currentIconState() -> ObidokState {
+    var state = ObidokState()
+    state.error = lastFinderFailure != nil || activityPicture.failed
+    if agentOffline {
+      state.offline = true
+      return state
+    }
+    if let current = activityPicture.current {
+      state.kind = .task(obidokTask(forActivityKind: current.kind))
+      state.progress = Int(min(max(activityPicture.progress, 0), 100).rounded(.down))
+    } else if agentBusy || activityPicture.queued > 0 {
+      let units = activityPicture.queued + (agentBusy ? 1 : 0)
+      state.kind = .load(units >= 4 ? 3 : units >= 2 ? 2 : 1)
+    }
+    return state
+  }
+
   private func refreshStatusIcon() {
-    guard lastFinderFailure == nil else { return }
-    statusItem?.button?.image = honeycombStatusImage(
-      accessibilityDescription: agentBusy ? "\(applicationName) — working" : applicationName,
-      levels: agentBusy ? equalizerLevels() : nil
-    )
+    statusIcon?.show(currentIconState())
   }
 
   private func clearFinderActionFailure() {
     lastFinderFailure = nil
+    lastFinderFailureFromFeed = false
     refreshStatusIcon()
     finderStatusItem?.isHidden = true
   }
 
-  private func showFinderActionFailure(_ details: String) {
+  /// The red dot on the icon, and the menu item that tells what happened.
+  private func showFinderActionFailure(_ details: String, fromFeed: Bool = false) {
     lastFinderFailure = details
-    statusItem?.button?.image = NSImage(
-      systemSymbolName: "exclamationmark.triangle",
-      accessibilityDescription: "Finder action failed"
-    )
+    lastFinderFailureFromFeed = fromFeed
+    if fromFeed { activityPicture.failed = true }
+    refreshStatusIcon()
     finderStatusItem?.title = "Finder action failed — Details…"
     finderStatusItem?.isHidden = false
     NSApp.requestUserAttention(.informationalRequest)
