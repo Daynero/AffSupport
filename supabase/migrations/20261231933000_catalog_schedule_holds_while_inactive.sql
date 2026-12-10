@@ -19,9 +19,16 @@
 -- The trash shows the reason on the row of the trashed table or video
 -- (`public.list_team_catalog_schedule_holds`).
 --
--- Not touched: a catalog with a live lease (a worker, or a round whose videos are being prepared —
--- that round ends by its own deadline and is taken on the next pass), a catalog under
--- reconciliation, a schedule paused by the tariff.
+-- Not touched by the pass: a catalog with a live lease (a worker, or a round whose videos are
+-- being prepared), a catalog under reconciliation, a schedule paused by the tariff.
+--
+-- The claim is the other place a schedule was lost: it deletes the item of a catalog that is not
+-- live while the item holds a round, whoever leases it. It now hands the interval to the same
+-- hold first (one seam in `private.claim_catalog_updater_items`), so the pass and the claim cannot
+-- race for the item: whichever comes first keeps the schedule.
+--
+-- A round the pass ends whose table was already written and verified ends `partial` (its video
+-- did not come), not `failed`.
 --
 -- The 43 video requests the diagnostics show as `accepted` in that space are not live requests:
 -- they are rounds that failed before a request row was written, which
@@ -29,7 +36,7 @@
 -- cancelled. Nothing waits on them, and with the schedule on hold no new ones appear; the view is
 -- left as it is.
 --
--- Additive: one table, two functions, one cron job.
+-- Additive: one table, new functions, one cron job, one seam in the claim.
 
 begin;
 
@@ -51,6 +58,20 @@ revoke all on private.catalog_schedule_holds from public, anon, authenticated, s
 create or replace trigger task_cleanup_reference_fence
   before insert or update on private.catalog_schedule_holds
   for each row execute function private.guard_task_cleanup_reference();
+
+-- Why a catalog is not live, as the trash shows it; null when its table and video are both there.
+create or replace function private.catalog_schedule_hold_reason(p_catalog uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select case when sheet.lifecycle <> 'active' then 'sheet_trashed'
+              when video.id is not null and video.lifecycle <> 'active' then 'video_trashed'
+              when sheet.companion_kind = 'product_catalog' and video.category = 'video' then null
+              else 'source_unavailable' end
+  from public.team_materials as sheet
+  left join public.team_materials as video on video.id = sheet.companion_of
+  where sheet.id = p_catalog
+$$;
+revoke all on function private.catalog_schedule_hold_reason(uuid)
+  from public, anon, authenticated, service_role;
 
 create or replace function private.settle_catalog_schedule_holds(p_limit integer default 50)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -86,14 +107,7 @@ begin
                      where rec.catalog_material_id = i.catalog_material_id) then
         continue;
       end if;
-      select case when sheet.lifecycle <> 'active' then 'sheet_trashed'
-                  when video.id is not null and video.lifecycle <> 'active' then 'video_trashed'
-                  when sheet.companion_kind = 'product_catalog' and video.category = 'video' then null
-                  else 'source_unavailable' end
-        into why
-      from public.team_materials as sheet
-      left join public.team_materials as video on video.id = sheet.companion_of
-      where sheet.id = i.catalog_material_id;
+      why := private.catalog_schedule_hold_reason(i.catalog_material_id);
       if why is null then continue; end if;
       insert into private.catalog_schedule_holds as hold
         (catalog_material_id, team_id, update_interval, reason)
@@ -172,6 +186,55 @@ begin
 end $$;
 revoke all on function private.settle_catalog_schedule_holds(integer)
   from public, anon, authenticated, service_role;
+
+-- The claim deletes the item of a catalog that is not live while it holds a round, under a lease
+-- or not (`private.claim_catalog_updater_items`, the loop from 20260915140000), and the pass above
+-- leaves a leased item alone. So the claim hands the schedule to the hold before the item goes;
+-- the catalog's return then brings it back like any other (the item is made anew).
+-- Never raises: the claim serves every catalog, and a hold that cannot be written is the old
+-- behaviour for one catalog, noted where the passes note their failed rows.
+create or replace function private.keep_deleted_catalog_schedule(
+  p_team uuid, p_catalog uuid, p_interval text
+) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if p_interval is null or private.catalog_updater_interval(p_interval) is null then return; end if;
+  begin
+    insert into private.catalog_schedule_holds as hold
+      (catalog_material_id, team_id, update_interval, reason)
+    select c.material_id, c.team_id, p_interval,
+           coalesce(private.catalog_schedule_hold_reason(c.material_id), 'source_unavailable')
+    from public.team_product_catalogs as c
+    where c.material_id = p_catalog and c.team_id = p_team
+    on conflict (catalog_material_id) do update
+      set update_interval = excluded.update_interval, reason = excluded.reason;
+  exception when others then
+    perform private.note_settle_row_failure('catalog_schedule_hold', p_catalog, sqlstate, sqlerrm);
+  end;
+end $$;
+revoke all on function private.keep_deleted_catalog_schedule(uuid, uuid, text)
+  from public, anon, authenticated, service_role;
+
+do $claim$
+declare d text;
+ needle constant text := $find$    returning item.team_id, item.catalog_material_id
+  loop
+    insert into public.team_catalog_events (team_id, material_id, event_kind)
+    values (gone.team_id, gone.catalog_material_id, 'upserted');$find$;
+begin
+ select pg_get_functiondef('private.claim_catalog_updater_items(text,integer,integer)'::regprocedure) into d;
+ if strpos(d,'keep_deleted_catalog_schedule')>0 then return;end if;
+ if (length(d)-length(replace(d,needle,'')))/length(needle)<>1 then
+  raise exception 'CATALOG_CLAIM_SCHEDULE_HOLD_SEAM_MOVED';
+ end if;
+ d:=replace(d,needle,$add$    returning item.team_id, item.catalog_material_id, item.update_interval
+  loop
+    -- 20261231933000: the schedule waits in the hold for the catalog's return.
+    perform private.keep_deleted_catalog_schedule(gone.team_id, gone.catalog_material_id, gone.update_interval);
+    insert into public.team_catalog_events (team_id, material_id, event_kind)
+    values (gone.team_id, gone.catalog_material_id, 'upserted');$add$);
+ execute d;
+end $claim$;
 
 -- What the trash shows: the trashed table or video whose catalog's schedule is on hold.
 create or replace function public.list_team_catalog_schedule_holds(p_team uuid)

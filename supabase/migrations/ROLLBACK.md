@@ -5337,11 +5337,18 @@ job without any of this.
 ## 20261231933000 — a catalog in the trash keeps its schedule on hold
 
 Adds the table `private.catalog_schedule_holds`, the functions
-`private.settle_catalog_schedule_holds(integer)` and
-`public.list_team_catalog_schedule_holds(uuid)` (members with `view`), and the cron job
-`soty-catalog-schedule-holds` (every minute). Needs 20261231931000 (`private.end_catalog_round`).
+`private.catalog_schedule_hold_reason(uuid)`, `private.settle_catalog_schedule_holds(integer)`,
+`private.keep_deleted_catalog_schedule(uuid,uuid,text)` and
+`public.list_team_catalog_schedule_holds(uuid)` (members with `view`), the cron job
+`soty-catalog-schedule-holds` (every minute), and one seam in
+`private.claim_catalog_updater_items(text,integer,integer)`: the loop that deletes the item of a
+catalog that is not live hands the item's interval to the hold first. Needs 20261231931000
+(`private.end_catalog_round`). Idempotent; a seam that moved raises
+`CATALOG_CLAIM_SCHEDULE_HOLD_SEAM_MOVED`.
 Undo: `select cron.unschedule('soty-catalog-schedule-holds');` — holds then neither appear nor
-resume. To give the held schedules back before dropping anything, restore the trashed sources or
+resume; and in the body of `claim_catalog_updater_items` remove the two lines marked
+`20261231933000` and `, item.update_interval` from the `returning` above them, then run it as
+`create or replace`. To give the held schedules back before dropping anything, restore the trashed sources or
 re-insert the items by hand:
 `insert into public.team_catalog_updater_items (catalog_material_id, team_id, update_interval, next_run_at) select catalog_material_id, team_id, update_interval, clock_timestamp() + private.catalog_updater_interval(update_interval) from private.catalog_schedule_holds on conflict (catalog_material_id) do nothing;`
 followed by `select private.sync_catalog_updater(team_id)` for each team (a catalog still in the
