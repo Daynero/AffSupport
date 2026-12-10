@@ -1,5 +1,5 @@
 begin;
-select plan(46);
+select plan(48);
 
 -- 20261231974000: an R2 catalog of several video creatives adds products in the round that
 -- re-stitches them. The profile accepts «add products» while re-stitching is on; the round asks
@@ -286,11 +286,14 @@ select is(pg_temp.claim_round()->>'missed', 'true', 'yet the claim leaves the ro
 select pg_temp.age(interval '11 minutes');
 select is(private.defer_catalog_round_videos(10), 1, 'after ten minutes the deadline ends it');
 select is(pg_temp.round_end(), 'failed:AGENT_STALLED:COMPUTER_SILENT', 'failed: the computer is silent');
+select ok((pg_temp.changes()->>'_computerSeenAt')::timestamptz
+  between clock_timestamp() - interval '181 minutes' and clock_timestamp() - interval '179 minutes', 'for three hours');
 update private.team_recovery_delegations set revoked_at = clock_timestamp() where team_id = pg_temp.team();
 select is(pg_temp.open_round(), 'schedule/running', 'the next round opens with no background work in the space');
 select pg_temp.age(interval '11 minutes');
 select is(private.defer_catalog_round_videos(10), 1, 'the deadline ends it');
 select is(pg_temp.round_end(), 'failed:AGENT_REQUIRED:COMPUTER_SILENT', 'failed: background work is required');
+select ok(not (pg_temp.changes() ? '_computerSeenAt'), 'no computer was ever there to be seen');
 update private.team_recovery_delegations set revoked_at = null where team_id = pg_temp.team();
 
 -- 5. Its computer works and the time is over ------------------------------------------------------

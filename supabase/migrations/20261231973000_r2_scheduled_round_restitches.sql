@@ -200,12 +200,17 @@ returns uuid language sql stable security definer set search_path = '' as $$
 $$;
 
 -- When the round's computer last showed life: any of its member's computers
--- (20261231934500), or a beat of the round's work. Null when there is none.
+-- (20261231934500), or a beat of the round's work. With no computer the round could be handed
+-- to, the one last seen in the space. Null when there is none.
 create or replace function private.catalog_r2_round_computer_seen(p_catalog uuid)
 returns timestamptz language sql stable security definer set search_path = '' as $$
-  select greatest(
-    private.catalog_executor_last_seen(catalog.team_id, private.catalog_r2_round_member(p_catalog), null),
-    private.catalog_r2_round_beat(p_catalog))
+  select coalesce(
+    greatest(
+      private.catalog_executor_last_seen(catalog.team_id, private.catalog_r2_round_member(p_catalog), null),
+      private.catalog_r2_round_beat(p_catalog)),
+    (select max(private.catalog_executor_last_seen(d.team_id, d.actor_id, d.installation_id))
+       from private.team_recovery_delegations as d
+      where d.team_id = catalog.team_id and d.revoked_at is null))
   from public.team_product_catalogs as catalog where catalog.material_id = p_catalog;
 $$;
 
