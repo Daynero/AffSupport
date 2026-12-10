@@ -68,6 +68,14 @@ create function pg_temp.changes() returns jsonb language sql as $$ select coales
 create function pg_temp.age(p_by interval) returns void language sql as $$
   update public.team_catalog_update_attempts set started_at=started_at-p_by, ended_at=ended_at-p_by
   where catalog_material_id=pg_temp.catalog() $$;
+-- The catalog's last re-stitch is long ago and nothing is known of what it was made from: the
+-- next scheduled round may re-stitch (20261231977000; its own test is
+-- catalog-r2-scheduled-restitch-limits).
+create function pg_temp.forget_restitch() returns void language sql as $$
+  update public.team_catalog_update_attempts
+     set started_at=started_at-interval '25 hours', ended_at=ended_at-interval '25 hours',
+         actual_changes=actual_changes - '_restitchBasis'
+   where catalog_material_id=pg_temp.catalog() and result<>'running' $$;
 -- The schedule comes due and the cron opens the round.
 create function pg_temp.open_round() returns text language plpgsql as $$
 begin
@@ -244,6 +252,7 @@ select ok(not (pg_temp.changes() ? '_videoKeptReason'), 'and no word about a kep
 select is((pg_temp.swap()).state, 'confirmed', 'the swap is confirmed');
 
 -- 3. The computer falls silent: the video deadline ends the wait ----------------------------------
+select pg_temp.forget_restitch();
 select is(pg_temp.open_round(), 'schedule/running', 'the next scheduled round opens');
 select is(pg_temp.live(), 3::bigint, 'and asks for new sets');
 select pg_temp.computer_seen(interval '1 hour');
@@ -274,13 +283,20 @@ select is(private.defer_catalog_round_videos(10), 0, 'past ten minutes with a co
 select is(pg_temp.claim_round()->>'missed', 'true', 'and the claim leaves it alone');
 select pg_temp.age(interval '35 minutes');
 select is(private.defer_catalog_round_videos(10), 1, '45 minutes: it goes on without its videos');
-select ok(pg_temp.changes() ? '_videoDeferredAt' and not (pg_temp.changes() ? '_videoKeptReason'),
- 'with no word about the computer: it is there');
+select ok(pg_temp.changes() ? '_videoDeferredAt' and pg_temp.changes()->>'_videoKeptReason' = 'VIDEO_NOT_READY',
+ 'the videos were not ready in time; the computer is there');
+select ok(pg_temp.live() = 3 and (select bool_and(round_kept_at is not null) from private.space_catalog_variant_sets
+  where round_catalog_id = pg_temp.catalog() and catalog_material_id is null and state = 'preparing'),
+ 'so its sets stay in the making, kept for the next round');
 select is(pg_temp.end_plain(), 'partial:false', 'the round ends «partial»');
 select ok(pg_temp.note() is null, 'and the row says nothing of a silent computer');
+select is(private.close_catalog_r2_round_sets(), 0, 'the round is over');
+select is(pg_temp.live(), 3::bigint, 'and the kept sets are not closed with it');
 
 -- 5. A computer silent for two hours is not there -------------------------------------------------
 select pg_temp.computer_seen(interval '3 hours');
+select private.close_catalog_r2_round_sets();
+select is(pg_temp.live(), 0::bigint, 'the sets kept for it stop');
 select is(pg_temp.open_round(), 'schedule/running', 'the next scheduled round opens');
 select is(pg_temp.live(), 0::bigint, 'no set is asked of a computer silent for three hours');
 select is(pg_temp.changes()->>'_videoKeptReason', 'COMPUTER_SILENT', 'the attempt says so from the start');

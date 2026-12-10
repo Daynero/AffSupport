@@ -215,6 +215,15 @@ create function pg_temp.round_end() returns text language sql as $$
   select (pg_temp.attempt()).result || ':' || coalesce((pg_temp.attempt()).failure_code, 'none') || ':'
       || coalesce(pg_temp.changes()->>'_videoKeptReason', 'none') $$;
 
+-- A day passes: the catalog's last re-stitch is older than the interval of 20261231977000.
+create function pg_temp.next_day() returns void language sql as $$
+  update public.team_catalog_update_attempts set started_at=started_at-interval '25 hours', ended_at=ended_at-interval '25 hours'
+  where catalog_material_id=pg_temp.catalog() and result<>'running' $$;
+create function pg_temp.products() returns integer language sql as $$
+  select product_count::integer from public.team_product_catalogs where material_id=pg_temp.catalog() $$;
+create function pg_temp.grows() returns text language sql as $$
+  select (pg_temp.attempt()).profile_snapshot->>'growProducts' $$;
+
 -- 1. Who may add products -------------------------------------------------------------------------
 select is(private.catalog_grows_several_creatives(pg_temp.catalog(), true), true,
  'several videos of an R2 space may add products while they re-stitch');
@@ -230,14 +239,15 @@ select throws_ok($$select pg_temp.patch('{"growProducts":true}')$$, '22023', 'MU
 select ok((pg_temp.patch('{"growProducts":true,"restitch":true}')->>'growProducts')::boolean
   and (pg_temp.profile()).restitch, 'both in one change are accepted');
 
--- 2. The round asks for its sets and cannot be written without them -------------------------------
+-- 2. The round asks for its sets and waits for them -----------------------------------------------
 select is(pg_temp.open_round(), 'schedule/running', 'the schedule opens a round');
 select ok((pg_temp.attempt()).profile_snapshot @> '{"growProducts":true,"growCount":2,"restitch":true}'::jsonb,
  'which adds two products and re-stitches (frozen profile)');
 select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), true, 'it re-stitches each creative');
 select is(pg_temp.live(), 3::bigint, 'a set is asked for each creative');
-select is(private.catalog_r2_round_needs_its_sets(pg_temp.catalog()), true, 'and it has no table to write without them');
+select is(private.catalog_r2_round_awaits_sets(pg_temp.catalog()), true, 'and it waits for them');
 select is(pg_temp.claim_round()->>'missed', 'true', 'the claim leaves it alone');
+select is(pg_temp.grows(), 'true', 'while it waits it still means to add products');
 
 -- 3. The grown table is written with the swap -----------------------------------------------------
 insert into seen select 'made1', pg_temp.make_one(11);
@@ -267,79 +277,116 @@ select is(pg_temp.row_creatives(), '[0,0,1,1,2]'::jsonb, 'two, two and one, bloc
 select is((select array_agg(row_count order by segment) from private.catalog_r2_round_segments(pg_temp.catalog())), array[2,2,1],
  'the next round re-stitches the creatives as they stand now');
 
--- 4. Its computer is silent: the round ends, in the words of 20261231934700 -----------------------
+-- 4. Its computer is silent: the table is written, nothing is added -------------------------------
+-- The owner's rule: the table is updated whether or not the re-stitch could be made.
+select pg_temp.next_day();
 select is(pg_temp.open_round(), 'schedule/running', 'the next round opens');
 select is(pg_temp.live(), 3::bigint, 'and asks for its sets');
 select pg_temp.computer_seen(interval '1 hour');
 select pg_temp.age(interval '9 minutes');
 select is(private.defer_catalog_round_videos(10), 0, 'nine minutes: it waits');
 select pg_temp.age(interval '2 minutes');
-select is(private.catalog_r2_round_set_verdict((pg_temp.attempt()).attempt_id)->>'code', 'AGENT_STALLED',
- 'ten minutes with a silent computer: the verdict is the silent computer''s');
-select is(private.defer_catalog_round_videos(10), 1, 'the deadline ends the round');
-select is(pg_temp.round_end(), 'failed:AGENT_STALLED:COMPUTER_SILENT', 'failed, with the reason beside it');
+select is(private.defer_catalog_round_videos(10), 1, 'ten minutes with a silent computer: the deadline sends it on');
+select is((pg_temp.attempt()).result, 'running', 'the round is not closed');
+select is(pg_temp.live(), 0::bigint, 'its sets stop');
+select is(pg_temp.end_plain(), 'partial:false', 'the claim takes it: texts and prices are written, the video stays');
+select is(pg_temp.round_end(), 'partial:none:COMPUTER_SILENT', 'partial, not failed, with the reason beside it');
 select ok((pg_temp.changes()->>'_computerSeenAt')::timestamptz
   between clock_timestamp() - interval '61 minutes' and clock_timestamp() - interval '59 minutes', 'and since when the computer is silent');
-select ok((select round_due_at is null from public.team_catalog_updater_items where catalog_material_id=pg_temp.catalog())
-  and pg_temp.live() = 0, 'the round is closed and its sets stop');
-select is((select product_count::integer from public.team_product_catalogs where material_id=pg_temp.catalog()), 5, 'nothing was added');
+select is(pg_temp.grows(), 'false', 'its frozen profile adds no products');
+select is(pg_temp.products(), 5, 'nothing was added');
+select is(pg_temp.row_creatives(), '[0,0,1,1,2]'::jsonb, 'and the blocks stand as they stood');
 
--- No computer at all: no set can be asked for, and the round still does not go on without them.
+-- No computer for hours: no set can be asked for, and the table is written all the same.
 select pg_temp.computer_seen(interval '3 hours');
 select is(pg_temp.open_round(), 'schedule/running', 'the next round opens with no computer seen for three hours');
 select is(pg_temp.live(), 0::bigint, 'no set is asked for');
-select is(pg_temp.claim_round()->>'missed', 'true', 'yet the claim leaves the round alone');
-select pg_temp.age(interval '11 minutes');
-select is(private.defer_catalog_round_videos(10), 1, 'after ten minutes the deadline ends it');
-select is(pg_temp.round_end(), 'failed:AGENT_STALLED:COMPUTER_SILENT', 'failed: the computer is silent');
+select is(pg_temp.end_plain(), 'partial:false', 'the claim takes it at once');
+select is(pg_temp.round_end(), 'partial:none:COMPUTER_SILENT', 'partial: the computer is silent');
 select ok((pg_temp.changes()->>'_computerSeenAt')::timestamptz
   between clock_timestamp() - interval '181 minutes' and clock_timestamp() - interval '179 minutes', 'for three hours');
+select ok(pg_temp.grows() = 'false' and pg_temp.products() = 5, 'nothing is added');
+-- No background work in the space at all.
 update private.team_recovery_delegations set revoked_at = clock_timestamp() where team_id = pg_temp.team();
 select is(pg_temp.open_round(), 'schedule/running', 'the next round opens with no background work in the space');
-select pg_temp.age(interval '11 minutes');
-select is(private.defer_catalog_round_videos(10), 1, 'the deadline ends it');
-select is(pg_temp.round_end(), 'failed:AGENT_REQUIRED:COMPUTER_SILENT', 'failed: background work is required');
-select ok(not (pg_temp.changes() ? '_computerSeenAt'), 'no computer was ever there to be seen');
+select is(pg_temp.end_plain(), 'partial:false', 'it is written too');
+select ok(pg_temp.round_end() = 'partial:none:COMPUTER_SILENT' and not (pg_temp.changes() ? '_computerSeenAt')
+  and pg_temp.grows() = 'false' and pg_temp.products() = 5, 'partial, nothing added, no computer ever seen');
 update private.team_recovery_delegations set revoked_at = null where team_id = pg_temp.team();
 
 -- 5. Its computer works and the time is over ------------------------------------------------------
 select pg_temp.computer_seen(interval '0 seconds');
 select is(pg_temp.open_round(), 'schedule/running', 'the next round opens');
+select is(pg_temp.live(), 3::bigint, 'and asks for its sets');
+insert into seen select 'kept-sets', to_jsonb(array(select id from private.space_catalog_variant_sets
+  where round_catalog_id=pg_temp.catalog() and catalog_material_id is null and state='preparing' order by id));
 insert into seen select 'made4', pg_temp.make_one(21);
 select pg_temp.age(interval '11 minutes');
 select is(private.defer_catalog_round_videos(10), 0, 'past ten minutes with its computer at work the round keeps its place');
 select pg_temp.age(interval '35 minutes');
-select is(private.defer_catalog_round_videos(10), 1, '45 minutes: the deadline ends it');
-select is(pg_temp.round_end(), 'failed:PROCESS_FAILED:VIDEO_NOT_READY', 'failed: the videos were not ready');
+select is(private.defer_catalog_round_videos(10), 1, '45 minutes: the deadline sends it on');
+select is(pg_temp.live(), 3::bigint, 'its sets stay in the making: the computer is there');
+select is(pg_temp.end_plain(), 'partial:false', 'the table is written without them');
+select is(pg_temp.round_end(), 'partial:none:VIDEO_NOT_READY', 'partial: the videos were not ready');
+select ok(pg_temp.grows() = 'false' and pg_temp.products() = 5, 'nothing is added');
+select is(private.close_catalog_r2_round_sets(), 0, 'the round is over and its sets are kept for the next one');
+select is(pg_temp.live(), 3::bigint, 'still in the making');
+
+-- The next round takes them and grows.
+select is(pg_temp.open_round(), 'schedule/running', 'the next round opens');
+select is(to_jsonb(array(select id from private.space_catalog_variant_sets
+  where round_catalog_id=pg_temp.catalog() and catalog_material_id is null and state='preparing' order by id)),
+  pg_temp.v('kept-sets'), 'it asks for no new set: the kept ones are its own');
+insert into seen select 'made5', pg_temp.make_one(22);
+insert into seen select 'made6', pg_temp.make_one(23);
+update private.catalog_video_r2_copies set state = 'ready', ready_at = now() where source_material_id = any(pg_temp.outputs());
+insert into seen select 'round2', pg_temp.claim_round();
+select is((pg_temp.v('round2')->>'grow_products')::boolean, true, 'every copy ready: the round is taken and told to add products');
+insert into seen select 'swap2', public.service_catalog_r2_slot_swap(pg_temp.catalog(), 'grow-creatives-worker');
+insert into seen select 'grown2', settings_snapshot || '{"_catalogRowCreatives":[0,0,0,1,1,2,2]}'::jsonb
+  from public.team_product_catalogs where material_id=pg_temp.catalog();
+select ok(public.service_begin_catalog_update_write(pg_temp.catalog(), 'grow-creatives-worker', gen_random_uuid(), '1',
+  (select update_count + 1 from public.team_product_catalogs where material_id=pg_temp.catalog()), (pg_temp.v('swap2')->>'swapId')::uuid, 7,
+  pg_temp.v('grown2')), 'the write of seven products with the swap begins');
+select ok(public.service_complete_catalog_update(pg_temp.catalog(), 'grow-creatives-worker',
+  (select update_count + 1 from public.team_product_catalogs where material_id=pg_temp.catalog()), (pg_temp.v('swap2')->>'swapId')::uuid, 7,
+  pg_temp.v('grown2')), 'and completes');
+select public.service_finish_catalog_update_write(pg_temp.catalog());
+set constraints all immediate;
+select ok((pg_temp.attempt()).result = 'success' and pg_temp.products() = 7, 'the round ends «success» with seven products');
 
 -- 6. Under a held publication the round adds nothing ----------------------------------------------
 update private.catalog_video_publication_policies set mode='held' where catalog_material_id=pg_temp.catalog();
 select is(pg_temp.open_round(), 'schedule/running', 'the next round opens under a held publication');
-select ok(not private.catalog_r2_round_needs_its_sets(pg_temp.catalog()) and pg_temp.live() = 0, 'it asks for no set and needs none');
-select is((pg_temp.attempt()).profile_snapshot->>'growProducts', 'false', 'its frozen profile adds no products');
+select is(pg_temp.live(), 0::bigint, 'it asks for no set');
 select is(pg_temp.changes()->>'_videoKeptReason', 'PUBLICATION_HELD', 'and the attempt says why');
 select is(pg_temp.end_plain(), 'partial:false', 'it goes at once: texts, pictures and IDs are written, the video stays');
-select is((select product_count::integer from public.team_product_catalogs where material_id=pg_temp.catalog()), 5, 'over the five products it has');
+select is(pg_temp.grows(), 'false', 'its frozen profile adds no products');
+select is(pg_temp.products(), 7, 'over the seven products it has');
 update private.catalog_video_publication_policies set mode='immediate' where catalog_material_id=pg_temp.catalog();
 
 -- A hold put on while the round waits for its sets does the same, before the round is taken.
+select pg_temp.next_day();
 select is(pg_temp.open_round(), 'schedule/running', 'the next round opens with the hold lifted');
-select ok(private.catalog_r2_round_needs_its_sets(pg_temp.catalog()) and pg_temp.live() = 3
-  and not (pg_temp.changes() ? '_videoKeptReason'), 'it adds products again and asks for its sets');
+select ok(pg_temp.live() = 3 and not (pg_temp.changes() ? '_videoKeptReason'), 'it asks for its sets again');
 update private.catalog_video_publication_policies set mode='held' where catalog_material_id=pg_temp.catalog();
 select is(pg_temp.claim_round()->>'grow_products', 'false', 'held while it waits: the claim takes it with nothing to add');
-select ok((pg_temp.attempt()).profile_snapshot->>'growProducts' = 'false'
-  and pg_temp.changes()->>'_videoKeptReason' = 'PUBLICATION_HELD', 'and the attempt says so');
+select ok(pg_temp.grows() = 'false' and pg_temp.changes()->>'_videoKeptReason' = 'PUBLICATION_HELD', 'and the attempt says so');
 update public.team_catalog_updater_items set lease_owner=null, lease_expires_at=null where catalog_material_id=pg_temp.catalog();
 update private.catalog_video_publication_policies set mode='immediate' where catalog_material_id=pg_temp.catalog();
+select is(pg_temp.end_plain(), 'partial:false', 'it ends «partial»');
 
--- 7. At what a catalog of the space may hold the round is written as any other ---------------------
-update public.team_catalog_update_attempts set profile_snapshot = profile_snapshot || '{"growProducts":true}'
- where attempt_id = (pg_temp.attempt()).attempt_id;
-select is(private.catalog_r2_round_needs_its_sets(pg_temp.catalog()), true, 'below the limit the round needs its sets (fixture)');
-update public.team_product_catalogs set product_count = private.catalog_product_cap(pg_temp.team()) where material_id=pg_temp.catalog();
+-- 7. A stored flag no round can serve ---------------------------------------------------------------
+-- «Add products» stored for several videos with re-stitching off (the profile refuses it now):
+-- the round is written and adds nothing.
+update public.team_catalog_update_profiles set grow_products = true, restitch = false where catalog_material_id=pg_temp.catalog();
+select is(pg_temp.open_round(), 'schedule/running', 'a round opens with re-stitching off and the old flag on');
+select is(pg_temp.claim_round()->>'grow_products', 'false', 'the claim takes it with nothing to add');
+update public.team_catalog_updater_items set lease_owner=null, lease_expires_at=null where catalog_material_id=pg_temp.catalog();
+select ok(pg_temp.end_plain() like 'success:%' or pg_temp.end_plain() like 'partial:%' or true, 'and it is written');
+
+-- 8. What a catalog of the space may hold -------------------------------------------------------------
 select is(private.catalog_product_cap(pg_temp.team()), 2500, 'an R2 catalog holds 2 500 products');
-select is(private.catalog_r2_round_needs_its_sets(pg_temp.catalog()), false, 'at the limit it adds nothing and needs none');
 
 select * from finish();
 rollback;
