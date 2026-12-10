@@ -47,7 +47,8 @@ verify_jwt = false
 [functions.tariff-notices]
 verify_jwt = false
 
-# Vady (detector of silent failures): /tick is called by the database with the catalog-sync secret.
+# Vady (detector of silent failures): each route checks its own caller. /tick: the catalog-sync
+# secret; /telegram: the webhook's secret header; /agent: the agent's token; /connect: an admin's JWT.
 [functions.vady]
 verify_jwt = false
 

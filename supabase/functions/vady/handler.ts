@@ -1,12 +1,13 @@
 /**
- * Edge function `vady`. Routes: /tick (this phase); /telegram, /agent and /connect belong to phase 3
- * and are answered "not available" until their handlers are added to ROUTES.
+ * Edge function `vady`. Routes: /tick (the database's wake), /connect, /telegram and /agent
+ * (owner.ts).
  *
  * A tick takes up to five findings whose report is out of date, asks Claude for each (Haiku, then
  * Sonnet when it asks for it, the class demands it or confidence is low), and writes the answer
  * through the database. Without a key, over budget, or after a failed call the finding gets a
  * template line and the raw report instead; a failed call is tried again at the next tick, three
- * times at most. The key is never logged and never leaves index.ts.
+ * times at most. The key is never logged and never leaves index.ts. After the reports the tick sends
+ * what the owner is still to be told.
  */
 import { requireNamedWorkerSecret } from '../_shared/auth.ts';
 import {
@@ -16,6 +17,13 @@ import {
   type UsageRecord
 } from '../_shared/claude.ts';
 import { errorResponse, mapUnknownError, successResponse } from '../_shared/errors.ts';
+import {
+  agentRoute,
+  connectRoute,
+  deliver,
+  telegramRoute,
+  type OwnerDeps
+} from './owner.ts';
 import {
   MODELS,
   parseReport,
@@ -71,6 +79,8 @@ export interface VadyDeps {
   rpc: VadyRpc;
   dossier: (klass: string) => string | null;
   now: () => number;
+  /** The owner's chat, the agents and the admin's connect; absent, only /tick's reports exist. */
+  owner?: OwnerDeps;
   log?: (message: string, detail: Record<string, string | number | boolean | null>) => void;
 }
 
@@ -87,6 +97,8 @@ export interface TickSummary {
   escalated: number;
   failed: number;
   costUsd: number;
+  sent: number;
+  sendFailed: number;
 }
 
 const num = (value: unknown): number => {
@@ -107,10 +119,26 @@ export async function runTick(deps: VadyDeps): Promise<TickSummary> {
     templates: 0,
     escalated: 0,
     failed: 0,
-    costUsd: 0
+    costUsd: 0,
+    sent: 0,
+    sendFailed: 0
+  };
+  // Sending is claimed row by row in the database, so it is safe beside another tick.
+  const send = async () => {
+    if (!deps.owner) return;
+    try {
+      Object.assign(summary, await deliver(deps.owner, deps.log));
+    } catch (error) {
+      deps.log?.('vady delivery failed', {
+        reason: error instanceof Error ? error.message : 'unknown'
+      });
+    }
   };
   const begin = await deps.rpc.tickBegin(TICK_LIMIT);
-  if (begin.busy) return { ...summary, busy: true };
+  if (begin.busy) {
+    await send();
+    return { ...summary, busy: true };
+  }
   const started = deps.now();
   const cap = num(begin.cap_usd);
   let spent = num(begin.spent_usd);
@@ -215,6 +243,8 @@ export async function runTick(deps: VadyDeps): Promise<TickSummary> {
       if (tried && !answer) summary.failed += 1;
     }
   } finally {
+    // After the reports, so a new finding is sent with its line; also when a report failed.
+    await send();
     await deps.rpc
       .tickEnd({ ...summary, costUsd: Number(summary.costUsd.toFixed(6)) })
       .catch(() => undefined);
@@ -224,8 +254,20 @@ export async function runTick(deps: VadyDeps): Promise<TickSummary> {
 
 type Route = (request: Request, deps: VadyDeps) => Promise<Response>;
 
-/** Phase 3 adds '/telegram', '/agent' and '/connect' here, each with its own authentication. */
+const notAvailable = () =>
+  new Response(JSON.stringify({ ok: false, code: 'VADY_ROUTE_NOT_AVAILABLE' }), {
+    status: 404,
+    headers: { 'content-type': 'application/json' }
+  });
+
+/** Each route authenticates its own caller. */
 const ROUTES: Record<string, Route> = {
+  '/connect': async (request, deps) =>
+    deps.owner ? connectRoute(request, deps.owner) : notAvailable(),
+  '/telegram': async (request, deps) =>
+    deps.owner ? telegramRoute(request, deps.owner, deps.log) : notAvailable(),
+  '/agent': async (request, deps) =>
+    deps.owner ? agentRoute(request, deps.owner) : notAvailable(),
   '/tick': async (request, deps) => {
     // An empty string, never undefined: the helper's default would read the environment itself.
     await requireNamedWorkerSecret(request, deps.secret ?? '', 'x-catalog-sync-secret');
@@ -240,14 +282,11 @@ export function routeOf(request: Request): string {
 }
 
 export async function handleVadyRequest(request: Request, deps: VadyDeps): Promise<Response> {
-  const route = ROUTES[routeOf(request)];
-  if (!route) {
-    return new Response(JSON.stringify({ ok: false, code: 'VADY_ROUTE_NOT_AVAILABLE' }), {
-      status: 404,
-      headers: { 'content-type': 'application/json' }
-    });
-  }
-  if (request.method !== 'POST') {
+  const path = routeOf(request);
+  const route = ROUTES[path];
+  if (!route) return notAvailable();
+  // The browser's preflight is the connect route's own.
+  if (request.method !== 'POST' && path !== '/connect') {
     return new Response(JSON.stringify({ ok: false, code: 'INVALID_INPUT' }), {
       status: 405,
       headers: { 'content-type': 'application/json' }

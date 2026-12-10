@@ -366,7 +366,7 @@ describe('the route', () => {
     expect(h.saved).toHaveLength(1);
   });
 
-  it('leaves the phase 3 routes for later and refuses other methods', async () => {
+  it('has no owner routes without their wiring, and refuses other methods', async () => {
     const h = harness();
     for (const route of ['/telegram', '/agent', '/connect', '/nothing'])
       expect((await handleVadyRequest(post(route, SECRET), h.deps)).status).toBe(404);

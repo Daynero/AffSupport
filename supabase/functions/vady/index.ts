@@ -1,14 +1,19 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { PRODUCTION_SITE_ORIGIN } from '../../../packages/shared/dist/release.js';
+import { authorizeCaller, type CallerAuthClient } from '../_shared/auth.ts';
 import type { ClaudeClient } from '../_shared/claude.ts';
 import { createClaudeClient } from '../_shared/claude-sdk.ts';
 import { DOSSIERS } from './dossiers.ts';
 import { createFakeClient, isFakeMode } from './fake-provider.ts';
 import { handleVadyRequest, type VadyDeps, type VadyRpc } from './handler.ts';
+import type { OwnerDeps, OwnerRpc } from './owner.ts';
+import { createFakeTelegram, createTelegramTransport, webhookSecret } from './telegram.ts';
 
 /**
  * Wiring only. The key is `VADY_ANTHROPIC_API_KEY`, a secret of its own with its own spend limit;
- * the product's ANTHROPIC_API_KEY is not read here. `SOTY_VADY_PROVIDER=fake` (or fake-low,
- * fake-down, fake-refuse) replaces the model with a stand-in that needs no network.
+ * the product's ANTHROPIC_API_KEY is not read here. `VADY_TELEGRAM_BOT_TOKEN` is the bot's.
+ * `SOTY_VADY_PROVIDER=fake` (or fake-low, fake-down, fake-refuse) replaces the model and Telegram
+ * with stand-ins that need no network.
  */
 interface RpcResult {
   data: unknown;
@@ -18,22 +23,95 @@ interface RpcClient {
   rpc: (name: string, parameters: Record<string, unknown>) => Promise<RpcResult>;
 }
 
-function serviceClient(): RpcClient {
+function serviceClient(): RpcClient & CallerAuthClient {
   const url = Deno.env.get('SUPABASE_URL');
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   if (!url || !key) throw new Error('VADY_UNAVAILABLE');
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false }
-  }) as unknown as RpcClient;
+  }) as unknown as RpcClient & CallerAuthClient;
 }
 
-function rpcOf(client: () => RpcClient): VadyRpc {
-  const call = async (name: string, parameters: Record<string, unknown>) => {
+function caller(client: () => RpcClient) {
+  return async (name: string, parameters: Record<string, unknown>) => {
     const { data, error } = await client().rpc(name, parameters);
     // Only the function's name leaves: never the database's message.
     if (error) throw new Error(`VADY_RPC_${name}`);
     return data;
   };
+}
+
+function ownerRpcOf(client: () => RpcClient): OwnerRpc {
+  const call = caller(client);
+  return {
+    connectBegin: async codeHash =>
+      (await call('service_vady_connect_begin', { p_code_hash: codeHash })) as string,
+    connectRedeem: async (codeHash, chatId) =>
+      (await call('service_vady_connect_redeem', {
+        p_code_hash: codeHash,
+        p_chat_id: chatId
+      })) === true,
+    claimDelivery: async limit =>
+      (await call('service_vady_claim_delivery', { p_limit: limit })) as never,
+    deliveryDone: async input => {
+      await call('service_vady_delivery_done', {
+        p_kind: input.kind,
+        p_sent: input.sent,
+        p_finding: input.finding ?? null,
+        p_message_id: input.messageId ?? null
+      });
+    },
+    ownerAction: async (chatId, finding, to) =>
+      (await call('service_vady_owner_action', {
+        p_chat_id: chatId,
+        p_finding: finding,
+        p_to: to
+      })) as never,
+    agent: async input =>
+      (await call('service_vady_agent', {
+        p_token_sha256: input.tokenHash,
+        p_action: input.action,
+        p_finding: input.finding,
+        p_actor: input.actor,
+        p_sha: input.sha,
+        p_note: input.note
+      })) as never
+  };
+}
+
+/** The admin check is the database's own, asked with the caller's token. */
+async function isAdmin(request: Request, service: () => CallerAuthClient): Promise<boolean> {
+  const { jwt } = await authorizeCaller(request, service());
+  const url = Deno.env.get('SUPABASE_URL');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  if (!url || !anonKey) throw new Error('VADY_UNAVAILABLE');
+  const asCaller = createClient(url, anonKey, {
+    global: { headers: { authorization: `Bearer ${jwt}` } },
+    auth: { persistSession: false, autoRefreshToken: false }
+  }) as unknown as RpcClient;
+  const { data, error } = await asCaller.rpc('is_admin', {});
+  return !error && data === true;
+}
+
+async function telegramChannel(): Promise<OwnerDeps['telegram']> {
+  const token = Deno.env.get('VADY_TELEGRAM_BOT_TOKEN') ?? '';
+  if (isFakeMode(Deno.env.get('SOTY_VADY_PROVIDER'))) {
+    // Without a bot token the stand-in's webhook secret still derives from something secret.
+    const seed = token || `fake:${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''}`;
+    return {
+      transport: createFakeTelegram(line => console.log(line)),
+      webhookSecret: await webhookSecret(seed)
+    };
+  }
+  if (!token) return null;
+  return {
+    transport: createTelegramTransport(token),
+    webhookSecret: await webhookSecret(token)
+  };
+}
+
+function rpcOf(client: () => RpcClient): VadyRpc {
+  const call = caller(client);
   return {
     tickBegin: async limit => (await call('service_vady_tick_begin', { p_limit: limit })) as never,
     tickEnd: async detail => {
@@ -72,14 +150,22 @@ function provider(): { client: ClaudeClient | null; kind: VadyDeps['provider'] }
   return { client: null, kind: 'none' };
 }
 
-Deno.serve(request => {
-  let service: RpcClient | null = null;
+Deno.serve(async request => {
+  let service: (RpcClient & CallerAuthClient) | null = null;
+  const lazy = () => (service ??= serviceClient());
   const { client, kind } = provider();
   return handleVadyRequest(request, {
     secret: Deno.env.get('CATALOG_SYNC_SECRET'),
     client,
     provider: kind,
-    rpc: rpcOf(() => (service ??= serviceClient())),
+    rpc: rpcOf(lazy),
+    owner: {
+      rpc: ownerRpcOf(lazy),
+      telegram: await telegramChannel(),
+      isAdmin: incoming => isAdmin(incoming, lazy),
+      siteUrl: Deno.env.get('WISHLY_SITE_URL') || PRODUCTION_SITE_ORIGIN,
+      functionsUrl: `${(Deno.env.get('SUPABASE_URL') ?? '').replace(/\/+$/u, '')}/functions/v1`
+    },
     dossier: klass => DOSSIERS[klass] ?? null,
     now: () => Date.now(),
     log: (message, detail) => console.error(message, JSON.stringify(detail))
