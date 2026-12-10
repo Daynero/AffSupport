@@ -33,7 +33,8 @@
 --      `_videoKeptReason = 'VIDEO_NOT_READY'`, PROCESS_FAILED.
 -- 4. Under a publication a person holds the new video is forbidden, so such a round adds
 --    nothing: its frozen profile gets `growProducts: false` where the hold is noted
---    (20261231973000), and it ends «partial» with `_videoKeptReason = 'PUBLICATION_HELD'`.
+--    (20261231973000: when the sets are asked for, and before every claim), and it ends
+--    «partial» with `_videoKeptReason = 'PUBLICATION_HELD'`.
 --
 -- Either part alone is safe. An older worker refuses a swap that grows several creatives
 -- ('growth') and the round fails with MULTI_CREATIVE_UNSUPPORTED — but nobody can turn «add
@@ -202,7 +203,7 @@ returns void language sql security definer set search_path = '' as $$
   update public.team_catalog_update_attempts
      set profile_snapshot = profile_snapshot || '{"growProducts": false}'::jsonb
    where attempt_id = p_attempt and result = 'running'
-     and coalesce((profile_snapshot ->> 'growProducts')::boolean, false)
+     and profile_snapshot ->> 'growProducts' is distinct from 'false'
      and (select count(*) from private.catalog_r2_round_segments(p_catalog)) > 1;
 $$;
 revoke all on function private.keep_catalog_r2_round_count(uuid, uuid) from public, anon, authenticated, service_role;

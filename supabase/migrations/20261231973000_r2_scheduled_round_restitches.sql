@@ -65,7 +65,9 @@
 --    20261231934500 (`private.note_catalog_r2_round_video_kept`, called where the sets are asked
 --    for): `_videoKeptReason = 'PUBLICATION_HELD'`, or `'COMPUTER_SILENT'` with `_computerSeenAt`
 --    (absent when no computer of the space was ever seen). The note is taken back when the hold
---    is lifted or a computer comes back while the round is still open.
+--    is lifted or a computer comes back while the round is still open. A hold put on while the
+--    round waits is noted before the round is taken (`private.note_held_catalog_r2_rounds`, the
+--    first statement of `public.service_claim_catalog_updater_items`).
 --
 -- What stays: Drive spaces; a round with re-stitching off; a set with a variation out of attempts
 -- ends its round «failed» (20261231880000) whoever opened the round.
@@ -404,6 +406,42 @@ select private.patch_function_1231973(
   perform private.note_catalog_r2_round_video_kept(p_catalog);
   if not private.catalog_r2_round_sets_wanted(p_catalog) then return; end if;$repl$);
 
+-- A publication held after the round opened (its sets asked for, or not yet): the reason is
+-- written before the round is taken. One failing catalog does not hold the claim of the rest.
+create or replace function private.note_held_catalog_r2_rounds()
+returns void language plpgsql security definer set search_path = '' as $$
+declare held record;
+begin
+  for held in
+    select item.catalog_material_id
+    from public.team_catalog_updater_items as item
+    join public.team_catalog_update_profiles as profile on profile.catalog_material_id = item.catalog_material_id
+    join public.team_catalog_update_attempts as attempt
+      on attempt.catalog_material_id = item.catalog_material_id and attempt.round_due_at = item.round_due_at
+    where item.round_due_at is not null
+      and attempt.result = 'running'
+      and coalesce((attempt.profile_snapshot ->> 'restitch')::boolean, profile.restitch)
+      and not coalesce(attempt.actual_changes ? '_videoDeferredAt', false)
+      and exists (select 1 from private.catalog_video_publication_policies as policy
+                  where policy.catalog_material_id = item.catalog_material_id and policy.mode = 'held')
+      and private.space_is_r2(item.team_id)
+  loop
+    begin
+      perform private.note_catalog_r2_round_video_kept(held.catalog_material_id);
+    exception when others then
+      perform private.note_settle_row_failure('catalog_r2_round_held_note', held.catalog_material_id, sqlstate, sqlerrm);
+    end;
+  end loop;
+end;
+$$;
+
+select private.patch_function_1231973(
+  'public.service_claim_catalog_updater_items(text,integer,integer)'::regprocedure,
+  $find$  select item.catalog_material_id, item.team_id, item.attempts,$find$,
+  $repl$  -- 20261231973000: a publication held after an R2 round opened is noted before the claim.
+  select private.note_held_catalog_r2_rounds();
+  select item.catalog_material_id, item.team_id, item.attempts,$repl$);
+
 -- 6. A scheduled round asks for its sets when it opens -----------------------------------------------
 
 create or replace function private.open_catalog_r2_round_sets(p_team uuid)
@@ -453,6 +491,7 @@ revoke all on function private.cancel_catalog_r2_round_sets(uuid) from public, a
 revoke all on function private.defer_catalog_r2_round_videos(integer) from public, anon, authenticated, service_role;
 revoke all on function private.note_catalog_r2_round_video_kept(uuid) from public, anon, authenticated, service_role;
 revoke all on function private.open_catalog_r2_round_sets(uuid) from public, anon, authenticated, service_role;
+revoke all on function private.note_held_catalog_r2_rounds() from public, anon, authenticated, service_role;
 
 drop function private.patch_function_1231973(regprocedure, text, text);
 

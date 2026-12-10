@@ -1,5 +1,5 @@
 begin;
-select plan(57);
+select plan(60);
 
 -- 20261231973000: a scheduled round of an R2 catalog re-stitches its videos as a person's round
 -- does. It asks for a set per creative when it opens, the claim leaves it alone while the member's
@@ -295,6 +295,14 @@ update private.catalog_video_publication_policies set mode='immediate' where cat
 select private.sync_catalog_updater(pg_temp.team());
 select is(pg_temp.live(), 3::bigint, 'the hold lifted while the round is open: its sets are asked for');
 select ok(not (pg_temp.changes() ? '_videoKeptReason'), 'and the note is taken back');
+-- A hold put on while the round waits for its sets is noted before the round is taken.
+update private.catalog_video_publication_policies set mode='held' where catalog_material_id=pg_temp.catalog();
+select is(pg_temp.claim_round()->>'catalog_material_id', pg_temp.catalog()::text, 'held while it waits: the round goes at once');
+select is(pg_temp.changes()->>'_videoKeptReason', 'PUBLICATION_HELD', 'and the attempt says why');
+update public.team_catalog_updater_items set lease_owner=null, lease_expires_at=null where catalog_material_id=pg_temp.catalog();
+update private.catalog_video_publication_policies set mode='immediate' where catalog_material_id=pg_temp.catalog();
+select private.sync_catalog_updater(pg_temp.team());
+select ok(pg_temp.live() = 3 and not (pg_temp.changes() ? '_videoKeptReason'), 'the hold lifted again: the sets stand and the note is gone');
 
 -- 7. A person's round is not sent off at 30 minutes while its computer works ----------------------
 update public.team_catalog_update_attempts set trigger_kind='manual' where attempt_id=(pg_temp.attempt()).attempt_id;

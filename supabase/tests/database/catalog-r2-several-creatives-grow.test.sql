@@ -1,5 +1,5 @@
 begin;
-select plan(48);
+select plan(51);
 
 -- 20261231974000: an R2 catalog of several video creatives adds products in the round that
 -- re-stitches them. The profile accepts «add products» while re-stitching is on; the round asks
@@ -313,6 +313,19 @@ select ok(not private.catalog_r2_round_needs_its_sets(pg_temp.catalog()) and pg_
 select is((pg_temp.attempt()).profile_snapshot->>'growProducts', 'false', 'its frozen profile adds no products');
 select is(pg_temp.changes()->>'_videoKeptReason', 'PUBLICATION_HELD', 'and the attempt says why');
 select is(pg_temp.claim_round()->>'grow_products', 'false', 'the claim takes it at once, with nothing to add');
+update public.team_catalog_updater_items set lease_owner=null, lease_expires_at=null where catalog_material_id=pg_temp.catalog();
+update private.catalog_video_publication_policies set mode='immediate' where catalog_material_id=pg_temp.catalog();
+
+-- A hold put on while the round waits for its sets does the same, before the round is taken.
+update public.team_catalog_update_attempts set profile_snapshot = profile_snapshot || '{"growProducts":true}'
+ where attempt_id = (pg_temp.attempt()).attempt_id;
+select private.sync_catalog_updater(pg_temp.team());
+select ok(private.catalog_r2_round_needs_its_sets(pg_temp.catalog()) and pg_temp.live() = 3
+  and not (pg_temp.changes() ? '_videoKeptReason'), 'a round that adds products and is not held asks for its sets (fixture)');
+update private.catalog_video_publication_policies set mode='held' where catalog_material_id=pg_temp.catalog();
+select is(pg_temp.claim_round()->>'grow_products', 'false', 'held while it waits: the claim takes it with nothing to add');
+select ok((pg_temp.attempt()).profile_snapshot->>'growProducts' = 'false'
+  and pg_temp.changes()->>'_videoKeptReason' = 'PUBLICATION_HELD', 'and the attempt says so');
 update public.team_catalog_updater_items set lease_owner=null, lease_expires_at=null where catalog_material_id=pg_temp.catalog();
 update private.catalog_video_publication_policies set mode='immediate' where catalog_material_id=pg_temp.catalog();
 
