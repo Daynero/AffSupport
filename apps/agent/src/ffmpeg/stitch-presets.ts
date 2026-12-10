@@ -500,6 +500,99 @@ export function bodyAudioArgs(bitrateKbps: number | null | undefined): string[] 
   return ['-c:a', 'aac', '-b:a', `${Math.max(128, Math.round(bitrateKbps ?? 128))}k`];
 }
 
+export interface BodySoundOptions {
+  /** The prepared body. Never the output: a prepared body can be a link into the cache. */
+  input: string;
+  output: string;
+  /** What the sound becomes: AAC-LC at this rate, mono (1) or stereo (anything else). */
+  sampleRate: number;
+  channels: number;
+  audioBitrateKbps?: number | null;
+  videoTimescale: number;
+}
+
+/** The muxing half every rebuilt body shares, so its picture lands where the copy put it. */
+function bodySoundOutputArgs(options: BodySoundOptions): string[] {
+  if (!(options.sampleRate > 0)) throw new StitchArgumentError('BODY_SOUND_RATE_INVALID');
+  return [
+    ...bodyAudioArgs(options.audioBitrateKbps),
+    '-profile:a',
+    'aac_low',
+    '-ar',
+    String(options.sampleRate),
+    '-ac',
+    String(options.channels === 1 ? 1 : 2),
+    '-video_track_timescale',
+    String(options.videoTimescale),
+    ...MOVIE_TIMESCALE,
+    '-avoid_negative_ts',
+    'make_zero',
+    '-muxdelay',
+    '0',
+    '-muxpreload',
+    '0',
+    options.output
+  ];
+}
+
+/**
+ * The body again, with its sound rebuilt as plain AAC-LC and its picture copied.
+ *
+ * For a body whose sound cannot share a track with our silence as it is — 5.1, another codec,
+ * another AAC object type (see `audio-normalize.ts`). Only the first video and the first audio
+ * stream go through: those are the two the join carries.
+ *
+ * `skipSamples` drops that many decoded samples from the front. A body our own encoder made
+ * opens with one frame of encoder delay, and encoding it again would put a second one in front
+ * of it: the sound would stay where it is against the picture, but the body would begin a
+ * frame earlier and the join would hold the screen before it that much longer.
+ */
+export function buildBodySoundArgs(options: BodySoundOptions & { skipSamples?: number }): string[] {
+  const skip = options.skipSamples ?? 0;
+  if (!Number.isInteger(skip) || skip < 0) throw new StitchArgumentError('BODY_SOUND_SKIP_INVALID');
+  return [
+    ...BASE,
+    '-i',
+    options.input,
+    '-map',
+    '0:v:0',
+    '-map',
+    '0:a:0',
+    '-c:v',
+    'copy',
+    ...(skip > 0 ? ['-af', `atrim=start_sample=${skip}`] : []),
+    ...bodySoundOutputArgs(options)
+  ];
+}
+
+/**
+ * The body again, with silence for exactly as long as its picture lasts.
+ *
+ * For a body that has no sound between screens that do: the joined track would otherwise stop
+ * where the body begins. The silence is given its length at the source (`d=`), never by `-t` or
+ * `-shortest`, which would also be a limit on the copied picture.
+ */
+export function buildBodySilenceArgs(options: BodySoundOptions & { seconds: number }): string[] {
+  if (!(options.seconds > 0)) throw new StitchArgumentError('BODY_SILENCE_LENGTH_INVALID');
+  const layout = options.channels === 1 ? 'mono' : 'stereo';
+  return [
+    ...BASE,
+    '-i',
+    options.input,
+    '-f',
+    'lavfi',
+    '-i',
+    `anullsrc=r=${options.sampleRate}:cl=${layout}:d=${decimal(options.seconds)}`,
+    '-map',
+    '0:v:0',
+    '-map',
+    '1:a:0',
+    '-c:v',
+    'copy',
+    ...bodySoundOutputArgs(options)
+  ];
+}
+
 /**
  * The one bounded exception to "never re-encode": the stretch between a cut point that is
  * not on a keyframe and the next keyframe.
