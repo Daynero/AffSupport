@@ -10089,6 +10089,10 @@ export type GeneratedDatabase = {
       };
       reset_share_preference: { Args: { p_team: string }; Returns: boolean };
       resolve_launch_selection: { Args: { p_config: Json; p_team: string }; Returns: Json };
+      restitch_pool_refused: {
+        Args: { p_refused: Json; p_scope: string; p_slot: string; p_team: string };
+        Returns: Json;
+      };
       resume_team_catalog_updater: { Args: { p_team: string }; Returns: boolean };
       retire_team_recovery_installation: { Args: { p_installation: string }; Returns: number };
       retire_team_recovery_installation_observed: {
