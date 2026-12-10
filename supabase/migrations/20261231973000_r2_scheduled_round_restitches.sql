@@ -283,13 +283,17 @@ $$;
 -- A set the deadline left in the making for the next round of its catalog.
 alter table private.space_catalog_variant_sets add column if not exists round_kept_at timestamptz;
 
--- Such a set is still worth keeping: its computer shows life and the catalog keeps a schedule.
+-- Such a set is still worth keeping: its computer shows life, and its catalog is there, keeps a
+-- schedule and still re-stitches.
 create or replace function private.catalog_r2_round_set_kept(p_set uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1
     from private.space_catalog_variant_sets as variant_set
     join public.team_catalog_updater_items as item on item.catalog_material_id = variant_set.round_catalog_id
+    join public.team_materials as catalog on catalog.id = item.catalog_material_id and catalog.lifecycle = 'active'
+    join public.team_catalog_update_profiles as profile
+      on profile.catalog_material_id = item.catalog_material_id and profile.restitch
     where variant_set.id = p_set and variant_set.round_kept_at is not null
       and variant_set.catalog_material_id is null and variant_set.state = 'preparing'
       and item.update_interval is not null

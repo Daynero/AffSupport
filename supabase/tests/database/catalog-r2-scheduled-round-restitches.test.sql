@@ -1,5 +1,5 @@
 begin;
-select plan(64);
+select plan(66);
 
 -- 20261231973000: a scheduled round of an R2 catalog re-stitches its videos as a person's round
 -- does. It asks for a set per creative when it opens, the claim leaves it alone while the member's
@@ -292,6 +292,15 @@ select is(pg_temp.end_plain(), 'partial:false', 'the round ends «partial»');
 select ok(pg_temp.note() is null, 'and the row says nothing of a silent computer');
 select is(private.close_catalog_r2_round_sets(), 0, 'the round is over');
 select is(pg_temp.live(), 3::bigint, 'and the kept sets are not closed with it');
+-- A kept set is kept only for a catalog that still re-stitches.
+update public.team_catalog_update_profiles set restitch = false where catalog_material_id = pg_temp.catalog();
+select is((select bool_or(private.catalog_r2_round_set_kept(variant_set.id)) from private.space_catalog_variant_sets as variant_set
+  where variant_set.round_catalog_id = pg_temp.catalog() and variant_set.state = 'preparing'), false,
+ 're-stitching turned off: nothing keeps them');
+update public.team_catalog_update_profiles set restitch = true where catalog_material_id = pg_temp.catalog();
+select is((select bool_and(private.catalog_r2_round_set_kept(variant_set.id)) from private.space_catalog_variant_sets as variant_set
+  where variant_set.round_catalog_id = pg_temp.catalog() and variant_set.state = 'preparing'), true,
+ 'turned on again: they are kept');
 
 -- 5. A computer silent for two hours is not there -------------------------------------------------
 select pg_temp.computer_seen(interval '3 hours');
