@@ -3,10 +3,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { SpaceStorageSummary, StorageHealth } from '@video-compressor/shared';
-import {
-  clearSpaceStorageCaches,
-  rememberSpaceBackend
-} from '../apps/web/src/api/space-storage';
+import { clearSpaceStorageCaches, rememberSpaceBackend } from '../apps/web/src/api/space-storage';
 import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/AgentContext';
 import type { CatalogUpdaterState } from '../apps/web/src/api/team';
 import { ToastProvider } from '../apps/web/src/components/toast';
@@ -250,14 +247,14 @@ describe('the storage row of an R2 space', () => {
     reservedBytes: 0n,
     revision: 1,
     poolBytes: 0n,
-    segments: (['materials', 'catalogs', 'process', 'attachments', 'versions', 'trash'] as const).map(
-      (category, index) => ({
-        category,
-        bytes: index < 3 ? 40_000_000n : 0n,
-        objects: 1,
-        sharedBytes: 0n
-      })
-    )
+    segments: (
+      ['materials', 'catalogs', 'process', 'attachments', 'versions', 'trash'] as const
+    ).map((category, index) => ({
+      category,
+      bytes: index < 3 ? 40_000_000n : 0n,
+      objects: 1,
+      sharedBytes: 0n
+    }))
   };
 
   afterEach(() => clearSpaceStorageCaches());
