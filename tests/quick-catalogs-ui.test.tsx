@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   cancel: vi.fn(),
   read: vi.fn(),
   cancelRow: vi.fn(),
+  retryRow: vi.fn(),
   list: vi.fn()
 }));
 vi.mock('../apps/web/src/api/quick-catalogs', () => ({ quickCatalogApi: api }));
@@ -105,6 +106,7 @@ beforeEach(() => {
   api.cancel.mockReset();
   api.read.mockReset();
   api.cancelRow.mockReset();
+  api.retryRow.mockReset();
   api.list.mockReset();
   names.nameTemplates.mockReset();
   names.nameTemplates.mockResolvedValue(null);
@@ -428,6 +430,39 @@ it('says a row was stopped by a week of silence, not cancelled by the person', a
   renderCatalogs();
   expect(await screen.findByText('Stopped: 7 days without your computer')).toBeTruthy();
   expect(screen.getAllByText('Canceled')).toHaveLength(1);
+});
+
+it('a row stopped for a silent computer says so and is taken up again by Retry', async () => {
+  localStorage.setItem(storageKey, KEY);
+  const row = { catalogId: null, name: null, url: null };
+  const receipt = {
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      { ...row, ordinal: 1, state: 'failed', errorCode: 'AGENT_REQUIRED', retry: true },
+      { ...row, ordinal: 2, state: 'failed', errorCode: 'AGENT_REQUIRED' }
+    ]
+  };
+  const retried = {
+    ...receipt,
+    rows: [{ ...row, ordinal: 1, state: 'pending', errorCode: null }, receipt.rows[1]]
+  };
+  api.read.mockResolvedValue(receipt);
+  api.retryRow.mockResolvedValue(retried);
+  renderCatalogs();
+  expect(await screen.findByText('Failed — your computer is not answering.')).toBeTruthy();
+  // Only the row the server offers it for: the other failed for a reason Retry does not mend.
+  const retry = screen.getAllByRole('button', { name: 'Repeat' });
+  expect(retry).toHaveLength(1);
+  // The row is being made again, so the page reads the batch again.
+  api.read.mockResolvedValue(retried);
+  fireEvent.click(retry[0]!);
+  await waitFor(() => expect(api.retryRow).toHaveBeenCalledWith(TEAM, ACTOR, KEY, 1));
+  await waitFor(() =>
+    expect(screen.queryByText('Failed — your computer is not answering.')).toBeNull()
+  );
+  expect(screen.queryByRole('button', { name: 'Repeat' })).toBeNull();
 });
 
 it('a row says the stage the server names, and reads as before without one', () => {

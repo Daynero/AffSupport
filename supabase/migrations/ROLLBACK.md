@@ -5352,3 +5352,22 @@ videos wait for their computer up to a week). Undo, which restores that decision
 `create or replace function private.unclaimed_creation_video_origins() returns text[] language sql stable set search_path = '' as $$ select array['standalone']::text[] $$;`
 Launches already stopped stay `interrupted` with AGENT_REQUIRED and can be retried; quick-catalog
 rows already ended stay `failed`.
+
+## 20261231939600 — a launch's and a quick catalog's videos close after thirty silent minutes
+
+Replaces 20261231939500: `private.unclaimed_creation_video_origins()` answers `{standalone}` again.
+Adds the column `private.creation_closures.reopened_at`, the functions
+`private.creation_videos_silence()`, `private.creation_retry_keep()`,
+`private.creation_videos_quiet_since(uuid)`, `private.stop_quick_creation_wait(uuid, text)`,
+`private.close_silent_creation_videos(integer)` and `public.retry_quick_catalog_row(uuid, uuid, integer, uuid)`,
+the cron job `soty-creation-videos-silent` (every five minutes), and two seams: the `retry` key of
+`private.quick_catalog_receipt(uuid)` and the «kept for a week» check of
+`private.creation_close_plan(uuid, text)`. Undo, in this order:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-creation-videos-silent';` —
+with the job gone nothing is closed for silence any more, and launches and quick catalogs wait for
+their computer up to a week as before (20261230670000). The rest may stay; to remove it, take
+`pg_get_functiondef` of the two seamed functions, cut the `'retry', … ,` key and the
+`if v_row_state = 'failed' and exists (… creation_retry_keep …) then return null; end if;` block,
+run each as `create or replace`, then drop the six functions and the column. Launches already
+stopped stay `interrupted` with AGENT_REQUIRED and can be retried; quick-catalog rows already
+stopped stay `failed`, and without `retry_quick_catalog_row` they are started over as a new batch.

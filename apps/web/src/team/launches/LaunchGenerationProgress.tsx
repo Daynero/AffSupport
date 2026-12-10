@@ -200,7 +200,11 @@ export function LaunchGenerationProgress({
       ? t('launchesProgressSourceChanged')
       : code === 'TOO_LARGE' && method === 'catalog' && space
         ? t('launchesProgressCatalogVideoTooLarge')
-        : teamErrorMessage(code, t, space ? 'r2' : workspace?.activeTeam?.storageBackend);
+        : // The server stopped the videos after thirty minutes without the computer that makes
+          // them (20261231939600): what was made stays, and Retry takes it up.
+          code === 'AGENT_REQUIRED' && canonicalTerminalCause && method === 'catalog' && space
+          ? t('computerNoAnswer')
+          : teamErrorMessage(code, t, space ? 'r2' : workspace?.activeTeam?.storageBackend);
   const needsAttention =
     !recovering &&
     Boolean(

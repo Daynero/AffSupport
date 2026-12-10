@@ -786,6 +786,7 @@ export const en = {
   computerSilent:
     'Your computer has not answered for over 30 minutes. Open Soty on it — nothing made is lost, and we carry on by ourselves.',
   computerStoppedTitle: 'Stopped: 7 days without your computer',
+  computerNoAnswer: 'Failed — your computer is not answering.',
   computerWaitRow: 'Waiting for your computer · video {done} of {total}',
   quickCatalogPasteHint: 'Paste several links at once: one catalog for each.',
   quickCatalogSplitHint: 'Each creative becomes its own catalog with the same link',

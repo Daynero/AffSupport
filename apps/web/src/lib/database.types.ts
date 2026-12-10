@@ -9041,6 +9041,15 @@ export type GeneratedDatabase = {
         };
         Returns: Json;
       };
+      retry_quick_catalog_row: {
+        Args: {
+          p_team: string;
+          p_attempt_key: string;
+          p_ordinal: number;
+          p_expected_actor: string;
+        };
+        Returns: Json;
+      };
       list_quick_catalog_attempts: {
         Args: {
           p_team: string;
