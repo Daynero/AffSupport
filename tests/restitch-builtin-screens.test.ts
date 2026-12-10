@@ -142,7 +142,8 @@ describe('the delegate with standard pictures', () => {
       teamId: '30000000-0000-4000-8000-0000000000ee',
       workspace: directory,
       sourceFile: path.join(directory, 'source.mp4'),
-      sourceSizeBytes: 1,
+      // The size the stored record below names: a record about other bytes is not used.
+      sourceSizeBytes: 1_000,
       sourceVersion: '7',
       sourceChecksum: null,
       options,

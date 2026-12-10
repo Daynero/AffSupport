@@ -5653,6 +5653,21 @@ picture the computer refused holds the round's variations for an hour a time aga
 ends «partial» after half an hour with no reason. Variations already failed this way stay failed
 (attempt 3); released leases stay released.
 
+## 20261231945000 — a preparation record is kept only when it describes its own video
+
+Adds the trigger function `private.restitch_prep_describes_material()` and the trigger
+`restitch_prep_describes_material` (before insert, before update of `source_profile` or
+`drive_version`) on `public.team_material_restitch_prep`: a row whose profile names another byte
+count than its material has (the committed R2 object, else `team_materials.size_bytes`) is not
+written, and a warning `RESTITCH_PREP_OTHER_FILE` names the material. Rows without a profile,
+profiles without `sizeBytes` and materials of unknown size are written as before. No row is
+changed or removed by the migration. Undo:
+`drop trigger restitch_prep_describes_material on public.team_material_restitch_prep;` then
+`drop function private.restitch_prep_describes_material();`. Not advised while agents before
+1.8.2 are installed: two of their re-stitches running at once again store one video's profile as
+another's, and every background re-stitch of that video then fails (STITCH_AUDIO_MISMATCH) or
+hangs. Records written while the trigger was on stay valid.
+
 ## 20261231948000 — a run that failed on the computer is reported, not left open
 
 Patches one fragment of `private.service_team_recovery_before_automatic(text,bytea,jsonb)` (the
