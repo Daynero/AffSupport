@@ -4,10 +4,6 @@ import {
   catalogForegroundScope
 } from './catalog-video-foreground-client';
 import type { CatalogForegroundExecutor } from './catalog-video-foreground';
-import {
-  isCatalogUpdaterVariantsSnapshot,
-  type CatalogUpdaterVariantsSnapshot
-} from './catalog-updater-variants';
 import { parseCatalogManagerRuntime, type CatalogManagerRuntime } from './catalog-manager-runtime';
 import {
   parseCatalogVideoRowProgress,
@@ -4184,100 +4180,6 @@ export const teamApi = {
       canRestitch: row.canRestitch,
       backgroundExecutor: row.backgroundExecutor
     };
-  },
-
-  async startCatalogUpdaterVariants(
-    input: {
-      teamId: string;
-      catalogMaterialId: string;
-      sourceMaterialId?: string;
-      requestId: string;
-      requestedCount: number;
-      profileVersion: number;
-      expectedExecutorId?: string;
-      foregroundExecutor?: CatalogForegroundExecutor;
-    },
-    options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot> {
-    const current = catalogForegroundScope(options?.signal);
-    const run = (foregroundExecutor: CatalogForegroundExecutor | undefined) => {
-      current();
-      return invokeTeamFunction(
-        'drive-ops/updater/variants',
-        {
-          ...input,
-          ...(foregroundExecutor ? { foregroundExecutor, expectedExecutorId: undefined } : {}),
-          expectedActorId: catalogMutationActor()
-        },
-        isCatalogUpdaterVariantsSnapshot,
-        { signal: options?.signal }
-      );
-    };
-    const result = input.sourceMaterialId
-      ? await catalogForeground.admit(
-          {
-            kind: 'updater',
-            teamId: input.teamId,
-            sourceMaterialId: input.sourceMaterialId!,
-            catalogMaterialId: input.catalogMaterialId,
-            requestId: input.requestId,
-            profileVersion: input.profileVersion
-          },
-          run,
-          options?.signal,
-          input.foregroundExecutor
-        )
-      : await run(undefined);
-
-    return attachCatalogForeground(input.teamId, result, current, options?.signal);
-  },
-  async resumeCatalogUpdaterVariants(
-    teamId: string,
-    catalogMaterialId: string,
-    requestId: string,
-    options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot> {
-    const current = catalogForegroundScope(options?.signal);
-    current();
-    const result = await invokeTeamFunction(
-      'drive-ops/updater/variants/resume',
-      { teamId, catalogMaterialId, requestId, expectedActorId: catalogMutationActor() },
-      isCatalogUpdaterVariantsSnapshot,
-      { signal: options?.signal }
-    );
-
-    return attachCatalogForeground(teamId, result, current, options?.signal);
-  },
-  async readCatalogUpdaterVariants(
-    teamId: string,
-    catalogMaterialId: string,
-    requestId?: string,
-    options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot | null> {
-    const current = catalogForegroundScope(options?.signal);
-    current();
-    const result = await invokeTeamFunction(
-      'drive-ops/updater/variants/read',
-      { teamId, catalogMaterialId, requestId, expectedActorId: catalogMutationActor() },
-      (value): value is CatalogUpdaterVariantsSnapshot | null =>
-        value === null || isCatalogUpdaterVariantsSnapshot(value),
-      { signal: options?.signal }
-    );
-
-    return attachCatalogForeground(teamId, result, current, options?.signal);
-  },
-  async cancelCatalogUpdaterVariants(
-    teamId: string,
-    catalogMaterialId: string,
-    requestId: string,
-    options?: { signal?: AbortSignal }
-  ): Promise<CatalogUpdaterVariantsSnapshot> {
-    return invokeTeamFunction(
-      'drive-ops/updater/variants/cancel',
-      { teamId, catalogMaterialId, requestId, expectedActorId: catalogMutationActor() },
-      isCatalogUpdaterVariantsSnapshot,
-      { signal: options?.signal }
-    );
   },
 
   async resumeProductCatalogVideo(

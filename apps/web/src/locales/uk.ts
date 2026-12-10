@@ -118,9 +118,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Каталог створено з порожніми відеополями; підготовка відео та публікація виконуються окремо.',
   catalogVideoGenerationCanceled: 'Створення відео скасовано. Створений каталог збережено.',
   catalogVideoResume: 'Продовжити створення каталогу',
-  catalogVideoCreateVariations: 'Створити варіації відео',
-  catalogVideoVariationsReady:
-    'Усі {total} відео готові. Для публікації в каталозі потрібне окреме підтверджене оновлення.',
   catalogVideoCancel: 'Скасувати створення відео',
   catalogVideoCountFuture:
     'Використовується, коли перезашивку ввімкнено. Поточний запуск зберігає свою кількість відео.',

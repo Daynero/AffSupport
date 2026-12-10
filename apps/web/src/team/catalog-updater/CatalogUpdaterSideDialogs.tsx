@@ -9,14 +9,13 @@ import { LazyCatalogRenameDialog } from '../product-catalog/LazyCatalogRenameDia
 import { LazyCatalogVideoReplacementDialog } from '../product-catalog/LazyCatalogVideoReplacementDialog';
 import { ProductCatalogMenuDialog } from '../product-catalog/ProductCatalogMenuDialog';
 import type { useCatalogVideoR2Team } from '../product-catalog/useCatalogVideoR2Team';
-import { CatalogVideoVariationsDialog } from './CatalogVideoVariationsDialog';
 import type { useCatalogInlineChanges } from './useCatalogInlineChanges';
 import type { useCatalogRegistry } from './useCatalogUpdater';
 
 type Setter<T> = Dispatch<SetStateAction<T>>;
 
 /**
- * The manager's smaller windows — replacing a video, renaming, video variations, publication,
+ * The manager's smaller windows — replacing a video, renaming, publication,
  * the video's own catalogs, and the three questions it asks (discard a draft, run what can be
  * run, delete) — out of the dialog (070, T056).
  */
@@ -44,8 +43,6 @@ export interface CatalogUpdaterSideDialogsProps {
   excludedRuns: string[] | null;
   setExcludedRuns: Setter<string[] | null>;
   updateNow: (ids: string[]) => void;
-  videoVariationsRow: CatalogRegistryRow | null;
-  setVideoVariationsRow: Setter<CatalogRegistryRow | null>;
   publicationCatalogId: string | null;
   setPublicationCatalogId: Setter<string | null>;
   videoCatalogsRow: CatalogRegistryRow | null;
@@ -81,13 +78,11 @@ export function CatalogUpdaterSideDialogs({
   setRenameRow,
   setReplaceVideoCatalogId,
   setVideoCatalogsRow,
-  setVideoVariationsRow,
   teamId,
   updateNow,
   clockOffsetMs,
   videoCatalogsRow,
-  videoR2,
-  videoVariationsRow
+  videoR2
 }: CatalogUpdaterSideDialogsProps) {
   const { t, language } = useI18n();
   // A space on Soty storage deletes a catalog at once and for good (owner, 2026-12-05): its
@@ -175,14 +170,6 @@ export function CatalogUpdaterSideDialogs({
             setExcludedRuns(null);
             if (ids.length) void updateNow(ids);
           }}
-        />
-      )}
-      {videoVariationsRow && (
-        <CatalogVideoVariationsDialog
-          teamId={teamId}
-          row={videoVariationsRow}
-          onClose={() => setVideoVariationsRow(null)}
-          onChanged={registry.reload}
         />
       )}
       {publicationCatalogId && (

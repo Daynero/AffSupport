@@ -117,9 +117,6 @@ export const en = {
     'The catalog is created with empty video fields; video generation and publication are separate.',
   catalogVideoGenerationCanceled: 'Video generation canceled. The created catalog is preserved.',
   catalogVideoResume: 'Continue catalog creation',
-  catalogVideoCreateVariations: 'Create video variations',
-  catalogVideoVariationsReady:
-    'All {total} videos are ready. Catalog publication requires a separate verified update.',
   catalogVideoCancel: 'Cancel video generation',
   catalogVideoCountFuture:
     'Used when re-stitching is enabled. The current run keeps its video count.',
