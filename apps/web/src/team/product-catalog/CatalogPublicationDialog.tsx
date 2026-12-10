@@ -347,6 +347,7 @@ export function CatalogPublicationDialog({
         <>
           {held && (
             <Alert
+              className="catalog-publication-held"
               color="warning"
               variant="subtle"
               action={

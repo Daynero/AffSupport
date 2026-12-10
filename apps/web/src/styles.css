@@ -15847,6 +15847,11 @@ a.history-subject {
 .catalog-time-input input {
   font-variant-numeric: tabular-nums;
 }
+/* A held link's notice and its way back share one line while they fit, and the button drops
+   under the words, inside the frame, when they do not. */
+.catalog-publication-held .ui-alert-body {
+  flex: 1 1 24ch;
+}
 /* «Опублікувати посилання зараз?» and its two answers, in one quiet row. */
 .catalog-publication-confirm {
   display: flex;
