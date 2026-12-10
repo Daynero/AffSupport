@@ -15,6 +15,16 @@ private let finderLogger = Logger(
   category: "finder-actions"
 )
 
+/// The root is the product name. Dev and beta builds pass a suffix such as " — Soty Dev"
+/// so their menu never looks like the stable one; "Soty — Soty Dev" would repeat the
+/// name, so the suffix itself becomes the title there.
+private let rootMenuTitle: String = {
+  let variant = finderMenuSuffix.trimmingCharacters(
+    in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "—-"))
+  )
+  return variant.isEmpty ? "Soty" : variant
+}()
+
 private enum TargetFormat: String, CaseIterable {
   case png
   case jpeg
@@ -52,15 +62,80 @@ private enum TargetFormat: String, CaseIterable {
   }
 }
 
+/// Raw values are the `kind` the Agent's `POST /native/actions` accepts.
+private enum FinderAction: String, CaseIterable {
+  case compress
+  case compressTrim = "compress-trim"
+  case imageConversion = "image-conversion"
+  case transcription
+
+  /// Actions that run on the whole selection. Image conversion is not here: it is a
+  /// submenu of formats, each with its own filtered path list.
+  static let mediaActions: [FinderAction] = [.compress, .compressTrim, .transcription]
+
+  var titleKey: String {
+    switch self {
+    case .compress: "compress"
+    case .compressTrim: "compress_trim"
+    case .imageConversion: "convert"
+    case .transcription: "transcribe"
+    }
+  }
+
+  var symbolName: String {
+    switch self {
+    case .compress: "arrow.down.right.and.arrow.up.left"
+    case .compressTrim: "crop"
+    case .imageConversion: "arrow.left.arrow.right"
+    case .transcription: "waveform"
+    }
+  }
+
+  var menuTag: Int {
+    switch self {
+    case .compress: 2_001
+    case .compressTrim: 2_002
+    case .imageConversion: 2_003
+    case .transcription: 2_004
+    }
+  }
+
+  // Finder hands the click back with a copy of the item, so only tag and title survive;
+  // the title is the fallback in case the tag is ever lost on the way.
+  static func from(_ menuItem: NSMenuItem) -> FinderAction? {
+    mediaActions.first {
+      $0.menuTag == menuItem.tag || localized($0.titleKey) == menuItem.title
+    }
+  }
+}
+
+/// What one selected file can be. Each kind allows a set of actions, and a selection
+/// shows only the actions every file in it allows.
+private enum SelectedFileKind {
+  case video
+  case audio
+  case staticImage
+
+  var actions: Set<FinderAction> {
+    switch self {
+    case .video: [.compress, .compressTrim, .transcription]
+    case .audio: [.transcription]
+    case .staticImage: [.imageConversion]
+    }
+  }
+}
+
 private struct FinderActionPayload: Codable {
   let kind: String
-  let format: String
   let paths: [String]
+  // Present only for image conversion; the synthesized encoder omits nil.
+  let format: String?
 }
 
 @objc(SotyFinderSync)
 final class SotyFinderSync: FIFinderSync {
   private var menuPathsByFormat: [TargetFormat: [String]] = [:]
+  private var menuSelectionPaths: [String] = []
 
   override init() {
     super.init()
@@ -72,16 +147,61 @@ final class SotyFinderSync: FIFinderSync {
   override func menu(for menuKind: FIMenuKind) -> NSMenu? {
     guard
       menuKind == .contextualMenuForItems,
-      let selected = selectedImageURLs(),
-      !selected.isEmpty
+      let selection = selectedFiles(),
+      !selection.actions.isEmpty
     else { return nil }
 
-    let menuTitle = localized("convert_to") + finderMenuSuffix
-    let targetMenu = NSMenu(title: menuTitle)
+    let actionMenu = NSMenu(title: rootMenuTitle)
+    actionMenu.autoenablesItems = false
+
+    // Snapshot the selection now: the click callback must never re-query Finder's
+    // transient selection, which can already point somewhere else.
+    menuSelectionPaths = selection.urls.map(\.path)
+    menuPathsByFormat = [:]
+
+    let compressing = [FinderAction.compress, .compressTrim].filter(selection.actions.contains)
+    for action in compressing {
+      actionMenu.addItem(mediaActionItem(action))
+    }
+
+    var otherItems: [NSMenuItem] = []
+    if selection.actions.contains(.imageConversion) {
+      otherItems.append(conversionItem(for: selection.urls))
+    }
+    if selection.actions.contains(.transcription) {
+      otherItems.append(mediaActionItem(.transcription))
+    }
+    if !compressing.isEmpty, !otherItems.isEmpty {
+      actionMenu.addItem(.separator())
+    }
+    otherItems.forEach(actionMenu.addItem)
+
+    let rootItem = NSMenuItem(title: rootMenuTitle, action: nil, keyEquivalent: "")
+    rootItem.submenu = actionMenu
+    let menu = NSMenu()
+    menu.addItem(rootItem)
+    return menu
+  }
+
+  private func mediaActionItem(_ action: FinderAction) -> NSMenuItem {
+    let item = NSMenuItem(
+      title: localized(action.titleKey),
+      action: #selector(performSelectedAction(_:)),
+      keyEquivalent: ""
+    )
+    item.target = self
+    item.tag = action.menuTag
+    item.image = symbolImage(action.symbolName)
+    item.isEnabled = true
+    return item
+  }
+
+  private func conversionItem(for urls: [URL]) -> NSMenuItem {
+    let targetMenu = NSMenu(title: localized(FinderAction.imageConversion.titleKey))
     targetMenu.autoenablesItems = false
     var pathsByFormat: [TargetFormat: [String]] = [:]
     for format in TargetFormat.allCases {
-      let paths = selected.filter { !format.matchesSource($0) }.map(\.path)
+      let paths = urls.filter { !format.matchesSource($0) }.map(\.path)
       pathsByFormat[format] = paths
       let item = NSMenuItem(
         title: format.title,
@@ -95,11 +215,27 @@ final class SotyFinderSync: FIFinderSync {
     }
     menuPathsByFormat = pathsByFormat
 
-    let rootItem = NSMenuItem(title: menuTitle, action: nil, keyEquivalent: "")
-    rootItem.submenu = targetMenu
-    let menu = NSMenu()
-    menu.addItem(rootItem)
-    return menu
+    let convertItem = NSMenuItem(
+      title: localized(FinderAction.imageConversion.titleKey),
+      action: nil,
+      keyEquivalent: ""
+    )
+    convertItem.tag = FinderAction.imageConversion.menuTag
+    convertItem.image = symbolImage(FinderAction.imageConversion.symbolName)
+    convertItem.submenu = targetMenu
+    return convertItem
+  }
+
+  @objc private func performSelectedAction(_ sender: NSMenuItem) {
+    let paths = menuSelectionPaths
+    guard let action = FinderAction.from(sender), !paths.isEmpty else {
+      finderLogger.error(
+        "Rejected Finder action before encoding: tag=\(sender.tag, privacy: .public), title=\(sender.title, privacy: .public)"
+      )
+      NSSound.beep()
+      return
+    }
+    send(FinderActionPayload(kind: action.rawValue, paths: paths, format: nil))
   }
 
   @objc private func convertSelectedImages(_ sender: NSMenuItem) {
@@ -114,18 +250,21 @@ final class SotyFinderSync: FIFinderSync {
       NSSound.beep()
       return
     }
-    finderLogger.notice(
-      "Encoding Finder action: format=\(format.rawValue, privacy: .public), itemCount=\(paths.count, privacy: .public)"
+    send(
+      FinderActionPayload(
+        kind: FinderAction.imageConversion.rawValue,
+        paths: paths,
+        format: format.rawValue
+      )
     )
+  }
 
+  private func send(_ action: FinderActionPayload) {
+    finderLogger.notice(
+      "Encoding Finder action: kind=\(action.kind, privacy: .public), format=\(action.format ?? "-", privacy: .public), itemCount=\(action.paths.count, privacy: .public)"
+    )
     guard
-      let data = try? JSONEncoder().encode(
-        FinderActionPayload(
-          kind: "image-conversion",
-          format: format.rawValue,
-          paths: paths
-        )
-      ),
+      let data = try? JSONEncoder().encode(action),
       let payload = String(data: data, encoding: .utf8)
     else {
       finderLogger.error("Failed to encode Finder action")
@@ -147,27 +286,44 @@ final class SotyFinderSync: FIFinderSync {
     guard serviceAccepted else { NSSound.beep(); return }
   }
 
-  private func selectedImageURLs() -> [URL]? {
+  /// The selected files and the actions all of them allow. Nil when the selection is
+  /// empty, too large, or holds anything Soty cannot act on.
+  private func selectedFiles() -> (urls: [URL], actions: Set<FinderAction>)? {
     guard
       let urls = FIFinderSyncController.default().selectedItemURLs(),
       !urls.isEmpty,
       urls.count <= maximumSelectionCount
     else { return nil }
     let selected = urls.map { $0.standardizedFileURL }
-    return selected.allSatisfy(isConvertibleStaticImage) ? selected : nil
+    var actions = Set(FinderAction.allCases)
+    for url in selected {
+      guard let kind = selectedFileKind(url) else { return nil }
+      actions.formIntersection(kind.actions)
+      if actions.isEmpty { return nil }
+    }
+    return (selected, actions)
   }
 }
 
-private func isConvertibleStaticImage(_ url: URL) -> Bool {
-  guard url.isFileURL else { return false }
+private func selectedFileKind(_ url: URL) -> SelectedFileKind? {
+  guard url.isFileURL else { return nil }
   guard
     let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .contentTypeKey]),
     values.isRegularFile == true,
-    let contentType = values.contentType,
-    contentType.conforms(to: .image),
-    !contentType.conforms(to: .gif)
-  else { return false }
-  return true
+    let contentType = values.contentType
+  else { return nil }
+  // Movie first: a video must get the video actions even if its type also conforms
+  // to something broader.
+  if contentType.conforms(to: .movie) { return .video }
+  if contentType.conforms(to: .audio) { return .audio }
+  if contentType.conforms(to: .image), !contentType.conforms(to: .gif) { return .staticImage }
+  return nil
+}
+
+private func symbolImage(_ name: String) -> NSImage? {
+  let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+  image?.isTemplate = true
+  return image
 }
 
 private func localized(_ key: String) -> String {
