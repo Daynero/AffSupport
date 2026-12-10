@@ -1461,10 +1461,10 @@ it('rebases local settings onto a newer version and closes, with no conflict to 
   try {
     fireEvent.click(screen.getByRole('button', { name: 'Age 50' }));
     await act(async () => clickLaunchClose());
-    await waitFor(() => expect(seams.saveWorkingCopy).toHaveBeenCalledTimes(2));
   } finally {
     vi.useRealTimers();
   }
+  await waitFor(() => expect(seams.saveWorkingCopy).toHaveBeenCalledTimes(2));
   const retried = seams.saveWorkingCopy.mock.calls[1][0];
   expect(retried.version).toBe('2');
   // Only this editor changed the age; only the other save changed the budget: both stay.
@@ -1477,33 +1477,33 @@ it('rebases local settings onto a newer version and closes, with no conflict to 
 });
 
 it('saves edits to a copied launch whose version an RK assignment moved, without a conflict', async () => {
+  // 1.8.2 prod, owner, 2026-12-10: copy_launch, an RK picked and saved, «Assign RK» switched
+  // on (set_launch_assignment moves the version), then every save and close was refused with
+  // LAUNCH_VERSION_CONFLICT. The copy opens in settings as its own launch, as below; opening
+  // it from «Copy launch» is the case above.
   const { TeamApiError } = await import('../apps/web/src/api/team');
   seams.edit = true;
-  seams.selection.mockResolvedValue(null);
+  seams.selection.mockResolvedValue(launchSources);
   const copiedId = '79999999-0000-4000-8000-000000000004';
-  seams.copy.mockResolvedValue({ id: copiedId });
-  // The copy is read at version 1; assigning its RK then moves it to 2 with the same draft.
+  const copy = { ...detail('SYNTHETIC_COPY_CONFLICT_URL'), id: copiedId };
+  seams.accounts = [
+    {
+      id: launchSources.accountId,
+      name: launchSources.social,
+      agents: [{ id: copy.draft.agentRowId, agentId: launchSources.agentId }]
+    }
+  ];
+  seams.offers = [{ id: copy.draft.offerId, value: launchSources.offer }];
+  seams.buyers = [{ id: copy.draft.buyerId, value: launchSources.buyer }];
   let assigned = false;
-  seams.detail.mockImplementation(async (_team: string, id: string) => ({
-    ...detail('SYNTHETIC_COPY_CONFLICT_URL'),
-    id,
-    version: id === copiedId && assigned ? '2' : '1'
-  }));
+  seams.detail.mockImplementation(async () => ({ ...copy, version: assigned ? '2' : '1' }));
   seams.save.mockImplementation(async (input: { version: string | null }) => {
     if (input.version !== '2') throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
     return { id: copiedId, version: '3' };
   });
-  render(<LaunchSpace teamId={TEAM} query={query} />);
-  await screen.findByText('SYNTHETIC_COPY_CONFLICT_URL');
-  await waitFor(() =>
-    expect(
-      (screen.getByRole('button', { name: 'Copy launch' }) as HTMLButtonElement).disabled
-    ).toBe(false)
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Copy launch' }));
-  await waitFor(() =>
-    expect(new URLSearchParams(window.location.search).get('launch')).toBe(copiedId)
-  );
+  render(<LaunchSpace teamId={TEAM} query={{ ...query, launchId: copiedId }} />);
+  await screen.findByRole('button', { name: 'Age 50' });
+  await waitFor(() => expect(screen.queryByText('Loading default settings…')).toBeNull());
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Age 50' })).toHaveProperty('disabled', false)
   );
