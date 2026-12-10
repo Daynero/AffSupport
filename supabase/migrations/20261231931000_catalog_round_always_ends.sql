@@ -58,9 +58,10 @@
 -- Not touched: a round with a live lease (a worker, or `catalog-variants:` while videos are being
 -- prepared — those have their own deadline), a round under reconciliation
 -- (`reconciliation_required`, or a publication's own reconciliation row), a round paused by the
--- tariff. Additive: three new functions, one new trigger, one new cron job, and
+-- tariff. Additive: new functions, one new trigger, one new cron job, and
 -- `service_retry_catalog_update` re-created from its only definition (20261203110000) with the
--- last try added.
+-- last try added. One statement touches data, once: the try counters carried over from earlier
+-- rounds are set to zero when the per-round trigger is first created (see there).
 
 begin;
 
@@ -100,6 +101,43 @@ begin
   return new;
 end $$;
 revoke all on function private.reset_catalog_round_tries() from public, anon, authenticated, service_role;
+
+-- On the day this lands many items hold a number that belongs to earlier rounds: a variant round
+-- never set it back (`service_settle_catalog_variant_deliveries`, 20261207175000). Read as this
+-- round's tries it would end live rounds on the first pass below and make a worker's first failure
+-- the last. So the counters start from zero once, when the trigger is first created; every round
+-- under way gets the whole ladder from there.
+-- Row by row, and a row that refuses is left: an item whose catalog's video is being replaced
+-- refuses every change (`private.guard_catalog_video_replacement` raises
+-- CATALOG_PUBLICATION_PENDING), and one statement over all items would stop the migration on it.
+-- Such an item keeps its count; while the fence stands nothing can end its round either.
+create or replace function private.forget_carried_catalog_round_tries() returns integer
+language plpgsql security definer set search_path = '' as $$
+declare c record; n integer := 0;
+begin
+  for c in select item.catalog_material_id from public.team_catalog_updater_items as item
+            where item.attempts > 0 loop
+    begin
+      update public.team_catalog_updater_items set attempts = 0
+       where catalog_material_id = c.catalog_material_id and attempts > 0;
+      if found then n := n + 1; end if;
+    exception when others then
+      null;
+    end;
+  end loop;
+  return n;
+end $$;
+revoke all on function private.forget_carried_catalog_round_tries()
+  from public, anon, authenticated, service_role;
+do $once$
+begin
+  if not exists (select 1 from pg_catalog.pg_trigger as t
+                  where t.tgrelid = 'public.team_catalog_updater_items'::regclass
+                    and t.tgname = 'catalog_round_tries_reset' and not t.tgisinternal) then
+    perform private.forget_carried_catalog_round_tries();
+  end if;
+end $once$;
+
 create or replace trigger catalog_round_tries_reset
   before update of round_due_at on public.team_catalog_updater_items
   for each row execute function private.reset_catalog_round_tries();

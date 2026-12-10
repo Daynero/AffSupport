@@ -5316,6 +5316,13 @@ their items are free — nothing to restore. Not advised: the three production s
 round whose video never comes, a round retried without end, a worker that keeps dying) stand again
 and hold their catalogs' schedules.
 
+One statement touches data, once: when the trigger is first created,
+`private.forget_carried_catalog_round_tries()` sets `attempts = 0` on every item (the counter was
+carried from round to round by variant rounds, and read as one round's tries it would end live
+rounds on the first pass); an item that refuses the change (its catalog's video is being replaced)
+is left as it is. Nothing to undo: the counter only limits tries, and each round under way gets
+the whole ladder again.
+
 ## 20261231932000 — a re-stitch job stops after its fifth failure in a row
 
 Adds the column `private.catalog_restitch_jobs.failed_tries` (smallint, default 0), the function
