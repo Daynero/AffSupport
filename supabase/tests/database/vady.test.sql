@@ -1,7 +1,7 @@
 begin;
-select plan(81);
+select plan(83);
 
--- Vady, phase 1 (20261231920000, 921000, 922000): the detector of silent failures. Stand-in
+-- Vady, phase 1 (20261231920000, 921000, 922000, 926000): the detector of silent failures. Stand-in
 -- checks report whatever a fixture table holds, so every rule is driven from outside: a repeat is
 -- not told twice, a new subject is not a new finding, what is gone is cleared, what comes back
 -- after `fixed` is a regression, `ignored` stays silent, growth is told at twice the size, one
@@ -61,7 +61,6 @@ select throws_ok($$insert into private.vady_classes(class, area, title_uk, check
 -- is switched off for this transaction, and nothing below counts rows it did not make.
 update private.vady_classes set enabled = false where check_fn is not null;
 create temporary table vady_rows(class text, cause_key text, subject_key text, team_id uuid);
-create temporary table vady_heals(class text, subject_key text);
 create function private.vady_check_tap_a()
 returns table(cause_key text, subject_key text, team_id uuid, evidence jsonb, since timestamptz)
 language sql stable as $$
@@ -76,8 +75,7 @@ language sql stable as $$
   select r.cause_key, r.subject_key, r.team_id, '{"code":"X"}'::jsonb, null::timestamptz
   from pg_temp.vady_rows r where r.class = 'tap.h' $$;
 create function private.vady_heal_tap_h(p_cause_key text, p_subject_key text, p_team_id uuid)
-returns boolean language plpgsql as $$
-begin insert into pg_temp.vady_heals values ('tap.h', p_subject_key); return true; end $$;
+returns boolean language plpgsql as $$ begin return true; end $$;
 insert into private.vady_classes(class, area, title_uk, check_fn, severity)
   values ('tap.a', 'vady', 'Stand-in A', 'vady_check_tap_a', 2);
 
@@ -89,6 +87,16 @@ language sql as $$ select p.reason from private.vady_pending_notifications p
 create function pg_temp.journal(p_class text, p_cause text, p_kind text) returns integer
 language sql as $$ select count(*)::integer from private.vady_events e
   where e.finding_id = (pg_temp.f(p_class, p_cause)).id and e.kind = p_kind $$;
+-- Heals that ran and acted, read from the journal the detector writes itself. A healer that
+-- wrote into a session's temporary table counted right in PGlite and not on the beta's Postgres,
+-- where every attempt was journaled and the table stayed short (2026-12-10): what is under test
+-- is how often the detector tries, not where a stand-in keeps its notes.
+create function pg_temp.healed(p_class text) returns integer
+language sql as $$ select count(*)::integer from private.vady_events e
+  where e.finding_id = (pg_temp.f(p_class)).id and e.kind = 'heal' and (e.detail ->> 'acted')::boolean $$;
+create function pg_temp.heal_errors(p_class text) returns jsonb
+language sql as $$ select coalesce(jsonb_agg(e.detail -> 'error'), '[]'::jsonb) from private.vady_events e
+  where e.finding_id = (pg_temp.f(p_class)).id and e.kind = 'heal' and e.detail -> 'error' <> 'null'::jsonb $$;
 create function pg_temp.report(p_class text, p_cause text, p_from integer, p_to integer) returns void
 language sql as $$ insert into pg_temp.vady_rows
   select p_class, p_cause, 'catalog:' || n, '09200000-0000-4000-8000-00000000000a'::uuid
@@ -273,11 +281,12 @@ insert into private.vady_classes(class, area, title_uk, check_fn, heal_fn, sever
   values ('tap.h', 'vady', 'Stand-in with a healer', 'vady_check_tap_h', 'vady_heal_tap_h', 2);
 select pg_temp.report('tap.h', 'c1', 1, 1);
 select private.vady_run_checks();
-select is((select count(*)::integer from vady_heals), 0, 'no healing until the owner turns it on for the class');
+select is(pg_temp.journal('tap.h', 'c1', 'heal'), 0, 'no healing until the owner turns it on for the class');
 update private.vady_classes set auto_heal = true where class = 'tap.h';
 select private.vady_run_checks();
 select private.vady_run_checks();
-select is((select count(*)::integer from vady_heals), 1, 'one attempt, and not another five minutes later');
+select is(pg_temp.healed('tap.h'), 1, 'one attempt, and not another five minutes later');
+select is(pg_temp.heal_errors('tap.h'), '[]'::jsonb, 'the healer ran without an error');
 select is(pg_temp.pending('tap.h'), null, 'while healing may still mend it, nobody is disturbed');
 update public.vady_finding_subjects set last_heal_at = last_heal_at - interval '31 minutes'
   where finding_id = (pg_temp.f('tap.h')).id;
@@ -286,13 +295,13 @@ update public.vady_finding_subjects set last_heal_at = last_heal_at - interval '
   where finding_id = (pg_temp.f('tap.h')).id;
 select private.vady_run_checks();
 select private.vady_run_checks();
-select is((select count(*)::integer from vady_heals), 2, 'a second attempt half an hour later, and no third that day');
+select is(pg_temp.healed('tap.h'), 2, 'a second attempt half an hour later, and no third that day');
 select is(pg_temp.journal('tap.h', 'c1', 'heal'), 2, 'each attempt journaled');
 select is(pg_temp.pending('tap.h'), 'new', 'both attempts used and still here: an ordinary finding');
 update public.vady_finding_subjects set last_heal_at = last_heal_at - interval '24 hours'
   where finding_id = (pg_temp.f('tap.h')).id;
 select private.vady_run_checks();
-select is((select count(*)::integer from vady_heals), 3, 'a day later it may be tried again');
+select is(pg_temp.healed('tap.h'), 3, 'a day later it may be tried again');
 
 -- The heartbeat -------------------------------------------------------------------------------
 select is(private.vady_heartbeat() ->> 'stale', 'false', 'passes are recent: the heartbeat says nothing');
@@ -304,7 +313,9 @@ select private.vady_run_checks();
 select private.vady_heartbeat();
 select ok((select cleared_at is not null from pg_temp.f('vady.detector_stale', 'no_recent_run')), 'that the next pass clears');
 insert into cron.job_run_details(jobid, runid, status, return_message, start_time)
-  select (select jobid from cron.job where jobname = 'soty-vady-checks'), 900000 + n, 'failed',
+  -- Run ids past any the real pg_cron history holds: the file runs on a beta that has one.
+  select (select jobid from cron.job where jobname = 'soty-vady-checks'),
+    (select coalesce(max(runid), 0) + 1000 from cron.job_run_details) + n, 'failed',
     'ERROR: canceling statement due to statement timeout', now() + make_interval(mins => n)
   from generate_series(1, 3) n;
 select is(private.vady_heartbeat() ->> 'runs_failing', 'true', 'three failed runs of the job in a row');
@@ -338,14 +349,20 @@ select is((select array_agg(subject_key || ' ' || (evidence ->> 'reason') order 
     where team_id = '09220000-0000-4000-8000-000000000011'),
   array['catalog:09220000-0000-4000-8000-000000000101 readback_never_settles',
         'catalog:09220000-0000-4000-8000-000000000102 no_reconciliation_row'],
-  'R2 catalogs parked for more than twenty minutes are reported with the reason; a fresh one, a healthy one and a Drive one are not');
+  'R2 catalogs parked for more than twenty minutes are reported with the reason; a fresh one and a healthy one are not');
+select is((select array_agg(cause_key || ' ' || subject_key)
+    from private.vady_check_catalog_r2_reconciliation_stuck()
+    where team_id = '09220000-0000-4000-8000-000000000012'),
+  array['drive_reconciliation catalog:09220000-0000-4000-8000-000000000105'],
+  'since 20261231926000 a Drive catalog parked for more than thirty minutes is its own cause of the same class');
 select private.vady_run_checks();
 select is((select row(f.cause_key, f.cleared_at is null, f.open_subjects >= 2, f.severity, f.area)::text
-    from public.analytics_vady_findings f where f.class = 'catalog.r2_reconciliation_stuck'),
+    from public.analytics_vady_findings f
+    where f.class = 'catalog.r2_reconciliation_stuck' and f.cause_key = 'r2_reconciliation'),
   '(r2_reconciliation,t,t,3,catalogs)', 'through a pass: one open finding of the sharpest severity');
 select is((select array_agg(s.subject_key order by s.subject_key) from public.analytics_vady_finding_subjects s
     join public.analytics_vady_findings f on f.id = s.finding_id
-    where f.class = 'catalog.r2_reconciliation_stuck' and s.cleared_at is null
+    where f.class = 'catalog.r2_reconciliation_stuck' and f.cause_key = 'r2_reconciliation' and s.cleared_at is null
       and s.team_id = '09220000-0000-4000-8000-000000000011'),
   array['catalog:09220000-0000-4000-8000-000000000101', 'catalog:09220000-0000-4000-8000-000000000102'],
   'with the two catalogs as its subjects');
