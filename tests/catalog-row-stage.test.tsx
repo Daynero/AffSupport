@@ -106,6 +106,7 @@ it('says an R2 round re-stitches and how many videos are ready (2026-12-10)', ()
     updatePending: true,
     updateStage: 'preparing',
     activeRoundAt: '2026-12-10T09:00:00Z',
+    activeAttemptId: 'a1',
     profile: { restitch: true, reconciliationRequired: false, lastResult: 'running' },
     restitchRound: { ready: 2, total: 4 }
   } as unknown as CatalogRegistryRow;
@@ -121,13 +122,21 @@ it('says an R2 round re-stitches and how many videos are ready (2026-12-10)', ()
   expect(view.container.textContent).toBe('Re-stitching videos · 3 of 4');
   // Every video made, the copies still finishing: still this step, all counted.
   view.rerender(
-    <CatalogRowStage row={{ ...round, restitchRound: { ready: 4, total: 4 } }} fallback="catalogUpdaterUpdatingNow" />
+    <CatalogRowStage
+      row={{ ...round, restitchRound: { ready: 4, total: 4 } }}
+      fallback="catalogUpdaterUpdatingNow"
+    />
   );
   expect(view.container.textContent).toBe('Re-stitching videos · 4 of 4');
   // Then the existing stages.
   view.rerender(
     <CatalogRowStage
-      row={{ ...round, updateStage: 'building', restitchRound: undefined }}
+      row={{
+        ...round,
+        updateStage: 'building',
+        progressAttemptId: 'a1',
+        restitchRound: undefined
+      }}
       fallback="catalogUpdaterUpdatingNow"
     />
   );
@@ -180,7 +189,13 @@ it('reads the round count from the snapshot and drops what it should not say', (
     parseCatalogManagerRuntime({ work_heartbeat_at: null, restitch_round: { ready: 0, total: 1 } })
       .restitchRound
   ).toEqual({ ready: 0, total: 1 });
-  for (const bad of [null, [], { ready: 5, total: 4 }, { ready: 1, total: 0 }, { ready: '1', total: 2 }])
+  for (const bad of [
+    null,
+    [],
+    { ready: 5, total: 4 },
+    { ready: 1, total: 0 },
+    { ready: '1', total: 2 }
+  ])
     expect(parseCatalogManagerRuntime({ restitch_round: bad }).restitchRound).toBeUndefined();
   expect(uk.catalogRestitchingVideosCount).toBe('Перезашиваємо відео · {ready} з {total}');
 });

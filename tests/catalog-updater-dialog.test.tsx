@@ -768,7 +768,11 @@ it.each([
       updatePending: true,
       updateStage: 'preparing',
       ...(restitchRound ? { restitchRound } : {}),
-      profile: { ...profileFor(row('1', '').catalogId), restitch: true, restitchStatus: 'preparing' }
+      profile: {
+        ...profileFor(row('1', '').catalogId),
+        restitch: true,
+        restitchStatus: 'preparing'
+      }
     });
     renderDialog(client([item], running));
     const identity = await screen.findByLabelText('polo.mp4 catalog');
