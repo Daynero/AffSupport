@@ -5320,3 +5320,31 @@ still in the making are cancelled by the next claim once their round ends (20261
 keys `_videoDeferredAt`, `_videoKeptReason` and `_computerSeenAt` already written to
 `team_catalog_update_attempts.actual_changes` stay and are read as before by
 `catalog_video_kept_note`.
+
+## 20261231974000 — an R2 catalog of several video creatives adds products with its re-stitches
+
+Applies after 20261231973000; it stops with `MIGRATION_ORDER` without it. Adds
+`private.catalog_grows_several_creatives(uuid,boolean)`,
+`private.catalog_r2_round_needs_its_sets(uuid)` and
+`private.keep_catalog_r2_round_count(uuid,uuid)`; redefines 20261231973000's
+`private.catalog_r2_round_awaits_sets(uuid)` and `private.catalog_r2_round_set_verdict(uuid)`.
+Patches anchored fragments, each marked `20261231974000`:
+
+- `public.patch_team_catalog_update_profile(uuid,uuid,bigint,jsonb)`, two fragments: the refusal of
+  `growProducts` for several creatives (now only when `catalog_grows_several_creatives` says no),
+  and the `grow_products = …` line of the update (off when re-stitching goes off);
+- `private.catalog_r2_round_sets_wanted(uuid)`: the one-creative limit of 20261231840000 is gone;
+- `private.note_catalog_r2_round_video_kept(uuid)`: the call of `keep_catalog_r2_round_count`.
+
+Undo, in this order: turn «add products» off where the old rule forbids it
+(`update public.team_catalog_update_profiles set grow_products = false where grow_products and private.catalog_multi_creative_kind(catalog_material_id) is not null;`),
+put the four original fragments back and run each body as `create or replace` (in the profile
+function `or p_patch->'growProducts' = 'true'::jsonb` ends the first line again and the update line
+is the single `grow_products = coalesce((p_patch ->> 'growProducts')::boolean, profile.grow_products),`;
+in `catalog_r2_round_sets_wanted` the two lines of 20261231840000 come back:
+`and (not coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products, false)`
+`or (select count(*) from private.catalog_r2_round_segments(p_catalog)) = 1))`), run
+20261231973000's definitions of the two redefined functions again, then drop the three added
+functions. The catalog-updater edge of the same commit must go back first or with it: alone it
+would only refuse to grow such a catalog (MULTI_CREATIVE_UNSUPPORTED), as before. Products already
+added stay; their catalogs read as blocks of creatives as before.
