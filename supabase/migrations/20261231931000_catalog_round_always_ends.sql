@@ -44,7 +44,9 @@
 -- A verified round whose publication a person holds (the publication dialog, mode 'held') does
 -- not wait the 45 minutes: its video will not come while the hold stands, so the first pass after
 -- half a minute of quiet ends it `partial` with
--- `actual_changes.videoKeptReason = 'PUBLICATION_HELD'`.
+-- `actual_changes._videoKeptReason = 'PUBLICATION_HELD'`. The key begins with `_` like every key
+-- the server keeps for itself: `service_record_catalog_update_changes` (20261207210000) replaces
+-- the visible summary and keeps only those.
 -- This is catalog e8cede75 exactly: the hold was saved 21 seconds after the table was written.
 -- The round's video request is NOT cancelled. `private.catalog_round_publication_mode`
 -- (20261226880000) reads a hold whose job belongs to a cancelled request as «left by a
@@ -271,7 +273,7 @@ begin
             -- The reason travels with the result (the web reads actual_changes).
             update public.team_catalog_update_attempts
                set actual_changes = coalesce(actual_changes, '{}'::jsonb)
-                     || jsonb_build_object('videoKeptReason', 'PUBLICATION_HELD')
+                     || jsonb_build_object('_videoKeptReason', 'PUBLICATION_HELD')
              where attempt_id = a.attempt_id;
           end if;
           perform private.end_catalog_round(i.catalog_material_id, i.round_due_at, 'partial', null);

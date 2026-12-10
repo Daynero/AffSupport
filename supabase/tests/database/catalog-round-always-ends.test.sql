@@ -256,7 +256,7 @@ select ok(private.catalog_publication_held_by_person((select id from cat where n
  and not private.catalog_publication_held_by_person((select id from cat where name='published-verified')),'a hold is read from the catalog''s publication');
 select is(private.close_stalled_catalog_rounds(50)->>'videoKept','1','a verified round under a hold ends on the next pass');
 select is(pg_temp.result('held-verified'),'partial:-','it ends partial');
-select is((select a.actual_changes->>'videoKeptReason'||':'||(a.actual_changes->>'videoReplaced') from public.team_catalog_update_attempts a where a.attempt_id=(select attempt from cat where name='held-verified')),
+select is((select a.actual_changes->>'_videoKeptReason'||':'||(a.actual_changes->>'videoReplaced') from public.team_catalog_update_attempts a where a.attempt_id=(select attempt from cat where name='held-verified')),
  'PUBLICATION_HELD:false','with the reason the video was kept');
 select ok(not pg_temp.holds_round('held-verified') and (select i.next_run_at>clock_timestamp() from public.team_catalog_updater_items i where i.catalog_material_id=(select id from cat where name='held-verified')),'the item is free and the schedule goes on');
 select is(pg_temp.result('published-verified'),'running:-','a verified round whose publication is not held keeps waiting for its video');
@@ -272,7 +272,7 @@ create temporary table adopted as select public.service_resume_catalog_updater_v
 select is((select answer->>'outcome'||':'||(answer->>'failureCode') from adopted),'blocked:PUBLICATION_HELD','adoption answers that the publication is held');
 select ok((select n.regular_released and n.video_deferred_at is not null and n.regular_verified_at is null from private.catalog_variant_round_snapshots n where n.attempt_id=(select attempt from cat where name='held-new')),'the round is released for the ordinary write, its video deferred');
 select ok(not exists(select 1 from private.catalog_updater_variant_requests q where q.attempt_id=(select attempt from cat where name='held-new')),'no video request is made: nothing is re-stitched');
-select is((select a.result||':'||(a.actual_changes->>'videoKeptReason') from public.team_catalog_update_attempts a where a.attempt_id=(select attempt from cat where name='held-new')),'running:PUBLICATION_HELD','the attempt carries the reason to its end');
+select is((select a.result||':'||(a.actual_changes->>'_videoKeptReason') from public.team_catalog_update_attempts a where a.attempt_id=(select attempt from cat where name='held-new')),'running:PUBLICATION_HELD','the attempt carries the reason to its end');
 select ok(exists(select 1 from public.service_claim_catalog_updater_items('worker-6',50,60) c where c.catalog_material_id=(select id from cat where name='held-new')),'the worker takes it for the ordinary write');
 select ok(not exists(select 1 from private.settle_row_failures where scope='catalog_round_end'),'no row raised');
 

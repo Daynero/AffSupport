@@ -3224,7 +3224,8 @@ export const teamApi = {
             ] as const) {
               if (typeof changes[key] === 'boolean') parsed[key] = changes[key];
             }
-            if (changes.videoKeptReason === 'PUBLICATION_HELD')
+            // The server's own keys begin with "_": they outlive the worker's summary.
+            if (changes._videoKeptReason === 'PUBLICATION_HELD')
               parsed.videoKeptReason = 'PUBLICATION_HELD';
             return parsed;
           })(),

@@ -12,8 +12,10 @@
 -- write with `video_deferred_at` set, the worker writes texts, images and IDs, and
 -- `service_complete_catalog_update` ends it `partial`, `videoReplaced = false` — at the write, not
 -- a minute later. No request, no set, no computer time, and the person's hold is not touched.
--- The reason goes with the result: `actual_changes.videoKeptReason = 'PUBLICATION_HELD'`
--- (the completion merges `videoReplaced` into `actual_changes` and keeps the other keys).
+-- The reason goes with the result: `actual_changes._videoKeptReason = 'PUBLICATION_HELD'`.
+-- The key begins with `_`: between adoption and the end the worker records the visible summary
+-- (`service_record_catalog_update_changes`, 20261207210000), which replaces `actual_changes` and
+-- keeps only the keys that begin with `_`; the completion then merges `videoReplaced` in.
 -- When the person lifts the hold, the next round re-stitches and publishes as before.
 --
 -- Why not «re-stitch, then close»: the set would be made only to be replaced by the next round's;
@@ -47,7 +49,7 @@ begin
   update public.team_catalog_update_attempts
      set failure_code = null,
          actual_changes = coalesce(actual_changes, '{}'::jsonb)
-           || jsonb_build_object('videoKeptReason', 'PUBLICATION_HELD')
+           || jsonb_build_object('_videoKeptReason', 'PUBLICATION_HELD')
    where attempt_id = p_attempt;
   update public.team_catalog_updater_items
      set lease_owner = null, lease_expires_at = null, next_attempt_at = clock_timestamp()
