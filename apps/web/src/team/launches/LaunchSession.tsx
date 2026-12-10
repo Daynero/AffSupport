@@ -50,7 +50,6 @@ import { resolvedLaunchDefaults, useOfferDefaults } from './useOfferDefaults';
 import { observeLaunchDefaults } from '../../analytics/launch-defaults';
 import { LaunchDefaultsReview } from './LaunchDefaultsReview';
 import { LaunchDefaultsActions, LaunchDefaultsProposal } from './LaunchDefaultsActions';
-import { LaunchConflictReview } from './LaunchConflictReview';
 import { prepareOriginalVideo } from './originalVideo';
 import { restitchSettingsError } from './recovery';
 import { LaunchGenerationProgress } from './LaunchGenerationProgress';
@@ -91,6 +90,19 @@ export { preloadLaunchEditor } from './DeferredLaunchEditor';
 // Opened from the board, but loaded with this chunk (see DeferredQuickCatalogs).
 export { QuickCatalogs } from './QuickCatalogs';
 
+/** Reads and rebases before a save gives up on a launch that keeps moving under it. */
+const LAUNCH_REBASE_ATTEMPTS = 3;
+function versionMoved(error: unknown) {
+  return error instanceof TeamApiError && error.code === 'LAUNCH_VERSION_CONFLICT';
+}
+function newerVersion(left: string | null, right: string | null) {
+  if (left === null || right === null) return left ?? right;
+  try {
+    return BigInt(left) >= BigInt(right) ? left : right;
+  } catch {
+    return left;
+  }
+}
 /** Two note lists hold the same notes; an absent list is an empty one. */
 function sameNotes(left: LaunchDraft['notes'], right: LaunchDraft['notes']): boolean {
   return launchValuesEqual(left ?? [], right ?? []);
@@ -281,6 +293,8 @@ export function LaunchSession({
   const [pendingExit, setPendingExit] = useState<(() => void) | null>(null);
   const exitAction = useRef<(leave: () => void) => void>(() => {});
   const exitInFlight = useRef(false);
+  /** The last save on the way out failed: the next close leaves anyway. */
+  const exitFailed = useRef(false);
   const workingRef = useRef(false);
   const [uploading, setUploading] = useState(false);
   const requestExitRef = useRef<(leave: () => void) => void>(() => {});
@@ -303,14 +317,16 @@ export function LaunchSession({
      the form, and is hidden while a generation carries its own error (1.8.2, owner). */
   const [defaultsError, setDefaultsError] = useState<string | null>(null);
   useEffect(() => setDefaultsFeedback(null), [draft.config]);
+  // A new edit after a failed save on the way out is saved again before the dialog goes.
+  useEffect(() => {
+    exitFailed.current = false;
+  }, [draft.config, manual.overrides]);
   const defaultsObservation = useRef<ReturnType<typeof observeLaunchDefaults> | null>(null);
   useEffect(() => () => defaultsObservation.current?.finish('cancelled'), []);
   const [defaultsVersion, setDefaultsVersion] = useState(defaults?.version ?? null);
   /* The general profile as last saved here, so the form can say it matches it. */
   const [generalProfile, setGeneralProfile] = useState(defaults);
   useEffect(() => setGeneralProfile(defaults), [defaults]);
-  const [versionRejected, setVersionRejected] = useState(false);
-  const [conflictReview, setConflictReview] = useState<LaunchDetail | null>(null);
   const [defaultsConflict, setDefaultsConflict] = useState<{ offerId?: string } | null>(null);
   const [defaultsReview, setDefaultsReview] = useState<{
     current: Awaited<ReturnType<typeof launchApi.defaults>>;
@@ -821,8 +837,6 @@ export function LaunchSession({
           e.code === 'LAUNCH_VERSION_CONFLICT'
         )
           setDefaultsConflict({ offerId: defaultsIntent.current[4] });
-        if (!defaultsRunning.current && e.code === 'LAUNCH_VERSION_CONFLICT')
-          setVersionRejected(true);
         saveIntent.current = null;
         defaultsIntent.current = null;
         overridesIntent.current = null;
@@ -960,26 +974,42 @@ export function LaunchSession({
     await reload(result.id);
   };
   useLaunchAutosave({
-    enabled:
-      editable &&
-      !historical &&
-      !inputLocked &&
-      !manual.dirty &&
-      !versionRejected &&
-      !sourcesPending,
+    enabled: editable && !historical && !inputLocked && !manual.dirty && !sourcesPending,
     dirty: draft.dirty,
     teamId,
     id: detail?.id ?? null,
     version: draft.baseVersion,
     config: draft.config,
     sources: draft.sources,
-    save: request => {
-      const correlation = { flowId: request.requestKey, launchId: request.id ?? undefined };
-      return launchMutation(correlation, 'save_draft', async () => {
-        const result = await launchApi.save(request);
-        correlation.launchId = result.id;
-        return result;
-      });
+    // A launch that moved on since the last save (an RK assignment, another tab, this
+    // person's own earlier save) is read and the edits are rebased onto it and saved again:
+    // a version conflict is never handed to the person (1.8.2, owner, a copied launch).
+    save: async request => {
+      let current = request;
+      for (let attempt = 0; ; attempt++) {
+        const correlation = { flowId: current.requestKey, launchId: current.id ?? undefined };
+        const sent = current;
+        try {
+          const result = await launchMutation(correlation, 'save_draft', async () => {
+            const saved = await launchApi.save(sent);
+            correlation.launchId = saved.id;
+            return saved;
+          });
+          return { ...result, config: sent.config, sources: sent.sources };
+        } catch (error) {
+          if (!sent.id || !versionMoved(error) || attempt >= LAUNCH_REBASE_ATTEMPTS) throw error;
+          const latest = await launchApi.detail(teamId, sent.id);
+          if (!inputAuthority.current.mounted) throw error;
+          const rebased = draft.rebase(latest);
+          current = {
+            ...sent,
+            version: latest.version,
+            requestKey: crypto.randomUUID(),
+            config: rebased.config,
+            sources: rebased.sources
+          };
+        }
+      }
     },
     onSaving: setAutosaving,
     onSaved: (request, result) => {
@@ -987,7 +1017,10 @@ export function LaunchSession({
       if (previousError) setError(current => (current === previousError ? null : current));
       autosaveError.current = null;
       ownSavedId.current = result.id;
-      draft.acknowledge(request.config, request.sources, result.version);
+      // A save rebased onto a newer launch sent the merged settings, not the first request's.
+      const config = result.config ?? request.config;
+      const sources = result.config ? (result.sources ?? null) : request.sources;
+      draft.acknowledge(config, sources, result.version);
       manual.advanceBase(result.version);
       onChange({
         ...(detail ?? {
@@ -998,16 +1031,14 @@ export function LaunchSession({
         }),
         id: result.id,
         version: result.version,
-        draft: request.config,
-        expectedSourceSnapshot: request.sources
+        draft: config,
+        expectedSourceSnapshot: sources
       });
     },
     onError: error => {
       const message = teamErrorMessageFor(error, t);
       autosaveError.current = message;
       setError(message);
-      if (error instanceof TeamApiError && error.code === 'LAUNCH_VERSION_CONFLICT')
-        setVersionRejected(true);
     },
     canRecoverOnEdit: error =>
       error instanceof TeamApiError &&
@@ -1315,6 +1346,59 @@ export function LaunchSession({
       }
     });
   };
+  /**
+   * Saves the working copy in `workingCopyIntent`. A launch that moved on since this editor
+   * last saved (an RK assignment, another tab, this person's own earlier save) is read, the
+   * local edits are rebased onto it field by field, and the save goes again: a version
+   * conflict is never handed to the person (1.8.2, owner, a copied launch).
+   */
+  const saveWorkingCopyRebased = async () => {
+    for (let attempt = 0; ; attempt++) {
+      const intended = workingCopyIntent.current;
+      if (!intended) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
+      try {
+        const saved = await launchMutation(
+          { flowId: intended.requestKey, launchId: intended.id },
+          'save_draft',
+          () => launchApi.saveWorkingCopy(intended)
+        );
+        return { intended, saved };
+      } catch (error) {
+        if (!versionMoved(error) || attempt >= LAUNCH_REBASE_ATTEMPTS) throw error;
+        const latest = await launchApi.detail(teamId, intended.id);
+        if (!inputAuthority.current.mounted) throw error;
+        let rebasedOverrides = intended.overrides;
+        if (intended.overrides) {
+          const latestBaseline = latest.activeRevision
+            ? (latest.activeRevision.baselineRevisionId ?? latest.activeRevision.id)
+            : null;
+          // Output edits belong to the result they were made on; a newer result is not theirs.
+          if (latestBaseline !== intended.baselineId) throw error;
+          rebasedOverrides = mergeLaunchOverrides(
+            manual.revision?.overrides ?? {},
+            intended.overrides,
+            latest.activeRevision?.overrides ?? {}
+          );
+          manual.replace(latest);
+          manual.setOverrides(rebasedOverrides);
+        }
+        const rebased = intended.config ? draft.rebase(latest) : null;
+        workingCopyIntent.current = {
+          ...intended,
+          version: latest.version,
+          requestKey: crypto.randomUUID(),
+          config: rebased ? rebased.config : null,
+          sources: rebased ? rebased.sources : null,
+          overrides: rebasedOverrides
+        };
+      }
+    }
+  };
+  /** The newer of the settings' and the outputs' base: a stale one is rebased on save. */
+  const workingCopyVersion = () => {
+    if (draft.dirty && manual.dirty) return newerVersion(draft.baseVersion, manual.baseVersion);
+    return draft.dirty ? draft.baseVersion : manual.baseVersion;
+  };
   const saveAndLeave = (leave: () => void) => {
     if (workingRef.current || autosaving) return;
     if (!draft.dirty && !manual.dirty) {
@@ -1323,47 +1407,49 @@ export function LaunchSession({
     }
     exitInFlight.current = true;
     void run(async () => {
-      if (!inputAuthority.current.editable) throw new TeamApiError('PERMISSION_DENIED', false);
-      if (!detail) {
-        await save();
-      } else {
-        if (draft.dirty && manual.dirty && draft.baseVersion !== manual.baseVersion)
-          throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
-        const parsed = parseLaunchOverrides(overrides, active?.config.campaignCount ?? 0);
-        if (manual.dirty && (!active || !parsed.ok)) throw new TeamApiError('INVALID_INPUT', false);
-        const version = draft.dirty ? draft.baseVersion : manual.baseVersion;
-        if (!version) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
-        workingCopyIntent.current ??= {
-          teamId,
-          id: detail.id,
-          version,
-          requestKey: crypto.randomUUID(),
-          config: draft.dirty ? draft.config : null,
-          sources: draft.dirty ? draft.sources : null,
-          baselineId: manual.dirty && active ? (active.baselineRevisionId ?? active.id) : null,
-          overrides: manual.dirty && parsed.ok ? parsed.value : null
-        };
-        const intended = workingCopyIntent.current;
-        if (!intended) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
-        const saved = await launchMutation(
-          { flowId: intended.requestKey, launchId: intended.id },
-          'save_draft',
-          () => launchApi.saveWorkingCopy(intended)
-        );
-        workingCopyIntent.current = null;
-        draft.acknowledge(
-          intended.config ?? draft.config,
-          intended.sources ?? draft.sources,
-          saved.version
-        );
-        manual.acknowledge(intended.overrides ?? overrides);
-        manual.advanceBase(saved.version);
+      try {
+        await saveForExit();
+      } catch (error) {
+        // Closing is never held hostage by a save: the error is shown, and the next close
+        // goes (1.8.2, owner: «an error will not let me close»).
+        exitFailed.current = true;
+        throw error;
       }
       exitInFlight.current = false;
       leave();
     }).finally(() => {
       exitInFlight.current = false;
     });
+  };
+  const saveForExit = async () => {
+    if (!inputAuthority.current.editable) throw new TeamApiError('PERMISSION_DENIED', false);
+    if (!detail) {
+      await save();
+    } else {
+      const parsed = parseLaunchOverrides(overrides, active?.config.campaignCount ?? 0);
+      if (manual.dirty && (!active || !parsed.ok)) throw new TeamApiError('INVALID_INPUT', false);
+      const version = workingCopyVersion();
+      if (!version) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
+      workingCopyIntent.current ??= {
+        teamId,
+        id: detail.id,
+        version,
+        requestKey: crypto.randomUUID(),
+        config: draft.dirty ? draft.config : null,
+        sources: draft.dirty ? draft.sources : null,
+        baselineId: manual.dirty && active ? (active.baselineRevisionId ?? active.id) : null,
+        overrides: manual.dirty && parsed.ok ? parsed.value : null
+      };
+      const { intended, saved } = await saveWorkingCopyRebased();
+      workingCopyIntent.current = null;
+      draft.acknowledge(
+        intended.config ?? draft.config,
+        intended.sources ?? draft.sources,
+        saved.version
+      );
+      manual.acknowledge(intended.overrides ?? overrides);
+      manual.advanceBase(saved.version);
+    }
   };
   exitAction.current = saveAndLeave;
   /**
@@ -1374,6 +1460,10 @@ export function LaunchSession({
   const requestExit = (leave: () => void) => {
     if (uploading) {
       waitForUpload(leave);
+      return;
+    }
+    if (exitFailed.current && !exitInFlight.current && !workingRef.current) {
+      leave();
       return;
     }
     if (
@@ -1421,9 +1511,7 @@ export function LaunchSession({
         let saved: Awaited<ReturnType<typeof launchApi.saveWorkingCopy>> | null = null;
         if (saveEdits) {
           if (!workingCopyIntent.current) {
-            if (draft.dirty && manual.dirty && draft.baseVersion !== manual.baseVersion)
-              throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
-            const version = draft.dirty ? draft.baseVersion : manual.baseVersion;
+            const version = workingCopyVersion();
             if (!version) throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
             const parsed = parseLaunchOverrides(overrides, active?.config.campaignCount ?? 0);
             if (manual.dirty && (!active || !parsed.ok))
@@ -1439,12 +1527,7 @@ export function LaunchSession({
               overrides: manual.dirty && parsed.ok ? parsed.value : null
             };
           }
-          const intended = workingCopyIntent.current;
-          saved = await launchMutation(
-            { flowId: intended.requestKey, launchId: intended.id },
-            'save_draft',
-            () => launchApi.saveWorkingCopy(intended)
-          );
+          saved = (await saveWorkingCopyRebased()).saved;
         }
         const latest = await launchApi.detail(teamId, detail.id);
         if (!inputAuthority.current.mounted || !inputAuthority.current.editable)
@@ -1580,7 +1663,7 @@ export function LaunchSession({
   // One persistent status owns all ordinary edit/save feedback. Debounce and network
   // saves share a label, so typing does not cycle through several fleeting messages.
   const unsavedChanges = draft.dirty || overridesDirty;
-  const saveNeedsAttention = unsavedChanges && Boolean(error || sourceChanged || versionRejected);
+  const saveNeedsAttention = unsavedChanges && Boolean(error || sourceChanged);
   const savingChanges =
     !historical &&
     editable &&
@@ -1848,62 +1931,6 @@ export function LaunchSession({
           {t('launchesSourceChanged')}
         </p>
       )}
-      {detail &&
-        editable &&
-        !historical &&
-        ((versionRejected && draft.dirty) ||
-          (draft.dirty && draft.baseVersion !== detail.version)) && (
-          <LaunchConflictReview
-            current={conflictReview}
-            disabled={locked}
-            decisionDisabled={
-              conflictReview !== null &&
-              launchInputsLocked(
-                conflictReview.generation?.state ?? null,
-                conflictReview.generation?.errorCode
-              )
-            }
-            canKeep={
-              !manual.dirty ||
-              (conflictReview?.activeRevision !== null &&
-                (manual.revision?.baselineRevisionId ?? manual.revision?.id) ===
-                  (conflictReview?.activeRevision?.baselineRevisionId ??
-                    conflictReview?.activeRevision?.id))
-            }
-            onReload={() =>
-              void run(async () => {
-                const current = await launchApi.detail(teamId, detail.id);
-                if (inputAuthority.current.mounted) setConflictReview(current);
-              })
-            }
-            onKeep={() => {
-              if (!conflictReview) return;
-              draft.acknowledge(
-                conflictReview.draft,
-                conflictReview.expectedSourceSnapshot,
-                conflictReview.version
-              );
-              manual.advanceBase(conflictReview.version);
-              setVersionRejected(false);
-              setConflictReview(null);
-              onChange(conflictReview);
-            }}
-            onTake={() => {
-              if (!conflictReview) return;
-              draft.acknowledge(
-                conflictReview.draft,
-                conflictReview.expectedSourceSnapshot,
-                conflictReview.version
-              );
-              draft.setConfig(conflictReview.draft);
-              draft.setSources(conflictReview.expectedSourceSnapshot);
-              manual.replace(conflictReview);
-              setVersionRejected(false);
-              setConflictReview(null);
-              onChange(conflictReview);
-            }}
-          />
-        )}
       {!showProgress && generationRetryActions}
       {saveIntent.current && (
         <Button color="neutral" disabled={working} onClick={() => void run(save)}>
@@ -2235,7 +2262,11 @@ export function LaunchSession({
                   // assignment is independent of saved inputs; only real work locks it.
                   editable={editable && !working}
                   hasResults={Boolean(detail.activeRevision)}
-                  onConfirmed={onDictionaries}
+                  // Assigning the RK moves the launch's version; the editor reads it at once
+                  // so its next save is not sent against the old one (1.8.2, owner, a copy).
+                  onConfirmed={async () => {
+                    await Promise.all([onDictionaries(), reload(detail.id).catch(() => undefined)]);
+                  }}
                 />
               ) : (
                 <Switch size="sm" label={t('launchesAssignmentAssign')} checked={false} disabled />

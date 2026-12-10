@@ -1067,15 +1067,7 @@ export const en = {
   launchesDefaultsGeneralSaveFailed: 'The general settings were not saved. Try again.',
   launchesDefaultsOfferConflict: 'Settings changed for offer “{value}”',
   launchesDefaultsOfferMissing: 'No settings are saved for this offer.',
-  launchesConflictTitle: 'This launch changed in another session',
-  launchesVersionConflict:
-    'The launch changed since it was last saved. Your values are kept in this window — load the current version and try again.',
-  launchesConflictHelp:
-    'Your unsaved values remain available. Read the current version and choose how to continue.',
-  launchesConflictKeep: 'Keep my changes against this version',
-  launchesConflictTake: 'Discard my changes and use this version',
-  launchesConflictBaselineChanged:
-    'The generated baseline changed. Copy your manual values before discarding them; they cannot be applied to a different generated result.',
+  launchesVersionConflict: 'This launch changed while saving. Try again.',
   launchesDefaultsConflict: 'Workspace defaults changed',
   launchesDefaultsReload: 'Review current defaults',
   launchesDefaultsReviewHelp:
