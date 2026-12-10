@@ -1,0 +1,489 @@
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type {
+  CompressionJob,
+  MediaActionJob,
+  SelectionWarning,
+  TranscriptionDocument,
+  TranscriptionJob,
+  TranscriptionModelInfo
+} from '../packages/shared/src/types.js';
+import {
+  extrapolateEta,
+  NativeActivity,
+  type NativeCompressorSource,
+  type NativeMediaActionSource
+} from '../apps/agent/src/native-activity/activity.js';
+import {
+  FinderTranscriptions,
+  type FinderTranscriptionQueue
+} from '../apps/agent/src/native-activity/finder-transcriptions.js';
+import { removeTemporaryDirectory } from './support/temp-dir.js';
+
+let root = '';
+
+afterEach(async () => {
+  if (root) await removeTemporaryDirectory(root);
+  root = '';
+});
+
+/** A clock the test moves by hand, so elapsed time and estimates are exact. */
+function clock(start = 1_000_000) {
+  let now = start;
+  return { now: () => now, advance: (ms: number) => (now += ms) };
+}
+
+/** Just the TranscriptionQueue surface the bridge drives, held in memory. */
+class FakeTranscriptionQueue implements FinderTranscriptionQueue {
+  jobs = new Map<string, TranscriptionJob>();
+  documents = new Map<string, TranscriptionDocument>();
+  model: TranscriptionModelInfo = {
+    present: true,
+    downloading: false,
+    progress: 100,
+    sizeBytes: 1,
+    downloadedBytes: 1,
+    label: 'fast',
+    error: null
+  };
+  tools = true;
+  starts: unknown[] = [];
+  downloads = 0;
+  private listeners = new Set<() => void>();
+  private next = 0;
+
+  async addLocalTracked(
+    inputPath: string
+  ): Promise<{ jobId: string | null; warning: SelectionWarning | null }> {
+    const fileName = path.basename(inputPath);
+    if (!/\.(mp4|mov|m4a|mp3)$/u.test(fileName)) {
+      return {
+        jobId: null,
+        warning: { id: 'w', fileName, reason: 'unsupported-format', message: 'Not supported.' }
+      };
+    }
+    const existing = [...this.jobs.values()].find(job => job.inputPath === inputPath);
+    if (existing) {
+      return {
+        jobId: existing.id,
+        warning: { id: 'w', fileName, reason: 'duplicate', message: 'Already queued.' }
+      };
+    }
+    const id = `t${++this.next}`;
+    this.jobs.set(id, {
+      id,
+      inputPath,
+      fileName,
+      status: 'ready',
+      progress: null,
+      error: null,
+      errorCode: null,
+      startedAt: null
+    } as unknown as TranscriptionJob);
+    return { jobId: id, warning: null };
+  }
+  jobSnapshot(id: string) {
+    const job = this.jobs.get(id);
+    return job ? { ...job } : null;
+  }
+  speechModelStatus() {
+    return { ...this.model };
+  }
+  toolsAvailable() {
+    return this.tools;
+  }
+  startModelDownload() {
+    this.downloads += 1;
+    this.model = { ...this.model, downloading: true, progress: 0 };
+    this.emit();
+  }
+  async start(ids: string[], quality?: string, language?: string) {
+    this.starts.push([ids, quality, language]);
+    for (const id of ids) this.set(id, { status: 'queued' });
+    return true;
+  }
+  cancel(id: string) {
+    const job = this.jobs.get(id);
+    if (!job || (job.status !== 'queued' && job.status !== 'processing')) return false;
+    this.set(id, { status: 'cancelled' });
+    return true;
+  }
+  async document(id: string) {
+    return this.documents.get(id) ?? null;
+  }
+  onChange(listener: () => void) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  set(id: string, patch: Partial<TranscriptionJob>) {
+    Object.assign(this.jobs.get(id) as TranscriptionJob, patch);
+    this.emit();
+  }
+  setModel(patch: Partial<TranscriptionModelInfo>) {
+    this.model = { ...this.model, ...patch };
+    this.emit();
+  }
+  emit() {
+    for (const listener of this.listeners) listener();
+  }
+}
+
+class FakeMediaActions implements NativeMediaActionSource {
+  jobs: MediaActionJob[] = [];
+  cancelled: string[] = [];
+  private next = 0;
+  async addImageConversions(paths: string[], targetFormat: 'png' | 'jpeg' | 'webp') {
+    const added = paths.map(
+      inputPath =>
+        ({
+          id: `m${++this.next}`,
+          kind: 'image-conversion',
+          inputPath,
+          outputPath: null,
+          targetFormat,
+          status: 'queued',
+          errorCode: null,
+          error: null,
+          createdAt: 0,
+          startedAt: null,
+          finishedAt: null
+        }) satisfies MediaActionJob
+    );
+    this.jobs.push(...added);
+    return added.map(job => ({ ...job }));
+  }
+  state() {
+    return { running: false, jobs: this.jobs.map(job => ({ ...job })) };
+  }
+  async cancel(id: string) {
+    const job = this.jobs.find(candidate => candidate.id === id);
+    if (!job || (job.status !== 'queued' && job.status !== 'processing')) return false;
+    this.cancelled.push(id);
+    job.status = 'cancelled';
+    return true;
+  }
+  set(id: string, patch: Partial<MediaActionJob>) {
+    Object.assign(this.jobs.find(job => job.id === id) as MediaActionJob, patch);
+  }
+}
+
+class FakeCompressor implements NativeCompressorSource {
+  jobs: CompressionJob[] = [];
+  cancelled: string[] = [];
+  trims: boolean[] = [];
+  private next = 0;
+  async addFinderCompressions(paths: string[], options: { trimStaticEdges: boolean }) {
+    this.trims.push(options.trimStaticEdges);
+    const added = paths.map(
+      inputPath =>
+        ({
+          id: `c${++this.next}`,
+          inputPath,
+          outputPath: inputPath.replace(/\.mp4$/u, '_compressed.mp4'),
+          status: 'queued',
+          progress: null,
+          error: null,
+          errorCode: null,
+          startedAt: null
+        }) as unknown as CompressionJob
+    );
+    this.jobs.push(...added);
+    return added;
+  }
+  state() {
+    return { jobs: this.jobs.map(job => ({ ...job })) };
+  }
+  async cancel(id: string) {
+    const job = this.jobs.find(candidate => candidate.id === id);
+    if (!job || (job.status !== 'queued' && job.status !== 'processing')) return false;
+    this.cancelled.push(id);
+    job.status = 'cancelled';
+    return true;
+  }
+  set(id: string, patch: Partial<CompressionJob>) {
+    Object.assign(this.jobs.find(job => job.id === id) as CompressionJob, patch);
+  }
+}
+
+function setup() {
+  const time = clock();
+  const transcriptionQueue = new FakeTranscriptionQueue();
+  const transcriptions = new FinderTranscriptions(transcriptionQueue, time.now);
+  const mediaActions = new FakeMediaActions();
+  const compressor = new FakeCompressor();
+  const activity = new NativeActivity({ mediaActions, compressor, transcriptions }, time.now);
+  return { time, transcriptionQueue, transcriptions, mediaActions, compressor, activity };
+}
+
+const documentOf = (jobId: string, lines: string[]): TranscriptionDocument => ({
+  jobId,
+  sourceLanguage: 'en',
+  modelVersion: 'test',
+  segments: lines.map((sourceText, index) => ({
+    id: `${index}`,
+    startMs: index * 1_000,
+    endMs: index * 1_000 + 900,
+    sourceText,
+    words: []
+  }))
+});
+
+describe('remaining-time extrapolation', () => {
+  it('needs at least 5% and a start time', () => {
+    expect(extrapolateEta(4, 0, 10_000)).toBeNull();
+    expect(extrapolateEta(50, null, 10_000)).toBeNull();
+    expect(extrapolateEta(100, 0, 10_000)).toBeNull();
+    // 25% in after 10 s: 30 s to go.
+    expect(extrapolateEta(25, 0, 10_000)).toBe(30);
+  });
+});
+
+describe('native activity feed', () => {
+  it('lists every action it started, in order, with one summary', async () => {
+    const { time, activity, mediaActions, compressor } = setup();
+    await activity.submit('compress', ['/v/a.mp4']);
+    time.advance(1);
+    await activity.submit('image-conversion', ['/i/b.png', '/i/c.png'], 'jpeg');
+    expect(compressor.trims).toEqual([false]);
+
+    time.advance(10_000);
+    compressor.set('c1', { status: 'processing', progress: 50, startedAt: time.now() - 10_000 });
+    mediaActions.set('m1', { status: 'completed', outputPath: '/i/b.jpg' });
+
+    const { items, summary } = activity.snapshot();
+    expect(items.map(item => [item.id, item.kind, item.name, item.status, item.progress])).toEqual([
+      ['c1', 'compress', 'a.mp4', 'processing', 50],
+      ['m1', 'image-conversion', 'b.png', 'completed', 100],
+      ['m2', 'image-conversion', 'c.png', 'queued', 0]
+    ]);
+    expect(items[0]).toMatchObject({ stage: 'work', etaSec: 10, outputPath: null });
+    expect(items[1]).toMatchObject({ outputPath: '/i/b.jpg', etaSec: null, stage: null });
+    // (50 + 100 + 0) / 3, over a burst that began 10.001 s ago.
+    expect(summary).toEqual({ total: 3, finished: 1, running: 1, progress: 50, etaSec: 10 });
+  });
+
+  it('passes the trim choice to the compressor', async () => {
+    const { activity, compressor } = setup();
+    const accepted = await activity.submit('compress-trim', ['/v/a.mp4']);
+    expect(compressor.trims).toEqual([true]);
+    expect(accepted).toEqual({
+      accepted: 1,
+      items: [{ id: 'c1', kind: 'compress-trim', status: 'queued' }]
+    });
+  });
+
+  it('reads an interrupted compression as failed and a forgotten one as removed', async () => {
+    const { activity, compressor } = setup();
+    await activity.submit('compress', ['/v/a.mp4', '/v/b.mp4']);
+    compressor.set('c1', { status: 'interrupted' });
+    compressor.jobs = compressor.jobs.filter(job => job.id !== 'c2');
+    const [first, second] = activity.snapshot().items;
+    expect(first).toMatchObject({ status: 'failed', errorCode: 'INTERRUPTED', progress: 100 });
+    expect(second).toMatchObject({ status: 'cancelled', errorCode: 'REMOVED', name: 'b.mp4' });
+  });
+
+  it('is empty, at zero, before anything is asked', () => {
+    expect(setup().activity.snapshot()).toEqual({
+      items: [],
+      summary: { total: 0, finished: 0, running: 0, progress: 0, etaSec: null }
+    });
+  });
+
+  it('finish-after-current stops the queued items and leaves the running ones', async () => {
+    const { activity, compressor, mediaActions } = setup();
+    await activity.submit('compress', ['/v/a.mp4', '/v/b.mp4']);
+    await activity.submit('image-conversion', ['/i/c.png'], 'png');
+    compressor.set('c1', { status: 'processing', progress: 10 });
+
+    await activity.finishAfterCurrent();
+
+    expect(compressor.cancelled).toEqual(['c2']);
+    expect(mediaActions.cancelled).toEqual(['m1']);
+    expect(activity.snapshot().items.map(item => item.status)).toEqual([
+      'processing',
+      'cancelled',
+      'cancelled'
+    ]);
+  });
+
+  it('cancel-all stops queued and running alike', async () => {
+    const { activity, compressor } = setup();
+    await activity.submit('compress', ['/v/a.mp4', '/v/b.mp4']);
+    compressor.set('c1', { status: 'processing' });
+    await activity.cancelAll();
+    // Queued first, so the running one cannot hand over to it while it is being stopped.
+    expect(compressor.cancelled).toEqual(['c2', 'c1']);
+    expect(activity.snapshot().summary).toMatchObject({ finished: 2, running: 0, progress: 100 });
+  });
+
+  it('cancels one item, and knows an id it never listed', async () => {
+    const { activity, compressor } = setup();
+    await activity.submit('compress', ['/v/a.mp4', '/v/b.mp4']);
+    expect(await activity.cancelItem('nope')).toBeNull();
+    expect(await activity.cancelItem('c2')).toBe(true);
+    expect(compressor.cancelled).toEqual(['c2']);
+    // Already settled: there is nothing left to stop, but the item exists.
+    expect(await activity.cancelItem('c2')).toBe(false);
+  });
+
+  it('clear drops only settled items', async () => {
+    const { activity, compressor } = setup();
+    await activity.submit('compress', ['/v/a.mp4', '/v/b.mp4', '/v/c.mp4']);
+    compressor.set('c1', { status: 'completed', progress: 100 });
+    compressor.set('c2', { status: 'processing', progress: 20 });
+    compressor.set('c3', { status: 'failed', error: 'boom' });
+    activity.clear();
+    expect(activity.snapshot().items.map(item => item.id)).toEqual(['c2']);
+  });
+
+  it('times a new burst from its own start, not from the cleared one', async () => {
+    const { time, activity, compressor } = setup();
+    await activity.submit('compress', ['/v/a.mp4']);
+    compressor.set('c1', { status: 'completed' });
+    time.advance(3_600_000);
+    await activity.submit('compress', ['/v/b.mp4']);
+    time.advance(20_000);
+    compressor.set('c2', { status: 'processing', progress: 50, startedAt: time.now() - 20_000 });
+    // The finished file counts toward progress (75%), but the clock started 20 s ago, not
+    // an hour ago — and the burst on its own is at 50%, so 20 s remain.
+    expect(activity.snapshot().summary).toMatchObject({ progress: 75, etaSec: 20 });
+  });
+});
+
+describe('Finder transcriptions', () => {
+  async function sourceFile(name = 'clip.mp4') {
+    root = await mkdtemp(path.join(os.tmpdir(), 'soty finder transcribe '));
+    const source = path.join(root, name);
+    await writeFile(source, 'video');
+    return source;
+  }
+
+  it('runs on the fast model with automatic language, then writes clip.txt beside it', async () => {
+    const { time, activity, transcriptionQueue, transcriptions } = setup();
+    const source = await sourceFile();
+    await writeFile(path.join(root, 'clip.txt'), 'notes the person already had');
+
+    const accepted = await activity.submit('transcription', [source]);
+    expect(accepted.items).toEqual([
+      { id: expect.any(String), kind: 'transcription', status: 'queued' }
+    ]);
+    expect(transcriptionQueue.starts).toEqual([[['t1'], 'fast', 'auto']]);
+
+    time.advance(40_000);
+    transcriptionQueue.set('t1', {
+      status: 'processing',
+      progress: 40,
+      startedAt: time.now() - 40_000
+    });
+    expect(activity.snapshot().items[0]).toMatchObject({
+      status: 'processing',
+      stage: 'work',
+      progress: 40,
+      etaSec: 60
+    });
+
+    transcriptionQueue.documents.set('t1', documentOf('t1', ['First line.', 'Second line.']));
+    transcriptionQueue.set('t1', { status: 'completed', progress: 100 });
+    await transcriptions.idle();
+
+    const [item] = activity.snapshot().items;
+    expect(item).toMatchObject({
+      status: 'completed',
+      progress: 100,
+      outputPath: path.join(root, 'clip (2).txt')
+    });
+    expect(await readFile(path.join(root, 'clip (2).txt'), 'utf8')).toBe(
+      'First line.\nSecond line.\n'
+    );
+    expect(await readFile(path.join(root, 'clip.txt'), 'utf8')).toBe(
+      'notes the person already had'
+    );
+  });
+
+  it('downloads a missing model first, reports it as the model stage, then starts', async () => {
+    const { activity, transcriptionQueue } = setup();
+    transcriptionQueue.model = { ...transcriptionQueue.model, present: false, progress: null };
+    const source = await sourceFile();
+
+    await activity.submit('transcription', [source]);
+    expect(transcriptionQueue.downloads).toBe(1);
+    expect(transcriptionQueue.starts).toEqual([]);
+
+    transcriptionQueue.setModel({ progress: 30 });
+    expect(activity.snapshot().items[0]).toMatchObject({
+      status: 'queued',
+      stage: 'model',
+      progress: 30
+    });
+
+    transcriptionQueue.setModel({ present: true, downloading: false, progress: 100 });
+    expect(transcriptionQueue.starts).toEqual([[['t1'], 'fast', 'auto']]);
+    expect(activity.snapshot().items[0]).toMatchObject({ status: 'queued', stage: null });
+  });
+
+  it('fails the item when the model download fails', async () => {
+    const { activity, transcriptionQueue } = setup();
+    transcriptionQueue.model = { ...transcriptionQueue.model, present: false };
+    await activity.submit('transcription', [await sourceFile()]);
+    transcriptionQueue.setModel({ downloading: false, error: 'network down' });
+    expect(activity.snapshot().items[0]).toMatchObject({
+      status: 'failed',
+      errorCode: 'MODEL_DOWNLOAD_FAILED',
+      error: 'network down'
+    });
+    expect(transcriptionQueue.starts).toEqual([]);
+  });
+
+  it('skips a file it cannot transcribe and reports a failed run', async () => {
+    const { activity, transcriptionQueue } = setup();
+    const accepted = await activity.submit('transcription', ['/docs/readme.pdf', '/v/a.mp4']);
+    expect(accepted.items.map(item => item.status)).toEqual(['skipped', 'queued']);
+    transcriptionQueue.set('t1', {
+      status: 'failed',
+      errorCode: 'AUDIO_EXTRACT_FAILED',
+      error: 'The audio track could not be prepared.'
+    });
+    expect(activity.snapshot().items.map(item => [item.status, item.errorCode])).toEqual([
+      ['skipped', 'UNSUPPORTED_FORMAT'],
+      ['failed', 'AUDIO_EXTRACT_FAILED']
+    ]);
+  });
+
+  it('follows a file the window already has instead of starting it twice', async () => {
+    const { activity, transcriptionQueue } = setup();
+    await transcriptionQueue.addLocalTracked('/v/a.mp4');
+    transcriptionQueue.set('t1', { status: 'processing', progress: 10 });
+    await activity.submit('transcription', ['/v/a.mp4']);
+    expect(transcriptionQueue.starts).toEqual([]);
+    expect(activity.snapshot().items[0]).toMatchObject({ status: 'processing', progress: 10 });
+  });
+
+  it('fails at once when whisper is unavailable', async () => {
+    const { activity, transcriptionQueue } = setup();
+    transcriptionQueue.tools = false;
+    const accepted = await activity.submit('transcription', ['/v/a.mp4']);
+    expect(accepted.items[0].status).toBe('failed');
+    expect(activity.snapshot().items[0].errorCode).toBe('TRANSCRIPTION_ENGINE_UNAVAILABLE');
+  });
+
+  it('finish-after-current drops a file still waiting for the model; cancel stops a run', async () => {
+    const { activity, transcriptionQueue } = setup();
+    transcriptionQueue.model = { ...transcriptionQueue.model, present: false };
+    await activity.submit('transcription', ['/v/a.mp4']);
+    await activity.finishAfterCurrent();
+    expect(activity.snapshot().items[0].status).toBe('cancelled');
+
+    transcriptionQueue.setModel({ present: true, downloading: false });
+    // The cancelled item is never started once the model lands.
+    expect(transcriptionQueue.starts).toEqual([]);
+
+    await activity.submit('transcription', ['/v/b.mp4']);
+    transcriptionQueue.set('t2', { status: 'processing' });
+    const running = activity.snapshot().items[1];
+    expect(await activity.cancelItem(running.id)).toBe(true);
+    expect(transcriptionQueue.jobs.get('t2')?.status).toBe('cancelled');
+    expect(activity.snapshot().items[1].status).toBe('cancelled');
+  });
+});
