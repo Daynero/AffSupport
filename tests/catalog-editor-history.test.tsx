@@ -226,6 +226,41 @@ it('says a kept video was kept because its publication is on hold', async () => 
   expect(reason.textContent).not.toContain('still being prepared');
 });
 
+it('says a video was not updated because the computer did not answer, with the date', async () => {
+  // Production 2026-12-10 (space ec7bc82c): the history read «Sheet updated» for two days while
+  // the computer that makes the videos was gone.
+  const load = vi.fn().mockResolvedValue([
+    {
+      ...attempt('partial', '2026-12-10T10:00:00Z'),
+      deliveryVerifiedAt: '2026-12-10T10:11:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: {
+        productIds: true,
+        videoReplaced: false,
+        videoKeptReason: 'COMPUTER_SILENT',
+        computerSeenAt: '2026-12-07T19:35:00Z'
+      }
+    },
+    {
+      ...attempt('partial', '2026-12-09T10:00:00Z'),
+      attemptId: 'attempt-never-seen',
+      deliveryVerifiedAt: '2026-12-09T10:11:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: { productIds: true, videoReplaced: false, videoKeptReason: 'COMPUTER_SILENT' }
+    }
+  ]);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  const dated = await screen.findByText(/the computer had not answered since/);
+  expect(dated.textContent).toContain('Dec 7, 2026');
+  // The way on is said for the latest round only.
+  expect(dated.textContent).toContain('Open Soty on your computer');
+  const older = screen.getByText(/the computer did not answer\./);
+  expect(older.textContent).not.toContain('Open Soty');
+  expect(screen.getAllByText('Video not updated')).toHaveLength(2);
+  expect(screen.queryByText('Sheet updated')).toBeNull();
+  expect(screen.queryByText(/still being prepared/)).toBeNull();
+});
+
 it('shows automatic confirmation as progress and refreshes details when it becomes successful', async () => {
   const pending = attempt('running', '2026-10-19T10:00:00Z');
   const load = vi.fn().mockResolvedValue([pending]);

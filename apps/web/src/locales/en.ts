@@ -3262,6 +3262,10 @@ export const en = {
   catalogRunFailed: 'Update failed · open details',
   catalogRunPartial: 'Partially updated · details',
   catalogRunVideoKept: 'Previous video · details',
+  catalogRunVideoNotUpdated: 'Video not updated · details',
+  catalogVideoComputerSilentSince:
+    'The video was not updated — the computer has not answered since {date}.',
+  catalogVideoComputerSilent: 'The video was not updated — the computer does not answer.',
   catalogRunUnknown: 'Result unconfirmed · details',
   catalogRunNextVideoFailed: 'Next video preparation failed · details',
   catalogRestitchOffTitle: 'Re-stitching is off',
@@ -3379,6 +3383,9 @@ export const en = {
     'The video stayed the previous one — the new one is still being prepared.',
   catalogUpdaterPartialVideoHeld:
     'The video stayed the previous one — video publication is on hold.',
+  catalogUpdaterPartialVideoComputerSince:
+    'The video was not updated — the computer had not answered since {date}.',
+  catalogUpdaterPartialVideoComputer: 'The video was not updated — the computer did not answer.',
   catalogUpdaterPartialUnknown:
     'A partial result was recorded, but the delivered part cannot be verified. Check the sheet before retrying.',
   catalogUpdaterRestitchReadiness:
@@ -3480,6 +3487,7 @@ export const en = {
   catalogUpdaterResult_success: 'Updated',
   catalogUpdaterResult_partial: 'Partially updated',
   catalogUpdaterResult_videoKept: 'Sheet updated',
+  catalogUpdaterResult_videoNotUpdated: 'Video not updated',
   catalogUpdaterResult_failed: 'Failed',
   catalogUpdaterResult_cancelled: 'Cancelled',
   catalogUpdaterResult_unknown: 'Result unknown',

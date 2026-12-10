@@ -3246,6 +3246,9 @@ export const uk: Record<keyof typeof en, string> = {
   catalogRunFailed: 'Помилка оновлення · відкрийте деталі',
   catalogRunPartial: 'Оновлено частково · деталі',
   catalogRunVideoKept: 'Відео попереднє · деталі',
+  catalogRunVideoNotUpdated: 'Відео не оновлено · деталі',
+  catalogVideoComputerSilentSince: 'Відео не оновлено — комп’ютер не відповідає з {date}.',
+  catalogVideoComputerSilent: 'Відео не оновлено — комп’ютер не відповідає.',
   catalogRunUnknown: 'Результат не підтверджено · деталі',
   catalogRunNextVideoFailed: 'Не вдалося підготувати наступне відео · деталі',
   catalogRestitchOffTitle: 'Перезашивку вимкнено',
@@ -3362,6 +3365,8 @@ export const uk: Record<keyof typeof en, string> = {
     'Результат відео ще не підтверджено. Soty перевіряє його сам; щоб не чекати, зупиніть це оновлення.',
   catalogUpdaterPartialVideo: 'Відео лишилось попереднє — нове ще готується.',
   catalogUpdaterPartialVideoHeld: 'Відео лишилось попереднє — публікацію відео призупинено.',
+  catalogUpdaterPartialVideoComputerSince: 'Відео не оновлено — комп’ютер не відповідав з {date}.',
+  catalogUpdaterPartialVideoComputer: 'Відео не оновлено — комп’ютер не відповідав.',
   catalogUpdaterPartialUnknown:
     'Зафіксовано частковий результат, але доставлену частину не вдалося підтвердити. Перевірте таблицю перед повтором.',
   catalogUpdaterRestitchReadiness:
@@ -3460,6 +3465,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterResult_success: 'Оновлено',
   catalogUpdaterResult_partial: 'Оновлено частково',
   catalogUpdaterResult_videoKept: 'Таблицю оновлено',
+  catalogUpdaterResult_videoNotUpdated: 'Відео не оновлено',
   catalogUpdaterResult_failed: 'Помилка',
   catalogUpdaterResult_cancelled: 'Скасовано',
   catalogUpdaterResult_unknown: 'Результат невідомий',

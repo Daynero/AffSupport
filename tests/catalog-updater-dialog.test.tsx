@@ -1206,6 +1206,30 @@ it('does not count a catalog that kept its video while the next one is made as n
   expect(screen.getByRole('button', { name: /Needs attention/ }).textContent).toContain('(1)');
 });
 
+it('says in the row that the video was not updated because the computer does not answer', async () => {
+  // Production 2026-12-10 (space ec7bc82c): the row read «Previous video» while no computer was
+  // going to make the next one.
+  const silent = row('1', 'silent.mp4', {
+    inUpdater: true,
+    videoKept: { reason: 'COMPUTER_SILENT', computerSeenAt: '2026-12-07T19:35:00Z' },
+    profile: {
+      ...profileFor(row('1', '').catalogId),
+      restitch: true,
+      restitchStatus: 'preparing',
+      lastResult: 'partial'
+    }
+  });
+  renderDialog(client([silent], running));
+  const silentRow = (await screen.findByLabelText('silent.mp4 catalog')).closest('tr')!;
+  expect(
+    within(silentRow).getByRole('button', { name: 'Video not updated · details' })
+  ).toBeTruthy();
+  expect(within(silentRow).queryByRole('button', { name: 'Previous video · details' })).toBeNull();
+  const said = within(silentRow).getByText(/the computer has not answered since/);
+  expect(said.textContent).toContain('Open Soty on your computer');
+  expect(screen.getByRole('button', { name: /Needs attention/ }).textContent).toContain('(1)');
+});
+
 it('shows catalog creation dates and filters inclusively by creation instead of last update', async () => {
   const now = new Date();
   const year = now.getFullYear();

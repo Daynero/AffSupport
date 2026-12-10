@@ -306,15 +306,29 @@ function CatalogStatusDetailsScope({
               Boolean(attempt.deliveryVerifiedAt) &&
               attempt.profileSnapshot?.restitch === true &&
               attempt.actualChanges?.videoReplaced === false;
+            // …unless the computer that makes it was silent: that the person has to know.
+            const computerSilent =
+              videoKept && attempt.actualChanges?.videoKeptReason === 'COMPUTER_SILENT';
+            const silentSince = attempt.actualChanges?.computerSeenAt;
+            // The way on is said for the latest round only: an older one is history.
+            const silentNote = computerSilent
+              ? [
+                  silentSince
+                    ? t('catalogUpdaterPartialVideoComputerSince', { date: when(silentSince) })
+                    : t('catalogUpdaterPartialVideoComputer'),
+                  ...(attempt === latest ? [t('computerWaiting')] : [])
+                ].join(' ')
+              : null;
             const note =
               attempt.result === 'partial'
-                ? videoKept
-                  ? t(
-                      attempt.actualChanges?.videoKeptReason === 'PUBLICATION_HELD'
-                        ? 'catalogUpdaterPartialVideoHeld'
-                        : 'catalogUpdaterPartialVideo'
-                    )
-                  : t('catalogUpdaterPartialUnknown')
+                ? (silentNote ??
+                  (videoKept
+                    ? t(
+                        attempt.actualChanges?.videoKeptReason === 'PUBLICATION_HELD'
+                          ? 'catalogUpdaterPartialVideoHeld'
+                          : 'catalogUpdaterPartialVideo'
+                      )
+                    : t('catalogUpdaterPartialUnknown')))
                 : attempt.result === 'unknown'
                   ? t(
                       checkingDelivery && attempt === activeAttempt
@@ -327,21 +341,31 @@ function CatalogStatusDetailsScope({
                 <div className="catalog-history-line">
                   <Badge
                     size="sm"
-                    color={checking ? 'info' : videoKept ? 'neutral' : RESULT_COLOR[attempt.result]}
+                    color={
+                      checking
+                        ? 'info'
+                        : computerSilent
+                          ? 'warning'
+                          : videoKept
+                            ? 'neutral'
+                            : RESULT_COLOR[attempt.result]
+                    }
                   >
                     {checking
                       ? t('catalogDeliveryChecking')
-                      : videoKept
-                        ? t('catalogUpdaterResult_videoKept')
-                        : t(
-                            `catalogUpdaterResult_${attempt.result}` as
-                              | 'catalogUpdaterResult_running'
-                              | 'catalogUpdaterResult_success'
-                              | 'catalogUpdaterResult_partial'
-                              | 'catalogUpdaterResult_failed'
-                              | 'catalogUpdaterResult_cancelled'
-                              | 'catalogUpdaterResult_unknown'
-                          )}
+                      : computerSilent
+                        ? t('catalogUpdaterResult_videoNotUpdated')
+                        : videoKept
+                          ? t('catalogUpdaterResult_videoKept')
+                          : t(
+                              `catalogUpdaterResult_${attempt.result}` as
+                                | 'catalogUpdaterResult_running'
+                                | 'catalogUpdaterResult_success'
+                                | 'catalogUpdaterResult_partial'
+                                | 'catalogUpdaterResult_failed'
+                                | 'catalogUpdaterResult_cancelled'
+                                | 'catalogUpdaterResult_unknown'
+                            )}
                   </Badge>
                   <div className="catalog-history-when">
                     <time dateTime={attempt.startedAt}>{when(attempt.startedAt)}</time>

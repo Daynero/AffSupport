@@ -3225,8 +3225,16 @@ export const teamApi = {
               if (typeof changes[key] === 'boolean') parsed[key] = changes[key];
             }
             // The server's own keys begin with "_": they outlive the worker's summary.
-            if (changes._videoKeptReason === 'PUBLICATION_HELD')
-              parsed.videoKeptReason = 'PUBLICATION_HELD';
+            if (
+              changes._videoKeptReason === 'PUBLICATION_HELD' ||
+              changes._videoKeptReason === 'COMPUTER_SILENT'
+            )
+              parsed.videoKeptReason = changes._videoKeptReason;
+            if (
+              typeof changes._computerSeenAt === 'string' &&
+              Number.isFinite(Date.parse(changes._computerSeenAt))
+            )
+              parsed.computerSeenAt = changes._computerSeenAt;
             return parsed;
           })(),
           profileSnapshot: (() => {
