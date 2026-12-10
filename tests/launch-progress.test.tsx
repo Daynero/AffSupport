@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   LAUNCH_RECOVERY_PATIENCE_MS,
+  LAUNCH_SILENCE_MS,
   LaunchGenerationProgress
 } from '../apps/web/src/team/launches/LaunchGenerationProgress';
 import { LAUNCH_STATUS_POLL_MS } from '../apps/web/src/team/launches/useLaunchProgressWatch';
@@ -104,7 +105,7 @@ it('says what to do when nothing makes an R2 Launch’s variations (057 T119)', 
   expect(screen.queryByText(/Nothing is making the variations/u)).toBeNull();
   delete (workspace as Record<string, unknown>).teams;
 });
-it('keeps catalog progress steady through cache invalidation and preserves it on a real disconnect', () => {
+it('keeps catalog progress steady through cache invalidation and quiet through a channel drop', () => {
   vi.useFakeTimers();
   const props = {
     generation: {
@@ -124,25 +125,29 @@ it('keeps catalog progress steady through cache invalidation and preserves it on
     expect(catalog.dataset.state).toBe('active');
     expect(fill()).toBe(confirmed);
     expect(screen.getByRole('progressbar')).toBeTruthy();
-    expect(screen.queryByText(/Live progress is unavailable/u)).toBeNull();
+    expect(screen.queryByText(/has not answered/u)).toBeNull();
   }
   workspace.realtimeConnectionState = 'reconnecting';
   view.rerender(<LaunchGenerationProgress {...props} />);
-  // A brief outage keeps the last confirmed progress and says so calmly.
-  expect(screen.getByRole('progressbar')).toBeTruthy();
-  expect(screen.getByText(/The connection to the server dropped/u)).toBeTruthy();
-  expect(screen.queryByText(/Live progress is unavailable/u)).toBeNull();
-  expect(catalog.dataset.state).toBe('active');
-  // Only a sustained one asks the user to act.
+  // A dropped channel says nothing: the run goes on, and so does its progress.
   act(() => {
-    vi.advanceTimersByTime(30_000);
+    vi.advanceTimersByTime(60_000);
+  });
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+  expect(screen.queryByText(/has not answered|connection to the server dropped/u)).toBeNull();
+  expect(catalog.dataset.state).toBe('active');
+  // Only minutes with no word at all say what happened, with the time it began.
+  act(() => {
+    vi.advanceTimersByTime(LAUNCH_SILENCE_MS);
   });
   expect(screen.queryByRole('progressbar')).toBeNull();
-  expect(screen.getByText(/Live progress is unavailable/u)).toBeTruthy();
+  expect(screen.getByText(/The server has not answered since \d\d:\d\d/u)).toBeTruthy();
+  expect(screen.queryByText(/may still be running/u)).toBeNull();
   expect(catalog.dataset.state).toBe('attention');
   expect(fill()).toBe(confirmed);
   workspace.realtimeConnectionState = 'connected';
   view.rerender(<LaunchGenerationProgress {...props} />);
+  expect(screen.queryByText(/has not answered/u)).toBeNull();
   expect(fill()).toBe(confirmed);
   view.rerender(
     <LaunchGenerationProgress
@@ -480,10 +485,11 @@ it('keeps a finished video separate from the still unconfirmed catalog result', 
   );
 });
 
-it('labels disconnected progress as unconfirmed and leaves an explicit status read available', () => {
+it('says nothing over a dropped stream while the server keeps answering', async () => {
   vi.useFakeTimers();
   child.streamDisconnected = true;
   child.localProgress = { stage: 'uploading', progress: 90 };
+  workspace.realtimeConnectionState = 'reconnecting';
   const refresh = vi.fn().mockResolvedValue(undefined);
   render(
     <LaunchGenerationProgress
@@ -499,16 +505,83 @@ it('labels disconnected progress as unconfirmed and leaves an explicit status re
       teamId="team"
     />
   );
-  // A brief disconnect is a calm note over the last confirmed progress.
-  expect(screen.getByText(/The connection to the server dropped/u)).toBeTruthy();
-  expect(screen.queryByText(/Live progress is unavailable/u)).toBeNull();
-  act(() => {
-    vi.advanceTimersByTime(30_000);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(LAUNCH_SILENCE_MS * 2);
   });
-  expect(screen.queryByRole('progressbar')).toBeNull();
-  expect(screen.getByText(/Live progress is unavailable/u)).toBeTruthy();
-  expect(screen.queryByText('90%')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Check status' })).toBeNull();
+  expect(refresh).toHaveBeenCalled();
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText(/has not answered|connection to the server dropped/u)).toBeNull();
+});
+
+it('hides the note when progress arrives after a pause of every channel (production 2026-12-10)', async () => {
+  vi.useFakeTimers();
+  workspace.realtimeConnectionState = 'reconnecting';
+  const refresh = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+  const props = {
+    onRefresh: refresh,
+    onCancel: vi.fn(),
+    disabled: false,
+    teamId: 'team',
+    retryActions: <button type="button">Retry</button>
+  };
+  const making = (registeredCount: number) =>
+    ({
+      ...generation,
+      stage: 'restitch_processing',
+      videoGeneration: {
+        setId: '47000000-0000-4000-8000-000000000010',
+        requestedCount: 15,
+        registeredCount,
+        state: 'preparing'
+      }
+    }) as LaunchGeneration;
+  const view = render(<LaunchGenerationProgress {...props} generation={making(1)} />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(LAUNCH_SILENCE_MS + 1_000);
+  });
+  expect(screen.getByText(/The server has not answered since \d\d:\d\d/u)).toBeTruthy();
+  // The run may well be alive: Retry would only start it twice.
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  // The next video comes through some channel: that is contact, and the note goes.
+  view.rerender(<LaunchGenerationProgress {...props} generation={making(2)} />);
+  expect(screen.queryByText(/has not answered/u)).toBeNull();
+  expect(screen.getByText('Videos ready: 2 of 15')).toBeTruthy();
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+});
+
+it('keeps a live agent’s progress free of notes while the realtime channel is dead', async () => {
+  vi.useFakeTimers();
+  workspace.realtimeConnectionState = 'reconnecting';
+  // The server read fails too; only Soty on this computer is heard from.
+  const refresh = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+  const props = {
+    generation: {
+      ...generation,
+      state: 'waiting_dependency',
+      stage: 'restitch_processing',
+      restitchOperationId: 'child'
+    } as LaunchGeneration,
+    onRefresh: refresh,
+    onCancel: vi.fn(),
+    disabled: false,
+    teamId: 'team',
+    retryActions: <button type="button">Retry</button>
+  };
+  child.operation = { progress: 0, state: 'running' };
+  const view = render(<LaunchGenerationProgress {...props} />);
+  for (let percent = 5; percent <= 60; percent += 5) {
+    child.localProgress = { stage: 'processing', progress: percent };
+    view.rerender(<LaunchGenerationProgress {...props} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+  }
+  // Six minutes on, every one of them with a word from the agent.
+  expect(screen.queryByText(/has not answered|No internet/u)).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  expect(screen.getByRole('progressbar')).toBeTruthy();
 });
 
 it('reads a quick R2 catalog result before the normal polling interval', async () => {
@@ -530,7 +603,7 @@ it('reads a quick R2 catalog result before the normal polling interval', async (
   expect(refresh).toHaveBeenCalledOnce();
 });
 
-it('gives a refused status read the same patience before asking to retry (1.4.3 QA)', async () => {
+it('never offers Retry over a run whose status reads are refused (1.4.3 QA)', async () => {
   vi.useFakeTimers();
   // A restarted agent still refusing its set made the launch read fail with a
   // non-transport error, and the dialog asked to retry at once.
@@ -550,12 +623,19 @@ it('gives a refused status read the same patience before asking to retry (1.4.3 
     await vi.advanceTimersByTimeAsync(LAUNCH_STATUS_POLL_MS);
   });
   expect(refresh).toHaveBeenCalled();
-  expect(screen.getByText(/The connection to the server dropped/u)).toBeTruthy();
+  expect(screen.queryByText(/has not answered|connection to the server dropped/u)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(LAUNCH_SILENCE_MS);
+  });
+  // Minutes without an answer are said plainly; Retry still waits for a run that has ended.
+  expect(screen.getByText(/The server has not answered since/u)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  refresh.mockResolvedValue(undefined);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(30_000);
   });
-  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  expect(screen.queryByText(/has not answered/u)).toBeNull();
 });
 
 it('keeps long processing active, displays a timer and automatically refreshes', async () => {

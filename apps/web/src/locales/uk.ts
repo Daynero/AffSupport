@@ -635,10 +635,9 @@ export const uk: Record<keyof typeof en, string> = {
   launchesProgressUnconfirmedHint:
     'Операція може ще виконуватися. Перевірте стан, перш ніж продовжити.',
   launchesProgressLastConfirmed: 'Останній підтверджений етап: {stage}',
-  launchesProgressWaiting: 'Нових підтверджень поки немає. Операція може ще виконуватися.',
-  launchesProgressConnectionLost: 'Оновлення прогресу недоступні. Операція може ще виконуватися.',
-  launchesProgressRefreshFailed:
-    'Не вдалося підтвердити поточний стан. Перевірте з’єднання та спробуйте ще раз.',
+  launchesProgressServerSilent:
+    'Сервер не відповідає з {time}. Перевірте інтернет — прогрес оновиться сам.',
+  launchesProgressOffline: 'Немає інтернету з {time}. Прогрес оновиться сам, щойно він з’явиться.',
   launchesProgressVideoReady: 'Відео готове. Очікуємо підтвердження сервера.',
   launchesStageValidation: 'Перевіряємо значення',
   launchesStageDraftSaved: 'Конфігурацію збережено',
