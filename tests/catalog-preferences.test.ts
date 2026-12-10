@@ -4,15 +4,20 @@ import { builtinLaunchDraft } from '../packages/shared/src/team/launches';
 import {
   catalogPreferenceKey as keyOf,
   clearCatalogPreferences,
+  effectiveCatalogTemplate,
   initialProductCount,
+  personalCatalogTemplateFor,
   publicationToRemember,
+  readPersonalCatalogTemplate,
   readRememberedProductCount,
   readRememberedPublication,
   rememberedPublicationDay,
   rememberedPublicationDraft,
+  savePersonalCatalogTemplate,
   saveRememberedProductCount,
   saveRememberedPublication,
-  withRememberedCatalog
+  withRememberedCatalog,
+  type PersonalCatalogTemplate
 } from '../apps/web/src/team/product-catalog/catalogPreferences';
 import {
   catalogDurationPreferenceKey,
@@ -21,11 +26,17 @@ import {
 import { PRODUCT_COUNT_DEFAULT } from '../apps/web/src/team/product-catalog/limits';
 
 /*
- * 1.8.2 feedback: in a team the catalog settings overwrote one another. The product count and
- * the «add video later» time are now each person's own in a space, laid over the space's shared
- * ones.
+ * 1.8.2 feedback: in a team the catalog settings overwrote one another. The name template, the
+ * product count and the «add video later» time are now each person's own in a space, laid over
+ * the space's shared ones.
  */
 
+const template = [
+  { kind: 'text' as const, text: 'BD_' },
+  { kind: 'field' as const, field: 'creative' as const },
+  { kind: 'text' as const, text: '_v' },
+  { kind: 'field' as const, field: 'variant' as const }
+];
 const KYIV = 'Europe/Kyiv';
 /** 2026-12-10 14:00 in Kyiv (UTC+2). */
 const AFTERNOON = Date.parse('2026-12-10T12:00:00Z');
@@ -37,6 +48,7 @@ afterEach(() => {
 
 describe('keys', () => {
   it('are one per kind, user and space, and none without a user', () => {
+    expect(keyOf('name', 'u1', 't1')).toBe('soty.catalog-preference.v1:name:u1:t1');
     expect(keyOf('count', 'u1', 't1')).toBe('soty.catalog-preference.v1:count:u1:t1');
     expect(keyOf('publication', 'u1', 't1')).toBe('soty.catalog-preference.v1:publication:u1:t1');
     expect(keyOf('count', null, 't1')).toBeNull();
@@ -51,6 +63,7 @@ describe('keys', () => {
 
   it('are forgotten on sign-out with the remembered duration, and nothing else', () => {
     saveRememberedProductCount(keyOf('count', 'u1', 't1'), 40);
+    savePersonalCatalogTemplate(keyOf('name', 'u2', 't1'), template);
     saveRememberedPublication(keyOf('publication', 'u2', 't1'), {
       delayed: true,
       time: '23:30',
@@ -75,9 +88,12 @@ describe('keys', () => {
     vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
       throw new Error('denied');
     });
-    const key = keyOf('count', 'u1', 't1');
+    const key = keyOf('name', 'u1', 't1');
+    expect(readPersonalCatalogTemplate(key)).toBeNull();
     expect(readRememberedProductCount(key)).toBeNull();
-    expect(readRememberedPublication(keyOf('publication', 'u1', 't1'))).toBeNull();
+    expect(readRememberedPublication(key)).toBeNull();
+    expect(() => savePersonalCatalogTemplate(key, template)).not.toThrow();
+    expect(() => savePersonalCatalogTemplate(key, null)).not.toThrow();
     expect(() => saveRememberedProductCount(key, 5)).not.toThrow();
     expect(() =>
       saveRememberedPublication(keyOf('publication', 'u1', 't1'), {
@@ -87,6 +103,38 @@ describe('keys', () => {
       })
     ).not.toThrow();
     expect(() => clearCatalogPreferences()).not.toThrow();
+  });
+});
+
+describe('the catalog name template', () => {
+  it('is the person’s own over the space’s, until they go back to the space’s', () => {
+    const key = keyOf('name', 'u1', 't1');
+    const space: PersonalCatalogTemplate = [{ kind: 'field', field: 'creative' }];
+    expect(effectiveCatalogTemplate(space, readPersonalCatalogTemplate(key))).toBe(space);
+    savePersonalCatalogTemplate(key, template);
+    expect(effectiveCatalogTemplate(space, readPersonalCatalogTemplate(key))).toEqual(template);
+    savePersonalCatalogTemplate(key, null);
+    expect(localStorage.getItem(key!)).toBeNull();
+    expect(effectiveCatalogTemplate(space, readPersonalCatalogTemplate(key))).toBe(space);
+    expect(effectiveCatalogTemplate(null, null)).toBeNull();
+  });
+
+  it.each(['{broken', '[]', '"text"', '[{"kind":"field","field":"campaignOnly"}]'])(
+    'ignores what is not a catalog template: %s',
+    raw => {
+      const key = keyOf('name', 'u1', 't1')!;
+      localStorage.setItem(key, raw);
+      expect(readPersonalCatalogTemplate(key)).toBeNull();
+    }
+  );
+
+  it('goes with a launch or a batch only when the person keeps one (1.8.2)', () => {
+    expect(personalCatalogTemplateFor('u1', 't1')).toEqual({});
+    expect(personalCatalogTemplateFor(null, 't1')).toEqual({});
+    savePersonalCatalogTemplate(keyOf('name', 'u1', 't1'), template);
+    expect(personalCatalogTemplateFor('u1', 't1')).toEqual({ catalogNameTemplate: template });
+    expect(personalCatalogTemplateFor('u2', 't1')).toEqual({});
+    expect(personalCatalogTemplateFor('u1', 't2')).toEqual({});
   });
 });
 

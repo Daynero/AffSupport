@@ -162,6 +162,33 @@ it('names each row the way the server will, and counts what it will make', async
   expect(screen.getByRole('button', { name: 'Generate 2 catalogs' })).toBeTruthy();
 });
 
+it('names the rows by the member’s own template and sends it with the batch (1.8.2)', async () => {
+  const { catalogPreferenceKey } =
+    await import('../apps/web/src/team/product-catalog/catalogPreferences');
+  const own = [
+    { kind: 'text', text: 'MY_' },
+    { kind: 'field', field: 'creative' }
+  ];
+  localStorage.setItem(catalogPreferenceKey('name', ACTOR, TEAM)!, JSON.stringify(own));
+  names.nameTemplates.mockResolvedValue({
+    version: '1',
+    campaign: null,
+    catalog: [{ kind: 'text', text: 'SPACE_' }]
+  });
+  api.submit.mockReturnValue(new Promise(() => undefined));
+  api.read.mockResolvedValue(null);
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  expect(await screen.findByText('MY_A')).toBeTruthy();
+  expect(screen.queryByText('SPACE_')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
+  expect(api.submit.mock.calls[0]![4]).toEqual(own);
+});
+
 it('without a space template the row shows the standing catalog name', async () => {
   renderCatalogs();
   fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));

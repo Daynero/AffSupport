@@ -69,6 +69,10 @@ import {
   type QuickCatalogSettings
 } from './quickCatalogMemory';
 import { useDurationPreference } from '../product-catalog/useDurationPreference';
+import {
+  catalogPreferenceKey,
+  readPersonalCatalogTemplate
+} from '../product-catalog/catalogPreferences';
 import { clampedCountText } from '../product-catalog/limits';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 
@@ -483,13 +487,23 @@ export function QuickCatalogs({
     void launchApi
       .nameTemplates(teamId)
       .then(value => {
-        if (current) setTemplate(value?.catalog ?? null);
+        // The member's own catalog template, when they keep one, names their catalogs (1.8.2).
+        if (current)
+          setTemplate(
+            readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId)) ??
+              value?.catalog ??
+              null
+          );
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // Without the space's templates the own one still names the rows.
+        const own = readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId));
+        if (current && own) setTemplate(own);
+      });
     return () => {
       current = false;
     };
-  }, [teamId, templateRevision]);
+  }, [teamId, actorId, templateRevision]);
   // The server dates the name by the attempt's UTC day.
   const today = new Date().toISOString().slice(0, 10);
   const previewNames = rows.map((row, index) =>
@@ -688,7 +702,13 @@ export function QuickCatalogs({
     try {
       localStorage.setItem(storageKey, key);
       setAttempt(key);
-      const confirmed = await quickCatalogApi.submit(teamId, actorId, key, submitted);
+      const confirmed = await quickCatalogApi.submit(
+        teamId,
+        actorId,
+        key,
+        submitted,
+        readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId))
+      );
       if (currentAttempt.current === key) {
         setReceipt(current => (current?.attemptKey === key ? current : confirmed));
       }

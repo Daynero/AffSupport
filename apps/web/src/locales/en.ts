@@ -707,6 +707,9 @@ export const en = {
   launchNameCatalogVariantAfterMarker:
     'The variation number is not right after «_v», so the name reads «{example}». Put the «Catalog variant» block after the «_v» text.',
   launchNameCatalog: 'Catalog name',
+  launchNameCatalogMine: 'Mine',
+  launchNameCatalogSpace: 'Space',
+  launchNameCatalogAsSpace: 'Same as space',
   launchNameExample: 'Name preview',
   launchNameMarker: 'Catalog marker',
   launchNameSpace: 'Space',
