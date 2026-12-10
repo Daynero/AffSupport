@@ -91,6 +91,40 @@ describe('Soty Finder image conversion integration', () => {
     }
   });
 
+  it('forwards every Finder kind to /native/actions and watches the activity feed', () => {
+    const bridge = launcher.slice(
+      launcher.indexOf('@objc func performFinderAction'),
+      launcher.indexOf('private func forgetFinderItem')
+    );
+    for (const kind of ['transcription', 'compress', 'compress-trim', 'image-conversion']) {
+      expect(launcher).toContain(`"${kind}"`);
+    }
+    expect(bridge).toContain('finderActionKinds.contains(payload.kind)');
+    // A format only rides along with image conversion.
+    expect(bridge).toContain('? ["png", "jpeg", "webp"].contains(payload.format ?? "")');
+    expect(bridge).toContain(': payload.format == nil');
+    expect(bridge).toContain('nativeFinderRequest("native/actions", method: "POST"');
+    expect(bridge).toContain('legacy ? "native/media-actions" : "native/activity"');
+    // An Agent older than /native/actions (mid-update) still converts images the old way.
+    expect(bridge).toContain('status == 404, action.kind == "image-conversion"');
+    expect(bridge).toContain('"native/media-actions/images/convert"');
+    // Refusals are said, never swallowed: 400, 409 and 501 each have their own words.
+    const rejection = launcher.slice(
+      launcher.indexOf('private func finderRejectionMessage'),
+      launcher.indexOf('// Native startup evidence')
+    );
+    for (const status of ['case 400:', 'case 404:', 'case 409:', 'case 501:']) {
+      expect(rejection).toContain(status);
+    }
+    expect(bridge).toContain('case "completed", "skipped", "cancelled":');
+    expect(bridge).toContain('case "failed":');
+    expect(bridge).toContain('showFinderActionFailure(');
+    // Long work is not a timeout: only silence counts against the limit.
+    expect(bridge).toContain('finderPollStalls = moved ? 0 : finderPollStalls + 1');
+    expect(launcher).toContain('"Enable Finder Actions…"');
+    expect(launcher).not.toContain('Finder Conversion');
+  });
+
   it('uses a private authenticated service bridge instead of exposing filesystem writes', () => {
     expect(plist).toContain('<string>com.wishly.finder-action</string>');
     expect(plist).toContain('<string>Soty Finder Action</string>');

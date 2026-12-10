@@ -193,30 +193,90 @@ private struct InstalledRelease: Decodable {
   let sourceRevision: String
 }
 
+/// What the Finder extension puts on the service pasteboard and what the Agent's
+/// `POST /native/actions` takes, unchanged. `format` exists only for image conversion.
 private struct FinderActionPayload: Codable {
   let kind: String
-  let format: String
   let paths: [String]
+  let format: String?
 }
 
-private struct FinderActionAcceptedJob: Decodable {
+private let finderActionKinds: Set<String> = [
+  "transcription", "compress", "compress-trim", "image-conversion",
+]
+
+/// `POST /native/actions` answers 202 with the accepted items.
+private struct FinderActionAccepted: Decodable {
+  let items: [FinderActionAcceptedItem]
+}
+
+private struct FinderActionAcceptedItem: Decodable {
   let id: String
   let status: String
 }
 
-private struct FinderActionResponse: Decodable {
-  let jobs: [FinderActionAcceptedJob]
+/// One entry of `GET /native/activity`; the launcher reads only what decides
+/// whether a pending id is finished and how to say why it failed.
+private struct FinderActivityItem: Decodable {
+  let id: String
+  let name: String?
+  let status: String
+  // Double, not Int: the contract says integer, but one fractional value must not make
+  // the whole feed undecodable and stall every pending item.
+  let progress: Double?
+  let errorCode: String?
+  let error: String?
 }
 
-private struct FinderActionJob: Decodable {
+private struct FinderActivityResponse: Decodable {
+  let items: [FinderActivityItem]
+}
+
+// The pre-actions Agent: `POST /native/media-actions/images/convert` answers with `jobs`,
+// and `GET /native/media-actions` lists them. Used only while an older Agent is still
+// running during an update, and only for image conversion.
+private struct LegacyFinderActionResponse: Decodable {
+  let jobs: [FinderActionAcceptedItem]
+}
+
+private struct LegacyFinderActionJob: Decodable {
   let id: String
   let status: String
   let errorCode: String?
   let error: String?
 }
 
-private struct FinderActionStateResponse: Decodable {
-  let jobs: [FinderActionJob]
+private struct LegacyFinderActionStateResponse: Decodable {
+  let jobs: [LegacyFinderActionJob]
+}
+
+/// 30 minutes of 0.5 s polls in which no pending Finder item moved.
+private let finderPollStallLimit = 3_600
+/// Polls an accepted id may be absent from the activity feed before it is let go.
+private let finderMissingPollLimit = 4
+
+/// What the person reads when the Agent does not take a Finder action. Every refusal
+/// is said; a 501 is not a network fault, so it names what this Soty cannot do.
+private func finderRejectionMessage(kind: String, status: Int?) -> String {
+  let doing: String
+  switch kind {
+  case "transcription": doing = "transcribe files"
+  case "compress": doing = "compress videos"
+  case "compress-trim": doing = "compress and trim videos"
+  default: doing = "convert images"
+  }
+  switch status {
+  case 400:
+    return "Soty could not accept these files. Select them in Finder and try again."
+  case 404:
+    return "Soty is finishing an update and cannot \(doing) yet. Try again after it restarts."
+  case 409:
+    return "Soty is getting ready to install an update. Try again after it restarts."
+  case 501:
+    return "This version of Soty cannot \(doing) from Finder on this Mac."
+  default:
+    return "Soty could not hand the request to its local engine."
+  }
 }
 
 // Native startup evidence: closed fields only; no exception text or user paths.
@@ -378,7 +438,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var pendingFinderJobIDs = Set<String>()
   private var finderPollScheduled = false
   private var finderPollInFlight = false
-  private var finderPollAttempts = 0
+  /// Polls in a row in which no pending item moved. Transcription and compression run
+  /// for many minutes, so the limit is on silence, not on total time.
+  private var finderPollStalls = 0
+  private var finderPendingSnapshot: [String: String] = [:]
+  private var finderMissingPolls: [String: Int] = [:]
+  /// True while the pending ids came from an Agent that predates `/native/actions`.
+  private var finderPollUsesLegacyFeed = false
   private var lastFinderFailure: String?
   private var busyPollTimer: Timer?
   private var busyPollInFlight = false
@@ -546,7 +612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     restartItem.isHidden = true
     restartUpdateItem = restartItem
     let integrationItem = menu.addItem(
-      withTitle: "Enable Finder Conversion…",
+      withTitle: "Enable Finder Actions…",
       action: #selector(manageFinderIntegration),
       keyEquivalent: ""
     )
@@ -1253,8 +1319,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let raw = pasteboard.string(forType: finderActionPasteboardType),
       let data = raw.data(using: .utf8),
       let payload = try? JSONDecoder().decode(FinderActionPayload.self, from: data),
-      payload.kind == "image-conversion",
-      ["png", "jpeg", "webp"].contains(payload.format),
+      finderActionKinds.contains(payload.kind),
+      // A format belongs to image conversion only; any other kind must not carry one.
+      payload.kind == "image-conversion"
+        ? ["png", "jpeg", "webp"].contains(payload.format ?? "")
+        : payload.format == nil,
       !payload.paths.isEmpty,
       payload.paths.count <= 100,
       payload.paths.allSatisfy({ path in
@@ -1262,11 +1331,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       })
     else {
       launcherLogger.error("Rejected invalid Finder action service request")
-      error.pointee = "Soty received an invalid Finder conversion request."
+      error.pointee = "Soty received an invalid Finder request."
       return
     }
     launcherLogger.notice(
-      "Accepted Finder action payload: format=\(payload.format, privacy: .public), itemCount=\(payload.paths.count, privacy: .public)"
+      "Accepted Finder action payload: kind=\(payload.kind, privacy: .public), format=\(payload.format ?? "-", privacy: .public), itemCount=\(payload.paths.count, privacy: .public)"
     )
     clearFinderActionFailure()
     pendingFinderActions.append(payload)
@@ -1280,51 +1349,95 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     for action in actions { sendFinderAction(action) }
   }
 
-  private func sendFinderAction(_ action: FinderActionPayload) {
-    var request = URLRequest(
-      url: agentBaseURL.appendingPathComponent("native/media-actions/images/convert")
-    )
-    request.httpMethod = "POST"
-    request.timeoutInterval = 5
+  private func nativeFinderRequest(
+    _ path: String,
+    method: String,
+    timeout: TimeInterval
+  ) -> URLRequest {
+    var request = URLRequest(url: agentBaseURL.appendingPathComponent(path))
+    request.httpMethod = method
+    request.timeoutInterval = timeout
     request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    if method == "POST" {
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    }
     request.setValue(nativeToken, forHTTPHeaderField: "X-Wishly-Native-Token")
+    return request
+  }
+
+  private func sendFinderAction(_ action: FinderActionPayload) {
+    var request = nativeFinderRequest("native/actions", method: "POST", timeout: 5)
     request.httpBody = try? JSONEncoder().encode(action)
     URLSession.shared.dataTask(with: request) { [weak self] data, response, requestError in
       let status = (response as? HTTPURLResponse)?.statusCode
-      guard
-        requestError == nil,
-        status == 202,
-        let data,
-        let accepted = try? JSONDecoder().decode(FinderActionResponse.self, from: data),
-        !accepted.jobs.isEmpty
-      else {
-        launcherLogger.error(
-          "Local media engine rejected Finder action: status=\(status ?? -1, privacy: .public), networkError=\(requestError != nil, privacy: .public)"
-        )
-        DispatchQueue.main.async {
-          self?.showFinderActionFailure(
-            "Soty could not hand the conversion request to its local media engine."
-          )
-        }
-        return
-      }
-      launcherLogger.notice(
-        "Local media engine accepted Finder action: jobs=\(accepted.jobs.count, privacy: .public)"
-      )
+      let accepted =
+        requestError == nil && status == 202
+        ? data.flatMap { try? JSONDecoder().decode(FinderActionAccepted.self, from: $0) }
+        : nil
       DispatchQueue.main.async {
         guard let self else { return }
-        for job in accepted.jobs {
-          if job.status == "failed" {
-            self.showFinderActionFailure("Soty could not start one of the selected images.")
-          } else if job.status == "queued" || job.status == "processing" {
-            if self.pendingFinderJobIDs.isEmpty { self.finderPollAttempts = 0 }
-            self.pendingFinderJobIDs.insert(job.id)
-          }
+        if let accepted, !accepted.items.isEmpty {
+          launcherLogger.notice(
+            "Local engine accepted Finder action: kind=\(action.kind, privacy: .public), items=\(accepted.items.count, privacy: .public)"
+          )
+          self.finderPollUsesLegacyFeed = false
+          self.trackFinderItems(accepted.items)
+          return
         }
-        self.scheduleFinderActionsPoll()
+        // An Agent from before /native/actions can still be running while Soty updates.
+        // It knows only image conversion, so that one kind goes the old way.
+        if requestError == nil, status == 404, action.kind == "image-conversion" {
+          launcherLogger.notice("Agent has no /native/actions; using the legacy image route")
+          self.sendLegacyImageConversion(action)
+          return
+        }
+        launcherLogger.error(
+          "Local engine rejected Finder action: kind=\(action.kind, privacy: .public), status=\(status ?? -1, privacy: .public), networkError=\(requestError != nil, privacy: .public)"
+        )
+        self.showFinderActionFailure(
+          finderRejectionMessage(kind: action.kind, status: requestError == nil ? status : nil)
+        )
       }
     }.resume()
+  }
+
+  private func sendLegacyImageConversion(_ action: FinderActionPayload) {
+    var request = nativeFinderRequest(
+      "native/media-actions/images/convert", method: "POST", timeout: 5)
+    request.httpBody = try? JSONEncoder().encode(action)
+    URLSession.shared.dataTask(with: request) { [weak self] data, response, requestError in
+      let status = (response as? HTTPURLResponse)?.statusCode
+      let accepted =
+        requestError == nil && status == 202
+        ? data.flatMap { try? JSONDecoder().decode(LegacyFinderActionResponse.self, from: $0) }
+        : nil
+      DispatchQueue.main.async {
+        guard let self else { return }
+        guard let accepted, !accepted.jobs.isEmpty else {
+          launcherLogger.error(
+            "Legacy image route rejected Finder action: status=\(status ?? -1, privacy: .public), networkError=\(requestError != nil, privacy: .public)"
+          )
+          self.showFinderActionFailure(
+            finderRejectionMessage(kind: action.kind, status: requestError == nil ? status : nil)
+          )
+          return
+        }
+        self.finderPollUsesLegacyFeed = true
+        self.trackFinderItems(accepted.jobs)
+      }
+    }.resume()
+  }
+
+  private func trackFinderItems(_ items: [FinderActionAcceptedItem]) {
+    for item in items {
+      if item.status == "failed" {
+        showFinderActionFailure("Soty could not start one of the selected files.")
+      } else if item.status == "queued" || item.status == "processing" {
+        if pendingFinderJobIDs.isEmpty { finderPollStalls = 0 }
+        pendingFinderJobIDs.insert(item.id)
+      }
+    }
+    scheduleFinderActionsPoll()
   }
 
   private func scheduleFinderActionsPoll() {
@@ -1339,46 +1452,91 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func pollFinderActions() {
     guard !finderPollInFlight, !pendingFinderJobIDs.isEmpty else { return }
-    finderPollAttempts += 1
-    guard finderPollAttempts < 600 else {
+    guard finderPollStalls < finderPollStallLimit else {
       pendingFinderJobIDs.removeAll()
-      showFinderActionFailure("The Finder conversion did not finish in time.")
+      finderPendingSnapshot.removeAll()
+      finderMissingPolls.removeAll()
+      showFinderActionFailure("A Finder action stopped making progress. Open Soty to check it.")
       return
     }
-    var request = URLRequest(url: agentBaseURL.appendingPathComponent("native/media-actions"))
-    request.timeoutInterval = 3
-    request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-    request.setValue(nativeToken, forHTTPHeaderField: "X-Wishly-Native-Token")
+    let legacy = finderPollUsesLegacyFeed
+    let request = nativeFinderRequest(
+      legacy ? "native/media-actions" : "native/activity", method: "GET", timeout: 3)
     finderPollInFlight = true
     URLSession.shared.dataTask(with: request) { [weak self] data, response, requestError in
       let status = (response as? HTTPURLResponse)?.statusCode
-      let result =
-        requestError == nil && status == 200
-        ? data.flatMap { try? JSONDecoder().decode(FinderActionStateResponse.self, from: $0) }
-        : nil
+      let ok = requestError == nil && status == 200
+      let items: [FinderActivityItem]? =
+        !ok
+        ? nil
+        : legacy
+          ? data.flatMap { try? JSONDecoder().decode(LegacyFinderActionStateResponse.self, from: $0) }?
+            .jobs.map {
+              FinderActivityItem(
+                id: $0.id, name: nil, status: $0.status, progress: nil,
+                errorCode: $0.errorCode, error: $0.error)
+            }
+          : data.flatMap { try? JSONDecoder().decode(FinderActivityResponse.self, from: $0) }?.items
       DispatchQueue.main.async {
         guard let self else { return }
         self.finderPollInFlight = false
         guard !self.pendingFinderJobIDs.isEmpty else { return }
-        guard let result else {
-          self.scheduleFinderActionsPoll()
-          return
-        }
-        for job in result.jobs where self.pendingFinderJobIDs.contains(job.id) {
-          switch job.status {
-          case "completed", "skipped":
-            self.pendingFinderJobIDs.remove(job.id)
-          case "failed":
-            self.pendingFinderJobIDs.remove(job.id)
-            let details = job.error ?? job.errorCode ?? "Unknown conversion error."
-            self.showFinderActionFailure(details)
-          default:
-            break
-          }
+        if !legacy, requestError == nil, status == 404 {
+          // The Agent answering is older than the activity feed (an update in flight).
+          self.finderPollUsesLegacyFeed = true
+        } else if let items {
+          self.applyFinderActivity(items)
+        } else {
+          self.finderPollStalls += 1
         }
         self.scheduleFinderActionsPoll()
       }
     }.resume()
+  }
+
+  private func applyFinderActivity(_ items: [FinderActivityItem]) {
+    let itemsByID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+    var moved = false
+    for id in pendingFinderJobIDs {
+      guard let item = itemsByID[id] else {
+        // An id that stays out of the feed is gone for good (the Agent restarted or the
+        // feed was cleared): stop waiting for it instead of polling until the stall limit.
+        let missing = (finderMissingPolls[id] ?? 0) + 1
+        finderMissingPolls[id] = missing
+        if missing >= finderMissingPollLimit {
+          launcherLogger.notice("Finder action left the activity feed before finishing")
+          forgetFinderItem(id)
+          moved = true
+        }
+        continue
+      }
+      finderMissingPolls[id] = nil
+      switch item.status {
+      case "completed", "skipped", "cancelled":
+        forgetFinderItem(id)
+        moved = true
+      case "failed":
+        forgetFinderItem(id)
+        moved = true
+        let details = item.error ?? item.errorCode ?? "Unknown error."
+        showFinderActionFailure(item.name.map { "\($0): \(details)" } ?? details)
+      default:
+        let fingerprint = "\(item.status):\(item.progress ?? -1)"
+        // Waiting in the queue is not a stall: one whisper run per machine can hold
+        // a transcription back for as long as the run ahead of it takes.
+        if finderPendingSnapshot[id] != fingerprint || item.status == "queued" {
+          moved = true
+        }
+        finderPendingSnapshot[id] = fingerprint
+      }
+    }
+    finderPollStalls = moved ? 0 : finderPollStalls + 1
+  }
+
+  private func forgetFinderItem(_ id: String) {
+    pendingFinderJobIDs.remove(id)
+    finderPendingSnapshot[id] = nil
+    finderMissingPolls[id] = nil
   }
 
   /// Menu-bar feedback for "a tool is running". `/health` already collapses
@@ -1481,7 +1639,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       systemSymbolName: "exclamationmark.triangle",
       accessibilityDescription: "Finder action failed"
     )
-    finderStatusItem?.title = "Finder conversion failed — Details…"
+    finderStatusItem?.title = "Finder action failed — Details…"
     finderStatusItem?.isHidden = false
     NSApp.requestUserAttention(.informationalRequest)
   }
@@ -1491,7 +1649,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()
     alert.alertStyle = .warning
-    alert.messageText = "Finder conversion failed"
+    alert.messageText = "Finder action failed"
     alert.informativeText = lastFinderFailure
     alert.addButton(withTitle: "OK")
     alert.runModal()
@@ -1501,8 +1659,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func updateFinderIntegrationItem() {
     finderIntegrationItem?.title =
       FIFinderSyncController.isExtensionEnabled
-      ? "Finder Conversion Settings…"
-      : "Enable Finder Conversion…"
+      ? "Finder Actions Settings…"
+      : "Enable Finder Actions…"
   }
 
   @objc private func manageFinderIntegration() {
@@ -1556,9 +1714,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       NSApp.activate(ignoringOtherApps: true)
       let alert = NSAlert()
       alert.alertStyle = .informational
-      alert.messageText = "Enable image conversion in Finder?"
+      alert.messageText = "Enable Soty in Finder?"
       alert.informativeText = """
-        Soty can add Convert to → PNG, JPEG, and WebP to the Finder context menu.
+        Soty can add its menu to Finder: compress and trim videos, convert images to PNG, JPEG, or WebP, and transcribe video or audio.
 
         macOS requires you to enable the Soty Finder extension once in System Settings.
         """
