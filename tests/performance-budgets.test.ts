@@ -70,6 +70,13 @@ const BASE_A4CDEAF8_SHARED_ALLOWANCE = 51;
 // different sha alone moved this figure by about 60 B either way (three builds of one source).
 const RELEASE_182_LAUNCH_ALLOWANCE = 2_201;
 const RELEASE_182_SHARED_ALLOWANCE = 5_651;
+// Finder widget (2026-12-10): the agent's progress widget is its own Vite entry, widget.html,
+// so its script and stylesheet (12 587 B) land in dist/assets and are charged here although
+// the site never loads them. With the widget's dictionary keys and tokens and the bundler's
+// preload helper moved into its own chunk (so the widget skips the Supabase chunk), shared
+// code measured 13 215 B over the stacked allowances on ft/widget-web; margin 285 B for the
+// built-in commit sha. Measured with this branch's packages/shared, not the symlinked copy.
+const FINDER_WIDGET_SHARED_ALLOWANCE = 13_500;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).
@@ -363,7 +370,8 @@ describeRequiring(
           RELEASE_181_SHARED_ALLOWANCE +
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
-          RELEASE_182_SHARED_ALLOWANCE
+          RELEASE_182_SHARED_ALLOWANCE +
+          FINDER_WIDGET_SHARED_ALLOWANCE
       );
       if (
         typeof manifest !== 'object' ||
@@ -396,7 +404,8 @@ describeRequiring(
           RELEASE_181_SHARED_ALLOWANCE +
           BASE_A4CDEAF8_SHARED_ALLOWANCE +
           PERF_LAUNCH_UX_SHARED_ALLOWANCE +
-          RELEASE_182_SHARED_ALLOWANCE
+          RELEASE_182_SHARED_ALLOWANCE +
+          FINDER_WIDGET_SHARED_ALLOWANCE
       );
       // The allowances that used to stack on the 2026-10-09 total (045, 047+049, 053,
       // 1.5.9, 1.6.2) are inside the 070 T072 recalculation; what stays tight are the
