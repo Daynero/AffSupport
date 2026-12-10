@@ -120,6 +120,13 @@ export default defineConfig(({ mode }) => ({
              * dictionary to get them.
              */
             { name: 'locale-keys', test: /soty:compact-locale-keys$/u, priority: 1 },
+            /*
+             * The bundler's own preload helper, which every `import()` calls. Left to the
+             * groups below it landed in the Supabase chunk, so any page that lazy-loads a
+             * dictionary downloaded the Supabase client to get a dozen lines — the widget
+             * page (Finder widget) imports nothing else from it.
+             */
+            { name: 'preload-helper', test: /preload-helper/u, priority: 2 },
             {
               name(id: string) {
                 // Dictionaries have no runtime dependencies. Keep their data separate so UI
