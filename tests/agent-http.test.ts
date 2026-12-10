@@ -73,6 +73,7 @@ async function makeServer(options: { entitlementPublicKey?: string } = {}) {
   const webRoot = path.join(dir, 'web');
   await mkdir(webRoot, { recursive: true });
   await writeFile(path.join(webRoot, 'index.html'), '<!doctype html><title>Soty test</title>');
+  await writeFile(path.join(webRoot, 'widget.html'), '<!doctype html><title>Soty widget</title>');
 
   const allowedOrigins = new Set([ALLOWED_ORIGIN]);
   const tools = { ffmpeg: true, ffprobe: true };
@@ -507,6 +508,44 @@ describe('agent HTTP surface', () => {
 
       // Losing the destination costs one click. Following it costs the token.
       expect(response.headers.location).toBe(`http://127.0.0.1:43120/#agentToken=${TOKEN}`);
+    });
+
+    it('opens the activity widget page with the session, in the mode the window asks for', async () => {
+      const app = await makeServer();
+
+      const list = await app.inject({ url: '/local/widget' });
+      expect(list.statusCode).toBe(302);
+      expect(list.headers.location).toBe(`http://127.0.0.1:43120/widget.html#agentToken=${TOKEN}`);
+      const pill = await app.inject({ url: '/local/widget?mode=pill' });
+      expect(pill.headers.location).toBe(
+        `http://127.0.0.1:43120/widget.html?mode=pill#agentToken=${TOKEN}`
+      );
+      // Anything else is not passed on: the query is the menu-bar window's, not a redirector.
+      const other = await app.inject({ url: '/local/widget?mode=%2F%2Fevil.example' });
+      expect(other.headers.location).toBe(`http://127.0.0.1:43120/widget.html#agentToken=${TOKEN}`);
+    });
+
+    it('lets the menu-bar window reach the widget through /local, which it pairs through', async () => {
+      // The macOS panel loads `/local?to=/local/widget`: `/local` keeps the destination (an
+      // agent path, never another host) and the widget route sends the session on with it.
+      const app = await makeServer();
+
+      const first = await app.inject({ url: '/local?to=%2Flocal%2Fwidget' });
+      expect(first.headers.location).toBe(
+        `http://127.0.0.1:43120/local/widget#agentToken=${TOKEN}`
+      );
+      const second = await app.inject({ url: '/local/widget' });
+      expect(second.headers.location).toBe(
+        `http://127.0.0.1:43120/widget.html#agentToken=${TOKEN}`
+      );
+    });
+
+    it('never lets the widget page be cached, as the application page is not', async () => {
+      const app = await makeServer();
+
+      const page = await app.inject({ url: '/widget.html' });
+      expect(page.statusCode).toBe(200);
+      expect(page.headers['cache-control']).toBe('no-cache, no-store, must-revalidate');
     });
   });
 
