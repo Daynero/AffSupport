@@ -1427,6 +1427,42 @@ describe('a creation still running behind the catalogs list (1.4.3)', () => {
     }
   );
 
+  it('says why the server stopped a creation, not only that it is canceled (catalog-flow 2.2)', async () => {
+    localStorage.setItem(
+      `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`,
+      pendingKey
+    );
+    const listClient = client({
+      readProductCatalogVideo: vi
+        .fn()
+        .mockResolvedValue({ ...pending, state: 'canceled', cancelCode: 'STITCH_AUDIO_MISMATCH' })
+    });
+    renderList(listClient);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show progress' }));
+    expect(
+      await screen.findByText(
+        /The videos were not made; their creation was stopped\. The parts of this video carry incompatible sound/u
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText('Catalog creation canceled.')).toBeNull();
+  });
+
+  it('shows a creation the person canceled as canceled, whatever else the answer carries', async () => {
+    localStorage.setItem(
+      `soty:catalog-video-create:v1:${preferenceUserId}:${TEAM_ID}:${VIDEO.id}`,
+      pendingKey
+    );
+    const listClient = client({
+      readProductCatalogVideo: vi
+        .fn()
+        .mockResolvedValue({ ...pending, state: 'canceled', cancelCode: 'not a code' })
+    });
+    renderList(listClient);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show progress' }));
+    expect(await screen.findByText('Catalog creation canceled.')).toBeTruthy();
+    expect(screen.queryByText(/their creation was stopped/u)).toBeNull();
+  });
+
   it('shows no running creation when this browser has none', async () => {
     renderList(client());
     expect(await screen.findByText(catalog.name)).toBeTruthy();

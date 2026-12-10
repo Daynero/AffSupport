@@ -154,6 +154,37 @@ it('keeps catalog progress steady through cache invalidation and preserves it on
   expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
 });
 
+it('says the computer does not answer when the server stopped an R2 launch for its silence', () => {
+  const stopped = { ...generation, state: 'interrupted', errorCode: 'AGENT_REQUIRED' };
+  const retry = <button type="button">Retry</button>;
+  const view = render(
+    <LaunchGenerationProgress
+      generation={stopped as LaunchGeneration}
+      onCancel={vi.fn()}
+      disabled={false}
+      method="catalog"
+      space
+      retryActions={retry}
+    />
+  );
+  expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
+  expect(screen.getByRole('alert').textContent).toContain(
+    'Failed — your computer is not answering.'
+  );
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  // Elsewhere the code keeps its own sentence.
+  view.rerender(
+    <LaunchGenerationProgress
+      generation={stopped as LaunchGeneration}
+      onCancel={vi.fn()}
+      disabled={false}
+      method="catalog"
+      retryActions={retry}
+    />
+  );
+  expect(screen.getByRole('alert').textContent).not.toContain('your computer is not answering');
+});
+
 it('retains measured fill through missing or older samples and resets it for another attempt', () => {
   const props = { onCancel: vi.fn(), disabled: false };
   const measured = {

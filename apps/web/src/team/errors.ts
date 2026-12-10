@@ -244,6 +244,9 @@ const SYNC_COPY: Record<string, TranslationKey> = {
   CURSOR_PROVENANCE_RESET: 'teamErrorDriveUnavailable',
   SYNC_UNAVAILABLE: 'teamErrorDriveUnavailable',
   DRIVE_NOT_CONNECTED: 'teamErrorWrongState',
+  // catalog-flow 2.2 — a creation whose re-stitched video failed is closed with the video's own
+  // code; this is the one production met most, and it read «щось пішло не так».
+  STITCH_AUDIO_MISMATCH: 'stitcherFailedAudioMismatch',
   // 072 — codes that reached people as «щось пішло не так» because nothing translated them.
   RESTITCH_DEFAULTS_INVALID: 'teamRestitchDefaultsInvalid',
   CATALOG_VIDEO_PREPARING: 'catalogErrorVideoPreparing',

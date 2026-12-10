@@ -5482,6 +5482,91 @@ body of `defer_catalog_round_videos` (the comment and the condition under it in 
 `CATALOG_PUBLICATION_PENDING` after five tries. The four functions may stay. Rounds already ended
 keep their result.
 
+## 20261231935000 — a creation the server closes says why
+
+Adds the table `private.creation_closures`, the view `public.analytics_catalog_creation_closures`
+(select for `wishly_analytics_ro` only), the functions `private.creation_origin(uuid,uuid,text)`,
+`private.launch_creation_stop_code(text)`, `private.creation_close_plan(uuid,text)`,
+`private.close_catalog_creation(uuid,text,text)` and `private.creation_closure_answer(uuid,boolean)`,
+and patches one seam of `public.service_read_space_catalog_variants(uuid,uuid,text)`: the answer
+gains `cancelCode` when the creation is canceled and a closure is recorded. Nothing calls the closer
+until 20261231936000, 20261231937000 or 20261231939000 is applied. Undo (after undoing those three):
+remove the two lines marked `catalog-flow 2.2` from the read (its last expression ends
+`else '{}'::jsonb end;` again) and run the body as `create or replace`; then
+`drop view public.analytics_catalog_creation_closures;`, drop the five functions and
+`drop table private.creation_closures;`. An older web ignores `cancelCode`; a web that reads it
+shows «Catalog creation canceled.» without a reason once the key is gone.
+
+## 20261231936000 — a creation whose re-stitched video failed for good is closed at once
+
+Adds `private.close_failed_space_creation_videos(integer)` and the cron job
+`soty-catalog-creation-failed-videos` (every minute). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-catalog-creation-failed-videos';`
+then `drop function private.close_failed_space_creation_videos(integer);`. Creations already closed
+stay closed (their reservations are `canceled`, quick-catalog rows `failed`, launch generations
+`interrupted` with the video's code — a launch can be retried); nothing reopens them. Without the
+job such creations stand `interrupted` without a code again.
+
+## 20261231937000 — an abandoned reservation is released
+
+Adds the index `private.catalog_generation_unfinished_reservations`, the function
+`private.close_stale_catalog_reservations(integer,interval)` and the cron job
+`soty-catalog-creation-stale-reservations` (every five minutes). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-catalog-creation-stale-reservations';`
+then `drop function private.close_stale_catalog_reservations(integer,interval);` and
+`drop index private.catalog_generation_unfinished_reservations;`. Reservations already released stay
+`canceled`; nothing had been made for them.
+
+## 20261231938000 — a quick-catalog row cannot wait for ever on nothing
+
+Adds the columns `yields` and `idle_since` to `private.quick_catalog_rows`, the function
+`private.quick_catalog_idle_limit()` and patches three anchors of
+`public.service_settle_quick_catalog_row(uuid,integer,uuid,text,boolean,boolean,boolean)`: a wait is
+counted, and one with nothing being made for the row for two hours ends it `failed` with
+LAUNCH_RESULT_UNCERTAIN. Undo: in the function remove the declaration `videos_wait boolean;`, the
+block that begins `-- catalog-flow 2.3` and ends at its `end if;`, and the two lines `yields = …` and
+`idle_since = …` of the yield's update, and run the body as `create or replace`; then
+`drop function private.quick_catalog_idle_limit();`. The two columns may stay (nothing else reads
+them); to remove them: `alter table private.quick_catalog_rows drop column yields, drop column idle_since;`.
+Rows already ended stay `failed`.
+
+## 20261231939000 — unclaimed first videos of an R2 space are stopped like a Drive space's
+
+Adds `private.unclaimed_creation_video_origins()`,
+`private.settle_unclaimed_space_creation_videos(integer)` and the cron job
+`soty-space-creation-unclaimed-videos` (every five minutes). Undo:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-space-creation-unclaimed-videos';`
+then drop the two functions. Creations already closed stay `canceled`. Without the job a creation
+with re-stitching that no computer takes waits without end again.
+
+## 20261231939500 — the same rule for launches and quick catalogs
+
+Redefines `private.unclaimed_creation_video_origins()` to answer `{standalone,quick,launch}`. This
+reverses the decision of 2026-12-07 recorded in 20261230670000 (a launch's and a quick catalog's
+videos wait for their computer up to a week). Undo, which restores that decision:
+`create or replace function private.unclaimed_creation_video_origins() returns text[] language sql stable set search_path = '' as $$ select array['standalone']::text[] $$;`
+Launches already stopped stay `interrupted` with AGENT_REQUIRED and can be retried; quick-catalog
+rows already ended stay `failed`.
+
+## 20261231939600 — a launch's and a quick catalog's videos close after thirty silent minutes
+
+Replaces 20261231939500: `private.unclaimed_creation_video_origins()` answers `{standalone}` again.
+Adds the column `private.creation_closures.reopened_at`, the functions
+`private.creation_videos_silence()`, `private.creation_retry_keep()`,
+`private.creation_videos_quiet_since(uuid)`, `private.stop_quick_creation_wait(uuid, text)`,
+`private.close_silent_creation_videos(integer)` and `public.retry_quick_catalog_row(uuid, uuid, integer, uuid)`,
+the cron job `soty-creation-videos-silent` (every five minutes), and two seams: the `retry` key of
+`private.quick_catalog_receipt(uuid)` and the «kept for a week» check of
+`private.creation_close_plan(uuid, text)`. Undo, in this order:
+`select cron.unschedule(jobid) from cron.job where jobname = 'soty-creation-videos-silent';` —
+with the job gone nothing is closed for silence any more, and launches and quick catalogs wait for
+their computer up to a week as before (20261230670000). The rest may stay; to remove it, take
+`pg_get_functiondef` of the two seamed functions, cut the `'retry', … ,` key and the
+`if v_row_state = 'failed' and exists (… creation_retry_keep …) then return null; end if;` block,
+run each as `create or replace`, then drop the six functions and the column. Launches already
+stopped stay `interrupted` with AGENT_REQUIRED and can be retried; quick-catalog rows already
+stopped stay `failed`, and without `retry_quick_catalog_row` they are started over as a new batch.
+
 ## 20261231940000 — a stale scheduled publication is published again by itself (catalog-flow 2.6)
 
 Adds two columns to `private.catalog_video_publication_jobs` (`stale_retries smallint not null

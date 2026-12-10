@@ -717,6 +717,19 @@ export function QuickCatalogs({
     discardAttempt();
   }
 
+  /** A row the server stopped for a silent computer: back in the queue, with what it had made. */
+  async function retryRow(ordinal: number) {
+    if (!attempt) return;
+    const key = attempt;
+    setError(undefined);
+    try {
+      const result = await quickCatalogApi.retryRow(teamId, actorId, key, ordinal);
+      if (currentAttempt.current === key) setReceipt(result);
+    } catch (cause) {
+      if (currentAttempt.current === key) setError(cause);
+    }
+  }
+
   /** One row out: it shows canceled at once; the server cleans up what it made. */
   async function cancelRow(ordinal: number) {
     if (!attempt) return;
@@ -1128,13 +1141,15 @@ export function QuickCatalogs({
                           </Button>
                         ) : state === 'failed' ? (
                           <Badge color="error">
-                            {row.errorCode
-                              ? teamErrorMessage(
-                                  row.errorCode,
-                                  t,
-                                  isR2Space(teamId) ? 'r2' : undefined
-                                )
-                              : t('quickCatalogFailed')}
+                            {row.retry === true
+                              ? t('computerNoAnswer')
+                              : row.errorCode
+                                ? teamErrorMessage(
+                                    row.errorCode,
+                                    t,
+                                    isR2Space(teamId) ? 'r2' : undefined
+                                  )
+                                : t('quickCatalogFailed')}
                           </Badge>
                         ) : state === 'canceled' ? (
                           stoppedForSilence(row) ? (
@@ -1149,6 +1164,15 @@ export function QuickCatalogs({
                         )}
                       </div>
                       <div className="quick-catalog-row-actions">
+                        {state === 'failed' && row.retry === true && !receipt.canceled && (
+                          <Button
+                            size="sm"
+                            color="neutral"
+                            onClick={() => void retryRow(row.ordinal)}
+                          >
+                            {t('retry')}
+                          </Button>
+                        )}
                         {state === 'ready' && row.url && !deleted && !editingName && (
                           <>
                             <IconButton
