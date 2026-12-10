@@ -32,6 +32,15 @@ export function isLockContention(failure: { code?: string } | null | undefined):
 }
 
 /**
+ * What `callWithLockRetry` tries again: lock contention, and a statement cancelled by its
+ * `statement_timeout` (57014) — the confirmation waits up to 6 s for its turn (20261231911000),
+ * so a busy moment can outlast the statement. Either way the transaction was rolled back whole.
+ */
+export function isRetryableContention(failure: { code?: string } | null | undefined): boolean {
+  return isLockContention(failure) || failure?.code === '57014';
+}
+
+/**
  * Production, 2026-12-09/10: a round whose feed was written and verified ended «unknown» because
  * the confirmation of its pictures' uses (`service_catalog_image_finalize_uses_v3` →
  * `service_catalog_global_confirm`, `lock_timeout` 50 ms) met another round counting the same
@@ -41,8 +50,8 @@ export function isLockContention(failure: { code?: string } | null | undefined):
  * So the call is tried again a few times (about four seconds in all), with a pause that grows
  * and a random part so rounds that collided do not collide again. Every try is a whole
  * transaction (the use receipts make the confirmation count each use once), and a lock no longer
- * held by the time of the next try lets it through. Any other failure, and contention that
- * outlasts the tries, is returned as it was.
+ * held by the time of the next try lets it through. A statement timeout (57014) is tried again the
+ * same way. Any other failure, and contention that outlasts the tries, is returned as it was.
  */
 export const LOCK_RETRY_DELAYS_MS = [100, 250, 500, 1000, 2000] as const;
 
@@ -58,7 +67,7 @@ export async function callWithLockRetry<T extends { error: { code?: string } | n
   const random = deps.random ?? Math.random;
   let result = await call();
   for (const delay of delays) {
-    if (!isLockContention(result.error)) return result;
+    if (!isRetryableContention(result.error)) return result;
     await deps.sleep(Math.round(delay * (0.5 + random())));
     result = await call();
   }

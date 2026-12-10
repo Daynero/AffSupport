@@ -10,6 +10,7 @@ import {
 import {
   callWithLockRetry,
   isLockContention,
+  isRetryableContention,
   LOCK_RETRY_DELAYS_MS
 } from '../supabase/functions/catalog-updater/rpc-error';
 
@@ -280,6 +281,19 @@ describe('confirming picture uses under a burst', () => {
     expect(sleep.mock.calls.map(([ms]) => ms)).toEqual(
       LOCK_RETRY_DELAYS_MS.map(ms => Math.round(ms * 0.5))
     );
+  });
+
+  it('tries a statement timeout again too (57014), and nothing else of its kind', async () => {
+    expect(isRetryableContention({ code: '57014' })).toBe(true);
+    expect(isRetryableContention({ code: '55P03' })).toBe(true);
+    expect(isRetryableContention({ code: '40P01' })).toBe(true);
+    expect(isRetryableContention({ code: 'PGRST301' })).toBe(false);
+    expect(isRetryableContention(null)).toBe(false);
+    const timeout = { data: null, error: { code: '57014', message: 'statement timeout' } };
+    const call = vi.fn().mockResolvedValueOnce(timeout).mockResolvedValueOnce(ok);
+    const sleep = vi.fn<(ms: number) => Promise<void>>(async () => undefined);
+    await expect(callWithLockRetry(call, { sleep, random: () => 0.5 })).resolves.toBe(ok);
+    expect(call).toHaveBeenCalledTimes(2);
   });
 
   it('never repeats any other failure', async () => {
