@@ -5376,7 +5376,7 @@ Adds `private.vady_catalog_updater_ticks`, `private.vady_catalog_updater_tick_st
 Undo: delete the two classes' findings, their rows in `private.vady_classes`, drop the four
 functions.
 
-## 20261231929000 — Vady: catalog.restitch_prep_mismatch
+## 20261231928500 — Vady: catalog.restitch_prep_mismatch
 
 Adds `private.vady_check_catalog_restitch_prep_mismatch` and its class: preparation records whose
 profile size is not the material's own, and spaces whose desktops keep journaling

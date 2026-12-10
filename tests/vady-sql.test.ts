@@ -1879,7 +1879,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
     });
   });
 
-  describe('20261231929000 catalog.restitch_prep_mismatch', () => {
+  describe('20261231928500 catalog.restitch_prep_mismatch', () => {
     const r2 = id(29);
     const drive = id(29);
     const quiet = id(29);

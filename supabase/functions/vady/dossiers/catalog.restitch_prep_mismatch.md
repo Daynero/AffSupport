@@ -1,6 +1,6 @@
 # catalog.restitch_prep_mismatch
 
-Рівень 3 · restitch · міграція 20261231929000
+Рівень 3 · restitch · міграція 20261231928500
 
 ## Що означає
 
@@ -22,7 +22,7 @@
 
 ## code_locations
 
-- `supabase/migrations/20261231929000_vady_check_catalog_restitch_prep_mismatch.sql` — `private.vady_check_catalog_restitch_prep_mismatch`
+- `supabase/migrations/20261231928500_vady_check_catalog_restitch_prep_mismatch.sql` — `private.vady_check_catalog_restitch_prep_mismatch`
 - `supabase/migrations/20260902150000_team_restitch_defaults.sql` — таблиця `team_material_restitch_prep`
 - `apps/agent/src/team-bridge/restitch.ts` — делегат перезашивки: читає запис підготовки (після 23e062c7 — звірка і `restitch_prep_rejected`)
 - `apps/agent/src/team-bridge/restitch-prepare.ts` — кнопка підготовки: пише запис
