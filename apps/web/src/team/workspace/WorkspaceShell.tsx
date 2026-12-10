@@ -960,6 +960,10 @@ export function WorkspaceShell({
                               navigateTo(hereRoute({ storage: next }), !next),
                             updater: catalogUpdater.state,
                             updaterOffsetMs: catalogUpdater.offsetMs,
+                            background: {
+                              status: restitchPreparer.backgroundStatus,
+                              errorCode: restitchPreparer.setupErrorCode
+                            },
                             updaterHref: explorerRoute({ updater: true }),
                             onUpdaterNavigate: event =>
                               internalLink(event, explorerRoute({ updater: true })),
