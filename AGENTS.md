@@ -176,6 +176,31 @@ fix ships through a release like any other change. A new failure code goes
 into the closed list in `packages/shared/src/types.ts` _and_ into the code map
 (`tests/analytics-code-map.test.ts` fails otherwise).
 
+### Фіксимо вади
+
+Vady («Вади») is the detector of silent failures in the database. When the owner
+says «**фіксимо вади**», any session may take the work; what he has not approved
+(the «Фіксити» button) nobody takes. Do not ask which findings — read them:
+
+1. `npm run analytics -- vady --approved --json` — only what the owner told to
+   fix, each with its report. An empty list means there is nothing to do; a
+   `silent` detector or `unsupported` means the list proves nothing — say so.
+2. `npm run vady -- take <id>` before touching code. Exit code 2 means somebody
+   else has it or the owner changed his mind: leave it alone.
+3. Reproduce with a failing test and fix, as for any user problem above.
+4. `npm run vady -- check <id>` **before every commit and again before a next
+   release**. Exit code 2 («Стоп») means the status moved (Пізніше / Ігнор /
+   somebody else): stop, do not commit or release, and say so in your report.
+5. `npm run vady -- fixed <id> --sha <commit> [--note "…"]` once the fix is
+   committed. If the finding comes back, the owner is told «знову після <sha>».
+
+Taking and fixing a finding is not leave to release: next and production only on
+the owner's word, by the release rules below.
+
+The agent's token is made once per computer with `npm run vady -- token`; it
+prints only the sha256, which goes into `private.vady_settings`. The token file
+is never read aloud, copied or committed.
+
 ## Analytics coverage for every feature
 
 Every new feature and every changed user journey MUST include analytics and

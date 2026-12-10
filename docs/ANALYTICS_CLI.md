@@ -808,10 +808,31 @@ not readable by the analytics role.
   changed after the report was written.
 - `--as-of` is refused: findings are current state, and their history is the journal.
 
-The command never writes. A status changes only through `private.vady_set_status` (the edge
-function and the admin screen of later phases): the owner moves a finding from any status to any
-other; an agent may only take an approved finding and close the one in progress with a commit,
-and is answered `VADY_STATUS_CHANGED` with the current status when the owner changed his mind.
+The command never writes. A status changes only through `private.vady_set_status`: the owner
+moves a finding from any status to any other (the Telegram buttons, `owner:tg`; the admin screen's
+`admin_vady_set_status`, `owner:admin`); an agent may only take an approved finding and close the
+one in progress with a commit, and is answered `VADY_STATUS_CHANGED` with the current status when
+the owner changed his mind.
+
+### `npm run vady` — taking and closing a finding
+
+The one command here that writes, and only a finding's status, through the edge function `vady`
+(`/agent`), never through the database connection. The procedure is AGENTS.md, «Фіксимо вади».
+
+```bash
+npm run vady -- check <id>                           # may the work go on?
+npm run vady -- take <id> [--as <label>]             # approved -> in_progress
+npm run vady -- fixed <id> --sha <sha> [--note "…"]  # in_progress -> fixed
+npm run vady -- token [--rotate]                     # make the agent's token, print its sha256
+```
+
+- Exit code `0` go on; `2` stop (the status is not what you think); `1` anything else.
+- The actor is `agent:<label>`: `--as`, else `SOTY_VADY_AGENT`, else the first eight characters of
+  the Claude session id.
+- The address follows `ANALYTICS_DATABASE_URL` (the same project, or the local stack);
+  `VADY_FUNCTIONS_URL` overrides it.
+- The token is a file outside git (`~/Library/Application Support/Soty/vady/agent-token`, `%APPDATA%\Soty\vady\` on Windows), mode 0600. The database keeps its sha256 in
+  `private.vady_settings.agent_token_sha256`; while that is empty every call is refused.
 
 Output carries finding, space and catalog ids and failure codes; it has no names, addresses,
 paths or URLs — a check that puts one into its evidence breaks that, so checks return ids and

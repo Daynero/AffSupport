@@ -5397,3 +5397,29 @@ column or table changes. Undo: reschedule the job with `select private.vady_run_
 `set statement_timeout = '30s'` prefix, `*/5 * * * *`), drop the twenty functions above, optionally
 `delete from private.vady_events where kind in ('report_attempt','report','tick_begin','tick_end','budget_exhausted')`
 and clear `owner_line, report_md, report_json, report_model, report_hash, report_at` of the findings.
+
+## 20261231929200 — Vady phase 3: the owner's chat, sending and the agent's door
+
+Adds the columns `public.vady_findings.notify_claimed_at` and `private.vady_settings.test_requested_at`,
+`test_claimed_at`, `budget_claimed_at`; the functions `private.vady_connect_begin`, `_connect_redeem`,
+`_message`, `_deliverable`, `_budget_notice_due`, `_delivery_due`, `_claim_delivery`,
+`_delivery_done`, `_owner_action`, `_agent`, `_heartbeat_pass` and the service-key doors
+`public.service_vady_connect_begin`, `_connect_redeem`, `_claim_delivery`, `_delivery_done`,
+`_owner_action`, `_agent`. Replaces `private.vady_invoke_tick` (wakes the function for a message
+alone) and `private.vady_set_status` («later» asked again after it ran out postpones again), and
+points the cron job `soty-vady-heartbeat` at `private.vady_heartbeat_pass()`. Journal kinds
+`telegram_connected`, `test_sent`, `budget_notified` are new rows.
+
+To stop messages without removing anything: `update private.vady_settings set tg_chat_id = null;`
+(and `agent_token_sha256 = null` to shut the agents' door). Undo: redeploy the edge function of
+phase 2; reschedule the heartbeat with `set statement_timeout = '15s'; select private.vady_heartbeat()`;
+restore `vady_invoke_tick` from 20261231929100 and `vady_set_status` from 20261231920000; drop the
+seventeen functions and the four columns. The webhook is removed by revoking the bot's token in
+@BotFather.
+
+## 20261231929300 — Vady phase 3: the admin screen's calls
+
+Adds `private.vady_admin_row` and `public.admin_vady_findings`, `admin_vady_finding`,
+`admin_vady_set_status`, `admin_vady_state`, `admin_vady_send_test` (each checks
+`public.is_admin()`; `authenticated` alone may execute). Undo: drop the six functions, after the
+web build that calls them is gone. Nothing else is touched.
