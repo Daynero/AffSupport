@@ -827,6 +827,20 @@ describe('private.vady_heartbeat', () => {
     expect(await beat()).toMatchObject({ runs_failing: false });
     expect((await finding('vady.detector_stale', 'runs_failing')).cleared_at).not.toBeNull();
   });
+
+  it('still reports a silent detector when the history of pg_cron cannot be read', async () => {
+    await db.root('alter table cron.job_run_details rename column status to status_was');
+    try {
+      await db.root(`update private.vady_runs set at = at - interval '25 minutes'`);
+      expect(await beat()).toMatchObject({ stale: true, runs_failing: false });
+      expect(
+        (await finding('vady.detector_stale', 'no_recent_run')).cleared_at,
+        'the first witness does not depend on the second'
+      ).toBeNull();
+    } finally {
+      await db.root('alter table cron.job_run_details rename column status_was to status');
+    }
+  });
 });
 
 describe('20261231922000 catalog.r2_reconciliation_stuck', () => {

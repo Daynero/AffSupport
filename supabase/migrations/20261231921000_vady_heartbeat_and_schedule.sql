@@ -50,19 +50,27 @@ begin
   select max(at) into last_run from private.vady_runs;
   counted_from := coalesce(last_run, (select min(at) from private.vady_events where kind = 'installed'));
 
-  if pg_catalog.to_regclass('cron.job_run_details') is not null then
-    select count(*)::integer, (count(*) filter (where recent.status = 'failed'))::integer,
-           (array_agg(pg_catalog.left(recent.return_message, 200) order by recent.start_time desc))[1]
-      into finished, failures, last_message
-      from (
-        select detail.status, detail.return_message, detail.start_time
-        from cron.job_run_details as detail
-        join cron.job as job on job.jobid = detail.jobid
-        where job.jobname = 'soty-vady-checks' and detail.status in ('succeeded', 'failed')
-        order by detail.start_time desc
-        limit 3
-      ) as recent;
-  end if;
+  -- pg_cron's history is the second witness, not a condition of the first: where it is absent or
+  -- cannot be read, the heartbeat still says that no pass was recorded.
+  begin
+    if pg_catalog.to_regclass('cron.job_run_details') is not null then
+      select count(*)::integer, (count(*) filter (where recent.status = 'failed'))::integer,
+             (array_agg(pg_catalog.left(recent.return_message, 200) order by recent.start_time desc))[1]
+        into finished, failures, last_message
+        from (
+          select detail.status, detail.return_message, detail.start_time
+          from cron.job_run_details as detail
+          join cron.job as job on job.jobid = detail.jobid
+          where job.jobname = 'soty-vady-checks' and detail.status in ('succeeded', 'failed')
+          order by detail.start_time desc
+          limit 3
+        ) as recent;
+    end if;
+  exception when others then
+    finished := 0;
+    failures := 0;
+    last_message := null;
+  end;
 
   for cause in
     select 'no_recent_run' as cause_key,
