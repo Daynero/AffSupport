@@ -66,14 +66,24 @@ Deno.serve(async request => {
       siteUrl: env('WISHLY_SITE_URL') ?? '',
       authorize: async req => (await authorizeCaller(req, client)).userId,
       authorizeWorker: req => requireNamedWorkerSecret(req),
-      runWorker: async () =>
-        r2
-          ? runGlobalImageWorker({
-              service: client,
-              r2,
-              keys: await readGlobalWorkerKeys(env('CATALOG_GLOBAL_ALIAS_KEYS') ?? '{}')
-            })
-          : { disabled: true }
+      runWorker: async () => {
+        if (!r2) return { disabled: true };
+        const run = runGlobalImageWorker({
+          service: client,
+          r2,
+          keys: await readGlobalWorkerKeys(env('CATALOG_GLOBAL_ALIAS_KEYS') ?? '{}')
+        });
+        // 20261231949000: the cron's call gives up after 10 s, so a hung DNS lookup costs one
+        // tick, not two. The run (probes, then one import) goes on after the answer.
+        const runtime = (
+          globalThis as typeof globalThis & {
+            EdgeRuntime?: { waitUntil(task: Promise<unknown>): void };
+          }
+        ).EdgeRuntime;
+        if (!runtime?.waitUntil) return run;
+        runtime.waitUntil(run.catch(() => undefined));
+        return { started: true };
+      }
     });
   } catch (error) {
     return errorResponse(

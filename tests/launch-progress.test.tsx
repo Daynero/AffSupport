@@ -1199,6 +1199,59 @@ it('shows an interruption the server recovers as continuing work, not a stopped 
   expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
 });
 
+it('waits for pictures without an error while the server waits for the picture pool (2026-12-10)', () => {
+  const view = render(
+    <LaunchGenerationProgress
+      generation={{
+        ...generation,
+        state: 'interrupted',
+        stage: 'catalog_planning',
+        errorCode: 'GLOBAL_IMAGE_READINESS_UNKNOWN'
+      }}
+      method="catalog"
+      retryActions={<button type="button">Retry</button>}
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('Waiting for pictures…')).toBeTruthy();
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  // The pass that tries again runs with the code still set: still a wait, not an error.
+  view.rerender(
+    <LaunchGenerationProgress
+      generation={{
+        ...generation,
+        state: 'running',
+        stage: 'catalog_planning',
+        errorCode: 'GLOBAL_IMAGE_ALLOCATION_UNKNOWN'
+      }}
+      method="catalog"
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('Waiting for pictures…')).toBeTruthy();
+  // Past the wait's bound the server stops it with another code: an error now.
+  view.rerender(
+    <LaunchGenerationProgress
+      generation={{
+        ...generation,
+        state: 'interrupted',
+        stage: 'catalog_planning',
+        errorCode: 'GLOBAL_IMAGE_POOL_UNAVAILABLE'
+      }}
+      method="catalog"
+      onCancel={vi.fn()}
+      disabled={false}
+    />
+  );
+  expect(screen.getByRole('alert').textContent).toContain('Generation stopped');
+  expect(screen.queryByText('Waiting for pictures…')).toBeNull();
+});
+
 it('keeps a non-catalog interruption a stop: nothing on the server picks it up again', () => {
   render(
     <LaunchGenerationProgress
