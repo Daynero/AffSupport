@@ -1,0 +1,38 @@
+# catalog.video_work_unfinished
+
+Рівень 2 · restitch · WATCHDOG C08 · міграція 20261231924000
+
+## Що означає
+
+Робота над відео каталогу не доходить до кінця. Причина — вид:
+
+- `video_set_<стан>` — набір відео не `ready`/`canceled` і без руху 2 год;
+- `round_video_request` — запит відео раунду не готовий 2 год, а спроба раунду ще жива;
+- `replacement_<стан>` — заміна відео не `confirmed` 30 хв;
+- `r2_copy_retiring_overdue` — R2-копія мала піти на видалення годину тому;
+- `r2_copy_failed` — R2-копія впала за останні 24 год.
+  Суб'єкт — живий каталог; набір без каталогу — `space:<id>`. Каталоги в кошику не входять.
+  Прострочена legacy-черга перезашивки — це `catalog.agent_work_waiting`.
+
+## code_locations
+
+- `supabase/migrations/20261231924000_vady_checks_catalog_video_and_agent.sql` — `private.vady_check_catalog_video_work_unfinished`
+- `supabase/migrations/20261207168000_catalog_video_sets.sql` — набори відео
+- `supabase/migrations/20261207172000_catalog_updater_video_variants.sql` — запити відео раунду
+- `supabase/migrations/20261208110000_catalog_video_replacement.sql` — заміна відео
+- `supabase/functions/catalog-video-r2/worker.ts` — R2-копії
+- `apps/web/src/team/product-catalog/CatalogVideoReplacementDialog.tsx` — заміна відео в інтерфейсі
+
+## Відомі причини
+
+- 10.12: набір простору e7bbca1c `preparing` 28 діб (зареєстровано 2/3), без каталогу.
+- Проєкція `analytics_catalog_updater_video_requests` лишає `accepted` після закритої спроби — тут
+  запит рахується лише при живій спробі, тож цей шум не потрапляє.
+
+## Безпечно
+
+- `npm run analytics -- catalog-video-sets --json`, `catalog-video-r2 --json`.
+
+## Не робити
+
+- Не скасовувати набір, який ще може чекати агент; старі набори без споживача — фаза 4.
