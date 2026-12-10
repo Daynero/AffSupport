@@ -2,7 +2,11 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { StorageHealth } from '@video-compressor/shared';
+import type { SpaceStorageSummary, StorageHealth } from '@video-compressor/shared';
+import {
+  clearSpaceStorageCaches,
+  rememberSpaceBackend
+} from '../apps/web/src/api/space-storage';
 import { AgentContextOverride, type AgentContextValue } from '../apps/web/src/AgentContext';
 import type { CatalogUpdaterState } from '../apps/web/src/api/team';
 import { ToastProvider } from '../apps/web/src/components/toast';
@@ -12,6 +16,7 @@ import {
 } from '../apps/web/src/team/library/LibraryProcessingProvider';
 import { TeamContextOverride, type TeamContextValue } from '../apps/web/src/team/TeamContext';
 import type { TeamRealtimeState } from '../apps/web/src/team/useTeamRealtime';
+import { readSpaceStorage } from '../apps/web/src/team/storage/useSpaceStorage';
 import { SpaceHealth, type SpaceHealthProps } from '../apps/web/src/team/workspace/SpaceHealth';
 import { SpaceHeader } from '../apps/web/src/team/workspace/SpaceHeader';
 import { fakeAgentValue } from './support/fake-agent';
@@ -234,6 +239,48 @@ describe('the space health in the header', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Space status: all working' }));
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(onStorageOpenChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('the storage row of an R2 space', () => {
+  const GB = 1_000_000_000n;
+  const summary: SpaceStorageSummary = {
+    capacityBytes: 20n * GB,
+    usedBytes: 130_000_000n,
+    reservedBytes: 0n,
+    revision: 1,
+    poolBytes: 0n,
+    segments: (['materials', 'catalogs', 'process', 'attachments', 'versions', 'trash'] as const).map(
+      (category, index) => ({
+        category,
+        bytes: index < 3 ? 40_000_000n : 0n,
+        objects: 1,
+        sharedBytes: 0n
+      })
+    )
+  };
+
+  afterEach(() => clearSpaceStorageCaches());
+
+  it('says the used space once and gives the legend the row’s width (1.8.2 QA, 10.12)', async () => {
+    rememberSpaceBackend(TEAM_ID, 'r2');
+    await readSpaceStorage({ storageSummary: async () => summary }, TEAM_ID, 0);
+    renderHealth();
+    fireEvent.click(screen.getByRole('button', { name: /^Space status/u }));
+    const panel = screen.getByRole('dialog', { name: 'Space status' });
+    const row = within(panel).getAllByRole('listitem')[0];
+    // The words «Used … of …» are on screen once: the scale's own heading is for readers only.
+    const lines = Array.from(row.querySelectorAll('span, strong')).filter(node =>
+      /^Used .* of /u.test(node.textContent ?? '')
+    );
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    expect(lines.filter(node => !node.classList.contains('visually-hidden'))).toHaveLength(1);
+    // The scale sits under the words across the row, not in the narrow column between the
+    // icon and the button, and its legend is not the phone's two-column grid.
+    const meter = row.querySelector('.ui-storage-meter')!;
+    expect(meter.closest('.team-space-health-detail')).toBeTruthy();
+    expect(meter.closest('.team-space-health-copy')).toBeNull();
+    expect(meter.classList.contains('is-compact')).toBe(false);
   });
 });
 
