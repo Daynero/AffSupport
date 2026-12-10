@@ -279,7 +279,9 @@ describe('waking the edge function', () => {
   const wake = async () => {
     await db.db.exec(`
       create table if not exists private.vady_test_posts(url text, headers jsonb, at timestamptz default now());
-      create or replace function net.http_post(url text, body jsonb, params jsonb, headers jsonb, timeout_milliseconds integer)
+      drop function if exists net.http_post(text, jsonb, jsonb, jsonb, integer);
+      create or replace function net.http_post(url text, body jsonb default null, params jsonb default '{}',
+        headers jsonb default '{}', timeout_milliseconds integer default 1000)
       returns bigint language sql as $$ insert into private.vady_test_posts(url, headers) values ($1, $4) returning 7::bigint $$;`);
   };
   const posts = async () =>
