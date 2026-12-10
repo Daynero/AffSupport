@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -104,6 +104,8 @@ afterEach(async () => {
 interface Options {
   platform?: PlatformCapabilities;
   accepting?: boolean;
+  /** Which paths "exist" for the file manager; every one by default. */
+  exists?: (target: string) => boolean;
 }
 
 async function server(options: Options = {}) {
@@ -141,17 +143,23 @@ async function server(options: Options = {}) {
     compressor,
     transcriptions: new FinderTranscriptions(transcriptionQueue as never)
   });
-  const accepting = options.accepting ?? true;
+  let accepting = options.accepting ?? true;
+  const exists = options.exists ?? (() => true);
+  // Counts the windows instead of opening them.
+  const reveal = vi.fn((target: string) => exists(target));
   registerMediaActionRoutes(app, {
     mediaActions,
     acceptingNewTasks: () => accepting,
     compressorState: () => ({}) as never,
     onConversionsAccepted: jobs => activity.trackMediaActions(jobs)
   });
-  registerNativeActivityRoutes(app, { activity, acceptingNewTasks: () => accepting });
+  registerNativeActivityRoutes(app, { activity, acceptingNewTasks: () => accepting, reveal });
   await app.ready();
   apps.push(app);
-  return { app, mediaActions, transcriptionQueue, compressor };
+  const holdForUpdate = () => {
+    accepting = false;
+  };
+  return { app, mediaActions, transcriptionQueue, compressor, reveal, holdForUpdate };
 }
 
 // The first Fastify instance in a fresh worker pays its compile cost (seconds on a loaded
@@ -248,7 +256,7 @@ describe('POST /native/actions', () => {
         name: 'notes.txt',
         inputPath: notes,
         status: 'skipped',
-        errorCode: 'NOT_A_VIDEO',
+        errorCode: 'UNSUPPORTED_FORMAT',
         error: expect.any(String)
       })
     ]);
@@ -314,7 +322,8 @@ describe('POST /native/actions', () => {
       finished: 1,
       running: 0,
       progress: 100,
-      etaSec: null
+      etaSec: null,
+      state: 'done'
     });
   });
 });
@@ -359,7 +368,7 @@ describe('activity actions', () => {
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({
         items: [],
-        summary: { total: 0, finished: 0, running: 0, progress: 0, etaSec: null }
+        summary: { total: 0, finished: 0, running: 0, progress: 0, etaSec: null, state: 'idle' }
       });
     }
   });
@@ -385,5 +394,184 @@ describe('capabilities', () => {
     }
     expect(advertisedCapabilities(HEADLESS)).not.toContain('finder-transcription');
     expect(advertisedCapabilities(HEADLESS)).not.toContain('finder-compression');
+  });
+});
+
+/** Files in a fresh folder per name, so each lands in a folder of its own when asked. */
+async function filesIn(layout: Record<string, string[]>) {
+  root = await mkdtemp(path.join(os.tmpdir(), 'soty native feed '));
+  const paths: string[] = [];
+  for (const [folder, names] of Object.entries(layout)) {
+    const dir = path.join(root, folder);
+    await mkdir(dir, { recursive: true });
+    for (const name of names) {
+      const file = path.join(dir, name);
+      await writeFile(file, 'x');
+      paths.push(file);
+    }
+  }
+  return paths;
+}
+
+const FEEDS = ['/native/activity', '/api/native-activity'] as const;
+
+describe("the widget page's mirror of the feed", () => {
+  it("answers the same snapshot as the host's feed, never cached", async () => {
+    const [notes] = await filesIn({ a: ['notes.txt'] });
+    const { app } = await server();
+    await post(app, { kind: 'compress', paths: [notes] });
+    const [native, page] = await Promise.all(FEEDS.map(url => app.inject({ method: 'GET', url })));
+    expect(page.statusCode).toBe(200);
+    expect(page.headers['cache-control']).toBe('no-store');
+    expect(page.json()).toEqual(native.json());
+    expect(page.json().summary).toMatchObject({ total: 1, state: 'done' });
+  });
+
+  it('offers every action under both prefixes', async () => {
+    const { app } = await server();
+    for (const prefix of FEEDS) {
+      for (const action of ['cancel-all', 'finish-after-current', 'clear']) {
+        const response = await app.inject({ method: 'POST', url: `${prefix}/${action}` });
+        expect(response.statusCode, `${prefix}/${action}`).toBe(200);
+      }
+      const missing = await app.inject({ method: 'POST', url: `${prefix}/items/nope/cancel` });
+      expect(missing.statusCode).toBe(404);
+    }
+  });
+});
+
+describe('retry', () => {
+  it('replaces a settled item with a new one in its place, under both prefixes', async () => {
+    const [a, notes, b] = await filesIn({ v: ['a.txt', 'notes.txt', 'b.txt'] });
+    const { app } = await server();
+    await post(app, { kind: 'compress', paths: [a, notes, b] });
+    let ids: string[] = (await app.inject({ method: 'GET', url: '/native/activity' }))
+      .json()
+      .items.map((item: { id: string }) => item.id);
+
+    for (const prefix of FEEDS) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `${prefix}/items/${ids[1]}/retry`
+      });
+      expect(response.statusCode, prefix).toBe(200);
+      const items = response.json().items as Array<{ id: string; inputPath: string }>;
+      expect(items.map(item => item.inputPath)).toEqual([a, notes, b]);
+      expect(items[1].id).not.toBe(ids[1]);
+      expect(items.map(item => item.id)).not.toContain(ids[1]);
+      ids = items.map(item => item.id);
+    }
+  });
+
+  it('answers 409 for an item still running, 404 for one never listed', async () => {
+    const { app } = await server();
+    const accepted = (await post(app, { kind: 'transcription', paths: ['/v/a.mp4'] })).json();
+    for (const prefix of FEEDS) {
+      const running = await app.inject({
+        method: 'POST',
+        url: `${prefix}/items/${accepted.items[0].id}/retry`
+      });
+      expect(running.statusCode).toBe(409);
+      expect(running.json()).toEqual({ error: 'NATIVE_ACTIVITY_ITEM_NOT_SETTLED' });
+      const missing = await app.inject({ method: 'POST', url: `${prefix}/items/nope/retry` });
+      expect(missing.statusCode).toBe(404);
+      expect(missing.json()).toEqual({ error: 'NATIVE_ACTIVITY_ITEM_NOT_FOUND' });
+    }
+  });
+
+  it('answers 409 while an update is pending, and starts nothing', async () => {
+    const [notes] = await filesIn({ v: ['notes.txt'] });
+    const { app, holdForUpdate } = await server();
+    const [item] = (await post(app, { kind: 'compress', paths: [notes] })).json().items;
+    holdForUpdate();
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/native-activity/items/${item.id}/retry`
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: 'UPDATE_PENDING' });
+    const feed = (await app.inject({ method: 'GET', url: '/native/activity' })).json();
+    expect(feed.items.map((entry: { id: string }) => entry.id)).toEqual([item.id]);
+  });
+});
+
+describe('reveal', () => {
+  it("shows an item's result in the file manager once", async () => {
+    const [video] = await filesIn({ v: ['clip.mov'] });
+    const { app, compressor, reveal } = await server();
+    const [item] = (await post(app, { kind: 'compress', paths: [video] })).json().items;
+    await waitFor(() => !compressor.state().running, { describe: 'the compression to finish' });
+
+    for (const prefix of FEEDS) {
+      reveal.mockClear();
+      const response = await app.inject({
+        method: 'POST',
+        url: `${prefix}/items/${item.id}/reveal`
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().items).toHaveLength(1);
+      expect(reveal.mock.calls).toEqual([[path.join(path.dirname(video), 'clip_compressed.mp4')]]);
+    }
+  });
+
+  it('falls back to the source when the result is gone, and says when neither is there', async () => {
+    const [notes] = await filesIn({ v: ['notes.txt'] });
+    let present = true;
+    const { app, reveal } = await server({ exists: target => present && target === notes });
+    const [item] = (await post(app, { kind: 'compress', paths: [notes] })).json().items;
+    const url = `/api/native-activity/items/${item.id}/reveal`;
+
+    expect((await app.inject({ method: 'POST', url })).statusCode).toBe(200);
+    expect(reveal.mock.calls).toEqual([[notes]]);
+
+    present = false;
+    const gone = await app.inject({ method: 'POST', url });
+    expect(gone.statusCode).toBe(409);
+    expect(gone.json()).toEqual({ error: 'NATIVE_ACTIVITY_NOTHING_TO_REVEAL' });
+
+    const missing = await app.inject({
+      method: 'POST',
+      url: '/api/native-activity/items/nope/reveal'
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it('shows the whole list with one window per folder, at most three', async () => {
+    const files = await filesIn({
+      a: ['1.txt', '2.txt'],
+      b: ['3.txt'],
+      c: ['4.txt'],
+      d: ['5.txt'],
+      e: ['6.txt']
+    });
+    const { app, reveal } = await server();
+    await post(app, { kind: 'compress', paths: files });
+
+    for (const prefix of FEEDS) {
+      reveal.mockClear();
+      const response = await app.inject({ method: 'POST', url: `${prefix}/reveal` });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().summary.total).toBe(6);
+      // Folders a, b and c — one file each, the first listed in it.
+      expect(reveal.mock.calls).toEqual([[files[0]], [files[2]], [files[3]]]);
+    }
+  });
+
+  it('skips a folder whose files are all gone, and says when nothing can be shown', async () => {
+    const files = await filesIn({ a: ['1.txt'], b: ['2.txt'], c: ['3.txt'], d: ['4.txt'] });
+    let gone = new Set([files[1]]);
+    const { app, reveal } = await server({ exists: target => !gone.has(target) });
+    await post(app, { kind: 'compress', paths: files });
+
+    expect((await app.inject({ method: 'POST', url: '/native/activity/reveal' })).statusCode).toBe(
+      200
+    );
+    // b's one file is gone: it costs a check, not one of the three windows.
+    expect(reveal.mock.calls).toEqual([[files[0]], [files[1]], [files[2]], [files[3]]]);
+
+    gone = new Set(files);
+    const nothing = await app.inject({ method: 'POST', url: '/native/activity/reveal' });
+    expect(nothing.statusCode).toBe(409);
+    expect(nothing.json()).toEqual({ error: 'NATIVE_ACTIVITY_NOTHING_TO_REVEAL' });
   });
 });

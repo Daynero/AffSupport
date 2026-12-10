@@ -588,6 +588,38 @@ describe('agent HTTP surface', () => {
     expect(unlocked.statusCode).toBe(200);
   });
 
+  it('guards the activity feed by its prefix: the page by session, the host by native token', async () => {
+    const app = await makeServer();
+    const cases = [
+      { url: '/api/native-activity', good: { 'x-session-token': TOKEN } },
+      { url: '/native/activity', good: { 'x-wishly-native-token': NATIVE_TOKEN } }
+    ];
+    // Each prefix refuses the other's credential, so the page's token never opens the
+    // host's routes, nor the reverse.
+    const wrong = [{}, { 'x-session-token': NATIVE_TOKEN }, { 'x-wishly-native-token': TOKEN }];
+    for (const { url, good } of cases) {
+      for (const headers of wrong) {
+        for (const [method, target] of [
+          ['GET', url],
+          ['POST', `${url}/items/x/retry`],
+          ['POST', `${url}/reveal`]
+        ] as const) {
+          const response = await app.inject({ method, url: target, headers });
+          expect(response.statusCode, `${method} ${target} ${JSON.stringify(headers)}`).toBe(401);
+        }
+      }
+      const admitted = await app.inject({ url, headers: good });
+      expect(admitted.statusCode).toBe(200);
+      expect(admitted.json().summary).toMatchObject({ total: 0, state: 'idle' });
+      const unknown = await app.inject({
+        method: 'POST',
+        url: `${url}/items/x/retry`,
+        headers: good
+      });
+      expect(unknown.statusCode).toBe(404);
+    }
+  });
+
   it('requires the native bridge token on /native routes', async () => {
     const app = await makeServer();
 
