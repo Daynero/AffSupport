@@ -372,6 +372,30 @@
       "note": "Beta only (064): a deterministic stand-in for Claude so the launch assistant can be checked without a key. Ignored unless SOTY_ENVIRONMENT=beta and ANTHROPIC_API_KEY is absent."
     },
     {
+      "name": "VADY_ANTHROPIC_API_KEY",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Vady's own Claude key, with its own spend limit. Absent, the detector still works and its reports are templates."
+    },
+    {
+      "name": "VADY_TELEGRAM_BOT_TOKEN",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Token of the Vady Telegram bot; the webhook secret is derived from it. Absent, nothing is sent and the webhook accepts nobody."
+    },
+    {
+      "name": "SOTY_VADY_PROVIDER",
+      "surface": "functions",
+      "required": [],
+      "secret": false,
+      "format": "enum:fake|fake-low|fake-down|fake-refuse",
+      "note": "Beta only: deterministic stand-ins for Claude and Telegram in the vady function."
+    },
+    {
       "name": "PUBLIC_SITE_ORIGIN",
       "surface": "agent",
       "required": ["production"],
