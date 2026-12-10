@@ -187,8 +187,12 @@ export interface AddSourceOptions {
   trimStaticEdges?: boolean;
 }
 
-/** Why a path chosen in the file manager got no compression job. */
-export type FinderCompressionRejectionCode = 'NOT_A_VIDEO' | 'PATH_NOT_GRANTED' | 'INACCESSIBLE';
+/**
+ * Why a path chosen in the file manager got no compression job. `UNSUPPORTED_FORMAT` is the
+ * code every Finder action gives a file of the wrong type, so the host matches one string.
+ */
+export type FinderCompressionRejectionCode =
+  'UNSUPPORTED_FORMAT' | 'PATH_NOT_GRANTED' | 'INACCESSIBLE';
 
 export interface FinderCompressionRejection {
   /** The resolved path, as a job for it would have carried it. */
@@ -1047,7 +1051,7 @@ export class JobQueue {
       );
       if (job) created.push(job);
       else if (warning?.reason === 'unsupported-format') {
-        rejected.push({ inputPath, code: 'NOT_A_VIDEO', message: warning.message });
+        rejected.push({ inputPath, code: 'UNSUPPORTED_FORMAT', message: warning.message });
       } else {
         rejected.push({
           inputPath,
@@ -1064,11 +1068,12 @@ export class JobQueue {
   /**
    * The jobs started from the file manager, for the native activity feed.
    *
-   * Narrower than `state()`, which clones every job: the feed is polled while the host's
-   * widget is open, and only ever needs the Finder ones.
+   * Live and read-only, unlike `state()`, which clones every job: the widget polls the feed
+   * twice a second while it is open, and the feed only reads a few fields of the Finder
+   * jobs and copies what it keeps.
    */
-  finderJobs(): CompressionJob[] {
-    return this.jobs.filter(job => job.origin === 'finder').map(job => cloneJob(job));
+  finderJobs(): ReadonlyArray<Readonly<CompressionJob>> {
+    return this.jobs.filter(job => job.origin === 'finder');
   }
 
   /**

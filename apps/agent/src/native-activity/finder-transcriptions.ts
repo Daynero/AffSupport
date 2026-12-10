@@ -73,6 +73,14 @@ interface Entry {
  */
 export class FinderTranscriptions {
   private entries: Entry[] = [];
+  /** The same entries by id: the feed looks each one up on every poll. */
+  private readonly byId = new Map<string, Entry>();
+  /**
+   * The speech model's download progress as last read while reconciling. Reading it live
+   * would put a presence check — a `stat` — on the poll path; every change to it arrives
+   * through `onChange` anyway.
+   */
+  private modelProgress = 0;
   private unsubscribe: (() => void) | null = null;
   private reconciling = false;
   private dirty = false;
@@ -110,7 +118,7 @@ export class FinderTranscriptions {
     };
     if (!this.queue.toolsAvailable()) {
       this.settle(entry, 'failed', 'TRANSCRIPTION_ENGINE_UNAVAILABLE', 'Whisper is unavailable.');
-      this.entries.push(entry);
+      this.enter(entry);
       return entry.id;
     }
     const { jobId, warning } = await this.queue.addLocalTracked(inputPath);
@@ -128,12 +136,17 @@ export class FinderTranscriptions {
     } else {
       this.settle(entry, 'cancelled', 'REMOVED', null);
     }
-    this.entries.push(entry);
+    this.enter(entry);
     return entry.id;
   }
 
+  private enter(entry: Entry): void {
+    this.entries.push(entry);
+    this.byId.set(entry.id, entry);
+  }
+
   has(id: string): boolean {
-    return this.entries.some(entry => entry.id === id);
+    return this.byId.has(id);
   }
 
   /**
@@ -146,13 +159,13 @@ export class FinderTranscriptions {
 
   /** The current view of one item; null when it is not (or no longer) in the feed. */
   item(id: string): TrackedItem | null {
-    const entry = this.entries.find(candidate => candidate.id === id);
+    const entry = this.byId.get(id);
     return entry ? this.describe(entry) : null;
   }
 
   /** Stops one item. False when it has already settled or is past the point of stopping. */
   cancel(id: string): boolean {
-    const entry = this.entries.find(candidate => candidate.id === id);
+    const entry = this.byId.get(id);
     if (!entry) return false;
     if (entry.phase === 'pending' || entry.phase === 'model') {
       // Never started: the job stays in the window's list as a file ready to run.
@@ -171,7 +184,11 @@ export class FinderTranscriptions {
 
   /** Drops settled items, keeping the ones still in progress. */
   clear(ids: ReadonlySet<string>): void {
-    this.entries = this.entries.filter(entry => !(ids.has(entry.id) && entry.phase === 'final'));
+    this.entries = this.entries.filter(entry => {
+      const dropped = ids.has(entry.id) && entry.phase === 'final';
+      if (dropped) this.byId.delete(entry.id);
+      return !dropped;
+    });
   }
 
   /** Resolves when every transcript currently being written is on disk (or failed). */
@@ -240,6 +257,7 @@ export class FinderTranscriptions {
     }
     if (entry.phase === 'model') {
       const model = this.queue.speechModelStatus(FINDER_QUALITY);
+      this.modelProgress = model.progress ?? 0;
       if (model.present) this.startRun(entry, entry.jobId);
       else if (!model.downloading) {
         this.settle(
@@ -346,12 +364,11 @@ export class FinderTranscriptions {
       error: null
     };
     if (entry.phase === 'model') {
-      const model = this.queue.speechModelStatus(FINDER_QUALITY);
       return {
         ...waiting,
         status: 'queued',
         stage: 'model',
-        progress: model.progress ?? 0,
+        progress: this.modelProgress,
         startedAt: entry.modelSince
       };
     }

@@ -2,14 +2,15 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
   isTerminalNativeActivityStatus,
+  NATIVE_UNSUPPORTED_FORMAT,
   type CompressionJob,
   type ImageConversionFormat,
   type MediaActionJob,
-  type MediaActionState,
   type NativeActionAccepted,
   type NativeActionKind,
   type NativeActivityItem,
   type NativeActivitySnapshot,
+  type NativeActivityState,
   type NativeActivityStatus
 } from '@video-compressor/shared';
 import type { FinderCompressionResult } from '../queue/queue.js';
@@ -26,7 +27,8 @@ const MAX_DISMISSED_IDS = 2_000;
 /** The parts of `MediaActionQueue` the feed reads and stops. */
 export interface NativeMediaActionSource {
   addImageConversions(paths: string[], format: ImageConversionFormat): Promise<MediaActionJob[]>;
-  state(): MediaActionState;
+  /** Read on every poll, so live and uncopied; the feed copies what it keeps. */
+  jobsView(): ReadonlyArray<Readonly<MediaActionJob>>;
   cancel(id: string): Promise<boolean>;
 }
 
@@ -36,8 +38,8 @@ export interface NativeCompressorSource {
     paths: string[],
     options: { trimStaticEdges: boolean }
   ): Promise<FinderCompressionResult>;
-  /** Every job marked `origin: 'finder'`, whoever is following it. */
-  finderJobs(): CompressionJob[];
+  /** Every job marked `origin: 'finder'`, whoever is following it. Live, not copied. */
+  finderJobs(): ReadonlyArray<Readonly<CompressionJob>>;
   cancel(id: string): Promise<boolean>;
 }
 
@@ -55,6 +57,8 @@ interface Entering {
   source: Source;
   /** For `refused` only: the settled view, without its `createdAt` yet. */
   refusal?: Omit<TrackedItem, 'createdAt'>;
+  /** For a conversion: the format it was asked for, which a retry asks for again. */
+  format?: ImageConversionFormat;
 }
 
 interface Tracked {
@@ -62,13 +66,29 @@ interface Tracked {
   kind: NativeActionKind;
   source: Source;
   createdAt: number;
+  format?: ImageConversionFormat;
   /** The last view the source gave, kept for when the source has forgotten the job. */
   last: TrackedItem | null;
 }
 
+/** What a retry came to; the route turns each into its answer. */
+export type NativeRetryOutcome =
+  | { outcome: 'retried'; accepted: NativeActionAccepted }
+  | { outcome: 'not-found' }
+  /** Still queued or running — or already being retried by an earlier press. */
+  | { outcome: 'not-settled' }
+  /** Settled, but the feed no longer knows which file it was. */
+  | { outcome: 'not-retryable' };
+
+/** A converter's word for "not an image it can read", in the feed's one spelling. */
+const IMAGE_INPUT_UNSUPPORTED = 'INPUT_UNSUPPORTED';
+
 /** Image conversions report no progress of their own; these steps are honest about that. */
-function mediaItem(job: MediaActionJob, createdAt: number): TrackedItem {
-  const status: NativeActivityStatus = job.status;
+function mediaItem(job: Readonly<MediaActionJob>, createdAt: number): TrackedItem {
+  // A file that is not a raster image is the file's nature, not a fault: skipped, with the
+  // code every other kind gives the same refusal.
+  const unsupported = job.status === 'failed' && job.errorCode === IMAGE_INPUT_UNSUPPORTED;
+  const status: NativeActivityStatus = unsupported ? 'skipped' : job.status;
   return {
     id: job.id,
     kind: 'image-conversion',
@@ -78,14 +98,14 @@ function mediaItem(job: MediaActionJob, createdAt: number): TrackedItem {
     status,
     stage: status === 'processing' ? 'work' : null,
     progress: status === 'queued' ? 0 : status === 'processing' ? 50 : 100,
-    errorCode: job.errorCode,
+    errorCode: unsupported ? NATIVE_UNSUPPORTED_FORMAT : job.errorCode,
     error: job.error,
     createdAt,
     startedAt: job.startedAt
   };
 }
 
-function compressorStatus(job: CompressionJob): {
+function compressorStatus(job: Readonly<CompressionJob>): {
   status: NativeActivityStatus;
   errorCode: string | null;
   error: string | null;
@@ -118,7 +138,7 @@ function compressorStatus(job: CompressionJob): {
 }
 
 function compressorItem(
-  job: CompressionJob,
+  job: Readonly<CompressionJob>,
   kind: NativeActionKind,
   createdAt: number
 ): TrackedItem {
@@ -156,7 +176,7 @@ function refusedItem(
     outputPath: null,
     // Not being a video is the file's nature, not a fault: the same `skipped` a conversion
     // gives an image already in the target format.
-    status: rejection.code === 'NOT_A_VIDEO' ? 'skipped' : 'failed',
+    status: rejection.code === NATIVE_UNSUPPORTED_FORMAT ? 'skipped' : 'failed',
     stage: null,
     progress: 100,
     errorCode: rejection.code,
@@ -214,10 +234,18 @@ function compressionEntries(
  * window's business — and only since the host last cleared the list. The tools keep their
  * own state; this holds ids and reads through, so the list can never disagree with what the
  * tools are actually doing.
+ *
+ * The list is in the order things were asked for, and a retried item takes the place of the
+ * one it replaces. The widget reads it twice a second, so `snapshot` touches no disk and
+ * reads the tools' live state rather than their copies.
  */
 export class NativeActivity {
   private tracked: Tracked[] = [];
+  /** The same entries by id, for the lookups every poll and every action makes. */
+  private readonly index = new Map<string, Tracked>();
   private readonly dismissed = new Set<string>();
+  /** Ids a retry is being started for, so a second press does not start the file twice. */
+  private readonly retrying = new Set<string>();
   /** When the current burst of work began: the first item added while nothing was running. */
   private batchStartedAt: number | null = null;
 
@@ -232,49 +260,89 @@ export class NativeActivity {
     paths: string[],
     format?: ImageConversionFormat
   ): Promise<NativeActionAccepted> {
-    let ids: string[];
-    if (kind === 'image-conversion') {
-      const jobs = await this.sources.mediaActions.addImageConversions(
-        paths,
-        format as ImageConversionFormat
-      );
-      ids = this.trackMediaActions(jobs);
-    } else if (kind === 'transcription') {
-      const accepted = await this.sources.transcriptions.accept(paths);
-      ids = this.track(
-        'transcription',
-        accepted.map(id => ({ id, source: 'transcription' }))
-      );
-    } else {
-      const result = await this.sources.compressor.addFinderCompressions(paths, {
-        trimStaticEdges: kind === 'compress-trim'
-      });
-      ids = this.track(kind, compressionEntries(kind, paths, result));
-    }
-    const items = this.items();
-    const accepted = ids
-      .map(id => items.find(item => item.id === id))
-      .filter((item): item is NativeActivityItem => item !== undefined)
-      .map(item => ({ id: item.id, kind: item.kind, status: item.status }));
-    return { accepted: accepted.length, items: accepted };
+    const ids = this.track(kind, await this.start(kind, paths, format));
+    return this.acceptedOf(ids);
   }
 
   /** Conversions started by the older `/native/media-actions/images/convert` route. */
   trackMediaActions(jobs: MediaActionJob[]): string[] {
     return this.track(
       'image-conversion',
-      jobs.map(job => ({ id: job.id, source: 'media' }))
+      jobs.map(job => ({ id: job.id, source: 'media', format: job.targetFormat }))
     );
   }
 
+  /** The kind of a listed item; null when the feed has no such item. */
+  kindOf(id: string): NativeActionKind | null {
+    return this.index.get(id)?.kind ?? null;
+  }
+
   snapshot(): NativeActivitySnapshot {
-    const items = this.items();
-    return { items, summary: this.summarize(items) };
+    const now = this.now();
+    // Not refreshed first: a refresh reads the speech model's presence from disk, and every
+    // change the transcriptions care about reaches them through the queue's `onChange`.
+    const describe = this.describer({ refresh: false });
+    const batchStartedAt = this.batchStartedAt;
+    const items: NativeActivityItem[] = [];
+    let finished = 0;
+    let running = 0;
+    let progressSum = 0;
+    let batchCount = 0;
+    let batchProgressSum = 0;
+    let batchOpen = false;
+    for (const entry of this.tracked) {
+      const view = describe(entry);
+      const terminal = isTerminalNativeActivityStatus(view.status);
+      const progress = terminal ? 100 : clampProgress(view.progress);
+      const measuring = view.status === 'processing' || view.stage === 'model';
+      // Built field by field: one object per item, and nothing internal (`startedAt`) on
+      // the wire. The estimate runs from this item's own start, so a retry is timed afresh.
+      items.push({
+        id: view.id,
+        kind: view.kind,
+        name: view.name,
+        inputPath: view.inputPath,
+        outputPath: view.outputPath,
+        status: view.status,
+        stage: view.stage,
+        progress,
+        etaSec: measuring ? extrapolateEta(progress, view.startedAt, now) : null,
+        errorCode: view.errorCode,
+        error: view.error,
+        createdAt: entry.createdAt
+      });
+      if (terminal) finished += 1;
+      else if (view.status === 'processing') running += 1;
+      progressSum += progress;
+      if (batchStartedAt !== null && entry.createdAt >= batchStartedAt) {
+        batchCount += 1;
+        batchProgressSum += progress;
+        if (!terminal) batchOpen = true;
+      }
+    }
+    const total = items.length;
+    const state: NativeActivityState = !total ? 'idle' : finished === total ? 'done' : 'running';
+    return {
+      items,
+      summary: {
+        total,
+        finished,
+        running,
+        progress: total ? clampProgress(progressSum / total) : 0,
+        // The whole burst's remaining time, over the current burst only: a list holding this
+        // morning's finished files would otherwise read as mostly done, against a clock that
+        // started a minute ago.
+        etaSec: batchOpen
+          ? extrapolateEta(batchProgressSum / batchCount, batchStartedAt, now)
+          : null,
+        state
+      }
+    };
   }
 
   /** Stops one item. `null` when the feed has no such item. */
   async cancelItem(id: string): Promise<boolean | null> {
-    const entry = this.tracked.find(candidate => candidate.id === id);
+    const entry = this.index.get(id);
     if (!entry) return null;
     if (isTerminalNativeActivityStatus(this.describer()(entry).status)) return false;
     return this.stop(entry);
@@ -290,6 +358,68 @@ export class NativeActivity {
     return this.stopWhere(item => item.status === 'queued');
   }
 
+  /**
+   * Runs a settled item again: the same file, the same action, as a new item in the old
+   * one's place. The old one leaves the list — its result, if any, stays on disk, and the
+   * new run writes beside it under the next free name. Throws what the source throws.
+   */
+  async retry(id: string): Promise<NativeRetryOutcome> {
+    const entry = this.index.get(id);
+    if (!entry) return { outcome: 'not-found' };
+    const item = this.describer()(entry);
+    if (this.retrying.has(id) || !isTerminalNativeActivityStatus(item.status)) {
+      return { outcome: 'not-settled' };
+    }
+    if (!item.inputPath || (entry.kind === 'image-conversion' && !entry.format)) {
+      return { outcome: 'not-retryable' };
+    }
+    this.retrying.add(id);
+    try {
+      const entering = await this.start(entry.kind, [item.inputPath], entry.format);
+      // Looked up after the wait: a clear in between may have taken the old item already,
+      // and then the new one simply joins the end.
+      const at = this.tracked.indexOf(entry);
+      this.drop(new Set([id]));
+      const ids = this.track(entry.kind, entering, at === -1 ? undefined : at);
+      return { outcome: 'retried', accepted: this.acceptedOf(ids) };
+    } finally {
+      this.retrying.delete(id);
+    }
+  }
+
+  /**
+   * Where to show an item in the file manager: its result, then its source, for a caller
+   * that tries each until one still exists. Null when the feed has no such item.
+   */
+  revealCandidates(id: string): string[] | null {
+    const entry = this.index.get(id);
+    if (!entry) return null;
+    const item = this.describer()(entry);
+    return [item.outputPath, item.inputPath].filter((value): value is string => Boolean(value));
+  }
+
+  /**
+   * The folders the list's results are in, in list order, each with the files that can
+   * stand for it. Without a single result yet — everything failed or was stopped — the
+   * sources' folders, so the button still leads somewhere.
+   */
+  revealFolders(): string[][] {
+    const describe = this.describer();
+    const views = this.tracked.map(describe);
+    const outputs = views.flatMap(view => (view.outputPath ? [view.outputPath] : []));
+    const targets = outputs.length
+      ? outputs
+      : views.flatMap(view => (view.inputPath ? [view.inputPath] : []));
+    const folders = new Map<string, string[]>();
+    for (const target of targets) {
+      const folder = path.dirname(target);
+      const files = folders.get(folder);
+      if (files) files.push(target);
+      else folders.set(folder, [target]);
+    }
+    return [...folders.values()];
+  }
+
   /** Drops the settled items. The ones still in progress stay. */
   clear(): void {
     const describe = this.describer();
@@ -300,6 +430,39 @@ export class NativeActivity {
     );
     this.drop(settled);
     if (!this.tracked.length) this.batchStartedAt = null;
+  }
+
+  private async start(
+    kind: NativeActionKind,
+    paths: string[],
+    format?: ImageConversionFormat
+  ): Promise<Entering[]> {
+    if (kind === 'image-conversion') {
+      const jobs = await this.sources.mediaActions.addImageConversions(
+        paths,
+        format as ImageConversionFormat
+      );
+      return jobs.map(job => ({ id: job.id, source: 'media', format: job.targetFormat }));
+    }
+    if (kind === 'transcription') {
+      const accepted = await this.sources.transcriptions.accept(paths);
+      return accepted.map(id => ({ id, source: 'transcription' }));
+    }
+    const result = await this.sources.compressor.addFinderCompressions(paths, {
+      trimStaticEdges: kind === 'compress-trim'
+    });
+    return compressionEntries(kind, paths, result);
+  }
+
+  private acceptedOf(ids: string[]): NativeActionAccepted {
+    const describe = this.describer();
+    const items: NativeActionAccepted['items'] = [];
+    for (const id of ids) {
+      const entry = this.index.get(id);
+      if (!entry) continue;
+      items.push({ id, kind: entry.kind, status: describe(entry).status });
+    }
+    return { accepted: items.length, items };
   }
 
   private async stopWhere(select: (item: TrackedItem) => boolean): Promise<number> {
@@ -327,24 +490,27 @@ export class NativeActivity {
     }
   }
 
-  private track(kind: NativeActionKind, entering: Entering[]): string[] {
+  /** Enters new items at the end, or at `at` — the place of the item a retry replaces. */
+  private track(kind: NativeActionKind, entering: Entering[], at?: number): string[] {
     const ids = entering.map(entry => entry.id);
     // These ids are being entered right here, with their kind and in the host's order; the
     // pass must not adopt them first. (A poll that raced this submit may have; then they
     // are simply not fresh.)
-    const describe = this.describer(new Set(ids));
-    const fresh = entering.filter(({ id }) => !this.tracked.some(entry => entry.id === id));
+    const describe = this.describer({ entering: new Set(ids) });
+    const fresh = entering.filter(({ id }) => !this.index.has(id));
     if (!fresh.length) return ids;
     const now = this.beginBurstIfIdle(describe);
-    for (const { id, source, refusal } of fresh) {
-      this.tracked.push({
-        id,
-        kind,
-        source,
-        createdAt: now,
-        last: refusal ? { ...refusal, createdAt: now } : null
-      });
-    }
+    const added: Tracked[] = fresh.map(({ id, source, refusal, format }) => ({
+      id,
+      kind,
+      source,
+      createdAt: now,
+      ...(format ? { format } : {}),
+      last: refusal ? { ...refusal, createdAt: now } : null
+    }));
+    if (at === undefined) this.tracked.push(...added);
+    else this.tracked.splice(at, 0, ...added);
+    for (const entry of added) this.index.set(entry.id, entry);
     this.trimSettled();
     return ids;
   }
@@ -369,27 +535,28 @@ export class NativeActivity {
    * the host already cleared stays cleared even if the window runs it again.
    */
   private adopt(
-    jobs: ReadonlyMap<string, CompressionJob>,
+    jobs: ReadonlyArray<Readonly<CompressionJob>>,
     entering: ReadonlySet<string>,
     describe: (entry: Tracked) => TrackedItem
   ): void {
-    const orphans = [...jobs.values()].filter(
-      job =>
-        (job.status === 'queued' || job.status === 'processing') &&
-        !entering.has(job.id) &&
-        !this.dismissed.has(job.id) &&
-        !this.tracked.some(entry => entry.id === job.id)
-    );
-    if (!orphans.length) return;
+    let orphans: Array<Readonly<CompressionJob>> | null = null;
+    for (const job of jobs) {
+      if (job.status !== 'queued' && job.status !== 'processing') continue;
+      if (entering.has(job.id) || this.dismissed.has(job.id) || this.index.has(job.id)) continue;
+      (orphans ??= []).push(job);
+    }
+    if (!orphans) return;
     const now = this.beginBurstIfIdle(describe);
     for (const job of orphans) {
-      this.tracked.push({
+      const entry: Tracked = {
         id: job.id,
         kind: job.sourceTrim ? 'compress-trim' : 'compress',
         source: 'compressor',
         createdAt: now,
         last: null
-      });
+      };
+      this.tracked.push(entry);
+      this.index.set(entry.id, entry);
     }
   }
 
@@ -403,6 +570,7 @@ export class NativeActivity {
       this.dismissed.delete(id);
     }
     this.tracked = this.tracked.filter(entry => !ids.has(entry.id));
+    for (const id of ids) this.index.delete(id);
     this.sources.transcriptions.clear(ids);
   }
 
@@ -417,21 +585,29 @@ export class NativeActivity {
 
   /**
    * A describer for one pass over the feed. The tools' states are read once per pass, not
-   * once per item. The compressor is read eagerly — only its Finder jobs, so it is cheap —
-   * because the pass is also where jobs the feed lost track of are adopted.
+   * once per item, and only for the tools the pass meets. The compressor's Finder jobs are
+   * always walked, because the pass is also where jobs the feed lost track of are adopted.
+   *
+   * `refresh: false` is the poll path's: the transcriptions are read as they last
+   * reconciled, which never touches the disk.
    */
-  private describer(entering: ReadonlySet<string> = new Set()): (entry: Tracked) => TrackedItem {
-    let media: Map<string, MediaActionJob> | null = null;
-    const compressor = new Map(this.sources.compressor.finderJobs().map(job => [job.id, job]));
-    let transcriptionsFresh = false;
+  private describer(
+    options: { entering?: ReadonlySet<string>; refresh?: boolean } = {}
+  ): (entry: Tracked) => TrackedItem {
+    const { entering = NO_IDS, refresh = true } = options;
+    let media: Map<string, Readonly<MediaActionJob>> | null = null;
+    const finderJobs = this.sources.compressor.finderJobs();
+    let compressor: Map<string, Readonly<CompressionJob>> | null = null;
+    let transcriptionsFresh = !refresh;
     const read = (entry: Tracked): TrackedItem | null => {
       switch (entry.source) {
         case 'media': {
-          media ??= new Map(this.sources.mediaActions.state().jobs.map(job => [job.id, job]));
+          media ??= byId(this.sources.mediaActions.jobsView());
           const job = media.get(entry.id);
           return job ? mediaItem(job, entry.createdAt) : null;
         }
         case 'compressor': {
+          compressor ??= byId(finderJobs);
           const job = compressor.get(entry.id);
           return job ? compressorItem(job, entry.kind, entry.createdAt) : null;
         }
@@ -446,7 +622,7 @@ export class NativeActivity {
       }
     };
     const describe = (entry: Tracked) => this.describe(entry, read(entry));
-    this.adopt(compressor, entering, describe);
+    this.adopt(finderJobs, entering, describe);
     return describe;
   }
 
@@ -476,54 +652,12 @@ export class NativeActivity {
     entry.last = lost;
     return lost;
   }
+}
 
-  private items(): NativeActivityItem[] {
-    const now = this.now();
-    const describe = this.describer();
-    return this.tracked
-      .map(describe)
-      .map(({ startedAt, ...item }) => {
-        const progress = isTerminalNativeActivityStatus(item.status)
-          ? 100
-          : clampProgress(item.progress);
-        const measuring = item.status === 'processing' || item.stage === 'model';
-        return {
-          ...item,
-          progress,
-          etaSec: measuring ? extrapolateEta(progress, startedAt, now) : null
-        };
-      })
-      .sort((a, b) => a.createdAt - b.createdAt);
-  }
+const NO_IDS: ReadonlySet<string> = new Set();
 
-  private summarize(items: NativeActivityItem[]): NativeActivitySnapshot['summary'] {
-    const finished = items.filter(item => isTerminalNativeActivityStatus(item.status)).length;
-    const running = items.filter(item => item.status === 'processing').length;
-    const progress = items.length
-      ? clampProgress(items.reduce((sum, item) => sum + item.progress, 0) / items.length)
-      : 0;
-    return {
-      total: items.length,
-      finished,
-      running,
-      progress,
-      etaSec: this.batchEta(items)
-    };
-  }
-
-  /**
-   * The whole burst's remaining time, from the burst's own elapsed time and progress.
-   *
-   * Measured over the items of the current burst only: a list holding this morning's
-   * finished files would otherwise read as mostly done, against a clock that started a
-   * minute ago.
-   */
-  private batchEta(items: NativeActivityItem[]): number | null {
-    const startedAt = this.batchStartedAt;
-    if (startedAt === null) return null;
-    const batch = items.filter(item => item.createdAt >= startedAt);
-    if (!batch.some(item => !isTerminalNativeActivityStatus(item.status))) return null;
-    const progress = batch.reduce((sum, item) => sum + item.progress, 0) / batch.length;
-    return extrapolateEta(progress, startedAt, this.now());
-  }
+function byId<T extends { id: string }>(values: ReadonlyArray<T>): Map<string, T> {
+  const map = new Map<string, T>();
+  for (const value of values) map.set(value.id, value);
+  return map;
 }

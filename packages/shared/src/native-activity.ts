@@ -38,11 +38,25 @@ export interface NativeActivityItem {
   stage: NativeActivityStage | null;
   /** 0..100, integer. Terminal items read 100. */
   progress: number;
+  /** Seconds left for this item, from its own start; a retried item is timed afresh. */
   etaSec: number | null;
+  /**
+   * Why it did not complete. A file of a type the action cannot take reads
+   * `NATIVE_UNSUPPORTED_FORMAT` (status `skipped`) whatever the kind.
+   */
   errorCode: string | null;
   error: string | null;
   createdAt: number;
 }
+
+/** The one code every kind gives a file it cannot take, so a host has one string to match. */
+export const NATIVE_UNSUPPORTED_FORMAT = 'UNSUPPORTED_FORMAT';
+
+/**
+ * `idle`: nothing in the list. `running`: something is still queued or in progress.
+ * `done`: everything listed has settled.
+ */
+export type NativeActivityState = 'idle' | 'running' | 'done';
 
 export interface NativeActivitySummary {
   total: number;
@@ -52,6 +66,7 @@ export interface NativeActivitySummary {
   /** 0..100: the mean over items, terminal ones counting as 100. */
   progress: number;
   etaSec: number | null;
+  state: NativeActivityState;
 }
 
 export interface NativeActivitySnapshot {

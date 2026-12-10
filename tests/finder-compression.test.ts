@@ -322,7 +322,7 @@ describe('compressing from the file manager', () => {
 
     expect(jobs.map(job => job.inputPath)).toEqual([video]);
     expect(rejected).toEqual([
-      { inputPath: text, code: 'NOT_A_VIDEO', message: expect.any(String) },
+      { inputPath: text, code: 'UNSUPPORTED_FORMAT', message: expect.any(String) },
       { inputPath: missing, code: 'INACCESSIBLE', message: expect.any(String) }
     ]);
     await drained(queue);
