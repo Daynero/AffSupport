@@ -67,7 +67,9 @@ const ACTION_BY_CODE: Readonly<Record<string, CatalogFixAction>> = {
   RESTITCH_POOL_EMPTY: 'restitch',
   RESTITCH_SOURCES_INVALID: 'restitch',
   RESTITCH_SOURCE_FORBIDDEN: 'restitch',
-  RESTITCH_SOURCES_TOO_MANY: 'restitch'
+  RESTITCH_SOURCES_TOO_MANY: 'restitch',
+  // A picture of the pool the computer cannot read: it is replaced in the pool (20261231943000).
+  RESTITCH_SCREEN_UNSUPPORTED: 'restitch'
 };
 
 /** The door for a code, or `null` when there is nothing for the person to do but wait or retry. */
@@ -90,7 +92,9 @@ const CATALOG_COPY: Readonly<Record<string, TranslationKey>> = {
   // a creation has no picture to refresh, its videos are done and it only has to be continued.
   GLOBAL_IMAGE_READINESS_UNKNOWN: 'catalogWaitImagePoolUnconfirmed',
   GLOBAL_IMAGE_POOL_UNAVAILABLE: 'catalogWaitImagePoolUnconfirmed',
-  SPACE_BLOCKED: 'catalogWaitSpaceBlocked'
+  SPACE_BLOCKED: 'catalogWaitSpaceBlocked',
+  // In general «the picture is animated or damaged»: here the catalog's new video was not made.
+  RESTITCH_SCREEN_UNSUPPORTED: 'catalogRestitchScreenUnsupported'
 };
 
 /**

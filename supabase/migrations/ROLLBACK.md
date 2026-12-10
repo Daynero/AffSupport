@@ -5323,3 +5323,22 @@ Reads only; nothing is written. Undo: remove the lateral join marked `2026123189
 `||jsonb_strip_nulls(jsonb_build_object('restitch_round',r.progress))` after
 `catalog_manager_runtime(…)`, and run the body as `create or replace`. A web that reads the key then
 falls back to the stages it showed before.
+
+## 20261231943000 — a pool of refused pictures fails the variation; a cancelled set frees its leases
+
+Adds the nullable column `private.space_catalog_variants.failure_code` (with the check
+`space_catalog_variants_failure_code_check`), `public.service_fail_space_catalog_variant_job(uuid,
+uuid, bytea, text)`, `private.space_catalog_variant_set_canceled_releases()` with the trigger
+`space_catalog_variant_sets_canceled_releases` on `private.space_catalog_variant_sets`, and
+`public.restitch_pool_refused(uuid, text, text, jsonb)`; patches one fragment of
+`private.close_catalog_r2_round_sets()` (marker `20261231943000`: the failed variation's own
+`failure_code` before its run's error code, `left join` on the run). On apply, leases held by
+variations of cancelled sets with no run working are released. Undo: deploy the space-storage
+function of the previous release first (it calls the new service function and falls back to the
+hour-long hold when it is missing), then restore the fragment as 20261231880000 wrote it and run the
+body as `create or replace`, `drop trigger space_catalog_variant_sets_canceled_releases on
+private.space_catalog_variant_sets`, and drop the three functions. The column may stay (nothing
+else reads it); dropping it is a `-- soty:cleanup` migration. Not advised: a pool whose every
+picture the computer refused holds the round's variations for an hour a time again, and the round
+ends «partial» after half an hour with no reason. Variations already failed this way stay failed
+(attempt 3); released leases stay released.

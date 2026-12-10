@@ -26,6 +26,7 @@ const ROOT = '05791070-0000-4000-8000-000000000101';
 const FOLDER = '05791070-0000-4000-8000-000000000102';
 const SOURCE = '05791070-0000-4000-8000-0000000000a1';
 const PICTURE = '05791070-0000-4000-8000-0000000000a2';
+const OTHER_PICTURE = '05791070-0000-4000-8000-0000000000a3';
 const SET = '05791070-0000-4000-8000-0000000000b1';
 const REQUEST = '05791070-0000-4000-8000-0000000000b2';
 const JOB = '05791070-0000-4000-8000-0000000000b3';
@@ -68,7 +69,11 @@ function world(
   options: {
     bind?: Error;
     draw?: Error;
+    /** One answer per draw, in order (an Error is thrown); past the last, `draw`/`screens`. */
+    draws?: Array<Error | unknown[]>;
     screens?: unknown[];
+    /** What service_fail_space_catalog_variant_job answers (an Error is thrown). */
+    fail?: unknown;
     heartbeat?: unknown;
     prep?: unknown;
   } = {}
@@ -79,7 +84,10 @@ function world(
     switch (name) {
       case 'service_claim_space_catalog_variant':
         return claimed;
-      case 'service_draw_restitch_screens':
+      case 'service_draw_restitch_screens': {
+        const next = options.draws?.shift();
+        if (next instanceof Error) throw next;
+        if (next) return { sourceMode: 'drive', screens: next };
         if (options.draw) throw options.draw;
         return {
           sourceMode: 'drive',
@@ -87,6 +95,7 @@ function world(
             { slot: 'start', materialId: PICTURE, checksum: 'c'.repeat(32), mimeType: 'image/png' }
           ]
         };
+      }
       case 'service_space_storage_context':
         return {
           member: true,
@@ -101,20 +110,18 @@ function world(
           rootMaterialId: ROOT
         };
       case 'service_read_space_materials':
-        return [
-          {
-            id: PICTURE,
-            teamId: TEAM,
-            parentMaterialId: ROOT,
-            name: 'Start.png',
-            kind: 'file',
-            lifecycle: 'active',
-            materialRevision: '0',
-            contentId: 'e'.repeat(64),
-            sizeBytes: '10',
-            mimeType: 'image/png'
-          }
-        ];
+        return [PICTURE, OTHER_PICTURE].map(id => ({
+          id,
+          teamId: TEAM,
+          parentMaterialId: ROOT,
+          name: 'Start.png',
+          kind: 'file',
+          lifecycle: 'active',
+          materialRevision: '0',
+          contentId: 'e'.repeat(64),
+          sizeBytes: '10',
+          mimeType: 'image/png'
+        }));
       case 'service_mutate_space_materials':
         return {
           kind: 'ok',
@@ -143,6 +150,9 @@ function world(
         return { recorded: true };
       case 'service_defer_space_catalog_variant_job':
         return { deferred: true };
+      case 'service_fail_space_catalog_variant_job':
+        if (options.fail instanceof Error) throw options.fail;
+        return options.fail ?? { failed: true };
       case 'service_space_restitch_prep':
         return options.prep ?? { contentId: 'a'.repeat(64), prepared: null };
       case 'service_set_team_operation_intent':
@@ -362,7 +372,9 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
 
   it('a hidden file (AppleDouble of an unpacked zip) is drawn around, never handed over', async () => {
     const f = world(lease(), {
-      screens: [{ slot: 'start', materialId: PICTURE, checksum: 'c'.repeat(32), name: '._Start.png' }]
+      screens: [
+        { slot: 'start', materialId: PICTURE, checksum: 'c'.repeat(32), name: '._Start.png' }
+      ]
     });
     await claimSpaceCatalogVariantJob(f.deps, body);
     const draws = f.calls.filter(([name]) => name === 'service_draw_restitch_screens');
@@ -391,6 +403,136 @@ describe('the background agent finishes an R2 catalog’s variations', () => {
     ]);
     expect(f.calls.at(-2)![1]).toMatchObject({ p_operation: OPERATION, p_state: 'canceled' });
     expect(names.filter(name => name === 'issue_team_transfer_grant')).toHaveLength(0);
+  });
+
+  describe('a pool whose every picture this computer refused (20261231943000)', () => {
+    const START = {
+      slot: 'start',
+      materialId: PICTURE,
+      checksum: 'c'.repeat(32),
+      mimeType: 'image/png'
+    };
+    const OTHER = OTHER_PICTURE;
+    const refusing = (...pictures: Array<{ slot: string; materialId: string }>) => ({
+      ...body,
+      screenRefusals: pictures.map(picture => ({
+        settingsRevision: 'rev-1',
+        ...picture,
+        checksum: 'c'.repeat(32)
+      }))
+    });
+
+    it('fails the variation at once with RESTITCH_SCREEN_UNSUPPORTED: no hour, no run', async () => {
+      const f = world(lease(), { draws: [[START], new Error('RESTITCH_POOL_EMPTY')] });
+      await expect(
+        claimSpaceCatalogVariantJob(f.deps, refusing({ slot: 'start', materialId: PICTURE }))
+      ).resolves.toEqual({ job: null });
+      expect(f.names()).toEqual([
+        'service_claim_space_catalog_variant',
+        'service_draw_restitch_screens',
+        'service_draw_restitch_screens',
+        'service_fail_space_catalog_variant_job'
+      ]);
+      expect(f.calls[1]![1].p_exclude).toEqual([]);
+      expect(f.calls[2]![1].p_exclude).toEqual([PICTURE]);
+      expect(f.calls[3]![1]).toEqual({
+        p_actor: ACTOR,
+        p_job: JOB,
+        p_lease_hash: await leaseHashOf(LEASE),
+        p_code: 'RESTITCH_SCREEN_UNSUPPORTED'
+      });
+    });
+
+    it('one end spent while the other still draws: the video would lose that end, so it fails', async () => {
+      const END = { ...START, slot: 'end', materialId: OTHER };
+      const f = world(lease(), { draws: [[START, END], [START]] });
+      await claimSpaceCatalogVariantJob(f.deps, refusing({ slot: 'end', materialId: OTHER }));
+      expect(f.names()).toContain('service_fail_space_catalog_variant_job');
+      expect(f.names()).not.toContain('issue_team_transfer_grant');
+      expect(f.names()).not.toContain('service_start_team_operation');
+    });
+
+    it('a pool that still has a picture after the refused ones hands it over', async () => {
+      const OTHER_START = { ...START, materialId: OTHER, checksum: 'f'.repeat(32) };
+      const f = world(lease(), { draws: [[START], [OTHER_START]] });
+      const answer = await claimSpaceCatalogVariantJob(
+        f.deps,
+        refusing({ slot: 'start', materialId: PICTURE })
+      );
+      expect(f.names()).not.toContain('service_fail_space_catalog_variant_job');
+      expect(f.names()).not.toContain('service_defer_space_catalog_variant_job');
+      expect(
+        ((answer as { job: Record<string, unknown> }).job.options as Record<string, unknown>)
+          .screens
+      ).toEqual([expect.objectContaining({ materialId: OTHER })]);
+    });
+
+    it('an empty pool, the network or R2 is still held for the hour, not failed', async () => {
+      for (const draw of [new Error('RESTITCH_POOL_EMPTY'), new Error('connection reset')]) {
+        const f = world(lease(), { draws: [draw] });
+        await claimSpaceCatalogVariantJob(f.deps, refusing({ slot: 'start', materialId: PICTURE }));
+        expect(f.names()).not.toContain('service_fail_space_catalog_variant_job');
+        expect(f.names().at(-1)).toBe('service_defer_space_catalog_variant_job');
+      }
+      // Refused pictures drawn around, then the database out of reach: nothing is proven.
+      const f = world(lease(), { draws: [[START], new Error('connection reset')] });
+      await claimSpaceCatalogVariantJob(f.deps, refusing({ slot: 'start', materialId: PICTURE }));
+      expect(f.names()).not.toContain('service_fail_space_catalog_variant_job');
+      expect(f.names().at(-1)).toBe('service_defer_space_catalog_variant_job');
+    });
+
+    it('a picture left out for a ticket that failed proves nothing: held, not failed', async () => {
+      const OTHER_START = { ...START, materialId: OTHER, checksum: 'f'.repeat(32) };
+      const f = world(lease(), {
+        draws: [[START], [OTHER_START], new Error('RESTITCH_POOL_EMPTY')]
+      });
+      const answer = f.rpc.getMockImplementation()!;
+      f.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+        if (
+          name === 'service_read_space_materials' &&
+          f.names().includes('service_draw_restitch_screens')
+        ) {
+          const drawn = f.calls.filter(([called]) => called === 'service_draw_restitch_screens');
+          if (drawn.length === 2) {
+            f.calls.push([name, args]);
+            throw new Error('connection reset');
+          }
+        }
+        return answer(name, args);
+      });
+      await claimSpaceCatalogVariantJob(f.deps, refusing({ slot: 'start', materialId: PICTURE }));
+      expect(
+        f.calls
+          .filter(([name]) => name === 'service_draw_restitch_screens')
+          .map(([, a]) => a.p_exclude)
+      ).toEqual([[], [PICTURE], [PICTURE, OTHER]]);
+      expect(f.names()).not.toContain('service_fail_space_catalog_variant_job');
+      expect(f.names().at(-1)).toBe('service_defer_space_catalog_variant_job');
+    });
+
+    it('a database that does not take the failure holds the variation for the hour, as before', async () => {
+      for (const fail of [{ failed: false }, new Error('function does not exist')]) {
+        const f = world(lease(), { draws: [[START], new Error('RESTITCH_POOL_EMPTY')], fail });
+        await expect(
+          claimSpaceCatalogVariantJob(f.deps, refusing({ slot: 'start', materialId: PICTURE }))
+        ).resolves.toEqual({ job: null });
+        expect(f.names().slice(-2)).toEqual([
+          'service_fail_space_catalog_variant_job',
+          'service_defer_space_catalog_variant_job'
+        ]);
+        expect(f.calls.at(-1)![1].p_seconds).toBe(SPACE_VARIANT_SCREEN_DEFER_SECONDS);
+      }
+    });
+
+    it('a run handed out again is failed the same way and never released', async () => {
+      const f = world(
+        { ...lease(), operationId: OPERATION, destinationFolderId: FOLDER },
+        { draws: [[START], new Error('RESTITCH_POOL_EMPTY')] }
+      );
+      await claimSpaceCatalogVariantJob(f.deps, refusing({ slot: 'start', materialId: PICTURE }));
+      expect(f.names().at(-1)).toBe('service_fail_space_catalog_variant_job');
+      expect(f.names()).not.toContain('service_complete_space_catalog_variant_job');
+    });
   });
 
   describe('a run that never reached a computer is handed out again (20261226830000)', () => {

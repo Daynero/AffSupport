@@ -3360,6 +3360,10 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterVideoUnknownStop:
     'Результат відео ще не підтверджено. Soty перевіряє його сам; щоб не чекати, зупиніть це оновлення.',
   catalogUpdaterPartialVideo: 'Відео лишилось попереднє — нове ще готується.',
+  catalogUpdaterPartialVideoReady:
+    'Відео лишилось попереднє — нове вже готове, його візьме наступне оновлення.',
+  catalogUpdaterPartialVideoDropped: 'Відео лишилось попереднє — нове не зроблено.',
+  catalogUpdaterPartialVideoKept: 'Відео лишилось попереднє.',
   catalogUpdaterPartialUnknown:
     'Зафіксовано частковий результат, але доставлену частину не вдалося підтвердити. Перевірте таблицю перед повтором.',
   catalogUpdaterRestitchReadiness:
@@ -3564,7 +3568,11 @@ export const uk: Record<keyof typeof en, string> = {
   teamRestitchScreenFetchFailed:
     'Не вдалося забрати обрану картинку з простору. Перевірте зʼєднання і вільне місце, потім спробуйте знову.',
   teamRestitchScreenUnsupported:
-    'Обрана картинка анімована або її не вдалося розкодувати, тому її пропущено.',
+    'Картинка для перезашивки анімована або пошкоджена. Замініть її в налаштуваннях простору.',
+  catalogRestitchScreenUnsupported:
+    'Картинка з пулу перезашивки анімована або пошкоджена, тому нове відео не зроблено. Замініть її в налаштуваннях простору.',
+  teamRestitchPoolAllRefused:
+    'Soty не може прочитати жодної картинки цього пулу. Замініть картинки.',
   teamRestitchSourceDisconnected: 'Простір не підключено до Google Drive.',
   teamRestitchSourceTrashed: 'У кошику',
   teamRestitchSourceUnavailable: 'Недоступно',

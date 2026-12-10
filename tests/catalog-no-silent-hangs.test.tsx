@@ -400,6 +400,17 @@ describe('codes that used to say «something went wrong»', () => {
     );
     expect(en.catalogWaitSpaceAgentRequired).not.toMatch(/Google|Drive/u);
   });
+  it('a picture the computer cannot read: the catalog says its video was not made, and the door is the pool (20261231943000)', () => {
+    expect(catalogFixActionFor('RESTITCH_SCREEN_UNSUPPORTED')).toBe('restitch');
+    expect(catalogCodeMessage('RESTITCH_SCREEN_UNSUPPORTED', t)).toBe(
+      en.catalogRestitchScreenUnsupported
+    );
+    // Nothing was skipped: the run failed, and the sentence says what to replace.
+    for (const text of [en.catalogRestitchScreenUnsupported, en.teamRestitchScreenUnsupported]) {
+      expect(text).not.toMatch(/skipped/u);
+      expect(text).toMatch(/Replace it/u);
+    }
+  });
   it('AGENT_ID_CONFLICT no longer talks about a file name', () => {
     expect(teamErrorMessage('AGENT_ID_CONFLICT', t)).toBe(en.teamErrorAgentIdConflict);
     expect(catalogCodeMessage('AGENT_ID_CONFLICT', t)).toBe(en.catalogWaitAgentIdConflict);
