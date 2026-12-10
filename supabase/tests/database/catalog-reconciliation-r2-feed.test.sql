@@ -167,7 +167,9 @@ select ok(public.service_begin_catalog_update_write('20261231-0900-4000-8000-000
  'a pool catalog''s round begins its write, its rows carrying pool pictures');
 select ok(public.service_mark_catalog_update_unknown('20261231-0900-4000-8000-000000000106','catalog-updater:test','DRIVE_UNAVAILABLE'),
  'and fails after it: unknown');
-insert into private.catalog_global_pilot_teams(team_id) values('20261231-0900-4000-8000-000000000011');
+-- A new space joins the pool on creation (20261223320000); this one is in it either way.
+insert into private.catalog_global_pilot_teams(team_id) values('20261231-0900-4000-8000-000000000011')
+ on conflict (team_id) do nothing;
 insert into private.catalog_global_identities(id,team_id,creation_intent,material_id) values
  ('20261231-0900-4000-8000-000000000301','20261231-0900-4000-8000-000000000011',gen_random_uuid(),'20261231-0900-4000-8000-000000000106');
 insert into private.catalog_global_recipes(catalog_id,intent_id,scope,epoch,images,requested_count)

@@ -39,7 +39,10 @@ beforeAll(async () => {
   );
   // The pool is on for this space, and its serving check is stale: no pool picture may be handed
   // out now (GLOBAL_IMAGE_READINESS_UNKNOWN).
-  await db.root('insert into private.catalog_global_pilot_teams(team_id) values($1)', [team]);
+  await db.root(
+    'insert into private.catalog_global_pilot_teams(team_id) values($1) on conflict (team_id) do nothing',
+    [team]
+  );
 }, 240_000);
 afterAll(async () => {
   await db?.close();
