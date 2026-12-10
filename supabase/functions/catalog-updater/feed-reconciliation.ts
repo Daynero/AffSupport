@@ -85,19 +85,39 @@ export function classifyCatalogFeedReadback(
   return 'inconclusive';
 }
 
-/** Read the feed back and settle the round when the feed proves one way or the other. */
+/**
+ * Read the feed back and settle the round when the feed proves one way or the other.
+ *
+ * A readback that proves nothing, and a settlement the database refuses (`false`: the round moved
+ * on, a lease, a publication holding the catalog), are logged with the catalog: they used to be
+ * silent, and a round read back every five minutes for days looked like nothing at all. What
+ * keeps such a round from waiting for ever is the database's limit (20261231940000).
+ */
 export async function reconcileCatalogFeedRound(
   deps: {
     store: CatalogFeedStore | null;
     signal: AbortSignal;
     resolve(outcome: 'delivered' | 'unchanged'): Promise<unknown>;
+    log?: (message: string, detail: string) => void;
   },
   pending: FeedReconciliation
 ): Promise<ReconciliationOutcome> {
   if (!deps.store) throw new TeamFunctionError('STORAGE_UNAVAILABLE', { retryable: true });
   const held = await deps.store.readFeed(catalogFeedKey(pending.feedId), deps.signal);
   const outcome = classifyCatalogFeedReadback(held, pending);
-  if (outcome !== 'inconclusive') await deps.resolve(outcome);
+  if (outcome === 'inconclusive') {
+    deps.log?.(
+      '[catalog-updater] feed reconciliation inconclusive',
+      `${pending.catalogId} ${held ? 'other-marker' : 'no-feed'} revision=${pending.feedRevision} baseline=${pending.baselineVersion ?? 'none'}`
+    );
+    return outcome;
+  }
+  const settled = await deps.resolve(outcome);
+  if (settled !== true)
+    deps.log?.(
+      '[catalog-updater] feed reconciliation not settled',
+      `${pending.catalogId} ${outcome}`
+    );
   return outcome;
 }
 

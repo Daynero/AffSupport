@@ -163,6 +163,32 @@ describe('settling an R2 round', () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 
+  it('says so, with the catalog, when the readback proves nothing or the database refuses', async () => {
+    const log = vi.fn();
+    await reconcileCatalogFeedRound(
+      { store: store(null), signal, resolve: vi.fn(async () => true), log },
+      pending
+    );
+    expect(log).toHaveBeenLastCalledWith(
+      '[catalog-updater] feed reconciliation inconclusive',
+      expect.stringContaining('catalog-r2 no-feed')
+    );
+    await reconcileCatalogFeedRound(
+      { store: store({ marker: MARKER }), signal, resolve: vi.fn(async () => false), log },
+      pending
+    );
+    expect(log).toHaveBeenLastCalledWith(
+      '[catalog-updater] feed reconciliation not settled',
+      'catalog-r2 delivered'
+    );
+    log.mockClear();
+    await reconcileCatalogFeedRound(
+      { store: store({ marker: MARKER }), signal, resolve: vi.fn(async () => true), log },
+      pending
+    );
+    expect(log).not.toHaveBeenCalled();
+  });
+
   it('a stack without the feed store retries later instead of settling', async () => {
     const resolve = vi.fn(async () => true);
     await expect(

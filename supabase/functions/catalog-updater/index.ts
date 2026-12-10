@@ -364,7 +364,8 @@ Deno.serve(async request => {
                   p_marker: feed.marker,
                   p_outcome: outcome,
                   p_worker: workerId
-                })
+                }),
+              log
             },
             feed
           ).catch(error =>
@@ -414,14 +415,20 @@ Deno.serve(async request => {
                   baselineVersion:
                     typeof item.baseline_version === 'string' ? item.baseline_version : null
                 });
-          if (outcome !== 'inconclusive') {
-            await rpcValue(service, 'service_resolve_catalog_reconciliation', {
+          if (outcome === 'inconclusive')
+            log('[catalog-updater] reconciliation inconclusive', item.catalog_material_id);
+          else if (
+            (await rpcValue(service, 'service_resolve_catalog_reconciliation', {
               p_item: item.catalog_material_id,
               p_marker: item.marker,
               p_outcome: outcome,
               p_worker: workerId
-            });
-          }
+            })) !== true
+          )
+            log(
+              '[catalog-updater] reconciliation not settled',
+              `${item.catalog_material_id} ${outcome}`
+            );
         } catch (error) {
           console.error(
             '[catalog-updater] reconciliation readback pending',

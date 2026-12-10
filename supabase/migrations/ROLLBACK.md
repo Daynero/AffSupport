@@ -5326,3 +5326,15 @@ is replaced by a comment, so a prepared job nobody dispatched is closed like any
 the sweep (remove `,coalesce(j.stale_retried_at,j.created_at)`; put the `not exists` line back) as
 `create or replace`. The columns may stay; nothing else reads them. Jobs already sent back are
 ordinary `retry_wait` jobs.
+
+## 20261231941000 — a reconciliation nobody can confirm ends after a day
+
+Adds `readback_checks integer not null default 0` to `private.catalog_update_reconciliations`,
+replaces `public.service_claim_catalog_reconciliations_v2(integer)` (same signature, grants and
+rows; it also counts `readback_checks`), adds `private.close_overdue_catalog_reconciliations(integer)`
+(no grants) and the cron job `soty-catalog-overdue-reconciliations` (every 10 min). A legacy
+reconciliation (no publication job) older than 24 h with at least 12 readbacks and no live lease
+is deleted, its round's attempt ends `failed` / `PROCESS_RESULT_UNCERTAIN`, and the item is freed
+(`reconciliation_required=false`, `round_due_at=null`). Undo: unschedule the cron job, drop the
+function, and run 20261231910000's body of the v2 claim as `create or replace`. The column may
+stay. Rounds already closed stay closed (their next round has run since).
