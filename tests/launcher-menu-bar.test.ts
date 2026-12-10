@@ -211,10 +211,65 @@ describe('menu-bar widget panel', () => {
     const frame = between(widget, 'private func targetFrame', 'private func resize');
     expect(frame).toContain('convertToScreen(button.convert(button.bounds, to: nil))');
     expect(frame).toContain('visibleFrame');
-    expect(frame).toContain('midX - width / 2');
+    // Placed and clamped by the card; the window is the card grown by the gutter.
+    expect(frame).toContain('size.width - 2 * Gutter.inline');
+    expect(frame).toContain('size.height - Gutter.top - Gutter.bottom');
+    expect(frame).toContain('midX - cardWidth / 2');
+    expect(frame).toContain('visible.minX + margin), visible.maxX - margin - cardWidth');
+    expect(frame).toContain('cardTop - cardHeight, visible.minY + margin');
+    expect(frame).toContain('x: cardX.rounded() - Gutter.inline');
+    expect(frame).toContain('y: cardY.rounded() - Gutter.bottom');
     const resize = between(widget, 'private func resize', '// MARK: - Dismissal');
     expect(resize).toContain('accessibilityDisplayShouldReduceMotion');
     expect(resize).toContain('panel.animator().setFrame(frame, display: true)');
+  });
+
+  // The page reports its size with a transparent gutter around the card (for the card's
+  // shadow), so the shell must know the same three numbers. The tokens live in the web
+  // app and reach this branch with the widget page; until then there is nothing to compare.
+  const gutterToken = (name: string) =>
+    new RegExp(`--widget-gutter-${name}:\\s*(\\d+(?:\\.\\d+)?)px`, 'u').exec(tokens)?.[1];
+  const gutterNames = ['top', 'inline', 'bottom'] as const;
+  it.skipIf(gutterNames.some(name => gutterToken(name) === undefined))(
+    'keeps its gutter equal to the widget page tokens',
+    () => {
+      const gutter = between(widget, 'enum Gutter {', '}');
+      for (const name of gutterNames) {
+        const swift = new RegExp(`static let ${name}: CGFloat = (\\d+(?:\\.\\d+)?)\\n`, 'u').exec(
+          gutter
+        )?.[1];
+        expect(swift, `Swift Gutter.${name}`).toBeDefined();
+        expect(Number(swift), `--widget-gutter-${name}`).toBe(Number(gutterToken(name)));
+      }
+    }
+  );
+
+  it('lets a click in the gutter through and hides, never handing it to the page', () => {
+    const monitors = between(
+      widget,
+      'private func installMonitors()',
+      'private func removeMonitors()'
+    );
+    // A click the panel still receives over the gutter hides it and is dropped.
+    const local = between(monitors, 'localClickMonitor =', 'outsidePointerMonitor =');
+    expect(local).toContain('panel.convertPoint(toScreen: event.locationInWindow)');
+    expect(local).toContain('Self.cardRect(in: panel.frame).contains(point)');
+    expect(local).toMatch(/self\.hide\(\)\s+return nil/u);
+    // Otherwise the pointer over the gutter passes to the window behind.
+    expect(monitors).toContain('NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved)');
+    expect(monitors).toContain('NSEvent.addLocalMonitorForEvents(matching: .mouseMoved)');
+    const passThrough = between(widget, 'private func updatePassThrough', '\n  }\n');
+    expect(passThrough).toContain(
+      '!Self.cardRect(in: frame ?? panel.frame).contains(NSEvent.mouseLocation)'
+    );
+    expect(passThrough).toContain('panel.ignoresMouseEvents = passes');
+    const remove = between(
+      widget,
+      'private func removeMonitors()',
+      'private func updatePassThrough'
+    );
+    expect(remove).toContain('outsidePointerMonitor = nil');
+    expect(remove).toContain('localPointerMonitor = nil');
   });
 
   it('hides on Esc or a click outside, never cancelling work', () => {

@@ -13,7 +13,9 @@ final class SotyWidgetPanel: NSPanel {
 /// The page is the Agent's own `/local/widget`, reached through `/local?to=` like the
 /// «Open Soty» item reaches `/local`: that redirect is what hands the page its session.
 /// The page draws the card, its radius and its shadow; the panel is a transparent,
-/// shadowless window that takes the size the page asks for and stays under the icon.
+/// shadowless window that takes the size the page asks for and keeps the card under the
+/// icon. Around the card the page leaves a transparent gutter for that shadow (`Gutter`):
+/// the panel is placed and clamped by the card, and the gutter does not catch clicks.
 ///
 /// Bridge (CONTRACT «Місток сторінка ↔ нативне вікно»), handler name `soty`:
 ///   page → shell  {type:"size", width, height} | {type:"collapse"} | {type:"expand"} | {type:"close"}
@@ -27,11 +29,23 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
     case pill
   }
 
+  /// The transparent margin the page keeps around its card for the card's shadow, in
+  /// points. The size the page reports includes it. Mirrors `--widget-gutter-top`,
+  /// `--widget-gutter-inline` and `--widget-gutter-bottom` in apps/web/src/styles/tokens.css;
+  /// tests/launcher-menu-bar.test.ts holds the two equal.
+  enum Gutter {
+    static let top: CGFloat = 20
+    static let inline: CGFloat = 28
+    static let bottom: CGFloat = 40
+  }
+
   private static let releaseDelay: TimeInterval = 60
-  /// Until the page reports its own size: the list card's width in the approved mockup.
-  private static let initialSize = NSSize(width: 340, height: 120)
+  /// Until the page reports its own size: the list card in the approved mockup, plus its gutter.
+  private static let initialSize = NSSize(
+    width: 340 + 2 * Gutter.inline, height: 120 + Gutter.top + Gutter.bottom)
+  /// Between the card and the screen edge.
   private static let screenMargin: CGFloat = 8
-  /// Between the menu bar and the top of the panel; the page's own shadow margin adds to it.
+  /// Between the menu bar and the top of the card.
   private static let anchorGap: CGFloat = 4
 
   private let pageURL: URL
@@ -48,6 +62,8 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
   private var outsideClickMonitor: Any?
   private var localClickMonitor: Any?
   private var keyMonitor: Any?
+  private var outsidePointerMonitor: Any?
+  private var localPointerMonitor: Any?
   private(set) var mode: Mode = .list
 
   /// Called when the page could not be loaded, so the next click can try again.
@@ -177,6 +193,7 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
     anchor()?.highlight(true)
     installMonitors()
+    updatePassThrough()
     setPageMode(mode)
   }
 
@@ -186,7 +203,8 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
     webView.evaluateJavaScript("window.sotyWidget?.setMode(\"\(mode.rawValue)\")", completionHandler: nil)
   }
 
-  /// Under the icon, centred on it, inside the screen the icon is on.
+  /// The card under the icon, centred on it, inside the screen the icon is on; the window
+  /// is the card grown by the gutter, which may hang past the screen edge (it is transparent).
   private func targetFrame(for size: NSSize) -> NSRect {
     let button = anchor()
     let buttonRect: NSRect? = button.flatMap { button in
@@ -198,13 +216,28 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
       ?? NSScreen.main
     guard let visible = screen?.visibleFrame else { return NSRect(origin: .zero, size: size) }
     let margin = Self.screenMargin
-    let width = min(max(size.width, 1), visible.width - 2 * margin)
-    let height = min(max(size.height, 1), visible.height - margin - Self.anchorGap)
-    let top = min(buttonRect.map { $0.minY } ?? visible.maxY, visible.maxY) - Self.anchorGap
-    let midX = buttonRect?.midX ?? (visible.maxX - margin - width / 2)
-    let x = min(max(midX - width / 2, visible.minX + margin), visible.maxX - margin - width)
-    let y = max(top - height, visible.minY + margin)
-    return NSRect(x: x.rounded(), y: y.rounded(), width: width.rounded(), height: height.rounded())
+    let cardWidth = min(max(size.width - 2 * Gutter.inline, 1), visible.width - 2 * margin)
+    let cardHeight = min(
+      max(size.height - Gutter.top - Gutter.bottom, 1), visible.height - margin - Self.anchorGap)
+    let cardTop = min(buttonRect.map { $0.minY } ?? visible.maxY, visible.maxY) - Self.anchorGap
+    let midX = buttonRect?.midX ?? (visible.maxX - margin - cardWidth / 2)
+    let cardX = min(max(midX - cardWidth / 2, visible.minX + margin), visible.maxX - margin - cardWidth)
+    let cardY = max(cardTop - cardHeight, visible.minY + margin)
+    // Round the card, not the window: the gutters are whole points, so both stay on the grid.
+    return NSRect(
+      x: cardX.rounded() - Gutter.inline,
+      y: cardY.rounded() - Gutter.bottom,
+      width: cardWidth.rounded() + 2 * Gutter.inline,
+      height: cardHeight.rounded() + Gutter.top + Gutter.bottom)
+  }
+
+  /// The card inside a panel frame, in the same (screen) coordinates.
+  private static func cardRect(in frame: NSRect) -> NSRect {
+    NSRect(
+      x: frame.minX + Gutter.inline,
+      y: frame.minY + Gutter.bottom,
+      width: max(frame.width - 2 * Gutter.inline, 0),
+      height: max(frame.height - Gutter.top - Gutter.bottom, 0))
   }
 
   private func resize(to size: NSSize) {
@@ -226,6 +259,8 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
         panel.animator().setFrame(frame, display: true)
       }
     }
+    // The card moved under a still pointer: judge against where it ends up.
+    updatePassThrough(panelFrame: frame)
   }
 
   // MARK: - Dismissal
@@ -241,7 +276,26 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
       matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
     ) { [weak self] event in
       guard let self else { return event }
-      if event.window !== self.panel, event.window !== self.anchor()?.window { self.hide() }
+      if let panel = self.panel, event.window === panel {
+        // The gutter is outside the card: a click that still lands there (the pointer
+        // got there before pass-through caught up) hides and never reaches the page.
+        let point = panel.convertPoint(toScreen: event.locationInWindow)
+        guard !Self.cardRect(in: panel.frame).contains(point) else { return event }
+        self.hide()
+        return nil
+      }
+      if event.window !== self.anchor()?.window { self.hide() }
+      return event
+    }
+    // Over the gutter the panel lets the pointer through to the window behind, so a click
+    // there lands where the person sees it and the monitors above hide the panel.
+    // Mouse-moved events go to the active app: the global monitor covers other apps,
+    // the local one Soty's own windows and the panel itself.
+    outsidePointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+      self?.updatePassThrough()
+    }
+    localPointerMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+      self?.updatePassThrough()
       return event
     }
     keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -252,12 +306,23 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
   }
 
   private func removeMonitors() {
-    for monitor in [outsideClickMonitor, localClickMonitor, keyMonitor].compactMap({ $0 }) {
+    for monitor in [
+      outsideClickMonitor, localClickMonitor, keyMonitor, outsidePointerMonitor, localPointerMonitor,
+    ].compactMap({ $0 }) {
       NSEvent.removeMonitor(monitor)
     }
     outsideClickMonitor = nil
     localClickMonitor = nil
     keyMonitor = nil
+    outsidePointerMonitor = nil
+    localPointerMonitor = nil
+  }
+
+  /// The panel takes the mouse only while the pointer is over the card.
+  private func updatePassThrough(panelFrame frame: NSRect? = nil) {
+    guard let panel, panel.isVisible else { return }
+    let passes = !Self.cardRect(in: frame ?? panel.frame).contains(NSEvent.mouseLocation)
+    if panel.ignoresMouseEvents != passes { panel.ignoresMouseEvents = passes }
   }
 
   private func scheduleRelease() {
