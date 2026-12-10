@@ -187,6 +187,23 @@ export interface AddSourceOptions {
   trimStaticEdges?: boolean;
 }
 
+/** Why a path chosen in the file manager got no compression job. */
+export type FinderCompressionRejectionCode = 'NOT_A_VIDEO' | 'PATH_NOT_GRANTED' | 'INACCESSIBLE';
+
+export interface FinderCompressionRejection {
+  /** The resolved path, as a job for it would have carried it. */
+  inputPath: string;
+  code: FinderCompressionRejectionCode;
+  message: string;
+}
+
+export interface FinderCompressionResult {
+  /** The jobs created, as they stand after the start. */
+  jobs: CompressionJob[];
+  /** Every requested path that produced no job, with the reason. */
+  rejected: FinderCompressionRejection[];
+}
+
 /** The name Finder's "compress and trim" gives its result, before the collision counter. */
 export const FINDER_TRIMMED_SUFFIX = '_trimmed_compressed';
 
@@ -968,18 +985,6 @@ export class JobQueue {
     return warning ? [warning] : [];
   }
 
-  /**
-   * Compressions a native host asked for from the file manager (`POST /native/actions`).
-   *
-   * STUB — the implementation lands from ft/compress; the route maps this error to 501.
-   */
-  async addFinderCompressions(
-    _paths: string[],
-    _options: { trimStaticEdges: boolean }
-  ): Promise<CompressionJob[]> {
-    throw new Error('FINDER_COMPRESSION_NOT_READY');
-  }
-
   async start(ids: string[]) {
     return this.startGated(ids, false);
   }
@@ -994,7 +999,9 @@ export class JobQueue {
    * activity feed. With `trimStaticEdges` the still picture at either edge is measured and cut
    * when the job runs, with no image embedded.
    *
-   * A path that is not a supported video, or no longer readable, produces no job. A file
+   * A path that is not a supported video, that the grant ledger refuses, or that is no longer
+   * readable produces no job, and comes back in `rejected` with the reason: the person chose
+   * it in Finder, so the host has to be able to say why nothing happened to it. A file
    * already in the compressor list is added again: choosing it in Finder is a fresh request,
    * not the accidental double drop the duplicate check exists for.
    *
@@ -1004,30 +1011,64 @@ export class JobQueue {
   async addFinderCompressions(
     paths: string[],
     options: { trimStaticEdges: boolean }
-  ): Promise<CompressionJob[]> {
+  ): Promise<FinderCompressionResult> {
     if (!this.acceptingNewTasks()) throw new Error('UPDATE_PENDING');
     const created: CompressionJob[] = [];
+    const rejected: FinderCompressionRejection[] = [];
     for (const inputPath of new Set(paths.map(value => path.resolve(value)))) {
       // A Finder selection is the person's choice, exactly like a drop: it mints its own
       // grant (which is what applies the outer bound), so a later read of the same file —
-      // a retry from the compressor screen — is authorised. A path the ledger refuses is
-      // skipped, the same answer `/api/files/add` gives it.
+      // a retry from the compressor screen — is authorised. A path the ledger refuses gets
+      // no job, the same answer `/api/files/add` gives it.
       if (
         !pathGrants.mint(inputPath, { origin: 'finder' }) &&
         !pathGrants.check(inputPath, 'read')
       ) {
+        // The ledger also refuses a path that does not exist; that one is gone, not forbidden.
+        const exists = await access(inputPath).then(
+          () => true,
+          () => false
+        );
+        rejected.push(
+          exists
+            ? {
+                inputPath,
+                code: 'PATH_NOT_GRANTED',
+                message: 'Soty is not allowed to read this file.'
+              }
+            : { inputPath, code: 'INACCESSIBLE', message: 'The file is no longer accessible.' }
+        );
         continue;
       }
-      const { job } = await this.addOne(
+      const { job, warning } = await this.addOne(
         inputPath,
         { origin: 'finder', trimStaticEdges: options.trimStaticEdges },
         true
       );
       if (job) created.push(job);
+      else if (warning?.reason === 'unsupported-format') {
+        rejected.push({ inputPath, code: 'NOT_A_VIDEO', message: warning.message });
+      } else {
+        rejected.push({
+          inputPath,
+          code: 'INACCESSIBLE',
+          message: warning?.message ?? 'The file is no longer accessible.'
+        });
+      }
     }
     const ready = created.filter(job => job.status === 'ready').map(job => job.id);
     if (ready.length) await this.startGated(ready, true);
-    return created.map(job => cloneJob(job));
+    return { jobs: created.map(job => cloneJob(job)), rejected };
+  }
+
+  /**
+   * The jobs started from the file manager, for the native activity feed.
+   *
+   * Narrower than `state()`, which clones every job: the feed is polled while the host's
+   * widget is open, and only ever needs the Finder ones.
+   */
+  finderJobs(): CompressionJob[] {
+    return this.jobs.filter(job => job.origin === 'finder').map(job => cloneJob(job));
   }
 
   /**

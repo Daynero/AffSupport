@@ -20,6 +20,7 @@ import {
   FinderTranscriptions,
   type FinderTranscriptionQueue
 } from '../apps/agent/src/native-activity/finder-transcriptions.js';
+import type { FinderCompressionRejectionCode } from '../apps/agent/src/queue/queue.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
 let root = '';
@@ -173,27 +174,38 @@ class FakeCompressor implements NativeCompressorSource {
   jobs: CompressionJob[] = [];
   cancelled: string[] = [];
   trims: boolean[] = [];
+  /** Paths the fake refuses, with the code the real queue would give. */
+  refuse = new Map<string, FinderCompressionRejectionCode>();
   private next = 0;
   async addFinderCompressions(paths: string[], options: { trimStaticEdges: boolean }) {
     this.trims.push(options.trimStaticEdges);
-    const added = paths.map(
-      inputPath =>
-        ({
-          id: `c${++this.next}`,
-          inputPath,
-          outputPath: inputPath.replace(/\.mp4$/u, '_compressed.mp4'),
-          status: 'queued',
-          progress: null,
-          error: null,
-          errorCode: null,
-          startedAt: null
-        }) as unknown as CompressionJob
-    );
+    const rejected = paths
+      .filter(inputPath => this.refuse.has(inputPath))
+      .map(inputPath => ({
+        inputPath,
+        code: this.refuse.get(inputPath) as FinderCompressionRejectionCode,
+        message: `refused ${path.basename(inputPath)}`
+      }));
+    const added = paths
+      .filter(inputPath => !this.refuse.has(inputPath))
+      .map(
+        inputPath =>
+          ({
+            id: `c${++this.next}`,
+            inputPath,
+            outputPath: inputPath.replace(/\.mp4$/u, '_compressed.mp4'),
+            status: 'queued',
+            progress: null,
+            error: null,
+            errorCode: null,
+            startedAt: null
+          }) as unknown as CompressionJob
+      );
     this.jobs.push(...added);
-    return added;
+    return { jobs: added.map(job => ({ ...job })), rejected };
   }
-  state() {
-    return { jobs: this.jobs.map(job => ({ ...job })) };
+  finderJobs() {
+    return this.jobs.map(job => ({ ...job }));
   }
   async cancel(id: string) {
     const job = this.jobs.find(candidate => candidate.id === id);
@@ -282,6 +294,129 @@ describe('native activity feed', () => {
     const [first, second] = activity.snapshot().items;
     expect(first).toMatchObject({ status: 'failed', errorCode: 'INTERRUPTED', progress: 100 });
     expect(second).toMatchObject({ status: 'cancelled', errorCode: 'REMOVED', name: 'b.mp4' });
+  });
+
+  it('lists every path the compressor took no job for, settled, in the order asked', async () => {
+    const { activity, compressor } = setup();
+    compressor.refuse.set('/v/notes.txt', 'NOT_A_VIDEO');
+    compressor.refuse.set('/v/locked.mp4', 'PATH_NOT_GRANTED');
+
+    const accepted = await activity.submit('compress-trim', [
+      '/v/notes.txt',
+      '/v/a.mp4',
+      '/v/locked.mp4'
+    ]);
+
+    expect(accepted.items.map(item => [item.kind, item.status])).toEqual([
+      ['compress-trim', 'skipped'],
+      ['compress-trim', 'queued'],
+      ['compress-trim', 'failed']
+    ]);
+    const { items, summary } = activity.snapshot();
+    expect(items.map(item => [item.name, item.status, item.errorCode, item.error])).toEqual([
+      ['notes.txt', 'skipped', 'NOT_A_VIDEO', 'refused notes.txt'],
+      ['a.mp4', 'queued', null, null],
+      ['locked.mp4', 'failed', 'PATH_NOT_GRANTED', 'refused locked.mp4']
+    ]);
+    expect(items[0]).toMatchObject({ inputPath: '/v/notes.txt', outputPath: null, progress: 100 });
+    expect(summary).toMatchObject({ total: 3, finished: 2, running: 0 });
+
+    // Settled from the start: nothing to stop, and cleared like any other settled item.
+    expect(await activity.cancelItem(items[2].id)).toBe(false);
+    await activity.cancelAll();
+    expect(compressor.cancelled).toEqual(['c1']);
+    activity.clear();
+    expect(activity.snapshot().items).toEqual([]);
+  });
+
+  it('answers with settled items even when no path became a job', async () => {
+    const { activity, compressor } = setup();
+    compressor.refuse.set('/v/notes.txt', 'NOT_A_VIDEO');
+    const accepted = await activity.submit('compress', ['/v/notes.txt']);
+    expect(accepted).toEqual({
+      accepted: 1,
+      items: [{ id: expect.any(String), kind: 'compress', status: 'skipped' }]
+    });
+  });
+
+  it('reads a compression that was never started as failed, not queued for ever', async () => {
+    const { activity, compressor } = setup();
+    await activity.submit('compress', ['/v/a.mp4', '/v/b.mp4']);
+    // Start refused (no media engine), or put back when the engine stopped mid-batch.
+    compressor.set('c1', { status: 'ready' });
+    compressor.set('c2', {
+      status: 'analyzing',
+      errorCode: 'MEDIA_TOOL_UNAVAILABLE',
+      error: 'tools missing'
+    });
+    const [first, second] = activity.snapshot().items;
+    expect(first).toMatchObject({ status: 'failed', errorCode: 'NOT_STARTED' });
+    expect(first.error).toEqual(expect.any(String));
+    expect(second).toMatchObject({
+      status: 'failed',
+      errorCode: 'MEDIA_TOOL_UNAVAILABLE',
+      error: 'tools missing'
+    });
+  });
+
+  it('follows a compression that is run again from the window', async () => {
+    const { activity, compressor } = setup();
+    await activity.submit('compress', ['/v/a.mp4']);
+    compressor.set('c1', {
+      status: 'failed',
+      errorCode: 'OUTPUT_VALIDATION_FAILED',
+      error: 'boom'
+    });
+    expect(activity.snapshot().items[0]).toMatchObject({ status: 'failed' });
+
+    compressor.set('c1', { status: 'processing', progress: 30, errorCode: null, error: null });
+    expect(activity.snapshot().items).toEqual([
+      expect.objectContaining({ id: 'c1', status: 'processing', progress: 30, errorCode: null })
+    ]);
+  });
+
+  it("adopts a live Finder compression it did not start, as after the agent's restart", async () => {
+    const { activity, compressor } = setup();
+    compressor.jobs.push(
+      {
+        id: 'r1',
+        origin: 'finder',
+        inputPath: '/v/restored.mp4',
+        outputPath: '/v/restored_trimmed_compressed.mp4',
+        status: 'processing',
+        progress: 40,
+        sourceTrim: { startSeconds: 0, endSeconds: 0 },
+        error: null,
+        errorCode: null,
+        startedAt: null
+      } as unknown as CompressionJob,
+      // Settled before the restart: not brought back on every start of the agent.
+      {
+        id: 'r2',
+        origin: 'finder',
+        inputPath: '/v/old.mp4',
+        status: 'completed',
+        error: null,
+        errorCode: null,
+        startedAt: null
+      } as unknown as CompressionJob
+    );
+
+    expect(activity.snapshot().items).toEqual([
+      expect.objectContaining({
+        id: 'r1',
+        kind: 'compress-trim',
+        name: 'restored.mp4',
+        status: 'processing',
+        progress: 40
+      })
+    ]);
+
+    // Once the host clears it, a later run from the window does not bring it back.
+    compressor.set('r1', { status: 'completed' });
+    activity.clear();
+    compressor.set('r1', { status: 'processing', progress: 5 });
+    expect(activity.snapshot().items).toEqual([]);
   });
 
   it('is empty, at zero, before anything is asked', () => {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
   isTerminalNativeActivityStatus,
@@ -11,6 +12,7 @@ import {
   type NativeActivitySnapshot,
   type NativeActivityStatus
 } from '@video-compressor/shared';
+import type { FinderCompressionResult } from '../queue/queue.js';
 import type { FinderTranscriptions } from './finder-transcriptions.js';
 import type { TrackedItem } from './tracked-item.js';
 
@@ -18,6 +20,8 @@ import type { TrackedItem } from './tracked-item.js';
 const ETA_MIN_PROGRESS = 5;
 /** Settled items kept before the oldest are dropped, for a host that never clears. */
 const MAX_SETTLED_ITEMS = 500;
+/** Compressor ids the host has cleared, remembered so they are not adopted back. */
+const MAX_DISMISSED_IDS = 2_000;
 
 /** The parts of `MediaActionQueue` the feed reads and stops. */
 export interface NativeMediaActionSource {
@@ -31,8 +35,9 @@ export interface NativeCompressorSource {
   addFinderCompressions(
     paths: string[],
     options: { trimStaticEdges: boolean }
-  ): Promise<CompressionJob[]>;
-  state(): { jobs: CompressionJob[] };
+  ): Promise<FinderCompressionResult>;
+  /** Every job marked `origin: 'finder'`, whoever is following it. */
+  finderJobs(): CompressionJob[];
   cancel(id: string): Promise<boolean>;
 }
 
@@ -42,7 +47,15 @@ export interface NativeActivitySources {
   transcriptions: FinderTranscriptions;
 }
 
-type Source = 'media' | 'compressor' | 'transcription';
+/** `refused`: a path no tool took on. Its one view is fixed when it is entered. */
+type Source = 'media' | 'compressor' | 'transcription' | 'refused';
+
+interface Entering {
+  id: string;
+  source: Source;
+  /** For `refused` only: the settled view, without its `createdAt` yet. */
+  refusal?: Omit<TrackedItem, 'createdAt'>;
+}
 
 interface Tracked {
   id: string;
@@ -75,6 +88,7 @@ function mediaItem(job: MediaActionJob, createdAt: number): TrackedItem {
 function compressorStatus(job: CompressionJob): {
   status: NativeActivityStatus;
   errorCode: string | null;
+  error: string | null;
 } {
   switch (job.status) {
     case 'processing':
@@ -82,12 +96,24 @@ function compressorStatus(job: CompressionJob): {
     case 'failed':
     case 'cancelled':
     case 'queued':
-      return { status: job.status, errorCode: job.errorCode ?? null };
+      return { status: job.status, errorCode: job.errorCode ?? null, error: job.error };
     case 'interrupted':
-      return { status: 'failed', errorCode: job.errorCode ?? 'INTERRUPTED' };
+      return { status: 'failed', errorCode: job.errorCode ?? 'INTERRUPTED', error: job.error };
+    case 'ready':
+      // The feed only sees a Finder job once `addFinderCompressions` has started it, so one
+      // still `ready` was refused a start (the media engine is missing, an update began) or
+      // put back when the engine stopped mid-batch. Nothing will start it without the
+      // window; reading it as queued would spin the host's widget for ever.
+      return {
+        status: 'failed',
+        errorCode: job.errorCode ?? 'NOT_STARTED',
+        error: job.error ?? 'The compression could not start.'
+      };
     default:
-      // `analyzing` and `ready`: added, not started yet.
-      return { status: 'queued', errorCode: null };
+      // `analyzing`: still being probed, unless the probe tool went missing, which parks it.
+      return job.errorCode
+        ? { status: 'failed', errorCode: job.errorCode, error: job.error }
+        : { status: 'queued', errorCode: null, error: null };
   }
 }
 
@@ -96,7 +122,7 @@ function compressorItem(
   kind: NativeActionKind,
   createdAt: number
 ): TrackedItem {
-  const { status, errorCode } = compressorStatus(job);
+  const { status, errorCode, error } = compressorStatus(job);
   return {
     id: job.id,
     kind,
@@ -111,9 +137,31 @@ function compressorItem(
         ? Math.min(99, job.progress ?? 0)
         : 0,
     errorCode,
-    error: job.error,
+    error,
     createdAt,
     startedAt: job.startedAt
+  };
+}
+
+/** A path the compressor took no job for, settled as it is entered. */
+function refusedItem(
+  kind: NativeActionKind,
+  rejection: FinderCompressionResult['rejected'][number]
+): Omit<TrackedItem, 'createdAt'> {
+  return {
+    id: randomUUID(),
+    kind,
+    name: path.basename(rejection.inputPath),
+    inputPath: rejection.inputPath,
+    outputPath: null,
+    // Not being a video is the file's nature, not a fault: the same `skipped` a conversion
+    // gives an image already in the target format.
+    status: rejection.code === 'NOT_A_VIDEO' ? 'skipped' : 'failed',
+    stage: null,
+    progress: 100,
+    errorCode: rejection.code,
+    error: rejection.message,
+    startedAt: null
   };
 }
 
@@ -133,6 +181,32 @@ export function extrapolateEta(
 }
 
 /**
+ * The compressor's answer as feed entries, in the order the host listed the paths: a job for
+ * each file it took on, and a settled item for each it did not — a file chosen in Finder must
+ * never just vanish from the widget.
+ */
+function compressionEntries(
+  kind: NativeActionKind,
+  paths: string[],
+  result: FinderCompressionResult
+): Entering[] {
+  const byPath = new Map<string, Entering>();
+  for (const job of result.jobs) byPath.set(job.inputPath, { id: job.id, source: 'compressor' });
+  for (const rejection of result.rejected) {
+    const refusal = refusedItem(kind, rejection);
+    byPath.set(rejection.inputPath, { id: refusal.id, source: 'refused', refusal });
+  }
+  const ordered: Entering[] = [];
+  for (const requested of paths) {
+    const entry = byPath.get(path.resolve(requested));
+    if (entry && !ordered.includes(entry)) ordered.push(entry);
+  }
+  // Anything the order could not place (a path the queue spelled differently) still counts.
+  for (const entry of byPath.values()) if (!ordered.includes(entry)) ordered.push(entry);
+  return ordered;
+}
+
+/**
  * What the file-manager host shows: every run it asked for, across the three tools that
  * serve it, as one list with one summary.
  *
@@ -143,6 +217,7 @@ export function extrapolateEta(
  */
 export class NativeActivity {
   private tracked: Tracked[] = [];
+  private readonly dismissed = new Set<string>();
   /** When the current burst of work began: the first item added while nothing was running. */
   private batchStartedAt: number | null = null;
 
@@ -165,20 +240,16 @@ export class NativeActivity {
       );
       ids = this.trackMediaActions(jobs);
     } else if (kind === 'transcription') {
+      const accepted = await this.sources.transcriptions.accept(paths);
       ids = this.track(
         'transcription',
-        'transcription',
-        await this.sources.transcriptions.accept(paths)
+        accepted.map(id => ({ id, source: 'transcription' }))
       );
     } else {
-      const jobs = await this.sources.compressor.addFinderCompressions(paths, {
+      const result = await this.sources.compressor.addFinderCompressions(paths, {
         trimStaticEdges: kind === 'compress-trim'
       });
-      ids = this.track(
-        kind,
-        'compressor',
-        jobs.map(job => job.id)
-      );
+      ids = this.track(kind, compressionEntries(kind, paths, result));
     }
     const items = this.items();
     const accepted = ids
@@ -192,8 +263,7 @@ export class NativeActivity {
   trackMediaActions(jobs: MediaActionJob[]): string[] {
     return this.track(
       'image-conversion',
-      'media',
-      jobs.map(job => job.id)
+      jobs.map(job => ({ id: job.id, source: 'media' }))
     );
   }
 
@@ -228,8 +298,7 @@ export class NativeActivity {
         .filter(entry => isTerminalNativeActivityStatus(describe(entry).status))
         .map(entry => entry.id)
     );
-    this.tracked = this.tracked.filter(entry => !settled.has(entry.id));
-    this.sources.transcriptions.clear(settled);
+    this.drop(settled);
     if (!this.tracked.length) this.batchStartedAt = null;
   }
 
@@ -253,23 +322,88 @@ export class NativeActivity {
         return this.sources.compressor.cancel(entry.id);
       case 'transcription':
         return Promise.resolve(this.sources.transcriptions.cancel(entry.id));
+      case 'refused':
+        return Promise.resolve(false);
     }
   }
 
-  private track(kind: NativeActionKind, source: Source, ids: string[]): string[] {
-    const fresh = ids.filter(id => !this.tracked.some(entry => entry.id === id));
+  private track(kind: NativeActionKind, entering: Entering[]): string[] {
+    const ids = entering.map(entry => entry.id);
+    // These ids are being entered right here, with their kind and in the host's order; the
+    // pass must not adopt them first. (A poll that raced this submit may have; then they
+    // are simply not fresh.)
+    const describe = this.describer(new Set(ids));
+    const fresh = entering.filter(({ id }) => !this.tracked.some(entry => entry.id === id));
     if (!fresh.length) return ids;
+    const now = this.beginBurstIfIdle(describe);
+    for (const { id, source, refusal } of fresh) {
+      this.tracked.push({
+        id,
+        kind,
+        source,
+        createdAt: now,
+        last: refusal ? { ...refusal, createdAt: now } : null
+      });
+    }
+    this.trimSettled();
+    return ids;
+  }
+
+  /** Starts a new burst for the remaining-time estimate when nothing is in progress. */
+  private beginBurstIfIdle(describe: (entry: Tracked) => TrackedItem): number {
     const now = this.now();
-    const describe = this.describer();
     if (
       this.batchStartedAt === null ||
       this.tracked.every(entry => isTerminalNativeActivityStatus(describe(entry).status))
     ) {
       this.batchStartedAt = now;
     }
-    for (const id of fresh) this.tracked.push({ id, kind, source, createdAt: now, last: null });
-    this.trimSettled();
-    return ids;
+    return now;
+  }
+
+  /**
+   * Enters Finder compressions this feed did not start: after an agent restart the queue
+   * restores its batch and keeps draining it, and those files are still the person's Finder
+   * request. Found by `origin: 'finder'`, not by remembered ids, which a restart loses. Only
+   * live jobs: a settled one from an earlier run would come back after every restart, and one
+   * the host already cleared stays cleared even if the window runs it again.
+   */
+  private adopt(
+    jobs: ReadonlyMap<string, CompressionJob>,
+    entering: ReadonlySet<string>,
+    describe: (entry: Tracked) => TrackedItem
+  ): void {
+    const orphans = [...jobs.values()].filter(
+      job =>
+        (job.status === 'queued' || job.status === 'processing') &&
+        !entering.has(job.id) &&
+        !this.dismissed.has(job.id) &&
+        !this.tracked.some(entry => entry.id === job.id)
+    );
+    if (!orphans.length) return;
+    const now = this.beginBurstIfIdle(describe);
+    for (const job of orphans) {
+      this.tracked.push({
+        id: job.id,
+        kind: job.sourceTrim ? 'compress-trim' : 'compress',
+        source: 'compressor',
+        createdAt: now,
+        last: null
+      });
+    }
+  }
+
+  /** Takes settled entries off the feed, remembering the compressor's so none is adopted back. */
+  private drop(ids: ReadonlySet<string>): void {
+    for (const entry of this.tracked) {
+      if (entry.source === 'compressor' && ids.has(entry.id)) this.dismissed.add(entry.id);
+    }
+    for (const id of this.dismissed) {
+      if (this.dismissed.size <= MAX_DISMISSED_IDS) break;
+      this.dismissed.delete(id);
+    }
+    this.tracked = this.tracked.filter(entry => !ids.has(entry.id));
+    this.sources.transcriptions.clear(ids);
   }
 
   private trimSettled(): void {
@@ -278,18 +412,17 @@ export class NativeActivity {
       isTerminalNativeActivityStatus(describe(entry).status)
     );
     if (settled.length <= MAX_SETTLED_ITEMS) return;
-    const drop = new Set(settled.slice(0, settled.length - MAX_SETTLED_ITEMS).map(e => e.id));
-    this.tracked = this.tracked.filter(entry => !drop.has(entry.id));
-    this.sources.transcriptions.clear(drop);
+    this.drop(new Set(settled.slice(0, settled.length - MAX_SETTLED_ITEMS).map(e => e.id)));
   }
 
   /**
    * A describer for one pass over the feed. The tools' states are read once per pass, not
-   * once per item: the compressor's `state()` clones every job it holds.
+   * once per item. The compressor is read eagerly — only its Finder jobs, so it is cheap —
+   * because the pass is also where jobs the feed lost track of are adopted.
    */
-  private describer(): (entry: Tracked) => TrackedItem {
+  private describer(entering: ReadonlySet<string> = new Set()): (entry: Tracked) => TrackedItem {
     let media: Map<string, MediaActionJob> | null = null;
-    let compressor: Map<string, CompressionJob> | null = null;
+    const compressor = new Map(this.sources.compressor.finderJobs().map(job => [job.id, job]));
     let transcriptionsFresh = false;
     const read = (entry: Tracked): TrackedItem | null => {
       switch (entry.source) {
@@ -299,7 +432,6 @@ export class NativeActivity {
           return job ? mediaItem(job, entry.createdAt) : null;
         }
         case 'compressor': {
-          compressor ??= new Map(this.sources.compressor.state().jobs.map(job => [job.id, job]));
           const job = compressor.get(entry.id);
           return job ? compressorItem(job, entry.kind, entry.createdAt) : null;
         }
@@ -309,9 +441,13 @@ export class NativeActivity {
             transcriptionsFresh = true;
           }
           return this.sources.transcriptions.item(entry.id);
+        case 'refused':
+          return entry.last;
       }
     };
-    return entry => this.describe(entry, read(entry));
+    const describe = (entry: Tracked) => this.describe(entry, read(entry));
+    this.adopt(compressor, entering, describe);
+    return describe;
   }
 
   private describe(entry: Tracked, current: TrackedItem | null): TrackedItem {

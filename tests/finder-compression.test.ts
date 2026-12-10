@@ -71,6 +71,7 @@ vi.mock('../apps/agent/src/images/static-edges.js', async importOriginal => ({
 }));
 
 const { JobQueue, FINDER_TRIMMED_SUFFIX } = await import('../apps/agent/src/queue/queue.js');
+const { pathGrants } = await import('../apps/agent/src/files/path-grants.js');
 
 const media: MediaInfo = {
   duration: 10,
@@ -150,9 +151,12 @@ describe('compressing from the file manager', () => {
     const queue = queueWith(settings);
     const input = await source('clip.mov');
 
-    const jobs = await queue.addFinderCompressions([input], { trimStaticEdges: false });
+    const { jobs, rejected } = await queue.addFinderCompressions([input], {
+      trimStaticEdges: false
+    });
 
     expect(jobs).toHaveLength(1);
+    expect(rejected).toEqual([]);
     expect(jobs[0]).toMatchObject({
       origin: 'finder',
       inputPath: input,
@@ -185,7 +189,9 @@ describe('compressing from the file manager', () => {
   it('keeps a Finder job on its own settings when the person changes theirs', async () => {
     const queue = queueWith({ ...optimalSettings });
     const input = await source('clip.mov');
-    const [job] = await queue.addFinderCompressions([input], { trimStaticEdges: false });
+    const {
+      jobs: [job]
+    } = await queue.addFinderCompressions([input], { trimStaticEdges: false });
     await drained(queue);
 
     const chosen = path.join(directory, 'chosen');
@@ -208,11 +214,17 @@ describe('compressing from the file manager', () => {
     await writeFile(path.join(directory, `clip${FINDER_TRIMMED_SUFFIX}.mp4`), 'taken');
     detect.mockResolvedValue({ startSeconds: 0, endSeconds: 0 });
 
-    const [plain] = await queue.addFinderCompressions([input], { trimStaticEdges: false });
+    const {
+      jobs: [plain]
+    } = await queue.addFinderCompressions([input], { trimStaticEdges: false });
     await drained(queue);
-    const [trimmed] = await queue.addFinderCompressions([input], { trimStaticEdges: true });
+    const {
+      jobs: [trimmed]
+    } = await queue.addFinderCompressions([input], { trimStaticEdges: true });
     await drained(queue);
-    const [third] = await queue.addFinderCompressions([input], { trimStaticEdges: true });
+    const {
+      jobs: [third]
+    } = await queue.addFinderCompressions([input], { trimStaticEdges: true });
     await drained(queue);
 
     expect(path.basename(plain.outputPath)).toBe('clip_compressed_2.mp4');
@@ -230,7 +242,9 @@ describe('compressing from the file manager', () => {
     const input = await source('clip.mov');
     detect.mockResolvedValue({ startSeconds: 1.5, endSeconds: 2 });
 
-    const [job] = await queue.addFinderCompressions([input], { trimStaticEdges: true });
+    const {
+      jobs: [job]
+    } = await queue.addFinderCompressions([input], { trimStaticEdges: true });
     expect(job.sourceTrim).toEqual({ startSeconds: 0, endSeconds: 0 });
     expect(job.imageEmbedding).toBeNull();
     await drained(queue);
@@ -273,7 +287,9 @@ describe('compressing from the file manager', () => {
     expect(await queue.start([queue.state().jobs[0].id])).toBe(true);
     const batchId = queue.state().batch?.id;
 
-    const [joined] = await queue.addFinderCompressions([second], { trimStaticEdges: false });
+    const {
+      jobs: [joined]
+    } = await queue.addFinderCompressions([second], { trimStaticEdges: false });
 
     expect(joined.status).toBe('queued');
     expect(joined.batchId).toBe(batchId);
@@ -294,16 +310,54 @@ describe('compressing from the file manager', () => {
     expect(queue.state().jobs).toHaveLength(0);
   });
 
-  it('skips what is not a video and keeps the rest', async () => {
+  it('names every path it took no job for, with the reason, and keeps the rest', async () => {
     const queue = queueWith({ ...optimalSettings });
     const video = await source('clip.mov');
     const text = await source('notes.txt');
+    const missing = path.join(directory, 'gone.mov');
 
-    const jobs = await queue.addFinderCompressions([text, video, video], {
+    const { jobs, rejected } = await queue.addFinderCompressions([text, video, video, missing], {
       trimStaticEdges: false
     });
 
     expect(jobs.map(job => job.inputPath)).toEqual([video]);
+    expect(rejected).toEqual([
+      { inputPath: text, code: 'NOT_A_VIDEO', message: expect.any(String) },
+      { inputPath: missing, code: 'INACCESSIBLE', message: expect.any(String) }
+    ]);
+    await drained(queue);
+  });
+
+  it('reports a path the grant ledger refuses instead of dropping it', async () => {
+    const queue = queueWith({ ...optimalSettings });
+    const video = await source('clip.mov');
+    const mint = vi.spyOn(pathGrants, 'mint').mockReturnValue(null);
+    const check = vi.spyOn(pathGrants, 'check').mockReturnValue(false);
+    try {
+      const { jobs, rejected } = await queue.addFinderCompressions([video], {
+        trimStaticEdges: false
+      });
+      expect(jobs).toEqual([]);
+      expect(rejected).toEqual([
+        { inputPath: video, code: 'PATH_NOT_GRANTED', message: expect.any(String) }
+      ]);
+      expect(queue.state().jobs).toHaveLength(0);
+    } finally {
+      mint.mockRestore();
+      check.mockRestore();
+    }
+  });
+
+  it('lists its Finder jobs, and only those', async () => {
+    const queue = queueWith({ ...optimalSettings });
+    await queue.add([await source('window.mov')]);
+    const {
+      jobs: [finder]
+    } = await queue.addFinderCompressions([await source('finder.mov')], {
+      trimStaticEdges: false
+    });
+
+    expect(queue.finderJobs().map(job => job.id)).toEqual([finder.id]);
     await drained(queue);
   });
 
