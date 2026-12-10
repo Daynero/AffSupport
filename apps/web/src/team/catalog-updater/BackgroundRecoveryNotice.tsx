@@ -3,6 +3,7 @@ import { disableBackgroundRecovery, type BackgroundRecoveryStatus } from '../../
 import { analytics } from '../../analytics/service.js';
 import { Alert, Button } from '../../components/ui/index.js';
 import { useI18n } from '../../i18n.js';
+import { canRepairBackground } from '../workspace/useSpaceHealth.js';
 import { teamErrorMessageFor } from '../errors.js';
 import { UpdateSotyAction, useAgentTooOldForSpace, useUpdateSotyText } from './updateSoty.js';
 
@@ -247,7 +248,7 @@ export function BackgroundRecoveryNotice({
       color="warning"
       variant="subtle"
       action={
-        autoRepair ? (
+        autoRepair && canRepairBackground(status, errorCode) ? (
           <BackgroundRepairButton teamId={teamId} repair={repairCall} onError={setRepairError} />
         ) : undefined
       }
