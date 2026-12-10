@@ -638,11 +638,10 @@ export const en = {
   launchesProgressUnconfirmedHint:
     'The operation may still be running. Check its status before continuing.',
   launchesProgressLastConfirmed: 'Last confirmed: {stage}',
-  launchesProgressWaiting: 'No new confirmation yet. The operation may still be running.',
-  launchesProgressConnectionLost:
-    'Live progress is unavailable. The operation may still be running.',
-  launchesProgressRefreshFailed:
-    'Could not confirm the current status. Check your connection and try again.',
+  launchesProgressServerSilent:
+    'The server has not answered since {time}. Check your internet — progress updates by itself.',
+  launchesProgressOffline:
+    'No internet since {time}. Progress updates by itself once you are back online.',
   launchesProgressVideoReady: 'Video is ready. Waiting for server confirmation.',
   launchesStageValidation: 'Checking values',
   launchesStageDraftSaved: 'Configuration saved',
