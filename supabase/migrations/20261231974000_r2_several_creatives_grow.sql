@@ -20,29 +20,27 @@
 --    products» off when a patch turns re-stitching off. Pictures and Drive stay refused.
 -- 2. `private.catalog_r2_round_sets_wanted`: a round that adds products re-stitches whatever the
 --    number of creatives (20261231840000 allowed one).
--- 3. Such a round cannot be written without its sets (`private.catalog_r2_round_needs_its_sets`),
---    as a Drive round that adds products cannot be written without its own set
---    (20261231934700). The claim leaves it alone until they are ready, and the video deadline of
---    20261231973000 does not release it for the ordinary write. It ends there, `failed`, by the
---    verdict of 20261231934700, through the same `private.close_catalog_variant_round`:
---    * its computer showed no life for 3 minutes: `_videoKeptReason = 'COMPUTER_SILENT'`,
---      `_computerSeenAt`, and the code the computer reported, else AGENT_STALLED, or
---      AGENT_REQUIRED when the space has no background work at all — after 10 minutes of a
---      scheduled round, 30 of a person's own;
---    * its computer works and 45 minutes (a person's own: 2 hours) were not enough:
---      `_videoKeptReason = 'VIDEO_NOT_READY'`, PROCESS_FAILED.
--- 4. Under a publication a person holds the new video is forbidden, so such a round adds
---    nothing: its frozen profile gets `growProducts: false` where the hold is noted
---    (20261231973000: when the sets are asked for, and before every claim), and it ends
---    «partial» with `_videoKeptReason = 'PUBLICATION_HELD'`.
+-- 3. Such a round adds products only when it takes its sets. The owner's rule: the table is
+--    updated whether or not the re-stitch could be made. So a round of several videos that would
+--    add products, does not wait for its sets and has none to take (no computer, a computer that
+--    fell silent, videos not ready in time, a publication a person holds, a scheduled round that
+--    does not re-stitch this time — 20261231977000) gets `growProducts: false` in its frozen
+--    profile before the claim hands it out (`private.settle_catalog_r2_round_growth`, the first
+--    statement of `public.service_claim_catalog_updater_items`). It writes texts, prices and
+--    pictures over the rows it has and ends «partial» with the reason in `_videoKeptReason`,
+--    as a round of one creative does. It never ends `failed` for the want of a video.
+-- 4. Profiles that already say «add products» for several videos with re-stitching off (the
+--    flag could be stored before the catalog had several creatives; the old worker ignored it,
+--    the new one reads it) get `grow_products = false`: such a round has no set to grow with.
 --
 -- Either part alone is safe. An older worker refuses a swap that grows several creatives
 -- ('growth') and the round fails with MULTI_CREATIVE_UNSUPPORTED — but nobody can turn «add
 -- products» on for such a catalog before the web that offers it. An older database offers no
 -- growth to such a catalog at all.
 --
--- Order: after 20261231973000, whose functions it changes; it stops with MIGRATION_ORDER without
--- it. `public.patch_team_catalog_update_profile` and `private.catalog_r2_round_sets_wanted` are
+-- Order: after 20261231973000, whose predicates it reads; it stops with MIGRATION_ORDER without
+-- it. It redefines no function of 20261231973000. `public.patch_team_catalog_update_profile`,
+-- `private.catalog_r2_round_sets_wanted` and `public.service_claim_catalog_updater_items` are
 -- changed by exact replacement of anchored fragments found in the live body: a definition that
 -- moved fails loudly here. Applying it twice changes nothing. Forward-only; ROLLBACK.md names
 -- the reverse steps.
@@ -51,8 +49,8 @@ begin;
 do $need$
 begin
   if to_regprocedure('private.catalog_r2_round_awaits_sets(uuid)') is null
-     or to_regprocedure('private.note_catalog_r2_round_video_kept(uuid)') is null
-     or to_regprocedure('private.catalog_r2_round_member(uuid)') is null then
+     or to_regprocedure('private.note_held_catalog_r2_rounds()') is null
+     or to_regprocedure('private.catalog_r2_round_sets_take_video(uuid)') is null then
     raise exception 'MIGRATION_ORDER: 20261231974000 applies after 20261231973000';
   end if;
 end $need$;
@@ -109,112 +107,67 @@ select private.patch_function_1231974(
         -- own creative.
         )$repl$);
 
--- 3. Such a round cannot be written without its sets -------------------------------------------------
+-- 3. Such a round adds products only when it takes its sets ----------------------------------------
 
-create or replace function private.catalog_r2_round_needs_its_sets(p_catalog uuid)
-returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (
-    select 1
+-- Before every claim. An open R2 round of several videos that would add products, is not
+-- waiting for its sets (the claim would leave it alone) and has no sets to take: it adds
+-- nothing. A round whose swap is offered or written keeps what it was handed.
+create or replace function private.settle_catalog_r2_round_growth()
+returns integer language plpgsql security definer set search_path = '' as $$
+declare r record; n integer := 0;
+begin
+  for r in
+    select attempt.attempt_id
     from public.team_catalog_updater_items as item
     join public.team_catalog_update_profiles as profile on profile.catalog_material_id = item.catalog_material_id
     join public.team_catalog_update_attempts as attempt
       on attempt.catalog_material_id = item.catalog_material_id and attempt.round_due_at = item.round_due_at
-    join public.team_product_catalogs as catalog on catalog.material_id = item.catalog_material_id
-    where item.catalog_material_id = p_catalog
-      and private.space_is_r2(item.team_id)
-      and attempt.result in ('running', 'unknown')
-      and not coalesce(attempt.actual_changes ? '_videoDeferredAt', false)
-      and coalesce((attempt.profile_snapshot ->> 'restitch')::boolean, profile.restitch)
+    where item.round_due_at is not null
+      and attempt.result = 'running'
       and coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products, false)
-      -- At what a catalog of the space may hold the round adds nothing and is written as any other.
-      and catalog.product_count < private.catalog_product_cap(item.team_id)
-      -- A held publication forbids the new video: the round adds nothing (below).
+      and coalesce(attempt.actual_changes ->> 'videoReplaced', '') <> 'true'
+      and private.space_is_r2(item.team_id)
+      and private.catalog_multi_creative_kind(item.catalog_material_id) = 'videos'
+      and not private.catalog_r2_round_awaits_sets(item.catalog_material_id)
+      and not private.catalog_r2_round_sets_take_video(item.catalog_material_id)
       and not exists (
-        select 1 from private.catalog_video_publication_policies as held
-        where held.catalog_material_id = p_catalog and held.mode = 'held')
-      and (select count(*) from private.catalog_r2_round_segments(p_catalog)) > 1);
+        select 1 from private.catalog_r2_slot_swaps as swap
+        where swap.catalog_material_id = item.catalog_material_id and swap.state <> 'confirmed')
+  loop
+    begin
+      update public.team_catalog_update_attempts
+         set profile_snapshot = coalesce(profile_snapshot, '{}'::jsonb) || '{"growProducts": false}'::jsonb
+       where attempt_id = r.attempt_id and result = 'running';
+      n := n + 1;
+    exception when others then
+      -- One round that cannot be settled does not hold the claim of the rest.
+      perform private.note_settle_row_failure('catalog_r2_round_growth', r.attempt_id, sqlstate, sqlerrm);
+    end;
+  end loop;
+  return n;
+end;
 $$;
-revoke all on function private.catalog_r2_round_needs_its_sets(uuid) from public, anon, authenticated, service_role;
+revoke all on function private.settle_catalog_r2_round_growth() from public, anon, authenticated, service_role;
 
--- 20261231973000's, with the round that needs its sets: it waits for them whether or not they
--- could be asked for (no computer: none is in the making).
-create or replace function private.catalog_r2_round_awaits_sets(p_catalog uuid)
-returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (
-      select 1
-      from public.team_catalog_updater_items as item
-      join public.team_catalog_update_attempts as attempt
-        on attempt.catalog_material_id = item.catalog_material_id and attempt.round_due_at = item.round_due_at
-      where item.catalog_material_id = p_catalog
-        and private.space_is_r2(item.team_id)
-        and attempt.result in ('running', 'unknown')
-        and attempt.started_at > clock_timestamp() - case when attempt.trigger_kind = 'schedule'
-              then interval '50 minutes' else interval '2 hours 5 minutes' end)
-    and (private.catalog_r2_round_needs_its_sets(p_catalog)
-         or (exists (
-               select 1 from private.space_catalog_variant_sets as variant_set
-               where variant_set.round_catalog_id = p_catalog and variant_set.catalog_material_id is null
-                 and variant_set.state = 'preparing')
-             and private.catalog_r2_round_sets_wanted(p_catalog)))
-    and not private.catalog_r2_round_sets_ready(p_catalog);
-$$;
-
--- 20261231973000's, with the end of a round that needs its sets, in the words of 20261231934700.
-create or replace function private.catalog_r2_round_set_verdict(p_attempt uuid)
-returns jsonb language sql stable security definer set search_path = '' as $$
-  select case
-    when not private.catalog_r2_round_awaits_sets(a.catalog_material_id) then null
-    when private.catalog_r2_round_needs_its_sets(a.catalog_material_id) then
-      case
-        when s.seen > clock_timestamp() - interval '3 minutes' then
-          case when not t.over then jsonb_build_object('keep', true)
-               else jsonb_build_object('code', 'PROCESS_FAILED', 'reason', 'VIDEO_NOT_READY') end
-        else jsonb_strip_nulls(jsonb_build_object(
-          'reason', 'COMPUTER_SILENT', 'computerSeenAt', s.seen,
-          'code', coalesce((
-            select case when d.agent_block_code ~ '^[A-Z_]{2,64}$' then d.agent_block_code
-                        else 'AGENT_STALLED' end
-              from private.team_recovery_delegations as d
-             where d.team_id = a.team_id and d.revoked_at is null and d.expires_at > clock_timestamp()
-               and (s.member is null or d.actor_id = s.member)
-             order by d.created_at desc limit 1), 'AGENT_REQUIRED')))
-      end
-    when not t.over and s.beat > clock_timestamp() - interval '3 minutes' then jsonb_build_object('keep', true)
-    -- The computer is there; its videos were only not ready in time.
-    when s.seen > clock_timestamp() - interval '3 minutes' then jsonb_build_object('defer', true)
-    else jsonb_strip_nulls(jsonb_build_object(
-      'defer', true, 'reason', 'COMPUTER_SILENT', 'computerSeenAt', s.seen))
-  end
-  from public.team_catalog_update_attempts as a
-  cross join lateral (
-    select private.catalog_r2_round_computer_seen(a.catalog_material_id) as seen,
-           private.catalog_r2_round_beat(a.catalog_material_id) as beat,
-           private.catalog_r2_round_member(a.catalog_material_id) as member) as s
-  cross join lateral (
-    select a.started_at < clock_timestamp() - case when a.trigger_kind = 'schedule'
-             then interval '45 minutes' else interval '2 hours' end as over) as t
-  where a.attempt_id = p_attempt;
-$$;
-
--- 4. Under a held publication such a round adds nothing ----------------------------------------------
-
-create or replace function private.keep_catalog_r2_round_count(p_attempt uuid, p_catalog uuid)
-returns void language sql security definer set search_path = '' as $$
-  update public.team_catalog_update_attempts
-     set profile_snapshot = profile_snapshot || '{"growProducts": false}'::jsonb
-   where attempt_id = p_attempt and result = 'running'
-     and profile_snapshot ->> 'growProducts' is distinct from 'false'
-     and (select count(*) from private.catalog_r2_round_segments(p_catalog)) > 1;
-$$;
-revoke all on function private.keep_catalog_r2_round_count(uuid, uuid) from public, anon, authenticated, service_role;
-
+-- Before the held note of 20261231973000, whose own replacement stays whole in the body.
 select private.patch_function_1231974(
-  'private.note_catalog_r2_round_video_kept(uuid)'::regprocedure,
-  $find$    reason := 'PUBLICATION_HELD';$find$,
-  $repl$    reason := 'PUBLICATION_HELD';
-    -- 20261231974000: several creatives add products only with their re-stitches, which the hold
-    -- forbids: this round adds none.
-    perform private.keep_catalog_r2_round_count(a.attempt_id, p_catalog);$repl$);
+  'public.service_claim_catalog_updater_items(text,integer,integer)'::regprocedure,
+  $find$  -- 20261231973000: a publication held after an R2 round opened is noted before the claim.
+  select private.note_held_catalog_r2_rounds();$find$,
+  $repl$  -- 20261231974000: several creatives add products only in the round that takes their sets.
+  select private.settle_catalog_r2_round_growth();
+  -- 20261231973000: a publication held after an R2 round opened is noted before the claim.
+  select private.note_held_catalog_r2_rounds();$repl$);
+
+-- 4. Stored flags no round can serve -----------------------------------------------------------------
+
+update public.team_catalog_update_profiles as profile
+   set grow_products = false
+  from public.team_product_catalogs as catalog
+ where catalog.material_id = profile.catalog_material_id
+   and profile.grow_products and profile.restitch is not true
+   and private.space_is_r2(catalog.team_id)
+   and private.catalog_multi_creative_kind(catalog.material_id) = 'videos';
 
 drop function private.patch_function_1231974(regprocedure, text, text);
 
