@@ -231,6 +231,7 @@ try {
         'tests/recovery-retirement-postgres.test.ts',
         'tests/acceptance-clock-postgres.test.ts',
         'tests/acceptance-mail-capture-postgres.test.ts',
+        'tests/vady-concurrent-postgres.test.ts',
         '--maxWorkers=1',
         '--no-file-parallelism'
       ],
