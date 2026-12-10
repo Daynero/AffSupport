@@ -3377,6 +3377,8 @@ export const en = {
     'The video result is not confirmed yet. Soty keeps checking; stop this update if you do not want to wait.',
   catalogUpdaterPartialVideo:
     'The video stayed the previous one — the new one is still being prepared.',
+  catalogUpdaterPartialVideoHeld:
+    'The video stayed the previous one — video publication is on hold.',
   catalogUpdaterPartialUnknown:
     'A partial result was recorded, but the delivered part cannot be verified. Check the sheet before retrying.',
   catalogUpdaterRestitchReadiness:
@@ -4067,6 +4069,7 @@ export const en = {
   teamTrashLoadFailed: 'Could not load the trash. Try again.',
   teamTrashEmpty: 'Nothing has been moved to trash.',
   teamTrashOrigin: 'Was in',
+  teamTrashSchedulePaused: 'Schedule paused',
   teamTrashLoadMore: 'Show older',
   teamTrashRetentionNoteR2:
     'This space keeps trashed files for 30 days, then deletes them for good. Emptying the trash frees the space at once.',

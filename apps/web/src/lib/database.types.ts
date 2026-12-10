@@ -9596,6 +9596,16 @@ export type GeneratedDatabase = {
       list_team_bulk_trash: { Args: { p_team: string }; Returns: Json };
       list_team_catalog_manager_snapshot: { Args: { p_team: string }; Returns: Json };
       list_team_catalog_progress_identity: { Args: { p_team: string }; Returns: Json };
+      list_team_catalog_schedule_holds: {
+        Args: { p_team: string };
+        Returns: {
+          catalog_material_id: string;
+          held_at: string;
+          material_id: string;
+          reason: string;
+          update_interval: string;
+        }[];
+      };
       list_team_catalog_update_attempts: {
         Args: { p_catalog: string; p_limit?: number; p_team: string };
         Returns: {

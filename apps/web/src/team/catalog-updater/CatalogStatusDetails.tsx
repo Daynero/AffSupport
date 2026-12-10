@@ -309,7 +309,11 @@ function CatalogStatusDetailsScope({
             const note =
               attempt.result === 'partial'
                 ? videoKept
-                  ? t('catalogUpdaterPartialVideo')
+                  ? t(
+                      attempt.actualChanges?.videoKeptReason === 'PUBLICATION_HELD'
+                        ? 'catalogUpdaterPartialVideoHeld'
+                        : 'catalogUpdaterPartialVideo'
+                    )
                   : t('catalogUpdaterPartialUnknown')
                 : attempt.result === 'unknown'
                   ? t(

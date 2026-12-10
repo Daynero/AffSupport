@@ -3361,6 +3361,7 @@ export const uk: Record<keyof typeof en, string> = {
   catalogUpdaterVideoUnknownStop:
     'Результат відео ще не підтверджено. Soty перевіряє його сам; щоб не чекати, зупиніть це оновлення.',
   catalogUpdaterPartialVideo: 'Відео лишилось попереднє — нове ще готується.',
+  catalogUpdaterPartialVideoHeld: 'Відео лишилось попереднє — публікацію відео призупинено.',
   catalogUpdaterPartialUnknown:
     'Зафіксовано частковий результат, але доставлену частину не вдалося підтвердити. Перевірте таблицю перед повтором.',
   catalogUpdaterRestitchReadiness:
@@ -4041,6 +4042,7 @@ export const uk: Record<keyof typeof en, string> = {
   teamTrashLoadFailed: 'Не вдалося завантажити кошик. Спробуйте ще раз.',
   teamTrashEmpty: 'У кошику нічого немає.',
   teamTrashOrigin: 'Звідки',
+  teamTrashSchedulePaused: 'Розклад на паузі',
   teamTrashLoadMore: 'Показати давніші',
   teamTrashRetentionNoteR2:
     'Кошик простору: файли лежать тут 30 днів, потім видаляються назавжди. «Очистити кошик» звільняє місце одразу.',

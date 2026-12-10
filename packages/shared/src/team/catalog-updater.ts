@@ -118,5 +118,7 @@ export interface CatalogUpdateAttempt {
     textsRefreshed?: boolean;
     productsAdded?: boolean;
     videoReplaced?: boolean;
+    /** Why a round kept the previous video; absent when its new one is simply not ready yet. */
+    videoKeptReason?: 'PUBLICATION_HELD';
   } | null;
 }
