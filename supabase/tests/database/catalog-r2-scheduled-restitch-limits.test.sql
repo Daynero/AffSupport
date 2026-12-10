@@ -1,5 +1,5 @@
 begin;
-select plan(76);
+select plan(79);
 
 -- The limits of a scheduled re-stitch in an R2 space, after the review of 20261231973000:
 -- * 20261231977000: a round the schedule opened re-stitches at most once in the interval the
@@ -261,6 +261,10 @@ select is(pg_temp.open_round(), 'schedule/running', 'the schedule opens a round'
 select is(pg_temp.live(), 3::bigint, 'the catalog was never re-stitched by a round: it asks for its sets');
 select ok(pg_temp.changes() ? '_restitchBasis' and not (pg_temp.changes() ? '_videoDeferredAt'),
  'and notes what the re-stitch is made from');
+-- The safety net (20261231978000): the round's next try is a minute overdue and nobody holds it.
+update public.team_catalog_updater_items set next_attempt_at = now() - interval '1 minute' where catalog_material_id = pg_temp.catalog();
+select is(private.catalog_r2_round_awaits_sets(pg_temp.catalog()), true, 'the round waits for its sets');
+select is(private.recovery_safety_net(), '', 'and the safety net does not knock for it');
 select is(pg_temp.lifecycle(pg_temp.variation()), 'active', 'the video the catalog has is a file of the space (fixture)');
 select is(pg_temp.restitch_round(10), 'success:true', 'the computer makes them and the round writes them');
 insert into seen select 'first', to_jsonb(pg_temp.current_outputs());
@@ -275,6 +279,8 @@ select is(pg_temp.open_round(), 'schedule/running', 'an hour later the schedule 
 select is(pg_temp.reason(), 'RESTITCH_INTERVAL', 're-stitched an hour ago: this round keeps its video');
 select ok(pg_temp.changes() ? '_videoDeferredAt' and pg_temp.live() = 0
   and not private.catalog_r2_round_sets_wanted(pg_temp.catalog()), 'no set is asked for');
+update public.team_catalog_updater_items set next_attempt_at = now() - interval '1 minute' where catalog_material_id = pg_temp.catalog();
+select is(private.recovery_safety_net(), 'updater', 'a round that waits for nothing is knocked for, as before');
 select is(pg_temp.end_plain(), 'partial:false', 'texts and prices are written; the round ends «partial»');
 select ok(pg_temp.reason() = 'RESTITCH_INTERVAL' and pg_temp.note() is null,
  'the reason stays beside the summary and the manager''s row asks for nothing');
