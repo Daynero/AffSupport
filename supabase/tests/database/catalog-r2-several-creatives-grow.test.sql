@@ -1,5 +1,5 @@
 begin;
-select plan(51);
+select plan(60);
 
 -- 20261231974000: an R2 catalog of several video creatives adds products in the round that
 -- re-stitches them. The profile accepts «add products» while re-stitching is on; the round asks
@@ -40,9 +40,15 @@ begin
     jsonb_build_object('category','video','classificationSource','mime','fileExtension','mp4'))
     || jsonb_build_object('uploadId', v_upload);
 end $$;
-create function pg_temp.claim_round() returns jsonb language sql as $$
-  select coalesce((select to_jsonb(claimed) from public.service_claim_catalog_updater_items('grow-creatives-worker', 50, 60) claimed
-    where claimed.catalog_material_id=pg_temp.catalog()), '{"missed":true}'::jsonb) $$;
+-- The worker's tick. A claim made earlier in the test pushed the round's next try a minute on;
+-- the tick comes after that minute, so a round it leaves alone is left for what the claim says.
+create function pg_temp.claim_round() returns jsonb language plpgsql as $$
+begin
+  update public.team_catalog_updater_items set next_attempt_at=clock_timestamp()
+   where catalog_material_id=pg_temp.catalog() and (lease_expires_at is null or lease_expires_at<=clock_timestamp());
+  return coalesce((select to_jsonb(claimed) from public.service_claim_catalog_updater_items('grow-creatives-worker', 50, 60) claimed
+    where claimed.catalog_material_id=pg_temp.catalog()), '{"missed":true}'::jsonb);
+end $$;
 create function pg_temp.copy_of(p_material uuid) returns private.catalog_video_r2_copies language sql as $$
   select * from private.catalog_video_r2_copies where source_material_id=p_material order by created_at desc limit 1 $$;
 create function pg_temp.used_copies() returns uuid[] language sql as $$
@@ -82,12 +88,12 @@ begin
   perform public.service_record_catalog_update_changes(pg_temp.catalog(), 'grow-creatives-worker',
     '{"productIds":true,"linksVaried":false,"imagesRefreshed":true,"textsRefreshed":true,"productsAdded":false}'::jsonb);
   insert into private.catalog_update_reconciliations(catalog_material_id,marker,expected_count,product_count,settings_snapshot)
-   select k.material_id, gen_random_uuid(), k.update_count+1, 3, '{"_nativeNonVideoWrite":"1"}'
+   select k.material_id, gen_random_uuid(), k.update_count+1, k.product_count, '{"_nativeNonVideoWrite":"1"}'
      from public.team_product_catalogs k where k.material_id=pg_temp.catalog();
-  perform public.service_complete_catalog_update(pg_temp.catalog(), 'grow-creatives-worker',
-    (select update_count+1 from public.team_product_catalogs where material_id=pg_temp.catalog()), null, 3,
-    (select settings_snapshot || '{"_catalogPublicIds":["p1","p2","p3"]}'::jsonb
-       from public.team_product_catalogs where material_id=pg_temp.catalog()));
+  perform public.service_complete_catalog_update(pg_temp.catalog(), 'grow-creatives-worker', k.update_count+1, null,
+    k.product_count::integer, k.settings_snapshot || jsonb_build_object('_catalogPublicIds',
+      (select jsonb_agg('p' || n) from generate_series(1, k.product_count) n)))
+    from public.team_product_catalogs k where k.material_id=pg_temp.catalog();
   delete from private.catalog_update_reconciliations where catalog_material_id=pg_temp.catalog();
   return (pg_temp.attempt()).result || ':' || coalesce(pg_temp.changes()->>'videoReplaced', 'none');
 end $$;
@@ -312,16 +318,14 @@ select is(pg_temp.open_round(), 'schedule/running', 'the next round opens under 
 select ok(not private.catalog_r2_round_needs_its_sets(pg_temp.catalog()) and pg_temp.live() = 0, 'it asks for no set and needs none');
 select is((pg_temp.attempt()).profile_snapshot->>'growProducts', 'false', 'its frozen profile adds no products');
 select is(pg_temp.changes()->>'_videoKeptReason', 'PUBLICATION_HELD', 'and the attempt says why');
-select is(pg_temp.claim_round()->>'grow_products', 'false', 'the claim takes it at once, with nothing to add');
-update public.team_catalog_updater_items set lease_owner=null, lease_expires_at=null where catalog_material_id=pg_temp.catalog();
+select is(pg_temp.end_plain(), 'partial:false', 'it goes at once: texts, pictures and IDs are written, the video stays');
+select is((select product_count::integer from public.team_product_catalogs where material_id=pg_temp.catalog()), 5, 'over the five products it has');
 update private.catalog_video_publication_policies set mode='immediate' where catalog_material_id=pg_temp.catalog();
 
 -- A hold put on while the round waits for its sets does the same, before the round is taken.
-update public.team_catalog_update_attempts set profile_snapshot = profile_snapshot || '{"growProducts":true}'
- where attempt_id = (pg_temp.attempt()).attempt_id;
-select private.sync_catalog_updater(pg_temp.team());
+select is(pg_temp.open_round(), 'schedule/running', 'the next round opens with the hold lifted');
 select ok(private.catalog_r2_round_needs_its_sets(pg_temp.catalog()) and pg_temp.live() = 3
-  and not (pg_temp.changes() ? '_videoKeptReason'), 'a round that adds products and is not held asks for its sets (fixture)');
+  and not (pg_temp.changes() ? '_videoKeptReason'), 'it adds products again and asks for its sets');
 update private.catalog_video_publication_policies set mode='held' where catalog_material_id=pg_temp.catalog();
 select is(pg_temp.claim_round()->>'grow_products', 'false', 'held while it waits: the claim takes it with nothing to add');
 select ok((pg_temp.attempt()).profile_snapshot->>'growProducts' = 'false'

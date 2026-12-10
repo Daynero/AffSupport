@@ -39,9 +39,15 @@ begin
     jsonb_build_object('category','video','classificationSource','mime','fileExtension','mp4'))
     || jsonb_build_object('uploadId', v_upload);
 end $$;
-create function pg_temp.claim_round() returns jsonb language sql as $$
-  select coalesce((select to_jsonb(claimed) from public.service_claim_catalog_updater_items('sched-round-worker', 50, 60) claimed
-    where claimed.catalog_material_id=pg_temp.catalog()), '{"missed":true}'::jsonb) $$;
+-- The worker's tick. A claim made earlier in the test pushed the round's next try a minute on;
+-- the tick comes after that minute, so a round it leaves alone is left for what the claim says.
+create function pg_temp.claim_round() returns jsonb language plpgsql as $$
+begin
+  update public.team_catalog_updater_items set next_attempt_at=clock_timestamp()
+   where catalog_material_id=pg_temp.catalog() and (lease_expires_at is null or lease_expires_at<=clock_timestamp());
+  return coalesce((select to_jsonb(claimed) from public.service_claim_catalog_updater_items('sched-round-worker', 50, 60) claimed
+    where claimed.catalog_material_id=pg_temp.catalog()), '{"missed":true}'::jsonb);
+end $$;
 create function pg_temp.copy_of(p_material uuid) returns private.catalog_video_r2_copies language sql as $$
   select * from private.catalog_video_r2_copies where source_material_id=p_material order by created_at desc limit 1 $$;
 create function pg_temp.used_copies() returns uuid[] language sql as $$
