@@ -5375,3 +5375,11 @@ Adds `private.vady_catalog_updater_ticks`, `private.vady_catalog_updater_tick_st
 `net._http_response` of the last 30 minutes (nothing where pg_net is absent) and write nothing.
 Undo: delete the two classes' findings, their rows in `private.vady_classes`, drop the four
 functions.
+
+## 20261231929000 — Vady: catalog.restitch_prep_mismatch
+
+Adds `private.vady_check_catalog_restitch_prep_mismatch` and its class: preparation records whose
+profile size is not the material's own, and spaces whose desktops keep journaling
+`restitch_prep_rejected`. Reads `team_material_restitch_prep`, `team_materials`, `space_objects`,
+`team_recovery_delegations` and `agent_journal_records` (by installation and time); writes nothing.
+Undo: delete the class's findings, its row in `private.vady_classes`, drop the function.

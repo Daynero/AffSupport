@@ -181,7 +181,7 @@ describe('20261231920000 what the migration leaves', () => {
         ).toBeGreaterThanOrEqual(0);
       expect(
         (await one<{ n: number }>('select count(*)::int as n from public.analytics_vady_classes')).n
-      ).toBe(22);
+      ).toBe(23);
       for (const closed of [
         'public.vady_findings',
         'public.vady_finding_subjects',
@@ -993,29 +993,45 @@ describe('20261231923000–927000 the watchdog classes', () => {
   const raw = (sql: string): Raw => ({ raw: sql });
   const ago = (interval: string) => raw(`now() - interval '${interval}'`);
   const columns = new Map<string, { name: string; type: string; required: boolean }[]>();
+  const allowed = new Map<string, Map<string, string>>();
 
   /** Inserts one row, filling every required column the caller did not name with a harmless value. */
   async function insertRow(table: string, values: Record<string, unknown>) {
     if (!columns.has(table))
       columns.set(
         table,
-        (
-          await db.root<{ name: string; type: string; required: boolean }>(
-            `select a.attname as name, format_type(a.atttypid, a.atttypmod) as type,
+        await db.root<{ name: string; type: string; required: boolean }>(
+          `select a.attname as name, format_type(a.atttypid, a.atttypmod) as type,
                     a.attnotnull and not a.atthasdef and a.attidentity = '' and a.attgenerated = '' as required
              from pg_attribute a where a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped`,
-            [table]
-          )
-        ).filter(column => column.required || column.name in values)
+          [table]
+        )
       );
+    if (!allowed.has(table)) {
+      // The first value a `col in (…)` check allows, for the required text columns left unnamed.
+      const firsts = new Map<string, string>();
+      for (const { def } of await db.root<{ def: string }>(
+        `select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = $1::regclass and contype = 'c'`,
+        [table]
+      )) {
+        const match = /^CHECK \(\(?\(?([a-z_]+)\)?(?:::text)? = ANY \(\(?ARRAY\['([^']*)'/u.exec(
+          def
+        );
+        if (match && !firsts.has(match[1]!)) firsts.set(match[1]!, match[2]!);
+      }
+      allowed.set(table, firsts);
+    }
     const names: string[] = [];
     const exprs: string[] = [];
     const params: unknown[] = [];
     for (const column of columns.get(table)!) {
+      if (!column.required && !(column.name in values)) continue;
       let value = column.name in values ? values[column.name] : undefined;
       if (value === undefined) {
         if (!column.required) continue;
-        value = dummy(column.type);
+        value =
+          allowed.get(table)!.get(column.name) ??
+          (/(url|link)$/u.test(column.name) ? 'https://vady.test/x' : dummy(column.type));
       }
       names.push(`"${column.name}"`);
       if (value !== null && typeof value === 'object' && 'raw' in (value as Raw))
@@ -1072,12 +1088,19 @@ describe('20261231923000–927000 the watchdog classes', () => {
     await insertRow('public.team_materials', {
       id: video,
       team_id: team,
+      kind: 'file',
       category: 'video',
-      lifecycle: options.videoLifecycle ?? 'active'
+      space_object_id: raw('gen_random_uuid()'),
+      parent_folder_id: raw('gen_random_uuid()'),
+      lifecycle: options.videoLifecycle ?? 'active',
+      trashed_at: options.videoLifecycle === 'trashed' ? raw('now()') : null
     });
     await insertRow('public.team_materials', {
       id: sheet,
       team_id: team,
+      kind: 'file',
+      parent_folder_id: raw('gen_random_uuid()'),
+      mime_type: 'text/csv',
       lifecycle: 'active',
       companion_kind: 'product_catalog',
       companion_of: video
@@ -1086,6 +1109,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
       material_id: sheet,
       team_id: team,
       video_material_id: video,
+      video_link: 'https://vady.test/video',
       last_updated_at: options.lastUpdatedAt ?? raw('now()'),
       created_at: ago('30 days')
     });
@@ -1099,7 +1123,11 @@ describe('20261231923000–927000 the watchdog classes', () => {
       team_id: team,
       update_interval: options.interval === undefined ? '1h' : options.interval,
       next_run_at:
-        options.nextRunAt === undefined ? raw("now() + interval '30 minutes'") : options.nextRunAt,
+        options.nextRunAt !== undefined
+          ? options.nextRunAt
+          : options.interval === null
+            ? null
+            : raw("now() + interval '30 minutes'"),
       round_due_at: options.roundDueAt ?? null,
       next_attempt_at: raw('now()'),
       reconciliation_required: options.reconciliation ?? false
@@ -1182,6 +1210,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
       'catalog.no_recent_success 3 catalogs',
       'catalog.publication_overdue 3 catalogs',
       'catalog.r2_reconciliation_stuck 3 catalogs',
+      'catalog.restitch_prep_mismatch 3 restitch',
       'catalog.retry_storm 2 catalogs',
       'catalog.schedule_not_opened 3 catalogs',
       'catalog.schedule_slots_missed 2 catalogs',
@@ -1205,8 +1234,13 @@ describe('20261231923000–927000 the watchdog classes', () => {
     beforeAll(async () => {
       await replica(async () => {
         await space(team);
-        const a = await catalog(team, { roundDueAt: ago('3 hours') });
-        stuck = await attempt(a, team, ago('3 hours'), 'running', { stage: 'finalizing' });
+        // One instant for the item's round and its attempt's: each statement has its own now().
+        const { at } = (
+          await db.root<{ at: string }>("select (now() - interval '3 hours')::text as at")
+        )[0]!;
+        const round = raw(`'${at}'::timestamptz`);
+        const a = await catalog(team, { roundDueAt: round });
+        stuck = await attempt(a, team, round, 'running', { stage: 'finalizing' });
         const b = await catalog(team);
         await attempt(b, team, ago('100 minutes'), 'running', { stage: 'finalizing' });
         const c = await catalog(team, { reconciliation: true, roundDueAt: ago('3 hours') });
@@ -1400,18 +1434,34 @@ describe('20261231923000–927000 the watchdog classes', () => {
     const team = id(8);
     let slow = '';
     let orphan = '';
+    const hex = 'a'.repeat(64);
+    const VIDEO_SET = {
+      actor_id: OWNER,
+      update_attempt_id: raw('gen_random_uuid()'),
+      source_material_id: raw('gen_random_uuid()'),
+      source_version: 'v1',
+      settings_snapshot: {},
+      settings_digest: hex,
+      requested_count: 1,
+      product_count: 1,
+      recipe_revision: 1,
+      assignment_seed: hex,
+      assignment_version: 1
+    };
     beforeAll(async () => {
       await replica(async () => {
         await space(team);
         slow = await catalog(team);
         orphan = id(8);
         await insertRow('private.catalog_video_sets', {
+          ...VIDEO_SET,
           team_id: team,
           catalog_material_id: slow,
           state: 'preparing',
           updated_at: ago('3 hours')
         });
         await insertRow('private.catalog_video_sets', {
+          ...VIDEO_SET,
           id: orphan,
           team_id: team,
           catalog_material_id: null,
@@ -1419,6 +1469,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
           updated_at: ago('3 hours')
         });
         await insertRow('private.catalog_video_sets', {
+          ...VIDEO_SET,
           team_id: team,
           catalog_material_id: await catalog(team),
           state: 'preparing',
@@ -1500,7 +1551,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
             team_id: team,
             source_material_id: id(6),
             requested_by_catalog: stormy,
-            source_version: 'v1',
+            source_version: `v${attempts}`,
             state: 'uploading',
             size_bytes: 1000,
             part_bytes: 5242880,
@@ -1606,12 +1657,24 @@ describe('20261231923000–927000 the watchdog classes', () => {
 
   describe('C13 catalog.sync_stuck', () => {
     const team = id(13);
+    const calm = id(13);
     beforeAll(async () => {
       await replica(async () => {
-        await space(team, { r2: false });
-        const connection = id(13);
-        await insertRow('public.team_drive_connections', { id: connection, team_id: team });
-        for (const at of ['40 minutes', '20 minutes'])
+        // One active connection per space: the job at twenty minutes is another space's.
+        for (const [space_, at] of [
+          [team, '40 minutes'],
+          [calm, '20 minutes']
+        ] as const) {
+          await space(space_, { r2: false });
+          const connection = id(13);
+          await insertRow('public.team_drive_connections', {
+            id: connection,
+            team_id: space_,
+            drive_kind: 'my_drive',
+            drive_id: null,
+            state: 'connected',
+            initial_sync_state: 'ready'
+          });
           await insertRow('private.catalog_sync_jobs', {
             connection_id: connection,
             state: 'leased',
@@ -1621,6 +1684,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
             updated_at: ago(at),
             lease_expires_at: raw("now() + interval '5 minutes'")
           });
+        }
       });
     });
     it('a job without progress for half an hour; not one at twenty minutes', async () => {
@@ -1629,6 +1693,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
         `no_progress space:${team}`
       ]);
       expect((rows[0]!.evidence.ids as string[]).length).toBe(1);
+      expect(await rowsOf('vady_check_catalog_sync_stuck', calm)).toEqual([]);
     });
   });
 
@@ -1811,6 +1876,154 @@ describe('20261231923000–927000 the watchdog classes', () => {
       ]);
       await answers([answer([])], 0);
       expect(await tick()).toEqual([]);
+    });
+  });
+
+  describe('20261231929000 catalog.restitch_prep_mismatch', () => {
+    const r2 = id(29);
+    const drive = id(29);
+    const quiet = id(29);
+    const stale = id(29);
+    const m: Record<string, string> = {};
+    const hex = () =>
+      [...crypto.getRandomValues(new Uint8Array(32))]
+        .map(b => b.toString(16).padStart(2, '0'))
+        .join('');
+    async function r2Material(team: string, bytes: number) {
+      const object = id(29);
+      const content = hex();
+      await insertRow('public.space_objects', {
+        id: object,
+        team_id: team,
+        kind: 'original',
+        content_id: content,
+        byte_size: bytes,
+        content_type: 'video/mp4',
+        r2_key: `t/${team}/o/${content}`,
+        state: 'committed'
+      });
+      const material = id(29);
+      await insertRow('public.team_materials', {
+        id: material,
+        team_id: team,
+        kind: 'file',
+        category: 'video',
+        space_object_id: object,
+        parent_folder_id: raw('gen_random_uuid()'),
+        lifecycle: 'active'
+      });
+      return material;
+    }
+    async function driveMaterial(team: string, connection: string, bytes: number) {
+      const material = id(29);
+      await insertRow('public.team_materials', {
+        id: material,
+        team_id: team,
+        kind: 'file',
+        category: 'video',
+        connection_id: connection,
+        drive_file_id: `file-${material}`,
+        size_bytes: bytes,
+        lifecycle: 'active'
+      });
+      return material;
+    }
+    async function prep(team: string, material: string, sizeBytes: unknown) {
+      await insertRow('public.team_material_restitch_prep', {
+        material_id: material,
+        team_id: team,
+        drive_version: 'v1',
+        source_profile: { sizeBytes, durationSeconds: 20 },
+        prepared_at: ago('2 days'),
+        prepared_by: OWNER
+      });
+    }
+    async function rejections(team: string, times: string[]) {
+      const installation = id(29);
+      const instance = id(29);
+      await insertRow('private.team_recovery_delegations', {
+        team_id: team,
+        actor_id: OWNER,
+        installation_id: installation,
+        expires_at: raw("now() + interval '20 days'")
+      });
+      for (const [index, at] of times.entries())
+        await insertRow('public.agent_journal_records', {
+          user_id: OWNER,
+          installation_id: installation,
+          agent_instance_id: instance,
+          seq: index + 1,
+          recorded_at: ago(at),
+          category: 'stitcher',
+          code: 'restitch_prep_rejected',
+          props: { runId: `run-${index}`, reason: 'size', preparedBytes: 1, sourceBytes: 2 }
+        });
+    }
+    beforeAll(async () => {
+      await replica(async () => {
+        await space(r2);
+        await space(drive, { r2: false });
+        await space(quiet);
+        await space(stale);
+        m.own = await r2Material(r2, 1000);
+        await prep(r2, m.own, 1000);
+        m.crossed = await r2Material(r2, 2000);
+        await prep(r2, m.crossed, 1000);
+        m.text = await r2Material(r2, 3000);
+        await prep(r2, m.text, '1000');
+        const connection = id(29);
+        await insertRow('public.team_drive_connections', {
+          id: connection,
+          team_id: drive,
+          drive_kind: 'my_drive',
+          drive_id: null,
+          state: 'connected',
+          initial_sync_state: 'ready'
+        });
+        m.driveOwn = await driveMaterial(drive, connection, 500);
+        await prep(drive, m.driveOwn, 500);
+        m.driveCrossed = await driveMaterial(drive, connection, 700);
+        await prep(drive, m.driveCrossed, 500);
+        await rejections(r2, ['20 hours', '3 hours', '1 hour']);
+        await rejections(quiet, ['3 hours', '1 hour']);
+        await rejections(stale, ['20 hours', '10 hours', '7 hours']);
+      });
+    });
+    const rowsFor = (team: string) => rowsOf('vady_check_catalog_restitch_prep_mismatch', team);
+
+    it('a profile of another size, by the R2 original; not its own size, not a size that is not a number', async () => {
+      const rows = await rowsFor(r2);
+      expect(rows.map(row => `${row.cause_key} ${row.subject_key}`)).toEqual([
+        `prep_rejected space:${r2}`,
+        `size_mismatch material:${m.crossed}`
+      ]);
+      expect(rows[1]!.evidence).toMatchObject({
+        own_bytes: 2000,
+        profile_bytes: 1000,
+        prepared_by: OWNER,
+        donors: [m.own]
+      });
+      expect(JSON.stringify(rows[1]!.evidence)).not.toMatch(/file-|name/u);
+    });
+    it('in a Drive space the material size is its own', async () => {
+      const rows = await rowsFor(drive);
+      expect(rows.map(row => `${row.cause_key} ${row.subject_key}`)).toEqual([
+        `size_mismatch material:${m.driveCrossed}`
+      ]);
+      expect(rows[0]!.evidence).toMatchObject({
+        own_bytes: 700,
+        profile_bytes: 500,
+        donors: [m.driveOwn]
+      });
+    });
+    it('three rejections in a day, the last within six hours; not two, not three that stopped', async () => {
+      expect((await rowsFor(r2)).find(row => row.cause_key === 'prep_rejected')?.evidence).toEqual({
+        events_band: '3+',
+        runs_band: '3+',
+        reasons: ['size']
+      });
+      expect(await rowsFor(quiet)).toEqual([]);
+      expect(await rowsFor(stale)).toEqual([]);
     });
   });
 
