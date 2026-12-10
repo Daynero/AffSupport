@@ -249,7 +249,6 @@ struct ReleaseCard: View {
     /// For `--render-release`: a material has nothing behind it offscreen.
     var solid = false
     @State private var pulse = false
-    @Environment(\.colorScheme) private var scheme
     @AppStorage("accent") private var accent = 0
     @State private var hover = false
 
@@ -274,14 +273,14 @@ struct ReleaseCard: View {
                 Spacer(minLength:4)
                 if notificationsOff {
                     Button { NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=app.focusbar.desktop")!) } label: {
-                        Image(systemName:"bell.slash").foregroundStyle(.orange)
+                        Image(systemName:"bell.slash").foregroundStyle(Theme.warn)
                     }.buttonStyle(.plain)
-                    .help("Сповіщення FocusBar вимкнені, тож вердикт прийде лише звуком. Натисни, щоб увімкнути їх у Параметрах.")
+                    .help("Сповіщення «Совеня» вимкнені, тож вердикт прийде лише звуком. Натисни, щоб увімкнути їх у Параметрах.")
                 }
                 VStack(alignment:.trailing,spacing:2) {
                     Text(big).font(.system(size:20,weight:.medium,design:.rounded)).monospacedDigit().fixedSize()
                     Text(small).font(.system(size:10)).monospacedDigit().fixedSize()
-                        .foregroundStyle(s.overrun && !s.isFinished ? Color.orange : .secondary)
+                        .foregroundStyle(s.overrun && !s.isFinished ? Theme.warn : Theme.muted)
                 }.help(finishHelp)
             }.frame(minHeight:30)
             ReleaseTrack(progress:Double(s.percent)/100,color:color).frame(height:18)
@@ -291,7 +290,7 @@ struct ReleaseCard: View {
                         Button(action:hide) { Image(systemName:"arrow.up.to.line.compact") }
                             .buttonStyle(.plain).help("Сховати до наступної зміни")
                     }
-                    Text(stage).lineLimit(1).foregroundStyle(alarm ? color : .secondary).help(stageHelp)
+                    Text(stage).lineLimit(1).foregroundStyle(alarm ? color : Theme.muted).help(stageHelp)
                     Spacer()
                     if !s.isFinished, !alarm { Text("\(s.percent)%").foregroundStyle(color) }
                     Spacer(minLength:0)
@@ -301,15 +300,14 @@ struct ReleaseCard: View {
             if let q = s.qualification {
                 Label(Wording.qualification(q),systemImage:"checkmark.shield")
                     .font(.caption).lineLimit(1).frame(height:17)
-                    .foregroundStyle(q.isAlarm ? Color.red : q.outcome == .needsPackages ? Color.orange : q.outcome == .recorded ? color : .secondary)
+                    .foregroundStyle(q.isAlarm ? Theme.alarm : q.outcome == .needsPackages ? Theme.warn : q.outcome == .recorded ? color : Theme.muted)
                     .help(Wording.qualificationDetail(q))
             }
         }
         .padding(.horizontal,15)
         .frame(maxWidth:.infinity,maxHeight:.infinity)
-        .background(solid ? AnyShapeStyle(Color(white:scheme == .dark ? 0.15 : 0.93)) : AnyShapeStyle(.regularMaterial),in:RoundedRectangle(cornerRadius:16))
-        .background(LinearGradient(colors:[color.opacity(0.15),color.opacity(0.015)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16))
-        .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(LinearGradient(colors:[color.opacity(0.42),Color.primary.opacity(0.10)],startPoint:.topLeading,endPoint:.bottomTrailing)))
+        .foregroundStyle(Theme.text,Theme.muted)
+        .modifier(OwlCard(accent:color,solid:solid))
         .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(color,lineWidth:2.5).opacity(flashing ? (pulse ? 0.95 : 0.2) : 0))
         .onAppear { withAnimation(.easeInOut(duration:0.9).repeatForever(autoreverses:true)) { pulse = true } }
         .contentShape(Rectangle()).onHover { hover = $0; if $0 { seen?() } }
@@ -319,13 +317,12 @@ struct ReleaseCard: View {
     /// FocusBar's own accent while the release runs; red, orange or grey when it does not.
     private var tint: Color {
         switch status.phase {
-        case .attention: return .red
-        case .stalled, .repairing: return .orange
-        case .cancelled: return .secondary
+        case .attention: return Theme.alarm
+        case .stalled, .repairing: return Theme.warn
+        case .cancelled: return Theme.muted
         default:
-            if status.verdictSaysStay { return .red }
-            return accent == 0 || !accents.indices.contains(accent)
-                ? (scheme == .dark ? Color(red:0.24,green:0.80,blue:0.59) : Color(red:0.05,green:0.49,blue:0.33)) : accents[accent]
+            if status.verdictSaysStay { return Theme.alarm }
+            return accents.indices.contains(accent) ? accents[accent] : Theme.accent
         }
     }
     private var alarm: Bool { [.attention,.stalled].contains(status.phase) || status.verdictSaysStay }
@@ -376,19 +373,19 @@ struct ReleaseCard: View {
         let s = status
         let full = [s.reason,s.action].compactMap { $0 }.joined(separator:" ")
         switch s.phase {
-        case .attention: return ("Не йди",.red,full)
-        case .stalled: return ("Завис?",.orange,full)
-        case .repairing: return ("Лагоджу",.orange,full)
+        case .attention: return ("Не йди",Theme.alarm,full)
+        case .stalled: return ("Завис?",Theme.warn,full)
+        case .repairing: return ("Лагоджу",Theme.warn,full)
         case .completed: return ("Готово",tint,"")
-        case .cancelled: return ("Скасовано",.secondary,"")
+        case .cancelled: return ("Скасовано",Theme.muted,"")
         case .running, .waiting:
             switch s.verdict {
             case .go(_, let odds)?:
                 return ("Можна йти",tint,Wording.go(finish:s.remainingSeconds.map { clockText(now.addingTimeInterval($0)) },odds:odds))
             case .stay(let action, let reason, _)?:
-                return ("Не йди",.red,[reason,action].compactMap { $0 }.joined(separator:" "))
+                return ("Не йди",Theme.alarm,[reason,action].compactMap { $0 }.joined(separator:" "))
             case .pending(let seconds)?:
-                return (seconds.map { "Вердикт " + clockText(now.addingTimeInterval($0)) } ?? "Вердикт згодом",.secondary,
+                return (seconds.map { "Вердикт " + clockText(now.addingTimeInterval($0)) } ?? "Вердикт згодом",Theme.muted,
                         "Після перевірки Windows скажу, чи можна лишити реліз без тебе.")
             case nil: return nil
             }
@@ -417,7 +414,7 @@ struct ReleaseTrack: View {
             let inset: CGFloat = 6, width = max(0,geo.size.width - 2*inset)
             let x = inset + width * min(1,max(0,progress))
             ZStack(alignment:.leading) {
-                RoundedRectangle(cornerRadius:3).fill(Color(nsColor:.labelColor).opacity(0.13))
+                RoundedRectangle(cornerRadius:3).fill(Theme.wood.opacity(0.5))
                     .frame(width:width,height:6).offset(x:inset)
                 RoundedRectangle(cornerRadius:3)
                     .fill(LinearGradient(colors:[color,Color(nsColor:NSColor(color).blended(withFraction:0.30,of:.white) ?? NSColor(color))],startPoint:.leading,endPoint:.trailing))
