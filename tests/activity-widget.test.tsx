@@ -175,10 +175,10 @@ describe('the activity widget draws the approved states', () => {
 
 describe('a file name is cut in the middle, keeping its end', () => {
   it.each([
-    ['Відгук клієнта 12 — повна версія для таргету.mp4', 9, ' таргету.mp4'],
+    ['Відгук клієнта 12 — повна версія для таргету.mp4', 9, 'таргету.mp4'],
     ['creo_story_1080x1920.mp4', 9, '0x1920.mp4'],
     ['TR_35_uk_final.mp4', 9, '_final.mp4'],
-    ['Відгук клієнта 12 — повна версія для таргету.mp4', 7, ' таргету.mp4'],
+    ['Відгук клієнта 12 — повна версія для таргету.mp4', 7, 'таргету.mp4'],
     ['README', 9, 'README'],
     ['.hidden', 9, 'hidden']
   ])('%s keeps %s', (name, tail, kept) => {
@@ -191,9 +191,9 @@ describe('a file name is cut in the middle, keeping its end', () => {
     draw(WIDGET_LIST);
     const name = screen.getByTitle('Відгук клієнта 12 — повна версія для таргету.mp4');
     expect(name.querySelector('.widget-name-head')!.textContent).toBe(
-      'Відгук клієнта 12 — повна версія для'
+      'Відгук клієнта 12 — повна версія для '
     );
-    expect(name.querySelector('.widget-name-tail')!.textContent).toBe(' таргету.mp4');
+    expect(name.querySelector('.widget-name-tail')!.textContent).toBe('таргету.mp4');
   });
 });
 
