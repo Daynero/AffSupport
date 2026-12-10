@@ -5311,3 +5311,18 @@ waiting up to 6 s for it; every other wait keeps the 50 ms `lock_timeout`. md5 o
 `20261231911000` and run the body as `create or replace` (or run 20261208100000's body of the
 function as `create or replace`). Counts, receipts and the journal are written as before in
 both versions; without the turn, confirmations of a burst fail on each other's rows again.
+
+## 20261231940000 — a stale scheduled publication is published again by itself (catalog-flow 2.6)
+
+Adds two columns to `private.catalog_video_publication_jobs` (`stale_retries smallint not null
+default 0`, 0–3; `stale_retried_at timestamptz`), `private.retry_stale_catalog_publications(integer)`
+(no grants) and the cron job `soty-catalog-stale-publication-retry` (every 10 min), and patches two
+fragments of `private.settle_catalog_stuck_shapes(integer)`: the day a job is given counts from its
+last self-retry too (`coalesce(j.stale_retried_at,j.created_at)` in the `greatest(...)`), and the
+line `and not exists(select 1 from private.catalog_publication_cell_writes w where w.job_id=j.id)`
+is replaced by a comment, so a prepared job nobody dispatched is closed like any other. Undo:
+`select cron.unschedule(jobid) from cron.job where jobname='soty-catalog-stale-publication-retry';`,
+`drop function private.retry_stale_catalog_publications(integer);`, and restore the two fragments of
+the sweep (remove `,coalesce(j.stale_retried_at,j.created_at)`; put the `not exists` line back) as
+`create or replace`. The columns may stay; nothing else reads them. Jobs already sent back are
+ordinary `retry_wait` jobs.
