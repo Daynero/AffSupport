@@ -12,7 +12,8 @@ import {
   buildHeldScreenMuxArgs,
   buildHeldScreenPictureArgs,
   heldFinalImageSeconds,
-  heldScreenFrames
+  heldScreenFrames,
+  type SourceWindow
 } from './presets.js';
 import { buildConcatArgs, concatListContents } from './stitch-presets.js';
 import { concatSegmentDuration, ffmpegPath, probeText } from './tools.js';
@@ -59,7 +60,10 @@ export function encodeVideo(
   governor: ManagedSpawnGovernor | null = activeGovernorOrNull(),
   // Each pass in turn, so whoever holds the job can still reach the running child.
   onChild?: (child: ChildProcessWithoutNullStreams) => void,
-  sourceFrameRate: number | null = null
+  sourceFrameRate: number | null = null,
+  // A trim-only compression's window. An embedding carries its own trim, so this is only
+  // read by the plain encode.
+  window: SourceWindow | null = null
 ): { child: ChildProcessWithoutNullStreams; done: Promise<EncodeResult> } {
   const threads = governor?.budget().threadBudget ?? null;
   const held = embedding?.endImagePath
@@ -80,7 +84,7 @@ export function encodeVideo(
   }
   const args = embedding
     ? buildEmbeddedFfmpegArgs({ input, output, settings, threads, ...embedding })
-    : buildFfmpegArgs(input, output, settings, transcodeAudio, threads, sourceFrameRate);
+    : buildFfmpegArgs(input, output, settings, transcodeAudio, threads, sourceFrameRate, window);
   const child = spawnManaged(governor ?? null, ffmpegPath, args, {
     toolId: 'compressor'
   }) as ChildProcessWithoutNullStreams;
