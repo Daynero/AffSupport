@@ -15849,6 +15849,9 @@ a.history-subject {
 }
 /* A held link's notice and its way back share one line while they fit, and the button drops
    under the words, inside the frame, when they do not. */
+.catalog-publication-held {
+  align-items: center;
+}
 .catalog-publication-held .ui-alert-body {
   flex: 1 1 24ch;
 }
