@@ -2,6 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TeamApiError } from '../apps/web/src/api/team';
 import {
@@ -437,4 +438,44 @@ it('the preview does not mark the chosen block: a one-letter value read as a car
   expect(
     catalog.getByRole('button', { name: 'Preview · Catalog variant' }).getAttribute('aria-pressed')
   ).toBe('false');
+});
+
+// 1.8.2 QA on next 4516afce: the preview still marked the block whose menu was open.
+it('the preview does not mark a block while its menu is open, only under the pointer', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  const catalog = within(await screen.findByRole('region', { name: 'Catalog name' }));
+  await userEvent.click(catalog.getByRole('button', { name: 'Creative' }));
+  expect(await screen.findByRole('dialog', { name: 'Creative' })).toBeTruthy();
+  expect(
+    catalog.getByRole('button', { name: 'Preview · Creative' }).hasAttribute('data-highlighted')
+  ).toBe(false);
+});
+
+it('the preview tints a part without the underline that read as a caret', () => {
+  const css = readFileSync('apps/web/src/styles/components.css', 'utf8');
+  const rule =
+    /\.launch-name-preview\s+\.launch-name-block:is\(\[data-highlighted\][^{]*\{([^}]*)\}/u.exec(
+      css
+    );
+  expect(rule?.[1]).toMatch(/box-shadow:\s*none/u);
+});
+
+it('«Undo change» goes once the draft is back at the applied template', async () => {
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: catalogVariantAfterMarker(numberBeforeMarker)
+  });
+  render(<LaunchNameSettings teamId="team" initialTab="catalog" editable onClose={vi.fn()} />);
+  const catalog = within(await screen.findByRole('region', { name: 'Catalog name' }));
+  fireEvent.click(catalog.getByRole('button', { name: 'Catalog variant' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Move block earlier' }));
+  expect(catalog.getByRole('button', { name: 'Undo change' })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Put the number after «_v»' }));
+  await waitFor(() => expect(catalog.queryByRole('button', { name: 'Undo change' })).toBeNull());
 });

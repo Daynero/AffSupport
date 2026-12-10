@@ -250,7 +250,8 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   editable,
   onChange,
   fileName = false,
-  closeInspector = 0
+  closeInspector = 0,
+  saved
 }: {
   /** A catalog's name is a file's: «/» reads «.» there (catalogFileName). */
   fileName?: boolean;
@@ -265,6 +266,8 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
   onChange: (blocks: LaunchNameBlock<Field>[] | null) => void;
   /** Raised when the template is rewritten from outside, so an open block's menu closes. */
   closeInspector?: number;
+  /** The template as last applied: back at it, there is no change left to undo. */
+  saved: LaunchNameBlock<Field>[] | null;
 }) {
   const { t } = useI18n();
   const blocks = stored ?? defaultBlocks;
@@ -422,7 +425,9 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
               // Only the builder shows the chosen block: in the preview a one-letter value,
               // tinted and underlined, read as a stray caret (1.8.2 QA).
               active={!preview && selected === id}
-              highlighted={hover === id}
+              // The preview follows the pointer only: a block whose menu is open keeps its
+              // focus, and with it the hover, while the pointer is in the menu (1.8.2 QA).
+              highlighted={hover === id && !(preview && inspecting && selected === id)}
               onHover={setHover}
               label={
                 preview
@@ -518,7 +523,7 @@ function TemplateEditor<Field extends CampaignNameField | CatalogNameField>({
       </div>
       {editable && (
         <div className="flex flex-wrap items-center gap-2">
-          {history.length > 0 && (
+          {history.length > 0 && JSON.stringify(stored) !== JSON.stringify(saved) && (
             <Button size="sm" variant="ghost" onClick={undo}>
               <Undo2 size={ICON_SIZE} strokeWidth={ICON_STROKE} />
               {t('launchNameUndo')}
@@ -954,6 +959,7 @@ export function LaunchNameSettings({
                 example={campaignExample}
                 defaultBlocks={defaultCampaignBlocks}
                 blocks={campaign}
+                saved={templates?.campaign ?? null}
                 editable={editable && !busy}
                 onChange={blocks => updateDraft(blocks, catalog)}
               />
@@ -1026,6 +1032,7 @@ export function LaunchNameSettings({
                 }
                 defaultBlocks={defaultCatalogBlocks}
                 blocks={catalog}
+                saved={templates?.catalog ?? null}
                 editable={editable && !busy}
                 closeInspector={variantFixed}
                 onChange={blocks => updateDraft(campaign, blocks)}
