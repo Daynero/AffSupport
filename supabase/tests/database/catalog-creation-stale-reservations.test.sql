@@ -24,7 +24,7 @@ select ('c0937000-0000-4000-8000-0000000002'||lpad(n::text,2,'0'))::uuid,'c09370
   lpad(to_hex(n),64,'0'),1000*n,'video/mp4','t/c0937000-0000-4000-8000-000000000011/o/'||lpad(to_hex(n),64,'0'),'committed'
 from generate_series(1,20) n;
 insert into public.team_materials(id,team_id,parent_folder_id,name,kind,category,mime_type,space_object_id,size_bytes)
-select ('c0937000-0000-4000-8000-0000000001'||lpad(n::text,2,'0'))::uuid,'c0937000-0000-4000-8000-000000000011',
+select ('c0937000-0000-4000-8000-0000000001'||lpad((10+n)::text,2,'0'))::uuid,'c0937000-0000-4000-8000-000000000011',
   'c0937000-0000-4000-8000-000000000101','video-'||n||'.mp4','file','video','video/mp4',
   ('c0937000-0000-4000-8000-0000000002'||lpad(n::text,2,'0'))::uuid,1000*n
 from generate_series(1,20) n;
@@ -35,7 +35,7 @@ create function pg_temp.root() returns uuid language sql as $$ select 'c0937000-
 create function pg_temp.id(p_kind int, n int) returns uuid language sql as $$
   select ('c0937000-0000-4000-8000-00000000'||p_kind::text||lpad(n::text,3,'0'))::uuid $$;
 create function pg_temp.video(n int) returns uuid language sql as $$
-  select ('c0937000-0000-4000-8000-0000000001'||lpad(n::text,2,'0'))::uuid $$;
+  select ('c0937000-0000-4000-8000-0000000001'||lpad((10+n)::text,2,'0'))::uuid $$;
 -- Creation n: its reservation (id(6,n)) under p_key and its set (id(7,n)) of two variations.
 create function pg_temp.creation(n int, p_key text, p_state text default 'interrupted') returns uuid
 language plpgsql as $$
