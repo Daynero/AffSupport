@@ -5302,3 +5302,12 @@ Removing it altogether (only after 20261231922000 and 20261231921000 are undone)
 `vady_finding_subjects`, `vady_events`, `vady_findings`, `vady_runs`, `vady_settings`,
 `vady_classes` in that order. Findings, statuses and the journal are lost with them; the
 attachment-cleanup inventory (`private.task_cleanup_coverage_verified()`) stays true either way.
+
+## 20261231921000 — Vady: the heartbeat and the two scheduled jobs
+
+Adds `private.vady_heartbeat()` and schedules `soty-vady-checks` (every 5 minutes,
+`private.vady_run_checks()` under a 30 s statement timeout) and `soty-vady-heartbeat` (every 15
+minutes). Undo: `select cron.unschedule('soty-vady-checks'); select cron.unschedule('soty-vady-heartbeat');`
+then `drop function private.vady_heartbeat();`. With the jobs gone nothing writes to the Vady
+tables; what they hold stays readable. A pass that is running when its job is unscheduled ends on
+its own within its timeout.
