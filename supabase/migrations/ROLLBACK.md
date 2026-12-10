@@ -5338,3 +5338,12 @@ is deleted, its round's attempt ends `failed` / `PROCESS_RESULT_UNCERTAIN`, and 
 (`reconciliation_required=false`, `round_due_at=null`). Undo: unschedule the cron job, drop the
 function, and run 20261231910000's body of the v2 claim as `create or replace`. The column may
 stay. Rounds already closed stay closed (their next round has run since).
+
+## 20261231941500 — `unchanged` replays a round after a failed round's pauses
+
+Patches one fragment of `private.catalog_image_resolve_reconciliation_v1(uuid,uuid,text,text)`
+(the legacy resolve; signature and grants unchanged): on `unchanged` the item keeps its `attempts`
+and `next_attempt_at` is now + 0 s / 1 min / 5 min / 15 min for attempts ≤1 / 2 / 3 / more,
+instead of now with `attempts = 0`. Undo: put back
+`set reconciliation_required = false, next_attempt_at = clock_timestamp(),` / `attempts = 0`
+(20261203110000) in place of the marked fragment and run the body as `create or replace`.

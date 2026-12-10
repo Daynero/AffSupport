@@ -160,3 +160,42 @@ it('is patient: under a day, under twelve readbacks, or a worker holding the rou
     expect(await item(f.id)).toMatchObject({ reconciliation_required: true });
   }
 });
+
+it('unchanged runs the round again at once the first time, then after a failed round’s pauses', async () => {
+  const first = await unknownRound(1);
+  await db.root(
+    'update public.team_catalog_updater_items set lease_owner=null,lease_expires_at=null where catalog_material_id=$1',
+    [first.id]
+  );
+  const settled = await db.root<{ ok: boolean }>(
+    "select public.service_resolve_catalog_reconciliation($1,$2,'unchanged',$3) ok",
+    [first.id, first.marker, WORKER]
+  );
+  expect(settled[0]!.ok).toBe(true);
+  expect(await item(first.id)).toMatchObject({
+    reconciliation_required: false,
+    round_open: true,
+    attempts: 1,
+    wait_s: 0
+  });
+
+  for (const [attempts, wait] of [
+    [2, 60],
+    [3, 300],
+    [7, 900]
+  ] as const) {
+    const again = await unknownRound(attempts);
+    await db.root(
+      'update public.team_catalog_updater_items set lease_owner=null,lease_expires_at=null where catalog_material_id=$1',
+      [again.id]
+    );
+    await db.root("select public.service_resolve_catalog_reconciliation($1,$2,'unchanged',$3)", [
+      again.id,
+      again.marker,
+      WORKER
+    ]);
+    const state = await item(again.id);
+    expect(state.attempts).toBe(attempts);
+    expect(Math.abs(state.wait_s - wait)).toBeLessThanOrEqual(2);
+  }
+});
