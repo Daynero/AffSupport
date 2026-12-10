@@ -141,6 +141,23 @@ function text(value: unknown): string {
   if (typeof value !== 'string') throw new Error('INVALID_RESPONSE');
   return value;
 }
+/**
+ * An R2 space's pictures are read where its source is: this agent's own `space-storage/agent/source`.
+ *
+ * Production 2026-12-10: the server built each picture's address from the request it was
+ * answering, and the hosted runtime sees that request as `http:`. This agent refuses a plain-HTTP
+ * address off loopback before sending anything, so every background re-stitch whose picture was
+ * not already in TeamScreens failed in a millisecond, its tickets never used. The ticket is
+ * bound to the space, not to the address it came with, so it is traded at the same endpoint the
+ * source already uses.
+ */
+function spaceScreens(screens: unknown[], transferUrl: string): unknown[] {
+  return screens.map(screen =>
+    isRecord(screen) && isRecord(screen.transfer)
+      ? { ...screen, transfer: { ...screen.transfer, transferUrl } }
+      : screen
+  );
+}
 function activeClaim(
   value: unknown,
   registration: RecoveryRegistration
@@ -183,10 +200,10 @@ function activeClaim(
   const root = registration.endpoint.replace(/team-recovery$/u, '');
   // 057 T107: a run of an R2 space reads its source and writes its output through space-storage,
   // on this same server; everything else is the Drive updater's job, exactly as before.
-  const endpoints =
-    job.workspaceStorage === 'r2'
-      ? { transferUrl: root + 'space-storage/agent/source', cloudBaseUrl: root + 'space-storage' }
-      : { transferUrl: root + 'drive-transfer/range', cloudBaseUrl: root + 'drive-ops' };
+  const r2 = job.workspaceStorage === 'r2';
+  const endpoints = r2
+    ? { transferUrl: root + 'space-storage/agent/source', cloudBaseUrl: root + 'space-storage' }
+    : { transferUrl: root + 'drive-transfer/range', cloudBaseUrl: root + 'drive-ops' };
   return {
     jobId: job.jobId,
     leaseToken: job.leaseToken,
@@ -197,6 +214,9 @@ function activeClaim(
       toolId: 'restitch',
       options: {
         ...job.options,
+        ...(r2 && Array.isArray(job.options.screens)
+          ? { screens: spaceScreens(job.options.screens, endpoints.transferUrl) }
+          : {}),
         prepared: usablePrep(
           prepared.ok ? prepared.value : null,
           typeof job.videoDriveVersion === 'string' ? job.videoDriveVersion : null

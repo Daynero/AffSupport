@@ -93,8 +93,14 @@ function screenTransferError(cause: unknown): ScreenCacheError {
       return mapped('RESTITCH_SCREEN_UNAVAILABLE', 'source_missing');
     if (cause.message === 'SOURCE_CHANGED') return mapped('SOURCE_CHANGED', 'source_changed');
     if (cause.message === 'DISK_FULL') return mapped('DISK_FULL', 'cache_write_failed');
+    // Production 2026-12-10: a picture address this agent refused (INVALID_INPUT) and a space's
+    // storage that did not answer used to leave as RESTITCH_SCREEN_FETCH_FAILED, which named
+    // neither. A raw network failure is the storage not answering, as r2-transfer maps it.
+    if (cause instanceof TypeError) return mapped('STORAGE_UNAVAILABLE');
     if (
       [
+        'INVALID_INPUT',
+        'STORAGE_UNAVAILABLE',
         'EXPIRED',
         'PERMISSION_DENIED',
         'DRIVE_UNAVAILABLE',
@@ -474,7 +480,8 @@ export class TeamScreenCache {
             throw error;
           }
           diagnostics.record('team', 'screen_fetch_failed', {
-            reason: error.reason
+            reason: error.reason,
+            errorCode: error.code
           });
           throw error;
         }
