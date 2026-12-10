@@ -218,10 +218,12 @@ describe('resolving a job’s screens', () => {
   it('names a refused picture address and a storage that did not answer (production 2026-12-10)', async () => {
     const record = vi.spyOn(diagnostics, 'record');
     try {
-      for (const [thrown, code] of [
-        [new Error('INVALID_INPUT'), 'INVALID_INPUT'],
-        [new Error('STORAGE_UNAVAILABLE'), 'STORAGE_UNAVAILABLE'],
-        [new TypeError('fetch failed'), 'STORAGE_UNAVAILABLE']
+      // A refused address stays the classified screen failure (the run settles, background work
+      // goes on); only the journal names it. A storage that did not answer keeps its own code.
+      for (const [thrown, code, journal] of [
+        [new Error('INVALID_INPUT'), 'RESTITCH_SCREEN_FETCH_FAILED', 'INVALID_INPUT'],
+        [new Error('STORAGE_UNAVAILABLE'), 'STORAGE_UNAVAILABLE', 'STORAGE_UNAVAILABLE'],
+        [new TypeError('fetch failed'), 'STORAGE_UNAVAILABLE', 'STORAGE_UNAVAILABLE']
       ] as const) {
         record.mockClear();
         const failing = {
@@ -235,7 +237,7 @@ describe('resolving a job’s screens', () => {
         ).rejects.toMatchObject({ code, reason: 'transfer_failed' });
         expect(record).toHaveBeenCalledWith('team', 'screen_fetch_failed', {
           reason: 'transfer_failed',
-          errorCode: code
+          errorCode: journal
         });
       }
     } finally {
