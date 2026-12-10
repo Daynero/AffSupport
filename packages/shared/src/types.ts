@@ -1816,8 +1816,8 @@ export function defaultTranscriptionSettings(): TranscriptionSettings {
 /* The flat `TranscriptionJob.text` stays as an in-process fallback.           */
 /* The private viewer document retains original segments and word timings.    */
 /* It supports karaoke playback without a second text column.                 */
-/* No transcript file                                                         */
-/* is written beside the source media.                                         */
+/* The window writes no transcript file beside the source media; only the     */
+/* file-manager action does (agent native-activity/transcript-sidecar.ts).     */
 /* It is fetched on demand through dedicated endpoints, never streamed inside  */
 /* `transcription:progress` SSE events, so the live queue state stays small.    */
 /* -------------------------------------------------------------------------- */
