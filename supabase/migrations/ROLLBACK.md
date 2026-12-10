@@ -5835,13 +5835,19 @@ Applies after 20261231830000; it stops with `MIGRATION_ORDER` without it. Adds
 `private.space_catalog_variant_set_left()` with the trigger
 `space_catalog_variant_sets_left_trash` on `private.space_catalog_variant_sets`, and patches one
 anchored fragment of `private.space_catalog_variant_finalized(uuid,uuid)`, marked `20261231976000`.
+For a cancelled set a round asked for, the trash function first gives up the round's claim on the
+public copies of what the set made (rows of `private.catalog_video_r2_uses`, unless a swap being
+written lists the video); a copy nobody uses then retires after its grace window, by the trigger
+that table always had.
 
 Undo: `drop trigger space_catalog_variant_sets_left_trash on private.space_catalog_variant_sets;`,
 delete the marked lines from `space_catalog_variant_finalized` and run its body as
 `create or replace`, then drop the three functions. Replaced and cancelled re-stitches then stay
-as files of the space again. Nothing is deleted by this migration, so nothing has to be brought
+as files of the space again, and a cancelled set's claims on public copies stay until the
+catalog's next swap, as before. No file is deleted by this migration, so nothing has to be brought
 back: a file it moved is in the trash of its space and can be restored there for 30 days
-(`lifecycle = 'trashed'`, the ordinary trash).
+(`lifecycle = 'trashed'`, the ordinary trash). The public copies it released belonged to videos no
+table was ever given: a cancelled set is not written.
 
 ## 20261231977000 — a scheduled round re-stitches at most once in 24 hours, and only on a change
 
