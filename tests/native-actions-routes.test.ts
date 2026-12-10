@@ -4,15 +4,40 @@ import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PlatformCapabilities } from '../apps/agent/src/platform/platform.js';
+import type { MediaInfo } from '../apps/agent/src/ffmpeg/tools.js';
 import { removeTemporaryDirectory } from './support/temp-dir.js';
 
 const platformMock = vi.hoisted(() => ({ capabilities: vi.fn() }));
+/** Encodes the compressor was asked for; the encoder itself is replaced. */
+const encodes = vi.hoisted(() => [] as { input: string; output: string }[]);
 
 // The route guards gate on the declared capability, never on the OS, so the platform layer
 // is the only thing stubbed for them.
 vi.mock('../apps/agent/src/platform/platform.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../apps/agent/src/platform/platform.js')>();
   return { ...actual, capabilities: platformMock.capabilities };
+});
+
+// The real Finder compression path, down to the encoder: what reaches FFmpeg is
+// finder-compression.test.ts's business, so here an encode just writes its output.
+vi.mock('../apps/agent/src/ffmpeg/encoder.js', async importOriginal => {
+  const original = await importOriginal<typeof import('../apps/agent/src/ffmpeg/encoder.js')>();
+  const { writeFile: write } = await import('node:fs/promises');
+  return {
+    ...original,
+    encodeVideo: (input: string, output: string) => {
+      encodes.push({ input, output });
+      return {
+        child: { pid: 1, kill: () => true },
+        done: write(output, 'encoded').then(() => ({
+          code: 0,
+          stderr: '',
+          cancelled: false,
+          spawnErrorCode: null
+        }))
+      };
+    }
+  };
 });
 
 const { registerNativeActivityRoutes } =
@@ -24,6 +49,27 @@ const { registerMediaActionRoutes } = await import('../apps/agent/src/media-acti
 const { MediaActionQueue } = await import('../apps/agent/src/media-actions/queue.js');
 const { JobQueue } = await import('../apps/agent/src/queue/queue.js');
 const { advertisedCapabilities } = await import('../apps/agent/src/server/capabilities.js');
+const { optimalSettings } = await import('./helpers.js');
+const { waitFor } = await import('./support/wait.js');
+
+const probed: MediaInfo = {
+  duration: 10,
+  videoDuration: 10,
+  width: 1920,
+  height: 1080,
+  frameRate: 30,
+  nominalFrameRate: 30,
+  bitrate: 8_000_000,
+  codec: 'h264',
+  formatName: 'mov,mp4,m4a,3gp,3g2,mj2',
+  hasAudio: true,
+  audioCodec: 'aac',
+  audioDuration: 10,
+  audioBitrate: 128_000,
+  audioSampleRate: 48_000,
+  audioChannels: 2,
+  audioLayout: 'stereo'
+};
 
 const MACOS: PlatformCapabilities = {
   nativeFilePicker: true,
@@ -51,6 +97,7 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map(app => app.close()));
   if (root) await removeTemporaryDirectory(root);
   root = '';
+  encodes.length = 0;
   vi.clearAllMocks();
 });
 
@@ -78,15 +125,20 @@ async function server(options: Options = {}) {
     document: async () => null,
     onChange: () => () => {}
   };
+  // The compressor's own queue, with only the probe and the encoder stood in.
+  const compressor = new JobQueue(
+    { ffmpeg: true, ffprobe: true },
+    () => {},
+    [],
+    { ...optimalSettings },
+    null,
+    undefined,
+    Math.random,
+    { probeMedia: async () => ({ ...probed }) }
+  );
   const activity = new NativeActivity({
     mediaActions,
-    compressor: {
-      // The real stub, until ft/compress replaces it.
-      addFinderCompressions: (paths, trim) =>
-        JobQueue.prototype.addFinderCompressions.call(null, paths, trim),
-      state: () => ({ jobs: [] }),
-      cancel: async () => false
-    },
+    compressor,
     transcriptions: new FinderTranscriptions(transcriptionQueue as never)
   });
   const accepting = options.accepting ?? true;
@@ -99,7 +151,7 @@ async function server(options: Options = {}) {
   registerNativeActivityRoutes(app, { activity, acceptingNewTasks: () => accepting });
   await app.ready();
   apps.push(app);
-  return { app, mediaActions, transcriptionQueue };
+  return { app, mediaActions, transcriptionQueue, compressor };
 }
 
 // The first Fastify instance in a fresh worker pays its compile cost (seconds on a loaded
@@ -166,11 +218,57 @@ describe('POST /native/actions', () => {
     ).toBe(501);
   });
 
-  it('answers 501 while Finder compression is not wired yet', async () => {
-    const { app } = await server();
-    const response = await post(app, { kind: 'compress', paths: ['/a.mp4'] });
-    expect(response.statusCode).toBe(501);
-    expect(response.json()).toEqual({ error: 'FINDER_COMPRESSION_NOT_READY' });
+  it('compresses beside the original, and lists what it could not take', async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), 'soty native actions '));
+    const video = path.join(root, 'clip.mov');
+    const notes = path.join(root, 'notes.txt');
+    await writeFile(video, 'video');
+    await writeFile(notes, 'text');
+    const { app, compressor } = await server();
+
+    const response = await post(app, { kind: 'compress', paths: [video, notes] });
+
+    expect(response.statusCode).toBe(202);
+    const body = response.json();
+    expect(body.accepted).toBe(2);
+    expect(body.items.map((item: { kind: string }) => item.kind)).toEqual(['compress', 'compress']);
+    expect(body.items[1].status).toBe('skipped');
+    await waitFor(() => !compressor.state().running, { describe: 'the compression to finish' });
+
+    const feed = (await app.inject({ method: 'GET', url: '/native/activity' })).json();
+    expect(feed.items).toEqual([
+      expect.objectContaining({
+        id: body.items[0].id,
+        name: 'clip.mov',
+        status: 'completed',
+        outputPath: path.join(root, 'clip_compressed.mp4'),
+        progress: 100
+      }),
+      expect.objectContaining({
+        name: 'notes.txt',
+        inputPath: notes,
+        status: 'skipped',
+        errorCode: 'NOT_A_VIDEO',
+        error: expect.any(String)
+      })
+    ]);
+    expect(feed.summary).toMatchObject({ total: 2, finished: 2, running: 0, progress: 100 });
+    expect(encodes.map(encode => encode.input)).toEqual([video]);
+  });
+
+  it('answers 409 when an update begins after the guard, from the compressor itself', async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), 'soty native actions '));
+    const video = path.join(root, 'clip.mov');
+    await writeFile(video, 'video');
+    const { app, compressor } = await server();
+    compressor.holdNewTasksForNativeUpdate(true);
+
+    const response = await post(app, { kind: 'compress-trim', paths: [video] });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: 'UPDATE_PENDING' });
+    expect(compressor.state().jobs).toHaveLength(0);
+    expect((await app.inject({ method: 'GET', url: '/native/activity' })).json().items).toEqual([]);
   });
 
   it('accepts a transcription, de-duplicating the paths', async () => {

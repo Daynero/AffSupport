@@ -66,9 +66,10 @@ export function registerNativeActivityRoutes(
         );
         return reply.code(202).send(accepted);
       } catch (error) {
-        // Until the Finder compression profile lands, the compressor refuses with this.
-        if (error instanceof Error && error.message === 'FINDER_COMPRESSION_NOT_READY') {
-          return reply.code(501).send({ error: 'FINDER_COMPRESSION_NOT_READY' });
+        // The guard above is read before the request is handed on; an update that begins in
+        // between is refused by the tool itself, and gets the same answer as the guard.
+        if (error instanceof Error && error.message === 'UPDATE_PENDING') {
+          return reply.code(409).send({ error: 'UPDATE_PENDING' });
         }
         throw error;
       }
