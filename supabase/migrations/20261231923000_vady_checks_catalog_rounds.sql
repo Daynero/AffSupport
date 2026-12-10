@@ -282,7 +282,7 @@ $$;
 create function private.vady_check_catalog_video_not_refreshed()
 returns table(cause_key text, subject_key text, team_id uuid, evidence jsonb, since timestamptz)
 language sql stable security definer set search_path = '' as $$
-  select 'partial:' || coalesce(private.vady_key(job.state), 'no_restitch_job'),
+  select 'partial:' || case when job.state is null then 'no_restitch_job' else private.vady_key(job.state) end,
          'catalog:' || t.catalog_material_id::text,
          t.team_id,
          jsonb_build_object(
