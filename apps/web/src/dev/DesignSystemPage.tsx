@@ -63,6 +63,13 @@ import {
   type UiSize,
   type UiVariant
 } from '../components/ui/index';
+import { useI18n } from '../i18n';
+import { ActivityWidget } from '../widget/ActivityWidget';
+import { WIDGET_DONE, WIDGET_FINISHING, WIDGET_LIST } from '../widget/fixtures';
+/* The widget's sheets are loaded by its own page (widget/widget-entry.css), not by the
+   application's cascade, which every reader downloads; this dev-only page brings them along. */
+import '../styles/hex-glyph.css';
+import '../styles/widget.css';
 
 /**
  * The inventory, on one page (021, T030).
@@ -727,6 +734,9 @@ export default function DesignSystemPage() {
           <Row title="storage meter">
             <StorageMeterDemo />
           </Row>
+          <Row title="activity widget">
+            <ActivityWidgetDemo />
+          </Row>
           <Row title="tooltip">
             <Tooltip label="The first of a group waits; its neighbours do not.">
               <Button variant="outline">Hover me</Button>
@@ -830,6 +840,27 @@ const storageSegments = (scale: number) => [
   { category: 'versions' as const, label: 'Previous versions', bytes: 0.2 * STORAGE_GB * scale },
   { category: 'trash' as const, label: 'Trash', bytes: 0.6 * STORAGE_GB * scale }
 ];
+
+/** The menu-bar widget in its four approved states, from the same fixtures the tests use. */
+function ActivityWidgetDemo() {
+  const { t } = useI18n();
+  const states = [
+    { title: 'list', snapshot: WIDGET_LIST, mode: 'list' as const },
+    { title: 'finishing', snapshot: WIDGET_FINISHING, mode: 'list' as const },
+    { title: 'pill', snapshot: WIDGET_LIST, mode: 'pill' as const },
+    { title: 'done', snapshot: WIDGET_DONE, mode: 'list' as const }
+  ];
+  return (
+    <div className="flex flex-wrap items-start gap-6">
+      {states.map(state => (
+        <figure key={state.title} className="flex flex-col gap-2">
+          <figcaption className="text-caption text-ink-muted">{state.title}</figcaption>
+          <ActivityWidget snapshot={state.snapshot} mode={state.mode} t={t} onAction={() => {}} />
+        </figure>
+      ))}
+    </div>
+  );
+}
 
 function StorageMeterDemo() {
   const [selected, setSelected] = useState<
