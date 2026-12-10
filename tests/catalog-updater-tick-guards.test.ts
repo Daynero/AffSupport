@@ -306,12 +306,14 @@ describe('the per-minute tick', () => {
     expect(answer.status).toBe(200);
     expect(called('service_open_catalog_updater_rounds')).toHaveLength(1);
     expect(called('service_list_catalog_updater_variant_targets')).toHaveLength(1);
+    expect((await answer.json()).value).toMatchObject({ drive: 'available', degradedSteps: [] });
   });
 
   it.each([
     ['the publication scheduler', 'service_mark_due_catalog_publications_unsupported'],
     ['the variant targets', 'service_list_catalog_updater_variant_targets'],
-    ['the reconciliation claim (a statement timeout)', 'service_claim_catalog_reconciliations_v2']
+    ['the reconciliation claim (a statement timeout)', 'service_claim_catalog_reconciliations_v2'],
+    ['the scheduled video sets preparation', 'service_release_catalog_variant_regulars']
   ])('opens the rounds when %s fails', async (_step, name) => {
     answers[name] = failing('57014');
     const answer = await tick();
@@ -319,6 +321,8 @@ describe('the per-minute tick', () => {
     expect(called(name).length).toBeGreaterThan(0);
     expect(called('service_open_catalog_updater_rounds')).toHaveLength(1);
     expect(called('service_claim_catalog_updater_items').length).toBeGreaterThan(0);
+    // 200, yet the answer names what was skipped.
+    expect((await answer.json()).value.degradedSteps).toHaveLength(1);
   });
 
   it('a reconciliation claim answering garbage types does not stop the rounds either', async () => {
@@ -362,7 +366,9 @@ describe('the per-minute tick', () => {
   it('without Drive, the production writer is not run to block due publications as unsupported', async () => {
     env = { ...env, GOOGLE_CLIENT_SECRET: '' };
     delete env.SOTY_ENVIRONMENT; // production: the targeted writer
-    expect((await tick()).status).toBe(200);
+    const answer = await tick();
+    expect(answer.status).toBe(200);
+    expect((await answer.json()).value.drive).toBe('DRIVE_UNAVAILABLE');
     expect(called('service_open_catalog_updater_rounds')).toHaveLength(1);
     for (const never of [
       'service_mark_due_catalog_publications_unsupported',

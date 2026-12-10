@@ -228,6 +228,14 @@ Deno.serve(async request => {
     // catalog-flow 2.7б: a step before the rounds that fails is logged and skipped (tick-guards.ts);
     // it never again keeps every space's rounds from opening.
     const log: TickLog = (message, detail) => console.error(message, detail);
+    // What this tick skipped, in its answer: a failed step no longer turns the answer into a 5xx,
+    // so the body says so (`degradedSteps`, `drive`) for whoever reads the tick's responses.
+    const degradedSteps: string[] = [];
+    const step = <T>(name: string, run: () => Promise<T>, fallback: T, sink: TickLog) =>
+      tickStep(name, run, fallback, (message, detail) => {
+        degradedSteps.push(name);
+        sink(message, detail);
+      });
     let publications: Awaited<ReturnType<typeof runCatalogPublicationScheduler>> | null = null;
     // 057 T102: the jobs of R2 catalogs (their feed, no Drive) on the per-minute pass too: the
     // ten-second lane wakes only for recently due work.
@@ -237,7 +245,7 @@ Deno.serve(async request => {
       catalogFeedStoreFromEnv(key => Deno.env.get(key))
     );
     if (!targetedNativeSheets)
-      publications = await tickStep(
+      publications = await step(
         'publication scheduler',
         () => runCatalogPublicationScheduler({ service, workerId: publicationWorkerId, io: null }),
         null,
@@ -278,7 +286,7 @@ Deno.serve(async request => {
     // Without Drive the targeted scheduler is not run at all: with no writer it would block every
     // due Drive publication as unsupported, which is not true.
     if (targetedNativeSheets && drive)
-      publications = await tickStep(
+      publications = await step(
         'publication scheduler',
         () =>
           runCatalogPublicationScheduler({
@@ -293,7 +301,7 @@ Deno.serve(async request => {
         log
       );
     if (drive)
-      await tickStep(
+      await step(
         'variant targets',
         () => settleCatalogUpdaterVariantTargets(service, driveFor),
         null,
@@ -341,7 +349,7 @@ Deno.serve(async request => {
       // 20261231910000: R2 catalogs too; a database without the function answers Drive's alone.
       // A claim that fails (a timeout, PostgREST, a type drifting) waits for the next tick; the
       // rounds below do not wait on it.
-      const pending = await tickStep(
+      const pending = await step(
         'reconciliation claim',
         () => claimCatalogReconciliations(service, 3),
         [] as unknown[],
@@ -581,7 +589,14 @@ Deno.serve(async request => {
             Number(await rpcValue(service, 'service_open_catalog_updater_rounds', {})) || 0,
           claim: async (limit, leaseSeconds) => {
             // Drive's variant rounds; without Drive they are handed back below, unprepared.
-            if (drive) await prepareScheduledCatalogVideoSets(service, driveFor);
+            // A preparation that fails is logged; the claim and the rounds go on (2.7б).
+            if (drive)
+              await step(
+                'scheduled video sets',
+                () => prepareScheduledCatalogVideoSets(service, driveFor),
+                null,
+                log
+              );
             const rows = await rpcValue(service, 'service_claim_catalog_updater_items', {
               p_worker: workerId,
               p_limit: limit,
@@ -794,7 +809,9 @@ Deno.serve(async request => {
         launchCleanup,
         launchVideoCleanup,
         processOutputCleanup: await processCleanup,
-        uncertainUploads: await uncertainUploads
+        uncertainUploads: await uncertainUploads,
+        drive: driveAccess.available ? 'available' : driveAccess.code,
+        degradedSteps
       });
     } catch (cause) {
       await processCleanup;
