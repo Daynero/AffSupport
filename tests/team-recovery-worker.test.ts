@@ -952,6 +952,56 @@ describe('background recovery worker', () => {
       });
     }
   );
+  it.each([
+    [undefined, 'http://yvvvignywfmbdgkcxtfk.supabase.co/functions/v1/drive-transfer/range'],
+    ['r2', 'http://127.0.0.1:54321/functions/v1/space-storage/agent/source']
+  ])(
+    'production 2026-12-10: a job of storage %s fetches its pictures from %s',
+    async (workspaceStorage, expected) => {
+      const f = await fixture();
+      const sent =
+        workspaceStorage === 'r2'
+          ? 'http://yvvvignywfmbdgkcxtfk.supabase.co/functions/v1/space-storage/agent/source'
+          : expected;
+      const grant = {
+        ticket: 's'.repeat(43),
+        purpose: 'download_range',
+        expiresAt: new Date(Date.now() + 300000).toISOString(),
+        maxRangeBytes: 1024,
+        maxUses: 4
+      };
+      const screens = [
+        { slot: 'start', materialId: JOB, transfer: { transferUrl: sent, grant } },
+        { slot: 'end', materialId: OP, transfer: null }
+      ];
+      f.fetcher.mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        const claimed = brokerClaim();
+        const value =
+          body.action === 'claim'
+            ? {
+                ...claimed,
+                job: {
+                  ...claimed.job,
+                  options: { screens, teamId: TEAM },
+                  ...(workspaceStorage ? { workspaceStorage } : {})
+                }
+              }
+            : { settled: true, executionAllowed: true };
+        return new Response(JSON.stringify({ ok: true, value }));
+      });
+      await f.worker.load();
+      await vi.advanceTimersByTimeAsync(0);
+      await f.worker.idle();
+      expect(vi.mocked(f.process.process).mock.calls[0]![0].options).toMatchObject({
+        teamId: TEAM,
+        screens: [
+          { slot: 'start', materialId: JOB, transfer: { transferUrl: expected, grant } },
+          { slot: 'end', materialId: OP, transfer: null }
+        ]
+      });
+    }
+  );
   it('blocks a rewound accepted checkpoint when the server already reserved execution', async () => {
     const f = await fixture();
     const saved = await f.journal.load();

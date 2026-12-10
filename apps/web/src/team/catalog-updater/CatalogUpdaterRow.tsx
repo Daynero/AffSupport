@@ -23,7 +23,7 @@ import {
 } from './catalogRowActivity';
 import { CatalogIconControls } from './CatalogIconControls';
 import { CatalogIdentity } from './CatalogIdentity';
-import { CatalogProgressRow } from './CatalogProgressRow';
+import { CatalogProgressRow, catalogRestitchCount } from './CatalogProgressRow';
 import { CatalogRowPublicationNote } from './CatalogRowPublicationNote';
 import { CatalogRowStage } from './CatalogRowStage';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
@@ -60,7 +60,7 @@ export interface CatalogRowContext {
   onReveal?: (row: CatalogRegistryRow) => void;
   /** Everything a row opens, run or stops — the dialog owns the windows. */
   open: (
-    what: 'configure' | 'history' | 'rename' | 'videoVariations' | 'publication' | 'videoCatalogs',
+    what: 'configure' | 'history' | 'rename' | 'publication' | 'videoCatalogs',
     row: CatalogRegistryRow
   ) => void;
   run: (row: CatalogRegistryRow) => void;
@@ -123,7 +123,6 @@ export function CatalogUpdaterRow({
     configure: () => ctx.open('configure', row),
     history: () => ctx.open('history', row),
     rename: () => ctx.open('rename', row),
-    videoVariations: () => ctx.open('videoVariations', row),
     publication: () => ctx.open('publication', row),
     videoCatalogs: () => ctx.open('videoCatalogs', row),
     run: () => ctx.run(row),
@@ -342,8 +341,10 @@ export function CatalogUpdaterRow({
                     ? t('catalogComputerSilent')
                     : (nextTry ??
                       // «Waiting its turn» only before the round has started anything.
+                      // Not while it re-stitches: the count says what it does.
                       (activity.stop === 'round' &&
-                      (!row.updateStage || row.updateStage === 'preparing')
+                      (!row.updateStage || row.updateStage === 'preparing') &&
+                      !catalogRestitchCount(row)
                         ? t('catalogWorkQueued')
                         : null))
               }
@@ -574,7 +575,6 @@ export function CatalogUpdaterRow({
               teamId={ctx.teamId}
               permissions={ctx.permissions}
               lockedReason={runningLock}
-              onVideoVariations={ctx.mayRun ? actions.videoVariations : undefined}
               onPublication={ctx.mayRun ? actions.publication : undefined}
               onChanged={actions.reload}
               onRename={ctx.permissions.edit ? actions.rename : undefined}

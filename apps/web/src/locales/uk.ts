@@ -118,9 +118,6 @@ export const uk: Record<keyof typeof en, string> = {
     'Каталог створено з порожніми відеополями; підготовка відео та публікація виконуються окремо.',
   catalogVideoGenerationCanceled: 'Створення відео скасовано. Створений каталог збережено.',
   catalogVideoResume: 'Продовжити створення каталогу',
-  catalogVideoCreateVariations: 'Створити варіації відео',
-  catalogVideoVariationsReady:
-    'Усі {total} відео готові. Для публікації в каталозі потрібне окреме підтверджене оновлення.',
   catalogVideoCancel: 'Скасувати створення відео',
   catalogVideoCountFuture:
     'Використовується, коли перезашивку ввімкнено. Поточний запуск зберігає свою кількість відео.',
@@ -3233,6 +3230,8 @@ export const uk: Record<keyof typeof en, string> = {
   catalogDeliveryUncertainHint:
     'Запис таблиці ще не підтверджено. Автоматично перевіряємо, що збережено; повторний запуск заблокований, щоб не застосувати зміни двічі.',
   catalogRunPreparingVideo: 'Готуємо відео для заміни…',
+  catalogRestitchingVideos: 'Перезашиваємо відео',
+  catalogRestitchingVideosCount: 'Перезашиваємо відео · {ready} з {total}',
   catalogSpareVideoReady: 'Відео готове до наступного оновлення',
   catalogRunVideoOnUpdate:
     'Відео перешивається під час оновлення, приблизно 10 хв. Комп’ютер із Soty має не засинати',

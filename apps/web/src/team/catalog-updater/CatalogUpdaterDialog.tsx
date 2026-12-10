@@ -295,7 +295,6 @@ function CatalogUpdaterDialogScope({
     setRenameOpen(true);
   };
   const [expandedCatalogId, setExpandedCatalogId] = useState<string | null>(null);
-  const [videoVariationsRow, setVideoVariationsRow] = useState<CatalogRegistryRow | null>(null);
   const [publicationCatalogId, setPublicationCatalogId] = useState<string | null>(null);
   const [historyCatalogId, setHistoryCatalogId] = useState<string | null>(null);
   /* The video a catalog was made from, and its other catalogs (070, T057). */
@@ -584,7 +583,6 @@ function CatalogUpdaterDialogScope({
       if (what === 'configure') setExpandedCatalogId(row.catalogId);
       else if (what === 'history') setHistoryCatalogId(row.catalogId);
       else if (what === 'rename') openRename(row);
-      else if (what === 'videoVariations') setVideoVariationsRow(row);
       else if (what === 'publication') setPublicationCatalogId(row.catalogId);
       else setVideoCatalogsRow(row);
     },
@@ -753,13 +751,11 @@ function CatalogUpdaterDialogScope({
         setRenameRow={setRenameRow}
         setReplaceVideoCatalogId={setReplaceVideoCatalogId}
         setVideoCatalogsRow={setVideoCatalogsRow}
-        setVideoVariationsRow={setVideoVariationsRow}
         teamId={teamId}
         updateNow={updateNow}
         clockOffsetMs={updater.offsetMs}
         videoCatalogsRow={videoCatalogsRow}
         videoR2={videoR2}
-        videoVariationsRow={videoVariationsRow}
       />
       <CatalogUpdaterBulkBar
         selected={liveSelected.length}

@@ -5286,3 +5286,40 @@ fragment (the one marked `20261231850000`) with the original single line
 and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
 package. Profiles already seeded keep their value; the key left in settings snapshots is read by
 nothing once the seam is back.
+
+## 20261231870000 — a hidden file is never a picture of a re-stitch pool
+
+Replaces `private.restitch_image_ok(text,bigint,text,text)` with one more condition: the name's last
+path part must not start with a dot (`._*` AppleDouble from an unpacked zip's `__MACOSX` folder,
+`.DS_Store`). Signature, `immutable`, search_path and grants are unchanged; no index or generated
+column uses it. Undo: run the function as `20261029100000_restitch_sources.sql` defines it (section 3)
+as `create or replace`, then the same `revoke`. Not advised: such files join the pools again and a
+variation that draws one fails with RESTITCH_SCREEN_FETCH_FAILED. Nothing is stored differently.
+
+## 20261231880000 — a round's dead or orphaned re-stitch set is closed; a round waiting on one ends «failed»
+
+Adds `private.catalog_r2_round_set_failed(uuid)`, `private.catalog_open_round_started_at(uuid)` and
+`private.close_catalog_r2_round_sets()`, and patches one fragment each (marker `20261231880000`) of
+`private.claim_catalog_updater_items(text,integer,integer)` (calls the closer right after
+`private.close_unreachable_catalog_rounds()`) and `private.queue_catalog_r2_round_sets(uuid)` (a set
+with a variation out of attempts that was not made for the open round counts as stale). Each tick the
+closer cancels a round's set in the making that has a failed variation or whose round has ended; the
+round a failed set was made for ends «failed» with the run's error code (else PROCESS_FAILED), the
+catalog's last error is set and the updater item's round is cleared; an open round whose set came from
+an earlier round gets a fresh one. The migration runs the closer once on apply. Undo: remove the lines
+marked `20261231880000` from both bodies (restoring `queue_catalog_r2_round_sets`' original
+`and wanted.variant_count = variant_set.variant_count))` line) and run them as `create or replace`,
+then drop the three functions. Not advised: a round waits for a dead set for good again («чекає
+черги»), and every later round re-attaches to it. Rounds already closed stay «failed»; cancelled sets
+keep their files as files of the space; rows in `private.settle_row_failures` with scope
+`catalog_r2_round_set_failed` may be deleted.
+
+## 20261231890000 — the catalog manager says how many of a round's re-stitched videos are ready
+
+Patches two fragments of `public.list_team_catalog_manager_snapshot(uuid)` (marker
+`20261231890000`): a `left join lateral … r` over the catalog's R2 round re-stitch sets in the
+making, and `restitch_round` {ready, total} added to each catalog row (absent without such sets).
+Reads only; nothing is written. Undo: remove the lateral join marked `20261231890000` and the
+`||jsonb_strip_nulls(jsonb_build_object('restitch_round',r.progress))` after
+`catalog_manager_runtime(…)`, and run the body as `create or replace`. A web that reads the key then
+falls back to the stages it showed before.
