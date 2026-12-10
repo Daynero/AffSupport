@@ -5286,3 +5286,19 @@ fragment (the one marked `20261231850000`) with the original single line
 and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
 package. Profiles already seeded keep their value; the key left in settings snapshots is read by
 nothing once the seam is back.
+
+## 20261231920000 — Vady: the detector's tables, its pass, statuses and read-only views
+
+Adds `private.vady_classes`, `public.vady_findings`, `public.vady_finding_subjects`,
+`private.vady_events`, `private.vady_runs`, `private.vady_settings` (all under forced row security,
+no policy, no grant), the functions `private.vady_fingerprint`, `vady_apply`, `vady_heal_class`,
+`vady_run_checks`, `vady_mark_notified`, `vady_set_status`, the view
+`private.vady_pending_notifications` and the SELECT-only views `public.analytics_vady_findings`,
+`_finding_subjects`, `_events`, `_runs`, `_classes` (granted to `wishly_analytics_ro` alone). Nothing
+that existed is changed and no product code reads any of it, so there is nothing to undo for the
+product. To stop the detector, unschedule the two jobs of 20261231921000; the tables may stay.
+Removing it altogether (only after 20261231922000 and 20261231921000 are undone): drop the five
+`analytics_vady_*` views, `private.vady_pending_notifications`, the six functions, then the tables
+`vady_finding_subjects`, `vady_events`, `vady_findings`, `vady_runs`, `vady_settings`,
+`vady_classes` in that order. Findings, statuses and the journal are lost with them; the
+attachment-cleanup inventory (`private.task_cleanup_coverage_verified()`) stays true either way.
