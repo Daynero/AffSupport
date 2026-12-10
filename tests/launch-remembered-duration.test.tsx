@@ -49,7 +49,9 @@ const renderCatalogs = (onClose = vi.fn()) =>
     />
   );
 const openDuration = () => {
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  // «Перезашити» is remembered the moment it is ticked, so a later form may open with it on.
+  const restitch = screen.getByRole('checkbox', { name: 'Restitch' }) as HTMLInputElement;
+  if (!restitch.checked) fireEvent.click(restitch);
   return screen.getByText(/Stitch duration/u);
 };
 

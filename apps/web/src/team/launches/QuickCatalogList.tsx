@@ -154,7 +154,14 @@ export function QuickCatalogList({
                             more: item.total - 1
                           })
                         : item.names[0]
-                      : t('quickCatalogBatchTitle', { count: item.total })}
+                      : item.ready > 0
+                        ? // Ready, yet nothing to name it by: every catalog it made was deleted.
+                          `${t('quickCatalogBatchTitle', { count: item.total })} · ${t(
+                            item.ready > 1
+                              ? 'quickCatalogBatchDeletedMany'
+                              : 'quickCatalogBatchDeleted'
+                          )}`
+                        : t('quickCatalogBatchTitle', { count: item.total })}
                   </span>
                   <span className="text-caption text-ink-muted">
                     {item.names.length
