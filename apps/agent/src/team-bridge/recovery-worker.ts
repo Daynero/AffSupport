@@ -13,6 +13,7 @@ import {
   usablePrep,
   RECOVERY_BUDGET,
   RECOVERY_PREUPLOAD_FAILURE_CODES,
+  RECOVERY_RUN_FAILURE_CODES,
   TEAM_RECOVERY_CLAIM_STORE_VERSION,
   TEAM_RECOVERY_PROTOCOL_VERSION,
   RESTITCH_CONTRACT_VERSION,
@@ -141,16 +142,52 @@ function text(value: unknown): string {
   if (typeof value !== 'string') throw new Error('INVALID_RESPONSE');
   return value;
 }
-function activeClaim(
-  value: unknown,
-  registration: RecoveryRegistration
-): {
+/**
+ * How a run of a held job ended on this computer, kept with the job (`ended`) until the server
+ * has settled it. A field of its own: a build from before it reads the job as it always did,
+ * where an unknown `failureCode` would have made the whole job unreadable to it.
+ */
+interface EndedRun {
+  code: string;
+  /** The bridge proved that nothing was uploaded (`uploadStarted: false` on its failure). */
+  beforeUpload: boolean;
+  /** This server does not take the code: the job is settled without it. */
+  unreported?: boolean;
+}
+const FAILURE_CODE = /^[A-Z][A-Z0-9_]{1,63}$/u;
+/**
+ * The failure of a run the bridge had begun; null for anything else (a refusal to run at all, a
+ * failure nothing classified), which is left to the handling it always had.
+ */
+function endedRun(error: unknown): EndedRun | null {
+  if (!(error instanceof Error) || !FAILURE_CODE.test(error.message)) return null;
+  const uploadStarted = (error as { uploadStarted?: unknown }).uploadStarted;
+  return typeof uploadStarted === 'boolean'
+    ? { code: error.message, beforeUpload: !uploadStarted }
+    : null;
+}
+/**
+ * Ends of a run that are not about the run: the worker's own handling owns them (an uncertain
+ * result is settled, never given up; a computer too old, a paused space and a refused request
+ * park or pause the delegation and say so to the server).
+ */
+const RUN_ENDS_HELD = new Set([
+  'PROCESS_RESULT_UNCERTAIN',
+  'AGENT_UPDATE_REQUIRED',
+  'SPACE_BLOCKED',
+  'INVALID_INPUT'
+]);
+interface HeldClaim {
   request: TeamProcessRequest;
   jobId: string;
   leaseToken: string;
   credential: string;
+  /** Where the run reads and writes: decides who can close a run this computer gave up. */
+  storage: 'r2' | 'drive';
   failureCode?: string;
-} | null {
+  ended?: EndedRun;
+}
+function activeClaim(value: unknown, registration: RecoveryRegistration): HeldClaim | null {
   if (
     !isRecord(value) ||
     !isRecord(value.job) ||
@@ -187,11 +224,32 @@ function activeClaim(
     job.workspaceStorage === 'r2'
       ? { transferUrl: root + 'space-storage/agent/source', cloudBaseUrl: root + 'space-storage' }
       : { transferUrl: root + 'drive-transfer/range', cloudBaseUrl: root + 'drive-ops' };
+  // Anything but a whole record is read as «not known»: the job is then settled as one whose
+  // end this computer does not know, which is always safe.
+  const ended =
+    isRecord(value.ended) &&
+    typeof value.ended.code === 'string' &&
+    FAILURE_CODE.test(value.ended.code) &&
+    typeof value.ended.beforeUpload === 'boolean'
+      ? {
+          code: value.ended.code,
+          beforeUpload: value.ended.beforeUpload,
+          ...(value.ended.unreported === true ? { unreported: true } : {})
+        }
+      : undefined;
+  const failureCode =
+    typeof value.failureCode === 'string'
+      ? value.failureCode
+      : ended?.beforeUpload && !ended.unreported && RECOVERY_RUN_FAILURE_CODES.includes(ended.code)
+        ? ended.code
+        : undefined;
   return {
     jobId: job.jobId,
     leaseToken: job.leaseToken,
     credential: value.operationCredential,
-    ...(typeof value.failureCode === 'string' ? { failureCode: value.failureCode } : {}),
+    storage: job.workspaceStorage === 'r2' ? 'r2' : 'drive',
+    ...(failureCode ? { failureCode } : {}),
+    ...(ended ? { ended } : {}),
     request: {
       operationId: job.operationId,
       toolId: 'restitch',
@@ -447,12 +505,22 @@ export class TeamRecoveryWorker {
       }
       return this.#enrollmentReceipt(pending[0], pending[1]);
     }
+    // Six spaces a computer — spaces, not records. The count used to add up registrations,
+    // setups and confirmations in flight, so the space being set up again took a place of its
+    // own (its registration is the one this setup replaces), and a setup just confirmed took
+    // two for its two minutes. A computer with six spaces could renew none of them: the page's
+    // own repair of a space was refused for good (beta 2026-12-10, «enroll» answered 409).
+    const otherSpaces = new Set<string>();
+    for (const row of this.#registrations) otherSpaces.add(row.teamId);
+    for (const item of this.#enrollments.values()) otherSpaces.add(item.teamId);
+    for (const item of this.#redeeming) otherSpaces.add(item.teamId);
+    otherSpaces.delete(teamId);
     if (
       !this.#loaded ||
       !UUID.test(teamId) ||
       !actorId ||
       !UUID.test(actorId) ||
-      this.#registrations.length + this.#enrollments.size + this.#settingUp >= 6
+      otherSpaces.size >= 6
     )
       throw new Error('WRONG_STATE');
     const id = randomUUID();
@@ -786,7 +854,8 @@ export class TeamRecoveryWorker {
     for (const r of registrations) await this.#markRetiring(r);
     for (const r of registrations) {
       await this.#running.get(r.delegationId);
-      await this.#retire(r);
+      // Asked for by a person (or by the setup that replaces it): now, not after the pause.
+      await this.#retire(r, true);
     }
     return { disabled: true };
   }
@@ -860,17 +929,34 @@ export class TeamRecoveryWorker {
     );
     this.#recordRetirement(r, r.revocationConfirmed ? 'pending_local_cleanup' : 'pending_server');
   }
-  #retire(r: RecoveryRegistration): Promise<void> {
+  /**
+   * `asked`: a person withdrew the space («Налаштувати заново», switching background work off)
+   * or a new setup replaces it. That does not wait out a pause the worker set itself — after a
+   * refused key the pause is an hour, and the space stayed «retiring» that long, refusing the
+   * very setup the person had just asked for (beta 2026-12-10). A pause the server asked for
+   * (Retry-After) still holds.
+   */
+  #retire(r: RecoveryRegistration, asked = false): Promise<void> {
     const running = this.#retirements.get(r.delegationId);
-    if (running) return running;
-    const task = this.#retireNow(r).finally(() => this.#retirements.delete(r.delegationId));
+    if (running && !asked) return running;
+    // One withdrawal at a time; an asked one follows the one in flight, which may have only
+    // put itself off.
+    const task: Promise<void> = (
+      running
+        ? running.catch(() => undefined).then(() => this.#retireNow(r, true))
+        : this.#retireNow(r, asked)
+    ).finally(() => {
+      if (this.#retirements.get(r.delegationId) === task) this.#retirements.delete(r.delegationId);
+    });
     this.#retirements.set(r.delegationId, task);
     return task;
   }
-  async #retireNow(r: RecoveryRegistration) {
+  async #retireNow(r: RecoveryRegistration, asked: boolean) {
     if (!this.#registrations.includes(r)) return;
     await this.#markRetiring(r);
-    const floor = (this.#retryNotBefore.get(r.delegationId) ?? 0) - this.#now();
+    const floor =
+      ((asked ? this.#serverRetryNotBefore : this.#retryNotBefore).get(r.delegationId) ?? 0) -
+      this.#now();
     if (floor > 0) {
       this.#schedule(r, floor);
       return;
@@ -1340,6 +1426,111 @@ export class TeamRecoveryWorker {
     }
   }
   /**
+   * Gives up the job this computer holds without the server's settle, and goes on to the next
+   * claim. Only where the settle can never come while the job is kept:
+   *
+   * - the server refused the job's own key (AUTH_REQUIRED). The key lives five minutes from the
+   *   claim and from each heartbeat, so a run that stopped and was not closed on the server in
+   *   that time left a key no request can use any more. The worker took the refusal for the
+   *   delegation's: «needs setup», the same refused settle once an hour, for good, and nothing
+   *   claimed for the space again (beta and production, 2026-12-10). A delegation the server
+   *   really refuses says so at the next rotation or claim, as it always did;
+   * - the run ended in failure on this computer in an R2 space and the server still holds it
+   *   open. Nothing there closes a run while its computer keeps the job: it is closed, and the
+   *   job put back, by this member's next claim once the lease has lapsed (two minutes).
+   *
+   * Nothing is run again here: the job is dropped, never handed to the bridge a second time.
+   */
+  async #releaseHeld(
+    r: RecoveryRegistration,
+    secrets: RecoverySecrets,
+    held: HeldClaim,
+    requestId: string,
+    code: string
+  ) {
+    secrets.active = null;
+    await this.#secrets.write(r.account, secrets);
+    this.#retryNotBefore.delete(r.delegationId);
+    this.#serverRetryNotBefore.delete(r.delegationId);
+    this.#failures.delete(r.delegationId);
+    this.options.record?.('recovery_claim_released', {
+      team_id: r.teamId,
+      error_code: code,
+      request_id: requestId,
+      delegation_id: r.delegationId,
+      operation_id: held.request.operationId
+    });
+    await this.#checkpoint(r, requestId, held.request.operationId, 'settled', null, code);
+  }
+  /**
+   * Asks the server to settle the job this computer holds, and records what came of it:
+   * `settled`, `pending` (asked again after a probe's pause, as before), `released` (see
+   * #releaseHeld) or `stopped` (this registration is no longer the current one).
+   */
+  async #settleHeld(
+    r: RecoveryRegistration,
+    secrets: RecoverySecrets,
+    held: HeldClaim,
+    requestId: string
+  ): Promise<'settled' | 'pending' | 'released' | 'stopped'> {
+    const ask = (failureCode?: string) =>
+      this.#call(r.endpoint, 'settle', held.credential, {
+        operationId: held.request.operationId,
+        jobId: held.jobId,
+        leaseToken: held.leaseToken,
+        ...(failureCode ? { failureCode } : {})
+      });
+    let settled: Record<string, unknown>;
+    try {
+      try {
+        settled = await ask(held.failureCode);
+      } catch (error) {
+        // A server from before RECOVERY_RUN_FAILURE_CODES refuses the code as INVALID_INPUT,
+        // and the worker parks a space on that answer. The job is settled without the code.
+        if (
+          !held.ended ||
+          held.failureCode !== held.ended.code ||
+          !(error instanceof RecoveryRequestError) ||
+          error.message !== 'INVALID_INPUT'
+        )
+          throw error;
+        held.ended = { ...held.ended, unreported: true };
+        held.failureCode = undefined;
+        secrets.active = { ...secrets.active, ended: held.ended };
+        await this.#secrets.write(r.account, secrets);
+        settled = await ask();
+      }
+    } catch (error) {
+      if (!(error instanceof RecoveryRequestError) || error.message !== 'AUTH_REQUIRED')
+        throw error;
+      if (!(await this.#checkIdentity(r))) return 'stopped';
+      await this.#releaseHeld(r, secrets, held, requestId, 'AUTH_REQUIRED');
+      return 'released';
+    }
+    if (!(await this.#checkIdentity(r))) return 'stopped';
+    if (settled.pending === true) {
+      if (held.ended && held.storage === 'r2') {
+        await this.#releaseHeld(r, secrets, held, requestId, held.ended.code);
+        return 'released';
+      }
+      await this.#checkpoint(
+        r,
+        requestId,
+        held.request.operationId,
+        'blocked',
+        'checkpoint_unavailable'
+      );
+      this.#schedule(r, RECOVERY_BUDGET.probeMs);
+      return 'pending';
+    }
+    secrets.active = null;
+    await this.#secrets.write(r.account, secrets);
+    this.#retryNotBefore.delete(r.delegationId);
+    this.#serverRetryNotBefore.delete(r.delegationId);
+    await this.#checkpoint(r, requestId, held.request.operationId, 'settled');
+    return 'settled';
+  }
+  /**
    * This computer no longer holds the space's handle, while the server may still hold the
    * delegation as live (production 2026-11-24: the handle stopped decrypting after the computer
    * went down; every read was retried as a busy store for good, and «Soty не бере це завдання»
@@ -1499,29 +1690,13 @@ export class TeamRecoveryWorker {
         // A prior process may have uploaded before its reply was lost. Never rerun it.
         const active = activeClaim(secrets.active, r);
         if (!active) throw new Error('INVALID_RESPONSE');
-        const settled = await this.#call(r.endpoint, 'settle', active.credential, {
-          operationId: active.request.operationId,
-          jobId: active.jobId,
-          leaseToken: active.leaseToken,
-          ...(active.failureCode ? { failureCode: active.failureCode } : {})
-        });
-        if (!(await this.#checkIdentity(r))) return;
-        if (settled.pending === true) {
-          await this.#checkpoint(
-            r,
-            requestId,
-            active.request.operationId,
-            'blocked',
-            'checkpoint_unavailable'
-          );
-          this.#schedule(r, RECOVERY_BUDGET.probeMs);
+        const outcome = await this.#settleHeld(r, secrets, active, requestId);
+        if (outcome === 'stopped' || outcome === 'pending') return;
+        if (outcome === 'released') {
+          // The idle pace: the server's own spacing of claims, and time for a lease to lapse.
+          this.#schedule(r, RECOVERY_BUDGET.claimMs);
           return;
         }
-        secrets.active = null;
-        await this.#secrets.write(r.account, secrets);
-        this.#retryNotBefore.delete(r.delegationId);
-        this.#serverRetryNotBefore.delete(r.delegationId);
-        await this.#checkpoint(r, requestId, active.request.operationId, 'settled');
       }
       if (this.options.process.busy()) {
         this.#schedule(r, RECOVERY_BUDGET.claimMs);
@@ -1709,10 +1884,20 @@ export class TeamRecoveryWorker {
       await this.#secrets.write(r.account, secrets);
       await this.#checkpoint(r, requestId, active.request.operationId, 'accepted');
       if (!(await this.#checkIdentity(r))) return;
-      await this.#call(r.endpoint, 'checkpoint', active.credential, {
-        operationId: active.request.operationId,
-        jobId: active.jobId
-      });
+      try {
+        await this.#call(r.endpoint, 'checkpoint', active.credential, {
+          operationId: active.request.operationId,
+          jobId: active.jobId
+        });
+      } catch (error) {
+        // The key of a job that has not begun, refused: about that job, as at its settle.
+        if (!(error instanceof RecoveryRequestError) || error.message !== 'AUTH_REQUIRED')
+          throw error;
+        if (!(await this.#checkIdentity(r))) return;
+        await this.#releaseHeld(r, secrets, active, requestId, 'AUTH_REQUIRED');
+        this.#schedule(r, RECOVERY_BUDGET.claimMs);
+        return;
+      }
       if (!(await this.#checkIdentity(r))) return;
       await this.#checkpoint(r, requestId, active.request.operationId, 'running');
       if (!(await this.#checkIdentity(r))) return;
@@ -1763,49 +1948,51 @@ export class TeamRecoveryWorker {
         await this.options.process.process(active.request);
       } catch (error) {
         const code = error instanceof Error ? error.message : '';
-        if (!RECOVERY_PREUPLOAD_FAILURE_CODES.some(known => known === code))
-          throw asDriveRefusal(error);
-        // process() has awaited delegate/transfer cleanup. Persist the classified
-        // pre-upload outcome before reporting, so a lost reply never reruns it.
-        active.failureCode = code;
-        secrets.active = { ...value, failureCode: code };
-        await this.#secrets.write(r.account, secrets);
+        if (RECOVERY_PREUPLOAD_FAILURE_CODES.some(known => known === code)) {
+          // process() has awaited delegate/transfer cleanup. Persist the classified
+          // pre-upload outcome before reporting, so a lost reply never reruns it.
+          active.failureCode = code;
+          secrets.active = { ...value, failureCode: code };
+          await this.#secrets.write(r.account, secrets);
+        } else {
+          // Any other failure used to be thrown from here with the run still open on the
+          // server: the job was kept, its settle answered «pending» until the key lapsed, and
+          // the space's background work stopped for good (beta and production, 2026-12-10, one
+          // 503 from the storage). The bridge has awaited the run, its cleanup and the upload's
+          // quiescence, so the run is over on this computer. What it leaves to do:
+          // - a failure of the video itself, before any upload: said to the server, which
+          //   closes the run with that code (RECOVERY_RUN_FAILURE_CODES);
+          // - anything else in an R2 space: the job is given up once the server has been
+          //   asked (#settleHeld), and comes back without spending one of its attempts;
+          // - on Drive an upload that began may have left a file only the server can look
+          //   for: settled as before, until the server has decided or the key lapses.
+          const ended = this.#closed || !this.#isCurrent(r) ? null : endedRun(error);
+          const reported =
+            ended?.beforeUpload === true && RECOVERY_RUN_FAILURE_CODES.includes(ended.code);
+          if (!ended || RUN_ENDS_HELD.has(ended.code) || !(reported || active.storage === 'r2'))
+            throw asDriveRefusal(error);
+          active.ended = ended;
+          if (reported) active.failureCode = ended.code;
+          secrets.active = { ...value, ended };
+          await this.#secrets.write(r.account, secrets);
+        }
       } finally {
         clearInterval(heartbeat);
         if (heartbeatRetry) clearTimeout(heartbeatRetry);
         watchdog.close();
       }
       if (!(await this.#checkIdentity(r))) return;
-      const settled = await this.#call(r.endpoint, 'settle', active.credential, {
-        operationId: active.request.operationId,
-        jobId: active.jobId,
-        leaseToken: active.leaseToken,
-        ...(active.failureCode ? { failureCode: active.failureCode } : {})
-      });
-      if (!(await this.#checkIdentity(r))) return;
-      if (settled.pending === true) {
-        await this.#checkpoint(
-          r,
-          requestId,
-          active.request.operationId,
-          'blocked',
-          'checkpoint_unavailable'
-        );
-        this.#schedule(r, RECOVERY_BUDGET.probeMs);
-        return;
-      }
-      secrets.active = null;
-      await this.#secrets.write(r.account, secrets);
-      this.#retryNotBefore.delete(r.delegationId);
-      this.#serverRetryNotBefore.delete(r.delegationId);
-      await this.#checkpoint(r, requestId, active.request.operationId, 'settled');
+      const outcome = await this.#settleHeld(r, secrets, active, requestId);
+      if (outcome === 'stopped' || outcome === 'pending') return;
       this.#failures.delete(r.delegationId);
       // Work that was done is followed by the next piece at once; work that could not even
-      // begin (a picture that would not load) keeps the idle pace, so a queue of jobs that
-      // all fail the same way is not run through in a burst.
+      // begin (a picture that would not load), failed or was given up keeps the idle pace, so
+      // a queue of jobs that all fail the same way is not run through in a burst.
       this.#schedule(
         r,
-        active.failureCode ? RECOVERY_BUDGET.claimMs : claimDelayAfterWorkMs(Date.now() - claimedAt)
+        active.failureCode || active.ended || outcome === 'released'
+          ? RECOVERY_BUDGET.claimMs
+          : claimDelayAfterWorkMs(Date.now() - claimedAt)
       );
     } catch (error) {
       if (this.#closed || !this.#registrations.includes(r)) return;
