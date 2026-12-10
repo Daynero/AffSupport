@@ -5343,3 +5343,12 @@ Adds `private.unclaimed_creation_video_origins()`,
 `select cron.unschedule(jobid) from cron.job where jobname = 'soty-space-creation-unclaimed-videos';`
 then drop the two functions. Creations already closed stay `canceled`. Without the job a creation
 with re-stitching that no computer takes waits without end again.
+
+## 20261231939500 — the same rule for launches and quick catalogs
+
+Redefines `private.unclaimed_creation_video_origins()` to answer `{standalone,quick,launch}`. This
+reverses the decision of 2026-12-07 recorded in 20261230670000 (a launch's and a quick catalog's
+videos wait for their computer up to a week). Undo, which restores that decision:
+`create or replace function private.unclaimed_creation_video_origins() returns text[] language sql stable set search_path = '' as $$ select array['standalone']::text[] $$;`
+Launches already stopped stay `interrupted` with AGENT_REQUIRED and can be retried; quick-catalog
+rows already ended stay `failed`.
