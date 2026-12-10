@@ -340,6 +340,15 @@ export function QuickCatalogs({
   const [remembered] = useState(() => readQuickCatalogSettings(teamId, actorId, defaults));
   /** The batch settings the person set themselves; only these are remembered. */
   const chosen = useRef<QuickCatalogSettings>({ ...remembered });
+  /**
+   * A setting is kept the moment it changes, as the duration always was: kept only on
+   * «Згенерувати», a count changed and then canceled was lost while the duration stayed
+   * (1.8.2 QA). «Скасувати» only closes the window.
+   */
+  const choose = (change: QuickCatalogSettings) => {
+    Object.assign(chosen.current, change);
+    rememberQuickCatalogSettings(teamId, actorId, defaults, chosen.current);
+  };
   const defaultCount = Math.min(
     remembered.productCount ?? defaults?.productCount ?? 100,
     countMax.max
@@ -664,7 +673,6 @@ export function QuickCatalogs({
         };
       });
       frozen.current = { key: crypto.randomUUID(), rows: requestRows };
-      rememberQuickCatalogSettings(teamId, actorId, defaults, chosen.current);
       setSentNames({
         key: frozen.current.key,
         names: rows.flatMap((row, index) => (filled(row) ? [previewNames[index] ?? null] : []))
@@ -731,7 +739,7 @@ export function QuickCatalogs({
   }
 
   const closeWindow = () => onClose({ unsent: attempt === null });
-  /** Forget the attempt and return to the (still filled) form. */
+  /** Forget the attempt and return to the (still filled) form, where a refused batch is fixed. */
   function discardAttempt() {
     // A batch opened from the list is not the one this browser remembers.
     if (localStorage.getItem(storageKey) === currentAttempt.current)
@@ -741,6 +749,17 @@ export function QuickCatalogs({
     setMissing(false);
     setReceipt(null);
     setAttempt(null);
+  }
+
+  /**
+   * «Новий пакет»: a clean form. The finished batch's links and videos stayed in it, to be
+   * removed by hand before the next one (1.8.2 QA); the settings stay, they are remembered.
+   */
+  function startNew() {
+    discardAttempt();
+    setRows([blank(productCount)]);
+    setChecked(false);
+    setVariationText(null);
   }
 
   /** A row's link to the clipboard; the button says copied, or that it could not. */
@@ -908,7 +927,7 @@ export function QuickCatalogs({
               {t('quickCatalogClose')}
             </Button>
             {terminal && (
-              <Button variant="primary" onClick={discardAttempt}>
+              <Button variant="primary" onClick={startNew}>
                 {t('quickCatalogNew')}
               </Button>
             )}
@@ -993,6 +1012,9 @@ export function QuickCatalogs({
                   const movedOn = (reached.get(rowKey) ?? 0) > 0.04;
                   const status = quickRowStatus(row, state, waitsComputer, movedOn);
                   const editingName = rename !== null && rename.id === row.catalogId;
+                  // Ready with no name: its catalog was deleted for good, and the server's
+                  // LEFT JOIN finds nothing to name or link (1.8.2 QA).
+                  const deleted = state === 'ready' && !row.name;
                   const name =
                     state === 'ready'
                       ? row.name
@@ -1015,6 +1037,12 @@ export function QuickCatalogs({
                     >
                       <span className="quick-catalog-row-title">
                         <strong>{t('quickCatalogRowTitle', { number: row.ordinal })}</strong>
+                        {deleted && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-ink-muted">{t('quickCatalogDeleted')}</span>
+                          </>
+                        )}
                         {name && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -1082,7 +1110,7 @@ export function QuickCatalogs({
                               {t('cancel')}
                             </Button>
                           </form>
-                        ) : state === 'ready' && row.url ? (
+                        ) : state === 'ready' && row.url && !deleted ? (
                           // A feed a browser only downloads: pressed, it is copied, as a launch's
                           // result fields are, and stays green (owner, 2026-12-05).
                           <Button
@@ -1118,7 +1146,7 @@ export function QuickCatalogs({
                         )}
                       </div>
                       <div className="quick-catalog-row-actions">
-                        {state === 'ready' && row.url && !editingName && (
+                        {state === 'ready' && row.url && !deleted && !editingName && (
                           <>
                             <IconButton
                               size="sm"
@@ -1389,7 +1417,7 @@ export function QuickCatalogs({
                     onChange={event => {
                       const text = clampedCountText(event.currentTarget.value, countMax.max);
                       setCountText(text);
-                      if (Number(text) >= 1) chosen.current.productCount = Number(text);
+                      if (Number(text) >= 1) choose({ productCount: Number(text) });
                     }}
                   />
                 </FormField>
@@ -1399,7 +1427,7 @@ export function QuickCatalogs({
                     checked={restitch}
                     onChange={value => {
                       setRestitch(value);
-                      chosen.current.restitch = value;
+                      choose({ restitch: value });
                     }}
                   />
                   {restitch && (
@@ -1426,7 +1454,7 @@ export function QuickCatalogs({
                             value <= variationLimit
                           ) {
                             setVariationCount(value);
-                            chosen.current.variationCount = value;
+                            choose({ variationCount: value });
                           }
                         }}
                         onBlur={() => {
@@ -1435,7 +1463,7 @@ export function QuickCatalogs({
                             setVariationCount(minVariations);
                             // Cleared is a choice too: the batch's memory must not bring the
                             // earlier number back next time.
-                            chosen.current.variationCount = 1;
+                            choose({ variationCount: 1 });
                           }
                           setVariationText(null);
                         }}
@@ -1475,7 +1503,7 @@ export function QuickCatalogs({
                   value={duration}
                   onChange={value => {
                     setDuration(value);
-                    chosen.current.duration = value;
+                    choose({ duration: value });
                     rememberedDuration.save(value);
                   }}
                   disabled={busy}

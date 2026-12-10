@@ -813,3 +813,113 @@ it('says whether a closed quick form had sent anything, so Explorer can take the
   fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
   expect(onClose).toHaveBeenCalledExactlyOnceWith({ unsent: false });
 });
+
+it('keeps the batch settings the moment they change: «Cancel» only closes (1.8.2 QA)', () => {
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
+    target: { value: '40' }
+  });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Restitch' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  cleanup();
+  renderCatalogs();
+  expect(
+    (screen.getByRole('textbox', { name: 'Products in catalog' }) as HTMLInputElement).value
+  ).toBe('40');
+  expect((screen.getByRole('checkbox', { name: 'Restitch' }) as HTMLInputElement).checked).toBe(
+    true
+  );
+});
+
+it('«New batch» opens a clean form, the settings kept (1.8.2 QA)', async () => {
+  const finished = {
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      {
+        ordinal: 1,
+        catalogId: 'c0790000-0000-4000-8000-0000000000c1',
+        state: 'ready',
+        name: 'A_v1_catalog',
+        url: 'https://catalog.example.invalid/a.xlsx',
+        errorCode: null
+      }
+    ]
+  };
+  api.submit.mockResolvedValue(finished);
+  api.read.mockResolvedValue(finished);
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Products in catalog' }), {
+    target: { value: '40' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'New batch' }));
+  expect((screen.getByRole('textbox', { name: 'Tracking link 1' }) as HTMLInputElement).value).toBe(
+    ''
+  );
+  expect(screen.getByRole('button', { name: 'Generate' })).toBeTruthy();
+  expect(
+    (screen.getByRole('textbox', { name: 'Products in catalog' }) as HTMLInputElement).value
+  ).toBe('40');
+});
+
+it('a ready row whose catalog was deleted for good says so, with no name, feed or rename', async () => {
+  rememberSpaceBackend(TEAM, 'r2');
+  localStorage.setItem(storageKey, KEY);
+  api.read.mockResolvedValue({
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      {
+        ordinal: 1,
+        catalogId: 'c0790000-0000-4000-8000-0000000000c1',
+        state: 'ready',
+        name: null,
+        url: null,
+        errorCode: null
+      }
+    ]
+  });
+  render(
+    <QuickCatalogs teamId={TEAM} actorId={ACTOR} defaults={undefined} canRename onClose={vi.fn()} />
+  );
+  expect(await screen.findByText('Catalog deleted')).toBeTruthy();
+  expect(screen.getByText('Catalog 1')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Rename/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+  rememberSpaceBackend(TEAM, 'drive');
+});
+
+it('a batch whose ready catalogs were all deleted says so in the list (1.8.2 QA)', async () => {
+  const batch = (id: string, names: string[], total: number, ready: number) => ({
+    id: `c0790000-0000-4000-8000-0000000000${id}`,
+    attemptKey: `c0790000-0000-4000-8000-0000000001${id}`,
+    createdAt: '2026-12-02T10:00:00Z',
+    total,
+    ready,
+    failed: total - ready,
+    active: 0,
+    names
+  });
+  api.list.mockResolvedValue({
+    items: [
+      batch('d1', [], 1, 1),
+      batch('d2', [], 3, 3),
+      batch('d3', [], 1, 0),
+      batch('d4', ['TR 84_v1_catalog'], 2, 2)
+    ],
+    next: null
+  });
+  render(<QuickCatalogList teamId={TEAM} actorId={ACTOR} epoch={0} onOpen={vi.fn()} />);
+  expect(await screen.findByText('Quick catalogs · 1 · catalog deleted')).toBeTruthy();
+  expect(screen.getByText('Quick catalogs · 3 · catalogs deleted')).toBeTruthy();
+  // Nothing was made, so nothing was deleted; a batch still holding one is named by it.
+  expect(screen.getAllByText('Quick catalogs · 1')).toHaveLength(1);
+  expect(screen.getByText('TR 84_v1_catalog and 1 more')).toBeTruthy();
+});
