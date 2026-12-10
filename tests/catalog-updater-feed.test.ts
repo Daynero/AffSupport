@@ -555,7 +555,8 @@ describe('an update of a feed catalog', () => {
     expect(begin.became.snapshot._catalogPublicIds).toEqual(written.map(row => row[ID_COLUMN]));
     const title = PRODUCT_CATALOG_TEMPLATE.findIndex(column => column.key === 'title');
     const titles = written.map(row => row[title]);
-    expect(new Set(titles).size).toBe(5);
+    // The two new names stand with the rows they were drawn for: creative 1's, then creative 0's.
+    expect(titles).toEqual(['Polo', 'Polo', 'Name 2', 'Polo', 'Name 1']);
     expect((begin.became.snapshot.rows as { title: string }[]).map(row => row.title)).toEqual(
       titles
     );
