@@ -1,0 +1,224 @@
+import { fromAbsolute } from '@internationalized/date';
+import { isLaunchTimezone, type LaunchDraft } from '@video-compressor/shared';
+import { resolveCatalogPublicationDraft } from './catalogPublicationDraft';
+import { PRODUCT_COUNT_DEFAULT } from './limits';
+
+/*
+ * A member's own catalog settings in a space (1.8.2 feedback: in a team the catalog settings
+ * overwrote one another, and everyone wanted their own): the product count and the «add video
+ * later» time. Kept in this browser under the user and the space, never sent as a change to the
+ * space: the space's defaults stay the shared standard, these are laid over them for this person.
+ */
+
+const PREFIX = 'soty.catalog-preference.v1:';
+/** The stitch duration remembered before these (duration-preference.ts); cleared with them. */
+const DURATION_PREFIX = 'soty.catalog-restitch-duration.v1:';
+
+export type CatalogPreferenceKind = 'count' | 'publication';
+
+export function catalogPreferenceKey(
+  kind: CatalogPreferenceKind,
+  userId: string | null | undefined,
+  teamId: string
+): string | null {
+  return userId ? `${PREFIX}${kind}:${userId}:${teamId}` : null;
+}
+
+function readJson(key: string | null): unknown {
+  if (!key) return null;
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
+  } catch {
+    // Corrupt or blocked storage means the space's own settings, never a refused dialog.
+    return null;
+  }
+}
+
+function writeJson(key: string | null, value: unknown): void {
+  if (!key) return;
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Not remembered: the next form starts from the space's settings.
+  }
+}
+
+/** Every remembered catalog setting of every account: on sign-out, so the next one starts clean. */
+export function clearCatalogPreferences(): void {
+  try {
+    const doomed: string[] = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(PREFIX) || key?.startsWith(DURATION_PREFIX)) doomed.push(key);
+    }
+    for (const key of doomed) localStorage.removeItem(key);
+  } catch {
+    // Nothing remembered, nothing to forget.
+  }
+}
+
+/* ---------------------------------------------------------------- product count */
+
+const positiveCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+
+export function readRememberedProductCount(key: string | null): number | null {
+  const value = readJson(key);
+  return positiveCount(value) ? value : null;
+}
+
+export function saveRememberedProductCount(key: string | null, count: number): void {
+  if (positiveCount(count)) writeJson(key, count);
+}
+
+/**
+ * Where a catalog's product count starts: the catalog being made again keeps its own; a new one
+ * beside the video's catalogs takes the last of them; otherwise what this person used last;
+ * otherwise the standing default.
+ */
+export function initialProductCount(input: {
+  replaces?: number | null;
+  lastOfVideo?: number | null;
+  remembered?: number | null;
+}): number {
+  return (
+    (positiveCount(input.replaces) ? input.replaces : null) ??
+    (positiveCount(input.lastOfVideo) ? input.lastOfVideo : null) ??
+    (positiveCount(input.remembered) ? input.remembered : null) ??
+    PRODUCT_COUNT_DEFAULT
+  );
+}
+
+/* ---------------------------------------------------------------- «add video later» time */
+
+/** The time of day and zone, and whether «later» was on. The day itself is never kept. */
+export interface RememberedPublication {
+  delayed: boolean;
+  time: string;
+  zone: string;
+}
+
+const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/u;
+
+function parsePublication(value: unknown): RememberedPublication | null {
+  if (!value || typeof value !== 'object') return null;
+  const { delayed, time, zone } = value as Record<string, unknown>;
+  return typeof delayed === 'boolean' &&
+    typeof time === 'string' &&
+    TIME.test(time) &&
+    typeof zone === 'string' &&
+    isLaunchTimezone(zone)
+    ? { delayed, time, zone }
+    : null;
+}
+
+export function readRememberedPublication(key: string | null): RememberedPublication | null {
+  return parsePublication(readJson(key));
+}
+
+export function saveRememberedPublication(key: string | null, value: RememberedPublication): void {
+  const parsed = parsePublication(value);
+  if (parsed) writeJson(key, parsed);
+}
+
+/** Today in the zone, or tomorrow when that time of day has already come there. */
+export function rememberedPublicationDay(time: string, zone: string, now = Date.now()): string {
+  let current = fromAbsolute(now, zone);
+  const clock = `${String(current.hour).padStart(2, '0')}:${String(current.minute).padStart(2, '0')}`;
+  if (time <= clock) current = current.add({ days: 1 });
+  return `${current.year}-${String(current.month).padStart(2, '0')}-${String(current.day).padStart(2, '0')}`;
+}
+
+/** The schedule a new form starts with; null when nothing usable is remembered. */
+export function rememberedPublicationDraft(
+  remembered: RememberedPublication | null,
+  now = Date.now()
+): { delayed: boolean; date: string; time: string; zone: string } | null {
+  if (!remembered) return null;
+  try {
+    return {
+      delayed: remembered.delayed,
+      // Also when «later» is off: switching it on then keeps the remembered time.
+      date: rememberedPublicationDay(remembered.time, remembered.zone, now),
+      time: remembered.time,
+      zone: remembered.zone
+    };
+  } catch {
+    return null;
+  }
+}
+
+/* ---------------------------------------------------------------- launches */
+
+export interface RememberedCatalog {
+  count: number | null;
+  publication: RememberedPublication | null;
+}
+
+/**
+ * A launch draft's catalog with what this person used last laid over the space's or offer's
+ * defaults, as `withRememberedDuration` does for the stitch duration. A draft without a
+ * catalog, or nothing remembered, is returned unchanged.
+ */
+export function withRememberedCatalog<T extends LaunchDraft>(
+  draft: T,
+  remembered: RememberedCatalog,
+  now = Date.now()
+): T {
+  if (!draft.catalog || (!remembered.count && !remembered.publication)) return draft;
+  const catalog = { ...draft.catalog };
+  if (remembered.count) catalog.productCount = remembered.count;
+  const schedule = rememberedPublicationDraft(remembered.publication, now);
+  if (schedule) {
+    let publication: NonNullable<LaunchDraft['catalog']>['videoPublication'] | null = null;
+    if (!schedule.delayed) publication = { mode: 'immediate' };
+    else {
+      const localDateTime = `${schedule.date}T${schedule.time}`;
+      try {
+        const resolved = resolveCatalogPublicationDraft(
+          { localDateTime, timeZone: schedule.zone },
+          now
+        );
+        publication =
+          resolved.kind === 'resolved'
+            ? resolved.publication
+            : // A repeated hour: the form asks which one, as for a time typed there.
+              {
+                mode: 'scheduled',
+                localDateTime,
+                timeZone: schedule.zone,
+                resolvedOffset: '',
+                dueAt: ''
+              };
+      } catch {
+        // A time that does not exist that day: the space's own setting stays.
+      }
+    }
+    if (publication) {
+      catalog.catalogVideoProtocolVersion = 1;
+      catalog.videoVariationCount = catalog.videoVariationCount ?? 1;
+      catalog.videoPublication = publication;
+    }
+  }
+  return { ...draft, catalog };
+}
+
+/** What a launch's publication field now says, to remember; null for an unfinished time. */
+export function publicationToRemember(
+  publication: NonNullable<LaunchDraft['catalog']>['videoPublication'],
+  previous: RememberedPublication | null,
+  fallbackZone: string
+): RememberedPublication | null {
+  if (publication?.mode === 'scheduled') {
+    const time = publication.localDateTime.split('T')[1] ?? '';
+    return TIME.test(time) && isLaunchTimezone(publication.timeZone)
+      ? { delayed: true, time, zone: publication.timeZone }
+      : null;
+  }
+  return {
+    delayed: false,
+    time: previous?.time ?? '12:00',
+    zone: previous?.zone ?? fallbackZone
+  };
+}

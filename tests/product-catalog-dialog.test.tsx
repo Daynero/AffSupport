@@ -2377,3 +2377,63 @@ describe('catalog assembly once every video is ready (1.4.3)', () => {
     expect(screen.getByRole('button', { name: 'Cancel video generation' })).toBeTruthy();
   });
 });
+
+// 1.8.2 feedback: in a team the catalog settings overwrote one another. The count and the
+// «add video later» time are each person's own in a space.
+describe('the person’s own catalog settings', () => {
+  const ownKey = (kind: string, user = preferenceUserId) =>
+    `soty.catalog-preference.v1:${kind}:${user}:${TEAM_ID}`;
+  const countField = () =>
+    screen.getByRole('textbox', { name: /^Products(?: · Required)?$/ }) as HTMLInputElement;
+
+  it('starts from the count this person used last, and remembers what they type', async () => {
+    localStorage.setItem(ownKey('count'), '35');
+    renderDialog(dialogClient());
+    expect(countField().value).toBe('35');
+    fireEvent.change(countField(), { target: { value: '60' } });
+    expect(localStorage.getItem(ownKey('count'))).toBe('60');
+    // Another member of the space keeps their own.
+    expect(localStorage.getItem(ownKey('count', 'catalog-user-b'))).toBeNull();
+  });
+
+  it('a catalog made again keeps its own count over the remembered one', async () => {
+    localStorage.setItem(ownKey('count'), '35');
+    renderDialog(dialogClient(), { replaces: catalog });
+    expect(countField().value).toBe(String(catalog.productCount));
+  });
+
+  it('a new variation takes the video’s last count over the remembered one', async () => {
+    localStorage.setItem(ownKey('count'), '35');
+    render(
+      wrap(
+        <CreateProductCatalogDialog
+          teamId={TEAM_ID}
+          video={VIDEO}
+          initialCount={70}
+          client={dialogClient()}
+          onClose={vi.fn()}
+        />
+      )
+    );
+    expect(countField().value).toBe('70');
+  });
+
+  it('opens «later» at the time used last, today or tomorrow, and remembers a change', async () => {
+    localStorage.setItem(
+      ownKey('publication'),
+      JSON.stringify({ delayed: true, time: '23:59', zone: 'UTC' })
+    );
+    renderDialog(dialogClient({ createProductCatalogVideo: vi.fn() } as Partial<DialogClient>));
+    expect(
+      (screen.getByRole('switch', { name: 'Schedule the video link' }) as HTMLInputElement).checked
+    ).toBe(true);
+    expect((screen.getByLabelText('Time') as HTMLInputElement).value).toBe('23:59');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('switch', { name: 'Schedule the video link' }));
+    expect(JSON.parse(localStorage.getItem(ownKey('publication'))!)).toEqual({
+      delayed: false,
+      time: '23:59',
+      zone: 'UTC'
+    });
+  });
+});

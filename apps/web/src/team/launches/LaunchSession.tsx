@@ -67,6 +67,8 @@ import {
   useDurationPreference,
   withRememberedDuration
 } from '../product-catalog/useDurationPreference';
+import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
+import { withRememberedCatalog } from '../product-catalog/catalogPreferences';
 import { newLaunchDraft } from './launchDraftDefaults';
 import { withSeedCreatives, type LaunchSeedCreatives } from './launchSeed';
 import { mergeLaunchOverrides, useLaunchOverrides } from './useLaunchOverrides';
@@ -182,6 +184,7 @@ export function LaunchSession({
   const draft = useLaunchDraft(detail, initialSeed);
   const progressScroll = useLaunchProgressScroll();
   const rememberedDuration = useDurationPreference(teamId);
+  const rememberedCatalog = useRememberedCatalog(teamId);
   const latestProgressDetail = useRef(detail);
   latestProgressDetail.current = detail;
   const generationClick = useRef(false);
@@ -465,7 +468,11 @@ export function LaunchSession({
     config: draft.config,
     workspace: defaults,
     existing: detail !== null,
-    shape: values => withRememberedDuration(values, rememberedDuration.read()),
+    shape: values =>
+      withRememberedCatalog(
+        withRememberedDuration(values, rememberedDuration.read()),
+        rememberedCatalog.read()
+      ),
     disabled: !editable || inputLocked || historical || Boolean(defaultsConflict),
     buyers,
     onApply: next => draft.setConfig(next)
@@ -557,13 +564,22 @@ export function LaunchSession({
     initial.current = true;
     // A space with no saved defaults profile still starts from what the user chose last for the
     // stitch duration (1.8.2): `defaults` is null there, and the form used to keep the built-in 30-40.
+    // The product count and «later» time likewise (1.8.2): what this person used last, over
+    // the space's defaults.
     const remembered = rememberedDuration.read();
-    if (!detail && (defaults || remembered)) {
-      const blank = withRememberedDuration(
-        defaults
-          ? applyProfileValues(newLaunchDraft(), resolvedLaunchDefaults(defaults))
-          : newLaunchDraft(),
-        remembered
+    const rememberedValues = rememberedCatalog.read();
+    if (
+      !detail &&
+      (defaults || remembered || rememberedValues.count || rememberedValues.publication)
+    ) {
+      const blank = withRememberedCatalog(
+        withRememberedDuration(
+          defaults
+            ? applyProfileValues(newLaunchDraft(), resolvedLaunchDefaults(defaults))
+            : newLaunchDraft(),
+          remembered
+        ),
+        rememberedValues
       );
       if (blank.buyerId && !buyers.some(buyer => buyer.id === blank.buyerId)) {
         delete blank.buyerId;

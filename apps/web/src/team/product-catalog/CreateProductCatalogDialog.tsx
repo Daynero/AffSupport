@@ -66,13 +66,7 @@ import { CatalogVideoR2Toggle } from './CatalogVideoR2Toggle';
 import { parseTeamRoute } from '../routes';
 import { plannedCatalogName, usableNameSnapshot, type CatalogNameTemplate } from './catalogName';
 import type { CatalogNameSnapshot } from '../../api/team';
-import {
-  PRODUCT_COUNT_DEFAULT,
-  SOURCE_LINK_MAX,
-  clampedCountText,
-  validateProductCount,
-  validateWebLink
-} from './limits';
+import { SOURCE_LINK_MAX, clampedCountText, validateProductCount, validateWebLink } from './limits';
 import { useProductCountMax } from './useProductCountMax';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import {
@@ -80,6 +74,15 @@ import {
   readCatalogDurationPreference,
   saveCatalogDurationPreference
 } from './duration-preference';
+import {
+  catalogPreferenceKey,
+  initialProductCount,
+  readRememberedProductCount,
+  readRememberedPublication,
+  rememberedPublicationDraft,
+  saveRememberedProductCount,
+  saveRememberedPublication
+} from './catalogPreferences';
 import { ProductCatalogProgress } from './ProductCatalogProgress';
 import { CatalogRestitchProgress } from './CatalogRestitchProgress';
 import { SPACE_VARIANTS_UNREACHABLE, useSpaceCatalogVariantRunner } from './spaceCatalogVariants';
@@ -350,7 +353,11 @@ export function CreateProductCatalogDialog({
   const { revision: workspaceRevision, updaterRevision } = useTeam();
   const agent = useOptionalAgent();
   const nativeTerminals = useRef('');
-  const preferenceKey = catalogDurationPreferenceKey(useOptionalAuth()?.user?.id ?? null, teamId);
+  const userId = useOptionalAuth()?.user?.id ?? null;
+  const preferenceKey = catalogDurationPreferenceKey(userId, teamId);
+  // This person's own product count and «later» time in this space (1.8.2).
+  const countKey = catalogPreferenceKey('count', userId, teamId);
+  const publicationKey = catalogPreferenceKey('publication', userId, teamId);
   const durationPreference = useRef<{
     key: string | null;
     value: RestitchDurationValue | null;
@@ -367,7 +374,13 @@ export function CreateProductCatalogDialog({
   const countMax = useProductCountMax(teamId);
   const [count, setCount] = useState(() =>
     clampedCountText(
-      String(replaces?.productCount ?? initialCount ?? PRODUCT_COUNT_DEFAULT),
+      String(
+        initialProductCount({
+          replaces: replaces?.productCount,
+          lastOfVideo: initialCount,
+          remembered: readRememberedProductCount(countKey)
+        })
+      ),
       countMax.max
     )
   );
@@ -380,13 +393,29 @@ export function CreateProductCatalogDialog({
   // 050: copy the catalog video to R2; off unless ticked, applied from the next update on.
   const [copyVideoToR2, setCopyVideoToR2] = useState(false);
   const videoProtocol = Boolean(client.createProductCatalogVideo);
-  const [videoDraft, setVideoDraft] = useState<CatalogCreationVideoDraft>({
+  const [videoDraft, setVideoDraft] = useState<CatalogCreationVideoDraft>(() => ({
     variationCount: '1',
-    delayed: false,
-    date: '',
-    time: '12:00',
-    zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Kyiv'
-  });
+    // The time and zone used last; the day is today, or tomorrow once that time has passed.
+    ...(rememberedPublicationDraft(readRememberedPublication(publicationKey)) ?? {
+      delayed: false,
+      date: '',
+      time: '12:00',
+      zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Kyiv'
+    })
+  }));
+  const changeVideoDraft = (next: CatalogCreationVideoDraft) => {
+    setVideoDraft(next);
+    if (
+      next.delayed !== videoDraft.delayed ||
+      next.time !== videoDraft.time ||
+      next.zone !== videoDraft.zone
+    )
+      saveRememberedPublication(publicationKey, {
+        delayed: next.delayed,
+        time: next.time,
+        zone: next.zone
+      });
+  };
   const [videoPending, setVideoPending] = useState<CatalogVideoPreparingResult | null>(null);
   const videoPendingRef = useRef<CatalogVideoPreparingResult | null>(null);
   videoPendingRef.current = videoPending;
@@ -1452,7 +1481,11 @@ export function CreateProductCatalogDialog({
                 disabled={busy}
                 invalid={countError}
                 aria-describedby={`${countId}-hint`}
-                onChange={event => setCount(clampedCountText(event.target.value, countMax.max))}
+                onChange={event => {
+                  const next = clampedCountText(event.target.value, countMax.max);
+                  setCount(next);
+                  saveRememberedProductCount(countKey, Number(next));
+                }}
                 onBlur={() => setTouched(current => ({ ...current, count: true }))}
               />
               <span id={`${countId}-hint`} className="sr-only">
@@ -1464,7 +1497,7 @@ export function CreateProductCatalogDialog({
           {videoProtocol && (
             <CatalogCreationVideoFields
               value={videoDraft}
-              onChange={setVideoDraft}
+              onChange={changeVideoDraft}
               restitch={restitch}
               productCount={productTotal}
               disabled={busy}
