@@ -4932,7 +4932,6 @@ re-create the function; to narrow the check back, first `update private.catalog_
 unstarted_requeues=8 where unstarted_requeues>8`. Nothing stored
 needs to go back: a requeued variant is an ordinary queued one.
 
-
 ## 20261230620000 — a scheduled round no longer waits hours for a sleeping computer
 
 Adds `private.catalog_variant_round_snapshots.video_deferred_at`, the function
@@ -5286,3 +5285,18 @@ fragment (the one marked `20261231850000`) with the original single line
 and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
 package. Profiles already seeded keep their value; the key left in settings snapshots is read by
 nothing once the seam is back.
+
+## 20261231970000 — a held video link is said in the catalog manager's row
+
+Patches three fragments of `private.catalog_registry_video_publication(uuid,uuid)` (marked
+`20261231970000`): `waiting_for_videos` is false for a held policy; the job join also takes the
+current job of a held policy (`j.state = 'held'`, same revision); the filter also passes a held
+policy whose target `catalog_publication_target_observation` does not call `unavailable`. Other
+answers are unchanged. md5 of `pg_get_functiondef` before: `d9a23d6e4368aad3151bacd9fb5eac18`, after:
+`1463c5eca1a651f11d5d1177c0055522` (replay of the full chain on a disposable database, 2026-12-10;
+production's body was not readable from the read-only role). Undo: put back the three original fragments —
+`'waiting_for_videos', coalesce(`, `and j.state not in ('published', 'superseded', 'held')` and
+`and (p.mode = 'scheduled' or j.state in ('blocked', 'unknown'))` — and run the body as
+`create or replace`, or re-run section 4 of `20261224230000`. Not advised: a held link is then
+again invisible in the manager. The web reads the held row as it reads any timeless row; an older
+web shows nothing for it.
