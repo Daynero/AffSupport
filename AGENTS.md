@@ -68,6 +68,7 @@ npm run analytics -- audit      [--period ...] [--as-of <iso>] [--write] [--json
 npm run analytics -- investigate <email|installation_id|run_id|flow_id|attempt_id> [--period ... (default 30d)] [--as-of <iso>] [--json]
 npm run analytics -- journal <email|installation_id|agent_instance_id> [--period ... (default 30d)] [--as-of <iso>] [--limit N] [--json]
 npm run analytics -- startup <local-native-startup.json> [--period ...] [--as-of <iso>] [--json]
+npm run analytics -- vady       [--approved] [--status new|approved|later|in_progress|fixed|ignored] [--id <uuid>] [--json]
 ```
 
 Default period is `7d`. `--days N` gives a rolling N-day window and overrides
@@ -105,6 +106,11 @@ means no client emits that event today — treat it as unknown, never as zero.
 | Why does a user's Soty link drop / not reconnect?         | `connection` (losses, recovery p50/p95, reasons, coverage), then `journey <email>`                  |
 | Що не так у user@x? / What is wrong for this user?        | `investigate <email> --json` → `data.findings` (fact / hypothesis / insufficient, `code_locations`) |
 | Що записав агент на комп'ютері користувача?               | `journal <email\|installation_id\|agent_instance_id> --json` → `data.records`                       |
+| Які вади знайшов детектор? Що сказано фіксити?            | `vady --json` → `data.findings`, `data.detector`; `vady --approved --json`; `vady --id <uuid>`      |
+
+### Vady — the detector of silent failures
+
+`npm run analytics -- vady --json` shows what the detector in the database found (a pass every 5 minutes, `private.vady_run_checks`): each finding is a class and a cause with its subjects (`catalog:<id>` …), counts, status and `notify_reason` (who is still to be told). `data.detector` is the last pass — when `silent` is true the list is stale, not clean; `status: "unsupported"` means the database has no detector, never «nothing wrong». `--approved` is what the owner told agents to fix, `--status <s>` one status (cleared findings included), `--id <uuid>` one finding with every subject and its journal. The command only reads; a status changes through `private.vady_set_status` (the owner from any to any; an agent only approved → in_progress → fixed with a commit, and `VADY_STATUS_CHANGED` when the owner changed his mind). A new check is one SQL function `private.vady_check_<name>()` and one row in `private.vady_classes` — the contract is at the top of `supabase/migrations/20261231920000_vady_foundation.sql`.
 
 ### Global white-image pool
 
