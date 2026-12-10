@@ -5286,3 +5286,12 @@ fragment (the one marked `20261231850000`) with the original single line
 and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
 package. Profiles already seeded keep their value; the key left in settings snapshots is read by
 nothing once the seam is back.
+
+## 20261231980000 — a launch editor can ask whether another person saved its settings meanwhile
+
+Adds one read-only function, `public.get_launch_draft_other_writers(uuid,uuid,text)`, executable by
+`authenticated` only. It reads `public.team_launch_requests` ('draft-save' rows of the launch after
+the given version, by an actor other than the caller) and returns `{others: boolean}`; it writes no
+rows and changes no other function. Undo:
+`drop function public.get_launch_draft_other_writers(uuid,uuid,text);`. A web build that calls it
+treats a missing function as «no one else» and keeps saving, without the one-line field note.

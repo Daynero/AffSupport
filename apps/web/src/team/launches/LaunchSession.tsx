@@ -108,6 +108,19 @@ function sameNotes(left: LaunchDraft['notes'], right: LaunchDraft['notes']): boo
   return launchValuesEqual(left ?? [], right ?? []);
 }
 
+/** Fields the editor draws in a row of their own, where a one-line note can sit. */
+const LAUNCH_ROW_FIELDS = new Set([
+  'agentRowId',
+  'offerId',
+  'buyerId',
+  'originalUrl',
+  'budgets',
+  'campaignCount',
+  'adsCount',
+  'maxBudget',
+  'minBudget',
+  'age'
+]);
 /** The editor label of each field a parse or preview refusal can name. */
 const LAUNCH_FIELD_LABELS: Record<string, TranslationKey> = {
   agentRowId: 'launchesAccount',
@@ -193,7 +206,35 @@ export function LaunchSession({
 }) {
   const { t } = useI18n();
   const toasts = useOptionalToasts();
-  const draft = useLaunchDraft(detail, initialSeed);
+  /* Fields another person also changed while this editor held edits: the value on screen was
+     kept and saved over theirs, and the field says so in one line until it changes again.
+     The same person's other tab or earlier save is never mentioned (1.8.2, owner). */
+  const [keptOverOthers, setKeptOverOthers] = useState<Record<string, unknown>>({});
+  const draft = useLaunchDraft(detail, initialSeed, (clashes, latest, from, kept) => {
+    if (!from) return;
+    void Promise.resolve()
+      .then(() => launchApi.draftOtherWriters(teamId, latest.id, from))
+      .then(others => {
+        if (!others || !inputAuthority.current.mounted) return;
+        setKeptOverOthers(current => {
+          const next = { ...current };
+          for (const key of clashes) next[key] = (kept as Record<string, unknown>)[key];
+          return next;
+        });
+      })
+      .catch(() => undefined);
+  });
+  // A note belongs to the launch it was said about.
+  useEffect(() => setKeptOverOthers({}), [detail?.id]);
+  const keptFields = new Set(
+    Object.keys(keptOverOthers).filter(key =>
+      launchValuesEqual((draft.config as Record<string, unknown>)[key], keptOverOthers[key])
+    )
+  );
+  // Fields the editor draws without a row of their own are named in one line under the form.
+  const keptElsewhere = [...keptFields].filter(
+    key => !LAUNCH_ROW_FIELDS.has(key) && LAUNCH_FIELD_LABELS[key]
+  );
   const progressScroll = useLaunchProgressScroll();
   const rememberedDuration = useDurationPreference(teamId);
   const rememberedCatalog = useRememberedCatalog(teamId);
@@ -1931,6 +1972,13 @@ export function LaunchSession({
           {t('launchesSourceChanged')}
         </p>
       )}
+      {keptElsewhere.length > 0 && (
+        <p role="status" className="m-0 text-caption text-ink-muted">
+          {t('launchesFieldsKeptOverOther', {
+            fields: [...new Set(keptElsewhere.map(key => t(LAUNCH_FIELD_LABELS[key]!)))].join(', ')
+          })}
+        </p>
+      )}
       {!showProgress && generationRetryActions}
       {saveIntent.current && (
         <Button color="neutral" disabled={working} onClick={() => void run(save)}>
@@ -2232,6 +2280,7 @@ export function LaunchSession({
             onUploadBusyChange={setUploading}
             submitted={submitted}
             submitAttempt={submitAttempt}
+            keptFields={keptFields}
             sources={draft.sources}
             onChange={patch => {
               if (

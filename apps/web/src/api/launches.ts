@@ -682,6 +682,23 @@ export const launchApi = {
     throwRpc(error);
     return mutation(data);
   },
+  /**
+   * Whether anyone but this person saved the launch's settings after `afterVersion`; null when
+   * the server cannot say (an older backend). Only used to word a merge, never to block a save.
+   */
+  async draftOtherWriters(teamId: string, id: string, afterVersion: string) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('get_launch_draft_other_writers', {
+        p_team: teamId,
+        p_launch: id,
+        p_after_version: afterVersion
+      })
+    );
+    if (error) return null;
+    return typeof data === 'object' && data !== null && 'others' in data
+      ? (data as { others: unknown }).others === true
+      : null;
+  },
   async copy(
     teamId: string,
     id: string,

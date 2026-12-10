@@ -14,7 +14,19 @@ import { withSeedCreatives, type LaunchSeedCreatives } from './launchSeed';
  * is unsaved and autosave keeps the launch as a draft at once. With the creative as the
  * baseline, closing the editor without touching anything else lost the launch.
  */
-export function useLaunchDraft(detail: LaunchDetail | null, seed?: LaunchSeedCreatives | null) {
+export function useLaunchDraft(
+  detail: LaunchDetail | null,
+  seed?: LaunchSeedCreatives | null,
+  /** Fields this editor and a newer saved draft both changed; `from` is the version it knew. */
+  onClash?: (
+    clashes: string[],
+    latest: LaunchDetail,
+    from: string | null,
+    kept: LaunchDraft
+  ) => void
+) {
+  const clashHandler = useRef(onClash);
+  clashHandler.current = onClash;
   const [blank] = useState<LaunchDraft>(() => detail?.draft ?? newLaunchDraft());
   const [config, setConfig] = useState<LaunchDraft>(() =>
     detail ? detail.draft : withSeedCreatives(blank, seed?.materials, seed?.kind)
@@ -23,6 +35,8 @@ export function useLaunchDraft(detail: LaunchDetail | null, seed?: LaunchSeedCre
     detail?.expectedSourceSnapshot ?? null
   );
   const [baseVersion, setBaseVersion] = useState(detail?.version ?? null);
+  const knownVersion = useRef(baseVersion);
+  knownVersion.current = baseVersion;
   const saved = useRef({
     config: blank,
     sources: detail?.expectedSourceSnapshot ?? null
@@ -113,8 +127,11 @@ export function useLaunchDraft(detail: LaunchDetail | null, seed?: LaunchSeedCre
       config: latest.draft,
       sources: latest.expectedSourceSnapshot
     });
+    const from = knownVersion.current;
     saved.current = { config: latest.draft, sources: latest.expectedSourceSnapshot };
     current.current = { config: merged.config, sources: merged.sources };
+    knownVersion.current = latest.version;
+    if (merged.clashes.length) clashHandler.current?.(merged.clashes, latest, from, merged.config);
     setConfig(merged.config);
     setSources(merged.sources);
     setBaseVersion(latest.version);

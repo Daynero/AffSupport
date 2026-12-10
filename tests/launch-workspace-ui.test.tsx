@@ -42,6 +42,7 @@ const seams = vi.hoisted(() => ({
   history: vi.fn(),
   save: vi.fn(),
   saveWorkingCopy: vi.fn(),
+  draftOtherWriters: vi.fn(),
   generate: vi.fn(),
   selection: vi.fn(),
   refreshSources: vi.fn(),
@@ -99,6 +100,7 @@ vi.mock('../apps/web/src/api/team', () => ({
     history: seams.history,
     save: seams.save,
     saveWorkingCopy: seams.saveWorkingCopy,
+    draftOtherWriters: seams.draftOtherWriters,
     generate: seams.generate,
     archiveWarning: seams.archiveWarning,
     archive: seams.archive,
@@ -149,8 +151,10 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
     onChange,
     disabled,
     accountAssignment,
-    sourceNotice
+    sourceNotice,
+    keptFields
   }: {
+    keptFields?: ReadonlySet<string>;
     accountAssignment?: React.ReactNode;
     sourceNotice?: React.ReactNode;
     config: {
@@ -178,6 +182,7 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
         {sourceNotice}
         {config.originalUrl}
         <span>Age: {config.age}</span>
+        {keptFields?.has('age') && <span>Age kept over another person</span>}
         <span>Date: {config.launchDate}</span>
         <span>Max budget: {config.maxBudget}</span>
         <span>
@@ -306,6 +311,7 @@ function resetSeams() {
   seams.history.mockReset();
   seams.save.mockReset();
   seams.saveWorkingCopy.mockReset().mockResolvedValue({ id: LAUNCH, version: '2' });
+  seams.draftOtherWriters.mockReset().mockResolvedValue(null);
   seams.generate.mockReset();
   seams.selection.mockReset().mockResolvedValue(null);
   seams.list.mockReset().mockResolvedValue({ items: [], nextCursor: null });
@@ -1518,6 +1524,36 @@ it('saves edits to a copied launch whose version an RK assignment moved, without
   await waitFor(() => expect(window.location.search).not.toContain('launch='));
   expect(seams.saveWorkingCopy).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['another person', true, true],
+  ['the same person in another tab', false, false]
+])(
+  'keeps the value on screen when %s changed the same field, and says so only for another person',
+  async (_who, others, said) => {
+    seams.edit = true;
+    seams.draftOtherWriters.mockResolvedValue(others);
+    const original = detail('SYNTHETIC_FIELD_CLASH_URL');
+    seams.detail.mockResolvedValueOnce(original).mockResolvedValue({
+      ...original,
+      version: '2',
+      draft: { ...original.draft, age: 40 }
+    });
+    const view = render(<LaunchSpace teamId={TEAM} query={query} />);
+    await screen.findByText('Age: 45');
+    fireEvent.click(screen.getByRole('button', { name: 'Age 50' }));
+    seams.revision++;
+    view.rerender(<LaunchSpace teamId={TEAM} query={query} />);
+    await waitFor(() => expect(seams.draftOtherWriters).toHaveBeenCalledWith(TEAM, LAUNCH, '1'));
+    expect(screen.getByText('Age: 50')).toBeTruthy();
+    if (said) expect(await screen.findByText('Age kept over another person')).toBeTruthy();
+    else {
+      await act(async () => undefined);
+      expect(screen.queryByText('Age kept over another person')).toBeNull();
+    }
+    expect(screen.queryByText('This launch changed in another session')).toBeNull();
+  }
+);
 
 it('saves a new Launch draft through the close action', async () => {
   const { useBrowserRoute } = await import('../apps/web/src/lib/navigation');

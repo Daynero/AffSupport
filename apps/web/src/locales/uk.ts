@@ -1064,6 +1064,8 @@ export const uk: Record<keyof typeof en, string> = {
   launchesDefaultsOfferConflict: 'Налаштування офера «{value}» змінилися',
   launchesDefaultsOfferMissing: 'Для цього офера немає збережених налаштувань.',
   launchesVersionConflict: 'Запуск змінився під час збереження. Спробуйте ще раз.',
+  launchesFieldKeptOverOther: 'Інша людина теж це змінила. Збережено ваше значення.',
+  launchesFieldsKeptOverOther: '{fields}: інша людина теж це змінила. Збережено ваші значення.',
   launchesDefaultsConflict: 'Стандартні налаштування простору змінилися',
   launchesDefaultsReload: 'Переглянути актуальні стандартні налаштування',
   launchesDefaultsReviewHelp:

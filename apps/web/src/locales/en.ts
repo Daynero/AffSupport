@@ -1068,6 +1068,8 @@ export const en = {
   launchesDefaultsOfferConflict: 'Settings changed for offer “{value}”',
   launchesDefaultsOfferMissing: 'No settings are saved for this offer.',
   launchesVersionConflict: 'This launch changed while saving. Try again.',
+  launchesFieldKeptOverOther: 'Someone else changed this too. Your value is saved.',
+  launchesFieldsKeptOverOther: '{fields}: someone else changed this too. Your values are saved.',
   launchesDefaultsConflict: 'Workspace defaults changed',
   launchesDefaultsReload: 'Review current defaults',
   launchesDefaultsReviewHelp:
