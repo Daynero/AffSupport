@@ -27,7 +27,12 @@ import {
   runSpaceCatalogPublicationsSafely
 } from './publication-lane.ts';
 import { prepareCatalogClaims } from './claim-preparation.ts';
-import { catalogUpdaterRpcError } from './rpc-error.ts';
+import { callWithLockRetry, catalogUpdaterRpcError } from './rpc-error.ts';
+import {
+  claimCatalogReconciliations,
+  parseFeedReconciliation,
+  reconcileCatalogFeedRound
+} from './feed-reconciliation.ts';
 import { recoverCatalogSheetEdits } from '../drive-ops/catalog-sheet.ts';
 import { distinctImageBatches, drawCatalogImagePool } from '../_shared/catalog-image-draw.ts';
 import { runProcessOutputCleanupTick } from '../drive-ops/process-output-recovery.ts';
@@ -302,12 +307,37 @@ Deno.serve(async request => {
       return { launchCleanup, launchVideoCleanup };
     })();
     try {
-      const pending = await rpcValue(service, 'service_claim_catalog_reconciliations', {
-        p_limit: 3
-      });
-      for (const row of Array.isArray(pending) ? pending : []) {
+      // 20261231910000: R2 catalogs too; a database without the function answers Drive's alone.
+      const pending = await claimCatalogReconciliations(service, 3);
+      const reconcileFeeds = catalogFeedStoreFromEnv(key => Deno.env.get(key));
+      for (const row of pending) {
         if (!row || typeof row !== 'object') continue;
         const item = row as Record<string, unknown>;
+        // An R2 catalog has a feed, not a Drive file: the feed itself says what the round did.
+        const feed = parseFeedReconciliation(item);
+        if (feed) {
+          await reconcileCatalogFeedRound(
+            {
+              store: reconcileFeeds,
+              signal: request.signal,
+              resolve: async outcome =>
+                await rpcValue(service, 'service_resolve_catalog_reconciliation', {
+                  p_item: feed.catalogId,
+                  p_marker: feed.marker,
+                  p_outcome: outcome,
+                  p_worker: workerId
+                })
+            },
+            feed
+          ).catch(error =>
+            console.error(
+              '[catalog-updater] feed reconciliation readback pending',
+              feed.catalogId,
+              mapUnknownError(error).code
+            )
+          );
+          continue;
+        }
         if (
           typeof item.catalog_material_id !== 'string' ||
           typeof item.marker !== 'string' ||
@@ -464,12 +494,20 @@ Deno.serve(async request => {
               count,
               options
             ),
+          // 20261231911000: the pool's use counters may be held by another round for a moment;
+          // a write that is already verified does not turn «unknown» for that (rpc-error.ts).
           finalizeImageUses: async (teamId, attemptId, delivered) => {
-            await rpcValue(service, 'service_catalog_image_finalize_uses_v3', {
-              p_team: teamId,
-              p_attempt: attemptId,
-              p_delivered: delivered
-            });
+            const { error } = await callWithLockRetry(
+              () =>
+                service.rpc('service_catalog_image_finalize_uses_v3', {
+                  p_team: teamId,
+                  p_attempt: attemptId,
+                  p_delivered: delivered
+                }),
+              { sleep: ms => new Promise(resolve => setTimeout(resolve, ms)) }
+            );
+            if (error)
+              throw catalogUpdaterRpcError('service_catalog_image_finalize_uses_v3', error);
           },
           validateImageUses: async (teamId, attemptId) => {
             await rpcValue(service, 'service_catalog_image_validate_uses_v3', {

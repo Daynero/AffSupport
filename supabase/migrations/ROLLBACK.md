@@ -5286,3 +5286,28 @@ fragment (the one marked `20261231850000`) with the original single line
 and run the body as `create or replace`; the reverse script is `rollback-20261231850000.sql` in the
 package. Profiles already seeded keep their value; the key left in settings snapshots is read by
 nothing once the seam is back.
+
+## 20261231910000 — the reconciliation claim hands out R2 catalogs' rounds too
+
+Adds `public.service_claim_catalog_reconciliations_v2(integer)`: the same due rows, order, limit,
+skip-locked and five-minute step as `service_claim_catalog_reconciliations`, plus the R2 rows
+(no Drive connection, a feed in `team_product_catalogs`) with two more columns, `feed_id` and
+`feed_revision`. The catalog-updater edge function reads such a round's feed back and settles it
+through the unchanged `service_resolve_catalog_reconciliation`; it falls back to the first claim
+on a database without this function. `service_claim_catalog_reconciliations` is not touched.
+Undo: `drop function public.service_claim_catalog_reconciliations_v2(integer);` — an edge
+function of this change then claims through the first function again (Drive only) and R2 rounds
+wait as before; nothing is stored differently.
+
+## 20261231911000 — a confirmation of pool picture uses waits its turn instead of timing out
+
+Patches one fragment of `public.service_catalog_global_confirm(uuid,uuid,uuid)` (signature,
+grants and `SET` clauses unchanged): before the first counter row of a call is locked, the call
+takes the transaction-scoped advisory lock `hashtextextended('catalog-global-confirm',520)`,
+waiting up to 6 s for it; every other wait keeps the 50 ms `lock_timeout`. md5 of
+`pg_get_functiondef` before: `8bd945656c237b78ae6fe016e6f43064`, after:
+`a8801dfbdd7b766fe20132355f69f508` (replay of the full chain on a disposable database,
+2026-12-10). Undo: remove the six lines of the `if delta=0 then … end if;` block marked
+`20261231911000` and run the body as `create or replace` (or run 20261208100000's body of the
+function as `create or replace`). Counts, receipts and the journal are written as before in
+both versions; without the turn, confirmations of a burst fail on each other's rows again.
