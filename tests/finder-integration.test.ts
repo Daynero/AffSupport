@@ -56,8 +56,8 @@ describe('Soty Finder image conversion integration', () => {
     expect(extension).toContain('contentType.conforms(to: .audio)');
     expect(extension).toContain('!contentType.conforms(to: .gif)');
     expect(extension).toContain('urls.count <= maximumSelectionCount');
-    // Order: compress, compress-and-trim, separator (only between two non-empty
-    // groups), convert, transcribe.
+    // Order: compress, compress-and-trim, convert, transcribe. No separator: Finder draws
+    // one from an extension as an empty row.
     const menuBody = extension.slice(
       extension.indexOf('override func menu(for menuKind'),
       extension.indexOf('private func mediaActionItem')
@@ -65,13 +65,11 @@ describe('Soty Finder image conversion integration', () => {
     const steps = [
       '[FinderAction.compress, .compressTrim]',
       'conversionItem(for: selection.urls)',
-      'mediaActionItem(.transcription)',
-      'if !compressing.isEmpty, !otherItems.isEmpty {',
-      'actionMenu.addItem(.separator())',
-      'otherItems.forEach(actionMenu.addItem)'
+      'mediaActionItem(.transcription)'
     ].map(step => menuBody.indexOf(step));
     expect(steps.every(index => index >= 0)).toBe(true);
     expect([...steps].sort((a, b) => a - b)).toEqual(steps);
+    expect(extension).not.toContain('.separator()');
 
     for (const [file, titles] of [
       [
@@ -182,9 +180,15 @@ describe('Soty Finder image conversion integration', () => {
   });
 
   it('marks the Soty root with the «Обідок» template from the extension bundle', () => {
-    expect(extension).toContain('rootItem.image = rootMenuImage');
+    expect(extension).toContain('rootItem.image = rootMenuImage()');
     expect(extension).toContain('Bundle.main.image(forResource: "SotyMenuTemplate")');
     expect(extension).toContain('image.isTemplate = true');
+    // The template flag is lost on the way into Finder, so the pixels carry the theme's
+    // colour, read afresh at every opening.
+    expect(extension).toContain('forKey: "AppleInterfaceStyle") == "Dark"');
+    expect(extension).toContain('canvas.fill(using: .sourceIn)');
+    expect(extension).toContain('.map(menuIcon)');
+    expect(extension).not.toMatch(/^(?:private )?(?:let|var) \w*Image/mu);
     const build = readFileSync('scripts/build-finder-extension.sh', 'utf8');
     expect(build).toContain('packaging/FinderExtension/Resources/SotyMenuTemplate.png');
     expect(build).toContain('packaging/FinderExtension/Resources/SotyMenuTemplate@2x.png');

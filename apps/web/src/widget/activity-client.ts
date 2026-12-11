@@ -33,7 +33,8 @@ export function isWidgetSnapshot(value: unknown): value is WidgetSnapshot {
 
 export function createActivityClient(
   token: () => string,
-  fetcher: typeof fetch = (input, init) => fetch(input, init)
+  fetcher: typeof fetch = (input, init) => fetch(input, init),
+  onUnauthorized: () => void = () => {}
 ): ActivityClient {
   async function call(method: 'GET' | 'POST', path: string, signal?: AbortSignal) {
     // No body and no content type on a POST: the agent's JSON parser refuses an empty JSON body.
@@ -43,6 +44,7 @@ export function createActivityClient(
       cache: 'no-store',
       signal
     });
+    if (response.status === 401) onUnauthorized();
     if (!response.ok) throw new Error(`NATIVE_ACTIVITY_${response.status}`);
     return (await response.json()) as unknown;
   }

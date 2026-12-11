@@ -157,6 +157,9 @@ private struct FinderActivityItem: Decodable {
   let progress: Double?
   let errorCode: String?
   let error: String?
+  // Read only to find the items of a request whose answer never came.
+  var inputPath: String? = nil
+  var createdAt: Double? = nil
 }
 
 private struct FinderActivityResponse: Decodable {
@@ -234,6 +237,20 @@ private struct LegacyFinderActionStateResponse: Decodable {
 private let finderPollStallLimit = 3_600
 /// Polls an accepted id may be absent from the activity feed before it is let go.
 private let finderMissingPollLimit = 4
+
+/// How long `POST /native/actions` may take. The Agent answers once the files are queued, but
+/// a loaded Mac or a slow disk can hold even that back.
+private let finderActionTimeout: TimeInterval = 60
+
+/// After a lost answer, how many times (two seconds apart) the feed is asked for the files.
+private let finderConfirmAttempts = 15
+
+/// The request left and no answer came: the Agent may well be doing the work, so this is not
+/// a refusal. A connection that was never made is one.
+private func finderAnswerWasLost(_ error: Error?) -> Bool {
+  guard let code = (error as? URLError)?.code else { return false }
+  return code == .timedOut || code == .networkConnectionLost
+}
 
 /// What the person reads when the Agent does not take a Finder action. Every refusal
 /// is said; a 501 is not a network fault, so it names what this Soty cannot do.
@@ -1418,8 +1435,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func sendFinderAction(_ action: FinderActionPayload) {
-    var request = nativeFinderRequest("native/actions", method: "POST", timeout: 5)
+    var request = nativeFinderRequest("native/actions", method: "POST", timeout: finderActionTimeout)
     request.httpBody = try? JSONEncoder().encode(action)
+    let sentAt = Date().timeIntervalSince1970 * 1_000
     URLSession.shared.dataTask(with: request) { [weak self] data, response, requestError in
       let status = (response as? HTTPURLResponse)?.statusCode
       let accepted =
@@ -1456,6 +1474,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
           self.sendLegacyImageConversion(action)
           return
         }
+        if finderAnswerWasLost(requestError) {
+          launcherLogger.notice(
+            "No answer to Finder action yet, reading the feed: kind=\(action.kind, privacy: .public)"
+          )
+          self.activityPicture.empty = false
+          self.widget.show(fromIcon: false)
+          self.confirmFinderAction(action, sentAt: sentAt, attempt: 1)
+          return
+        }
         launcherLogger.error(
           "Local engine rejected Finder action: kind=\(action.kind, privacy: .public), status=\(status ?? -1, privacy: .public), networkError=\(requestError != nil, privacy: .public)"
         )
@@ -1466,9 +1493,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }.resume()
   }
 
+  /// Looks in the activity feed for the files of a request whose answer was lost. Only when
+  /// they never turn up there is the request reported as not handed over.
+  private func confirmFinderAction(_ action: FinderActionPayload, sentAt: Double, attempt: Int) {
+    let request = nativeFinderRequest("native/activity", method: "GET", timeout: 5)
+    URLSession.shared.dataTask(with: request) { [weak self] data, response, requestError in
+      let ok = requestError == nil && (response as? HTTPURLResponse)?.statusCode == 200
+      let snapshot = ok ? data.flatMap { decodeFinderActivity($0, legacy: false) } : nil
+      DispatchQueue.main.async {
+        guard let self else { return }
+        let paths = Set(action.paths)
+        // Still going, or entered after this request left: an older finished run of the same
+        // file is not an answer. (A second request for a running file joins its item.)
+        let found = (snapshot?.items ?? []).filter { item in
+          item.kind == action.kind && paths.contains(item.inputPath ?? "")
+            && (item.status == "queued" || item.status == "processing"
+              || (item.createdAt ?? 0) >= sentAt - 1_000)
+        }
+        if let snapshot, !found.isEmpty {
+          launcherLogger.notice(
+            "Finder action found in the feed: kind=\(action.kind, privacy: .public), items=\(found.count, privacy: .public)"
+          )
+          self.finderPollUsesLegacyFeed = false
+          self.trackFinderItems(
+            found.map { FinderActionAcceptedItem(id: $0.id, status: $0.status) })
+          self.applyActivityPicture(snapshot)
+          return
+        }
+        guard attempt < finderConfirmAttempts else {
+          launcherLogger.error(
+            "Finder action never reached the feed: kind=\(action.kind, privacy: .public)")
+          self.showFinderActionFailure(finderRejectionMessage(kind: action.kind, status: nil))
+          return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+          self?.confirmFinderAction(action, sentAt: sentAt, attempt: attempt + 1)
+        }
+      }
+    }.resume()
+  }
+
   private func sendLegacyImageConversion(_ action: FinderActionPayload) {
     var request = nativeFinderRequest(
-      "native/media-actions/images/convert", method: "POST", timeout: 5)
+      "native/media-actions/images/convert", method: "POST", timeout: finderActionTimeout)
     request.httpBody = try? JSONEncoder().encode(action)
     URLSession.shared.dataTask(with: request) { [weak self] data, response, requestError in
       let status = (response as? HTTPURLResponse)?.statusCode

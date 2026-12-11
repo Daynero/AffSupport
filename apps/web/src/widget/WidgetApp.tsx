@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WidgetTranslate } from './widget-strings';
 import type { ActivityClient } from './activity-client';
-import { ActivityWidget, type WidgetAction, type WidgetPlatform } from './ActivityWidget';
+import {
+  ActivityWidget,
+  NoticeCard,
+  type WidgetAction,
+  type WidgetPlatform
+} from './ActivityWidget';
 import { widgetState, type WidgetMode, type WidgetSnapshot } from './model';
 import { useActivityPolling } from './useActivityPolling';
 import { exposeWidgetApi, observeWidgetSize, postToShell } from './widget-bridge';
@@ -23,10 +28,11 @@ export interface WidgetAppProps {
  *   menu-bar icon lasts until the failure is seen, and closing «Готово» is seeing it.
  * - A pill whose work has all finished opens into the end state by itself — «Готово» is
  *   the one moment the person needs the list.
- * - With nothing in the feed the page asks the window to hide: there is nothing to show.
+ * - With nothing in the feed the page says so on a card: the window opens from the icon at
+ *   any time, and never hides itself for being empty.
  */
 export function WidgetApp({ client, t, platform = 'mac', initialMode = 'list' }: WidgetAppProps) {
-  const { snapshot, apply } = useActivityPolling(client);
+  const { snapshot, apply, unreachable } = useActivityPolling(client);
   const [mode, setMode] = useState<WidgetMode>(initialMode);
   const stage = useRef<HTMLDivElement>(null);
 
@@ -35,7 +41,6 @@ export function WidgetApp({ client, t, platform = 'mac', initialMode = 'list' }:
 
   const state = snapshot ? widgetState(snapshot) : null;
   useEffect(() => {
-    if (state === 'idle') postToShell({ type: 'close' });
     if (state === 'done' && mode === 'pill') {
       setMode('list');
       postToShell({ type: 'expand' });
@@ -80,6 +85,13 @@ export function WidgetApp({ client, t, platform = 'mac', initialMode = 'list' }:
 
   return (
     <div className="widget-stage" ref={stage}>
+      {unreachable && (
+        <NoticeCard
+          title={t('widgetUnreachable')}
+          t={t}
+          onClose={() => postToShell({ type: 'close' })}
+        />
+      )}
       {snapshot && (
         <ActivityWidget
           snapshot={snapshot}

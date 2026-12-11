@@ -211,7 +211,7 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
           entitled: deps.finderWorkEntitled
         });
       },
-      busy: () => mediaActions.workActive(),
+      busy: () => mediaActions.workActive() || nativeActivity.busy(),
       cancel: id => mediaActions.cancel(id),
       cancelAll: () => mediaActions.cancelAll(),
       shutdown: () => mediaActions.shutdown()

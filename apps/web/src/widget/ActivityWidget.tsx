@@ -335,6 +335,40 @@ function Pill({
   );
 }
 
+/**
+ * The card with nothing to list — no work, or a feed never read: a title and a way out. The
+ * window is transparent, so a page that draws nothing is a click on the icon that does nothing.
+ */
+export function NoticeCard({
+  title,
+  t,
+  onClose
+}: {
+  title: string;
+  t: WidgetTranslate;
+  onClose: () => void;
+}) {
+  return (
+    <section className="widget-card widget-panel is-notice">
+      <header className="widget-head">
+        <div className="widget-head-row">
+          <span className="widget-title">{title}</span>
+          <span className="widget-meta" />
+          <IconButton
+            size="xs"
+            label={t('widgetClose')}
+            title=""
+            className="widget-icon"
+            onClick={onClose}
+          >
+            <X strokeWidth={ICON_STROKE} />
+          </IconButton>
+        </div>
+      </header>
+    </section>
+  );
+}
+
 export function ActivityWidget({
   snapshot,
   mode,
@@ -343,7 +377,9 @@ export function ActivityWidget({
   onAction
 }: ActivityWidgetProps) {
   const view = widgetView(snapshot);
-  if (view.state === 'idle') return null;
+  if (view.state === 'idle') {
+    return <NoticeCard title={t('widgetIdle')} t={t} onClose={() => onAction({ type: 'close' })} />;
+  }
   const revealLabel = t(platform === 'windows' ? 'widgetRevealExplorer' : 'widgetRevealFinder');
   if (mode === 'pill' && view.state === 'running') {
     return <Pill view={view} t={t} onAction={onAction} />;

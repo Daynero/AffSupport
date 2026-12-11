@@ -146,11 +146,11 @@ describe('the activity widget draws the approved states', () => {
     );
   });
 
-  it('draws nothing when the feed is empty', () => {
-    const { container } = render(
-      <ActivityWidget snapshot={WIDGET_IDLE} mode="list" t={t} onAction={vi.fn()} />
-    );
-    expect(container.innerHTML).toBe('');
+  it('says on a card that there is no work: the window is never left empty', async () => {
+    const onAction = draw(WIDGET_IDLE, 'pill');
+    expect(screen.getByText('Немає задач')).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Закрити' }));
+    expect(onAction).toHaveBeenCalledWith({ type: 'close' });
   });
 
   it('names a row action for what it does to that row', async () => {
@@ -407,6 +407,14 @@ describe('the widget page', () => {
     await user.click(await screen.findByRole('button', { name: 'Закрити' }, { timeout: 3_000 }));
     expect(client.clear).toHaveBeenCalledOnce();
     expect(postMessage).toHaveBeenCalledWith({ type: 'close' });
+  });
+
+  it('stays up when the feed is empty: opened from the icon, it shows its empty card', async () => {
+    const postMessage = vi.fn();
+    (window as { webkit?: unknown }).webkit = { messageHandlers: { soty: { postMessage } } };
+    render(<WidgetApp client={fakeClient(WIDGET_IDLE)} t={t} />);
+    expect(await screen.findByText('Немає задач')).toBeTruthy();
+    expect(postMessage).not.toHaveBeenCalledWith({ type: 'close' });
   });
 
   it('obeys the window when it asks for the pill', async () => {

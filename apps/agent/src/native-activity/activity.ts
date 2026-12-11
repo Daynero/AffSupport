@@ -36,7 +36,11 @@ export interface NativeMediaActionSource {
 export interface NativeCompressorSource {
   addFinderCompressions(
     paths: string[],
-    options: { trimStaticEdges: boolean }
+    options: {
+      trimStaticEdges: boolean;
+      onQueued?: (queued: FinderCompressionResult) => void;
+      skip?: (jobId: string) => boolean;
+    }
   ): Promise<FinderCompressionResult>;
   /** Every job marked `origin: 'finder'`, whoever is following it. Live, not copied. */
   finderJobs(): ReadonlyArray<Readonly<CompressionJob>>;
@@ -246,6 +250,12 @@ export class NativeActivity {
   private readonly dismissed = new Set<string>();
   /** Ids a retry is being started for, so a second press does not start the file twice. */
   private readonly retrying = new Set<string>();
+  /** Compressor jobs queued but not yet probed and started: waiting, not stuck. */
+  private readonly starting = new Set<string>();
+  /** Those of them stopped meanwhile, so the compressor does not start them. */
+  private readonly stoppedEarly = new Set<string>();
+  /** Compressor starts still going on after their request was answered. */
+  private startsInFlight = 0;
   /** When the current burst of work began: the first item added while nothing was running. */
   private batchStartedAt: number | null = null;
 
@@ -254,7 +264,15 @@ export class NativeActivity {
     private readonly now: () => number = Date.now
   ) {}
 
-  /** Starts the runs and enters them in the feed. Throws what the source throws. */
+  /** Whether accepted files are still on their way to a queue that would report them. */
+  busy(): boolean {
+    return this.startsInFlight > 0;
+  }
+
+  /**
+   * Queues the runs and enters them in the feed. Resolves as soon as every file is queued or
+   * refused — probing and starting go on after it. Throws what the source throws up to then.
+   */
   async submit(
     kind: NativeActionKind,
     paths: string[],
@@ -448,10 +466,74 @@ export class NativeActivity {
       const accepted = await this.sources.transcriptions.accept(paths);
       return accepted.map(id => ({ id, source: 'transcription' }));
     }
-    const result = await this.sources.compressor.addFinderCompressions(paths, {
-      trimStaticEdges: kind === 'compress-trim'
+    return this.startCompressions(kind, paths);
+  }
+
+  private startCompressions(kind: NativeActionKind, paths: string[]): Promise<Entering[]> {
+    return new Promise((resolve, reject) => {
+      let queued: string[] | null = null;
+      const finish = (result: FinderCompressionResult | null) => {
+        this.startsInFlight -= 1;
+        if (queued) this.finishStarting(kind, queued, result);
+      };
+      this.startsInFlight += 1;
+      this.sources.compressor
+        .addFinderCompressions(paths, {
+          trimStaticEdges: kind === 'compress-trim',
+          onQueued: result => {
+            queued = result.jobs.map(job => job.id);
+            for (const id of queued) this.starting.add(id);
+            resolve(compressionEntries(kind, paths, result));
+          },
+          skip: id => this.stoppedEarly.has(id)
+        })
+        .then(
+          result => {
+            finish(result);
+            if (!queued) resolve(compressionEntries(kind, paths, result));
+          },
+          error => {
+            // After the answer there is nobody to throw to: the jobs left unstarted read
+            // as `NOT_STARTED` in the feed, which is what happened to them.
+            finish(null);
+            if (!queued) reject(error);
+          }
+        );
     });
-    return compressionEntries(kind, paths, result);
+  }
+
+  private finishStarting(
+    kind: NativeActionKind,
+    queued: string[],
+    result: FinderCompressionResult | null
+  ): void {
+    for (const id of queued) {
+      this.starting.delete(id);
+      // Stopped while the start itself was under way: stop what it started.
+      if (this.stoppedEarly.delete(id)) void this.sources.compressor.cancel(id);
+    }
+    // A file the probe refused after it was queued: its item says why.
+    for (const rejection of result?.rejected ?? []) {
+      const entry = this.tracked.find(
+        candidate =>
+          candidate.source === 'compressor' &&
+          queued.includes(candidate.id) &&
+          candidate.last?.inputPath === rejection.inputPath
+      );
+      if (!entry) continue;
+      this.freeze(entry, {
+        ...refusedItem(kind, rejection),
+        id: entry.id,
+        createdAt: entry.createdAt
+      });
+    }
+  }
+
+  /** Fixes an item's view for good: its tool no longer speaks for it. */
+  private freeze(entry: Tracked, view: TrackedItem): void {
+    entry.source = 'refused';
+    entry.last = view;
+    this.dismissed.add(entry.id);
   }
 
   private acceptedOf(ids: string[]): NativeActionAccepted {
@@ -482,6 +564,17 @@ export class NativeActivity {
       case 'media':
         return this.sources.mediaActions.cancel(entry.id);
       case 'compressor':
+        if (this.starting.has(entry.id) && entry.last) {
+          this.stoppedEarly.add(entry.id);
+          this.freeze(entry, {
+            ...entry.last,
+            status: 'cancelled',
+            stage: null,
+            progress: 100,
+            startedAt: null
+          });
+          return Promise.resolve(true);
+        }
         return this.sources.compressor.cancel(entry.id);
       case 'transcription':
         return Promise.resolve(this.sources.transcriptions.cancel(entry.id));
@@ -609,7 +702,14 @@ export class NativeActivity {
         case 'compressor': {
           compressor ??= byId(finderJobs);
           const job = compressor.get(entry.id);
-          return job ? compressorItem(job, entry.kind, entry.createdAt) : null;
+          if (!job) return null;
+          // Between its probe and the batch's start a job is `ready`: still waiting here.
+          const waiting = job.status === 'ready' && !job.errorCode && this.starting.has(entry.id);
+          return compressorItem(
+            waiting ? { ...job, status: 'queued' } : job,
+            entry.kind,
+            entry.createdAt
+          );
         }
         case 'transcription':
           if (!transcriptionsFresh) {

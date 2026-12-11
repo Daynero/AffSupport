@@ -799,3 +799,91 @@ describe('the poll path', () => {
     expect(transcriptionQueue.modelReads).toBe(reads);
   });
 });
+
+/** The compressor as it really behaves: jobs listed at once, probed and started later. */
+class SlowCompressor extends FakeCompressor {
+  skip: (jobId: string) => boolean = () => false;
+  finish: (rejected?: string[]) => void = () => {};
+  override addFinderCompressions(
+    paths: string[],
+    options: Parameters<NativeCompressorSource['addFinderCompressions']>[1]
+  ) {
+    this.skip = options.skip ?? this.skip;
+    const jobs = paths.map(
+      (inputPath, index) =>
+        ({
+          id: `s${index + 1}`,
+          inputPath,
+          outputPath: '',
+          status: 'analyzing',
+          progress: null,
+          error: null,
+          errorCode: null,
+          startedAt: null
+        }) as unknown as CompressionJob
+    );
+    this.jobs.push(...jobs);
+    options.onQueued?.({ jobs: jobs.map(job => ({ ...job })), rejected: [] });
+    return new Promise<Awaited<ReturnType<FakeCompressor['addFinderCompressions']>>>(resolve => {
+      this.finish = (refused = []) =>
+        resolve({
+          jobs: jobs.filter(job => !refused.includes(job.inputPath)),
+          rejected: refused.map(inputPath => ({
+            inputPath,
+            code: 'INACCESSIBLE' as const,
+            message: 'gone'
+          }))
+        });
+    });
+  }
+}
+
+describe('a compression acknowledged before its probe', () => {
+  function slowSetup() {
+    const compressor = new SlowCompressor();
+    const activity = new NativeActivity({
+      mediaActions: new FakeMediaActions(),
+      compressor,
+      transcriptions: new FinderTranscriptions(new FakeTranscriptionQueue())
+    });
+    const statuses = () => activity.snapshot().items.map(item => [item.status, item.errorCode]);
+    return { compressor, activity, statuses };
+  }
+
+  it('answers at once, reads as waiting until started, then says what the probe refused', async () => {
+    const { compressor, activity, statuses } = slowSetup();
+    const accepted = await activity.submit('compress', ['/v/a.mp4', '/v/b.mp4']);
+    expect(accepted.items.map(item => [item.id, item.status])).toEqual([
+      ['s1', 'queued'],
+      ['s2', 'queued']
+    ]);
+    expect(activity.busy()).toBe(true);
+
+    // Probed, and waiting for the rest of the batch: not a failed start.
+    compressor.set('s1', { status: 'ready' });
+    expect(statuses()).toEqual([
+      ['queued', null],
+      ['queued', null]
+    ]);
+
+    compressor.set('s1', { status: 'queued' });
+    compressor.finish(['/v/b.mp4']);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(activity.busy()).toBe(false);
+    expect(statuses()).toEqual([
+      ['queued', null],
+      ['failed', 'INACCESSIBLE']
+    ]);
+  });
+
+  it('does not start a file stopped while it was still being probed', async () => {
+    const { compressor, activity, statuses } = slowSetup();
+    await activity.submit('compress', ['/v/a.mp4']);
+    expect(await activity.cancelItem('s1')).toBe(true);
+    expect(compressor.skip('s1')).toBe(true);
+    compressor.set('s1', { status: 'ready' });
+    compressor.finish();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(statuses()).toEqual([['cancelled', null]]);
+  });
+});

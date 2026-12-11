@@ -399,3 +399,43 @@ describe('the plain encode window', () => {
     ).toEqual(plain);
   });
 });
+
+describe('answering the file manager before the files are probed', () => {
+  it('hands the queued jobs over while the first probe is still running, and honours a skip', async () => {
+    let release = () => {};
+    const probing = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const queue = new JobQueue(
+      { ffmpeg: true, ffprobe: true },
+      () => {},
+      [],
+      { ...optimalSettings },
+      null,
+      undefined,
+      Math.random,
+      { probeMedia: () => probing.then(() => ({ ...media })) }
+    );
+    const inputs = [await source('one.mov'), await source('two.mov')];
+    const queued: string[] = [];
+    let finished = false;
+
+    const run = queue
+      .addFinderCompressions(inputs, {
+        trimStaticEdges: false,
+        onQueued: result => queued.push(...result.jobs.map(job => job.id)),
+        skip: id => id === queued[1]
+      })
+      .finally(() => {
+        finished = true;
+      });
+    await waitFor(() => queued.length === 2, { describe: 'both files to be queued' });
+    expect(finished).toBe(false);
+    expect(queue.finderJobs().map(job => job.status)).toEqual(['analyzing', 'analyzing']);
+
+    release();
+    await run;
+    await drained(queue);
+    expect(queue.finderJobs().map(job => job.status)).toEqual(['completed', 'ready']);
+  });
+});

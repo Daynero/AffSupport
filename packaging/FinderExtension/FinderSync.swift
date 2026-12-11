@@ -164,20 +164,16 @@ final class SotyFinderSync: FIFinderSync {
       actionMenu.addItem(mediaActionItem(action))
     }
 
-    var otherItems: [NSMenuItem] = []
+    // No separators: Finder draws one from an extension as an empty, selectable-looking row.
     if selection.actions.contains(.imageConversion) {
-      otherItems.append(conversionItem(for: selection.urls))
+      actionMenu.addItem(conversionItem(for: selection.urls))
     }
     if selection.actions.contains(.transcription) {
-      otherItems.append(mediaActionItem(.transcription))
+      actionMenu.addItem(mediaActionItem(.transcription))
     }
-    if !compressing.isEmpty, !otherItems.isEmpty {
-      actionMenu.addItem(.separator())
-    }
-    otherItems.forEach(actionMenu.addItem)
 
     let rootItem = NSMenuItem(title: rootMenuTitle, action: nil, keyEquivalent: "")
-    rootItem.image = rootMenuImage
+    rootItem.image = rootMenuImage()
     rootItem.submenu = actionMenu
     let menu = NSMenu()
     menu.addItem(rootItem)
@@ -321,21 +317,62 @@ private func selectedFileKind(_ url: URL) -> SelectedFileKind? {
   return nil
 }
 
-/// «Обідок» at rest, the same mark as the menu bar. The PNGs are rendered by
-/// scripts/render-obidok-icons.sh from the launcher's own renderer: a 16 px pixel bitmap
-/// and its 32 px vector @2x. Bitmaps survive Finder's copy of the menu into its own
-/// process, which a drawing handler would not.
-private let rootMenuImage: NSImage? = {
-  guard let image = Bundle.main.image(forResource: "SotyMenuTemplate") else { return nil }
-  image.size = NSSize(width: 16, height: 16)
+/// The colour menu icons are painted in, read at every opening because the theme can change
+/// while the extension lives. Finder rebuilds the menu from a copy sent over XPC and the
+/// template flag does not survive the trip: a template's own black pixels then show as they
+/// are, black on a dark menu. So the pixels are painted here.
+private func menuIconColor() -> NSColor {
+  let dark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+  return NSColor(white: dark ? 1 : 0, alpha: 0.85)
+}
+
+/// A 16 pt menu icon in `menuIconColor`, from the alpha of `source`, kept in proportion and
+/// centred. Real bitmaps at 1x and 2x: they survive the copy, a drawing handler would not.
+private func menuIcon(_ source: NSImage) -> NSImage {
+  let side: CGFloat = 16
+  let canvas = NSRect(x: 0, y: 0, width: side, height: side)
+  let scale = min(1, side / max(source.size.width, source.size.height))
+  let size = NSSize(width: source.size.width * scale, height: source.size.height * scale)
+  let target = NSRect(
+    x: (side - size.width) / 2, y: (side - size.height) / 2,
+    width: size.width, height: size.height)
+  let color = menuIconColor()
+  let image = NSImage(size: canvas.size)
+  for pixels in [16, 32] {
+    guard
+      let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0)
+    else { continue }
+    // The size in points sets the context's scale, and with it which source bitmap is drawn.
+    bitmap.size = canvas.size
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    source.draw(in: target)
+    color.set()
+    canvas.fill(using: .sourceIn)
+    NSGraphicsContext.restoreGraphicsState()
+    image.addRepresentation(bitmap)
+  }
+  // Where the flag does survive, the system tints by alpha alone and our colour is moot.
   image.isTemplate = true
   return image
-}()
+}
+
+/// «Обідок» at rest, the same mark as the menu bar. The PNGs are rendered by
+/// scripts/render-obidok-icons.sh from the launcher's own renderer: a 16 px pixel bitmap
+/// and its 32 px vector @2x.
+private func rootMenuImage() -> NSImage? {
+  guard let mark = Bundle.main.image(forResource: "SotyMenuTemplate") else { return nil }
+  mark.size = NSSize(width: 16, height: 16)
+  return menuIcon(mark)
+}
 
 private func symbolImage(_ name: String) -> NSImage? {
-  let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
-  image?.isTemplate = true
-  return image
+  NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+    .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .regular))
+    .map(menuIcon)
 }
 
 private func localized(_ key: String) -> String {

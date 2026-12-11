@@ -1,8 +1,8 @@
 import ReactDOM from 'react-dom/client';
-import { consumePairingToken, pairingToken } from '../api/pairing-token';
 import { createActivityClient } from './activity-client';
 import { WidgetApp } from './WidgetApp';
 import { widgetLanguage, widgetTranslator } from './widget-i18n';
+import { openWidgetSession } from './widget-session';
 import type { WidgetMode } from './model';
 // The widget's own cascade: the token layer, the reset and its two sheets — not the
 // application's stylesheet, which is the largest file the product ships.
@@ -14,8 +14,8 @@ import './widget-entry.css';
  * with its own words (widget-strings.ts): no router, no sign-in, no Supabase.
  */
 
-// The agent hands its session over in the fragment of the page it opens, as `/local` does.
-consumePairingToken();
+// The agent hands its session over in the fragment of the page it opens.
+const session = openWidgetSession();
 
 const params = new URLSearchParams(location.search);
 const root = document.documentElement;
@@ -50,7 +50,7 @@ root.lang = language;
 const mode: WidgetMode = params.get('mode') === 'pill' ? 'pill' : 'list';
 // Copy only: the shell is the one that knows the platform, and the page only needs the word.
 const platform = /Windows/u.test(navigator.userAgent) ? 'windows' : 'mac';
-const client = createActivityClient(pairingToken);
+const client = createActivityClient(session.token, undefined, session.renew);
 
 const container = document.getElementById('root');
 if (container) {

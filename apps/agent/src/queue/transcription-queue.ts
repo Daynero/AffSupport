@@ -485,9 +485,14 @@ export class TranscriptionQueue {
     const job = this.jobs.find(candidate => candidate.sourceKey === sourceKey);
     return job && this.teamJobIds.has(job.id) ? { ...job } : null;
   }
+  /** Files from `addLocalTracked` still waiting for their probe, and the chain that runs it. */
+  private pendingAdds = 0;
+  private deferredProbes: Promise<void> = Promise.resolve();
+
   workActive(): boolean {
     return (
       this.inFlight ||
+      this.pendingAdds > 0 ||
       TRANSCRIPTION_QUALITY_MODES.some(
         quality => this.speechDownloaders[quality].status().downloading
       )
@@ -586,7 +591,9 @@ export class TranscriptionQueue {
   async addLocalTracked(
     inputPath: string
   ): Promise<{ jobId: string | null; warning: SelectionWarning | null }> {
-    return this.addOneTracked(inputPath, 'local', null);
+    // Answers once the job is in the list, not once it has been probed: the file-manager
+    // host is waiting for this answer, and a cold or slow ffprobe takes half a minute.
+    return this.addOneTracked(inputPath, 'local', null, undefined, undefined, true);
   }
 
   private async addOne(
@@ -606,7 +613,8 @@ export class TranscriptionQueue {
     sourceKind: SourceKind,
     sourceKey: string | null,
     fileNameOverride?: string,
-    teamLanguage?: string
+    teamLanguage?: string,
+    deferProbe = false
   ): Promise<{ jobId: string | null; warning: SelectionWarning | null }> {
     const refused = (warning: SelectionWarning, jobId: string | null = null) => ({
       jobId,
@@ -663,16 +671,35 @@ export class TranscriptionQueue {
     }
     this.notify();
 
+    if (deferProbe) {
+      // One probe at a time, in the order the files were asked for.
+      this.pendingAdds += 1;
+      this.deferredProbes = this.deferredProbes
+        .then(() => this.probeAdded(job))
+        .then(
+          () => {},
+          () => {}
+        )
+        .finally(() => {
+          this.pendingAdds -= 1;
+        });
+      return { jobId: job.id, warning: null };
+    }
+    return { jobId: (await this.probeAdded(job)) ? job.id : null, warning: null };
+  }
+
+  /** Takes a job just added from `analyzing` to `ready`; false when it was removed meanwhile. */
+  private async probeAdded(job: TranscriptionJob): Promise<boolean> {
     // Probe duration so the progress bar has a denominator; a probe failure is
     // not fatal — whisper can still run, the bar just stays indeterminate.
-    const durationSeconds = await probeDuration(inputPath).catch(() => null);
+    const durationSeconds = await probeDuration(job.inputPath).catch(() => null);
     // Removed while the probe ran: there is nothing to mark ready and nobody to tell.
-    if (!this.jobs.includes(job)) return { jobId: null, warning: null };
+    if (!this.jobs.includes(job)) return false;
     job.durationSeconds = durationSeconds;
     transitionJob(job, 'ready');
     this.scheduleLanguageProbe(job);
     this.notify();
-    return { jobId: job.id, warning: null };
+    return true;
   }
 
   /**

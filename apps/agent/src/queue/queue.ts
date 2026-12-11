@@ -194,6 +194,9 @@ export interface AddSourceOptions {
 export type FinderCompressionRejectionCode =
   'UNSUPPORTED_FORMAT' | 'PATH_NOT_GRANTED' | 'INACCESSIBLE';
 
+/** What adding one file came to: its job, or why there is none. */
+type AddResult = { warning: SelectionWarning | null; job: CompressionJob | null };
+
 export interface FinderCompressionRejection {
   /** The resolved path, as a job for it would have carried it. */
   inputPath: string;
@@ -1014,11 +1017,31 @@ export class JobQueue {
    */
   async addFinderCompressions(
     paths: string[],
-    options: { trimStaticEdges: boolean }
+    options: {
+      trimStaticEdges: boolean;
+      /**
+       * Called once every path has a job or a refusal, before any file is probed: the
+       * file-manager host waits for its answer, and probing can take half a minute a file.
+       */
+      onQueued?: (queued: FinderCompressionResult) => void;
+      /** Asked just before starting; true leaves the job in the list, not started. */
+      skip?: (jobId: string) => boolean;
+    }
   ): Promise<FinderCompressionResult> {
     if (!this.acceptingNewTasks()) throw new Error('UPDATE_PENDING');
-    const created: CompressionJob[] = [];
+    const added: { inputPath: string; job: CompressionJob; probe: () => Promise<AddResult> }[] = [];
     const rejected: FinderCompressionRejection[] = [];
+    const reject = (inputPath: string, warning: SelectionWarning | null) => {
+      if (warning?.reason === 'unsupported-format') {
+        rejected.push({ inputPath, code: 'UNSUPPORTED_FORMAT', message: warning.message });
+      } else {
+        rejected.push({
+          inputPath,
+          code: 'INACCESSIBLE',
+          message: warning?.message ?? 'The file is no longer accessible.'
+        });
+      }
+    };
     for (const inputPath of new Set(paths.map(value => path.resolve(value)))) {
       // A Finder selection is the person's choice, exactly like a drop: it mints its own
       // grant (which is what applies the outer bound), so a later read of the same file —
@@ -1044,23 +1067,27 @@ export class JobQueue {
         );
         continue;
       }
-      const { job, warning } = await this.addOne(
+      const { job, warning, probe } = await this.createJob(
         inputPath,
         { origin: 'finder', trimStaticEdges: options.trimStaticEdges },
         true
       );
-      if (job) created.push(job);
-      else if (warning?.reason === 'unsupported-format') {
-        rejected.push({ inputPath, code: 'UNSUPPORTED_FORMAT', message: warning.message });
-      } else {
-        rejected.push({
-          inputPath,
-          code: 'INACCESSIBLE',
-          message: warning?.message ?? 'The file is no longer accessible.'
-        });
-      }
+      if (job && probe) added.push({ inputPath, job, probe });
+      else reject(inputPath, warning);
     }
-    const ready = created.filter(job => job.status === 'ready').map(job => job.id);
+    options.onQueued?.({
+      jobs: added.map(entry => cloneJob(entry.job)),
+      rejected: [...rejected]
+    });
+    const created: CompressionJob[] = [];
+    for (const { inputPath, probe } of added) {
+      const { job, warning } = await probe();
+      if (job) created.push(job);
+      else reject(inputPath, warning);
+    }
+    const ready = created
+      .filter(job => job.status === 'ready' && !options.skip?.(job.id))
+      .map(job => job.id);
     if (ready.length) await this.startGated(ready, true);
     return { jobs: created.map(job => cloneJob(job)), rejected };
   }
@@ -1740,7 +1767,20 @@ export class JobQueue {
     inputPath: string,
     options: AddSourceOptions,
     allowWarnings: boolean
-  ): Promise<{ warning: SelectionWarning | null; job: CompressionJob | null }> {
+  ): Promise<AddResult> {
+    const created = await this.createJob(inputPath, options, allowWarnings);
+    return created.probe ? created.probe() : { warning: created.warning, job: created.job };
+  }
+
+  /**
+   * The quick half of an add: validates the file and puts its job in the list as
+   * `analyzing`. `probe` is the slow half, and is absent when the file was refused.
+   */
+  private async createJob(
+    inputPath: string,
+    options: AddSourceOptions,
+    allowWarnings: boolean
+  ): Promise<AddResult & { probe?: () => Promise<AddResult> }> {
     const canonical = path.resolve(inputPath);
     const fileName = options.fileName ?? path.basename(canonical);
     const sourceSettings =
@@ -1766,6 +1806,8 @@ export class JobQueue {
       return refused(selectionWarning(fileName, 'duplicate', 'This video is already in the list.'));
     }
 
+    const inaccessible = () =>
+      refused(selectionWarning(fileName, 'inaccessible', 'The file is no longer accessible.'));
     try {
       const size = await fileSize(canonical);
       const sourceKind = options.sourceKind ?? 'local';
@@ -1825,43 +1867,48 @@ export class JobQueue {
       this.jobs.push(job);
       if (options.settings) this.teamJobSettings.set(job.id, cloneSettings(sourceSettings));
       this.notify();
-
-      if (!this.tools.ffprobe) {
-        await this.pauseForRuntimeFailure(
-          job,
-          new MediaToolUnavailableError('ffprobe'),
-          'input-analysis'
-        );
-        return { warning: null, job };
-      }
-      let media: MediaInfo;
-      try {
-        media = await this.mediaRuntime.probeMedia(canonical);
-      } catch (error) {
-        if (isMediaToolUnavailableError(error)) {
-          await this.pauseForRuntimeFailure(job, error, 'input-analysis');
-          return { warning: null, job };
-        }
-        throw error;
-      }
-      if (!validSourceMedia(media)) {
-        this.transition(job, 'failed');
-        job.error = 'This video format is not supported or the file is damaged.';
-        job.errorCode = 'UNSUPPORTED_MEDIA';
-        this.notify();
-        return { warning: null, job };
-      }
-      applySourceMedia(job, media);
-      job.progress = 0;
-      this.transition(job, 'ready');
-      this.notify('estimate:queued');
-      this.estimateHooks?.schedule();
-      return { warning: null, job };
+      return {
+        warning: null,
+        job,
+        probe: () => this.probeJob(job, canonical).catch(inaccessible)
+      };
     } catch {
-      return refused(
-        selectionWarning(fileName, 'inaccessible', 'The file is no longer accessible.')
-      );
+      return inaccessible();
     }
+  }
+
+  private async probeJob(job: CompressionJob, canonical: string): Promise<AddResult> {
+    if (!this.tools.ffprobe) {
+      await this.pauseForRuntimeFailure(
+        job,
+        new MediaToolUnavailableError('ffprobe'),
+        'input-analysis'
+      );
+      return { warning: null, job };
+    }
+    let media: MediaInfo;
+    try {
+      media = await this.mediaRuntime.probeMedia(canonical);
+    } catch (error) {
+      if (isMediaToolUnavailableError(error)) {
+        await this.pauseForRuntimeFailure(job, error, 'input-analysis');
+        return { warning: null, job };
+      }
+      throw error;
+    }
+    if (!validSourceMedia(media)) {
+      this.transition(job, 'failed');
+      job.error = 'This video format is not supported or the file is damaged.';
+      job.errorCode = 'UNSUPPORTED_MEDIA';
+      this.notify();
+      return { warning: null, job };
+    }
+    applySourceMedia(job, media);
+    job.progress = 0;
+    this.transition(job, 'ready');
+    this.notify('estimate:queued');
+    this.estimateHooks?.schedule();
+    return { warning: null, job };
   }
 
   private async resetForRerun(job: CompressionJob) {

@@ -207,9 +207,7 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
   /// is the card grown by the gutter, which may hang past the screen edge (it is transparent).
   private func targetFrame(for size: NSSize) -> NSRect {
     let button = anchor()
-    let buttonRect: NSRect? = button.flatMap { button in
-      button.window.map { $0.convertToScreen(button.convert(button.bounds, to: nil)) }
-    }
+    let buttonRect = iconRect()
     let screen =
       button?.window?.screen
       ?? buttonRect.flatMap { rect in NSScreen.screens.first { $0.frame.intersects(rect) } }
@@ -267,10 +265,15 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
 
   private func installMonitors() {
     guard outsideClickMonitor == nil else { return }
-    // Clicks in other apps: hide, never cancel anything.
+    // Clicks in other apps: hide, never cancel anything. The icon is not «outside», though
+    // its click can arrive here: macOS 26 draws the status item in another process. Hiding
+    // on it would leave the click's own action to show the panel again.
     outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
       matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-    ) { [weak self] _ in self?.hide() }
+    ) { [weak self] _ in
+      guard let self, !self.isOnIcon(NSEvent.mouseLocation) else { return }
+      self.hide()
+    }
     // Clicks in Soty's own windows other than the panel and the icon (the icon toggles).
     localClickMonitor = NSEvent.addLocalMonitorForEvents(
       matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
@@ -284,7 +287,9 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
         self.hide()
         return nil
       }
-      if event.window !== self.anchor()?.window { self.hide() }
+      if event.window !== self.anchor()?.window, !self.isOnIcon(NSEvent.mouseLocation) {
+        self.hide()
+      }
       return event
     }
     // Over the gutter the panel lets the pointer through to the window behind, so a click
@@ -303,6 +308,17 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
       self.hide()
       return nil
     }
+  }
+
+  /// The icon's button in screen coordinates.
+  private func iconRect() -> NSRect? {
+    guard let button = anchor(), let window = button.window else { return nil }
+    return window.convertToScreen(button.convert(button.bounds, to: nil))
+  }
+
+  private func isOnIcon(_ point: NSPoint) -> Bool {
+    // One point wider: the pointer at the very top of the screen sits on the rect's far edge.
+    iconRect()?.insetBy(dx: -1, dy: -1).contains(point) ?? false
   }
 
   private func removeMonitors() {

@@ -177,6 +177,43 @@ describe('menu-bar widget panel', () => {
     expect(accepted).toContain('self.widget.show(fromIcon: false)');
   });
 
+  it('does not call a lost answer a refusal: it shows the widget and reads the feed', () => {
+    const send = between(
+      launcher,
+      'private func sendFinderAction',
+      'private func confirmFinderAction'
+    );
+    expect(send).toContain('"native/actions", method: "POST", timeout: finderActionTimeout');
+    expect(
+      Number(/finderActionTimeout: TimeInterval = (\d+)/u.exec(launcher)?.[1])
+    ).toBeGreaterThan(30);
+    const lost = between(send, 'if finderAnswerWasLost(requestError) {', 'return\n');
+    expect(lost).toContain('self.widget.show(fromIcon: false)');
+    expect(lost).toContain('self.confirmFinderAction(action');
+    expect(lost).not.toContain('showFinderActionFailure');
+    expect(send.indexOf('if finderAnswerWasLost')).toBeLessThan(
+      send.indexOf('finderRejectionMessage(')
+    );
+    const check = between(launcher, 'private func finderAnswerWasLost', '\n}\n');
+    expect(check).toContain('.timedOut');
+    // A connection never made reached nobody: that one stays a failure.
+    expect(check).not.toContain('cannotConnectToHost');
+  });
+
+  it('leaves a click on its own icon to the toggle, so a second click hides the panel', () => {
+    const monitors = between(
+      widget,
+      'private func installMonitors()',
+      'private func removeMonitors()'
+    );
+    const global = between(monitors, 'outsideClickMonitor =', 'localClickMonitor =');
+    const local = between(monitors, 'localClickMonitor =', 'outsidePointerMonitor =');
+    for (const monitor of [global, local]) {
+      expect(monitor).toContain('!self.isOnIcon(NSEvent.mouseLocation)');
+    }
+    expect(widget).toContain('window.convertToScreen(button.convert(button.bounds, to: nil))');
+  });
+
   it('hosts /local/widget through the same /local session redirect as «Open Soty»', () => {
     expect(widget).toContain('agentBaseURL.appendingPathComponent("local")');
     expect(widget).toContain('URLQueryItem(name: "to", value: "/local/widget")');

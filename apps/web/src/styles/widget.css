@@ -77,6 +77,10 @@
 .widget-panel.is-done .widget-head {
   padding-bottom: var(--space-px);
 }
+/* A card that is only its title: nothing follows to give it its bottom room. */
+.widget-panel.is-notice .widget-head {
+  padding-bottom: var(--widget-head-pad-top);
+}
 .widget-head-row {
   display: flex;
   align-items: center;

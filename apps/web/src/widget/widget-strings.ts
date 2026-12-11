@@ -23,7 +23,9 @@ const uk = {
   widgetKindTranscription: 'Транскрибація',
   widgetKindCompress: 'Стиснення',
   widgetKindCompressTrim: 'Стиснення й обрізка',
-  widgetKindConversion: 'Конвертація'
+  widgetKindConversion: 'Конвертація',
+  widgetUnreachable: 'Soty не відповідає',
+  widgetIdle: 'Немає задач'
 };
 
 export type WidgetKey = keyof typeof uk;
@@ -46,7 +48,9 @@ const en: Record<WidgetKey, string> = {
   widgetKindTranscription: 'Transcription',
   widgetKindCompress: 'Compression',
   widgetKindCompressTrim: 'Compression and trim',
-  widgetKindConversion: 'Conversion'
+  widgetKindConversion: 'Conversion',
+  widgetUnreachable: 'Soty is not responding',
+  widgetIdle: 'No tasks'
 };
 
 export const widgetStrings: Record<'uk' | 'en', Record<WidgetKey, string>> = { uk, en };
