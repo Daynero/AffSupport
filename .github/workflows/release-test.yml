@@ -13,6 +13,10 @@ jobs:
   package:
     runs-on: macos-15
     timeout-minutes: 45
+    # tsc over the tests needs more than node's default heap on the hosted runner
+    # (it ran out of memory on 2026-12-11 and the gate looked like a type error).
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
