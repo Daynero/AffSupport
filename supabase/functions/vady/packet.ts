@@ -208,6 +208,34 @@ export function templateLine(packet: VadyPacket): string {
   return clip(`${f.reopened_count > 0 ? 'Знову: ' : ''}${f.title_uk} — ${scale}.`, OWNER_LINE_MAX);
 }
 
+const KYIV = new Intl.DateTimeFormat('uk-UA', {
+  timeZone: 'Europe/Kyiv',
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23'
+});
+
+/** «10.12, 11:12» in Kyiv; a string that is not a date stays as it is. */
+export function kyivDateTime(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  const part = Object.fromEntries(KYIV.formatToParts(at).map(p => [p.type, p.value]));
+  return `${part.day}.${part.month}, ${part.hour}:${part.minute}`;
+}
+
+/** A timestamp with its zone inside a sentence; a quoted one is a literal of a query and stays. */
+const ISO_IN_PROSE =
+  /(?<!['"`])\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)/gu;
+const readable = (text: string): string => text.replace(ISO_IN_PROSE, kyivDateTime);
+
+const CONFIDENCE_UK: Record<VadyReport['confidence'], string> = {
+  high: 'висока',
+  medium: 'середня',
+  low: 'низька'
+};
+
 export function renderReportMd(
   packet: VadyPacket,
   report: VadyReport | null,
@@ -219,14 +247,19 @@ export function renderReportMd(
     `# ${f.class} · ${f.id.slice(0, 8)}… · ${f.status} · severity ${f.severity}`,
     '',
     `**Що:** ${f.title_uk}`,
-    `**Скільки:** ${f.open_subjects} (пік ${f.peak_subjects}), просторів ${f.teams}. Вперше ${f.first_seen_at}, востаннє ${f.last_seen_at}, повторів ${f.occurrences}.` +
+    `**Скільки:** ${f.open_subjects} (пік ${f.peak_subjects}), просторів ${f.teams}. Вперше ${kyivDateTime(f.first_seen_at)}, востаннє ${kyivDateTime(f.last_seen_at)}, повторів ${f.occurrences}.` +
       (f.reopened_count > 0 ? ` Знову після виправлення (${f.reopened_count}).` : '')
   ];
   if (report) {
-    lines.push('', report.summary, '', `**Гіпотеза (${report.confidence}):** ${report.hypothesis}`);
+    lines.push(
+      '',
+      readable(report.summary),
+      '',
+      `**Гіпотеза (${CONFIDENCE_UK[report.confidence]} впевненість):** ${readable(report.hypothesis)}`
+    );
     if (report.code_refs.length) lines.push('', ...report.code_refs.map(ref => `- \`${ref}\``));
     if (report.next_steps.length)
-      lines.push('', '**Що робити:**', ...report.next_steps.map(s => `- ${s}`));
+      lines.push('', '**Що робити:**', ...report.next_steps.map(s => `- ${readable(s)}`));
     if (report.verify_sql.length)
       lines.push('', '**Перевірити (read-only):**', ...report.verify_sql.map(s => `    ${s}`));
   } else {

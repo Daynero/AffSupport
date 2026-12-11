@@ -886,7 +886,7 @@ const VADY_REPORT = [
   '',
   '**Що:** Каталоги R2 не оновлюються: результат раунду не підтверджено',
   '',
-  '**Гіпотеза (high):** повторів не буде, бо `next_attempt_at` стоїть на безкінечності.',
+  '**Гіпотеза (висока впевненість):** повторів не буде, бо `next_attempt_at` стоїть на безкінечності.',
   '',
   '- `supabase/functions/catalog-updater/worker.ts`',
   '- `supabase/migrations/20261208100000_catalog_global_pool.sql`',

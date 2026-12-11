@@ -16,6 +16,7 @@ import {
   estimateTokens,
   OWNER_LINE_MAX,
   parseReport,
+  renderReportMd,
   REPORT_SCHEMA,
   scrub,
   systemPrompt,
@@ -253,6 +254,53 @@ describe('escalation', () => {
     );
     expect(r.saved[0]).toMatchObject({ model: 'claude-haiku-5-5', final: true });
     expect(r.attempts.map(a => a.outcome)).toEqual(['completed', 'failed']);
+  });
+});
+
+describe('the report the owner reads', () => {
+  const answer = (over: Partial<Parameters<typeof renderReportMd>[1] & object> = {}) => ({
+    owner_line: 'Рядок.',
+    summary: 'Не оновлюються з 2026-12-10T09:12:00Z.',
+    impact: { subjects: 9, teams: 4, since: '2026-12-10T09:12:00Z' },
+    hypothesis: 'Раунд завис о 2026-12-10 10:55:00.123456+00:00.',
+    code_refs: [],
+    confidence: 'high' as const,
+    next_steps: ['Перевірити спроби після 2026-12-10T10:55:00+00:00'],
+    verify_sql: ["select 1 where now() > '2026-12-10T09:12:00Z'"],
+    escalate: false,
+    ...over
+  });
+
+  it('shows dates as Kyiv day and time, never as ISO', () => {
+    const md = renderReportMd(packet(), answer(), 'm', null);
+    expect(md).toContain('Вперше 10.12, 11:12, востаннє 10.12, 12:55,');
+    expect(md).toContain('Не оновлюються з 10.12, 11:12.');
+    expect(md).toContain('Раунд завис о 10.12, 12:55.');
+    expect(md).toContain('- Перевірити спроби після 10.12, 12:55');
+    // A literal of a query stays a literal.
+    expect(md).toContain("now() > '2026-12-10T09:12:00Z'");
+  });
+
+  it('follows Kyiv across midnight and summer time', () => {
+    const md = renderReportMd(
+      packet({ first_seen_at: '2026-06-30T21:05:00Z', last_seen_at: '2026-12-31T22:00:00+00:00' }),
+      null,
+      'template',
+      null
+    );
+    expect(md).toContain('Вперше 01.07, 00:05, востаннє 01.01, 00:00,');
+  });
+
+  it('names the confidence in Ukrainian', () => {
+    for (const [confidence, word] of [
+      ['high', 'висока'],
+      ['medium', 'середня'],
+      ['low', 'низька']
+    ] as const) {
+      const md = renderReportMd(packet(), answer({ confidence }), 'm', null);
+      expect(md).toContain(`**Гіпотеза (${word} впевненість):**`);
+      expect(md).not.toContain(`(${confidence})`);
+    }
   });
 });
 
