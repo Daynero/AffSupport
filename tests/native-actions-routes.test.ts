@@ -188,6 +188,18 @@ beforeAll(async () => {
 const post = (app: FastifyInstance, payload: unknown) =>
   app.inject({ method: 'POST', url: '/native/actions', payload: payload as object });
 
+/**
+ * The route answers as soon as the files are listed, before the compressor has started them,
+ * so an idle queue says nothing yet. The feed says when they are done.
+ */
+const settled = (app: FastifyInstance) =>
+  waitFor(
+    async () =>
+      (await app.inject({ method: 'GET', url: '/native/activity' })).json().summary.state ===
+      'done',
+    { describe: 'the compression to finish' }
+  );
+
 describe('POST /native/actions', () => {
   it('refuses a malformed request with one stable code', async () => {
     const { app } = await server();
@@ -249,7 +261,7 @@ describe('POST /native/actions', () => {
     const notes = path.join(root, 'notes.txt');
     await writeFile(video, 'video');
     await writeFile(notes, 'text');
-    const { app, compressor } = await server();
+    const { app } = await server();
 
     const response = await post(app, { kind: 'compress', paths: [video, notes] });
 
@@ -258,7 +270,7 @@ describe('POST /native/actions', () => {
     expect(body.accepted).toBe(2);
     expect(body.items.map((item: { kind: string }) => item.kind)).toEqual(['compress', 'compress']);
     expect(body.items[1].status).toBe('skipped');
-    await waitFor(() => !compressor.state().running, { describe: 'the compression to finish' });
+    await settled(app);
 
     const feed = (await app.inject({ method: 'GET', url: '/native/activity' })).json();
     expect(feed.items).toEqual([
@@ -515,9 +527,9 @@ describe('retry', () => {
 describe('reveal', () => {
   it("shows an item's result in the file manager once", async () => {
     const [video] = await filesIn({ v: ['clip.mov'] });
-    const { app, compressor, reveal } = await server();
+    const { app, reveal } = await server();
     const [item] = (await post(app, { kind: 'compress', paths: [video] })).json().items;
-    await waitFor(() => !compressor.state().running, { describe: 'the compression to finish' });
+    await settled(app);
 
     for (const prefix of FEEDS) {
       reveal.mockClear();
