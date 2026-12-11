@@ -1140,8 +1140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       "NO_OPEN": "1",
       // Release channel and application environment are distinct at build time,
       // but every packaged channel must supply its runtime environment explicitly.
-      // Without this, a beta bundle falls back to production defaults.
-      "SOTY_ENVIRONMENT": releaseChannel == "beta" ? "beta" : (releaseChannel == "development" ? "dev" : "production"),
+      // Without this, a beta bundle falls back to production defaults. There are only these
+      // two environments: Soty Dev is a development channel with the production identity,
+      // and the agent refuses to start on any other word.
+      "SOTY_ENVIRONMENT": releaseChannel == "beta" ? "beta" : "production",
       "AGENT_PORT": String(agentPort),
       "AGENT_SUPPORT_DIRECTORY_NAME": effectiveSupportDirectoryName,
       "PUBLIC_SITE_ORIGIN": "__PUBLIC_SITE_ORIGIN__",
