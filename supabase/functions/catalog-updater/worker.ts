@@ -651,6 +651,25 @@ const rowsOf = (item: ClaimedCatalog, count: number): ProductCatalogRowValues[] 
 export const GROW_COUNT_MAX = PRODUCT_COUNT_MAX;
 
 /**
+ * The number `service_catalog_update_grow_count` answers: null (no number set) or 1–2 500, what
+ * the database allows (20261229200000) and the page offers (`CATALOG_GROW_COUNT_MAX`). The edge
+ * function refused anything past 50 and so failed every round of a catalog told to add more
+ * (catalog-flow plan 2.7в). Anything else is a broken answer: the round fails and is retried,
+ * rather than drawing a number the person did not ask for.
+ */
+export function parseGrowCount(value: unknown): number | null {
+  if (value === null) return null;
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    value < 1 ||
+    value > GROW_COUNT_MAX
+  )
+    throw new TeamFunctionError('INVALID_RESPONSE');
+  return value;
+}
+
+/**
  * The most products a catalog may grow to in its space (20261229600000): a feed catalog lives in
  * an R2 space, any other in a Google Drive space, which holds 400.
  */

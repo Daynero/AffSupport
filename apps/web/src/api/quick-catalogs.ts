@@ -26,6 +26,11 @@ interface QuickCatalogRowReceipt {
   stoppedFor?: unknown;
   /** The computer the row waits for (computerWait.ts reads it); absent from older servers. */
   computer?: unknown;
+  /**
+   * `true` on a row the server stopped because that computer went silent (20261231939600):
+   * `retryRow` puts it back in the queue with what was already made. Absent from older servers.
+   */
+  retry?: unknown;
 }
 export interface QuickCatalogVideoSet {
   setId: string;
@@ -141,11 +146,19 @@ export const quickCatalogApi = {
     teamId: string,
     expectedActorId: string,
     attemptKey: string,
-    rows: readonly Record<string, unknown>[]
+    rows: readonly Record<string, unknown>[],
+    /** The member's own catalog name template (1.8.2); the space's when absent. */
+    catalogNameTemplate?: readonly unknown[] | null
   ) {
     const value = await invokeTeamFunction(
       'drive-ops/quick-catalogs/admit',
-      { teamId, expectedActorId, attemptKey, rows },
+      {
+        teamId,
+        expectedActorId,
+        attemptKey,
+        rows,
+        ...(catalogNameTemplate ? { catalogNameTemplate } : {})
+      },
       isReceipt
     );
     if (value.attemptKey !== attemptKey) throw new TeamApiError('INVALID_RESPONSE', false);
@@ -167,6 +180,21 @@ export const quickCatalogApi = {
   async cancelRow(teamId: string, actorId: string, attemptKey: string, ordinal: number) {
     const { data, error } = await withFreshSession(() =>
       requireSupabaseClient().rpc('cancel_quick_catalog_row', {
+        p_team: teamId,
+        p_attempt_key: attemptKey,
+        p_ordinal: ordinal,
+        p_expected_actor: actorId
+      })
+    );
+    throwRpc(error);
+    if (!isReceipt(data) || data.attemptKey !== attemptKey)
+      throw new TeamApiError('INVALID_RESPONSE', false);
+    return data;
+  },
+  /** A row stopped for a silent computer goes back in the queue, with what it had made. */
+  async retryRow(teamId: string, actorId: string, attemptKey: string, ordinal: number) {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('retry_quick_catalog_row', {
         p_team: teamId,
         p_attempt_key: attemptKey,
         p_ordinal: ordinal,

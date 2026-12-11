@@ -6,7 +6,8 @@ import {
 } from './catalog-video-handler.ts';
 import {
   TEAM_RECOVERY_PROTOCOL_VERSION,
-  RECOVERY_PREUPLOAD_FAILURE_CODES
+  RECOVERY_PREUPLOAD_FAILURE_CODES,
+  RECOVERY_RUN_FAILURE_CODES
 } from '../../../packages/shared/dist/team/recovery.js';
 import { recoveryDigest } from './digest.ts';
 import { isRecord } from '../_shared/validation.ts';
@@ -332,7 +333,18 @@ export async function handleRecovery(
   }
   let state = authorized.operationState;
   if (body.failureCode !== undefined) {
-    if (!RECOVERY_PREUPLOAD_FAILURE_CODES.some(code => code === body.failureCode))
+    // What a computer may say of a run that failed before any upload: a picture that would not
+    // load, and (2026-12-10) the failures of the run itself. Anything else — a storage that did
+    // not answer, a stopped run — is not a verdict on the job and is refused here; the computer
+    // gives such a run up and its lapsed lease closes it (migration 20261231948000).
+    const failureCode = body.failureCode;
+    if (
+      typeof failureCode !== 'string' ||
+      !(
+        RECOVERY_PREUPLOAD_FAILURE_CODES.some(code => code === failureCode) ||
+        RECOVERY_RUN_FAILURE_CODES.includes(failureCode)
+      )
+    )
       throw new TeamFunctionError('INVALID_INPUT');
     const reported = object(
       await deps.rpc('report_failure', hash, {

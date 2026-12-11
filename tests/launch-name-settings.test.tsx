@@ -496,3 +496,98 @@ it('the next build badge goes under an open dialog, not over its buttons', () =>
   expect(under).toBeTruthy();
   expect(layer(under!)).toBeLessThan(layer('modal'));
 });
+
+// 1.8.2 feedback: in a team the catalog name template was one for all, and everyone wanted their
+// own. «Mine» keeps this person's in this browser; the space's stays the shared standard.
+const personalKey = (actor: string) => `soty.catalog-preference.v1:name:${actor}:team`;
+
+it('a member keeps an own catalog name without touching the space’s', async () => {
+  localStorage.clear();
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  const close = vi.fn();
+  render(
+    <LaunchNameSettings
+      teamId="team"
+      actorId="member"
+      initialTab="catalog"
+      editable={false}
+      onClose={close}
+    />
+  );
+  // Starts on the own template, which is the space's until it is changed.
+  expect((await screen.findByRole('radio', { name: 'Mine' })).getAttribute('aria-checked')).toBe(
+    'true'
+  );
+  expect(screen.queryByRole('button', { name: 'Same as space' })).toBeNull();
+  const apply = screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement;
+  expect(apply.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Put the number after «_v»' }));
+  expect(screen.getByRole('button', { name: 'Same as space' })).toBeTruthy();
+  fireEvent.click(apply);
+  expect(close).toHaveBeenCalledOnce();
+  expect(JSON.parse(localStorage.getItem(personalKey('member'))!)).toEqual(
+    catalogVariantAfterMarker(numberBeforeMarker)
+  );
+  expect(localStorage.getItem(personalKey('other'))).toBeNull();
+  expect(api.setNameTemplates).not.toHaveBeenCalled();
+});
+
+it('«Same as space» drops the own template; the manager still edits the space’s', async () => {
+  localStorage.clear();
+  const own = catalogVariantAfterMarker(numberBeforeMarker);
+  localStorage.setItem(personalKey('owner'), JSON.stringify(own));
+  api.nameTemplates.mockResolvedValue({
+    version: '3',
+    campaign: null,
+    catalog: numberBeforeMarker
+  });
+  api.setNameTemplates.mockResolvedValue({ version: '4' });
+  const close = vi.fn();
+  render(
+    <LaunchNameSettings
+      teamId="team"
+      actorId="owner"
+      initialTab="catalog"
+      editable
+      onClose={close}
+    />
+  );
+  // Opens on the own template while there is one: the warning is the space's, not shown here.
+  expect((await screen.findByRole('radio', { name: 'Mine' })).getAttribute('aria-checked')).toBe(
+    'true'
+  );
+  expect(screen.queryByRole('button', { name: 'Put the number after «_v»' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Same as space' }));
+  expect(screen.queryByRole('button', { name: 'Same as space' })).toBeNull();
+  // The space's template, as the manager left it, is one switch away and edited as before.
+  fireEvent.click(screen.getByRole('radio', { name: 'Space' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Put the number after «_v»' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(localStorage.getItem(personalKey('owner'))).toBeNull();
+  expect(api.setNameTemplates).toHaveBeenCalledWith('team', '3', expect.any(String), {
+    campaign: null,
+    catalog: own
+  });
+});
+
+it('a manager without an own template opens on the space’s, as before', async () => {
+  localStorage.clear();
+  api.nameTemplates.mockResolvedValue({ version: '3', campaign: null, catalog: null });
+  render(
+    <LaunchNameSettings
+      teamId="team"
+      actorId="owner"
+      initialTab="catalog"
+      editable
+      onClose={vi.fn()}
+    />
+  );
+  expect((await screen.findByRole('radio', { name: 'Space' })).getAttribute('aria-checked')).toBe(
+    'true'
+  );
+});

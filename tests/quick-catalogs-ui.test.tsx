@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   cancel: vi.fn(),
   read: vi.fn(),
   cancelRow: vi.fn(),
+  retryRow: vi.fn(),
   list: vi.fn()
 }));
 vi.mock('../apps/web/src/api/quick-catalogs', () => ({ quickCatalogApi: api }));
@@ -54,6 +55,12 @@ vi.mock('../apps/web/src/team/launches/LaunchCreativePicker', () => ({
     </>
   )
 }));
+
+const USER = 'c0790000-0000-4000-8000-000000000009';
+vi.mock('../apps/web/src/auth/AuthContext', async importOriginal => {
+  const actual = await importOriginal<typeof import('../apps/web/src/auth/AuthContext')>();
+  return { ...actual, useOptionalAuth: () => ({ user: { id: USER } }) };
+});
 
 const runner = vi.hoisted(() => ({
   calls: [] as { active: boolean; sets: unknown[] }[],
@@ -105,6 +112,7 @@ beforeEach(() => {
   api.cancel.mockReset();
   api.read.mockReset();
   api.cancelRow.mockReset();
+  api.retryRow.mockReset();
   api.list.mockReset();
   names.nameTemplates.mockReset();
   names.nameTemplates.mockResolvedValue(null);
@@ -160,6 +168,33 @@ it('names each row the way the server will, and counts what it will make', async
   expect(screen.getByText('Catalog 2')).toBeTruthy();
   expect(screen.getByText('A_n2')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Generate 2 catalogs' })).toBeTruthy();
+});
+
+it('names the rows by the member’s own template and sends it with the batch (1.8.2)', async () => {
+  const { catalogPreferenceKey } =
+    await import('../apps/web/src/team/product-catalog/catalogPreferences');
+  const own = [
+    { kind: 'text', text: 'MY_' },
+    { kind: 'field', field: 'creative' }
+  ];
+  localStorage.setItem(catalogPreferenceKey('name', ACTOR, TEAM)!, JSON.stringify(own));
+  names.nameTemplates.mockResolvedValue({
+    version: '1',
+    campaign: null,
+    catalog: [{ kind: 'text', text: 'SPACE_' }]
+  });
+  api.submit.mockReturnValue(new Promise(() => undefined));
+  api.read.mockResolvedValue(null);
+  renderCatalogs();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tracking link 1' }), {
+    target: { value: 'https://example.invalid/offer' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  expect(await screen.findByText('MY_A')).toBeTruthy();
+  expect(screen.queryByText('SPACE_')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 catalog' }));
+  await waitFor(() => expect(api.submit).toHaveBeenCalledOnce());
+  expect(api.submit.mock.calls[0]![4]).toEqual(own);
 });
 
 it('without a space template the row shows the standing catalog name', async () => {
@@ -428,6 +463,39 @@ it('says a row was stopped by a week of silence, not cancelled by the person', a
   renderCatalogs();
   expect(await screen.findByText('Stopped: 7 days without your computer')).toBeTruthy();
   expect(screen.getAllByText('Canceled')).toHaveLength(1);
+});
+
+it('a row stopped for a silent computer says so and is taken up again by Retry', async () => {
+  localStorage.setItem(storageKey, KEY);
+  const row = { catalogId: null, name: null, url: null };
+  const receipt = {
+    id: KEY,
+    attemptKey: KEY,
+    canceled: false,
+    rows: [
+      { ...row, ordinal: 1, state: 'failed', errorCode: 'AGENT_REQUIRED', retry: true },
+      { ...row, ordinal: 2, state: 'failed', errorCode: 'AGENT_REQUIRED' }
+    ]
+  };
+  const retried = {
+    ...receipt,
+    rows: [{ ...row, ordinal: 1, state: 'pending', errorCode: null }, receipt.rows[1]]
+  };
+  api.read.mockResolvedValue(receipt);
+  api.retryRow.mockResolvedValue(retried);
+  renderCatalogs();
+  expect(await screen.findByText('Failed — your computer is not answering.')).toBeTruthy();
+  // Only the row the server offers it for: the other failed for a reason Retry does not mend.
+  const retry = screen.getAllByRole('button', { name: 'Repeat' });
+  expect(retry).toHaveLength(1);
+  // The row is being made again, so the page reads the batch again.
+  api.read.mockResolvedValue(retried);
+  fireEvent.click(retry[0]!);
+  await waitFor(() => expect(api.retryRow).toHaveBeenCalledWith(TEAM, ACTOR, KEY, 1));
+  await waitFor(() =>
+    expect(screen.queryByText('Failed — your computer is not answering.')).toBeNull()
+  );
+  expect(screen.queryByRole('button', { name: 'Repeat' })).toBeNull();
 });
 
 it('a row says the stage the server names, and reads as before without one', () => {
@@ -971,4 +1039,34 @@ it('a batch that failed says so in the list, next to its fallback title (1.8.2 Q
   expect(await screen.findByText('Quick catalogs · 1 · failed')).toBeTruthy();
   // Still at work: not called failed before it has settled.
   expect(screen.getByText('Quick catalogs · 2')).toBeTruthy();
+});
+
+const PUBLICATION_KEY = `soty.catalog-preference.v1:publication:${USER}:${TEAM}`;
+
+it('starts the «add video later» time from the one the person used last, as the launch editor does', async () => {
+  localStorage.setItem(
+    PUBLICATION_KEY,
+    JSON.stringify({ delayed: true, time: '23:30', zone: 'Europe/Kyiv' })
+  );
+  api.read.mockResolvedValue(null);
+  renderCatalogs();
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Schedule the video link' }));
+  const time = (await screen.findByLabelText('Time')) as HTMLInputElement;
+  expect(time.value).toBe('23:30');
+});
+
+it('remembers the time chosen in the quick catalogs for the next form', async () => {
+  api.read.mockResolvedValue(null);
+  renderCatalogs();
+  fireEvent.click(screen.getByRole('button', { name: 'pick creative' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Schedule the video link' }));
+  const time = (await screen.findByLabelText('Time')) as HTMLInputElement;
+  fireEvent.change(time, { target: { value: '22:15' } });
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem(PUBLICATION_KEY) ?? 'null')).toMatchObject({
+      delayed: true,
+      time: '22:15'
+    })
+  );
 });

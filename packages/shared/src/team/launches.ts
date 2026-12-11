@@ -155,6 +155,16 @@ export const LAUNCH_GENERATION_STATES = [
   'canceled'
 ] as const;
 export type LaunchGenerationState = (typeof LAUNCH_GENERATION_STATES)[number];
+/**
+ * Picture-pool answers a catalog Launch waits out instead of stopping on (production 2026-12-10,
+ * 20261231949100): the generation is interrupted with one of them and the recovery pass takes it
+ * up again after a growing pause, for up to about 52 minutes; then it stops with
+ * GLOBAL_IMAGE_POOL_UNAVAILABLE.
+ */
+export const LAUNCH_POOL_WAIT_CODES: readonly string[] = [
+  'GLOBAL_IMAGE_READINESS_UNKNOWN',
+  'GLOBAL_IMAGE_ALLOCATION_UNKNOWN'
+];
 export type LaunchStage = LaunchAnalyticsStage | 'unknown';
 export const LAUNCH_STEP_STATES = [
   'pending',

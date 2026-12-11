@@ -64,7 +64,6 @@ export function UpdaterRowActions({
   onReveal,
   onHistory,
   onPublication,
-  onVideoVariations,
   onConfigure,
   onRename,
   onVideoCatalogs,
@@ -79,7 +78,6 @@ export function UpdaterRowActions({
   onReveal?: (row: CatalogRegistryRow) => void;
   onHistory?: () => void;
   onPublication?: () => void;
-  onVideoVariations?: () => void;
   onConfigure?: () => void;
   onRename?: () => void;
   /** The catalog's video and its other catalogs (070, T057): the way from the manager to them. */
@@ -215,17 +213,6 @@ export function UpdaterRowActions({
         onClose={() => setOpen(false)}
         label={t('materialActionsFor', { name: row.name })}
         items={[
-          ...(onVideoVariations
-            ? [
-                {
-                  id: 'video_variations',
-                  label: t('catalogVideoVariationCount'),
-                  disabled: Boolean(lockedReason),
-                  note: lockedReason,
-                  onSelect: onVideoVariations
-                }
-              ]
-            : []),
           ...(onPublication
             ? [
                 {

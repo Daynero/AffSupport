@@ -708,6 +708,28 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     check:
       'Check cancellation and source decoding for the correlated operation; no image library or saved workspace setup is required.'
   },
+  'stitcher:restitch_prep_rejected': {
+    files: [
+      'apps/agent/src/team-bridge/restitch.ts',
+      'supabase/migrations/20261231945000_restitch_prep_describes_its_material.sql'
+    ],
+    check:
+      'The stored preparation record was read from another file than the one this run downloaded, so the run looked for itself. reason size: preparedBytes against sourceBytes; reason content: preparedVersion against sourceVersion. The record stays in the database until it is removed; find it by the material of runId.'
+  },
+  'stitcher:restitch_prepare_source_changed': {
+    files: ['apps/agent/src/team-bridge/restitch-prepare.ts'],
+    check:
+      'The preparation button downloaded another version than the page asked for (askedVersion, readVersion), so nothing was recorded for that file. The page prepares it again once it has listed the change.'
+  },
+  'team:restitch_finding_dropped': {
+    files: [
+      'apps/agent/src/team-bridge/process.ts',
+      'apps/agent/src/team-bridge/source-integrity.ts',
+      'apps/agent/src/team-bridge/restitch.ts'
+    ],
+    check:
+      'A re-stitch handed back findings read from a file of another size than the one it downloaded (sourceBytes), and they were not reported. The run itself is not affected. One such record means runs share state: read the delegate before anything else.'
+  },
   'stitcher:pipeline_stage_completed': {
     files: [AGENT_STITCH_PIPELINE, AGENT_STITCH_SILENCE, AGENT_STITCH_BODY],
     check:

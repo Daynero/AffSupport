@@ -23,11 +23,17 @@ import {
 } from './catalogRowActivity';
 import { CatalogIconControls } from './CatalogIconControls';
 import { CatalogIdentity } from './CatalogIdentity';
-import { CatalogProgressRow } from './CatalogProgressRow';
+import { CatalogProgressRow, catalogRestitchCount } from './CatalogProgressRow';
 import { CatalogRowPublicationNote } from './CatalogRowPublicationNote';
 import { CatalogRowStage } from './CatalogRowStage';
 import type { CatalogUpdaterDialogClient } from './CatalogUpdaterDialog';
-import { catalogNameParts, lastSuccess, needsVideo, videoKept } from './catalogRowState';
+import {
+  catalogNameParts,
+  lastSuccess,
+  needsVideo,
+  videoKept,
+  videoWaitsForComputer
+} from './catalogRowState';
 import { UpdaterIntervalPicker } from './UpdaterIntervalPicker';
 import { UpdaterRowActions } from './UpdaterRowActions';
 import type { CatalogField, useCatalogInlineChanges, Value } from './useCatalogInlineChanges';
@@ -60,7 +66,7 @@ export interface CatalogRowContext {
   onReveal?: (row: CatalogRegistryRow) => void;
   /** Everything a row opens, run or stops — the dialog owns the windows. */
   open: (
-    what: 'configure' | 'history' | 'rename' | 'videoVariations' | 'publication' | 'videoCatalogs',
+    what: 'configure' | 'history' | 'rename' | 'publication' | 'videoCatalogs',
     row: CatalogRegistryRow
   ) => void;
   run: (row: CatalogRegistryRow) => void;
@@ -123,7 +129,6 @@ export function CatalogUpdaterRow({
     configure: () => ctx.open('configure', row),
     history: () => ctx.open('history', row),
     rename: () => ctx.open('rename', row),
-    videoVariations: () => ctx.open('videoVariations', row),
     publication: () => ctx.open('publication', row),
     videoCatalogs: () => ctx.open('videoCatalogs', row),
     run: () => ctx.run(row),
@@ -187,6 +192,7 @@ export function CatalogUpdaterRow({
     catalogVideosStoppable(row) &&
     Boolean(ctx.client.cancelCatalogInitialVideo);
   const autoStopped = activity.active ? null : catalogVideosAutoStopped(row);
+  const computerGone = !activity.active && videoWaitsForComputer(row);
   return (
     <CatalogProgressRow
       row={row}
@@ -342,8 +348,10 @@ export function CatalogUpdaterRow({
                     ? t('catalogComputerSilent')
                     : (nextTry ??
                       // «Waiting its turn» only before the round has started anything.
+                      // Not while it re-stitches: the count says what it does.
                       (activity.stop === 'round' &&
-                      (!row.updateStage || row.updateStage === 'preparing')
+                      (!row.updateStage || row.updateStage === 'preparing') &&
+                      !catalogRestitchCount(row)
                         ? t('catalogWorkQueued')
                         : null))
               }
@@ -360,6 +368,10 @@ export function CatalogUpdaterRow({
             // Not an error to fix by reconnecting: the history says what it is and what helps.
             <OutcomeButton quiet title={otherFolder} onClick={actions.history}>
               {t('catalogOtherFolderRow')}
+            </OutcomeButton>
+          ) : computerGone ? (
+            <OutcomeButton onClick={actions.history}>
+              {t('catalogRunVideoNotUpdated')}
             </OutcomeButton>
           ) : videoKept(row) ? (
             <OutcomeButton quiet onClick={actions.history}>
@@ -427,6 +439,20 @@ export function CatalogUpdaterRow({
                 {row.profile?.restitch ? t('catalogVideosRunAgain') : t('catalogUpdaterConfigure')}
               </Button>
             )}
+          </div>
+        )}
+        {!restitchOff && computerGone && (
+          // The last round kept the previous video because its computer is silent: the row says
+          // so, with the way on. The next round, or the catch-up, re-stitches once Soty is open.
+          <div className="catalog-row-problem" role="status">
+            <span className="catalog-row-problem-text">
+              {row.videoKept?.computerSeenAt
+                ? t('catalogVideoComputerSilentSince', {
+                    date: ctx.when(row.videoKept.computerSeenAt)
+                  })
+                : t('catalogVideoComputerSilent')}{' '}
+              {t('computerWaiting')}
+            </span>
           </div>
         )}
         {restitchOff && (
@@ -574,7 +600,6 @@ export function CatalogUpdaterRow({
               teamId={ctx.teamId}
               permissions={ctx.permissions}
               lockedReason={runningLock}
-              onVideoVariations={ctx.mayRun ? actions.videoVariations : undefined}
               onPublication={ctx.mayRun ? actions.publication : undefined}
               onChanged={actions.reload}
               onRename={ctx.permissions.edit ? actions.rename : undefined}

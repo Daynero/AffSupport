@@ -41,6 +41,7 @@ import {
   heartbeatSpaceCatalogVariantJob,
   leaseHash,
   remembered,
+  SCREENS_REFUSED,
   sourcePreparation,
   SPACE_VARIANT_LEASE_SECONDS,
   type SpaceVariantRecoveryDeps
@@ -123,7 +124,14 @@ export async function claimSpaceUpdaterSpareJob(
     screens = [];
   } else if (pictures) {
     const revision = typeof defaults.updatedAt === 'string' ? defaults.updatedAt : '';
-    screens = await drawScreens(deps, body.teamId, remembered(body.screenRefusals, revision));
+    const drawn = await drawScreens(deps, body.teamId, remembered(body.screenRefusals, revision));
+    if (drawn === SCREENS_REFUSED) {
+      // Every picture of the pool is one this computer could not decode: waiting changes
+      // nothing, so the job fails with the reason, as a run that met the picture would.
+      await fail(SCREENS_REFUSED);
+      return { job: null };
+    }
+    screens = drawn;
     if (screens === null) {
       // No picture can be drawn now: the job waits an hour without spending an attempt.
       await call(deps, 'service_defer_restitch_job', {

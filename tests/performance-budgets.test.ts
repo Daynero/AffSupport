@@ -68,8 +68,12 @@ const BASE_A4CDEAF8_SHARED_ALLOWANCE = 51;
 // Approved for the release by its coordinator; to be cut back after it.
 // Margins: Launch 32 B. Shared 256 B, because the commit sha is built into the web and a
 // different sha alone moved this figure by about 60 B either way (three builds of one source).
-const RELEASE_182_LAUNCH_ALLOWANCE = 2_201;
-const RELEASE_182_SHARED_ALLOWANCE = 5_651;
+// 2026-12-11, owner approved («Так»): +2 100 B Launch and +5 500 B shared on top, for the
+// personal settings, the launch draft merge and the catalog flow package (integ 6ede9344:
+// Launch graph 96 475 B, shared code 270 830 B; launch-chunk cuts a99e0332 already taken).
+// To be cut back at the next re-baseline of the launch graph.
+const RELEASE_182_LAUNCH_ALLOWANCE = 4_301;
+const RELEASE_182_SHARED_ALLOWANCE = 11_151;
 // Owner-approved 1.3.0 route allowances. The root chunk and global download
 // ratchets remain unchanged; historical 1.2.10 evidence retains its original cap.
 // Owner approved 2026-11-09 for 047+049: +2 000 for Launch reliability (measured 50 447).

@@ -69,6 +69,11 @@ import {
   type QuickCatalogSettings
 } from './quickCatalogMemory';
 import { useDurationPreference } from '../product-catalog/useDurationPreference';
+import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
+import {
+  catalogPreferenceKey,
+  readPersonalCatalogTemplate
+} from '../product-catalog/catalogPreferences';
 import { clampedCountText } from '../product-catalog/limits';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 
@@ -455,6 +460,8 @@ export function QuickCatalogs({
   const [checked, setChecked] = useState(false);
   /** What the user chose last wins over the space's defaults, in every launch and dialog. */
   const rememberedDuration = useDurationPreference(teamId);
+  /** The «add video later» time this person used last, shared with the launch editor. */
+  const rememberedCatalog = useRememberedCatalog(teamId);
   const [duration, setDuration] = useState<RestitchDurationValue>(
     () =>
       rememberedDuration.read() ??
@@ -483,13 +490,23 @@ export function QuickCatalogs({
     void launchApi
       .nameTemplates(teamId)
       .then(value => {
-        if (current) setTemplate(value?.catalog ?? null);
+        // The member's own catalog template, when they keep one, names their catalogs (1.8.2).
+        if (current)
+          setTemplate(
+            readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId)) ??
+              value?.catalog ??
+              null
+          );
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // Without the space's templates the own one still names the rows.
+        const own = readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId));
+        if (current && own) setTemplate(own);
+      });
     return () => {
       current = false;
     };
-  }, [teamId, templateRevision]);
+  }, [teamId, actorId, templateRevision]);
   // The server dates the name by the attempt's UTC day.
   const today = new Date().toISOString().slice(0, 10);
   const previewNames = rows.map((row, index) =>
@@ -688,7 +705,13 @@ export function QuickCatalogs({
     try {
       localStorage.setItem(storageKey, key);
       setAttempt(key);
-      const confirmed = await quickCatalogApi.submit(teamId, actorId, key, submitted);
+      const confirmed = await quickCatalogApi.submit(
+        teamId,
+        actorId,
+        key,
+        submitted,
+        readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId))
+      );
       if (currentAttempt.current === key) {
         setReceipt(current => (current?.attemptKey === key ? current : confirmed));
       }
@@ -715,6 +738,19 @@ export function QuickCatalogs({
     setBusy(false);
     setError(undefined);
     discardAttempt();
+  }
+
+  /** A row the server stopped for a silent computer: back in the queue, with what it had made. */
+  async function retryRow(ordinal: number) {
+    if (!attempt) return;
+    const key = attempt;
+    setError(undefined);
+    try {
+      const result = await quickCatalogApi.retryRow(teamId, actorId, key, ordinal);
+      if (currentAttempt.current === key) setReceipt(result);
+    } catch (cause) {
+      if (currentAttempt.current === key) setError(cause);
+    }
   }
 
   /** One row out: it shows canceled at once; the server cleans up what it made. */
@@ -1128,13 +1164,15 @@ export function QuickCatalogs({
                           </Button>
                         ) : state === 'failed' ? (
                           <Badge color="error">
-                            {row.errorCode
-                              ? teamErrorMessage(
-                                  row.errorCode,
-                                  t,
-                                  isR2Space(teamId) ? 'r2' : undefined
-                                )
-                              : t('quickCatalogFailed')}
+                            {row.retry === true
+                              ? t('computerNoAnswer')
+                              : row.errorCode
+                                ? teamErrorMessage(
+                                    row.errorCode,
+                                    t,
+                                    isR2Space(teamId) ? 'r2' : undefined
+                                  )
+                                : t('quickCatalogFailed')}
                           </Badge>
                         ) : state === 'canceled' ? (
                           stoppedForSilence(row) ? (
@@ -1149,6 +1187,15 @@ export function QuickCatalogs({
                         )}
                       </div>
                       <div className="quick-catalog-row-actions">
+                        {state === 'failed' && row.retry === true && !receipt.canceled && (
+                          <Button
+                            size="sm"
+                            color="neutral"
+                            onClick={() => void retryRow(row.ordinal)}
+                          >
+                            {t('retry')}
+                          </Button>
+                        )}
                         {state === 'ready' && row.url && !deleted && !editingName && (
                           <>
                             <IconButton
@@ -1518,8 +1565,13 @@ export function QuickCatalogs({
                   attempted={checked}
                   media={allImages ? 'image' : 'video'}
                   value={shared}
+                  remembered={rememberedCatalog.read().publication}
                   disabled={busy}
-                  onChange={next => setPublication(next.videoPublication ?? { mode: 'immediate' })}
+                  onChange={next => {
+                    const after = next.videoPublication ?? { mode: 'immediate' };
+                    rememberedCatalog.rememberPublication(after);
+                    setPublication(after);
+                  }}
                 />
               </div>
             </section>

@@ -30,6 +30,15 @@ export function videoKept(row: CatalogRegistryRow): boolean {
   );
 }
 
+/**
+ * The sheet is updated and the video stayed because the computer that makes it does not answer
+ * (20261231934500). Not calm: nothing will make the video until a person opens Soty, so the row
+ * says it and the catalog counts as needing attention.
+ */
+export function videoWaitsForComputer(row: CatalogRegistryRow): boolean {
+  return videoKept(row) && row.videoKept?.reason === 'COMPUTER_SILENT';
+}
+
 export function needsAttention(row: CatalogRegistryRow, now = Date.now()) {
   if (row.profile?.reconciliationRequired) return row.profile.lastResult !== 'running';
   // Work under way needs a person only when it stands on something (072, П5: an error between
@@ -39,6 +48,7 @@ export function needsAttention(row: CatalogRegistryRow, now = Date.now()) {
   return Boolean(
     row.lastUpdateError ||
     (['failed', 'partial', 'unknown'].includes(row.profile?.lastResult ?? '') && !videoKept(row)) ||
+    videoWaitsForComputer(row) ||
     (needsVideo(row) && row.profile?.restitchStatus === 'blocked')
   );
 }

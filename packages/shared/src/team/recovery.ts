@@ -51,6 +51,71 @@ export const RECOVERY_PREUPLOAD_FAILURE_CODES = [
   'RESTITCH_SCREEN_UNAVAILABLE',
   'RESTITCH_SCREEN_UNSUPPORTED'
 ] as const;
+/**
+ * What else a computer may say of a job it claimed and could not make: the run ended before
+ * any upload, for a reason the same run would meet again — the video, its pictures, the
+ * settings, this computer's disk. The server closes the run with that code and the job takes
+ * its next attempt by the queue's own rule.
+ *
+ * The computer used to say nothing of them (beta and production, 2026-12-10): the run stayed
+ * open on the server, the computer kept the job and asked to settle it until its key lapsed,
+ * and the space's background work stopped for good. It is the vocabulary a variation of a
+ * Drive set is closed with (`variant_complete`): the stitcher's closed list (STITCH_ERROR_CODES
+ * without the pictures above and without an interrupted run), then the refusals of the source.
+ *
+ * Not here, on purpose: what is about the surroundings and not the video — the storage or the
+ * network did not answer, the run was stopped or interrupted, a failure nobody classified. A
+ * run that ended so is given up without a report; the server closes it once its lease has
+ * lapsed and puts the job back without spending one of its attempts.
+ *
+ * Spelled out, not derived: the database holds the same list (migration 20261231948000), and a
+ * page that never reads this one does not carry it. tests/team-recovery-handler.test.ts asks a
+ * decision for every stitcher code; tests/team-recovery-delegation.test.ts holds the database
+ * to this list.
+ */
+export const RECOVERY_RUN_FAILURE_CODES: readonly string[] = [
+  'RESTITCH_SCREEN_CANDIDATES_EXHAUSTED',
+  'RESTITCH_SCREEN_PREVIOUS_FAILURES',
+  'RESTITCH_SCREEN_BYTE_LIMIT',
+  'RESTITCH_SCREEN_IO_LIMIT',
+  'RESTITCH_SCREEN_ACCOUNTING_UNCERTAIN',
+  'STITCH_TOOL_FAILED',
+  'STITCH_PATH_INVALID',
+  'STITCH_PLAN_VIDEO_CODEC',
+  'STITCH_PLAN_AUDIO_CODEC',
+  'STITCH_PLAN_VARIABLE_FRAME_RATE',
+  'STITCH_PLAN_CONTAINER',
+  'STITCH_PLAN_UNREADABLE',
+  'STITCH_PLAN_NOTHING_TO_REMOVE',
+  'STITCH_PLAN_NO_SCREENS',
+  'STITCH_OUTPUT_UNWRITABLE',
+  'STITCH_VERIFICATION_FAILED',
+  'STITCH_IMAGE_UNAVAILABLE',
+  'STITCH_JOIN_FAILED',
+  'STITCH_AUDIO_MISMATCH',
+  'MEDIA_TOOL_UNAVAILABLE',
+  'SILENCE_BANK_FAILED',
+  'SCREEN_ENCODE_FAILED',
+  'SCREEN_SILENCE_FAILED',
+  'SCREEN_MUX_FAILED',
+  'BODY_PREPARE_FAILED',
+  'BODY_REMUX_FAILED',
+  'BODY_HEAD_FAILED',
+  'BODY_TAIL_FAILED',
+  'BODY_AUDIO_MISMATCH',
+  'BODY_RECOVERY_FAILED',
+  'BODY_RECOVERY_VERIFICATION_FAILED',
+  'BODY_TIMING_UNREADABLE',
+  'BODY_JOIN_FAILED',
+  'RESTITCH_SCREEN_SELECTION_LIMIT',
+  'RESTITCH_NO_SCREENS',
+  'RESTITCH_INVALID',
+  'RESTITCH_SOURCE_FORBIDDEN',
+  'UNSUPPORTED_MEDIA',
+  'SOURCE_CHANGED',
+  'TOO_LARGE',
+  'DISK_FULL'
+];
 export const RECOVERY_BUDGET = Object.freeze({
   enrollmentMs: 120_000,
   refreshMs: 30 * 24 * 60 * 60_000,

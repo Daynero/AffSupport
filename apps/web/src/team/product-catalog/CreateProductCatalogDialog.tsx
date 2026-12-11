@@ -20,9 +20,10 @@ import {
 } from './CatalogCreationVideoFields';
 import { resolveCatalogPublicationDraft } from './catalogPublicationDraft';
 import { privateCacheActor, privateCacheEpoch } from '../private-cache-scope';
-import type {
-  CatalogCreatedVideoProgress,
-  CatalogVideoPreparingResult
+import {
+  catalogCancelCode,
+  type CatalogCreatedVideoProgress,
+  type CatalogVideoPreparingResult
 } from '../../api/catalog-video-creation';
 import { prepareCatalogRestitch } from './catalog-orchestration';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
@@ -66,13 +67,7 @@ import { CatalogVideoR2Toggle } from './CatalogVideoR2Toggle';
 import { parseTeamRoute } from '../routes';
 import { plannedCatalogName, usableNameSnapshot, type CatalogNameTemplate } from './catalogName';
 import type { CatalogNameSnapshot } from '../../api/team';
-import {
-  PRODUCT_COUNT_DEFAULT,
-  SOURCE_LINK_MAX,
-  clampedCountText,
-  validateProductCount,
-  validateWebLink
-} from './limits';
+import { SOURCE_LINK_MAX, clampedCountText, validateProductCount, validateWebLink } from './limits';
 import { useProductCountMax } from './useProductCountMax';
 import { useOptionalAuth } from '../../auth/AuthContext';
 import {
@@ -80,6 +75,17 @@ import {
   readCatalogDurationPreference,
   saveCatalogDurationPreference
 } from './duration-preference';
+import {
+  catalogPreferenceKey,
+  effectiveCatalogTemplate,
+  initialProductCount,
+  readPersonalCatalogTemplate,
+  readRememberedProductCount,
+  readRememberedPublication,
+  rememberedPublicationDraft,
+  saveRememberedProductCount,
+  saveRememberedPublication
+} from './catalogPreferences';
 import { ProductCatalogProgress } from './ProductCatalogProgress';
 import { CatalogRestitchProgress } from './CatalogRestitchProgress';
 import { SPACE_VARIANTS_UNREACHABLE, useSpaceCatalogVariantRunner } from './spaceCatalogVariants';
@@ -350,7 +356,12 @@ export function CreateProductCatalogDialog({
   const { revision: workspaceRevision, updaterRevision } = useTeam();
   const agent = useOptionalAgent();
   const nativeTerminals = useRef('');
-  const preferenceKey = catalogDurationPreferenceKey(useOptionalAuth()?.user?.id ?? null, teamId);
+  const userId = useOptionalAuth()?.user?.id ?? null;
+  const preferenceKey = catalogDurationPreferenceKey(userId, teamId);
+  // This person's own count, «later» time and catalog name in this space (1.8.2).
+  const countKey = catalogPreferenceKey('count', userId, teamId);
+  const publicationKey = catalogPreferenceKey('publication', userId, teamId);
+  const nameKey = catalogPreferenceKey('name', userId, teamId);
   const durationPreference = useRef<{
     key: string | null;
     value: RestitchDurationValue | null;
@@ -367,7 +378,13 @@ export function CreateProductCatalogDialog({
   const countMax = useProductCountMax(teamId);
   const [count, setCount] = useState(() =>
     clampedCountText(
-      String(replaces?.productCount ?? initialCount ?? PRODUCT_COUNT_DEFAULT),
+      String(
+        initialProductCount({
+          replaces: replaces?.productCount,
+          lastOfVideo: initialCount,
+          remembered: readRememberedProductCount(countKey)
+        })
+      ),
       countMax.max
     )
   );
@@ -380,13 +397,29 @@ export function CreateProductCatalogDialog({
   // 050: copy the catalog video to R2; off unless ticked, applied from the next update on.
   const [copyVideoToR2, setCopyVideoToR2] = useState(false);
   const videoProtocol = Boolean(client.createProductCatalogVideo);
-  const [videoDraft, setVideoDraft] = useState<CatalogCreationVideoDraft>({
+  const [videoDraft, setVideoDraft] = useState<CatalogCreationVideoDraft>(() => ({
     variationCount: '1',
-    delayed: false,
-    date: '',
-    time: '12:00',
-    zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Kyiv'
-  });
+    // The time and zone used last; the day is today, or tomorrow once that time has passed.
+    ...(rememberedPublicationDraft(readRememberedPublication(publicationKey)) ?? {
+      delayed: false,
+      date: '',
+      time: '12:00',
+      zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Kyiv'
+    })
+  }));
+  const changeVideoDraft = (next: CatalogCreationVideoDraft) => {
+    setVideoDraft(next);
+    if (
+      next.delayed !== videoDraft.delayed ||
+      next.time !== videoDraft.time ||
+      next.zone !== videoDraft.zone
+    )
+      saveRememberedPublication(publicationKey, {
+        delayed: next.delayed,
+        time: next.time,
+        zone: next.zone
+      });
+  };
   const [videoPending, setVideoPending] = useState<CatalogVideoPreparingResult | null>(null);
   const videoPendingRef = useRef<CatalogVideoPreparingResult | null>(null);
   videoPendingRef.current = videoPending;
@@ -477,16 +510,20 @@ export function CreateProductCatalogDialog({
    * first. Create waits for the same read, so a quick click cannot name it the old way.
    */
   const [catalogTemplate, setCatalogTemplate] = useState<CatalogNameTemplate | null | undefined>(
-    client.readNameTemplates ? undefined : null
+    () => (client.readNameTemplates ? undefined : readPersonalCatalogTemplate(nameKey))
   );
-  const templateRead = useRef<Promise<CatalogNameTemplate | null>>(Promise.resolve(null));
+  const templateRead = useRef<Promise<CatalogNameTemplate | null>>(
+    Promise.resolve(client.readNameTemplates ? null : readPersonalCatalogTemplate(nameKey))
+  );
   useEffect(() => {
     if (!client.readNameTemplates) return;
     let active = true;
+    // The person's own template, when they keep one, over the space's.
     const read = client
       .readNameTemplates(teamId)
       .then(value => value?.catalog ?? null)
-      .catch(() => null);
+      .catch(() => null)
+      .then(space => effectiveCatalogTemplate(space, readPersonalCatalogTemplate(nameKey)));
     templateRead.current = read;
     void read.then(value => {
       if (active) setCatalogTemplate(value);
@@ -494,7 +531,7 @@ export function CreateProductCatalogDialog({
     return () => {
       active = false;
     };
-  }, [client, teamId]);
+  }, [client, teamId, nameKey]);
   const plannedName =
     plannedVariant && catalogTemplate !== undefined
       ? plannedCatalogName(
@@ -1452,7 +1489,11 @@ export function CreateProductCatalogDialog({
                 disabled={busy}
                 invalid={countError}
                 aria-describedby={`${countId}-hint`}
-                onChange={event => setCount(clampedCountText(event.target.value, countMax.max))}
+                onChange={event => {
+                  const next = clampedCountText(event.target.value, countMax.max);
+                  setCount(next);
+                  saveRememberedProductCount(countKey, Number(next));
+                }}
                 onBlur={() => setTouched(current => ({ ...current, count: true }))}
               />
               <span id={`${countId}-hint`} className="sr-only">
@@ -1464,7 +1505,7 @@ export function CreateProductCatalogDialog({
           {videoProtocol && (
             <CatalogCreationVideoFields
               value={videoDraft}
-              onChange={setVideoDraft}
+              onChange={changeVideoDraft}
               restitch={restitch}
               productCount={productTotal}
               disabled={busy}
@@ -1583,14 +1624,19 @@ export function CreateProductCatalogDialog({
           />
           {videoPending && (
             <p role="status">
-              {t(
-                videoPending.state === 'canceled'
-                  ? 'catalogVideoCreationCanceled'
-                  : videoPending.state === 'cancel_requested'
-                    ? 'catalogVideoCreationCanceling'
-                    : 'catalogVideoCreationProgress',
-                { ready: videoPending.registeredCount, total: videoPending.requestedCount }
-              )}
+              {/* A creation the server stopped says why; one the person canceled only that. */}
+              {catalogCancelCode(videoPending)
+                ? t('catalogVideosAutoStopped', {
+                    reason: catalogCodeMessage(catalogCancelCode(videoPending), t)
+                  })
+                : t(
+                    videoPending.state === 'canceled'
+                      ? 'catalogVideoCreationCanceled'
+                      : videoPending.state === 'cancel_requested'
+                        ? 'catalogVideoCreationCanceling'
+                        : 'catalogVideoCreationProgress',
+                    { ready: videoPending.registeredCount, total: videoPending.requestedCount }
+                  )}
             </p>
           )}
           {/* 072: a creation nobody has picked up says why, and where it is fixed — it used to

@@ -1,5 +1,9 @@
-import type { LaunchGeneration, LaunchStage } from '@video-compressor/shared';
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import {
+  LAUNCH_POOL_WAIT_CODES,
+  type LaunchGeneration,
+  type LaunchStage
+} from '@video-compressor/shared';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, Clock3 } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { Alert, Button, Card, StageProgress } from '../../components/ui/index';
@@ -91,7 +95,8 @@ export function LaunchGenerationProgress({
   requestErrorDefinitive?: boolean;
   onRefresh?: (signal: AbortSignal) => Promise<void>;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const offline = useOffline();
   const activeRestitch = Boolean(generation?.videoGeneration) || restitchEnabled;
   const workspace = useOptionalTeam();
   const observingRestitch = !pendingStage && generation?.state === 'waiting_dependency';
@@ -139,11 +144,21 @@ export function LaunchGenerationProgress({
   // up again on its own: the agent resumes or the server takes the variant over,
   // and the launch recovery carries on (1.4.3). It used to say «Генерацію
   // зупинено» with «Повторити» while the run finished 5 of 5 seven minutes later.
-  const recovering = Boolean(
+  // A catalog step that met a picture pool not ready yet waits for it and is taken up again by
+  // the server (20261231949100), interrupted between tries and running during one. Past the
+  // wait's bound the server stops it with another code, which is said as an error.
+  const waitingForImages = Boolean(
     method === 'catalog' &&
-    current?.state === 'interrupted' &&
-    !childFailed &&
-    (!current.errorCode || RECOVERED_INTERRUPTIONS.has(current.errorCode))
+    current?.errorCode &&
+    LAUNCH_POOL_WAIT_CODES.includes(current.errorCode) &&
+    ['accepted', 'running', 'interrupted'].includes(current.state)
+  );
+  const recovering = Boolean(
+    waitingForImages ||
+    (method === 'catalog' &&
+      current?.state === 'interrupted' &&
+      !childFailed &&
+      (!current.errorCode || RECOVERED_INTERRUPTIONS.has(current.errorCode)))
   );
   const checkingVideoResult = recovering && retainedVideoInterruption;
   // Retry is not offered while the run is still picking itself up; it returns
@@ -200,7 +215,11 @@ export function LaunchGenerationProgress({
       ? t('launchesProgressSourceChanged')
       : code === 'TOO_LARGE' && method === 'catalog' && space
         ? t('launchesProgressCatalogVideoTooLarge')
-        : teamErrorMessage(code, t, space ? 'r2' : workspace?.activeTeam?.storageBackend);
+        : // The server stopped the videos after thirty minutes without the computer that makes
+          // them (20261231939600): what was made stays, and Retry takes it up.
+          code === 'AGENT_REQUIRED' && canonicalTerminalCause && method === 'catalog' && space
+          ? t('computerNoAnswer')
+          : teamErrorMessage(code, t, space ? 'r2' : workspace?.activeTeam?.storageBackend);
   const needsAttention =
     !recovering &&
     Boolean(
@@ -208,12 +227,6 @@ export function LaunchGenerationProgress({
       (!reconciling && requestError) ||
       childFailed ||
       (terminal && current?.state !== 'succeeded' && current?.state !== 'canceled')
-    );
-  const disconnected =
-    (observingRestitch && Boolean(child.streamDisconnected || child.error)) ||
-    Boolean(
-      workspace?.realtimeConnectionState &&
-      ['connecting', 'reconnecting'].includes(workspace.realtimeConnectionState)
     );
   const evidence = JSON.stringify([
     current?.id,
@@ -271,15 +284,20 @@ export function LaunchGenerationProgress({
   // The page's own passes are the first to know that Soty is not there (owner, 2026-12-07).
   const computerWait = videosPending && sotyAway ? (quietWait ?? 'waiting') : quietWait;
   const nobodyMaking = Boolean(computerWait || (space && videoGeneration?.waitReason));
-  const lostTouch = disconnected || watch.readFailed;
-  // A short outage clears by itself: keep the last confirmed state and say so calmly.
-  // Only a sustained one asks the user to check and retry. A refused read gets the same
-  // patience: it is retried with backoff, and a restarting agent used to make one look
-  // final at once, «Статус не підтверджено» with «Повторити» (1.4.3 QA). Refusals that
-  // end the session (permission, a vanished launch) close the dialog instead.
-  const lostTouchLong = useSustained(lostTouch, LAUNCH_OUTAGE_PATIENCE_MS);
-  const briefOutage = lostTouch && !lostTouchLong;
-  const uncertain = lostTouch && !briefOutage;
+  // Contact is any fresh word on the run, whichever way it came: a change in what it shows
+  // (a realtime signal, the steady read, Soty's own progress on this computer) or the server
+  // answering the steady read. A dropped channel is not news: the read every ten seconds covers
+  // it, and the channel reconnects by itself. Production 2026-12-10: the realtime channel
+  // alone said «Оновлення прогресу недоступні» with «Повторити» over a run whose videos kept
+  // being made one after another.
+  // Without a read of its own, the page only knows the run through the realtime channel.
+  const channelOnly = !onRefresh && workspace?.realtimeConnectionState === 'connected';
+  const silentSince = useSilence(
+    watching && !channelOnly,
+    `${evidence}|${watch.answeredAt}`,
+    LAUNCH_SILENCE_MS
+  );
+  const uncertain = silentSince !== null;
   const elapsedLabel = useLaunchElapsed(
     `${teamId ?? ''}:${launchId ?? 'new'}`,
     generation,
@@ -359,7 +377,7 @@ export function LaunchGenerationProgress({
     ? t(cleanupPending ? 'launchesStageCleanup' : 'launchesStageCancel')
     : current?.state === 'canceled'
       ? t(stoppedForSilence(current) ? 'computerStoppedTitle' : 'teamAuditCanceled')
-      : uncertain || needsAttention
+      : needsAttention
         ? t('launchesProgressLastConfirmed', { stage: confirmedAction })
         : computerWait
           ? t('computerWaitTitle')
@@ -411,7 +429,7 @@ export function LaunchGenerationProgress({
     canonicalCancellationPending ||
     cleanupPending ||
     reconciling ||
-    (!showError && (uncertain || briefOutage)) ||
+    (!showError && uncertain) ||
     Boolean(current?.stepsTruncated);
   return (
     <Card
@@ -509,28 +527,25 @@ export function LaunchGenerationProgress({
           {recovering && !uncertain ? (
             <p role="status">
               {t(
-                checkingVideoResult
-                  ? 'launchesProgressCheckingResult'
-                  : 'launchesProgressRecovering'
+                waitingForImages
+                  ? 'launchesProgressWaitingForImages'
+                  : checkingVideoResult
+                    ? 'launchesProgressCheckingResult'
+                    : 'launchesProgressRecovering'
               )}
             </p>
           ) : reconciling && !showError ? (
             <p role="status">{t('launchesProgressReconciling')}</p>
           ) : cleanupPending || canonicalCancellationPending ? (
             <p role="status">{t('launchesCleanupPending')}</p>
-          ) : briefOutage && !showError ? (
-            <p role="status" className="team-inline-note">
-              {t('catalogVideoReadInterrupted')}
-            </p>
-          ) : uncertain && !showError ? (
-            <Alert color="warning" title={t('launchesProgressUnconfirmed')}>
-              {t(
-                watch.readFailed
-                  ? 'launchesProgressRefreshFailed'
-                  : disconnected
-                    ? 'launchesProgressConnectionLost'
-                    : 'launchesProgressWaiting'
-              )}
+          ) : silentSince !== null && !showError ? (
+            <Alert color="warning">
+              {t(offline ? 'launchesProgressOffline' : 'launchesProgressServerSilent', {
+                time: new Intl.DateTimeFormat(language === 'uk' ? 'uk-UA' : 'en-US', {
+                  hour: '2-digit',
+                  minute: '2-digit'
+                }).format(silentSince)
+              })}
             </Alert>
           ) : null}
           {current?.stepsTruncated && <p>{t('launchesStepsTruncated')}</p>}
@@ -568,15 +583,70 @@ export function LaunchGenerationProgress({
         )}
         {!canonicalCancellationPending &&
           (!recovering || recoveryStalled) &&
-          (needsAttention || uncertain || terminal) &&
+          (needsAttention || terminal) &&
           retryActions}
       </div>
     </Card>
   );
 }
 
-/** How long a lost connection may last before the user is asked to act. */
-export const LAUNCH_OUTAGE_PATIENCE_MS = 30_000;
+/**
+ * How long nothing at all may be heard of a run — no change, no answer from the server —
+ * before the page says so. Reads come every ten seconds and back off to thirty after a failure,
+ * so this is several missed answers in a row, never one.
+ */
+export const LAUNCH_SILENCE_MS = 2 * 60_000;
+
+/** A tab shown again after a long quiet: the read it starts at once may answer within this. */
+const SILENCE_SHOWN_GRACE_MS = 15_000;
+
+/**
+ * When contact was last made, once nothing has been heard for `ms` while `active`; null before.
+ * `contact` changes whenever a fresh word arrives, and each one starts the wait again.
+ */
+function useSilence(active: boolean, contact: string, ms: number): number | null {
+  const [silence, setSilence] = useState<{ contact: string; since: number } | null>(null);
+  useEffect(() => {
+    setSilence(null);
+    if (!active) return;
+    const since = Date.now();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // A hidden tab reads nothing, so its quiet is not the server's. Back on screen, the read
+    // that follows at once gets a moment to answer before anything is said.
+    const fire = () => {
+      timer = null;
+      if (document.visibilityState === 'hidden') return;
+      setSilence({ contact, since });
+    };
+    const shown = () => {
+      if (document.visibilityState === 'hidden' || timer || Date.now() - since < ms) return;
+      timer = setTimeout(fire, SILENCE_SHOWN_GRACE_MS);
+    };
+    timer = setTimeout(fire, ms);
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  }, [active, contact, ms]);
+  // A fresh word hides the note in the same render that brings it, not one effect later.
+  return active && silence?.contact === contact ? silence.since : null;
+}
+
+/** Whether the browser itself says it is offline. */
+function useOffline(): boolean {
+  const [offline, setOffline] = useState(() => navigator.onLine === false);
+  useEffect(() => {
+    const update = () => setOffline(navigator.onLine === false);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+  return offline;
+}
 
 /** How long a run may pick itself up before Retry is offered as a way out. */
 export const LAUNCH_RECOVERY_PATIENCE_MS = 3 * 60_000;

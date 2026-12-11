@@ -1859,6 +1859,10 @@
    a column one word wide (the home's "browser blocks Soty" notice, 24.11). */
 .ui-alert-body {
   display: grid;
+  /* HeroUI's content slot is `height: 100%`. In a row that wraps, that percentage resolves
+     against the height of the first line only, and an action that wrapped to the second line
+     hung out under the alert's frame (the held-publication dialog, 10.12). */
+  height: auto;
   flex: 1 1 min(100%, 20rem);
   gap: var(--space-1);
   min-width: 0;

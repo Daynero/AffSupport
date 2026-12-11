@@ -21,7 +21,7 @@ import type {
   StorageBackend
 } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
-import { Badge, Button, FadeImage, IconButton } from '../../components/ui/index';
+import { Alert, Badge, Button, FadeImage, IconButton } from '../../components/ui/index';
 import { ICON_STROKE } from '../../components/icons';
 import { useToasts } from '../../components/toast';
 import { useI18n, type TranslationKey } from '../../i18n';
@@ -75,7 +75,8 @@ export function RestitchSourcePool({
   thumbnailFor,
   folderCoverFor,
   builtin,
-  storage
+  storage,
+  allRefused = false
 }: {
   teamId: string;
   slot: RestitchSlot;
@@ -100,6 +101,11 @@ export function RestitchSourcePool({
   builtin?: { picture: string; label: string } | null;
   /** Where the space keeps its files (see the head of this file). */
   storage?: StorageBackend;
+  /**
+   * Every picture of the pool is one Soty on this computer could not read (20261231943000): no
+   * video can be made from it, so the pool says what to do.
+   */
+  allRefused?: boolean;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -128,6 +134,7 @@ export function RestitchSourcePool({
         {overlap && ` ${t('teamRestitchPoolOverlap')}`}
         {pool.overLimit && ` ${t('teamRestitchPoolOverLimit')}`}
       </p>
+      {allRefused && <Alert color="warning">{t('teamRestitchPoolAllRefused')}</Alert>}
       {(pool.sources.length > 0 || builtin) && (
         <ul className="team-restitch-tiles">
           {builtin && pool.sources.length === 0 && (
