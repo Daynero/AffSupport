@@ -2464,18 +2464,19 @@ describe('20261231923000–927000 the watchdog classes', () => {
             closed_at: ago(closed),
             reopened_at: options.reopened ? ago(options.reopened) : null
           });
-          if (!options.work) return;
-          const key = options.work.key ?? 'runId';
-          const value = { runId: operation, operationId: set, requestId: request }[key];
-          await insertRow('public.agent_journal_records', {
-            user_id: options.work.user ?? actor,
-            agent_instance_id: raw('gen_random_uuid()'),
-            seq: 1,
-            recorded_at: ago(options.work.at),
-            category: key === 'runId' ? 'stitcher' : 'team',
-            code: options.work.code ?? 'pipeline_stage_completed',
-            props: { [key]: value, ...(options.work.stage ? { stage: options.work.stage } : {}) }
-          });
+          for (const work of options.work ? [options.work] : []) {
+            const key = work.key ?? 'runId';
+            const value = { runId: operation, operationId: set, requestId: request }[key];
+            await insertRow('public.agent_journal_records', {
+              user_id: work.user ?? actor,
+              agent_instance_id: raw('gen_random_uuid()'),
+              seq: 1,
+              recorded_at: ago(work.at),
+              category: key === 'runId' ? 'stitcher' : 'team',
+              code: work.code ?? 'pipeline_stage_completed',
+              props: { [key]: value, ...(work.stage ? { stage: work.stage } : {}) }
+            });
+          }
         }
         await replica(async () => {
           await closure('ready', { ready: '150 minutes' });
