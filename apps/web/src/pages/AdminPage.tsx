@@ -25,11 +25,12 @@ import { ReleaseTestersCard } from './admin/ReleaseTestersCard';
 import { StorageR2PilotsCard } from './admin/StorageR2PilotsCard';
 import { AiBudgetPanel } from './admin/AiBudgetPanel';
 import { ImagePoolPanel } from './admin/ImagePoolPanel';
+import { VadyPanel } from './admin/VadyPanel';
 import { TariffsSkeleton } from './admin/TariffsSkeleton';
 import { formatSize } from '../format';
 import { useI18n, type TranslationKey, type Translate } from '../i18n';
 import type { AdminUserRow, Json, MarketingExportRow } from '../lib/database.types';
-import { usePageEntrance } from '../lib/navigation';
+import { navigateTo, usePageEntrance } from '../lib/navigation';
 import { requireSupabaseClient } from '../lib/supabase';
 
 type AdminOverview = {
@@ -157,8 +158,11 @@ export default function AdminPage() {
   const { language, t } = useI18n();
   const entering = usePageEntrance();
   const [range, setRange] = useState<7 | 30 | 90>(30);
-  /* 034 — the page opens on tariffs; analytics is read when it is first opened. */
-  const [tab, setTab] = useState<AdminTab>('tariffs');
+  /* 034 — the page opens on tariffs; analytics is read when it is first opened. A `?vady` address
+     (the Telegram message's «Звіт») opens the faults instead. */
+  const [tab, setTab] = useState<AdminTab>(() =>
+    new URLSearchParams(window.location.search).has('vady') ? 'vady' : 'tariffs'
+  );
   const [analyticsOpened, setAnalyticsOpened] = useState(false);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [daily, setDaily] = useState<DailyActivity[]>([]);
@@ -339,13 +343,19 @@ export default function AdminPage() {
         className="admin-tabs"
         label={t('adminTitle')}
         value={tab}
-        onChange={setTab}
+        onChange={next => {
+          setTab(next);
+          // The address keeps the tab only while it is the faults'.
+          if (tab === 'vady' && next !== 'vady') navigateTo('/admin', true, false);
+          if (next === 'vady') navigateTo('/admin?vady', true, false);
+        }}
         panelId={id => `admin-panel-${id}`}
         items={[
           { id: 'tariffs', label: t('adminTabTariffs') },
           { id: 'imagePool', label: t('adminTabImagePool') },
           { id: 'aiBudget', label: t('aiBudgetTitle') },
           { id: 'access', label: t('adminTabAccess') },
+          { id: 'vady', label: t('adminTabVady') },
           { id: 'analytics', label: t('adminTabAnalytics') }
         ]}
       />
@@ -363,6 +373,10 @@ export default function AdminPage() {
       ) : tab === 'aiBudget' ? (
         <div role="tabpanel" id="admin-panel-aiBudget" aria-labelledby="tab-aiBudget">
           <AiBudgetPanel onOpenTariffs={() => setTab('tariffs')} />
+        </div>
+      ) : tab === 'vady' ? (
+        <div role="tabpanel" id="admin-panel-vady" aria-labelledby="tab-vady">
+          <VadyPanel />
         </div>
       ) : tab === 'access' ? (
         // Who may test next and who may make spaces on Soty storage: each card loads its own
@@ -701,7 +715,7 @@ export default function AdminPage() {
   );
 }
 
-type AdminTab = 'tariffs' | 'imagePool' | 'aiBudget' | 'access' | 'analytics';
+type AdminTab = 'tariffs' | 'imagePool' | 'aiBudget' | 'access' | 'vady' | 'analytics';
 
 /** Loading placeholders that mirror the loaded dashboard geometry — the
  * metric grid, activity chart card, the two breakdown lists and the users

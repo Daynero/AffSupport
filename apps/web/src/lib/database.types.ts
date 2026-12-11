@@ -8542,6 +8542,11 @@ export type GeneratedDatabase = {
           isSetofReturn: false;
         };
       };
+      admin_vady_finding: { Args: { p_id: string }; Returns: Json };
+      admin_vady_findings: { Args: { p_status?: string }; Returns: Json };
+      admin_vady_send_test: { Args: Record<PropertyKey, never>; Returns: Json };
+      admin_vady_set_status: { Args: { p_id: string; p_status: string }; Returns: Json };
+      admin_vady_state: { Args: Record<PropertyKey, never>; Returns: Json };
       analytics_properties_are_safe: { Args: { payload: Json }; Returns: boolean };
       analytics_properties_are_safe_v2: { Args: { payload: Json }; Returns: boolean };
       archive_launch: {

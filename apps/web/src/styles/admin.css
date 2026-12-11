@@ -119,3 +119,173 @@
     padding: var(--space-4) var(--space-3);
   }
 }
+
+/* ---- Faults («Вади») ------------------------------------------------------ */
+
+.admin-page .vady,
+.vady-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.admin-page .vady .admin-card-heading {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.vady-telegram,
+.vady-actions,
+.vady-facts,
+.vady-link,
+.vady-run,
+.vady-run dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.vady-run {
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+  font-size: var(--text-label);
+}
+
+.vady-run dt,
+.vady-muted {
+  color: var(--color-neutral-text-muted);
+}
+
+.vady-run dd {
+  margin: 0;
+}
+
+.vady-link {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-label);
+}
+
+.vady-list,
+.vady-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The words take the room; the buttons drop under them when there is none. */
+.vady-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-neutral-border);
+}
+
+.vady-row:first-child {
+  border-top: 0;
+}
+
+.vady-row-text {
+  display: grid;
+  flex: 1 1 20rem;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.vady-title {
+  justify-self: start;
+  overflow-wrap: anywhere;
+  font-weight: var(--weight-label);
+}
+
+.vady-facts {
+  margin: 0;
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+.vady-severity {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-info-solid);
+}
+
+.vady-severity--2 {
+  background: var(--color-warning-solid);
+}
+
+.vady-severity--3 {
+  background: var(--color-error-solid);
+}
+
+.vady-detail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.vady-detail section {
+  min-width: 0;
+}
+
+.vady-detail h4 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-body);
+  font-weight: var(--weight-heading);
+}
+
+.vady-report {
+  overflow-wrap: anywhere;
+  font-size: var(--text-label);
+}
+
+.vady-report h5 {
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: var(--text-label);
+  font-weight: var(--weight-heading);
+}
+
+.vady-report p,
+.vady-report ul,
+.vady-report pre {
+  margin: 0 0 var(--space-2);
+}
+
+.vady-report ul {
+  padding-left: var(--space-5);
+}
+
+.vady-report pre {
+  max-height: 20rem;
+  padding: var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-md);
+  white-space: pre-wrap;
+  font-size: var(--text-caption);
+}
+
+.vady-lines li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
+  font-size: var(--text-label);
+}
+
+.vady-lines li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vady-lines time {
+  flex: none;
+}
