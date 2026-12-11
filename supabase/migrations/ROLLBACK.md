@@ -5759,6 +5759,18 @@ production's body was not readable from the read-only role). Undo: put back the 
 again invisible in the manager. The web reads the held row as it reads any timeless row; an older
 web shows nothing for it.
 
+## 20261231971000 — a quick catalog stopped for silence is shown as made once its creation finishes
+
+Adds `private.settle_late_registered_quick_rows(uuid)`, the trigger
+`catalog_registered_settles_stopped_quick_row` on `private.catalog_generation_intents` (after the
+state becomes `registered`) and the cron job `soty-quick-late-registered` (every two minutes).
+They move a quick-catalog row that stands `failed`/`AGENT_REQUIRED` under a `no_computer` closure to
+`ready` with the catalog its creation registered; no other row and no other table is written.
+Undo: `drop trigger catalog_registered_settles_stopped_quick_row on private.catalog_generation_intents;`,
+`select cron.unschedule('soty-quick-late-registered');`, then drop the two functions. Rows already
+moved to `ready` keep their catalog (it exists); putting them back to `failed` would show a made
+catalog as a failure again and is not advised.
+
 ## 20261231980000 — a launch editor can ask whether another person saved its settings meanwhile
 
 Adds one read-only function, `public.get_launch_draft_other_writers(uuid,uuid,text)`, executable by

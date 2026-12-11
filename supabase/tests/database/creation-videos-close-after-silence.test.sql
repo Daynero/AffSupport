@@ -1,5 +1,5 @@
 begin;
-select plan(45);
+select plan(64);
 
 -- catalog-flow 2.2 (20261231939600, owner's decision of 2026-12-10): the videos of a launch and of
 -- a quick catalog in an R2 space are closed after thirty minutes without a word from the computer
@@ -238,6 +238,90 @@ select is(pg_temp.sweep(), '0/1', 'a week without a retry releases it');
 select is((pg_temp.intent(1)).state||':'||pg_temp.set_state(1)||':'||(pg_temp.row(1)).state||':'||pg_temp.closure(1),
   'canceled:canceled:failed:quick:stale:AGENT_REQUIRED', 'its creation and set are closed; the row stays as it ended');
 select is(pg_temp.receipt_retry(1), 'false', 'and the retry is no longer offered');
+
+-- 6. A creation that finishes after its row was stopped (20261231971000) --------------------------
+-- Beta 2026-12-10: the computer woke, the creation registered the catalog, and the row stayed
+-- «не вдалося» with no retry; making it again would have made a second catalog.
+create function pg_temp.made(n int) returns uuid language plpgsql as $$
+declare m uuid := pg_temp.id(5,500+n);
+begin
+  insert into public.team_materials(id,team_id,parent_folder_id,name,kind,category,mime_type)
+  values (m,pg_temp.team(),pg_temp.root(),'catalog '||n,'folder',null,null);
+  insert into public.team_product_catalogs(material_id,team_id,source_link,product_count,sheet_url,video_link,settings_snapshot)
+  values (m,pg_temp.team(),'https://offer.test/',2,'https://feeds.test/'||n||'.csv','https://videos.test/'||n||'.mp4','{}');
+  return m;
+end $$;
+-- The creation of quick row n, stopped for silence (a closure and a failed row), not yet finished.
+create function pg_temp.stopped(n int) returns void language plpgsql as $$
+begin
+  perform pg_temp.quick(n, 'failed', 'AGENT_REQUIRED');
+  insert into private.creation_closures(intent_id,team_id,origin,reason,code)
+  values (pg_temp.id(6,n),pg_temp.team(),'quick','no_computer','AGENT_REQUIRED');
+end $$;
+create function pg_temp.finish(n int) returns void language plpgsql as $$
+declare m uuid := pg_temp.made(n);
+begin
+  update private.catalog_generation_intents
+     set state = 'registered', result = jsonb_build_object('catalog', jsonb_build_object('materialId', m))
+   where id = pg_temp.id(6,n);
+end $$;
+create function pg_temp.settle_late() returns integer language sql as $$
+  select private.settle_late_registered_quick_rows() $$;
+
+select pg_temp.stopped(14);
+select pg_temp.stopped(15);
+select pg_temp.stopped(16);
+select pg_temp.stopped(17);
+select pg_temp.stopped(18);
+select is(pg_temp.settle_late(), 0, 'nothing is settled while no creation has finished');
+select is((pg_temp.row(14)).state||':'||pg_temp.receipt_retry(14), 'failed:true', 'a stopped row offers the retry meanwhile');
+
+select pg_temp.finish(14);
+select is((pg_temp.row(14)).state||':'||coalesce((pg_temp.row(14)).error_code,'none')||':'||((pg_temp.row(14)).catalog_id = pg_temp.id(5,514))::text,
+  'ready:none:true', 'a creation that finishes after the stop turns its row ready with that catalog');
+select ok((pg_temp.row(14)).lease_owner is null and (pg_temp.row(14)).lease_until is null, 'the row holds no lease');
+select is(private.quick_catalog_receipt(pg_temp.id(3,14))#>>'{rows,0,state}'||':'||(private.quick_catalog_receipt(pg_temp.id(3,14))#>>'{rows,0,catalogId}'),
+  'ready:'||pg_temp.id(5,514)::text, 'the page reads the catalog');
+select is(pg_temp.receipt_retry(14), 'false', 'and no retry is offered for it');
+select is(pg_temp.closure(14), 'quick:no_computer:AGENT_REQUIRED', 'the closure stays as the record of the stop');
+select is(pg_temp.settle_late(), 0, 'asked again, nothing changes');
+
+set local role authenticated;
+set local "request.jwt.claim.sub" = 'c0939500-0000-4000-8000-000000000001';
+select throws_ok($$select public.retry_quick_catalog_row(pg_temp.team(), pg_temp.id(4,14), 1, pg_temp.owner())$$,
+  '55000', 'WRONG_STATE', 'a retry of a made catalog is refused, it makes no second one');
+reset role;
+set local "request.jwt.claim.sub" = '';
+select is((select count(*) from private.catalog_generation_intents where team_id = pg_temp.team() and request_key = 'product-catalog:'||pg_temp.id(9,14)::text), 1::bigint,
+  'one creation, one catalog');
+
+-- Only what was stopped for silence, and only a catalog that exists.
+update private.quick_catalog_rows set state = 'failed', error_code = 'PROCESS_FAILED' where attempt_id = pg_temp.id(3,15);
+delete from private.creation_closures where intent_id = pg_temp.id(6,15);
+select pg_temp.finish(15);
+select is((pg_temp.row(15)).state||':'||(pg_temp.row(15)).error_code, 'failed:PROCESS_FAILED', 'a row that failed for another reason is left as it is');
+
+update private.quick_catalog_rows set canceled_at = clock_timestamp(), state = 'canceled', error_code = null where attempt_id = pg_temp.id(3,16);
+select pg_temp.finish(16);
+select is((pg_temp.row(16)).state, 'canceled', 'a row the person canceled stays canceled');
+
+select pg_temp.finish(17);
+update private.quick_catalog_rows set state = 'failed', error_code = 'AGENT_REQUIRED', catalog_id = null where attempt_id = pg_temp.id(3,17);
+delete from public.team_product_catalogs where material_id = pg_temp.id(5,517);
+select is(pg_temp.settle_late(), 0, 'a catalog that is gone is not claimed by the row');
+select is((pg_temp.row(17)).state, 'failed', 'the row stays failed');
+
+-- The job takes what the registration's own pass skipped: a row somebody held at that moment.
+update private.catalog_generation_intents set state = 'interrupted', result = null where id = pg_temp.id(6,18);
+select is((pg_temp.row(18)).state, 'failed', 'a stopped row waits while its creation is open');
+alter table private.catalog_generation_intents disable trigger catalog_registered_settles_stopped_quick_row;
+select pg_temp.finish(18);
+alter table private.catalog_generation_intents enable trigger catalog_registered_settles_stopped_quick_row;
+select is((pg_temp.row(18)).state, 'failed', 'with the registration''s pass missed, the row still stands failed');
+select is(pg_temp.settle_late(), 1, 'the job settles it');
+select is((pg_temp.row(18)).state, 'ready', 'and the row is ready');
+select ok(exists (select 1 from cron.job where jobname='soty-quick-late-registered' and schedule='*/2 * * * *'
+  and command='select private.settle_late_registered_quick_rows()'), 'the job runs every two minutes');
 
 -- 5. The jobs --------------------------------------------------------------------------------------
 select ok(exists (select 1 from cron.job where jobname='soty-creation-videos-silent' and schedule='*/5 * * * *'
