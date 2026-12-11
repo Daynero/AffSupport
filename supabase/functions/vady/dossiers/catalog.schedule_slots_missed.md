@@ -10,8 +10,12 @@
 розкладу, не рахуються. Причина: `previous_round_running` — у момент слоту ще йшла попередня
 спроба; `not_started` — нічого не йшло. `missed_band` — 1 / 2+ / 5+ / 10+.
 
+Із прибирачем раундів (931000) слот, над яким стоїть раунд у межах його вікна (до 6 год 15 хв;
+плановий — поки не мовчить 1 год), не рахується.
+
 ## code_locations
 
+- `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — вікно самолікування
 - `supabase/migrations/20261231923000_vady_checks_catalog_rounds.sql` — `private.vady_check_catalog_schedule_slots_missed`
 - `supabase/migrations/20261204160000_catalog_calendar_schedule.sql` — `service_open_catalog_updater_rounds` (раунд не відкривається, поки висить попередній)
 - `supabase/migrations/20261204170000_catalog_settings_journal.sql` — журнал змін розкладу

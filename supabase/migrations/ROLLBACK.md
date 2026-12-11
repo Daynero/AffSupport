@@ -5441,3 +5441,27 @@ Undo, in this order: redeploy the previous `vady` edge function (the newer one o
 `vady_invoke_tick` from 20261231929200 and the view from 20261231920000 (drop and create it, with
 its revoke and grant); drop the two service doors, the seven functions and the table; optionally
 `delete from private.vady_events where kind in ('quiet_closed','digest_sent');`.
+
+## 20261231929700 — Vady: thresholds under the catalog lane's self-healing
+
+Adds `private.vady_waiting` and `private.vady_ripe`, `vady_self_heals`, `vady_round_healing`, and
+replaces eight checks: `vady_check_catalog_attempt_stuck`, `_schedule_not_opened`,
+`_schedule_slots_missed`, `_no_recent_success` (20261231923000), `_publication_overdue`,
+`_video_work_unfinished`, `_agent_work_waiting` (924000) and `_trashed_but_scheduled` (926000); the
+publication and trash checks are now `volatile` plpgsql. It retitles `catalog.attempt_stuck`. No
+product table is read differently by the product, none is written. Without the catalog-flow
+mechanisms the checks behave as before, so removing it is needed only to go back to the old
+thresholds while those mechanisms are there. Undo: re-run the eight function bodies from
+20261231923000, 924000 and 926000 as `create or replace function` (the replacement restores
+`stable` and `language sql`), restore the title
+(`update private.vady_classes set title_uk = 'Оновлення каталогу висить понад 2 год і не закривається'
+where class = 'catalog.attempt_stuck';`), then drop `vady_round_healing`, `vady_ripe`,
+`vady_self_heals` and `vady_waiting`.
+
+## 20261231929750 — Vady: catalog.creation_closed_while_agent_working
+
+Adds `private.vady_check_catalog_creation_closed_while_agent_working` and its class. It only reads
+(closures of 20261231935000 if the table is there, variant sets, the agent journal). To silence:
+`update private.vady_classes set enabled = false where class =
+'catalog.creation_closed_while_agent_working';`. Undo: delete the class's findings, its row in
+`private.vady_classes`, drop the function, redeploy the `vady` function without its dossier.

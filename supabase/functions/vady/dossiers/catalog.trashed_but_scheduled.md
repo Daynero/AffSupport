@@ -6,11 +6,14 @@
 
 Таблиця каталогу або його відео в кошику (каталог неактивний), а розклад оновлень лишився: раунди
 відкриваються і падають. Причина: `video_trashed`, `catalog_trashed`, `catalog_missing`,
-`catalog_unlinked`. `since` — коли каталог став неактивним (журнал налаштувань).
+`catalog_unlinked`. `since` — коли каталог став неактивним (журнал налаштувань). Коли є утримання розкладу
+(`private.settle_catalog_schedule_holds`, міграція 933000), кажуть лише про розклад, що тримається
+понад 10 хв відтоді, як його побачили Вади.
 
 ## code_locations
 
 - `supabase/migrations/20261231926000_vady_checks_catalog_schedule_leftovers.sql` — `private.vady_check_catalog_trashed_but_scheduled`
+- `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — 10 хв на утримання (`private.vady_waiting`)
 - `supabase/migrations/20261204160000_catalog_calendar_schedule.sql` — `service_open_catalog_updater_rounds` (не перевіряє, чи каталог живий)
 - `supabase/migrations/20261205100000_tariff_catalog_recovery.sql` — `catalog_settings_observation` (isActive)
 - `apps/web/src/team/catalog-updater/useCatalogManagerTrash.tsx` — кошик у менеджері каталогів
@@ -26,4 +29,5 @@
 
 ## Не робити
 
-- Не змінювати розклад користувача; самолікування (пауза розкладу неактивного) — фаза 4.
+- Не змінювати розклад користувача; паузу ставить механізм catalog-flow. Якщо знахідка є попри
+  нього — дивитися `private.settle_row_failures` з `catalog_schedule_hold` і оренду item.

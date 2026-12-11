@@ -14,8 +14,11 @@
   Суб'єкт — живий каталог; набір без каталогу — `space:<id>`. Каталоги в кошику не входять.
   Прострочена legacy-черга перезашивки — це `catalog.agent_work_waiting`.
 
+Із прибирачем раундів (931000) набір і запит відео раунду, що ще в межах його вікна, не кажуться.
+
 ## code_locations
 
+- `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — вікно самолікування
 - `supabase/migrations/20261231924000_vady_checks_catalog_video_and_agent.sql` — `private.vady_check_catalog_video_work_unfinished`
 - `supabase/migrations/20261207168000_catalog_video_sets.sql` — набори відео
 - `supabase/migrations/20261207172000_catalog_updater_video_variants.sql` — запити відео раунду

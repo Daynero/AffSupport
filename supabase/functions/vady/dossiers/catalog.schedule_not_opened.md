@@ -14,8 +14,11 @@
   Каталоги з живою спробою (це `catalog.attempt_stuck`), на карантині звірки
   (`catalog.r2_reconciliation_stuck`) і простори, які зупинив тариф, сюди не входять.
 
+Із прибирачем раундів (931000) `round_held_without_attempt` — лише раунд, старший за 6 год 15 хв.
+
 ## code_locations
 
+- `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — вікно самолікування
 - `supabase/migrations/20261231923000_vady_checks_catalog_rounds.sql` — `private.vady_check_catalog_schedule_not_opened`
 - `supabase/migrations/20261204160000_catalog_calendar_schedule.sql` — `service_open_catalog_updater_rounds`, `next_catalog_schedule`, `track_catalog_update_round`
 - `supabase/functions/catalog-updater/index.ts` — тік оновлювача (крон `wishly-catalog-updater`)

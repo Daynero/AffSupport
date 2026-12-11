@@ -181,7 +181,7 @@ describe('20261231920000 what the migration leaves', () => {
         ).toBeGreaterThanOrEqual(0);
       expect(
         (await one<{ n: number }>('select count(*)::int as n from public.analytics_vady_classes')).n
-      ).toBe(23);
+      ).toBe(24);
       for (const closed of [
         'public.vady_findings',
         'public.vady_finding_subjects',
@@ -1204,6 +1204,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
       'catalog.agent_work_waiting 2 agent',
       'catalog.attempt_stuck 3 catalogs',
       'catalog.consecutive_failures 2 catalogs',
+      'catalog.creation_closed_while_agent_working 2 catalogs',
       'catalog.creation_failed 1 catalogs',
       'catalog.creation_stuck 2 catalogs',
       'catalog.new_error_fingerprint 1 catalogs',
@@ -2045,6 +2046,480 @@ describe('20261231923000–927000 the watchdog classes', () => {
     const hash = (await finding('catalog.attempt_stuck', 'running:finalizing')).evidence_hash;
     await run();
     expect((await finding('catalog.attempt_stuck', 'running:finalizing')).evidence_hash).toBe(hash);
+  });
+
+  // 20261231929700 and 929750. The catalog-flow migrations are another branch's: their presence is
+  // a function (and a column, a table) of that name, which is all the checks ask about.
+  describe('thresholds under the catalog lane self-healing', () => {
+    const teams = {
+      rounds: id(40),
+      held: id(41),
+      slots: id(42),
+      success: id(43),
+      video: id(44),
+      agent: id(45),
+      links: id(46),
+      trash: id(47),
+      creations: id(48)
+    };
+    const cats: Record<string, string> = {};
+    const attempts: Record<string, string> = {};
+    const hex = 'b'.repeat(64);
+    const keys = async (fn: string, team: string) =>
+      (await rowsOf(fn, team)).map(row => `${row.cause_key} ${row.subject_key}`);
+    const subjects = async (fn: string, team: string) =>
+      (await rowsOf(fn, team)).map(row => row.subject_key).sort();
+    const names = (map: Record<string, string>, prefix: string, ...wanted: string[]) =>
+      wanted.map(name => `${prefix}:${map[name]}`).sort();
+
+    /** A round the item holds, started `started` ago, its last stage `silent` ago. */
+    async function round(
+      name: string,
+      team: string,
+      started: string,
+      silent: string,
+      options: { trigger?: string; nextAttempt?: string } = {}
+    ) {
+      const { at } = (
+        await db.root<{ at: string }>(`select (now() - interval '${started}')::text as at`)
+      )[0]!;
+      const since = raw(`'${at}'::timestamptz`);
+      const catalogId = await catalog(team, { roundDueAt: since });
+      attempts[name] = await attempt(catalogId, team, since, 'running', {
+        trigger: options.trigger ?? 'schedule'
+      });
+      await db.root(
+        `update public.team_catalog_update_attempts
+         set stage_history = jsonb_build_array(jsonb_build_object('stage', 'finalizing',
+           'at', now() - $2::interval)) where attempt_id = $1`,
+        [attempts[name], silent]
+      );
+      await db.root(
+        `update public.team_catalog_updater_items set next_attempt_at = now() + $2::interval
+         where catalog_material_id = $1`,
+        [catalogId, options.nextAttempt ?? `-${started}`]
+      );
+      cats[name] = catalogId;
+      return catalogId;
+    }
+    async function videoRound(name: string, started: string) {
+      const catalogId = await round(name, teams.video, started, '5 minutes');
+      const set = id(40);
+      await insertRow('private.catalog_video_sets', {
+        id: set,
+        actor_id: OWNER,
+        update_attempt_id: raw('gen_random_uuid()'),
+        source_material_id: raw('gen_random_uuid()'),
+        source_version: 'v1',
+        settings_snapshot: {},
+        settings_digest: hex,
+        requested_count: 1,
+        product_count: 1,
+        recipe_revision: 1,
+        assignment_seed: hex,
+        assignment_version: 1,
+        team_id: teams.video,
+        catalog_material_id: catalogId,
+        state: 'preparing',
+        updated_at: ago('3 hours')
+      });
+      await insertRow('private.catalog_updater_variant_requests', {
+        team_id: teams.video,
+        catalog_material_id: catalogId,
+        attempt_id: attempts[name],
+        set_id: set,
+        created_at: ago('3 hours')
+      });
+    }
+    async function publication(name: string, state: string, reason: string) {
+      cats[name] = await catalog(teams.links);
+      await insertRow('private.catalog_video_publication_policies', {
+        catalog_material_id: cats[name],
+        team_id: teams.links,
+        actor_id: OWNER,
+        revision: 1,
+        mode: 'scheduled',
+        due_at: ago('2 days'),
+        time_zone: 'Europe/Kyiv',
+        legacy_delivery_unverified: false,
+        updated_at: ago('2 days')
+      });
+      await insertRow('private.catalog_video_publication_jobs', {
+        catalog_material_id: cats[name],
+        team_id: teams.links,
+        revision: 1,
+        actor_id: OWNER,
+        state,
+        blocked_reason: reason,
+        created_at: ago('2 days')
+      });
+    }
+
+    beforeAll(async () => {
+      await replica(async () => {
+        for (const team of Object.values(teams)) await space(team);
+
+        await round('quiet55', teams.rounds, '110 minutes', '55 minutes');
+        await round('quiet65', teams.rounds, '110 minutes', '65 minutes');
+        await round('working3h', teams.rounds, '3 hours', '5 minutes');
+        await round('working6h10', teams.rounds, '6 hours 10 minutes', '5 minutes');
+        await round('working6h20', teams.rounds, '6 hours 20 minutes', '5 minutes');
+        await round('manual6h10', teams.rounds, '6 hours 10 minutes', '5 hours', {
+          trigger: 'manual'
+        });
+        await round('manual6h20', teams.rounds, '6 hours 20 minutes', '5 minutes', {
+          trigger: 'manual'
+        });
+        await round('retrying', teams.rounds, '3 hours', '3 hours', { nextAttempt: '5 minutes' });
+
+        for (const [name, since] of [
+          ['held6h05', '6 hours 5 minutes'],
+          ['held6h20', '6 hours 20 minutes']
+        ] as const) {
+          cats[name] = await catalog(teams.held, { roundDueAt: ago(since) });
+          await attempt(cats[name], teams.held, ago(since), 'failed', { code: 'PROCESS_FAILED' });
+        }
+
+        // Every two hours, next at +30 min; successes cover the slots older than 5 h 30.
+        for (const [name, started] of [
+          ['slotsInWindow', '4 hours'],
+          ['slotsLate', '6 hours 20 minutes']
+        ] as const) {
+          cats[name] = await catalog(teams.slots, { interval: '2h' });
+          for (let k = 3; k <= 12; k++)
+            await attempt(
+              cats[name],
+              teams.slots,
+              raw(`now() + interval '30 minutes' - interval '${2 * k} hours' + interval '1 minute'`),
+              'success'
+            );
+          await attempt(cats[name], teams.slots, ago(started), 'running', {
+            trigger: 'manual',
+            stage: 'applying'
+          });
+        }
+
+        cats.running = await catalog(teams.success, { lastUpdatedAt: ago('4 hours') });
+        await attempt(cats.running, teams.success, ago('90 minutes'), 'running', {
+          stage: 'applying'
+        });
+        cats.failed = await catalog(teams.success, { lastUpdatedAt: ago('4 hours') });
+        await attempt(cats.failed, teams.success, ago('20 minutes'), 'failed');
+
+        await videoRound('videoInWindow', '3 hours');
+        await videoRound('videoLate', '6 hours 20 minutes');
+
+        await round('waitingInWindow', teams.agent, '40 minutes', '5 minutes');
+        await round('waitingLate', teams.agent, '6 hours 20 minutes', '5 minutes');
+
+        await publication('stale', 'blocked', 'stale_job');
+        await publication('unavailable', 'blocked', 'target_unavailable');
+
+        cats.trashed = await catalog(teams.trash, { videoLifecycle: 'trashed' });
+      });
+    });
+
+    const ROUNDS = 'vady_check_catalog_attempt_stuck';
+    const waiting = async (klass: string) =>
+      (
+        await db.root<{ key: string }>(
+          'select key from private.vady_waiting where class = $1 order by key',
+          [klass]
+        )
+      ).map(row => row.key);
+
+    describe('without the mechanisms: as before', () => {
+      it('C01 two hours, whatever the round is doing', async () => {
+        expect(await subjects(ROUNDS, teams.rounds)).toEqual(
+          names(
+            attempts,
+            'attempt',
+            'working3h',
+            'working6h10',
+            'working6h20',
+            'manual6h10',
+            'manual6h20',
+            'retrying'
+          )
+        );
+      });
+      it('C02 a held round after six hours', async () => {
+        expect(await subjects('vady_check_catalog_schedule_not_opened', teams.held)).toEqual(
+          names(cats, 'catalog', 'held6h05', 'held6h20')
+        );
+      });
+      it('C03, C04, C08, C09 speak of a round that is running', async () => {
+        expect(await subjects('vady_check_catalog_schedule_slots_missed', teams.slots)).toEqual(
+          names(cats, 'catalog', 'slotsInWindow', 'slotsLate')
+        );
+        expect(await subjects('vady_check_catalog_no_recent_success', teams.success)).toEqual(
+          names(cats, 'catalog', 'running', 'failed')
+        );
+        expect(await keys('vady_check_catalog_video_work_unfinished', teams.video)).toHaveLength(4);
+        expect(await subjects('vady_check_catalog_agent_work_waiting', teams.agent)).toEqual(
+          names(cats, 'catalog', 'waitingInWindow', 'waitingLate')
+        );
+      });
+      it('C07 a stale job and C15 a trashed catalog are told at once, with nothing kept waiting', async () => {
+        expect(await subjects('vady_check_catalog_publication_overdue', teams.links)).toEqual(
+          names(cats, 'catalog', 'stale', 'unavailable')
+        );
+        expect(await subjects('vady_check_catalog_trashed_but_scheduled', teams.trash)).toEqual(
+          names(cats, 'catalog', 'trashed')
+        );
+        expect(await waiting('catalog.publication_overdue')).toEqual([]);
+        expect(await waiting('catalog.trashed_but_scheduled')).toEqual([]);
+      });
+      it('the closures class is silent where there is no closures table', async () => {
+        expect(
+          await db.root(
+            'select * from private.vady_check_catalog_creation_closed_while_agent_working()'
+          )
+        ).toEqual([]);
+        const result = (await run()) as { checks_failed: { class: string }[] };
+        expect(result.checks_failed.filter(row => !row.class.startsWith('test.'))).toEqual([]);
+      });
+    });
+
+    describe('with the mechanisms', () => {
+      beforeAll(async () => {
+        await db.db.exec(`
+          create function private.close_stalled_catalog_rounds(p_limit integer default 20)
+            returns jsonb language sql as 'select null::jsonb';
+          create function private.retry_stale_catalog_publications(p_limit integer default 20)
+            returns integer language sql as 'select 0';
+          create function private.settle_catalog_schedule_holds(p_limit integer default 50)
+            returns jsonb language sql as 'select null::jsonb';
+          alter table private.catalog_video_publication_jobs
+            add column stale_retries smallint not null default 0;
+          create table private.creation_closures (
+            intent_id uuid primary key, team_id uuid not null, origin text not null,
+            reason text not null, code text not null,
+            closed_at timestamptz not null default clock_timestamp(), reopened_at timestamptz);`);
+      });
+      afterAll(async () => {
+        await db.db.exec(`
+          drop function private.close_stalled_catalog_rounds(integer),
+            private.retry_stale_catalog_publications(integer),
+            private.settle_catalog_schedule_holds(integer);
+          alter table private.catalog_video_publication_jobs drop column stale_retries;
+          drop table private.creation_closures;`);
+      });
+
+      it('C01 only what the sweep has not taken: 6 h 15 of life, an hour of a scheduled silence', async () => {
+        expect(await subjects(ROUNDS, teams.rounds)).toEqual(
+          names(attempts, 'attempt', 'quiet65', 'working6h20', 'manual6h20')
+        );
+      });
+      it('C02 a held round after 6 h 15', async () => {
+        expect(await subjects('vady_check_catalog_schedule_not_opened', teams.held)).toEqual(
+          names(cats, 'catalog', 'held6h20')
+        );
+      });
+      it('C03, C04, C08, C09 say nothing of a round inside the window', async () => {
+        expect(await subjects('vady_check_catalog_schedule_slots_missed', teams.slots)).toEqual(
+          names(cats, 'catalog', 'slotsLate')
+        );
+        expect(await subjects('vady_check_catalog_no_recent_success', teams.success)).toEqual(
+          names(cats, 'catalog', 'failed')
+        );
+        expect(await subjects('vady_check_catalog_video_work_unfinished', teams.video)).toEqual(
+          names(cats, 'catalog', 'videoLate', 'videoLate')
+        );
+        expect(await subjects('vady_check_catalog_agent_work_waiting', teams.agent)).toEqual(
+          names(cats, 'catalog', 'waitingLate')
+        );
+      });
+
+      it('C07 a stale job after an hour of being seen, or with its retries spent', async () => {
+        const check = () => keys('vady_check_catalog_publication_overdue', teams.links);
+        const stale = `blocked:stale_job catalog:${cats.stale}`;
+        const other = `blocked:target_unavailable catalog:${cats.unavailable}`;
+        const seen = (age: string) =>
+          db.root(
+            `update private.vady_waiting set first_seen_at = now() - $1::interval
+             where class = 'catalog.publication_overdue'`,
+            [age]
+          );
+        const set = (retries: number, state = 'blocked') =>
+          replica(async () => {
+            await db.root(
+              `update private.catalog_video_publication_jobs
+               set stale_retries = $2, state = $3 where catalog_material_id = $1`,
+              [cats.stale, retries, state]
+            );
+          });
+
+        expect(await check()).toEqual([other]);
+        expect(await waiting('catalog.publication_overdue')).toHaveLength(1);
+        await seen('59 minutes');
+        expect(await check()).toEqual([other]);
+        await seen('61 minutes');
+        expect(await check()).toEqual([stale, other]);
+
+        // Taken up by the self-retry: forgotten, and its next blocking starts a new hour.
+        await set(1, 'retry_wait');
+        expect(await check()).toEqual([other]);
+        expect(await waiting('catalog.publication_overdue')).toEqual([]);
+        await set(2);
+        expect(await check()).toEqual([other]);
+        await set(3);
+        expect(await check()).toEqual([stale, other]);
+        await set(0);
+      });
+
+      it('C15 a schedule still there ten minutes after it was first seen', async () => {
+        const check = () => keys('vady_check_catalog_trashed_but_scheduled', teams.trash);
+        const told = `video_trashed catalog:${cats.trashed}`;
+        const seen = (age: string) =>
+          db.root(
+            `update private.vady_waiting set first_seen_at = now() - $1::interval
+             where class = 'catalog.trashed_but_scheduled'`,
+            [age]
+          );
+        expect(await check()).toEqual([]);
+        await seen('9 minutes');
+        expect(await check()).toEqual([]);
+        await seen('11 minutes');
+        expect(await check()).toEqual([told]);
+        // The hold took the schedule: nothing is left waiting.
+        await replica(async () => {
+          await db.root(
+            `update public.team_catalog_updater_items set update_interval = null, next_run_at = null
+             where catalog_material_id = $1`,
+            [cats.trashed]
+          );
+        });
+        expect(await check()).toEqual([]);
+        expect(await waiting('catalog.trashed_but_scheduled')).toEqual([]);
+      });
+
+      it('a creation closed for a silent computer that was working, and none that was not', async () => {
+        const intents: Record<string, string> = {};
+        const actor = id(48);
+        async function closure(
+          name: string,
+          options: {
+            closed?: string;
+            ready?: string;
+            work?: { at: string; code?: string; stage?: string; key?: string; user?: string };
+            reopened?: string;
+            code?: string;
+            reason?: string;
+          }
+        ) {
+          const intent = id(48);
+          const set = id(48);
+          const operation = id(48);
+          const request = id(48);
+          const closed = options.closed ?? '3 hours';
+          intents[name] = intent;
+          await insertRow('private.catalog_generation_intents', {
+            id: intent,
+            team_id: teams.creations,
+            actor_id: actor
+          });
+          await insertRow('private.space_catalog_variant_sets', {
+            id: set,
+            team_id: teams.creations,
+            actor_id: actor,
+            catalog_intent_id: intent,
+            source_content_id: hex,
+            settings: {},
+            settings_digest: hex,
+            variant_count: 1,
+            state: options.ready ? 'ready' : 'preparing',
+            updated_at: options.ready ? ago(options.ready) : ago(closed)
+          });
+          await insertRow('private.space_catalog_variants', {
+            set_id: set,
+            ordinal: 0,
+            request_id: request,
+            team_id: teams.creations,
+            operation_id: operation
+          });
+          await insertRow('private.creation_closures', {
+            intent_id: intent,
+            team_id: teams.creations,
+            origin: 'launch',
+            reason: options.reason ?? 'no_computer',
+            code: options.code ?? 'AGENT_REQUIRED',
+            closed_at: ago(closed),
+            reopened_at: options.reopened ? ago(options.reopened) : null
+          });
+          if (!options.work) return;
+          const key = options.work.key ?? 'runId';
+          const value = { runId: operation, operationId: set, requestId: request }[key];
+          await insertRow('public.agent_journal_records', {
+            user_id: options.work.user ?? actor,
+            agent_instance_id: raw('gen_random_uuid()'),
+            seq: 1,
+            recorded_at: ago(options.work.at),
+            category: key === 'runId' ? 'stitcher' : 'team',
+            code: options.work.code ?? 'pipeline_stage_completed',
+            props: { [key]: value, ...(options.work.stage ? { stage: options.work.stage } : {}) }
+          });
+        }
+        await replica(async () => {
+          await closure('ready', { ready: '150 minutes' });
+          await closure('readyTooLate', { ready: '10 minutes' });
+          await closure('pipeline', { work: { at: '170 minutes' } });
+          await closure('processing', {
+            work: {
+              at: '170 minutes',
+              code: 'catalog_variant_stage',
+              stage: 'processing',
+              key: 'operationId'
+            }
+          });
+          await closure('byRequest', {
+            work: {
+              at: '170 minutes',
+              code: 'catalog_variant_stage',
+              stage: 'registered',
+              key: 'requestId'
+            }
+          });
+          await closure('canceling', {
+            work: {
+              at: '170 minutes',
+              code: 'catalog_variant_stage',
+              stage: 'canceled',
+              key: 'operationId'
+            }
+          });
+          await closure('before', { work: { at: '190 minutes' } });
+          await closure('after2h', { work: { at: '50 minutes' } });
+          await closure('someoneElse', { work: { at: '170 minutes', user: OWNER } });
+          await closure('afterRetry', { reopened: '175 minutes', work: { at: '170 minutes' } });
+          await closure('silent', {});
+          await closure('otherCode', { code: 'PROCESS_FAILED', ready: '150 minutes' });
+          await closure('videoFailed', { reason: 'video_failed', ready: '150 minutes' });
+          await closure('old', { closed: '8 days', ready: '191 hours' });
+        });
+        const rows = await rowsOf(
+          'vady_check_catalog_creation_closed_while_agent_working',
+          teams.creations
+        );
+        expect(rows.map(row => row.subject_key).sort()).toEqual(
+          names(intents, 'creation', 'ready', 'pipeline', 'processing', 'byRequest')
+        );
+        expect(rows.every(row => row.cause_key === 'launch')).toBe(true);
+        expect(rows.find(row => row.subject_key.endsWith(intents.ready!))?.evidence).toMatchObject({
+          set_ready: true,
+          first_work_at: null
+        });
+        expect(
+          rows.find(row => row.subject_key.endsWith(intents.pipeline!))?.evidence
+        ).toMatchObject({ set_ready: false, work_codes: ['pipeline_stage_completed'] });
+
+        const result = (await run()) as { checks_failed: { class: string }[] };
+        expect(result.checks_failed.filter(row => !row.class.startsWith('test.'))).toEqual([]);
+        expect(
+          (await finding('catalog.creation_closed_while_agent_working', 'launch')).open_subjects
+        ).toBe(4);
+      });
+    });
   });
 });
 

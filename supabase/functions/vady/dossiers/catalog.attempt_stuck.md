@@ -4,7 +4,9 @@
 
 ## Що означає
 
-Спроба оновлення каталогу в стані `running` або `unknown` понад 2 год. Суб'єкт — `attempt:<id>`.
+Спроба оновлення каталогу в стані `running` або `unknown` понад 2 год. Коли в базі є прибирач
+раундів (`private.close_stalled_catalog_rounds`, міграція 931000 гілки catalog-flow) — лише те, чого
+він не взяв: раунду більше 6 год 15 хв, або плановий мовчить понад 1 год. Суб'єкт — `attempt:<id>`.
 Причина (`cause_key`) — результат і останній етап з `stage_history`, напр. `running:finalizing`.
 `item_holds_round = true` означає, що item досі тримає раунд цієї спроби: розклад каталогу стоїть,
 нових раундів не буде, доки спробу не закрито. Спроби `unknown` на карантині звірки сюди не
@@ -13,6 +15,7 @@
 ## code_locations
 
 - `supabase/migrations/20261231923000_vady_checks_catalog_rounds.sql` — `private.vady_check_catalog_attempt_stuck`
+- `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — поріг із прибирачем, `private.vady_round_healing`
 - `supabase/functions/catalog-updater/worker.ts` — виконання раунду, етапи `stage_history`
 - `supabase/migrations/20261207395000_settle_loops_isolate_rows.sql` — `service_sweep_catalog_updater_rounds` (прибирач)
 - `supabase/migrations/20261230660000_catalog_manual_round_video_deadline.sql` — `defer_catalog_round_videos` (дедлайн відео)

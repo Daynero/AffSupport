@@ -12,8 +12,11 @@
 - `queue_blocked` — агент живий, а задача перезашивки прострочена на 60 хв; `blockers` — чому
   (`private.catalog_restitch_job_blockers`, напр. `job_leased`, `source_link_unavailable`).
 
+Із прибирачем раундів (931000) раунд у межах його вікна самолікування не рахується роботою, що чекає.
+
 ## code_locations
 
+- `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — вікно самолікування
 - `supabase/migrations/20261231924000_vady_checks_catalog_video_and_agent.sql` — `private.vady_check_catalog_agent_work_waiting`
 - `supabase/migrations/20261208110000_catalog_video_replacement.sql` — `catalog_restitch_job_blockers` (останнє визначення)
 - `supabase/migrations/20261207124000_catalog_claim_eligibility.sql` — `catalog_restitch_actor_blockers`, хто може взяти

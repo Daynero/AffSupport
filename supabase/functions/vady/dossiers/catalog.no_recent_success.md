@@ -9,8 +9,12 @@
 `latest_failed:<код>`, `latest_partial`, `latest_cancelled`, `no_attempt`. Каталоги з застряглою
 спробою (`catalog.attempt_stuck`), на карантині звірки і простори, які зупинив тариф, не входять.
 
+Із прибирачем раундів (931000) каталог, чия остання спроба ще `running`/`unknown`, сюди не
+потрапляє: його раунд або закриє прибирач, або покаже `catalog.attempt_stuck`.
+
 ## code_locations
 
+- `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — вікно самолікування
 - `supabase/migrations/20261231923000_vady_checks_catalog_rounds.sql` — `private.vady_check_catalog_no_recent_success`
 - `supabase/functions/catalog-updater/worker.ts` — запис `last_updated_at` / `last_update_error`
 - `apps/web/src/team/catalog-updater/CatalogStatusDetails.tsx` — статус каталогу для користувача
