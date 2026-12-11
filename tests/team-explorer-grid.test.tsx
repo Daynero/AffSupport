@@ -72,45 +72,30 @@ function makeClient(
  * The shell holds the folder's page and hands it to whichever view is showing;
  * these components no longer fetch their own. This stands in for the shell.
  */
-function Grid({
-  client,
-  tagging
-}: {
-  client: ContentGridClient;
-  tagging?: { onSetTag: (row: unknown, color: unknown) => void };
-}) {
+function Grid({ client, canTag }: { client: ContentGridClient; canTag?: boolean }) {
   const { currentFolderId } = useExplorer();
   const page = useFolderPage({ teamId: TEAM, client, parentFolderId: currentFolderId });
-  return <ContentGrid client={client} page={page} tagging={tagging as never} />;
+  return <ContentGrid client={client} page={page} canTag={canTag} />;
 }
 
-function renderGrid(
-  client: ContentGridClient,
-  tagging?: { onSetTag: (row: unknown, color: unknown) => void }
-) {
+function renderGrid(client: ContentGridClient, canTag?: boolean) {
   return render(
     <ExplorerProvider teamId={TEAM} client={{ listFolderTree: vi.fn().mockResolvedValue([]) }}>
-      <Grid client={client} tagging={tagging} />
+      <Grid client={client} canTag={canTag} />
     </ExplorerProvider>
   );
 }
 
-describe('the colour mark on a tile', () => {
-  it('offers a mark on an unmarked file, and offers none to a reader', async () => {
-    /*
-     * The owner's screenshot (024): the tile beside it carried a yellow dot and opened the
-     * colours on a press, while an unmarked tile had no dot at all — the only way to mark it
-     * was the row menu. The empty ring is drawn for whoever may mark, as the list's is.
-     */
-    const onSetTag = vi.fn();
-    renderGrid(makeClient([row(1)]), { onSetTag });
-    expect(await screen.findByRole('button', { name: 'Tag of file-1.png: No tag' })).toBeTruthy();
+describe('tags on a tile', () => {
+  it('offers a way to put one on an untagged file, and none to a reader', async () => {
+    renderGrid(makeClient([row(1, { labels: [] })]), true);
+    expect(await screen.findByRole('button', { name: 'Tags: file-1.png' })).toBeTruthy();
 
     cleanup();
     clearThumbnailSessions();
-    renderGrid(makeClient([row(1)]));
+    renderGrid(makeClient([row(1, { labels: [] })]));
     await screen.findByText('file-1.png');
-    expect(screen.queryByRole('button', { name: /No tag/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Tags:/ })).toBeNull();
   });
 });
 
