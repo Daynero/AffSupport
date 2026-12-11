@@ -11,6 +11,7 @@ const statusIcon = readFileSync('packaging/MenuBar/ObidokStatusIcon.swift', 'utf
 const widget = readFileSync('packaging/MenuBar/WidgetPanel.swift', 'utf8');
 const compiler = readFileSync('scripts/compile-native-launcher.sh', 'utf8');
 const tokens = readFileSync('apps/web/src/styles/tokens.css', 'utf8');
+const widgetSheet = readFileSync('apps/web/src/styles/widget.css', 'utf8');
 
 function between(source: string, start: string, end: string) {
   const from = source.indexOf(start);
@@ -228,7 +229,7 @@ describe('menu-bar widget panel', () => {
   // shadow), so the shell must know the same three numbers. The tokens live in the web
   // app and reach this branch with the widget page; until then there is nothing to compare.
   const gutterToken = (name: string) =>
-    new RegExp(`--widget-gutter-${name}:\\s*(\\d+(?:\\.\\d+)?)px`, 'u').exec(tokens)?.[1];
+    new RegExp(`--widget-gutter-${name}:\\s*(\\d+(?:\\.\\d+)?)px`, 'u').exec(widgetSheet)?.[1];
   const gutterNames = ['top', 'inline', 'bottom'] as const;
   it.skipIf(gutterNames.some(name => gutterToken(name) === undefined))(
     'keeps its gutter equal to the widget page tokens',

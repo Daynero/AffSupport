@@ -8,6 +8,30 @@
    with enough weight to look the same under both.
    ============================================================ */
 
+/*
+ * The widget's own geometry, as the owner approved it (W-list, W-finishing, W-pill, W-done).
+ * Declared here rather than in the token layer so the site does not download it; the colours
+ * stay in tokens.css.
+ */
+:root {
+  --widget-width: 340px;
+  --widget-pill-name-width: 170px;
+  --widget-glyph: 22px;
+  --widget-glyph-pill: 24px;
+  --widget-bar: 4px;
+  --widget-row-bar: 3px;
+  --widget-gap: 10px;
+  --widget-row-pad-block: 7px;
+  --widget-head-pad-top: 14px;
+  --widget-pill-divider: 18px;
+  /* The window is transparent and the page draws its own shadow, so the shadow
+     needs room inside the window: more below, where it falls. The native panel
+     mirrors these three (packaging/MenuBar/WidgetPanel.swift). */
+  --widget-gutter-top: 20px;
+  --widget-gutter-inline: 28px;
+  --widget-gutter-bottom: 40px;
+}
+
 /* The page is a transparent native window: the card draws its own edge and shadow. */
 .soty-widget-page,
 .soty-widget-page body {

@@ -31,7 +31,7 @@ final class SotyWidgetController: NSObject, WKNavigationDelegate, WKUIDelegate {
 
   /// The transparent margin the page keeps around its card for the card's shadow, in
   /// points. The size the page reports includes it. Mirrors `--widget-gutter-top`,
-  /// `--widget-gutter-inline` and `--widget-gutter-bottom` in apps/web/src/styles/tokens.css;
+  /// `--widget-gutter-inline` and `--widget-gutter-bottom` in apps/web/src/styles/widget.css;
   /// tests/launcher-menu-bar.test.ts holds the two equal.
   enum Gutter {
     static let top: CGFloat = 20

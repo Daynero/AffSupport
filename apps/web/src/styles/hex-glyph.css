@@ -6,6 +6,9 @@
    ============================================================ */
 
 .hex-glyph {
+  /* How faint the rim's track and a cancelled glyph are. */
+  --hex-track-opacity: 0.34;
+  --hex-cancelled-opacity: 0.45;
   display: block;
   flex: none;
   color: var(--color-neutral-text);

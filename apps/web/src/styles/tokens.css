@@ -1008,27 +1008,11 @@
 }
 
 /* ---- Activity widget (Finder widget) ---------------------------------------------------
-   The agent's progress panel under the menu-bar icon, as the owner approved it
-   (W-list, W-finishing, W-pill, W-done). A small floating surface with a
-   geometry of its own: the panel's width, the hexagon glyph's size, the hair-thin
-   bars, and the inks the glyph is drawn in. */
+   The widget's colours, both themes. Its geometry holds no colour, radius, type step or
+   duration, so it is declared by the sheets that use it (widget.css, hex-glyph.css): the whole
+   site downloads this file, and only the widget's page draws the widget. */
 :root {
-  --widget-width: 340px;
-  --widget-pill-name-width: 170px;
-  --widget-glyph: 22px;
-  --widget-glyph-pill: 24px;
-  --widget-bar: 4px;
-  --widget-row-bar: 3px;
-  --widget-gap: 10px;
-  --widget-row-pad-block: 7px;
-  --widget-head-pad-top: 14px;
-  --widget-pill-divider: 18px;
   --widget-weight-action: 500;
-  /* The window is transparent and the page draws its own shadow, so the shadow
-     needs room inside the window: more below, where it falls. */
-  --widget-gutter-top: 20px;
-  --widget-gutter-inline: 28px;
-  --widget-gutter-bottom: 40px;
   --widget-shadow: var(--shadow-menu), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --widget-track: var(--color-neutral-surface-muted);
   --widget-sheen: linear-gradient(
@@ -1041,8 +1025,6 @@
      holds on white), a quiet full rim for work that is done, the rim's track faint. */
   --hex-honey: var(--honey-600);
   --hex-done: var(--grey-400);
-  --hex-track-opacity: 0.34;
-  --hex-cancelled-opacity: 0.45;
 }
 
 :root[data-theme='dark'] {
