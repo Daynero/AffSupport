@@ -17,9 +17,9 @@ import type { HexGlyphName } from '../components/ui/HexGlyph';
 export type WidgetState = 'idle' | 'running' | 'done';
 export type WidgetMode = 'list' | 'pill';
 
-/** The snapshot as the contract sends it, with the `summary.state` the agent adds. */
-export type WidgetSnapshot = NativeActivitySnapshot & {
-  summary: NativeActivitySnapshot['summary'] & { state?: WidgetState };
+/** The snapshot as the contract sends it; `summary.state` may be missing from an older agent. */
+export type WidgetSnapshot = Omit<NativeActivitySnapshot, 'summary'> & {
+  summary: Omit<NativeActivitySnapshot['summary'], 'state'> & { state?: WidgetState };
 };
 
 export interface WidgetView {
