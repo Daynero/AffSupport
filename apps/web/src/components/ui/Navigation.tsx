@@ -56,6 +56,22 @@ export interface TabsProps<T extends string> {
   onNavigate?: (event: MouseEvent<HTMLAnchorElement>, item: TabItem<T>) => void;
 }
 
+/**
+ * A strip narrower than its tabs scrolls sideways, and the chosen tab has to be
+ * on screen. Only the strip moves: `scrollIntoView` would move the page too.
+ */
+function revealTab(strip: HTMLElement, tab: HTMLElement, travel: boolean) {
+  const start = tab.offsetLeft;
+  const end = start + tab.offsetWidth;
+  let left: number;
+  if (start < strip.scrollLeft) left = start;
+  else if (end > strip.scrollLeft + strip.clientWidth)
+    left = Math.min(start, end - strip.clientWidth);
+  else return;
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  strip.scrollTo?.({ left, behavior: travel && !still ? 'smooth' : 'instant' });
+}
+
 export function Tabs<T extends string>({
   value,
   items,
@@ -69,6 +85,8 @@ export function Tabs<T extends string>({
 }: TabsProps<T>) {
   const strip = useRef<HTMLElement | null>(null);
   const [measured, setMeasured] = useState(false);
+  // The choice and the geometry the strip was last scrolled for.
+  const revealed = useRef<{ value: T; at: string } | null>(null);
   /*
    * Where the chosen tab is, handed to the stylesheet (058): the indicator is
    * one layer that travels there. Measured after every render that could have
@@ -90,6 +108,13 @@ export function Tabs<T extends string>({
       node.style.setProperty('--tab-left', `${tab.offsetLeft}px`);
       node.style.setProperty('--tab-right', `${width - tab.offsetLeft - tab.offsetWidth}px`);
       node.classList.add('has-indicator');
+      // Only when the choice or the room for it changed: any other render must
+      // leave a strip the reader has scrolled by hand where it is.
+      const at = `${node.clientWidth}:${tab.offsetLeft}:${tab.offsetWidth}`;
+      const last = revealed.current;
+      if (last?.value === value && last.at === at) return;
+      revealed.current = { value, at };
+      revealTab(node, tab, last !== null && last.value !== value);
     };
     place();
     if (typeof ResizeObserver === 'undefined') return;
