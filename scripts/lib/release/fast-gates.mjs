@@ -45,7 +45,7 @@ export const DEFERRED_FAST_GATES = Object.freeze({
 });
 
 /** The `verify-all` invocation that is CI's fast form without the suite. */
-export const STATIC_GATE_COMMAND = Object.freeze(['scripts/verify-all.mjs', '--form=fast', '--group=static']);
+export const STATIC_GATE_COMMAND = Object.freeze(['scripts/verify-all.mjs', '--form=fast', '--gates=static']);
 
 /**
  * Contract tests that read source, not behaviour: seconds each, and each has
@@ -332,7 +332,7 @@ export async function runFastGates({
     message: full.ok
       ? 'Швидкі гейти CI (format, lint, typecheck, design та інші) пройшли.'
       : `Швидкий гейт CI не пройшов${failedGate ? `: ${failedGate}` : ''}.`,
-    fix: full.ok ? null : 'Запусти node scripts/verify-all.mjs --form=fast --group=static, виправ, закоміть і запусти реліз на новому SHA.',
+    fix: full.ok ? null : 'Запусти node scripts/verify-all.mjs --form=fast --gates=static, виправ, закоміть і запусти реліз на новому SHA.',
     durationMs: full.durationMs,
     detail: { output: full.ok ? [] : tail(full.output, 30) }
   });
