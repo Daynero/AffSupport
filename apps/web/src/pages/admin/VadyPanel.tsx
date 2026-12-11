@@ -122,6 +122,9 @@ export function VadyPanel() {
 
   const open = (id: string | null) => {
     setSelected(id);
+    setProblem(null);
+    // Another finding's report is never shown under this one while it is on its way.
+    if (id) setDetail(undefined);
     navigateTo(id ? `/admin?vady=${encodeURIComponent(id)}` : '/admin?vady', true, false);
   };
 
@@ -275,6 +278,11 @@ export function VadyPanel() {
         open={selected !== null}
         onClose={() => open(null)}
         title={detail ? (detail.ownerLine ?? detail.classTitle) : t('adminTabVady')}
+        footer={
+          <Button color="neutral" variant="outline" onClick={() => open(null)}>
+            {t('teamClose')}
+          </Button>
+        }
       >
         {detail === undefined ? (
           detailFailed ? (
