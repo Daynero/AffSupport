@@ -788,8 +788,9 @@ detector in the database has found, through the SELECT-only projections of
 `20261231920000_vady_foundation.sql`: `public.analytics_vady_findings` (a finding is a class and a
 cause; its counts, status, written report and `notify_reason`), `analytics_vady_finding_subjects`
 (who exactly: `catalog:<id>` and the like, with the space id and what the check saw),
-`analytics_vady_events` (the journal: opened, cleared, regression, status, heal, notified — no
-kind that can carry a chat or a token), `analytics_vady_runs` (each pass, the checks that failed
+`analytics_vady_events` (the journal: opened, cleared, regression, status, heal, notified,
+quiet_closed (stayed `new` and gone for a day), digest_sent (a daily or weekly summary went out) —
+no kind that can carry a chat or a token), `analytics_vady_runs` (each pass, the checks that failed
 and how long each took) and `analytics_vady_classes` (the registry). `private.vady_settings` is
 not readable by the analytics role.
 

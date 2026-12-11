@@ -5423,3 +5423,21 @@ Adds `private.vady_admin_row` and `public.admin_vady_findings`, `admin_vady_find
 `admin_vady_set_status`, `admin_vady_state`, `admin_vady_send_test` (each checks
 `public.is_admin()`; `authenticated` alone may execute). Undo: drop the six functions, after the
 web build that calls them is gone. Nothing else is touched.
+
+## 20261231929400 — Vady phase 4a: the daily and weekly summaries, quiet closing
+
+Adds `private.vady_digests` and `private.vady_close_quiet`, `_digest_slots`, `_digest_data`,
+`_digest_settle`, `_digest_due`, `_claim_digests`, `_digest_done`, with the service-key doors
+`public.service_vady_claim_digests` and `_digest_done`. Replaces `private.vady_delivery_due` and
+`private.vady_invoke_tick` (the pass now also closes quietly, opens the summary slots and wakes the
+function while one is unsent) and adds the journal kinds `quiet_closed` and `digest_sent` to
+`public.analytics_vady_events`. No finding's status or text is changed.
+
+To stop the summaries alone without removing anything: `create or replace function
+private.vady_digest_slots(p_now timestamptz) returns table(kind text, period date) language sql
+stable security definer set search_path = '' as 'select null::text, null::date where false';`.
+Undo, in this order: redeploy the previous `vady` edge function (the newer one only logs
+`vady digest claim failed` when the doors are gone); restore `vady_delivery_due` and
+`vady_invoke_tick` from 20261231929200 and the view from 20261231920000 (drop and create it, with
+its revoke and grant); drop the two service doors, the seven functions and the table; optionally
+`delete from private.vady_events where kind in ('quiet_closed','digest_sent');`.
