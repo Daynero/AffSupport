@@ -5730,6 +5730,20 @@ GLOBAL_IMAGE_ALLOCATION_UNKNOWN is taken up again. Undo: remove the added
 `service_interrupt_launch_generation` when the wait is missing). The column can stay. Deploy order:
 database, then the drive-ops edge, then the web.
 
+## 20261231960000 — a member's own catalog name template
+
+Adds `private.personal_catalog_name_template(jsonb)` (the same validator as the space's catalog
+template, plus an 8 KiB cap), redefines `public.service_accept_launch_generation_before_video` (the
+body of 20261226510000 plus the own template: checked before admission, frozen into
+`private.launch_name_template_snapshots.catalog` in place of the space's, and a snapshot written for
+a space without saved templates when one is sent) and patches three fragments of
+`public.service_admit_quick_catalogs(uuid,uuid,uuid,jsonb)` (marked `20261231960000`: the check, the
+key dropped from the stored request, `coalesce(..., t.catalog)` in the name snapshot). Undo: run the
+`before_video` body of 20261226510000 as `create or replace`; in the quick catalog body put back
+`'catalog', t.catalog,`, `private.catalog_request_capped(request, private.catalog_product_cap(p_team)) || jsonb_build_object('nameSnapshot', jsonb_build_object(`
+and remove the three lines of the check; then drop the function. Snapshots and rows already written
+keep the own template they were made with; nothing else reads the key.
+
 ## 20261231970000 — a held video link is said in the catalog manager's row
 
 Patches three fragments of `private.catalog_registry_video_publication(uuid,uuid)` (marked
@@ -5744,3 +5758,12 @@ production's body was not readable from the read-only role). Undo: put back the 
 `create or replace`, or re-run section 4 of `20261224230000`. Not advised: a held link is then
 again invisible in the manager. The web reads the held row as it reads any timeless row; an older
 web shows nothing for it.
+
+## 20261231980000 — a launch editor can ask whether another person saved its settings meanwhile
+
+Adds one read-only function, `public.get_launch_draft_other_writers(uuid,uuid,text)`, executable by
+`authenticated` only. It reads `public.team_launch_requests` ('draft-save' rows of the launch after
+the given version, by an actor other than the caller) and returns `{others: boolean}`; it writes no
+rows and changes no other function. Undo:
+`drop function public.get_launch_draft_other_writers(uuid,uuid,text);`. A web build that calls it
+treats a missing function as «no one else» and keeps saving, without the one-line field note.

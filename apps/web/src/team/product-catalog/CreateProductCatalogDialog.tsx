@@ -77,7 +77,9 @@ import {
 } from './duration-preference';
 import {
   catalogPreferenceKey,
+  effectiveCatalogTemplate,
   initialProductCount,
+  readPersonalCatalogTemplate,
   readRememberedProductCount,
   readRememberedPublication,
   rememberedPublicationDraft,
@@ -356,9 +358,10 @@ export function CreateProductCatalogDialog({
   const nativeTerminals = useRef('');
   const userId = useOptionalAuth()?.user?.id ?? null;
   const preferenceKey = catalogDurationPreferenceKey(userId, teamId);
-  // This person's own product count and «later» time in this space (1.8.2).
+  // This person's own count, «later» time and catalog name in this space (1.8.2).
   const countKey = catalogPreferenceKey('count', userId, teamId);
   const publicationKey = catalogPreferenceKey('publication', userId, teamId);
+  const nameKey = catalogPreferenceKey('name', userId, teamId);
   const durationPreference = useRef<{
     key: string | null;
     value: RestitchDurationValue | null;
@@ -507,16 +510,20 @@ export function CreateProductCatalogDialog({
    * first. Create waits for the same read, so a quick click cannot name it the old way.
    */
   const [catalogTemplate, setCatalogTemplate] = useState<CatalogNameTemplate | null | undefined>(
-    client.readNameTemplates ? undefined : null
+    () => (client.readNameTemplates ? undefined : readPersonalCatalogTemplate(nameKey))
   );
-  const templateRead = useRef<Promise<CatalogNameTemplate | null>>(Promise.resolve(null));
+  const templateRead = useRef<Promise<CatalogNameTemplate | null>>(
+    Promise.resolve(client.readNameTemplates ? null : readPersonalCatalogTemplate(nameKey))
+  );
   useEffect(() => {
     if (!client.readNameTemplates) return;
     let active = true;
+    // The person's own template, when they keep one, over the space's.
     const read = client
       .readNameTemplates(teamId)
       .then(value => value?.catalog ?? null)
-      .catch(() => null);
+      .catch(() => null)
+      .then(space => effectiveCatalogTemplate(space, readPersonalCatalogTemplate(nameKey)));
     templateRead.current = read;
     void read.then(value => {
       if (active) setCatalogTemplate(value);
@@ -524,7 +531,7 @@ export function CreateProductCatalogDialog({
     return () => {
       active = false;
     };
-  }, [client, teamId]);
+  }, [client, teamId, nameKey]);
   const plannedName =
     plannedVariant && catalogTemplate !== undefined
       ? plannedCatalogName(

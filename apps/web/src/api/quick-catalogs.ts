@@ -146,11 +146,19 @@ export const quickCatalogApi = {
     teamId: string,
     expectedActorId: string,
     attemptKey: string,
-    rows: readonly Record<string, unknown>[]
+    rows: readonly Record<string, unknown>[],
+    /** The member's own catalog name template (1.8.2); the space's when absent. */
+    catalogNameTemplate?: readonly unknown[] | null
   ) {
     const value = await invokeTeamFunction(
       'drive-ops/quick-catalogs/admit',
-      { teamId, expectedActorId, attemptKey, rows },
+      {
+        teamId,
+        expectedActorId,
+        attemptKey,
+        rows,
+        ...(catalogNameTemplate ? { catalogNameTemplate } : {})
+      },
       isReceipt
     );
     if (value.attemptKey !== attemptKey) throw new TeamApiError('INVALID_RESPONSE', false);

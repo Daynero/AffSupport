@@ -13,6 +13,7 @@ import { launchFailure } from '../_shared/launch-failures.ts';
 import { isRecord } from '../_shared/validation.ts';
 import { CatalogStepYield } from './creative-image-pool.ts';
 import { parseCreateProductCatalogRequest } from './product-catalog.ts';
+import { personalCatalogTemplate } from './launch-name-templates.ts';
 
 /**
  * Answers that say «not now», not «never» (owner, 2026-12-05: four of eight quick catalogs
@@ -106,6 +107,9 @@ export async function admitQuickCatalogs(
   command: Record<string, unknown>
 ) {
   const { teamId, attemptKey, rows } = command;
+  // The member's own catalog name template (1.8.2), frozen with each row in place of the space's;
+  // an unusable one is no template, and the space's names the catalogs.
+  const catalogNameTemplate = personalCatalogTemplate(command.catalogNameTemplate);
   if (
     !isLaunchUuid(teamId) ||
     !isLaunchUuid(attemptKey) ||
@@ -136,7 +140,7 @@ export async function admitQuickCatalogs(
     void ignoredKey;
     void ignoredReplacement;
     void ignoredOperation;
-    return request;
+    return catalogNameTemplate ? { ...request, catalogNameTemplate } : request;
   });
   // The form says this before it sends (`quickCatalogBatchTooLarge`); the database refuses too.
   if (
