@@ -3,8 +3,6 @@ import type { SourceProfile, StitchScreenSegmentPlan } from '../packages/shared/
 import {
   StitchArgumentError,
   buildBodyRemuxArgs,
-  buildBodySilenceArgs,
-  buildBodySoundArgs,
   buildConcatArgs,
   buildHeadReencodeArgs,
   buildRemovalCopyArgs,
@@ -561,65 +559,5 @@ describe('joining (D1)', () => {
 
   it('refuses an empty join', () => {
     expect(() => concatListContents([])).toThrow(StitchArgumentError);
-  });
-});
-
-/**
- * A body whose sound cannot share a track with our silence is written again beside itself
- * (`audio-normalize.ts`). Its picture is what the join was measured for, so nothing here may
- * touch it or bound it.
- */
-describe('a body given another sound', () => {
-  const sound = {
-    input: '/work/prepared-body.mp4',
-    output: '/work/prepared-body-sound.mp4',
-    sampleRate: 48000,
-    channels: 2,
-    audioBitrateKbps: 96,
-    videoTimescale: 15360
-  };
-  const valueOf = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
-
-  it('rebuilds the sound as AAC-LC at the agreed shape and copies the picture', () => {
-    const args = buildBodySoundArgs(sound);
-    expect(valueOf(args, '-c:v')).toBe('copy');
-    expect(valueOf(args, '-c:a')).toBe('aac');
-    expect(valueOf(args, '-profile:a')).toBe('aac_low');
-    expect(valueOf(args, '-ar')).toBe('48000');
-    expect(valueOf(args, '-ac')).toBe('2');
-    // The two streams the join carries, and no others.
-    expect(args.filter(arg => arg === '-map')).toHaveLength(2);
-    expect(args).toContain('0:v:0');
-    expect(args).toContain('0:a:0');
-    // Muxed like every other body, so the picture lands where the first copy put it.
-    expect(valueOf(args, '-video_track_timescale')).toBe('15360');
-    expect(valueOf(args, '-movie_timescale')).toBe('1000');
-    expect(valueOf(args, '-avoid_negative_ts')).toBe('make_zero');
-    expect(args.at(-1)).toBe(sound.output);
-    expect(args).not.toContain('-af');
-    // Nothing that would also be a limit on the copied picture.
-    expect(args).not.toContain('-t');
-    expect(args).not.toContain('-shortest');
-  });
-
-  it('drops the frame of encoder delay a body of ours opens with, when asked', () => {
-    const args = buildBodySoundArgs({ ...sound, skipSamples: 1024 });
-    expect(valueOf(args, '-af')).toBe('atrim=start_sample=1024');
-    expect(() => buildBodySoundArgs({ ...sound, skipSamples: -1 })).toThrow(StitchArgumentError);
-  });
-
-  it('keeps mono mono and makes anything else stereo', () => {
-    expect(valueOf(buildBodySoundArgs({ ...sound, channels: 1 }), '-ac')).toBe('1');
-    expect(valueOf(buildBodySoundArgs({ ...sound, channels: 6 }), '-ac')).toBe('2');
-  });
-
-  it('gives a silent body silence of a stated length, measured at its source', () => {
-    const args = buildBodySilenceArgs({ ...sound, channels: 1, sampleRate: 44100, seconds: 6.5 });
-    expect(args).toContain('anullsrc=r=44100:cl=mono:d=6.5');
-    expect(args).toContain('1:a:0');
-    expect(valueOf(args, '-c:v')).toBe('copy');
-    expect(args).not.toContain('-t');
-    expect(args).not.toContain('-shortest');
-    expect(() => buildBodySilenceArgs({ ...sound, seconds: 0 })).toThrow(StitchArgumentError);
   });
 });

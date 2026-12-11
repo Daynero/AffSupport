@@ -308,6 +308,22 @@ it('imports through real routes and SQL, serves real signed aliases, then freeze
     [imported!.id]
   );
   await runGlobalImageWorker({ service, r2, keys, fetcher: delivery });
+  // Migration 20261231949000: one failed probe run of a ready picture with a valid content proof
+  // keeps it ready (a passing network fault must not refuse every catalog that holds it) and
+  // counts the failure; only a second failed run in a row sets it unknown.
+  expect(
+    (
+      await db.root<{ state: string; failures: number }>(
+        'select state,probe_failures::int failures from private.catalog_global_images where id=$1',
+        [imported!.id]
+      )
+    )[0]
+  ).toEqual({ state: 'ready', failures: 1 });
+  await db.root(
+    'update private.catalog_global_images set next_probe_at=clock_timestamp() where id=$1',
+    [imported!.id]
+  );
+  await runGlobalImageWorker({ service, r2, keys, fetcher: delivery });
   expect(
     (
       await db.root<{ state: string }>(

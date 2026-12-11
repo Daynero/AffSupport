@@ -317,18 +317,9 @@ export function createRestitchDelegate(
         { cause: error }
       );
     }
-    /*
-     * A stored record is used only when it describes the bytes this run was handed. It did not
-     * always: an agent before 1.8.2 kept one slot of findings for all its runs, so a run that
-     * overlapped another reported the other video's profile, and the server kept it under this
-     * video's own content id (production, 2026-12-06..09: eight records, each a neighbour's).
-     * Cutting by such a record takes the body where another file's screens end. A record about
-     * other bytes is dropped and the run looks for itself, which is slower and always correct.
-     */
-    const prepared = preparedForSource(options.prepared, input);
     let sourceIdentity = contentIdentity(input.sourceChecksum, input.sourceSizeBytes);
-    let looked = await inspect(input.sourceFile, prepared, input.signal, sourceIdentity);
-    if (!looked) throw unsupported(refusalReason(prepared?.unsupportedReason ?? null));
+    let looked = await inspect(input.sourceFile, options.prepared, input.signal, sourceIdentity);
+    if (!looked) throw unsupported(refusalReason(options.prepared?.unsupportedReason ?? null));
     const originalProfile = looked.profile;
     let compatible = false;
     if (hevcRestitchSource(originalProfile)) {
@@ -343,12 +334,14 @@ export function createRestitchDelegate(
       });
       sourceIdentity = normalized.sourceIdentity;
       // Version4 preparation edges were measured on this same compatibility recipe.
-      const compatiblePrepared = prepared ? { ...prepared, profile: normalized.profile } : null;
-      looked = await inspect(normalized.file, compatiblePrepared, input.signal, sourceIdentity);
+      const prepared = options.prepared
+        ? { ...options.prepared, profile: normalized.profile }
+        : null;
+      looked = await inspect(normalized.file, prepared, input.signal, sourceIdentity);
       if (!looked) throw new Error('STITCH_VERIFICATION_FAILED');
       compatible = true;
     }
-    if (!prepared) {
+    if (!options.prepared) {
       discovery = {
         detectorVersion: RESTITCH_DETECTOR_VERSION,
         detectedStartSeconds: looked.detected.startSeconds,
@@ -578,65 +571,6 @@ export function createRestitchDelegate(
   };
 
   return Object.assign(delegate, { lastDiscovery: () => lastDiscovery });
-}
-
-/** Why a stored record is not about the file in hand; null when nothing says so. */
-export type RestitchPrepMismatch = 'size' | 'content';
-
-/**
- * Whether a stored preparation record describes the downloaded source.
- *
- * Two facts the download verified are compared with what the record claims:
- *
- * - the byte count. A profile carries the size of the file it was read from, and a download
- *   hands over exactly the bytes the storage named;
- * - the content id, in an R2 space, where a record is keyed by it and the download recomputed
- *   it over every byte. A Drive version is not compared: it also moves when only the file's
- *   name or sharing did, and the server has already matched it to its own index.
- *
- * A refusal record has no profile, so only the content id can speak for it.
- */
-export function restitchPrepMismatch(
-  prepared: Pick<MaterialRestitchPrep, 'driveVersion' | 'profile'>,
-  source: { sizeBytes: number; version: string | null }
-): RestitchPrepMismatch | null {
-  if (prepared.profile && prepared.profile.sizeBytes !== source.sizeBytes) return 'size';
-  if (
-    source.version !== null &&
-    (SPACE_CONTENT_ID.test(source.version) || SPACE_CONTENT_ID.test(prepared.driveVersion)) &&
-    prepared.driveVersion !== source.version
-  )
-    return 'content';
-  return null;
-}
-
-/** A version as the journal may carry it: a content id or a Drive version, never a name. */
-function journalVersion(value: string | null): string {
-  return value !== null && /^[A-Za-z0-9_-]{1,64}$/u.test(value) ? value : 'unknown';
-}
-
-/** The record when it is about this run's source; otherwise null, and the journal says why. */
-function preparedForSource(
-  prepared: MaterialRestitchPrep | null,
-  input: Pick<TeamProcessDelegateInput, 'operationId' | 'sourceSizeBytes' | 'sourceVersion'>
-): MaterialRestitchPrep | null {
-  if (!prepared) return null;
-  const mismatch = restitchPrepMismatch(prepared, {
-    sizeBytes: input.sourceSizeBytes,
-    version: input.sourceVersion
-  });
-  if (!mismatch) return prepared;
-  // Both sides of the disagreement, as numbers and ids: enough to find the record and the
-  // file it was really read from, and nothing that names either.
-  diagnostics.record('stitcher', 'restitch_prep_rejected', {
-    runId: input.operationId,
-    reason: mismatch,
-    preparedBytes: prepared.profile?.sizeBytes ?? -1,
-    sourceBytes: input.sourceSizeBytes,
-    preparedVersion: journalVersion(prepared.driveVersion),
-    sourceVersion: journalVersion(input.sourceVersion)
-  });
-  return null;
 }
 
 /**

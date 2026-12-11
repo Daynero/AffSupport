@@ -182,8 +182,7 @@ describe('resolving a job’s screens', () => {
       )
     ).rejects.toMatchObject({ code: 'RESTITCH_SCREEN_FETCH_FAILED' });
     expect(record).toHaveBeenCalledWith('team', 'screen_fetch_failed', {
-      reason: 'checksum_mismatch',
-      errorCode: 'RESTITCH_SCREEN_FETCH_FAILED'
+      reason: 'checksum_mismatch'
     });
     expect((await readdir(store.root)).filter(name => !name.startsWith('index'))).toEqual([]);
   });
@@ -213,36 +212,6 @@ describe('resolving a job’s screens', () => {
         new AbortController().signal
       )
     ).rejects.toMatchObject({ code: 'RESTITCH_SCREEN_UNAVAILABLE' });
-  });
-
-  it('names a refused picture address and a storage that did not answer (production 2026-12-10)', async () => {
-    const record = vi.spyOn(diagnostics, 'record');
-    try {
-      // A refused address stays the classified screen failure (the run settles, background work
-      // goes on); only the journal names it. A storage that did not answer keeps its own code.
-      for (const [thrown, code, journal] of [
-        [new Error('INVALID_INPUT'), 'RESTITCH_SCREEN_FETCH_FAILED', 'INVALID_INPUT'],
-        [new Error('STORAGE_UNAVAILABLE'), 'STORAGE_UNAVAILABLE', 'STORAGE_UNAVAILABLE'],
-        [new TypeError('fetch failed'), 'STORAGE_UNAVAILABLE', 'STORAGE_UNAVAILABLE']
-      ] as const) {
-        record.mockClear();
-        const failing = {
-          calls: [] as string[],
-          downloadSource: vi.fn(async (): Promise<DownloadedTeamSource> => {
-            throw thrown;
-          })
-        };
-        await expect(
-          cache(failing).resolve(TEAM, [screen('plain.png')], new AbortController().signal)
-        ).rejects.toMatchObject({ code, reason: 'transfer_failed' });
-        expect(record).toHaveBeenCalledWith('team', 'screen_fetch_failed', {
-          reason: 'transfer_failed',
-          errorCode: journal
-        });
-      }
-    } finally {
-      record.mockRestore();
-    }
   });
 
   it('refuses an animated picture and leaves nothing behind', async () => {

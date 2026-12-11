@@ -52,7 +52,7 @@ export type CatalogUpdateField =
  * (R2 is its own control); an image catalog keeps only text refresh. A single
  * video keeps everything.
  *
- * 20261231974000: in an R2 space several videos also add products, together with their
+ * 20261231982000: in an R2 space several videos also add products, together with their
  * re-stitches — each new product takes a new video of its own creative — so only while
  * re-stitching is on.
  */

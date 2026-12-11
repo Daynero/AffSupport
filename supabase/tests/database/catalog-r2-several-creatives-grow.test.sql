@@ -1,7 +1,7 @@
 begin;
 select plan(77);
 
--- 20261231974000: an R2 catalog of several video creatives adds products in the round that
+-- 20261231982000: an R2 catalog of several video creatives adds products in the round that
 -- re-stitches them. The profile accepts «add products» while re-stitching is on; the round asks
 -- for a set per creative, cannot be written without them, and writes the grown table with the
 -- swap. Without its sets it ends `failed` in the words of 20261231934700; under a held
@@ -215,7 +215,7 @@ create function pg_temp.round_end() returns text language sql as $$
   select (pg_temp.attempt()).result || ':' || coalesce((pg_temp.attempt()).failure_code, 'none') || ':'
       || coalesce(pg_temp.changes()->>'_videoKeptReason', 'none') $$;
 
--- A day passes: the catalog's last re-stitch is older than the interval of 20261231977000.
+-- A day passes: the catalog's last re-stitch is older than the interval of 20261231985000.
 create function pg_temp.next_day() returns void language sql as $$
   update public.team_catalog_update_attempts set started_at=started_at-interval '25 hours', ended_at=ended_at-interval '25 hours'
   where catalog_material_id=pg_temp.catalog() and result<>'running' $$;

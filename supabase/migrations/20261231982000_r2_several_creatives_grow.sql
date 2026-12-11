@@ -24,7 +24,7 @@
 --    updated whether or not the re-stitch could be made. So a round of several videos that would
 --    add products, does not wait for its sets and has none to take (no computer, a computer that
 --    fell silent, videos not ready in time, a publication a person holds, a scheduled round that
---    does not re-stitch this time — 20261231977000) gets `growProducts: false` in its frozen
+--    does not re-stitch this time — 20261231985000) gets `growProducts: false` in its frozen
 --    profile where the claim hands it out (`private.claimed_catalog_r2_round_grows`, the
 --    `grow_products` column of `public.service_claim_catalog_updater_items`). It is asked there,
 --    after the claim has chosen the round, and not before it: the claim itself may send a round
@@ -41,8 +41,8 @@
 -- products» on for such a catalog before the web that offers it. An older database offers no
 -- growth to such a catalog at all.
 --
--- Order: after 20261231973000, whose predicates it reads; it stops with MIGRATION_ORDER without
--- it. It redefines no function of 20261231973000. `public.patch_team_catalog_update_profile`,
+-- Order: after 20261231981000, whose predicates it reads; it stops with MIGRATION_ORDER without
+-- it. It redefines no function of 20261231981000. `public.patch_team_catalog_update_profile`,
 -- `private.catalog_r2_round_sets_wanted` and `public.service_claim_catalog_updater_items` are
 -- changed by exact replacement of anchored fragments found in the live body: a definition that
 -- moved fails loudly here. Applying it twice changes nothing. Forward-only; ROLLBACK.md names
@@ -54,11 +54,11 @@ begin
   if to_regprocedure('private.catalog_r2_round_awaits_sets(uuid)') is null
      or to_regprocedure('private.catalog_r2_round_sets_take_video(uuid)') is null
      or to_regprocedure('private.note_settle_row_failure(text,uuid,text,text)') is null then
-    raise exception 'MIGRATION_ORDER: 20261231974000 applies after 20261231973000';
+    raise exception 'MIGRATION_ORDER: 20261231982000 applies after 20261231981000';
   end if;
 end $need$;
 
-create function private.patch_function_1231974(p_function regprocedure, p_find text, p_replace text)
+create function private.patch_function_1231982(p_function regprocedure, p_find text, p_replace text)
 returns void language plpgsql set search_path = '' as $$
 declare d text; n integer;
 begin
@@ -66,7 +66,7 @@ begin
   -- Applied already: this very replacement is in the body.
   if pg_catalog.strpos(d, p_replace) > 0 then return; end if;
   n := (pg_catalog.length(d) - pg_catalog.length(pg_catalog.replace(d, p_find, ''))) / pg_catalog.length(p_find);
-  if n <> 1 then raise exception 'PATCH_1231974_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
+  if n <> 1 then raise exception 'PATCH_1231982_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
   execute pg_catalog.replace(d, p_find, p_replace);
 end $$;
 
@@ -84,29 +84,29 @@ returns boolean language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function private.catalog_grows_several_creatives(uuid, boolean) from public, anon, authenticated, service_role;
 
-select private.patch_function_1231974(
+select private.patch_function_1231982(
   'public.patch_team_catalog_update_profile(uuid,uuid,bigint,jsonb)'::regprocedure,
   $find$       p_patch->'randomLinkVariation' = 'true'::jsonb or p_patch->'refreshImages' = 'true'::jsonb or p_patch->'growProducts' = 'true'::jsonb$find$,
   $repl$       p_patch->'randomLinkVariation' = 'true'::jsonb or p_patch->'refreshImages' = 'true'::jsonb
-    -- 20261231974000: several videos of an R2 space add products together with their re-stitches.
+    -- 20261231982000: several videos of an R2 space add products together with their re-stitches.
     or (p_patch->'growProducts' = 'true'::jsonb and coalesce(private.catalog_grows_several_creatives(
           p_catalog, coalesce((p_patch->>'restitch')::boolean, changed.restitch)), false) is not true)$repl$);
 
-select private.patch_function_1231974(
+select private.patch_function_1231982(
   'public.patch_team_catalog_update_profile(uuid,uuid,bigint,jsonb)'::regprocedure,
   $find$         grow_products = coalesce((p_patch ->> 'growProducts')::boolean, profile.grow_products),$find$,
   $repl$         grow_products = coalesce((p_patch ->> 'growProducts')::boolean, profile.grow_products)
-           -- 20261231974000: several creatives stop adding products when re-stitching goes off.
+           -- 20261231982000: several creatives stop adding products when re-stitching goes off.
            and (private.catalog_multi_creative_kind(p_catalog) is null
                 or coalesce((p_patch ->> 'restitch')::boolean, profile.restitch)),$repl$);
 
 -- 2. A round that adds products re-stitches, one creative or several ---------------------------------
 
-select private.patch_function_1231974(
+select private.patch_function_1231982(
   'private.catalog_r2_round_sets_wanted(uuid)'::regprocedure,
   $find$        and (not coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products, false)
              or (select count(*) from private.catalog_r2_round_segments(p_catalog)) = 1))$find$,
-  $repl$        -- 20261231974000: several creatives grow too; each new row takes a new video of its
+  $repl$        -- 20261231982000: several creatives grow too; each new row takes a new video of its
         -- own creative.
         )$repl$);
 
@@ -150,10 +150,10 @@ end;
 $$;
 revoke all on function private.claimed_catalog_r2_round_grows(uuid, boolean) from public, anon, authenticated, service_role;
 
-select private.patch_function_1231974(
+select private.patch_function_1231982(
   'public.service_claim_catalog_updater_items(text,integer,integer)'::regprocedure,
   $find$         coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products),$find$,
-  $repl$         -- 20261231974000: several creatives add products only in the round that takes their sets.
+  $repl$         -- 20261231982000: several creatives add products only in the round that takes their sets.
          private.claimed_catalog_r2_round_grows(item.catalog_material_id,
            coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products)),$repl$);
 
@@ -167,6 +167,6 @@ update public.team_catalog_update_profiles as profile
    and private.space_is_r2(catalog.team_id)
    and private.catalog_multi_creative_kind(catalog.material_id) = 'videos';
 
-drop function private.patch_function_1231974(regprocedure, text, text);
+drop function private.patch_function_1231982(regprocedure, text, text);
 
 commit;

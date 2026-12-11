@@ -150,6 +150,16 @@ describe('StorageMeter', () => {
     expect(status.querySelector('svg')).toBeTruthy();
   });
 
+  it('keeps the summary for a reader, off the screen, where the row says it already', () => {
+    const { container } = meter({ summaryHidden: true });
+    const summary = container.querySelector('.ui-storage-meter-heading strong')!;
+    expect(summary.textContent).toBe('Used 8.5 GB of 10 GB');
+    expect(summary.classList.contains('visually-hidden')).toBe(true);
+    expect(
+      container.querySelector('.ui-storage-meter-legend')!.getAttribute('aria-describedby')
+    ).toBe(summary.id);
+  });
+
   it('has a compact form for the phone', () => {
     const { container } = meter({ compact: true, onSelect: () => {} });
     expect(container.querySelector('.ui-storage-meter')!.className).toContain('is-compact');

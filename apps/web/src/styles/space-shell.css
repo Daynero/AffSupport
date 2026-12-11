@@ -356,6 +356,12 @@
 .team-space-health-row[data-tone='busy'] .team-space-health-icon {
   color: var(--color-info-text);
 }
+/* A row's scale takes the row's width under its words, not the narrow column between the icon
+   and the button, where the legend's names were cut to «Мат…» and «Ката…». */
+.team-space-health-detail {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
 .team-space-health-copy {
   display: grid;
   gap: var(--space-px);

@@ -222,8 +222,11 @@ it('rebases unsaved edits when the launch version moves without a draft change',
   expect(hook.result.current.config.maxBudget).toBe(60);
   expect(hook.result.current.dirty).toBe(true);
   expect(hook.result.current.baseVersion).toBe('3');
-  // A real draft change elsewhere stays a conflict: the base version is not silently advanced.
-  hook.rerender({ detail: detail('4', { ...sent, maxBudget: 99 }) });
+  // A real draft change elsewhere is rebased too (1.8.2, owner): the field changed here keeps
+  // its value on screen and the next save goes against the newer version.
+  hook.rerender({ detail: detail('4', { ...sent, maxBudget: 99, age: 30 }) });
   expect(hook.result.current.config.maxBudget).toBe(60);
-  expect(hook.result.current.baseVersion).toBe('3');
+  expect(hook.result.current.config.age).toBe(30);
+  expect(hook.result.current.dirty).toBe(true);
+  expect(hook.result.current.baseVersion).toBe('4');
 });

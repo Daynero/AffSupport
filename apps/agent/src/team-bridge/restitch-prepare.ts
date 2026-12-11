@@ -41,7 +41,6 @@ import type { TeamOperationEvents } from './events.js';
 import type { DownloadedTeamSource, TeamSourceDownloadRequest } from './transfer.js';
 import type { TeamTransferGrant } from '@video-compressor/shared';
 import { HevcCompatibility } from '../stitcher/hevc-normalize.js';
-import { diagnostics } from '../server/diagnostics-log.js';
 
 /** How many finished runs stay readable, so a reload can still collect the tail. */
 const REMEMBERED_RUNS = 4;
@@ -349,37 +348,14 @@ export class RestitchPrepareBridge {
         },
         signal
       );
-      /*
-       * The record is keyed by the version of the bytes that were read, and only the download
-       * knows it: the Drive version its answer named, the content id it recomputed in an R2
-       * space. The page's version is what it believed when it asked. When the two disagree the
-       * file is no longer the one the page listed, and a record under either name would
-       * describe other bytes — nothing is recorded, and the page prepares it again once it has
-       * seen the change. A transfer that names no version leaves the page's as it was, and a
-       * page that named none takes the download's.
-       */
-      const readVersion = source.sourceVersion ?? material.driveVersion;
-      if (
-        source.sourceVersion !== null &&
-        material.driveVersion !== '' &&
-        source.sourceVersion !== material.driveVersion
-      ) {
-        diagnostics.record('stitcher', 'restitch_prepare_source_changed', {
-          askedVersion: journalVersion(material.driveVersion),
-          readVersion: journalVersion(source.sourceVersion),
-          readBytes: source.sizeBytes
-        });
-        throw new Error('SOURCE_CHANGED');
-      }
-      const keyed = { ...material, driveVersion: readVersion };
       phase('inspecting');
       const probed = await probeSource(source.file, { signal });
-      if (!probed.ok) return unsupported(keyed, 'unreadable');
+      if (!probed.ok) return unsupported(material, 'unreadable');
       const hevc = hevcRestitchSource(probed.value);
       const refusal = hevc ? null : stitchUnsupportedReason(probed.value);
       // A refusal is recorded rather than dropped: knowing a file cannot be served is worth as
       // much as knowing where its screens are, and it stops the answer being recomputed.
-      if (refusal) return unsupported(keyed, refusal);
+      if (refusal) return unsupported(material, refusal);
 
       const normalized = hevc
         ? await this.#compatibility.prepare({
@@ -402,8 +378,7 @@ export class RestitchPrepareBridge {
         reason: null,
         prep: {
           materialId: material.materialId,
-          // Of the bytes this run read (see above), not of the ones the page asked for.
-          driveVersion: readVersion,
+          driveVersion: material.driveVersion,
           // Stamped by whoever did the reading. The agent ships separately from the web, so a
           // member running an older one must not have its findings passed off as this build's.
           detectorVersion: RESTITCH_DETECTOR_VERSION,
@@ -431,15 +406,7 @@ export class RestitchPrepareBridge {
   }
 }
 
-/** A version as the journal may carry it: a content id or a Drive version, never a name. */
-function journalVersion(value: string): string {
-  return /^[A-Za-z0-9_-]{1,64}$/u.test(value) ? value : 'unknown';
-}
-
-function unsupported(
-  material: Pick<RestitchPrepareMaterial, 'materialId' | 'driveVersion'>,
-  reason: string
-): RestitchPrepareFinding {
+function unsupported(material: RestitchPrepareMaterial, reason: string): RestitchPrepareFinding {
   return {
     materialId: material.materialId,
     state: 'unsupported',

@@ -41,7 +41,7 @@ export interface CatalogFeedUpdater {
    * Valerii, 2026-12-08: the video cells of a round that swaps every segment (video creative) of
    * an R2 catalog to its fresh re-stitches (null: no swap, the round keeps the current path).
    * Each segment's rows take its new links in turn, the rows the round adds too
-   * (20261231974000: they go to the creatives in turn, `catalogGrownRowCreatives`). The cells
+   * (20261231982000: they go to the creatives in turn, `catalogGrownRowCreatives`). The cells
    * come in the order the round makes its rows: the rows the catalog has, then the added ones.
    * `creativeLinks[k]` is segment k's own record in the layout; `swapId` is what begin_write and
    * complete take as the swapped copy. All segments or none: anything off refuses the swap whole.
@@ -254,7 +254,7 @@ export function createCatalogFeedUpdater(deps: {
       const offer = parseSlotSwap(result.data);
       if (!offer) return refuse('offer');
       const layout = item.creatives;
-      // 20261231840000, 20261231974000: a catalog may grow in the same round; the rows it adds
+      // 20261231840000, 20261231982000: a catalog may grow in the same round; the rows it adds
       // take their creative's new variations in turn.
       const creatives = layout?.creatives.length ?? 1;
       if (count < item.productCount) return refuse('growth');

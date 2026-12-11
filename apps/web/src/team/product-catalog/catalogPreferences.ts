@@ -1,20 +1,27 @@
 import { fromAbsolute } from '@internationalized/date';
-import { isLaunchTimezone, type LaunchDraft } from '@video-compressor/shared';
+import {
+  CATALOG_NAME_FIELDS,
+  isLaunchNameTemplate,
+  isLaunchTimezone,
+  type CatalogNameField,
+  type LaunchDraft,
+  type LaunchNameBlock
+} from '@video-compressor/shared';
 import { resolveCatalogPublicationDraft } from './catalogPublicationDraft';
 import { PRODUCT_COUNT_DEFAULT } from './limits';
 
 /*
  * A member's own catalog settings in a space (1.8.2 feedback: in a team the catalog settings
- * overwrote one another, and everyone wanted their own): the product count and the «add video
- * later» time. Kept in this browser under the user and the space, never sent as a change to the
- * space: the space's defaults stay the shared standard, these are laid over them for this person.
+ * overwrote one another, and everyone wanted their own). Kept in this browser under the user and
+ * the space, never sent as a change to the space: the space's template and defaults stay the
+ * shared standard, these are laid over them for this person only.
  */
 
 const PREFIX = 'soty.catalog-preference.v1:';
 /** The stitch duration remembered before these (duration-preference.ts); cleared with them. */
 const DURATION_PREFIX = 'soty.catalog-restitch-duration.v1:';
 
-export type CatalogPreferenceKind = 'count' | 'publication';
+export type CatalogPreferenceKind = 'name' | 'count' | 'publication';
 
 export function catalogPreferenceKey(
   kind: CatalogPreferenceKind,
@@ -56,6 +63,57 @@ export function clearCatalogPreferences(): void {
   } catch {
     // Nothing remembered, nothing to forget.
   }
+}
+
+/* ---------------------------------------------------------------- name template */
+
+export type PersonalCatalogTemplate = LaunchNameBlock<CatalogNameField>[];
+
+/** A catalog template, or null for anything that is not one. */
+export function personalCatalogTemplateOf(value: unknown): PersonalCatalogTemplate | null {
+  return Array.isArray(value) &&
+    value.length > 0 &&
+    isLaunchNameTemplate(value, CATALOG_NAME_FIELDS)
+    ? (value as PersonalCatalogTemplate)
+    : null;
+}
+
+export function readPersonalCatalogTemplate(key: string | null): PersonalCatalogTemplate | null {
+  return personalCatalogTemplateOf(readJson(key));
+}
+
+/**
+ * The own template to send with a launch, a bulk launch or a quick catalog batch: the server
+ * freezes it with the request in place of the space's (20261231960000). Nothing to send when
+ * the person has none.
+ */
+export function personalCatalogTemplateFor(
+  actorId: string | null | undefined,
+  teamId: string
+): { catalogNameTemplate: PersonalCatalogTemplate } | Record<string, never> {
+  const template = readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId));
+  return template ? { catalogNameTemplate: template } : {};
+}
+
+/** `null` returns the person to the space's template. */
+export function savePersonalCatalogTemplate(
+  key: string | null,
+  template: readonly LaunchNameBlock<CatalogNameField>[] | null
+): void {
+  writeJson(
+    key,
+    template && template.length > 0 && isLaunchNameTemplate(template, CATALOG_NAME_FIELDS)
+      ? template
+      : null
+  );
+}
+
+/** The template a catalog this person makes is named by: their own, else the space's. */
+export function effectiveCatalogTemplate<T extends readonly LaunchNameBlock<CatalogNameField>[]>(
+  space: T | null,
+  personal: T | null
+): T | null {
+  return personal ?? space;
 }
 
 /* ---------------------------------------------------------------- product count */

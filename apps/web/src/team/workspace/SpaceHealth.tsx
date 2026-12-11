@@ -316,7 +316,7 @@ function HealthPanel({
             ? {
                 detail: (
                   <StorageMeter
-                    compact
+                    summaryHidden
                     className="team-space-health-storage"
                     level={storageLevel}
                     segments={storage.summary.segments.map(segment => ({
@@ -510,9 +510,11 @@ function HealthPanel({
             <span className="team-space-health-copy">
               <strong>{t(SOURCE_NAME[source])}</strong>
               <span>{rows[source].status}</span>
-              {rows[source].detail}
             </span>
             {rows[source].action}
+            {rows[source].detail && (
+              <div className="team-space-health-detail">{rows[source].detail}</div>
+            )}
           </li>
         ))}
       </ul>

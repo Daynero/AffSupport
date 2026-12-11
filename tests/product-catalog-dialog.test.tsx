@@ -2414,13 +2414,46 @@ describe('catalog assembly once every video is ready (1.4.3)', () => {
   });
 });
 
-// 1.8.2 feedback: in a team the catalog settings overwrote one another. The count and the
-// «add video later» time are each person's own in a space.
+// 1.8.2 feedback: in a team the catalog settings overwrote one another. The name template, the
+// count and the «add video later» time are each person's own in a space.
 describe('the person’s own catalog settings', () => {
   const ownKey = (kind: string, user = preferenceUserId) =>
     `soty.catalog-preference.v1:${kind}:${user}:${TEAM_ID}`;
   const countField = () =>
     screen.getByRole('textbox', { name: /^Products(?: · Required)?$/ }) as HTMLInputElement;
+
+  it('names the catalog by the own template over the space’s', async () => {
+    localStorage.setItem(
+      ownKey('name'),
+      JSON.stringify([
+        { kind: 'text', text: 'MY_' },
+        { kind: 'field', field: 'creative' },
+        { kind: 'text', text: '_v' },
+        { kind: 'field', field: 'variant' }
+      ])
+    );
+    const client = dialogClient({
+      nextProductCatalogVariant: vi.fn().mockResolvedValue(2),
+      readNameTemplates: vi.fn().mockResolvedValue({
+        catalog: [
+          { kind: 'field', field: 'creative' },
+          { kind: 'text', text: '_space_v' },
+          { kind: 'field', field: 'variant' }
+        ]
+      })
+    });
+    renderDialog(client);
+    expect(await screen.findByText('MY_clip_v2')).toBeTruthy();
+    expect(screen.queryByText('clip_space_v2')).toBeNull();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Link(?: · Required)?$/), 'https://offer.example.test/');
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await user.click(confirm());
+    await waitFor(() => expect(client.createProductCatalog).toHaveBeenCalled());
+    expect(
+      vi.mocked(client.createProductCatalog).mock.calls[0]![0].nameTemplate?.catalog[0]
+    ).toEqual({ kind: 'text', text: 'MY_' });
+  });
 
   it('starts from the count this person used last, and remembers what they type', async () => {
     localStorage.setItem(ownKey('count'), '35');

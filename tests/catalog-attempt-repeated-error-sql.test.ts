@@ -164,9 +164,16 @@ it('reproduces the hang on the database of the day, then closes that attempt on 
 
   await applyMigrationsAfter(harness, BEFORE);
 
-  // Nothing is rewritten by the migration itself; the worker's next try is what closes it.
+  // Nothing is rewritten by the migration itself; the worker's next tries are what close it.
+  // Migration 20261231931000 counts tries per round and sets the counters it finds to zero once,
+  // so the round the incident left behind has its whole ladder again: the catalog records the
+  // error (and this attempt closes with it) at the third try counted from there, not at the
+  // fourth in all.
   expect((await attempts(stuck))[1]).toMatchObject({ result: 'running' });
   await failOnce(stuck, 'second-4', 'INVALID_RESPONSE');
+  await failOnce(stuck, 'second-5', 'INVALID_RESPONSE');
+  expect((await attempts(stuck))[1]).toMatchObject({ result: 'running' });
+  await failOnce(stuck, 'second-6', 'INVALID_RESPONSE');
   expect(await attempts(stuck)).toEqual([
     { result: 'failed', failure_code: 'INVALID_RESPONSE', ended: true },
     { result: 'failed', failure_code: 'INVALID_RESPONSE', ended: true }

@@ -15847,6 +15847,14 @@ a.history-subject {
 .catalog-time-input input {
   font-variant-numeric: tabular-nums;
 }
+/* A held link's notice and its way back share one line while they fit, and the button drops
+   under the words, inside the frame, when they do not. */
+.catalog-publication-held {
+  align-items: center;
+}
+.catalog-publication-held .ui-alert-body {
+  flex: 1 1 24ch;
+}
 /* «Опублікувати посилання зараз?» and its two answers, in one quiet row. */
 .catalog-publication-confirm {
   display: flex;
@@ -15892,6 +15900,57 @@ body:has(.ui-overlay) .next-channel-badge {
 
 .release-testers-form .ui-field {
   flex: 1 1 260px;
+}
+
+/* Soty storage limits: everyone's usage, changed in the row. The columns carry
+   a floor, so a narrow screen scrolls the table in its frame. */
+.storage-r2-pilots-totals {
+  margin-block: var(--space-3);
+}
+
+.storage-r2-pilots-totals dd small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 400;
+}
+
+.storage-r2-pilots-table .ui-table-header,
+.storage-r2-pilots-table .ui-table-row {
+  min-width: 1040px;
+}
+
+.storage-r2-pilots-fill,
+.storage-r2-pilots-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.storage-r2-pilots-email {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.storage-r2-pilots-fill .ui-progress {
+  flex: 1 1 auto;
+  min-width: 48px;
+}
+
+.storage-r2-pilots-fill > span,
+.storage-r2-pilots-used {
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-r2-pilots-used {
+  display: grid;
+}
+
+.storage-r2-pilots-used small {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
 }
 
 /* 052 pilot — the shared image pool on the admin page. */

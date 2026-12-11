@@ -542,7 +542,7 @@ export function catalogRowCreatives(copies: readonly number[]): number[] {
 }
 
 /**
- * 20261231974000: the creative of every row once a catalog has grown to `count` rows, in the order
+ * 20261231982000: the creative of every row once a catalog has grown to `count` rows, in the order
  * a round makes them: the rows it has, then the rows it adds. New rows go to the creatives in
  * turn, and the turn starts where the catalog's count left it: row number `n` (from 0) belongs to
  * creative `n mod creatives`. So over the rounds every creative takes as many new products as the

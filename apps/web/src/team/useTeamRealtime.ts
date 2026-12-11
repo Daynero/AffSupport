@@ -1,7 +1,7 @@
 import { catalogEventDomains } from './catalogEventDomains';
 import { memberAttempt } from './members/diagnostics';
 import { realtimeTopic } from '../lib/realtimeTopic';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../lib/supabase';
 import { parseSpaceStorageSignal, publishSpaceStorageSignal } from './storage/spaceSignals';
@@ -19,6 +19,14 @@ export type TeamRealtimeDomain =
 
 export type TeamRealtimeState = 'disabled' | 'connecting' | 'connected' | 'reconnecting';
 
+/**
+ * A channel that errored, timed out or closed and has not subscribed again by itself is made
+ * anew after this long, backing off. Supabase rejoins an errored channel on its own, but not a
+ * closed one or one whose bindings the server refused: those used to stay «reconnecting» until
+ * someone pressed the chip (production 2026-12-10, a Launch's progress said it had lost touch).
+ */
+export const REALTIME_REJOIN_MS = [10_000, 30_000, 60_000, 120_000] as const;
+
 export function useTeamRealtime(input: {
   teamId: string | null;
   onRefetch: (domains?: readonly TeamRealtimeDomain[]) => void | Promise<void>;
@@ -34,6 +42,9 @@ export function useTeamRealtime(input: {
   const [state, setState] = useState<TeamRealtimeState>(
     enabled && teamId ? 'connecting' : 'disabled'
   );
+  // Bumped by the watchdog below: the channel is made anew, quietly.
+  const [rejoin, setRejoin] = useState(0);
+  const rejoins = useRef(0);
   useEffect(() => {
     const supabase = getSupabaseClient();
     if (!enabled || !supabase || !teamId) {
@@ -52,6 +63,26 @@ export function useTeamRealtime(input: {
     let failedReads = 0;
     let refetchTimer: number | null = null;
     let lastFlushAt = 0;
+    let watchdog: number | null = null;
+    const watch = () => {
+      if (watchdog !== null) return;
+      const delay = REALTIME_REJOIN_MS[Math.min(rejoins.current, REALTIME_REJOIN_MS.length - 1)];
+      watchdog = window.setTimeout(() => {
+        watchdog = null;
+        if (!active || subscribed) return;
+        rejoins.current += 1;
+        setRejoin(value => value + 1);
+      }, delay);
+    };
+    // An event on the channel is proof that it is joined, whatever its last status said: a
+    // rejoin Supabase made by itself delivers changes again before (or without) a SUBSCRIBED.
+    const heard = () => {
+      if (!active || subscribed) return;
+      subscribed = true;
+      rejoins.current = 0;
+      if (watchdog !== null) window.clearTimeout(watchdog);
+      watchdog = null;
+    };
     const flush = async () => {
       refetchTimer = null;
       if (!active || refreshing || !dirty) return;
@@ -113,7 +144,10 @@ export function useTeamRealtime(input: {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'team_operations', filter: `team_id=eq.${teamId}` },
-        () => refetch(catalogEventDomains(undefined))
+        () => {
+          heard();
+          refetch(catalogEventDomains(undefined));
+        }
       )
       .on(
         'postgres_changes',
@@ -126,6 +160,7 @@ export function useTeamRealtime(input: {
           filter: `team_id=eq.${teamId}`
         },
         payload => {
+          heard();
           if (
             payload?.new &&
             'event_kind' in payload.new &&
@@ -151,7 +186,10 @@ export function useTeamRealtime(input: {
           table: 'team_catalog_image_imports',
           filter: `team_id=eq.${teamId}`
         },
-        () => refetch(catalogEventDomains(undefined))
+        () => {
+          heard();
+          refetch(catalogEventDomains(undefined));
+        }
       )
       .on(
         'postgres_changes',
@@ -161,7 +199,10 @@ export function useTeamRealtime(input: {
           table: 'team_catalog_image_storage_signals',
           filter: `team_id=eq.${teamId}`
         },
-        () => refetch(catalogEventDomains(undefined))
+        () => {
+          heard();
+          refetch(catalogEventDomains(undefined));
+        }
       )
       .on(
         'postgres_changes',
@@ -173,7 +214,10 @@ export function useTeamRealtime(input: {
           table: 'team_catalog_video_r2_signals',
           filter: `team_id=eq.${teamId}`
         },
-        () => refetch(catalogEventDomains(undefined))
+        () => {
+          heard();
+          refetch(catalogEventDomains(undefined));
+        }
       )
       .on(
         'postgres_changes',
@@ -183,7 +227,10 @@ export function useTeamRealtime(input: {
           table: 'team_launch_signals',
           filter: `team_id=eq.${teamId}`
         },
-        () => refetch('launches')
+        () => {
+          heard();
+          refetch('launches');
+        }
       )
       .on(
         'postgres_changes',
@@ -193,7 +240,10 @@ export function useTeamRealtime(input: {
           table: 'team_launch_workspace_signals',
           filter: `team_id=eq.${teamId}`
         },
-        () => refetch('launches')
+        () => {
+          heard();
+          refetch('launches');
+        }
       )
       .on(
         'postgres_changes',
@@ -203,7 +253,10 @@ export function useTeamRealtime(input: {
           table: 'team_account_workspace_signals',
           filter: `team_id=eq.${teamId}`
         },
-        () => refetch('accounts')
+        () => {
+          heard();
+          refetch('accounts');
+        }
       )
       .on(
         'postgres_changes',
@@ -214,6 +267,7 @@ export function useTeamRealtime(input: {
           filter: `team_id=eq.${teamId}`
         },
         () => {
+          heard();
           if (!active) return;
           membershipFlowId ??= crypto.randomUUID();
           membershipDirty = true;
@@ -239,6 +293,7 @@ export function useTeamRealtime(input: {
               filter: `team_id=eq.${teamId}`
             },
             payload => {
+              heard();
               if (!active) return;
               const signal = parseSpaceStorageSignal(payload?.new);
               if (signal && signal.teamId === teamId) publishSpaceStorageSignal(signal);
@@ -249,13 +304,14 @@ export function useTeamRealtime(input: {
       if (!active) return;
       if (status === 'SUBSCRIBED') {
         subscribed = true;
+        rejoins.current = 0;
+        if (watchdog !== null) window.clearTimeout(watchdog);
+        watchdog = null;
         refetch();
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         subscribed = false;
         setState('reconnecting');
-      } else if (status === 'CLOSED') {
-        subscribed = false;
-        setState('reconnecting');
+        watch();
       }
     });
 
@@ -271,9 +327,10 @@ export function useTeamRealtime(input: {
         window.clearTimeout(refetchTimer);
         refetchTimer = null;
       }
+      if (watchdog !== null) window.clearTimeout(watchdog);
       void supabase.removeChannel(channel);
     };
-  }, [enabled, onRefetch, retryNonce, teamId, r2]);
+  }, [enabled, onRefetch, retryNonce, teamId, r2, rejoin]);
 
   return state;
 }

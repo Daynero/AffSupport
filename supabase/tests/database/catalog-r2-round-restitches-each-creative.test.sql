@@ -168,7 +168,7 @@ select is(public.run_team_catalog_update_now(pg_temp.team(), array[pg_temp.catal
 select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), true, 'the round re-stitches each creative');
 update public.team_catalog_update_attempts set profile_snapshot = profile_snapshot || '{"growProducts":true}'
  where attempt_id = (pg_temp.attempt()).attempt_id;
--- 20261231974000: several creatives add products with their re-stitches.
+-- 20261231982000: several creatives add products with their re-stitches.
 select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), true,
  'a round that adds products re-stitches each creative too');
 update public.team_catalog_update_attempts set profile_snapshot = profile_snapshot - 'growProducts'

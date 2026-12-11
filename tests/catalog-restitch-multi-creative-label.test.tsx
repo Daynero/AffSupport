@@ -76,7 +76,7 @@ it('keeps «not prepared» for a single-creative R2 catalog and for a non-R2 spa
   ).toContain('No video prepared yet');
 });
 
-// 20261231974000: several videos of an R2 space add products together with their re-stitches.
+// 20261231982000: several videos of an R2 space add products together with their re-stitches.
 it('offers «add products» to an R2 catalog of several creatives only while it re-stitches', () => {
   const several: CatalogUpdateProfile = {
     ...base,

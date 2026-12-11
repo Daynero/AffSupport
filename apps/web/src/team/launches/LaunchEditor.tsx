@@ -53,11 +53,7 @@ import {
   withRememberedDuration
 } from '../product-catalog/useDurationPreference';
 import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
-import {
-  publicationToRemember,
-  withRememberedCatalog
-} from '../product-catalog/catalogPreferences';
-import { launchBrowserTimezone } from './launchTimezone';
+import { withRememberedCatalog } from '../product-catalog/catalogPreferences';
 import { useRestitchExecutor } from './useRestitchExecutor';
 import { CatalogVideoR2Toggle } from '../product-catalog/CatalogVideoR2Toggle';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
@@ -92,7 +88,8 @@ export function LaunchEditor({
   onUploadBusyChange,
   sourceNotice,
   submitted = false,
-  submitAttempt = 0
+  submitAttempt = 0,
+  keptFields
 }: {
   templateReadError?: unknown;
   campaignTemplate?: Parameters<typeof launchNamingPreview>[2];
@@ -120,6 +117,8 @@ export function LaunchEditor({
   submitted?: boolean;
   /** Counts presses of «Згенерувати запуск», so every press, not only the first, finds the error. */
   submitAttempt?: number;
+  /** Fields another person also changed; the value on screen was kept and saved over theirs. */
+  keptFields?: ReadonlySet<string>;
 }) {
   const { t } = useI18n();
   // A Drive space's catalogs hold 400, an R2 space's 2 500 (owner, 2026-12-05): the field
@@ -327,6 +326,7 @@ export function LaunchEditor({
         label={t(shortLabels[key] ?? label)}
         htmlFor={`${prefix}-${key}`}
         hint={help ? helpHint(t(help)) : undefined}
+        help={keptFields?.has(key) ? t('launchesFieldKeptOverOther') : undefined}
         required={false}
         error={
           showError
@@ -1068,14 +1068,8 @@ export function LaunchEditor({
                                 mode: 'immediate'
                               };
                               const after = catalog.videoPublication ?? { mode: 'immediate' };
-                              if (JSON.stringify(before) !== JSON.stringify(after)) {
-                                const remembered = publicationToRemember(
-                                  after,
-                                  rememberedCatalog.read().publication,
-                                  launchBrowserTimezone()
-                                );
-                                if (remembered) rememberedCatalog.savePublication(remembered);
-                              }
+                              if (JSON.stringify(before) !== JSON.stringify(after))
+                                rememberedCatalog.rememberPublication(after);
                               changed({ catalog });
                             }}
                           />

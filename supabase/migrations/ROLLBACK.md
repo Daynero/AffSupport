@@ -5323,6 +5323,15 @@ Reads only; nothing is written. Undo: remove the lateral join marked `2026123189
 `catalog_manager_runtime(…)`, and run the body as `create or replace`. A web that reads the key then
 falls back to the stages it showed before.
 
+## 20261231900000 — the admin's list of Soty storage limits with usage, changed in the row
+
+Adds two functions and changes nothing else: `public.admin_list_storage_r2_pilots_v2()` (everyone
+with an active override or an active R2 space, the limit in force and the ledger's usage) and
+`public.admin_set_storage_r2_pilot(uuid,bigint,integer)` (the override set by account). Undo:
+`drop function public.admin_list_storage_r2_pilots_v2(); drop function public.admin_set_storage_r2_pilot(uuid,bigint,integer);`
+after the web that calls them is withdrawn. Overrides written through the second stay, as rows
+written by `admin_add_storage_r2_pilot` do.
+
 ## 20261231910000 — the reconciliation claim hands out R2 catalogs' rounds too
 
 Adds `public.service_claim_catalog_reconciliations_v2(integer)`: the same due rows, order, limit,
@@ -5721,6 +5730,20 @@ GLOBAL_IMAGE_ALLOCATION_UNKNOWN is taken up again. Undo: remove the added
 `service_interrupt_launch_generation` when the wait is missing). The column can stay. Deploy order:
 database, then the drive-ops edge, then the web.
 
+## 20261231960000 — a member's own catalog name template
+
+Adds `private.personal_catalog_name_template(jsonb)` (the same validator as the space's catalog
+template, plus an 8 KiB cap), redefines `public.service_accept_launch_generation_before_video` (the
+body of 20261226510000 plus the own template: checked before admission, frozen into
+`private.launch_name_template_snapshots.catalog` in place of the space's, and a snapshot written for
+a space without saved templates when one is sent) and patches three fragments of
+`public.service_admit_quick_catalogs(uuid,uuid,uuid,jsonb)` (marked `20261231960000`: the check, the
+key dropped from the stored request, `coalesce(..., t.catalog)` in the name snapshot). Undo: run the
+`before_video` body of 20261226510000 as `create or replace`; in the quick catalog body put back
+`'catalog', t.catalog,`, `private.catalog_request_capped(request, private.catalog_product_cap(p_team)) || jsonb_build_object('nameSnapshot', jsonb_build_object(`
+and remove the three lines of the check; then drop the function. Snapshots and rows already written
+keep the own template they were made with; nothing else reads the key.
+
 ## 20261231970000 — a held video link is said in the catalog manager's row
 
 Patches three fragments of `private.catalog_registry_video_publication(uuid,uuid)` (marked
@@ -5736,7 +5759,7 @@ production's body was not readable from the read-only role). Undo: put back the 
 again invisible in the manager. The web reads the held row as it reads any timeless row; an older
 web shows nothing for it.
 
-## 20261231973000 — a scheduled round of an R2 catalog re-stitches as a person's round does
+## 20261231981000 — a scheduled round of an R2 catalog re-stitches as a person's round does
 
 Applies after 20261231880000 (hotfix) and 20261231931000..20261231934700
 (fix/catalog-round-sweeper); it stops with `MIGRATION_ORDER` without them. Adds one nullable
@@ -5747,7 +5770,7 @@ column, `private.space_catalog_variant_sets.round_kept_at`, and twelve functions
 `catalog_r2_round_set_kept(uuid)`, `defer_catalog_r2_round(uuid,text,timestamptz,boolean)`,
 `defer_catalog_r2_round_videos(integer)`, `note_catalog_r2_round_video_kept(uuid)`,
 `open_catalog_r2_round_sets(uuid)`, `note_held_catalog_r2_rounds()`. Patches one anchored fragment
-in each of ten functions; every added fragment carries the mark `20261231973000`:
+in each of ten functions; every added fragment carries the mark `20261231981000`:
 
 - `private.catalog_r2_round_sets_wanted(uuid)` and `private.catalog_r2_spare_takes_video(uuid)`:
   the line `and attempt.trigger_kind in ('manual', 'retry')` is gone (in the first, the lines about
@@ -5765,10 +5788,10 @@ in each of ten functions; every added fragment carries the mark `20261231973000`
 - `public.service_open_catalog_updater_rounds()`: the call of `open_catalog_r2_round_sets`;
 - `private.catalog_video_kept_note(uuid,uuid)`: the R2 alternative inside the `coalesce`.
 
-It may be applied again at any time, also after 20261231974000–20261231978000: none of them
+It may be applied again at any time, also after 20261231982000–20261231986000: none of them
 redefines a function it creates.
 
-Undo, in this order (the reverse of the dependencies), after 20261231978000..20261231974000 are
+Undo, in this order (the reverse of the dependencies), after 20261231986000..20261231982000 are
 undone: in each of the ten functions put the original fragment back and run the body as
 `create or replace` — for the two predicates restore
 `and attempt.trigger_kind in ('manual', 'retry')` in place of the marked lines; in
@@ -5783,13 +5806,13 @@ before. The keys `_videoDeferredAt`, `_videoKeptReason` and `_computerSeenAt` al
 `team_catalog_update_attempts.actual_changes` stay and are read as before by
 `catalog_video_kept_note`.
 
-## 20261231974000 — an R2 catalog of several video creatives adds products with its re-stitches
+## 20261231982000 — an R2 catalog of several video creatives adds products with its re-stitches
 
-Applies after 20261231973000; it stops with `MIGRATION_ORDER` without it. Adds
+Applies after 20261231981000; it stops with `MIGRATION_ORDER` without it. Adds
 `private.catalog_grows_several_creatives(uuid,boolean)` and
 `private.claimed_catalog_r2_round_grows(uuid,boolean)`; redefines nothing. Turns `grow_products` off in the
 profiles of R2 catalogs of several videos whose re-stitching is off (a data change: no round could
-serve that flag). Patches anchored fragments, each marked `20261231974000`:
+serve that flag). Patches anchored fragments, each marked `20261231982000`:
 
 - `public.patch_team_catalog_update_profile(uuid,uuid,bigint,jsonb)`, two fragments: the refusal of
   `growProducts` for several creatives (now only when `catalog_grows_several_creatives` says no),
@@ -5814,27 +5837,27 @@ catalog (MULTI_CREATIVE_UNSUPPORTED), as before. Products already added stay; th
 as blocks of creatives as before. The flags turned off by the data change are not turned back on:
 which ones were on is not recorded, and the old rule forbade them anyway.
 
-## 20261231975000 — a scheduled round of an R2 catalog is written although its re-stitch failed
+## 20261231983000 — a scheduled round of an R2 catalog is written although its re-stitch failed
 
-Applies after 20261231973000; it stops with `MIGRATION_ORDER` without it. Adds
+Applies after 20261231981000; it stops with `MIGRATION_ORDER` without it. Adds
 `private.defer_failed_catalog_r2_round(uuid,text)` and patches one anchored fragment of
-`private.close_catalog_r2_round_sets()`, marked `20261231975000`: the branch for a round the
+`private.close_catalog_r2_round_sets()`, marked `20261231983000`: the branch for a round the
 schedule opened, before the branch that ends the round `failed`.
 
 Undo: in `close_catalog_r2_round_sets` delete the marked branch so that the condition starts again
 with `if v_failed and v_attempt is not null` followed by the `started_at` comparison, run the body
 as `create or replace`, then drop the added function. A scheduled round whose own set has a
 variation out of tries then ends `failed` again, at every slot. The key `_restitchFailedAt`
-already written to `actual_changes` stays; only 20261231977000 reads it.
+already written to `actual_changes` stays; only 20261231985000 reads it.
 
-## 20261231976000 — the re-stitches an R2 catalog no longer uses go to the trash
+## 20261231984000 — the re-stitches an R2 catalog no longer uses go to the trash
 
 Applies after 20261231830000; it stops with `MIGRATION_ORDER` without it. Adds
 `private.trash_catalog_variant_set_outputs(uuid)`,
 `private.try_trash_catalog_variant_set_outputs(uuid)`, the trigger function
 `private.space_catalog_variant_set_left()` with the trigger
 `space_catalog_variant_sets_left_trash` on `private.space_catalog_variant_sets`, and patches one
-anchored fragment of `private.space_catalog_variant_finalized(uuid,uuid)`, marked `20261231976000`.
+anchored fragment of `private.space_catalog_variant_finalized(uuid,uuid)`, marked `20261231984000`.
 For a cancelled set a round asked for, the trash function first gives up the round's claim on the
 public copies of what the set made (rows of `private.catalog_video_r2_uses`, unless a swap being
 written lists the video); a copy nobody uses then retires after its grace window, by the trigger
@@ -5849,22 +5872,22 @@ back: a file it moved is in the trash of its space and can be restored there for
 (`lifecycle = 'trashed'`, the ordinary trash). The public copies it released belonged to videos no
 table was ever given: a cancelled set is not written.
 
-## 20261231977000 — a scheduled round re-stitches at most once in 24 hours, and only on a change
+## 20261231985000 — a scheduled round re-stitches at most once in 24 hours, and only on a change
 
-Applies after 20261231974000 and 20261231975000; it stops with `MIGRATION_ORDER` without them.
+Applies after 20261231982000 and 20261231983000; it stops with `MIGRATION_ORDER` without them.
 Adds the column `private.catalog_video_r2_config.scheduled_restitch_interval`
 (`interval not null default '24 hours'`), the partial index
 `public.team_catalog_update_attempts_restitched`, and six functions:
 `private.catalog_scheduled_restitch_interval()`, `catalog_restitch_basis(uuid)`,
 `catalog_last_restitch(uuid,timestamptz)`, `scheduled_restitch_stays(uuid,text)`,
 `settle_catalog_restitch(uuid)`, `settle_scheduled_catalog_restitches()`. Patches one anchored
-fragment in each of three functions, marked `20261231977000`:
+fragment in each of three functions, marked `20261231985000`:
 
 - `private.queue_catalog_r2_round_sets(uuid)`: the guarded call of `settle_catalog_restitch` after
   the first line;
 - `private.catalog_r2_spare_takes_video(uuid)`: not a scheduled round with `_videoDeferredAt`;
 - `public.service_claim_catalog_updater_items(text,integer,integer)`: the statement
-  `select private.settle_scheduled_catalog_restitches();` before the held note of 20261231973000.
+  `select private.settle_scheduled_catalog_restitches();` before the held note of 20261231981000.
 
 To change the interval no rollback is needed:
 `update private.catalog_video_r2_config set scheduled_restitch_interval = interval '12 hours' where singleton;`
@@ -5872,15 +5895,15 @@ To change the interval no rollback is needed:
 
 Undo: delete the marked lines from the three functions and run each body as `create or replace`,
 drop the six functions and the index. The column may stay. Scheduled rounds then re-stitch at
-every slot again (20261231973000). The keys `_restitchBasis`, and `_videoKeptReason` with
+every slot again (20261231981000). The keys `_restitchBasis`, and `_videoKeptReason` with
 `RESTITCH_INTERVAL` or `RESTITCH_UNCHANGED`, already written to `actual_changes` stay and are read
 by nothing else.
 
-## 20261231978000 — a person's re-stitches first; the safety net and the computer of a scheduled round
+## 20261231986000 — a person's re-stitches first; the safety net and the computer of a scheduled round
 
-Applies after 20261231973000; it stops with `MIGRATION_ORDER` without it. Adds the partial index
+Applies after 20261231981000; it stops with `MIGRATION_ORDER` without it. Adds the partial index
 `public.team_catalog_update_attempts_by_hand` and patches one anchored fragment in each of three
-functions, marked `20261231978000`:
+functions, marked `20261231986000`:
 
 - `public.service_claim_space_catalog_variant(uuid,uuid,bytea,integer)`: the `order by` of the
   pick (a person's round before the schedule's);
@@ -5891,4 +5914,25 @@ functions, marked `20261231978000`:
 Undo: in the claim the pick is ordered again by the single line
 `order by s2.round_catalog_id is not null, s2.created_at, s2.id, v2.ordinal -- 20261231830000: creations first`;
 delete the marked lines from the other two; run each body as `create or replace`; drop the index.
-Independent of the other migrations of this group except 20261231973000.
+Independent of the other migrations of this group except 20261231981000.
+
+## 20261231971000 — a quick catalog stopped for silence is shown as made once its creation finishes
+
+Adds `private.settle_late_registered_quick_rows(uuid)`, the trigger
+`catalog_registered_settles_stopped_quick_row` on `private.catalog_generation_intents` (after the
+state becomes `registered`) and the cron job `soty-quick-late-registered` (every two minutes).
+They move a quick-catalog row that stands `failed`/`AGENT_REQUIRED` under a `no_computer` closure to
+`ready` with the catalog its creation registered; no other row and no other table is written.
+Undo: `drop trigger catalog_registered_settles_stopped_quick_row on private.catalog_generation_intents;`,
+`select cron.unschedule('soty-quick-late-registered');`, then drop the two functions. Rows already
+moved to `ready` keep their catalog (it exists); putting them back to `failed` would show a made
+catalog as a failure again and is not advised.
+
+## 20261231980000 — a launch editor can ask whether another person saved its settings meanwhile
+
+Adds one read-only function, `public.get_launch_draft_other_writers(uuid,uuid,text)`, executable by
+`authenticated` only. It reads `public.team_launch_requests` ('draft-save' rows of the launch after
+the given version, by an actor other than the caller) and returns `{others: boolean}`; it writes no
+rows and changes no other function. Undo:
+`drop function public.get_launch_draft_other_writers(uuid,uuid,text);`. A web build that calls it
+treats a missing function as «no one else» and keeps saving, without the one-line field note.

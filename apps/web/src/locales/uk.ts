@@ -636,10 +636,9 @@ export const uk: Record<keyof typeof en, string> = {
   launchesProgressUnconfirmedHint:
     'Операція може ще виконуватися. Перевірте стан, перш ніж продовжити.',
   launchesProgressLastConfirmed: 'Останній підтверджений етап: {stage}',
-  launchesProgressWaiting: 'Нових підтверджень поки немає. Операція може ще виконуватися.',
-  launchesProgressConnectionLost: 'Оновлення прогресу недоступні. Операція може ще виконуватися.',
-  launchesProgressRefreshFailed:
-    'Не вдалося підтвердити поточний стан. Перевірте з’єднання та спробуйте ще раз.',
+  launchesProgressServerSilent:
+    'Сервер не відповідає з {time}. Перевірте інтернет — прогрес оновиться сам.',
+  launchesProgressOffline: 'Немає інтернету з {time}. Прогрес оновиться сам, щойно він з’явиться.',
   launchesProgressVideoReady: 'Відео готове. Очікуємо підтвердження сервера.',
   launchesStageValidation: 'Перевіряємо значення',
   launchesStageDraftSaved: 'Конфігурацію збережено',
@@ -705,6 +704,9 @@ export const uk: Record<keyof typeof en, string> = {
   launchNameCatalogVariantAfterMarker:
     'Номер варіації стоїть не одразу після «_v», тому назва буде «{example}». Поставте блок «Варіант каталогу» після тексту «_v».',
   launchNameCatalog: 'Назва каталогу',
+  launchNameCatalogMine: 'Моя',
+  launchNameCatalogSpace: 'Простору',
+  launchNameCatalogAsSpace: 'Як у просторі',
   launchNameExample: 'Так виглядатиме назва',
   launchNameMarker: 'Позначка каталогу',
   launchNameSpace: 'Пробіл',
@@ -1065,15 +1067,9 @@ export const uk: Record<keyof typeof en, string> = {
   launchesDefaultsGeneralSaveFailed: 'Загальні налаштування не збережено. Спробуйте ще раз.',
   launchesDefaultsOfferConflict: 'Налаштування офера «{value}» змінилися',
   launchesDefaultsOfferMissing: 'Для цього офера немає збережених налаштувань.',
-  launchesConflictTitle: 'Запуск змінився в іншій сесії',
-  launchesVersionConflict:
-    'Запуск змінився з часу останнього збереження. Ваші значення збережено в цьому вікні — завантажте актуальну версію й повторіть.',
-  launchesConflictHelp:
-    'Ваші незбережені значення лишаються доступними. Завантажте актуальну версію й оберіть, як продовжити.',
-  launchesConflictKeep: 'Залишити мої зміни для цієї версії',
-  launchesConflictTake: 'Відкинути мої зміни й узяти цю версію',
-  launchesConflictBaselineChanged:
-    'Згенерована основа змінилася. Скопіюйте ручні значення перед відкиданням: їх не можна застосувати до іншого згенерованого результату.',
+  launchesVersionConflict: 'Запуск змінився під час збереження. Спробуйте ще раз.',
+  launchesFieldKeptOverOther: 'Інша людина теж це змінила. Збережено ваше значення.',
+  launchesFieldsKeptOverOther: '{fields}: інша людина теж це змінила. Збережено ваші значення.',
   launchesDefaultsConflict: 'Стандартні налаштування простору змінилися',
   launchesDefaultsReload: 'Переглянути актуальні стандартні налаштування',
   launchesDefaultsReviewHelp:
@@ -1628,6 +1624,17 @@ export const uk: Record<keyof typeof en, string> = {
   adminStorageR2PilotsBadLimit: 'Укажіть ліміт від 1 до {max} ГБ.',
   adminStorageR2PilotsError: 'Не вдалося зберегти. Спробуйте ще раз.',
   adminStorageR2PilotsLoadError: 'Не вдалося завантажити список пілоту. Оновіть сторінку.',
+  adminStorageR2PilotsUsed: 'Зайнято',
+  adminStorageR2PilotsFill: 'Заповнення',
+  adminStorageR2PilotsFillValue: '{used} з {limit} у найбільшому просторі',
+  adminStorageR2PilotsLargest: 'найбільший {size}',
+  adminStorageR2PilotsUsual: 'звичайний ліміт',
+  adminStorageR2PilotsEdit: 'Змінити',
+  adminStorageR2PilotsSave: 'Зберегти',
+  adminStorageR2PilotsCancel: 'Скасувати',
+  adminStorageR2PilotsGigabytes: 'ГБ',
+  adminStorageR2PilotsMonthly: '≈ на місяць',
+  adminStorageR2PilotsIfFull: 'Якщо заповнити все',
   openSoty: 'Відкрити Soty',
   checkAgain: 'Перевірити ще раз',
   linkReconnect: 'Перепідключити',

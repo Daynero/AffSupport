@@ -639,11 +639,10 @@ export const en = {
   launchesProgressUnconfirmedHint:
     'The operation may still be running. Check its status before continuing.',
   launchesProgressLastConfirmed: 'Last confirmed: {stage}',
-  launchesProgressWaiting: 'No new confirmation yet. The operation may still be running.',
-  launchesProgressConnectionLost:
-    'Live progress is unavailable. The operation may still be running.',
-  launchesProgressRefreshFailed:
-    'Could not confirm the current status. Check your connection and try again.',
+  launchesProgressServerSilent:
+    'The server has not answered since {time}. Check your internet — progress updates by itself.',
+  launchesProgressOffline:
+    'No internet since {time}. Progress updates by itself once you are back online.',
   launchesProgressVideoReady: 'Video is ready. Waiting for server confirmation.',
   launchesStageValidation: 'Checking values',
   launchesStageDraftSaved: 'Configuration saved',
@@ -709,6 +708,9 @@ export const en = {
   launchNameCatalogVariantAfterMarker:
     'The variation number is not right after «_v», so the name reads «{example}». Put the «Catalog variant» block after the «_v» text.',
   launchNameCatalog: 'Catalog name',
+  launchNameCatalogMine: 'Mine',
+  launchNameCatalogSpace: 'Space',
+  launchNameCatalogAsSpace: 'Same as space',
   launchNameExample: 'Name preview',
   launchNameMarker: 'Catalog marker',
   launchNameSpace: 'Space',
@@ -1069,15 +1071,9 @@ export const en = {
   launchesDefaultsGeneralSaveFailed: 'The general settings were not saved. Try again.',
   launchesDefaultsOfferConflict: 'Settings changed for offer “{value}”',
   launchesDefaultsOfferMissing: 'No settings are saved for this offer.',
-  launchesConflictTitle: 'This launch changed in another session',
-  launchesVersionConflict:
-    'The launch changed since it was last saved. Your values are kept in this window — load the current version and try again.',
-  launchesConflictHelp:
-    'Your unsaved values remain available. Read the current version and choose how to continue.',
-  launchesConflictKeep: 'Keep my changes against this version',
-  launchesConflictTake: 'Discard my changes and use this version',
-  launchesConflictBaselineChanged:
-    'The generated baseline changed. Copy your manual values before discarding them; they cannot be applied to a different generated result.',
+  launchesVersionConflict: 'This launch changed while saving. Try again.',
+  launchesFieldKeptOverOther: 'Someone else changed this too. Your value is saved.',
+  launchesFieldsKeptOverOther: '{fields}: someone else changed this too. Your values are saved.',
   launchesDefaultsConflict: 'Workspace defaults changed',
   launchesDefaultsReload: 'Review current defaults',
   launchesDefaultsReviewHelp:
@@ -1643,6 +1639,17 @@ export const en = {
   adminStorageR2PilotsBadLimit: 'Set a limit from 1 to {max} GB.',
   adminStorageR2PilotsError: 'Could not save. Try again.',
   adminStorageR2PilotsLoadError: 'Could not load the pilot list. Reload the page.',
+  adminStorageR2PilotsUsed: 'Used',
+  adminStorageR2PilotsFill: 'Fill',
+  adminStorageR2PilotsFillValue: '{used} of {limit} in the largest space',
+  adminStorageR2PilotsLargest: 'largest {size}',
+  adminStorageR2PilotsUsual: 'usual limit',
+  adminStorageR2PilotsEdit: 'Change',
+  adminStorageR2PilotsSave: 'Save',
+  adminStorageR2PilotsCancel: 'Cancel',
+  adminStorageR2PilotsGigabytes: 'GB',
+  adminStorageR2PilotsMonthly: '≈ per month',
+  adminStorageR2PilotsIfFull: 'If everything is filled',
   openSoty: 'Open Soty',
   checkAgain: 'Check again',
   // 032 — the link between this page and the local app, and why it is not there.

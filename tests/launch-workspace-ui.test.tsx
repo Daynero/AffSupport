@@ -42,6 +42,7 @@ const seams = vi.hoisted(() => ({
   history: vi.fn(),
   save: vi.fn(),
   saveWorkingCopy: vi.fn(),
+  draftOtherWriters: vi.fn(),
   generate: vi.fn(),
   selection: vi.fn(),
   refreshSources: vi.fn(),
@@ -99,6 +100,7 @@ vi.mock('../apps/web/src/api/team', () => ({
     history: seams.history,
     save: seams.save,
     saveWorkingCopy: seams.saveWorkingCopy,
+    draftOtherWriters: seams.draftOtherWriters,
     generate: seams.generate,
     archiveWarning: seams.archiveWarning,
     archive: seams.archive,
@@ -149,8 +151,10 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
     onChange,
     disabled,
     accountAssignment,
-    sourceNotice
+    sourceNotice,
+    keptFields
   }: {
+    keptFields?: ReadonlySet<string>;
     accountAssignment?: React.ReactNode;
     sourceNotice?: React.ReactNode;
     config: {
@@ -178,6 +182,7 @@ vi.mock('../apps/web/src/team/launches/LaunchEditor', () => ({
         {sourceNotice}
         {config.originalUrl}
         <span>Age: {config.age}</span>
+        {keptFields?.has('age') && <span>Age kept over another person</span>}
         <span>Date: {config.launchDate}</span>
         <span>Max budget: {config.maxBudget}</span>
         <span>
@@ -306,6 +311,7 @@ function resetSeams() {
   seams.history.mockReset();
   seams.save.mockReset();
   seams.saveWorkingCopy.mockReset().mockResolvedValue({ id: LAUNCH, version: '2' });
+  seams.draftOtherWriters.mockReset().mockResolvedValue(null);
   seams.generate.mockReset();
   seams.selection.mockReset().mockResolvedValue(null);
   seams.list.mockReset().mockResolvedValue({ items: [], nextCursor: null });
@@ -1219,7 +1225,7 @@ it('keeps the current result when a restored historical material is unavailable'
   expect(await screen.findByText(currentPreview.value.advertisingUrl)).toBeTruthy();
 });
 
-it('keeps unsaved edits and the current result when save before historical restore conflicts', async () => {
+it('keeps unsaved edits and the current result when a save before historical restore keeps conflicting', async () => {
   const { TeamApiError } = await import('../apps/web/src/api/team');
   seams.edit = true;
   const currentConfig = launchConfig({ launchDate: '2026-10-20', maxBudget: 40 });
@@ -1270,11 +1276,14 @@ it('keeps unsaved edits and the current result when save before historical resto
     fireEvent.click(screen.getByRole('button', { name: 'Save and restore' }));
   });
   expect(seams.save).not.toHaveBeenCalled();
-  expect(screen.getByText('This launch changed in another session')).toBeTruthy();
+  // Each refusal is read and rebased once more; a launch that keeps moving is said plainly,
+  // with no «changed in another session» review to work through.
+  expect(screen.getByText('This launch changed while saving. Try again.')).toBeTruthy();
+  expect(screen.queryByText('This launch changed in another session')).toBeNull();
   expect(screen.getByText('Age: 50')).toBeTruthy();
   expect(screen.getByText('Date: 2026-10-20')).toBeTruthy();
-  expect(seams.saveWorkingCopy).toHaveBeenCalledOnce();
-  expect(seams.detail).toHaveBeenCalledTimes(1);
+  expect(seams.saveWorkingCopy).toHaveBeenCalledTimes(4);
+  expect(seams.detail).toHaveBeenCalledTimes(4);
   vi.useRealTimers();
   view.rerender(<LaunchSpace teamId={TEAM} query={{ ...query, launchTab: 'result' }} />);
   expect(await screen.findByText(currentPreview.value.advertisingUrl)).toBeTruthy();
@@ -1342,7 +1351,8 @@ it('keeps unsaved settings when another tab publishes a workspace revision', asy
   expect(screen.getByText('Age: 50')).toBeTruthy();
   clickLaunchClose();
   await waitFor(() => expect(seams.saveWorkingCopy).toHaveBeenCalledOnce());
-  expect(seams.saveWorkingCopy.mock.calls[0][0].version).toBe('1');
+  // The edit is rebased onto the newer version at once, not sent against the old one.
+  expect(seams.saveWorkingCopy.mock.calls[0][0].version).toBe('2');
   expect(seams.saveWorkingCopy.mock.calls[0][0].config.age).toBe(50);
 });
 
@@ -1432,11 +1442,11 @@ it('keeps an existing draft unchanged when workspace defaults are refreshed', as
   expect(seams.save).not.toHaveBeenCalled();
 });
 
-it('keeps a conflicting local configuration until the user explicitly rebases it on a protected current read', async () => {
+it('rebases local settings onto a newer version and closes, with no conflict to resolve', async () => {
   const { TeamApiError } = await import('../apps/web/src/api/team');
   seams.edit = true;
   const old = detail('SYNTHETIC_CONFLICT_URL');
-  const newer = { ...old, version: '2', draft: { ...old.draft, age: 40 } };
+  const newer = { ...old, version: '2', draft: { ...old.draft, maxBudget: 70 } };
   seams.detail.mockResolvedValueOnce(old).mockResolvedValue(newer);
   seams.saveWorkingCopy
     .mockRejectedValueOnce(new TeamApiError('LAUNCH_VERSION_CONFLICT', false))
@@ -1448,27 +1458,102 @@ it('keeps a conflicting local configuration until the user explicitly rebases it
   );
   // Keep this conflict/rebase decision ahead of the real autosave debounce.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  fireEvent.click(screen.getByRole('button', { name: 'Age 50' }));
-  await act(async () => clickLaunchClose());
-  expect(screen.getByText('This launch changed in another session')).toBeTruthy();
-  expect(screen.getByText('Age: 50')).toBeTruthy();
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Reload latest' }));
-  });
-  expect(screen.getByRole('button', { name: 'Keep my changes against this version' })).toBeTruthy();
-  expect(screen.getByText('Age: 50')).toBeTruthy();
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Keep my changes against this version' }));
-  });
-  expect(screen.getByText('Age: 50')).toBeTruthy();
-  await act(async () => clickLaunchClose());
-  expect(seams.saveWorkingCopy).toHaveBeenCalledTimes(2);
-  expect(seams.saveWorkingCopy.mock.calls[1][0].version).toBe('2');
-  expect(seams.saveWorkingCopy.mock.calls[1][0].config.age).toBe(50);
-  expect(seams.saveWorkingCopy.mock.calls[1][0].requestKey).not.toBe(
-    seams.saveWorkingCopy.mock.calls[0][0].requestKey
-  );
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Age 50' }));
+    await act(async () => clickLaunchClose());
+  } finally {
+    vi.useRealTimers();
+  }
+  await waitFor(() => expect(seams.saveWorkingCopy).toHaveBeenCalledTimes(2));
+  const retried = seams.saveWorkingCopy.mock.calls[1][0];
+  expect(retried.version).toBe('2');
+  // Only this editor changed the age; only the other save changed the budget: both stay.
+  expect(retried.config.age).toBe(50);
+  expect(retried.config.maxBudget).toBe(70);
+  expect(retried.requestKey).not.toBe(seams.saveWorkingCopy.mock.calls[0][0].requestKey);
+  await waitFor(() => expect(window.location.search).not.toContain('launch='));
+  expect(screen.queryByText('This launch changed in another session')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Reload latest' })).toBeNull();
 });
+
+it('saves edits to a copied launch whose version an RK assignment moved, without a conflict', async () => {
+  // 1.8.2 prod, owner, 2026-12-10: copy_launch, an RK picked and saved, «Assign RK» switched
+  // on (set_launch_assignment moves the version), then every save and close was refused with
+  // LAUNCH_VERSION_CONFLICT. The copy opens in settings as its own launch, as below; opening
+  // it from «Copy launch» is the case above.
+  const { TeamApiError } = await import('../apps/web/src/api/team');
+  seams.edit = true;
+  seams.selection.mockResolvedValue(launchSources);
+  const copiedId = '79999999-0000-4000-8000-000000000004';
+  const copy = { ...detail('SYNTHETIC_COPY_CONFLICT_URL'), id: copiedId };
+  seams.accounts = [
+    {
+      id: launchSources.accountId,
+      name: launchSources.social,
+      agents: [{ id: copy.draft.agentRowId, agentId: launchSources.agentId }]
+    }
+  ];
+  seams.offers = [{ id: copy.draft.offerId, value: launchSources.offer }];
+  seams.buyers = [{ id: copy.draft.buyerId, value: launchSources.buyer }];
+  let assigned = false;
+  seams.detail.mockImplementation(async () => ({ ...copy, version: assigned ? '2' : '1' }));
+  seams.save.mockImplementation(async (input: { version: string | null }) => {
+    if (input.version !== '2') throw new TeamApiError('LAUNCH_VERSION_CONFLICT', false);
+    return { id: copiedId, version: '3' };
+  });
+  render(<LaunchSpace teamId={TEAM} query={{ ...query, launchId: copiedId }} />);
+  await screen.findByRole('button', { name: 'Age 50' });
+  await waitFor(() => expect(screen.queryByText('Loading default settings…')).toBeNull());
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Age 50' })).toHaveProperty('disabled', false)
+  );
+  assigned = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Age 50' }));
+  await waitFor(() => expect(seams.save).toHaveBeenCalledTimes(2), { timeout: 5000 });
+  expect(seams.save.mock.calls[0][0]).toMatchObject({ id: copiedId, version: '1' });
+  expect(seams.save.mock.calls[1][0]).toMatchObject({
+    id: copiedId,
+    version: '2',
+    config: { age: 50 }
+  });
+  await screen.findByText('Launch draft saved');
+  expect(screen.queryByText('This launch changed while saving. Try again.')).toBeNull();
+  expect(screen.queryByText('This launch changed in another session')).toBeNull();
+  expect(screen.getByText('Age: 50')).toBeTruthy();
+  clickLaunchClose();
+  await waitFor(() => expect(window.location.search).not.toContain('launch='));
+  expect(seams.saveWorkingCopy).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['another person', true, true],
+  ['the same person in another tab', false, false]
+])(
+  'keeps the value on screen when %s changed the same field, and says so only for another person',
+  async (_who, others, said) => {
+    seams.edit = true;
+    seams.draftOtherWriters.mockResolvedValue(others);
+    const original = detail('SYNTHETIC_FIELD_CLASH_URL');
+    seams.detail.mockResolvedValueOnce(original).mockResolvedValue({
+      ...original,
+      version: '2',
+      draft: { ...original.draft, age: 40 }
+    });
+    const view = render(<LaunchSpace teamId={TEAM} query={query} />);
+    await screen.findByText('Age: 45');
+    fireEvent.click(screen.getByRole('button', { name: 'Age 50' }));
+    seams.revision++;
+    view.rerender(<LaunchSpace teamId={TEAM} query={query} />);
+    await waitFor(() => expect(seams.draftOtherWriters).toHaveBeenCalledWith(TEAM, LAUNCH, '1'));
+    expect(screen.getByText('Age: 50')).toBeTruthy();
+    if (said) expect(await screen.findByText('Age kept over another person')).toBeTruthy();
+    else {
+      await act(async () => undefined);
+      expect(screen.queryByText('Age kept over another person')).toBeNull();
+    }
+    expect(screen.queryByText('This launch changed in another session')).toBeNull();
+  }
+);
 
 it('saves a new Launch draft through the close action', async () => {
   const { useBrowserRoute } = await import('../apps/web/src/lib/navigation');

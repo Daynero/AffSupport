@@ -710,7 +710,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     // Remembered sync jobs belong to the account that started them.
     const { clearFolderResyncMemory } = await import('../team/explorer/useFolderResync');
-    // So are the catalog settings remembered for the person: count, «later» time, duration.
+    // So are the catalog settings remembered for the person: name template, count, «later» time.
     const { clearCatalogPreferences } = await import('../team/product-catalog/catalogPreferences');
     if (!stillOwnsLogout()) {
       observation.superseded();
