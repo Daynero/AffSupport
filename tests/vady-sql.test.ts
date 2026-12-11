@@ -1184,11 +1184,32 @@ describe('20261231923000–927000 the watchdog classes', () => {
     }
   };
 
+  // The catalog lane's self-healing (20261231931000–940000), as this tree has it. Moved aside the
+  // database is the one before it, which is what the older thresholds are held against.
+  const SWEEPS = [
+    'close_stalled_catalog_rounds',
+    'retry_stale_catalog_publications',
+    'settle_catalog_schedule_holds'
+  ];
+  const rename = (from: string, to: string) =>
+    db.db.exec(
+      [
+        ...SWEEPS.map(
+          name => `alter function private.${name}${from}(integer) rename to ${name}${to};`
+        ),
+        `alter table private.creation_closures${from} rename to creation_closures${to};`
+      ].join('\n')
+    );
+  const mechanismsAside = () => rename('', '_aside');
+  const mechanismsBack = () => rename('_aside', '');
+
   beforeAll(async () => {
+    await mechanismsAside();
     await replica(async () => {
       await insertRow('public.admin_users', { user_id: OWNER });
     });
   });
+  afterAll(mechanismsBack);
 
   it('every class is registered with its check, its severity and its area', async () => {
     const classes = await db.root<{
@@ -2048,8 +2069,8 @@ describe('20261231923000–927000 the watchdog classes', () => {
     expect((await finding('catalog.attempt_stuck', 'running:finalizing')).evidence_hash).toBe(hash);
   });
 
-  // 20261231929700 and 929750. The catalog-flow migrations are another branch's: their presence is
-  // a function (and a column, a table) of that name, which is all the checks ask about.
+  // 20261231929700 and 929750: both sides of every threshold, without the catalog lane's mechanisms
+  // and with them.
   describe('thresholds under the catalog lane self-healing', () => {
     const teams = {
       rounds: id(40),
@@ -2298,29 +2319,8 @@ describe('20261231923000–927000 the watchdog classes', () => {
     });
 
     describe('with the mechanisms', () => {
-      beforeAll(async () => {
-        await db.db.exec(`
-          create function private.close_stalled_catalog_rounds(p_limit integer default 20)
-            returns jsonb language sql as 'select null::jsonb';
-          create function private.retry_stale_catalog_publications(p_limit integer default 20)
-            returns integer language sql as 'select 0';
-          create function private.settle_catalog_schedule_holds(p_limit integer default 50)
-            returns jsonb language sql as 'select null::jsonb';
-          alter table private.catalog_video_publication_jobs
-            add column stale_retries smallint not null default 0;
-          create table private.creation_closures (
-            intent_id uuid primary key, team_id uuid not null, origin text not null,
-            reason text not null, code text not null,
-            closed_at timestamptz not null default clock_timestamp(), reopened_at timestamptz);`);
-      });
-      afterAll(async () => {
-        await db.db.exec(`
-          drop function private.close_stalled_catalog_rounds(integer),
-            private.retry_stale_catalog_publications(integer),
-            private.settle_catalog_schedule_holds(integer);
-          alter table private.catalog_video_publication_jobs drop column stale_retries;
-          drop table private.creation_closures;`);
-      });
+      beforeAll(mechanismsBack);
+      afterAll(mechanismsAside);
 
       it('C01 only what the sweep has not taken: 6 h 15 of life, an hour of a scheduled silence', async () => {
         expect(await subjects(ROUNDS, teams.rounds)).toEqual(
