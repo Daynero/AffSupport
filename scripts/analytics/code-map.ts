@@ -441,8 +441,7 @@ export const STITCH_CODES: Readonly<Record<string, CodeSpec>> = {
   STITCH_AUDIO_MISMATCH: {
     stage: 'stitch',
     agent: [AGENT_STITCH_PIPELINE],
-    check:
-      'The parts still disagreed about their sound after the pipeline tried to give them one shape. Read the stitcher:audio_normalized record with the same runId: disagreed names the fields, reason why the repair was refused.'
+    check: 'Why the segment audio parameters disagree before the join.'
   },
   MEDIA_TOOL_UNAVAILABLE: {
     stage: 'stitch',
@@ -659,11 +658,6 @@ export const JOURNAL_CODES: Readonly<Record<string, JournalSpec>> = {
     files: [AGENT_STITCH_BODY],
     check:
       'A copied body ended gapMs apart from its sound and was copied again with the sound fitted; at names the part. A body_recovery_started after it means the fit did not pass and the picture was re-encoded.'
-  },
-  'stitcher:audio_normalized': {
-    files: [AGENT_STITCH_PIPELINE, 'apps/agent/src/stitcher/audio-normalize.ts'],
-    check:
-      'The screens and the body disagreed about their sound before the join; disagreed names the fields (presence, codec, profile, rate, channels). applied=true: they were given one shape (sampleRate, channels) — body kept means only the screens had their silence cut again (screens counts them), encoded that the body sound was rebuilt as AAC-LC, silence that a body with no sound was given silence. applied=false with reason is the run that ends in STITCH_AUDIO_MISMATCH. Absent on a run whose parts agreed.'
   },
   'stitcher:result_body_first': {
     files: [AGENT_STITCH_PIPELINE],
