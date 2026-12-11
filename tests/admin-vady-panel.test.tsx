@@ -174,6 +174,19 @@ describe('the «Вади» list', () => {
     expect(screen.queryByRole('link', { name: 'Already fixed' })).toBeNull();
   });
 
+  it('leaves out an untouched finding that went away more than a day ago', async () => {
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    findings = [
+      row(R2, { owner_line: 'Gone long ago', cleared_at: ago(25) }),
+      row(AGENT, { owner_line: 'Gone just now', cleared_at: ago(1) }),
+      row(DONE, { owner_line: 'Gone but approved', status: 'approved', cleared_at: ago(48) })
+    ];
+    render(<VadyPanel />);
+    await screen.findByRole('link', { name: 'Gone just now' });
+    expect(screen.getByRole('link', { name: 'Gone but approved' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Gone long ago' })).toBeNull();
+  });
+
   it('filters by status', async () => {
     render(<VadyPanel />);
     await screen.findByRole('link', { name: 'R2 catalogs have stopped' });

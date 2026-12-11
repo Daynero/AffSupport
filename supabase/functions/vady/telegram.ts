@@ -202,6 +202,96 @@ export const TEST_TEXT = 'Тестове повідомлення Вад. Нат
 export const budgetText = (capUsd: number): string =>
   `🟡 Бюджет Вад на Claude вичерпано ($${capUsd}). До кінця місяця звіти без моделі.`;
 
+export interface DailyDigest {
+  new: number;
+  open: number;
+  top: Array<{ severity: number; line: string; status: string }>;
+  healed: number;
+  healed_classes: Array<{ title: string; count: number }>;
+  gone: number;
+}
+
+export interface WeeklyDigest {
+  new: number;
+  fixed: number;
+  fixed_list: Array<{ line: string; sha: string | null }>;
+  ignored: number;
+  gone: number;
+  open: number;
+  week_usd: number | string;
+  month_usd: number | string;
+  cap_usd: number | string;
+}
+
+/** `period` is the Kyiv date of the slot: the day, or the week's Monday. */
+export type Digest =
+  | { kind: 'daily'; period: string; data: DailyDigest }
+  | { kind: 'weekly'; period: string; data: WeeklyDigest };
+
+const FIXED_LINES = 10;
+
+/** «11.12» from `2026-12-11`, moved by whole days. */
+const dayMonth = (period: string, shift = 0): string => {
+  const at = new Date(`${period}T00:00:00Z`);
+  at.setUTCDate(at.getUTCDate() + shift);
+  const iso = at.toISOString();
+  return `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
+};
+
+const usd = (value: number | string): string => `$${Number(value).toFixed(2)}`;
+
+function dailyText(period: string, data: DailyDigest): string {
+  const lines = [
+    `🗓 Вади · ранок ${dayMonth(period)}`,
+    `Нових за ніч: ${data.new}. Відкритих: ${data.open}.`
+  ];
+  if (data.top.length > 0) {
+    lines.push('', 'Найгостріші:');
+    for (const item of data.top) {
+      const state = STATES[item.status];
+      lines.push(`${MARKS[item.severity] ?? '🟡'} ${item.line}${state ? ` · ${state}` : ''}`);
+    }
+    if (data.open > data.top.length) lines.push(`Ще ${data.open - data.top.length}.`);
+  }
+  if (data.healed > 0) {
+    lines.push('', `Вилікувались самі: ${data.healed}`);
+    for (const item of data.healed_classes.slice(0, 5))
+      lines.push(`• ${item.title} — ${item.count}`);
+  }
+  if (data.gone > 0) lines.push('', `Зникли за добу: ${data.gone}`);
+  return lines.join('\n');
+}
+
+function weeklyText(period: string, data: WeeklyDigest): string {
+  if (data.new + data.fixed + data.ignored + data.gone + data.open === 0)
+    return '🟢 За тиждень збоїв не було.';
+  const lines = [
+    `📊 Вади за тиждень · ${dayMonth(period, -7)}–${dayMonth(period, -1)}`,
+    `З’явилось: ${data.new}`,
+    `Виправлено: ${data.fixed}`
+  ];
+  const shown = data.fixed_list.slice(0, FIXED_LINES);
+  for (const item of shown)
+    lines.push(`• ${item.line} — ${item.sha ? item.sha.slice(0, 7) : 'без SHA'}`);
+  if (data.fixed > shown.length) lines.push(`Ще ${data.fixed - shown.length}.`);
+  lines.push(
+    `Проігноровано: ${data.ignored}`,
+    `Зникло саме: ${data.gone}`,
+    `Відкритих зараз: ${data.open}`,
+    `Claude: ${usd(data.week_usd)} за тиждень, ${usd(data.month_usd)} з ${usd(data.cap_usd)} за місяць`
+  );
+  return lines.join('\n');
+}
+
+export const digestText = (digest: Digest): string =>
+  digest.kind === 'daily'
+    ? dailyText(digest.period, digest.data)
+    : weeklyText(digest.period, digest.data);
+
+export const digestKeyboard = (siteUrl: string): Button[][] => [
+  [{ text: 'Усі вади ↗', url: `${siteUrl.replace(/\/+$/u, '')}/admin?vady` }]
+];
+
 export const BUTTON_STATUS = { a: 'approved', l: 'later', i: 'ignored' } as const;
 
 /** `target` is a finding id, or `test`. callback_data stays within Telegram's 64 bytes. */

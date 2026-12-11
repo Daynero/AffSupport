@@ -6,10 +6,21 @@ import { pluralRules } from '../../lib/plural-rules';
 
 export type VadyFilter = 'open' | 'all' | VadyStatus;
 
-/** «Відкриті» is what still asks for something: everything but the fixed and the ignored. */
+/** As private.vady_close_quiet: nobody touched it and it has been gone for a day. */
+const QUIET_AFTER_MS = 24 * 60 * 60 * 1000;
+const closedQuietly = (finding: VadyFinding): boolean =>
+  finding.status === 'new' &&
+  finding.clearedAt !== null &&
+  Date.now() - Date.parse(finding.clearedAt) >= QUIET_AFTER_MS;
+
+/**
+ * «Відкриті» is what still asks for something: everything but the fixed, the ignored and what
+ * went away by itself.
+ */
 export function matchesFilter(finding: VadyFinding, filter: VadyFilter): boolean {
   if (filter === 'all') return true;
-  if (filter === 'open') return finding.status !== 'fixed' && finding.status !== 'ignored';
+  if (filter === 'open')
+    return finding.status !== 'fixed' && finding.status !== 'ignored' && !closedQuietly(finding);
   return finding.status === filter;
 }
 

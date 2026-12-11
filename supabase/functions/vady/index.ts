@@ -61,6 +61,15 @@ function ownerRpcOf(client: () => RpcClient): OwnerRpc {
         p_message_id: input.messageId ?? null
       });
     },
+    claimDigests: async () => (await call('service_vady_claim_digests', {})) as never,
+    digestDone: async input => {
+      await call('service_vady_digest_done', {
+        p_kind: input.kind,
+        p_period: input.period,
+        p_sent: input.sent,
+        p_message_id: input.messageId ?? null
+      });
+    },
     ownerAction: async (chatId, finding, to) =>
       (await call('service_vady_owner_action', {
         p_chat_id: chatId,

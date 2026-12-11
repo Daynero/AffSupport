@@ -19,6 +19,7 @@ import {
   findingText,
   keyboard,
   webhookSecret,
+  type Digest,
   type VadyMessage
 } from '../supabase/functions/vady/telegram.ts';
 
@@ -57,6 +58,7 @@ interface Recorded {
 function harness(
   options: {
     claim?: Partial<DeliveryClaim>;
+    digests?: Digest[];
     admin?: boolean | 'anonymous';
     foreign?: boolean;
     telegram?: OwnerDeps['telegram'];
@@ -80,6 +82,9 @@ function harness(
         ...options.claim
       } as DeliveryClaim),
     deliveryDone: input => record('deliveryDone', input, undefined),
+    claimDigests: () =>
+      record('claimDigests', null, { chat_id: CHAT, digests: options.digests ?? [] }),
+    digestDone: input => record('digestDone', input, undefined),
     ownerAction: (chat, finding, to) =>
       record(
         'ownerAction',
@@ -335,6 +340,64 @@ describe('sending', () => {
     r.owner.rpc.deliveryDone = () => Promise.reject(new Error('VADY_RPC_x'));
     expect(await deliver(r.owner)).toEqual({ sent: 1, sendFailed: 0 });
     expect(r.fake.calls).toHaveLength(1);
+  });
+});
+
+describe('the summaries', () => {
+  const quietWeek: Digest = {
+    kind: 'weekly',
+    period: '2026-12-14',
+    data: {
+      new: 0,
+      fixed: 0,
+      fixed_list: [],
+      ignored: 0,
+      gone: 0,
+      open: 0,
+      week_usd: 0,
+      month_usd: 0,
+      cap_usd: 15
+    }
+  };
+  const marks = (r: Recorded) => r.calls.filter(c => c[0] === 'digestDone').map(c => c[1]);
+
+  it('sends each with the way to the admin and marks it', async () => {
+    const r = harness({ digests: [quietWeek] });
+    expect(await deliver(r.owner)).toEqual({ sent: 1, sendFailed: 0 });
+    expect(r.fake.calls).toEqual([
+      {
+        method: 'sendMessage',
+        input: {
+          chatId: CHAT,
+          text: '🟢 За тиждень збоїв не було.',
+          buttons: [[{ text: 'Усі вади ↗', url: `${SITE}/admin?vady` }]]
+        }
+      }
+    ]);
+    expect(marks(r)).toEqual([{ kind: 'weekly', period: '2026-12-14', sent: true, messageId: 1 }]);
+  });
+
+  it('gives a failed one back for the next tick', async () => {
+    const transport = createTelegramTransport(BOT_TOKEN, () => Promise.reject(new TypeError('x')));
+    const r = harness({ digests: [quietWeek], telegram: { transport, webhookSecret: SECRET } });
+    expect(await deliver(r.owner)).toEqual({ sent: 0, sendFailed: 1 });
+    expect(marks(r)).toEqual([{ kind: 'weekly', period: '2026-12-14', sent: false }]);
+  });
+
+  it('writes a sent one down again when the database did not answer', async () => {
+    const r = harness({ digests: [quietWeek] });
+    let calls = 0;
+    r.owner.rpc.digestDone = () =>
+      ++calls < 3 ? Promise.reject(new Error('VADY_RPC_x')) : Promise.resolve();
+    await deliver(r.owner);
+    expect(calls).toBe(3);
+    expect(r.fake.calls).toHaveLength(1);
+  });
+
+  it('a summary that cannot be taken does not keep the findings back', async () => {
+    const r = harness({ claim: { findings: [message() as DeliveryClaim['findings'][number]] } });
+    r.owner.rpc.claimDigests = () => Promise.reject(new Error('VADY_RPC_x'));
+    expect(await deliver(r.owner)).toEqual({ sent: 1, sendFailed: 0 });
   });
 });
 

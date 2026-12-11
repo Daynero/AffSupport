@@ -74,6 +74,13 @@ beforeEach(async () => {
     delete from private.vady_events where kind <> 'installed';
     delete from public.vady_findings;
     delete from private.vady_runs;
+    -- Today's summaries are done already: they are tests/vady-digest-sql.test.ts's.
+    delete from private.vady_digests;
+    insert into private.vady_digests (kind, period, opened_at, done_at, outcome)
+      select kind, case kind when 'daily' then local::date else date_trunc('week', local)::date end,
+             now(), now(), 'sent'
+      from unnest(array['daily', 'weekly']) as kind,
+           (select now() at time zone 'Europe/Kyiv' as local) as clock;
     update private.vady_settings set tg_chat_id = null, connect_code_hash = null, connect_expires_at = null,
       test_requested_at = null, test_claimed_at = null, budget_claimed_at = null, agent_token_sha256 = null;`);
 });

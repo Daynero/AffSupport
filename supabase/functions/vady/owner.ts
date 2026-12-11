@@ -17,11 +17,14 @@ import {
   BOT_USERNAME,
   BUTTON_STATUS,
   budgetText,
+  digestKeyboard,
+  digestText,
   findingText,
   keyboard,
   sha256Hex,
   stateLine,
   TEST_TEXT,
+  type Digest,
   type TelegramTransport,
   type VadyMessage
 } from './telegram.ts';
@@ -31,6 +34,11 @@ export interface DeliveryClaim {
   test: boolean;
   budget: { cap_usd: number | string; spent_usd: number | string } | null;
   findings: Array<VadyMessage & { reason: string | null }>;
+}
+
+export interface DigestClaim {
+  chat_id: number | null;
+  digests: Digest[];
 }
 
 export type OwnerAnswer =
@@ -46,6 +54,13 @@ export interface OwnerRpc {
     kind: 'finding' | 'test' | 'budget';
     sent: boolean;
     finding?: string;
+    messageId?: number;
+  }): Promise<void>;
+  claimDigests(): Promise<DigestClaim>;
+  digestDone(input: {
+    kind: Digest['kind'];
+    period: string;
+    sent: boolean;
     messageId?: number;
   }): Promise<void>;
   ownerAction(chatId: number, finding: string | null, to: string): Promise<OwnerAnswer>;
@@ -74,6 +89,8 @@ export interface OwnerDeps {
 type Log = (message: string, detail: Record<string, string | number | boolean | null>) => void;
 
 export const DELIVERY_LIMIT = 10;
+/** A summary that went out but was not written down would go out again; so write it harder. */
+const DIGEST_MARK_TRIES = 3;
 export const AGENT_HEADER = 'x-vady-agent-token';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const MAX_BODY = 64 * 1024;
@@ -118,7 +135,39 @@ export async function deliver(
       .catch(error => log?.('vady mark failed', { kind, reason: nameOf(error) }));
   };
 
+  const digest = async (item: Digest) => {
+    const done = { kind: item.kind, period: item.period };
+    let messageId: number;
+    try {
+      messageId = await transport.sendMessage({
+        chatId,
+        text: digestText(item),
+        buttons: digestKeyboard(owner.siteUrl)
+      });
+    } catch (error) {
+      result.sendFailed += 1;
+      log?.('vady send failed', { kind: item.kind, finding: null, reason: nameOf(error) });
+      await owner.rpc.digestDone({ ...done, sent: false }).catch(() => undefined);
+      return;
+    }
+    result.sent += 1;
+    for (let attempt = 1; attempt <= DIGEST_MARK_TRIES; attempt += 1) {
+      try {
+        await owner.rpc.digestDone({ ...done, sent: true, messageId });
+        return;
+      } catch (error) {
+        log?.('vady mark failed', { kind: item.kind, reason: nameOf(error) });
+      }
+    }
+  };
+
   if (claim.test) await one('test', TEST_TEXT, 'test');
+  // A summary that cannot be taken does not keep the findings back.
+  const summaries = await owner.rpc.claimDigests().catch((error: unknown) => {
+    log?.('vady digest claim failed', { reason: nameOf(error) });
+    return null;
+  });
+  for (const item of summaries?.digests ?? []) await digest(item);
   for (const item of claim.findings)
     await one('finding', findingText(item), item.finding_id, item.finding_id);
   if (claim.budget) await one('budget', budgetText(Number(claim.budget.cap_usd)), null);
