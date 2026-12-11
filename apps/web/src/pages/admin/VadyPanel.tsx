@@ -3,6 +3,7 @@
  * buttons as under the Telegram message; `?vady=<id>` (the message's «Звіт») opens one finding.
  */
 import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from 'react';
+import { X } from 'lucide-react';
 import {
   vadyApi,
   VadyError,
@@ -22,10 +23,12 @@ import {
   Drawer,
   EmptyState,
   ErrorState,
+  IconButton,
   Link,
   LoadingState,
   Select
 } from '../../components/ui/index';
+import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
 import { useI18n, type Language, type Translate, type TranslationKey } from '../../i18n';
 import { navigateTo } from '../../lib/navigation';
 import {
@@ -242,21 +245,23 @@ export function VadyPanel() {
           <ul className="vady-list">
             {shown.map(finding => (
               <li key={finding.id} className="vady-row">
-                {severity(finding)}
-                <div className="vady-row-text">
-                  <Link
-                    href={`/admin?vady=${finding.id}`}
-                    className="vady-title"
-                    onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-                      // A new tab stays a new tab.
-                      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-                      event.preventDefault();
-                      open(finding.id);
-                    }}
-                  >
-                    {finding.ownerLine ?? finding.classTitle}
-                  </Link>
-                  {facts(finding)}
+                <div className="vady-row-main">
+                  {severity(finding)}
+                  <div className="vady-row-text">
+                    <Link
+                      href={`/admin?vady=${finding.id}`}
+                      className="vady-title"
+                      onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+                        // A new tab stays a new tab.
+                        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                        event.preventDefault();
+                        open(finding.id);
+                      }}
+                    >
+                      {finding.ownerLine ?? finding.classTitle}
+                    </Link>
+                    {facts(finding)}
+                  </div>
                 </div>
                 {actions(finding)}
               </li>
@@ -278,10 +283,11 @@ export function VadyPanel() {
         open={selected !== null}
         onClose={() => open(null)}
         title={detail ? (detail.ownerLine ?? detail.classTitle) : t('adminTabVady')}
-        footer={
-          <Button color="neutral" variant="outline" onClick={() => open(null)}>
-            {t('teamClose')}
-          </Button>
+        // In the title's row, where a phone sees it without scrolling past the report.
+        headerAction={
+          <IconButton label={t('teamClose')} title="" onClick={() => open(null)}>
+            <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </IconButton>
         }
       >
         {detail === undefined ? (

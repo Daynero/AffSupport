@@ -134,6 +134,11 @@
   flex-wrap: wrap;
 }
 
+.admin-page .vady .vady-filter {
+  width: 12rem;
+  margin-left: auto;
+}
+
 .vady-telegram,
 .vady-actions,
 .vady-facts,
@@ -190,9 +195,16 @@
   border-top: 0;
 }
 
+.vady-row-main {
+  display: flex;
+  flex: 1 1 20rem;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
 .vady-row-text {
   display: grid;
-  flex: 1 1 20rem;
   gap: var(--space-1);
   min-width: 0;
 }
@@ -213,6 +225,7 @@
   flex: none;
   width: var(--space-2);
   height: var(--space-2);
+  margin-top: var(--space-2);
   border-radius: var(--radius-full);
   background: var(--color-info-solid);
 }
@@ -227,7 +240,7 @@
 
 .vady-detail-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-3);
 }
 
@@ -260,6 +273,7 @@
 
 .vady-report ul {
   padding-left: var(--space-5);
+  list-style: disc;
 }
 
 .vady-report pre {
