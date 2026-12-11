@@ -53,11 +53,7 @@ import {
   withRememberedDuration
 } from '../product-catalog/useDurationPreference';
 import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
-import {
-  publicationToRemember,
-  withRememberedCatalog
-} from '../product-catalog/catalogPreferences';
-import { launchBrowserTimezone } from './launchTimezone';
+import { withRememberedCatalog } from '../product-catalog/catalogPreferences';
 import { useRestitchExecutor } from './useRestitchExecutor';
 import { CatalogVideoR2Toggle } from '../product-catalog/CatalogVideoR2Toggle';
 import { useCatalogFeedSpace } from '../product-catalog/CatalogFeedAddress';
@@ -1072,14 +1068,8 @@ export function LaunchEditor({
                                 mode: 'immediate'
                               };
                               const after = catalog.videoPublication ?? { mode: 'immediate' };
-                              if (JSON.stringify(before) !== JSON.stringify(after)) {
-                                const remembered = publicationToRemember(
-                                  after,
-                                  rememberedCatalog.read().publication,
-                                  launchBrowserTimezone()
-                                );
-                                if (remembered) rememberedCatalog.savePublication(remembered);
-                              }
+                              if (JSON.stringify(before) !== JSON.stringify(after))
+                                rememberedCatalog.rememberPublication(after);
                               changed({ catalog });
                             }}
                           />

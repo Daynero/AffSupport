@@ -6,9 +6,11 @@ import {
   readRememberedPublication,
   saveRememberedProductCount,
   saveRememberedPublication,
-  type RememberedCatalog,
-  type RememberedPublication
+  publicationToRemember,
+  type RememberedCatalog
 } from './catalogPreferences';
+import { launchBrowserTimezone } from '../launches/launchTimezone';
+import type { LaunchDraft } from '@video-compressor/shared';
 
 /**
  * The product count and the «add video later» time this person used last in this space, for
@@ -30,9 +32,20 @@ export function useRememberedCatalog(teamId: string) {
     (count: number) => saveRememberedProductCount(countKey, count),
     [countKey]
   );
-  const savePublication = useCallback(
-    (value: RememberedPublication) => saveRememberedPublication(publicationKey, value),
+  /** Remembers what a launch's publication field now says (the time of day, not the day). */
+  const rememberPublication = useCallback(
+    (publication: NonNullable<LaunchDraft['catalog']>['videoPublication']) => {
+      const remembered = publicationToRemember(
+        publication,
+        readRememberedPublication(publicationKey),
+        launchBrowserTimezone()
+      );
+      if (remembered) saveRememberedPublication(publicationKey, remembered);
+    },
     [publicationKey]
   );
-  return useMemo(() => ({ read, saveCount, savePublication }), [read, saveCount, savePublication]);
+  return useMemo(
+    () => ({ read, saveCount, rememberPublication }),
+    [read, saveCount, rememberPublication]
+  );
 }
