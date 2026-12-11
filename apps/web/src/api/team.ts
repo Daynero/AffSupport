@@ -1304,6 +1304,8 @@ let searchTakesRecursive: boolean | null = null;
 export interface TeamMaterialSummary {
   id: string;
   teamId: string;
+  /** Material tag ids (081); absent from older servers. */
+  labels?: string[];
   providerId?: string;
   parentFolderId?: string | null;
   name: string;
@@ -6600,6 +6602,29 @@ export const teamApi = {
     const result = parseTeamMaterialLabelsResult(data);
     if (!result) throw new TeamApiError('INVALID_RESPONSE', false);
     return result;
+  },
+
+  /**
+   * The tag ids of files whose rows did not say (081): a task's attachment, a launch's
+   * creative, and whatever another member has just retagged. A file with none is not in the map.
+   */
+  async listMaterialLabelLinks(
+    teamId: string,
+    materialIds: readonly string[]
+  ): Promise<Map<string, string[]>> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient()
+        .from('team_material_label_links')
+        .select('material_id,label_id')
+        .eq('team_id', teamId)
+        .in('material_id', [...materialIds])
+    );
+    throwRpc(error);
+    const found = new Map<string, string[]>();
+    for (const link of data ?? []) {
+      found.set(link.material_id, [...(found.get(link.material_id) ?? []), link.label_id]);
+    }
+    return found;
   },
 
   /** Every tag of one set with how many things carry it — one round trip. */
