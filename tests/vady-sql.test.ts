@@ -2229,6 +2229,18 @@ describe('20261231923000–927000 the watchdog classes', () => {
           [klass]
         )
       ).map(row => row.key);
+    // The other suites' wrong rows wait beside these: only this catalog's are counted.
+    const waitingStale = async () => {
+      const own = (
+        await db.root<{ id: string }>(
+          'select id::text from private.catalog_video_publication_jobs where catalog_material_id = $1',
+          [cats.stale]
+        )
+      )[0]!.id;
+      return (await waiting('catalog.publication_overdue')).filter(key => key.startsWith(own));
+    };
+    const waitingTrashed = async () =>
+      (await waiting('catalog.trashed_but_scheduled')).filter(key => key === cats.trashed);
 
     describe('without the mechanisms: as before', () => {
       it('C01 two hours, whatever the round is doing', async () => {
@@ -2353,7 +2365,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
           });
 
         expect(await check()).toEqual([other]);
-        expect(await waiting('catalog.publication_overdue')).toHaveLength(1);
+        expect(await waitingStale()).toHaveLength(1);
         await seen('59 minutes');
         expect(await check()).toEqual([other]);
         await seen('61 minutes');
@@ -2362,7 +2374,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
         // Taken up by the self-retry: forgotten, and its next blocking starts a new hour.
         await set(1, 'retry_wait');
         expect(await check()).toEqual([other]);
-        expect(await waiting('catalog.publication_overdue')).toEqual([]);
+        expect(await waitingStale()).toEqual([]);
         await set(2);
         expect(await check()).toEqual([other]);
         await set(3);
@@ -2393,7 +2405,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
           );
         });
         expect(await check()).toEqual([]);
-        expect(await waiting('catalog.trashed_but_scheduled')).toEqual([]);
+        expect(await waitingTrashed()).toEqual([]);
       });
 
       it('a creation closed for a silent computer that was working, and none that was not', async () => {
@@ -2419,7 +2431,8 @@ describe('20261231923000–927000 the watchdog classes', () => {
           await insertRow('private.catalog_generation_intents', {
             id: intent,
             team_id: teams.creations,
-            actor_id: actor
+            actor_id: actor,
+            request_key: `launch:${intent}:catalog`
           });
           await insertRow('private.space_catalog_variant_sets', {
             id: set,
