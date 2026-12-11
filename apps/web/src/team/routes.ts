@@ -142,7 +142,8 @@ const FILTER_PARAM: Record<CatalogFilterKey, string> = {
   originalType: 'type',
   kind: 'kind',
   unfilled: 'unfilled',
-  marker: 'marker'
+  marker: 'marker',
+  label: 'tag'
 };
 
 /** Explorer kind chips use `k`; the catalog's older `kind` filter keeps `kind`. */

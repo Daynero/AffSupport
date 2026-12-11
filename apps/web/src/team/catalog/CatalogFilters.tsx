@@ -21,7 +21,8 @@ const LABEL_KEYS: Record<Exclude<keyof CatalogSearchFilters, 'geo'>, Translation
   originalType: 'teamCatalogOriginalType',
   kind: 'teamCatalogKind',
   unfilled: 'teamCatalogMissingMetadata',
-  marker: 'teamCatalogMarker'
+  marker: 'teamCatalogMarker',
+  label: 'teamTaskTagsLabel'
 };
 
 const KIND_KEYS: Record<string, TranslationKey> = {

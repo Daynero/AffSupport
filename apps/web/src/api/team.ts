@@ -86,6 +86,9 @@ import {
   parseTeamTaskLabel,
   TEAM_TASK_LABEL_FILTER_MAX,
   type TeamLabelScope,
+  type TeamMaterialLabelsResult,
+  parseTeamMaterialLabelsResult,
+  isMaterialLabelIds,
   parseTeamTaskLabelRefs,
   normalizeTeamTaskLabelName,
   isTeamTaskLabelColor,
@@ -1769,7 +1772,8 @@ function teamMaterial(value: unknown): TeamMaterialSummary | null {
     previewState:
       typeof (row.preview_state ?? row.previewState) === 'string'
         ? ((row.preview_state ?? row.previewState) as string)
-        : undefined
+        : undefined,
+    ...(isMaterialLabelIds(row.labels) ? { labels: row.labels } : {})
   };
 }
 
@@ -1793,7 +1797,8 @@ function folderNode(value: unknown): unknown {
     indexedAt: record.indexed_at ?? null,
     childFolderCount: record.child_folder_count,
     childFileCount: record.child_file_count,
-    thumbnailReadyCount: record.thumbnail_ready_count
+    thumbnailReadyCount: record.thumbnail_ready_count,
+    ...(record.labels === undefined ? {} : { labels: record.labels })
   };
 }
 
@@ -6575,6 +6580,27 @@ export const teamApi = {
   // ---------------------------------------------------------------------------
   // Task tags (018): the space's own dictionary, and the tags a task carries.
   // ---------------------------------------------------------------------------
+
+  /** Adds and removes material tags on up to 500 files and folders at once. */
+  async setMaterialLabels(input: {
+    teamId: string;
+    materialIds: string[];
+    add?: string[];
+    remove?: string[];
+  }): Promise<TeamMaterialLabelsResult> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('set_team_material_labels', {
+        p_team: input.teamId,
+        p_materials: input.materialIds,
+        p_add: input.add ?? [],
+        p_remove: input.remove ?? []
+      })
+    );
+    throwRpc(error);
+    const result = parseTeamMaterialLabelsResult(data);
+    if (!result) throw new TeamApiError('INVALID_RESPONSE', false);
+    return result;
+  },
 
   /** Every tag of one set with how many things carry it — one round trip. */
   async listTaskLabels(

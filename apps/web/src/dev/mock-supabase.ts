@@ -111,6 +111,7 @@ type Row = {
   previewState: string;
   thumbnailReady: boolean;
   tagColor?: string | null;
+  labels?: string[];
 };
 
 function row(partial: Partial<Row> & { id: string; name: string; kind: string }): Row {
@@ -127,6 +128,7 @@ function row(partial: Partial<Row> & { id: string; name: string; kind: string })
     previewState: 'ready',
     thumbnailReady: false,
     tagColor: null,
+    labels: [],
     ...partial
   } as Row;
 }
@@ -144,6 +146,7 @@ const ROOT_ROWS: Row[] = [
     sizeBytes: 184_320_000,
     thumbnailReady: true,
     tagColor: 'green',
+    labels: ['lbl-m1', 'lbl-m2'],
     modifiedAt: ago(140)
   }),
   row({
@@ -166,6 +169,7 @@ const ROOT_ROWS: Row[] = [
     fileExtension: 'zip',
     sizeBytes: 8_900_000,
     tagColor: 'orange',
+    labels: ['lbl-m2'],
     modifiedAt: ago(400)
   }),
   row({
@@ -201,7 +205,8 @@ const TREE = FOLDERS.map(folder => ({
   indexed_at: ago(30),
   child_folder_count: 0,
   child_file_count: folder.files,
-  thumbnail_ready_count: folder.files
+  thumbnail_ready_count: folder.files,
+  labels: [] as string[]
 }));
 
 const DRIVE_STATUS = [
@@ -247,6 +252,7 @@ const RPC: Record<string, (args: Record<string, unknown>) => unknown> = {
     const task = TASKS.find(item => item.id === args.p_task);
     return task ? [{ ...task, attachments: [] }] : [];
   },
+  set_team_material_labels: args => setMaterialLabels(args),
   list_team_folder_page: args => {
     const parent = (args.p_parent_folder_id as string | undefined) ?? null;
     const rows = parent === null ? ROOT_ROWS : [];
@@ -447,7 +453,9 @@ const LABELS = [
   { id: 'lbl-t2', name: 'Ленд', color: 'teal', scope: 'task' },
   { id: 'lbl-t3', name: 'Правка', color: 'orange', scope: 'task' },
   { id: 'lbl-a1', name: 'FB', color: 'blue', scope: 'agent' },
-  { id: 'lbl-a2', name: 'TikTok', color: 'pink', scope: 'agent' }
+  { id: 'lbl-a2', name: 'TikTok', color: 'pink', scope: 'agent' },
+  { id: 'lbl-m1', name: 'Універсальне', color: 'green', scope: 'material' },
+  { id: 'lbl-m2', name: 'Перевірене', color: 'honey', scope: 'material' }
 ].map(label => ({
   ...label,
   team_id: TEAM_ID,
@@ -455,6 +463,27 @@ const LABELS = [
   created_at: ago(60 * 24 * 10),
   updated_at: ago(60 * 24)
 }));
+
+/* Material tags: files and folders keep the ids, so the lists redraw what was set. */
+function setMaterialLabels(args: Record<string, unknown>) {
+  const ids = (args.p_materials as string[] | undefined) ?? [];
+  const add = (args.p_add as string[] | undefined) ?? [];
+  const remove = new Set((args.p_remove as string[] | undefined) ?? []);
+  const materials: Array<{ id: string; labels: string[] }> = [];
+  const skipped: string[] = [];
+  for (const id of new Set(ids)) {
+    const item = ROOT_ROWS.find(candidate => candidate.id === id);
+    if (!item) {
+      skipped.push(id);
+      continue;
+    }
+    item.labels = [
+      ...new Set([...(item.labels ?? []).filter(label => !remove.has(label)), ...add])
+    ];
+    materials.push({ id, labels: item.labels });
+  }
+  return { materials, skipped };
+}
 
 const agentTag = (agent: (typeof AGENTS)[number], accountName: string) => ({
   id: `tag-${agent.id}`,

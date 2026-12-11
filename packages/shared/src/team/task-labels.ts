@@ -56,15 +56,45 @@ export function normalizeTeamTaskLabelName(value: unknown): string | null {
 }
 
 /**
- * Which set a tag belongs to (019). Tasks and agents keep separate
- * dictionaries — an agent tag like `#2` means nothing on a task — but they are
- * the same object otherwise, so one contract serves both.
+ * Which set a tag belongs to (019). Tasks, agents and materials (files and
+ * folders) keep separate dictionaries — an agent tag like `#2` means nothing on
+ * a task — but they are the same object otherwise, so one contract serves all.
  */
-export const TEAM_LABEL_SCOPES = ['task', 'agent'] as const;
+export const TEAM_LABEL_SCOPES = ['task', 'agent', 'material'] as const;
 export type TeamLabelScope = (typeof TEAM_LABEL_SCOPES)[number];
 
 export function isTeamLabelScope(value: unknown): value is TeamLabelScope {
-  return value === 'task' || value === 'agent';
+  return (TEAM_LABEL_SCOPES as readonly unknown[]).includes(value);
+}
+
+/** How many files and folders one tagging call takes. */
+export const TEAM_MATERIAL_LABEL_BATCH_MAX = 500;
+
+/**
+ * The `labels` a material row carries: ids of tags of the material set, in the
+ * order the chips are drawn. Names and colours come from the dictionary.
+ */
+export function isMaterialLabelIds(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(id => typeof id === 'string');
+}
+
+/** What `set_team_material_labels` answers. */
+export interface TeamMaterialLabelsResult {
+  materials: Array<{ id: string; labels: string[] }>;
+  /** Asked for but gone (trashed or deleted meanwhile); nothing was done to them. */
+  skipped: string[];
+}
+
+export function parseTeamMaterialLabelsResult(value: unknown): TeamMaterialLabelsResult | null {
+  if (!isRecord(value) || !Array.isArray(value.materials)) return null;
+  if (!isMaterialLabelIds(value.skipped)) return null;
+  const materials: TeamMaterialLabelsResult['materials'] = [];
+  for (const row of value.materials) {
+    if (!isRecord(row) || typeof row.id !== 'string' || !isMaterialLabelIds(row.labels))
+      return null;
+    materials.push({ id: row.id, labels: row.labels });
+  }
+  return { materials, skipped: value.skipped };
 }
 
 /** A tag as a task or an agent carries it: enough to draw the chip. */
@@ -78,7 +108,7 @@ export interface TeamTaskLabelRef {
 export interface TeamTaskLabel extends TeamTaskLabelRef {
   teamId: string;
   scope: TeamLabelScope;
-  /** How many tasks or agents carry this tag; what the delete confirmation names. */
+  /** How many tasks, agents or files carry this tag; what the delete confirmation names. */
   taskCount: number;
   createdAt: string;
   updatedAt: string;
