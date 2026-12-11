@@ -1038,9 +1038,7 @@ export function LaunchSession({
           });
           return { ...result, config: sent.config, sources: sent.sources };
         } catch (error) {
-          if (!sent.id || !versionMoved(error) || attempt >= LAUNCH_REBASE_ATTEMPTS) throw error;
-          const latest = await launchApi.detail(teamId, sent.id);
-          if (!inputAuthority.current.mounted) throw error;
+          const latest = await latestAfterMove(error, attempt, sent.id);
           const rebased = draft.rebase(latest);
           current = {
             ...sent,
@@ -1119,21 +1117,27 @@ export function LaunchSession({
       : t('launchesInvalid');
   };
   /** The refusal of the fields as the draft stands now, or null when they pass. */
-  const fieldsRefusalFor = (config: LaunchDraft, sources: typeof draft.sources) => {
-    const parsed = parseLaunchConfig(config);
-    if (!parsed.ok) return invalidFieldsMessage(parsed.errors);
-    if (!sources) return null;
+  const previewOf = (
+    value: Extract<ReturnType<typeof parseLaunchConfig>, { ok: true }>['value'],
+    sources: NonNullable<typeof draft.sources>
+  ) => {
     const waitForCatalog =
-      parsed.value.method === 'catalog' &&
+      value.method === 'catalog' &&
       campaignTemplate?.some(block => block.kind === 'field' && block.field === 'catalogName');
-    const preview = launchPreview(
-      parsed.value,
+    return launchPreview(
+      value,
       sources,
       undefined,
       campaignTemplate && !waitForCatalog
         ? { blocks: campaignTemplate, maxLength: 2000 }
         : undefined
     );
+  };
+  const fieldsRefusalFor = (config: LaunchDraft, sources: typeof draft.sources) => {
+    const parsed = parseLaunchConfig(config);
+    if (!parsed.ok) return invalidFieldsMessage(parsed.errors);
+    if (!sources) return null;
+    const preview = previewOf(parsed.value, sources);
     return preview.ok ? null : invalidFieldsMessage(preview.errors);
   };
   /* «Перевірте поля: РК, Баєр, URL» is said once at the press, then follows the draft: it
@@ -1227,17 +1231,7 @@ export function LaunchSession({
       setError(t('launchesSourcesUnavailable'));
       return;
     }
-    const waitForCatalog =
-      parsed.value.method === 'catalog' &&
-      campaignTemplate?.some(block => block.kind === 'field' && block.field === 'catalogName');
-    const preview = launchPreview(
-      parsed.value,
-      sources,
-      undefined,
-      campaignTemplate && !waitForCatalog
-        ? { blocks: campaignTemplate, maxLength: 2000 }
-        : undefined
-    );
+    const preview = previewOf(parsed.value, sources);
     if (!preview.ok) {
       generation.blocked('INVALID_INPUT');
       showFieldsRefusal(invalidFieldsMessage(preview.errors));
@@ -1387,6 +1381,13 @@ export function LaunchSession({
       }
     });
   };
+  /** The launch as it is now, when a save was refused because it moved on; any other failure goes on. */
+  const latestAfterMove = async (error: unknown, attempt: number, id: string | null) => {
+    if (!id || !versionMoved(error) || attempt >= LAUNCH_REBASE_ATTEMPTS) throw error;
+    const latest = await launchApi.detail(teamId, id);
+    if (!inputAuthority.current.mounted) throw error;
+    return latest;
+  };
   /**
    * Saves the working copy in `workingCopyIntent`. A launch that moved on since this editor
    * last saved (an RK assignment, another tab, this person's own earlier save) is read, the
@@ -1405,9 +1406,7 @@ export function LaunchSession({
         );
         return { intended, saved };
       } catch (error) {
-        if (!versionMoved(error) || attempt >= LAUNCH_REBASE_ATTEMPTS) throw error;
-        const latest = await launchApi.detail(teamId, intended.id);
-        if (!inputAuthority.current.mounted) throw error;
+        const latest = await latestAfterMove(error, attempt, intended.id);
         let rebasedOverrides = intended.overrides;
         if (intended.overrides) {
           const latestBaseline = latest.activeRevision

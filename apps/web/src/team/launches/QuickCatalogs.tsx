@@ -72,10 +72,8 @@ import { useDurationPreference } from '../product-catalog/useDurationPreference'
 import { useRememberedCatalog } from '../product-catalog/useRememberedCatalog';
 import {
   catalogPreferenceKey,
-  publicationToRemember,
   readPersonalCatalogTemplate
 } from '../product-catalog/catalogPreferences';
-import { launchBrowserTimezone } from './launchTimezone';
 import { clampedCountText } from '../product-catalog/limits';
 import { useProductCountMax } from '../product-catalog/useProductCountMax';
 
@@ -1547,12 +1545,7 @@ export function QuickCatalogs({
                   disabled={busy}
                   onChange={next => {
                     const after = next.videoPublication ?? { mode: 'immediate' };
-                    const remembered = publicationToRemember(
-                      after,
-                      rememberedCatalog.read().publication,
-                      launchBrowserTimezone()
-                    );
-                    if (remembered) rememberedCatalog.savePublication(remembered);
+                    rememberedCatalog.rememberPublication(after);
                     setPublication(after);
                   }}
                 />
