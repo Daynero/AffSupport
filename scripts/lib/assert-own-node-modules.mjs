@@ -1,0 +1,110 @@
+import { lstatSync, readdirSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+
+/**
+ * A worktree must resolve @video-compressor/* inside itself.
+ *
+ * A node_modules that is a symlink to another worktree (or holds workspace
+ * links that lead there) makes tsc, vitest and the builds read ANOTHER
+ * checkout's packages/shared and apps/*, so green gates prove nothing.
+ * Bypass for a false alarm: SOTY_SKIP_NM_GUARD=1 (heavy.sh: HEAVY_SKIP_NM_GUARD=1).
+ */
+
+const SCOPE = '@video-compressor';
+
+const real = target => {
+  try {
+    return realpathSync(target);
+  } catch {
+    return null;
+  }
+};
+
+const isLink = target => {
+  try {
+    return lstatSync(target).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+
+const isDir = target => {
+  try {
+    return lstatSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+const inside = (root, target) => target === root || target.startsWith(root + path.sep);
+
+/** @returns {string[]} one line per offending path; empty when all is well. */
+export function findNodeModulesProblems(root) {
+  const base = real(root) ?? root;
+  const problems = [];
+  const modulesDirs = [path.join(root, 'node_modules')];
+  for (const group of ['apps', 'packages']) {
+    let names = [];
+    try {
+      names = readdirSync(path.join(root, group));
+    } catch {
+      // no such group
+    }
+    for (const name of names) modulesDirs.push(path.join(root, group, name, 'node_modules'));
+  }
+  for (const dir of modulesDirs) {
+    const link = isLink(dir);
+    if (!link && !isDir(dir)) continue;
+    const resolved = real(dir);
+    if (link) {
+      problems.push(`${dir} is a symlink (-> ${resolved ?? 'missing target'})`);
+      continue;
+    }
+    const scope = path.join(dir, SCOPE);
+    if (isLink(scope)) {
+      problems.push(`${scope} is a symlink (-> ${real(scope) ?? 'missing target'})`);
+      continue;
+    }
+    let entries = [];
+    try {
+      entries = readdirSync(scope);
+    } catch {
+      // no scope here
+    }
+    for (const entry of entries) {
+      const resolvedEntry = real(path.join(scope, entry));
+      if (resolvedEntry === null) problems.push(`${path.join(scope, entry)} is a dangling link`);
+      else if (!inside(base, resolvedEntry)) problems.push(`${path.join(scope, entry)} -> ${resolvedEntry} (outside ${base})`);
+    }
+  }
+  return problems;
+}
+
+export function nodeModulesGuardMessage(root, problems) {
+  return [
+    `NODE_MODULES_NOT_OWN: this worktree reads another worktree's code (${root}):`,
+    ...problems.map(line => `  - ${line}`),
+    'tsc, vitest and builds would check someone else\'s packages/shared, so green results prove nothing.',
+    `Fix: node scripts/worktree-new.mjs --repair "${root}"   (or: rm node_modules && cp -cR <donor>/node_modules node_modules && node scripts/worktree-new.mjs --relink "${root}"; last resort: npm ci in this worktree)`,
+    'False alarm: SOTY_SKIP_NM_GUARD=1 (heavy.sh: HEAVY_SKIP_NM_GUARD=1).'
+  ].join('\n');
+}
+
+export function assertOwnNodeModules(root = process.cwd(), env = process.env) {
+  if (env.SOTY_SKIP_NM_GUARD === '1' || env.HEAVY_SKIP_NM_GUARD === '1') return;
+  const problems = findNodeModulesProblems(root);
+  if (problems.length > 0) throw new Error(nodeModulesGuardMessage(root, problems));
+}
+
+// CLI: node assert-own-node-modules.mjs [dir]  (used by heavy.sh); exit 1 on a problem.
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
+  try {
+    const dir = process.argv[2] ?? execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+    assertOwnNodeModules(dir);
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  }
+}
