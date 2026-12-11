@@ -5959,3 +5959,17 @@ Adds `private.vady_check_catalog_creation_closed_while_agent_working` and its cl
 `update private.vady_classes set enabled = false where class =
 'catalog.creation_closed_while_agent_working';`. Undo: delete the class's findings, its row in
 `private.vady_classes`, drop the function, redeploy the `vady` function without its dossier.
+
+## 20261231929000 — the read-only analytics role can read the three views it was granted
+
+Adds `grant execute` to `wishly_analytics_ro` on `private.space_capacity_bytes(uuid)` (read by
+`analytics_space_storage`) and `private.catalog_video_r2_size_bucket(bigint)` (read by
+`analytics_catalog_video_r2_copies`), and makes `private.catalog_creative_diagnostics_v1(jsonb)`
+(read by `analytics_catalog_generations`) `security definer`: its body calls
+`private.catalog_diagnostic_int_v1`, which the reader could not resolve without USAGE on schema
+private. The function is immutable, reads no table, keeps `search_path = ''`, is revoked from
+PUBLIC, anon and authenticated, and only this view calls it. The role gets no USAGE on private.
+Undo (not advised: the three views fail for the analytics CLI again):
+`alter function private.catalog_creative_diagnostics_v1(jsonb) security invoker;`
+`revoke execute on function private.space_capacity_bytes(uuid) from wishly_analytics_ro;`
+`revoke execute on function private.catalog_video_r2_size_bucket(bigint) from wishly_analytics_ro;`
