@@ -1384,8 +1384,9 @@ it('keeps the wait for pictures while words arrive, and says the silence when no
     }) as LaunchGeneration;
   const view = render(<LaunchGenerationProgress {...props} generation={waiting('1')} />);
   // A word on the run arrives before the silence is long: the wait is still the wait.
+  // (Well inside the recovery patience, after which Retry is offered as a way out.)
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(LAUNCH_SILENCE_MS - 5_000);
+    await vi.advanceTimersByTimeAsync(30_000);
   });
   view.rerender(<LaunchGenerationProgress {...props} generation={waiting('2')} />);
   await act(async () => {
