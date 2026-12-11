@@ -1368,16 +1368,6 @@ export function isTeamMaterialTagColor(value: unknown): value is TeamMaterialTag
   );
 }
 
-/**
- * Where a colour sorts. The order is the one the swatches are drawn in — the
- * spectrum, then grey — so a sorted list and the picker agree; untagged rows
- * take the end, where a row with nothing to say belongs.
- */
-export function teamMaterialTagRank(color: TeamMaterialTagColor | null | undefined): number {
-  if (!color) return TEAM_MATERIAL_TAG_COLORS.length;
-  return TEAM_MATERIAL_TAG_COLORS.indexOf(color);
-}
-
 export interface TeamMaterialRow extends TeamMaterialSummary {
   kind: TeamMaterialRowKind;
   /** The file's tag, or null when it carries none. */

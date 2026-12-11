@@ -54,6 +54,7 @@ import {
   LaunchCreativeShareRow,
   LaunchCreativeThumbnail
 } from './LaunchCreativeList.js';
+import { MaterialTagChips } from '../labels/MaterialTagChips';
 import { creativesPatch, draftCreatives } from './launchCreatives.js';
 
 type PickerError =
@@ -433,6 +434,7 @@ export function LaunchCreativePicker({
                 <span className="launch-creative-tile-name" title={creative.alias}>
                   {creative.alias}
                 </span>
+                <MaterialTagChips teamId={teamId} materialId={creative.materialId} limit={1} />
                 {!unavailable && (
                   <IconButton
                     size="xs"
@@ -467,6 +469,7 @@ export function LaunchCreativePicker({
                 onDrag={value => share(dragCopies(draftCreatives(latest.current), index, value, n))}
                 onType={value => share(setCopies(draftCreatives(latest.current), index, value, n))}
                 onRemove={() => remove(index)}
+                tags={<MaterialTagChips teamId={teamId} materialId={creative.materialId} />}
               />
             ))}
           </ul>
@@ -512,6 +515,7 @@ export function LaunchCreativePicker({
               invalid={singleInvalid}
               onPreview={() => setPreviewId(creatives[0]!.materialId)}
               onRename={value => rename(0, value)}
+              tags={<MaterialTagChips teamId={teamId} materialId={creatives[0].materialId} />}
             />
           )}
           {compactDrop && (

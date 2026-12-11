@@ -2,7 +2,6 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   TeamAnalyticsStorage,
   TeamMaterialRow,
-  TeamMaterialTagColor,
   TeamPermissions
 } from '@video-compressor/shared';
 import type { DriveCatalogResyncResult, TeamMaterialSummary } from '../../api/team';
@@ -93,12 +92,6 @@ export type ExplorerShellClient = ExplorerClient &
       teamId: string,
       options?: { signal?: AbortSignal }
     ) => Promise<DriveCatalogResyncResult>;
-    /** Only the space's owner may call this; the database is what enforces it. */
-    setMaterialTag?: (input: {
-      teamId: string;
-      materialId: string;
-      color: TeamMaterialTagColor | null;
-    }) => Promise<TeamMaterialTagColor | null>;
   };
 
 export type { ExplorerView };
@@ -241,12 +234,8 @@ function ExplorerBody({
     crossfadePart(mainRef.current);
     setSort(next);
   };
-  /*
-   * A tag is a shared judgement about a file, so it is the space owner's to
-   * make and everyone else's to read (011). The database refuses anyone else
-   * outright; this is what keeps the dot from looking pressable to them.
-   */
-  const canTag = !readOnly && activeTeam?.role === 'owner' && Boolean(client.setMaterialTag);
+  /* Tags are put on by whoever may edit (081); a read-only space has no permissions here. */
+  const canTag = Boolean(permissions?.edit);
   const search = useExplorerSearch({ query, onQueryChange, onSearched });
   const searching = search.searching;
   /* Where the results draw outside the list (070, US3): the strip above it and the pane. */
@@ -360,7 +349,7 @@ function ExplorerBody({
   const addToTask = useOptionalAddToTask();
   const queue = space?.queue ?? localQueue;
 
-  const { tailClient, dropMaterials, downloadOriginal, trashRows, tagging } = useExplorerFileOps({
+  const { tailClient, dropMaterials, downloadOriginal, trashRows } = useExplorerFileOps({
     teamId,
     actionsClient,
     page,
@@ -371,9 +360,7 @@ function ExplorerBody({
     clearSelection,
     select,
     nodeOf,
-    pathTo,
-    client,
-    canTag
+    pathTo
   });
 
   const treePane = useExplorerTreePane({
@@ -650,7 +637,7 @@ function ExplorerBody({
                 <ExplorerListArrangement
                   kinds={query.kinds}
                   onKinds={kinds => onQueryChange({ kinds })}
-                  sortMenu={view === 'grid' || sort.key === 'tag' || sort.key === 'rank'}
+                  sortMenu={view === 'grid' || sort.key === 'rank'}
                   sort={sort}
                   onSort={changeSort}
                 />
@@ -679,7 +666,6 @@ function ExplorerBody({
             onQueryChange={onQueryChange}
             pathFor={pathFor}
             canTag={canTag}
-            onPatchRow={page.patchRow}
             layout={view}
           />
         ) : (
@@ -702,7 +688,7 @@ function ExplorerBody({
                 rows={sortedRows}
                 companionRows={folded.children}
                 ranks={ranks}
-                tagging={tagging}
+                canTag={canTag}
                 emptyAction={emptyUploadAction}
                 emptyState={emptyState}
                 expectedCount={expectedCount}
@@ -719,7 +705,7 @@ function ExplorerBody({
                 openedCompanions={openedCompanions}
                 onToggleCompanions={toggleCompanions}
                 ranks={ranks}
-                tagging={tagging}
+                canTag={canTag}
                 emptyAction={emptyUploadAction}
                 emptyState={emptyState}
                 expectedCount={expectedCount}

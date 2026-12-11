@@ -1,9 +1,5 @@
 import type { ReactNode } from 'react';
-import type {
-  TeamMaterialRow,
-  TeamMaterialTagColor,
-  ThumbnailSession
-} from '@video-compressor/shared';
+import type { TeamMaterialRow, ThumbnailSession } from '@video-compressor/shared';
 import type { TeamMaterialSummary } from '../../api/team';
 import {
   Button,
@@ -37,7 +33,7 @@ import { useMaterialDrag } from './materialDrag';
 import { suppressShiftTextSelection, useRowPress } from './useSelectionGestures';
 import type { Modifiers } from './selectionGestures';
 import { RowActions, type RowActionsProps } from './RowActions';
-import { TagDot } from './TagDot';
+import { MaterialTags } from '../labels/MaterialTags';
 import { RankEmblem } from '../ranks/RankEmblem';
 import { launchCountText, rankFactsText } from '../ranks/RankFacts';
 import {
@@ -50,12 +46,6 @@ import {
 import type { CreativeRanksState } from '../ranks/useCreativeRanks';
 import { placeholderCount } from './placeholderCount';
 
-/** Setting a tag is the space owner's; everyone else is handed nothing. */
-export interface TaggingProps {
-  canTag: true;
-  onSetTag: (row: TeamMaterialRow, color: TeamMaterialTagColor | null) => void;
-}
-
 /**
  * The open folder's rows (011, FR-009/FR-010): first screen and total at once,
  * more on request, folders first. Every row shows its kind; a kind Soty cannot
@@ -67,7 +57,7 @@ export function ContentList({
   rows = page.rows,
   onPreview,
   actions,
-  tagging,
+  canTag = false,
   emptyAction,
   emptyState,
   expectedCount,
@@ -103,8 +93,8 @@ export function ContentList({
   onPreview?: (material: TeamMaterialSummary) => void;
   /** Per-row file actions; absent when the member may do nothing (011, FR-025). */
   actions?: RowActionsProps;
-  /** Present only for the space's owner (011). */
-  tagging?: TaggingProps;
+  /** Whoever may edit may put tags on, from the row itself (081). */
+  canTag?: boolean;
   /**
    * The control that fills an empty folder — the shell's own Add files, since
    * that is where the file input lives. Absent for a member who may not upload,
@@ -271,7 +261,7 @@ export function ContentList({
                 onOpenFolder={openFolder}
                 onPreview={onPreview}
                 actions={actions}
-                tagging={tagging}
+                canTag={canTag}
                 companions={companionCounts?.get(row.id) ?? 0}
                 companionsOpen={openedCompanions?.has(row.id) ?? false}
                 onToggleCompanions={onToggleCompanions}
@@ -315,7 +305,7 @@ function Row({
   onOpenFolder,
   onPreview,
   actions,
-  tagging,
+  canTag = false,
   drag,
   dropTarget,
   companions = 0,
@@ -344,7 +334,7 @@ function Row({
   onOpenFolder: (folderId: string) => void;
   onPreview?: (material: TeamMaterialSummary) => void;
   actions?: RowActionsProps;
-  tagging?: TaggingProps;
+  canTag?: boolean;
   /** Its own companions, folded away (024, US25), and whether this row is one of them. */
   companions?: number;
   companionsOpen?: boolean;
@@ -462,15 +452,9 @@ function Row({
           {/* A double press reaches the row's own, which opens. */}
           {row.name}
         </Button>
-        {/* The colour mark belongs to the file, so it follows the file's name,
-            as Finder's does (the owner, 024). Beside the size it read as part of
-            the size. */}
-        <TagDot
-          color={row.tagColor ?? null}
-          name={row.name}
-          canTag={Boolean(tagging)}
-          onChange={color => tagging?.onSetTag(row, color)}
-        />
+        {/* Its tags follow the name (081), where the colour dot was: one line, so a long
+            list keeps one row height. */}
+        <MaterialTags teamId={row.teamId} material={row} labels={row.labels} canEdit={canTag} />
         {/* A fact about the kind, not about this file: an icon that says it on
             hover and focus, rather than a second line under every such row. */}
         {reason && <KindNote text={t(reason)} />}

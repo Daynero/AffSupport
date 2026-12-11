@@ -30,6 +30,7 @@ import {
   TaskAttachmentPicker,
   type TaskAttachmentPickerClient
 } from '../tasks/TaskAttachmentPicker';
+import { MaterialTagChips } from '../labels/MaterialTagChips';
 
 export type RestitchSourcePoolClient = Pick<TaskAttachmentPickerClient, 'listMaterials'> &
   Partial<Pick<TaskAttachmentPickerClient, 'searchCatalog'>>;
@@ -178,6 +179,9 @@ export function RestitchSourcePool({
                 <span className="team-restitch-tile-name" title={source.name}>
                   {source.name}
                 </span>
+                {source.materialId && (
+                  <MaterialTagChips teamId={teamId} materialId={source.materialId} limit={1} />
+                )}
                 {reason ? (
                   <Badge color="warning" variant="soft">
                     {t(reason)}

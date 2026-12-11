@@ -901,6 +901,28 @@ function builder(): unknown {
   });
 }
 
+/** The material tag links (081), answered from the rows' own `labels`. */
+function materialLabelLinks() {
+  let asked: readonly string[] | null = null;
+  const query = {
+    select: () => query,
+    eq: () => query,
+    in: (_column: string, ids: readonly string[]) => {
+      asked = ids;
+      return query;
+    },
+    then: (resolve: (value: Result) => unknown) => {
+      const data = ROOT_ROWS.flatMap(item =>
+        asked && !asked.includes(item.id)
+          ? []
+          : (item.labels ?? []).map(label => ({ material_id: item.id, label_id: label }))
+      );
+      return Promise.resolve({ data, error: null }).then(resolve);
+    }
+  };
+  return query;
+}
+
 function channel() {
   const self: Record<string, unknown> = {};
   self.on = () => self;
@@ -938,7 +960,8 @@ export function createMockSupabaseClient(): unknown {
         throwOnError: () => answer
       });
     },
-    from: () => builder(),
+    from: (table: string) =>
+      table === 'team_material_label_links' ? materialLabelLinks() : builder(),
     functions: { invoke: async () => ({ data: null, error: null }) },
     storage: {
       from: () => ({

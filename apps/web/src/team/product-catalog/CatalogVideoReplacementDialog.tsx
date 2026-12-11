@@ -17,6 +17,7 @@ import { teamErrorMessageFor } from '../errors';
 import { withReadDeadline } from '../readCoordinator';
 import { useVisibleSerialRead } from '../catalog/useVisibleSerialRead';
 import { beginCatalogUiFlow, type CatalogUiFlow } from '../catalog-updater/analytics';
+import { MaterialTagChips } from '../labels/MaterialTagChips';
 
 export interface CatalogVideoReplacementDialogProps {
   teamId: string;
@@ -324,6 +325,7 @@ function Session({
             <div>
               <span className="text-caption text-muted">{t('catalogReplaceVideoCurrent')}</span>
               <p className="break-words">{context.currentVideoName}</p>
+              <MaterialTagChips teamId={teamId} materialId={context.currentVideoId} />
             </div>
             {context.blockedReason ? (
               <p role="status">
@@ -357,6 +359,13 @@ function Session({
                   )}
                   onAdd={items => setSelected(items[0] ?? null)}
                 />
+                {selected && (
+                  <MaterialTagChips
+                    teamId={teamId}
+                    materialId={selected.id}
+                    labels={selected.labels}
+                  />
+                )}
                 <Checkbox
                   checked={move}
                   disabled={busy || disabled}

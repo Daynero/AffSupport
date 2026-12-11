@@ -44,7 +44,13 @@ export interface PaletteSources {
 }
 
 interface Small {
-  folders: Array<{ id: string; driveFileId: string; parentFolderId: string | null; name: string }>;
+  folders: Array<{
+    id: string;
+    driveFileId: string;
+    parentFolderId: string | null;
+    name: string;
+    labels?: readonly string[];
+  }>;
   tasks: Array<{ id: string; title: string; note: string | null; status: TeamTaskStatus }>;
   accounts: Array<{ id: string; name: string }>;
 }
@@ -135,7 +141,8 @@ export function usePaletteResults(
           id: node.id,
           driveFileId: node.driveFileId,
           parentFolderId: node.parentFolderId,
-          name: node.name
+          name: node.name,
+          labels: node.labels
         })),
         tasks: tasks.map(task => ({
           id: task.id,
@@ -181,6 +188,11 @@ export function usePaletteResults(
                 id: `material:${item.id}`,
                 kind: 'material' as const,
                 name: item.name,
+                tagged: {
+                  teamId: at.current.teamId,
+                  materialId: item.id,
+                  labels: item.labels
+                },
                 facts: {
                   // The folder first: it is what tells same-named files apart (024).
                   path: folderPathLabel(
@@ -241,6 +253,9 @@ export function usePaletteResults(
           kind: entry.kind,
           recent: true,
           name: entry.name,
+          ...(entry.kind === 'material' || entry.kind === 'folder'
+            ? { tagged: { teamId, materialId: entry.id } }
+            : {}),
           ...(entry.kind === 'material'
             ? {
                 facts: {
@@ -294,6 +309,7 @@ export function usePaletteResults(
       id: `folder:${folder.id}`,
       kind: 'folder' as const,
       name: folder.name,
+      tagged: { teamId, materialId: folder.id, labels: folder.labels },
       // Where it is (owner, 2026-12-05): six «vid» folders read the same without their parents.
       hint: folderPathLabel(
         folder.parentFolderId,

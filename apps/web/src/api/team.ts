@@ -115,8 +115,6 @@ import {
   isThumbnailSession,
   isTeamDriveSelection,
   isTeamFolderNode,
-  isTeamMaterialTagColor,
-  type TeamMaterialTagColor,
   type FolderPage,
   type FolderPageCursor,
   type StorageHealth,
@@ -4731,33 +4729,6 @@ export const teamApi = {
     if (!isFolderPage(data)) throw new TeamApiError('INVALID_RESPONSE', false);
     if (isR2Space(teamId)) rememberR2Rows(teamId, data.rows, input.parentFolderId);
     return data;
-  },
-
-  /**
-   * The file's tag — one of the seven colours, or null to take it off. Refused
-   * for anyone but the space's owner, in the database rather than here.
-   */
-  async setMaterialTag(input: {
-    teamId: string;
-    materialId: string;
-    color: TeamMaterialTagColor | null;
-  }): Promise<TeamMaterialTagColor | null> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('set_team_material_tag', {
-        p_team: input.teamId,
-        p_material: input.materialId,
-        p_color: input.color
-      })
-    );
-    throwRpc(error);
-    if (typeof data !== 'object' || data === null) {
-      throw new TeamApiError('INVALID_RESPONSE', false);
-    }
-    const { tagColor } = data as { tagColor?: unknown };
-    if (tagColor !== null && !isTeamMaterialTagColor(tagColor)) {
-      throw new TeamApiError('INVALID_RESPONSE', false);
-    }
-    return tagColor;
   },
 
   async listDriveSelections(teamId: string): Promise<TeamDriveSelection[]> {

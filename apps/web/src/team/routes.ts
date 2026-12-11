@@ -156,6 +156,8 @@ const KINDS_PARAM = 'k';
 function readFilters(params: URLSearchParams): CatalogSearchFilters {
   const raw: Record<string, string[]> = {};
   for (const key of CATALOG_FILTER_KEYS) {
+    // The colour filter is gone (081): an old link must not narrow with nothing to show for it.
+    if (key === 'marker') continue;
     const values = params.getAll(FILTER_PARAM[key]).filter(value => value.length > 0);
     if (values.length > 0) raw[key] = values;
   }

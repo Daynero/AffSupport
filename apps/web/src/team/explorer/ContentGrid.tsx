@@ -49,8 +49,7 @@ import type { Modifiers } from './selectionGestures';
 import { RowActions, type RowActionsProps } from './RowActions';
 import { useExplorer } from './ExplorerProvider';
 import { MorePages } from './MorePages';
-import { TagDot } from './TagDot';
-import type { TaggingProps } from './ContentList';
+import { MaterialTags } from '../labels/MaterialTags';
 import type { FolderPageClient, FolderPageState } from './useFolderPage';
 import { useThumbnailSession, type ThumbnailSessionClient } from './useThumbnailSession';
 import { rememberPreviewPoster } from '../preview/previewPoster';
@@ -85,7 +84,7 @@ export function ContentGrid({
   rows = page.rows,
   onPreview,
   actions,
-  tagging,
+  canTag = false,
   emptyAction,
   emptyState,
   expectedCount,
@@ -112,8 +111,8 @@ export function ContentGrid({
   rows?: readonly TeamMaterialRow[];
   onPreview?: (material: TeamMaterialSummary) => void;
   actions?: RowActionsProps;
-  /** Present only for the space's owner (011). */
-  tagging?: TaggingProps;
+  /** Whoever may edit may put tags on, from the tile itself (081). */
+  canTag?: boolean;
   /**
    * The control that fills an empty folder — the shell's own Add files, since
    * that is where the file input lives. Absent for a member who may not upload,
@@ -251,7 +250,7 @@ export function ContentGrid({
               onToggle={toggleSelected}
               onPreview={onPreview}
               actions={actions}
-              tagging={tagging}
+              canTag={canTag}
               companions={companionRows?.get(row.id) ?? NO_COMPANIONS}
               rank={
                 ranks?.known && carriesRank(row)
@@ -289,7 +288,7 @@ function Tile({
   onToggle,
   onPreview,
   actions,
-  tagging,
+  canTag = false,
   drag,
   dropTarget,
   companions = NO_COMPANIONS,
@@ -314,7 +313,7 @@ function Tile({
   onToggle: (row: TeamMaterialRow) => void;
   onPreview?: (material: TeamMaterialSummary) => void;
   actions?: RowActionsProps;
-  tagging?: TaggingProps;
+  canTag?: boolean;
   /** Its own files, listed from a badge on the picture (024, US25). */
   companions?: readonly TeamMaterialRow[];
   /** 059 — a video's league, or null where none is drawn. */
@@ -513,21 +512,10 @@ function Tile({
         <span className="team-explorer-tile-name">{row.name}</span>
         {/* One quiet line under the name, as Drive and Frame.io draw it (024):
             the picture already says "image" or "video", so the kind is named
-            only where there is no picture; then size and date. The colour tag
-            shows when there is one — setting it is in the menu. */}
+            only where there is no picture; then size and date. Tags, when there
+            are some, take their own line above it (081). */}
         <span className="team-explorer-tile-meta">
-          {/* A tile with no mark had no dot at all, so the only way to put one on was the row
-              menu — while the tile beside it, already marked, offered the colours on a press.
-              The empty ring is drawn for whoever may tag and shows itself on hover, as the
-              list's does. */}
-          {(row.tagColor || tagging) && row.kind !== 'folder' && (
-            <TagDot
-              color={row.tagColor ?? null}
-              name={row.name}
-              canTag={Boolean(tagging)}
-              onChange={color => tagging?.onSetTag(row, color)}
-            />
-          )}
+          <MaterialTags teamId={row.teamId} material={row} labels={row.labels} canEdit={canTag} />
           {row.kind !== 'folder' && <QueueMark id={row.id} />}
           <span className="team-explorer-tile-facts">
             {[
