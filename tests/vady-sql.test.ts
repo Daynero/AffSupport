@@ -2192,7 +2192,9 @@ describe('20261231923000–927000 the watchdog classes', () => {
             await attempt(
               cats[name],
               teams.slots,
-              raw(`now() + interval '30 minutes' - interval '${2 * k} hours' + interval '1 minute'`),
+              raw(
+                `now() + interval '30 minutes' - interval '${2 * k} hours' + interval '1 minute'`
+              ),
               'success'
             );
           await attempt(cats[name], teams.slots, ago(started), 'running', {
