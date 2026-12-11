@@ -260,8 +260,10 @@ byte-identical `package-lock.json` (no `npm ci`), and rewrites the workspace
 links to point inside the new tree. `--repair <worktree>` fixes an existing
 one. `scripts/lib/assert-own-node-modules.mjs` fails fast on a foreign
 `node_modules` in `verify`, `beta:up`, the release preflight and `heavy.sh`;
-bypass a false alarm with `SOTY_SKIP_NM_GUARD=1` (`HEAVY_SKIP_NM_GUARD=1` for
-`heavy.sh`).
+bypass a false alarm only with `SOTY_SKIP_NM_GUARD=1` and a non-empty
+`SOTY_SKIP_NM_GUARD_REASON` (`HEAVY_SKIP_NM_GUARD[_REASON]` for `heavy.sh`);
+without a reason it is refused, and every use is logged to
+`perf-team/nm-guard-bypass.log`.
 
 ## Soty development builds
 

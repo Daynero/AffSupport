@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { dependencyClosure, findDependencyDonor, mainCheckout } from './adapters/git-worktree.mjs';
 import { activeReleaseMode } from './release-mode.mjs';
 import { processExists } from './supervisor.mjs';
-import { findNodeModulesProblems, nodeModulesGuardMessage } from '../assert-own-node-modules.mjs';
+import { allowBypass, findNodeModulesProblems, nodeModulesGuardMessage } from '../assert-own-node-modules.mjs';
 
 const exec = promisify(execFile);
 
@@ -496,7 +496,8 @@ export async function inspectReleaseEnvironment({ cwd, sourceSha, runId, runnerR
   }
   checks.push(
     await timed('own-node-modules', async () => {
-      const problems = process.env.SOTY_SKIP_NM_GUARD === '1' ? [] : findNodeModulesProblems(cwd);
+      const found = findNodeModulesProblems(cwd);
+      const problems = found.length > 0 && allowBypass(env, cwd, 'release preflight') ? [] : found;
       return problems.length === 0
         ? pass('own-node-modules', 'node_modules is this worktree\'s own.')
         : refuse('own-node-modules', nodeModulesGuardMessage(cwd, problems), `node scripts/worktree-new.mjs --repair "${cwd}"`);
