@@ -1,5 +1,5 @@
 begin;
-select plan(6);
+select plan(7);
 
 -- Production 2026-11-30: a cancelled round left the catalog's publication 'held', and every later
 -- round copied it, so its videos were never published and the round never closed.
@@ -82,8 +82,11 @@ select is((select mode from private.catalog_video_publication_policies where cat
 create temporary table u as select pg_temp.catalog('chosen') id;
 select pg_temp.hold((select id from u),gen_random_uuid());
 create temporary table b1 as select pg_temp.open_round((select id from u)) id;
-select pg_temp.adopt((select id from u),(select id from b1));
-select is(pg_temp.mode((select id from b1)),'held','a hold chosen in the publication dialog is kept');
+-- 20261231934000: such a round is not re-stitched — its videos would never be published. It keeps
+-- the previous video and the person's hold stays as it is (no request copies or overwrites it).
+select is(pg_temp.adopt((select id from u),(select id from b1))->>'failureCode','PUBLICATION_HELD','a round under a hold chosen in the publication dialog does not re-stitch');
+select ok((select mode from private.catalog_video_publication_policies where catalog_material_id=(select id from u))='held'
+ and not exists(select 1 from private.catalog_updater_variant_requests q where q.attempt_id=(select id from b1)),'a hold chosen in the publication dialog is kept');
 
 -- 3. A hold left by cancelling the catalog's first videos (production 2026-12-04) does not hold
 --    the update the person runs next.

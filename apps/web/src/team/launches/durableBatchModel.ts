@@ -1,7 +1,8 @@
-import type {
-  DurableLaunchBatch,
-  DurableLaunchBatchItem,
-  LaunchSummary
+import {
+  LAUNCH_POOL_WAIT_CODES,
+  type DurableLaunchBatch,
+  type DurableLaunchBatchItem,
+  type LaunchSummary
 } from '@video-compressor/shared';
 import { launchCardState, type LaunchCardState } from './launchPresentation.js';
 
@@ -30,7 +31,9 @@ export function durableItemPending(item: DurableLaunchBatchItem): boolean {
       'GROUP_RECONCILING',
       'LEASE_MISMATCH',
       'UNKNOWN',
-      'PROCESS_RESULT_UNCERTAIN'
+      'PROCESS_RESULT_UNCERTAIN',
+      // Waits for the picture pool and is taken up again by the server (20261231949100).
+      ...LAUNCH_POOL_WAIT_CODES
     ].includes(g.errorCode ?? 'UNKNOWN');
   if (g.state === 'succeeded')
     return Boolean(g.videoGeneration && !['ready', 'canceled'].includes(g.videoGeneration.state));

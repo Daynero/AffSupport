@@ -21,6 +21,7 @@ import {
 import { formatDate } from '../../format';
 import { KindIcon } from '../explorer/KindIcon';
 import {
+  Badge,
   Button,
   ConfirmDialog,
   EmptyState,
@@ -50,12 +51,15 @@ export interface TrashViewClient {
    * items named (owner, 2026-12-04: one file, not only the whole bin).
    */
   emptyTrash?: (teamId: string, materialIds?: readonly string[]) => Promise<unknown>;
+  /** Rows whose catalog's schedule is on hold while they are here; it resumes when they return. */
+  listCatalogScheduleHolds?: (input: { teamId: string; signal?: AbortSignal }) => Promise<string[]>;
 }
 
 const defaultClient: TrashViewClient = {
   listTrashedMaterials: input => teamApi.listTrashedMaterials(input),
   restoreMaterial: input => teamApi.restoreMaterial(input),
-  emptyTrash: (teamId, materialIds) => spaceStorageApi.emptyTrash(teamId, materialIds)
+  emptyTrash: (teamId, materialIds) => spaceStorageApi.emptyTrash(teamId, materialIds),
+  listCatalogScheduleHolds: input => teamApi.listCatalogScheduleHolds(input)
 };
 const PAGE_SIZE = 50;
 
@@ -177,6 +181,20 @@ function TrashViewScope({
       active = false;
     };
   }, [load, owner]);
+
+  // Which rows hold a catalog's schedule. A note on the row, never a reason for the list to fail.
+  const [scheduleHolds, setScheduleHolds] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const read = client.listCatalogScheduleHolds;
+    if (!read) return;
+    const controller = new AbortController();
+    void read({ teamId, signal: controller.signal })
+      .then(ids => {
+        if (!controller.signal.aborted && owner.current()) setScheduleHolds(new Set(ids));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [client, teamId, owner]);
 
   const requestPage = (before: string | null, beforeId: string | null = null) => {
     if (!owner.current() || morePending.current) return;
@@ -392,6 +410,14 @@ function TrashViewScope({
               </TableCell>
               <TableCell className="team-explorer-row-name" title={item.name}>
                 {item.name}
+                {scheduleHolds.has(item.id) && (
+                  <>
+                    {' '}
+                    <Badge color="warning" size="xs">
+                      {t('teamTrashSchedulePaused')}
+                    </Badge>
+                  </>
+                )}
               </TableCell>
               <TableCell className="team-explorer-row-date" title={item.parentPathHint ?? ''}>
                 {item.parentPathHint ?? formatDate(item.trashedAt, language)}

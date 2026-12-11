@@ -312,7 +312,7 @@ describe('durable weekly replacement', () => {
     }
   });
 
-  it('dispatches independently of catalog items and executes before the Drive OAuth gate', () => {
+  it('wakes the worker independently of catalog items, and the retired tick stays out of its entry', () => {
     const migration = readFileSync(
       'supabase/migrations/20261206160000_catalog_text_schedule.sql',
       'utf8'
@@ -320,9 +320,13 @@ describe('durable weekly replacement', () => {
     expect(migration).toContain(
       'launch_work_due boolean := private.catalog_text_schedule_due() or'
     );
+    // Spec 055 (research.md) retired the background text-generation invocation, and the worker's
+    // entry no longer runs this tick. The old assertion, `indexOf(tick) < indexOf(gate)`, held only
+    // because both were -1 or the gate was found; once the gate moved into `readDriveAccess` it
+    // read -1 < -1. What stays true: the tick stays out of the entry (a hidden schedule must not
+    // regenerate texts), and the gate the entry reads is still there.
     const entry = readFileSync('supabase/functions/catalog-updater/index.ts', 'utf8');
-    expect(entry.indexOf('await runCatalogTextScheduleTickSafely')).toBeLessThan(
-      entry.indexOf('requireDriveOAuthGate(signals')
-    );
+    expect(entry).not.toContain('runCatalogTextScheduleTick');
+    expect(entry).toContain('readDriveAccess(');
   });
 });

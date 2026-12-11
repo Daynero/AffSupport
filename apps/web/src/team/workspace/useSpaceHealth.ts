@@ -2,6 +2,7 @@ import { useAgentMode, type AgentMode } from '../../lib/agent-mode';
 import { useEffect, useState } from 'react';
 import type { StorageHealth } from '@video-compressor/shared';
 import { useOptionalAgent, type Availability } from '../../AgentContext';
+import type { BackgroundRecoveryStatus } from '../../api/recovery';
 import type { CatalogUpdaterState } from '../../api/team';
 import type { ConnectionState } from '../../connection';
 import { useOptionalWorkspaceOperations } from '../explorer/WorkspaceOperationsProvider';
@@ -47,7 +48,7 @@ export interface SpaceHealthInput {
   /** `null` outside the agent's provider (a test, a page with no local app). */
   agent: { connection: ConnectionState; availability: Availability; mode: AgentMode } | null;
   realtime: { state: TeamRealtimeState; graceElapsed: boolean };
-  work: { batchRunning: boolean; sessionOnly: boolean };
+  work: { batchRunning: boolean; sessionOnly: boolean; backgroundBlocked?: boolean };
   updater: CatalogUpdaterState | null;
 }
 
@@ -101,16 +102,42 @@ export function realtimeTone(realtime: SpaceHealthInput['realtime']): HealthTone
 
 /** The same reading as `CatalogUpdaterChip`: a waiting schedule is fine, a run is work. */
 export function updaterTone(state: CatalogUpdaterState | null): HealthTone {
+  if (state?.restitchBlockedCode) return 'attention';
   if (!state || (state.state !== 'running' && !state.activeCount)) return 'ok';
-  if (state.failingCount > 0 || state.restitchBlockedCode) return 'attention';
+  if (state.failingCount > 0) return 'attention';
   const oneOff = state.state === 'stopped' || state.nextRunAt === null;
   if ((state.activeCount ?? 0) > 0 || oneOff) return 'busy';
   return 'ok';
 }
 
 export function workTone(work: SpaceHealthInput['work']): HealthTone {
-  if (work.sessionOnly) return 'attention';
+  if (work.sessionOnly || work.backgroundBlocked) return 'attention';
   return work.batchRunning ? 'busy' : 'ok';
+}
+
+/**
+ * Whether the space's background work is stuck on a person: Soty too old (`update`), or setup
+ * refused / blocked (`setup`). The banner and the health panel read the same answer.
+ */
+export function backgroundIssue(
+  status: BackgroundRecoveryStatus | null,
+  errorCode: string | null
+): 'update' | 'setup' | null {
+  if (errorCode === 'AGENT_UPDATE_REQUIRED') return 'update';
+  if (errorCode || status?.automaticSetup === 'blocked') return 'setup';
+  return null;
+}
+
+/**
+ * Setting up again helps when the setup was lost or the page is in a wrong state; a revoked
+ * permission is the person's to restore, so it gets no repair button.
+ */
+export function canRepairBackground(
+  status: BackgroundRecoveryStatus | null,
+  errorCode: string | null
+): boolean {
+  if (errorCode) return errorCode !== 'PERMISSION_DENIED' && errorCode !== 'AGENT_UPDATE_REQUIRED';
+  return status?.automaticSetup === 'blocked' && status.reason === 'needs_agent_setup';
 }
 
 export function summarizeSpaceHealth(input: SpaceHealthInput): SpaceHealth {
@@ -164,11 +191,13 @@ export function storageStale(staleSince: number | null, now = Date.now()): boole
 export function useSpaceHealth({
   storage,
   staleSince,
-  updater
+  updater,
+  background
 }: {
   storage: StorageHealth | null;
   staleSince: number | null;
   updater: CatalogUpdaterState | null;
+  background?: { status: BackgroundRecoveryStatus | null; errorCode: string | null };
 }): SpaceHealth & { realtimeGraceElapsed: boolean } {
   const { realtimeState } = useTeam();
   const graceElapsed = useRealtimeGrace(realtimeState);
@@ -188,7 +217,10 @@ export function useSpaceHealth({
     realtime: { state: realtimeState, graceElapsed },
     work: {
       batchRunning: batch?.phase === 'running',
-      sessionOnly: Boolean(operations?.sessionOnly)
+      sessionOnly: Boolean(operations?.sessionOnly),
+      backgroundBlocked: Boolean(
+        backgroundIssue(background?.status ?? null, background?.errorCode ?? null)
+      )
     },
     updater
   });

@@ -52,6 +52,8 @@ export interface StorageMeterProps {
   level?: StorageMeterLevel;
   /** The phone's form: thinner bar, two-column legend. */
   compact?: boolean;
+  /** The summary is said beside the scale already: it stays for a reader, off the screen. */
+  summaryHidden?: boolean;
   /** The category whose list is open: its legend entry says so. */
   selected?: StorageMeterCategory | null;
   /** A category was chosen (its list opens); absent, the scale only shows. */
@@ -78,6 +80,7 @@ export function StorageMeter({
   formatShare,
   level = 'ok',
   compact = false,
+  summaryHidden = false,
   selected = null,
   onSelect,
   className
@@ -149,7 +152,9 @@ export function StorageMeter({
       data-level={level}
     >
       <div className="ui-storage-meter-heading">
-        <strong id={`${id}-summary`}>{labels.summary}</strong>
+        <strong id={`${id}-summary`} className={summaryHidden ? 'visually-hidden' : undefined}>
+          {labels.summary}
+        </strong>
         {level !== 'ok' && labels.level && (
           <span className="ui-storage-meter-level" role="status">
             {level === 'warning' ? (

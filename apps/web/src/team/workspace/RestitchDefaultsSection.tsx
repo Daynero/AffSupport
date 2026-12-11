@@ -75,8 +75,9 @@ import {
   restitchSettingsKey
 } from './restitch/restitch-settings-cache';
 import { useRestitchFolderCovers } from './restitch/useRestitchFolderCovers';
+import { useRefusedPools, type RefusedPoolsClient } from './restitch/useRefusedPools';
 
-export interface RestitchDefaultsClient {
+export interface RestitchDefaultsClient extends RefusedPoolsClient {
   getRestitchDefaults: (teamId: string) => Promise<TeamRestitchDefaults | null>;
   setRestitchDefaults: (
     teamId: string,
@@ -183,6 +184,8 @@ export function RestitchDefaultsSection({
   );
   const scope: 'owner' | 'self' = isOwner || useOwner ? 'owner' : 'self';
   const poolsEditable = editable && (isOwner || !useOwner) && !saving;
+  // A pool whose every picture Soty on this computer refused gives no video (20261231943000).
+  const refusedPools = useRefusedPools(teamId, scope, listing, connected, client);
 
   /** What this person edits: the space's row when the space's answer is theirs, else their own. */
   const settingsFor = useCallback(
@@ -695,6 +698,7 @@ export function RestitchDefaultsSection({
             thumbnailFor={thumbnails ? thumbnailFor : undefined}
             folderCoverFor={folderCovers ? folderCoverFor : undefined}
             storage={activeTeam?.storageBackend}
+            allRefused={refusedPools.has(slot)}
             loading={!loaded}
           />
         ))}

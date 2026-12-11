@@ -47,7 +47,7 @@ beforeEach(() => {
   m.change.mockReset().mockResolvedValue({ ...snapshot, revision: 1 });
   m.verify.mockReset();
   m.readVerify.mockReset().mockResolvedValue(null);
-  m.save.mockReset().mockResolvedValue({ ...snapshot, revision: 1, mode: 'held' });
+  m.save.mockReset().mockResolvedValue({ ...snapshot, revision: 1 });
 });
 afterEach(() => {
   cleanup();
@@ -64,11 +64,32 @@ const view = (close = vi.fn()) => ({
     />
   )
 });
-it('holds an existing publication explicitly without requesting immediate publication', async () => {
-  const h = view();
+const held = { ...snapshot, mode: 'held', job: null };
+// Production 2026-12-10 (ETH): «Зберегти» with the switch off wrote `held`, and the catalog's
+// link stood still for ten days with nothing on screen saying so.
+it('has nothing to save while the switch is off over an immediate link', async () => {
+  view();
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false)
+    expect(screen.getByRole('switch', { name: 'Schedule the video link' })).toHaveProperty(
+      'disabled',
+      false
+    )
   );
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+  expect(screen.queryByText('Video publication is paused.')).toBeNull();
+});
+it('saves the switch turned off as an immediate link, never as held', async () => {
+  m.read.mockResolvedValue({
+    ...snapshot,
+    mode: 'scheduled',
+    dueAt: '2026-11-09T10:00:00Z',
+    timeZone: 'Europe/Kyiv'
+  });
+  m.save.mockResolvedValue({ ...snapshot, revision: 1 });
+  const h = view();
+  const toggle = await screen.findByRole('switch', { name: 'Schedule the video link' });
+  await waitFor(() => expect(toggle).toHaveProperty('checked', true));
+  await userEvent.click(toggle);
   await userEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Publication settings saved.')).toBeTruthy();
   expect(h.close).not.toHaveBeenCalled();
@@ -76,13 +97,42 @@ it('holds an existing publication explicitly without requesting immediate public
     team,
     expect.objectContaining({
       expectedRevision: 0,
-      publication: { mode: 'held' },
+      publication: { mode: 'immediate' },
       target: snapshot.target
     }),
     expect.any(Object)
   );
 });
+it('says a held link is paused and resumes it as an immediate link', async () => {
+  m.read.mockResolvedValue(held);
+  view();
+  expect(await screen.findByText('Video publication is paused.')).toBeTruthy();
+  // The way back sits inside the notice's frame (10.12: it hung out under the yellow plate).
+  const resume = screen.getByRole('button', { name: 'Resume publication' });
+  expect(resume.closest('.catalog-publication-held')?.getAttribute('role')).toBe('status');
+  // One way back, not two buttons that do the same.
+  expect(screen.queryByRole('button', { name: 'Request publication now' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Resume publication' }));
+  await waitFor(() =>
+    expect(m.change).toHaveBeenCalledWith(
+      team,
+      expect.objectContaining({ catalogId: catalog, expectedRevision: 0, action: 'add_now' }),
+      expect.any(Object)
+    )
+  );
+  expect(m.save).not.toHaveBeenCalled();
+});
+it('offers no way back for a held link with nothing left to publish', async () => {
+  m.read.mockResolvedValue({
+    ...held,
+    targetObservation: { basis: 'indexed', state: 'unavailable' }
+  });
+  view();
+  expect(await screen.findByText('Video publication is paused.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Resume publication' })).toBeNull();
+});
 it('retains a lost save identity across reopen and checks only that original command', async () => {
+  m.read.mockResolvedValue(held);
   m.save.mockRejectedValueOnce(Error('TEAM_TRANSPORT_UNAVAILABLE'));
   const h = view();
   await waitFor(() =>
@@ -101,6 +151,7 @@ it('retains a lost save identity across reopen and checks only that original com
   expect(await screen.findByText(/save result is not confirmed/)).toBeTruthy();
 });
 it('suppresses old save feedback after the actor changes', async () => {
+  m.read.mockResolvedValue(held);
   let finish!: (value: unknown) => void;
   m.save.mockImplementationOnce(
     () =>
@@ -121,6 +172,7 @@ it('suppresses old save feedback after the actor changes', async () => {
 });
 
 it('does not strand a definite validation refusal as an unknown mutation', async () => {
+  m.read.mockResolvedValue(held);
   m.save.mockRejectedValueOnce(Object.assign(Error('INVALID_INPUT'), { code: 'INVALID_INPUT' }));
   view();
   await waitFor(() =>

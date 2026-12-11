@@ -10,6 +10,7 @@ import { privateCacheActor, privateCacheActorEpoch } from '../private-cache-scop
 import { createReadCoordinator, withReadDeadline } from '../readCoordinator.js';
 import { durableBatchPending, mergeDurableBatch } from './durableBatchModel.js';
 import { launchBatchAdmission, launchObservedGeneration } from './analytics.js';
+import { personalCatalogTemplateOf } from '../product-catalog/catalogPreferences.js';
 
 type Cursor = { createdAt: string; id: string };
 type Outbox = { command: LaunchBatchCommand | null; cancellations: Record<string, string> };
@@ -21,7 +22,15 @@ function readOutbox(key: string, teamId: string, actorId: string): Outbox {
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== 'object' || !('command' in value) || !('cancellations' in value))
       return emptyOutbox();
-    const command = parseLaunchBatchCommand(value.command);
+    const parsed = parseLaunchBatchCommand(value.command);
+    // A batch made with the own catalog name template is sent with it again (1.8.2).
+    const template =
+      parsed && value.command && typeof value.command === 'object'
+        ? personalCatalogTemplateOf(
+            (value.command as { catalogNameTemplate?: unknown }).catalogNameTemplate
+          )
+        : null;
+    const command = parsed && template ? { ...parsed, catalogNameTemplate: template } : parsed;
     const cancellations: Record<string, string> = {};
     if (value.cancellations && typeof value.cancellations === 'object')
       for (const [batch, cancel] of Object.entries(value.cancellations).slice(0, 20))

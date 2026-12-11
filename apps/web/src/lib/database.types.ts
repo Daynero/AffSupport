@@ -8383,6 +8383,21 @@ export type GeneratedDatabase = {
           user_id: string;
         }[];
       };
+      admin_list_storage_r2_pilots_v2: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          added_at: string | null;
+          email: string;
+          largest_space_bytes: string;
+          max_space_bytes: string;
+          max_spaces: number;
+          owned_spaces: number;
+          pilot: boolean;
+          registered_at: string | null;
+          used_bytes: string;
+          user_id: string;
+        }[];
+      };
       admin_list_tariff_plans: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_list_tariff_seats: { Args: { p_team: string }; Returns: Json };
       admin_list_team_workspace_waitlist: {
@@ -8460,6 +8475,10 @@ export type GeneratedDatabase = {
       admin_set_account_status: {
         Args: { p_account_status: string; p_user_id: string };
         Returns: boolean;
+      };
+      admin_set_storage_r2_pilot: {
+        Args: { p_max_bytes: number; p_max_spaces: number; p_user_id: string };
+        Returns: string;
       };
       admin_set_tariff_settings: {
         Args: {
@@ -9009,6 +9028,10 @@ export type GeneratedDatabase = {
       get_launch_archive_warning: { Args: { p_launch: string; p_team: string }; Returns: Json };
       get_launch_assignment: { Args: { p_launch: string; p_team: string }; Returns: Json };
       get_launch_assignment_mutation: { Args: { p_key: string; p_team: string }; Returns: Json };
+      get_launch_draft_other_writers: {
+        Args: { p_after_version: string; p_launch: string; p_team: string };
+        Returns: Json;
+      };
       get_launch_batch: { Args: { p_key: string; p_team: string }; Returns: Json };
       get_launch_before_catalog_video: {
         Args: { p_launch: string; p_revision?: string; p_team: string };
@@ -9033,6 +9056,15 @@ export type GeneratedDatabase = {
         Returns: Json;
       };
       cancel_quick_catalog_row: {
+        Args: {
+          p_team: string;
+          p_attempt_key: string;
+          p_ordinal: number;
+          p_expected_actor: string;
+        };
+        Returns: Json;
+      };
+      retry_quick_catalog_row: {
         Args: {
           p_team: string;
           p_attempt_key: string;
@@ -9596,6 +9628,16 @@ export type GeneratedDatabase = {
       list_team_bulk_trash: { Args: { p_team: string }; Returns: Json };
       list_team_catalog_manager_snapshot: { Args: { p_team: string }; Returns: Json };
       list_team_catalog_progress_identity: { Args: { p_team: string }; Returns: Json };
+      list_team_catalog_schedule_holds: {
+        Args: { p_team: string };
+        Returns: {
+          catalog_material_id: string;
+          held_at: string;
+          material_id: string;
+          reason: string;
+          update_interval: string;
+        }[];
+      };
       list_team_catalog_update_attempts: {
         Args: { p_catalog: string; p_limit?: number; p_team: string };
         Returns: {
@@ -10089,6 +10131,10 @@ export type GeneratedDatabase = {
       };
       reset_share_preference: { Args: { p_team: string }; Returns: boolean };
       resolve_launch_selection: { Args: { p_config: Json; p_team: string }; Returns: Json };
+      restitch_pool_refused: {
+        Args: { p_refused: Json; p_scope: string; p_slot: string; p_team: string };
+        Returns: Json;
+      };
       resume_team_catalog_updater: { Args: { p_team: string }; Returns: boolean };
       retire_team_recovery_installation: { Args: { p_installation: string }; Returns: number };
       retire_team_recovery_installation_observed: {

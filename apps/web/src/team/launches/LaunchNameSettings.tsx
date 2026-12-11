@@ -25,12 +25,19 @@ import {
   IconButton,
   Input,
   Modal,
+  SegmentedControl,
   Tabs
 } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { teamErrorCodeOf, teamErrorMessageFor } from '../errors';
 import { catalogVariantAfterMarker, catalogVariantMisplaced } from './catalogNamePreview';
 import { LaunchNameTemplateText, literalBlocks } from './LaunchNameTemplateText';
+import {
+  catalogPreferenceKey,
+  readPersonalCatalogTemplate,
+  savePersonalCatalogTemplate,
+  type PersonalCatalogTemplate
+} from '../product-catalog/catalogPreferences';
 
 type Templates = NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>;
 type Draft = Pick<Templates, 'campaign' | 'catalog'> & { version: string | null };
@@ -707,6 +714,19 @@ export function LaunchNameSettings({
   /** What the last failure interrupted, so Retry repeats that and not something else. */
   const [failed, setFailed] = useState<'load' | 'save' | null>(null);
   const request = useRef<{ payload: string; key: string } | null>(null);
+  /*
+   * The catalog name has two templates (1.8.2 feedback: in a team everyone wanted their own):
+   * the space's, the shared standard its manager edits as before, and this person's own, kept
+   * in this browser and laid over it. «Моя» edits the own one; «Як у просторі» drops it.
+   */
+  const personalKey = catalogPreferenceKey('name', actorId, teamId);
+  const [personalSaved, setPersonalSaved] = useState(() =>
+    readPersonalCatalogTemplate(personalKey)
+  );
+  const [personal, setPersonal] = useState<PersonalCatalogTemplate | null>(personalSaved);
+  const [catalogScope, setCatalogScope] = useState<'mine' | 'space'>(() =>
+    personalKey && (!editable || personalSaved) ? 'mine' : 'space'
+  );
   useEffect(() => {
     let active = true;
     const observation = observeLaunchDefaults('read', 'workspace_names');
@@ -742,6 +762,19 @@ export function LaunchNameSettings({
   const dirty =
     JSON.stringify([campaign, catalog]) !==
     JSON.stringify([templates?.campaign ?? null, templates?.catalog ?? null]);
+  /** What «Моя» starts from while the person has none: the space's template as saved. */
+  const personalBase = templates?.catalog ?? defaultCatalogBlocks;
+  const personalValid = personal === null || isLaunchNameTemplate(personal, CATALOG_NAME_FIELDS);
+  const personalDirty = JSON.stringify(personal) !== JSON.stringify(personalSaved);
+  const mine = catalogScope === 'mine' && personalKey !== null;
+  /** One equal to the space's is no template of one's own: it would stop following the space. */
+  const changePersonal = (blocks: LaunchNameBlock<CatalogNameField>[] | null) =>
+    setPersonal(
+      JSON.stringify(blocks ?? defaultCatalogBlocks) === JSON.stringify(personalBase)
+        ? null
+        : (blocks ?? [...defaultCatalogBlocks])
+    );
+  const shownCatalog = mine ? (personal ?? personalBase) : (catalog ?? defaultCatalogBlocks);
 
   const versionConflict = failed === 'save' && teamErrorCodeOf(error) === 'LAUNCH_VERSION_CONFLICT';
   const conflict =
@@ -749,7 +782,8 @@ export function LaunchNameSettings({
     (restoredDraft !== null && restoredDraft.version !== (templates?.version ?? null) && dirty);
   const invalid = [
     { part: t('launchNameCampaign'), reason: invalidReason(campaign) },
-    { part: t('launchNameCatalog'), reason: invalidReason(catalog) }
+    { part: t('launchNameCatalog'), reason: invalidReason(catalog) },
+    { part: t('launchNameCatalog'), reason: invalidReason(personal) }
   ].find(entry => entry.reason !== null);
   const clearDraft = () => {
     try {
@@ -816,8 +850,23 @@ export function LaunchNameSettings({
     }
   };
 
+  const spaceBlocked = !dirty || !valid || conflict;
   const save = async () => {
-    if (busy || templates === undefined || !editable || !dirty || !valid || conflict) return;
+    if (busy || templates === undefined) return;
+    const spaceChanged = editable && !spaceBlocked;
+    if (personalDirty && personalValid) {
+      savePersonalCatalogTemplate(personalKey, personal);
+      setPersonalSaved(personal);
+      if (!spaceChanged) {
+        clearDraft();
+        // The launches and quick catalogs on screen read the names again; the space's campaign
+        // template is the saved one, unchanged.
+        onApplied?.(templates?.campaign ?? null);
+        onClose();
+        return;
+      }
+    }
+    if (!spaceChanged) return;
     const payload = JSON.stringify([templates?.version, campaign, catalog]);
     if (request.current?.payload !== payload)
       request.current = { payload, key: crypto.randomUUID() };
@@ -854,9 +903,9 @@ export function LaunchNameSettings({
       size="lg"
       onClose={() => !busy && onClose()}
       footer={
-        editable && templates !== undefined ? (
+        (editable || personalKey) && templates !== undefined ? (
           <>
-            {dirty && invalid?.reason ? (
+            {(dirty || personalDirty) && invalid?.reason ? (
               <span role="status" className="mr-auto text-caption text-ink-muted">
                 {t(invalid.reason, { part: invalid.part })}
               </span>
@@ -882,7 +931,12 @@ export function LaunchNameSettings({
             </Button>
             <Button
               variant="primary"
-              disabled={busy || !dirty || !valid || conflict}
+              disabled={
+                busy ||
+                (!personalDirty && !dirty) ||
+                (personalDirty && !personalValid) ||
+                (dirty && (!editable || !valid || conflict))
+              }
               onClick={() => void save()}
             >
               {t('launchNameApply')}
@@ -970,7 +1024,32 @@ export function LaunchNameSettings({
               aria-label={t('launchNameCatalog')}
               hidden={templateTab !== 'catalog'}
             >
-              {!(catalog ?? defaultCatalogBlocks).some(
+              {personalKey && (
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <SegmentedControl
+                    size="sm"
+                    label={t('launchNameCatalog')}
+                    value={mine ? 'mine' : 'space'}
+                    disabled={busy}
+                    options={[
+                      { value: 'mine', label: t('launchNameCatalogMine') },
+                      { value: 'space', label: t('launchNameCatalogSpace') }
+                    ]}
+                    onChange={setCatalogScope}
+                  />
+                  {mine && personal && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => setPersonal(null)}
+                    >
+                      {t('launchNameCatalogAsSpace')}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {!shownCatalog.some(
                 block => block.kind === 'field' && block.field === 'creative'
               ) && (
                 // Names are free text, so nothing breaks — but every catalog would be called
@@ -979,26 +1058,24 @@ export function LaunchNameSettings({
                   {t('launchNameCatalogWithoutCreative')}
                 </Alert>
               )}
-              {catalogNumbersRunTogether(catalog ?? defaultCatalogBlocks) && (
+              {catalogNumbersRunTogether(shownCatalog) && (
                 <Alert color="warning" live="status" className="mb-3">
                   {t('launchNameCatalogNumbersRunTogether')}
                 </Alert>
               )}
-              {catalogVariantMisplaced(catalog ?? defaultCatalogBlocks) && (
+              {catalogVariantMisplaced(shownCatalog) && (
                 <Alert
                   color="warning"
                   live="status"
                   className="mb-3"
                   action={
-                    editable && !busy ? (
+                    (mine || editable) && !busy ? (
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => {
-                          updateDraft(
-                            campaign,
-                            catalogVariantAfterMarker(catalog ?? defaultCatalogBlocks)
-                          );
+                          if (mine) changePersonal(catalogVariantAfterMarker(shownCatalog));
+                          else updateDraft(campaign, catalogVariantAfterMarker(shownCatalog));
                           setVariantFixed(count => count + 1);
                         }}
                       >
@@ -1009,12 +1086,14 @@ export function LaunchNameSettings({
                 >
                   {t('launchNameCatalogVariantAfterMarker', {
                     example: catalogFileName(
-                      renderLaunchName(catalog ?? defaultCatalogBlocks, catalogExample, 512).name
+                      renderLaunchName(shownCatalog, catalogExample, 512).name
                     )
                   })}
                 </Alert>
               )}
               <TemplateEditor
+                // Each template keeps its own undo history and open block.
+                key={mine ? 'mine' : 'space'}
                 title={t('launchNameCatalog')}
                 fileName
                 onDragging={setDragging}
@@ -1031,11 +1110,15 @@ export function LaunchNameSettings({
                     : catalogExample
                 }
                 defaultBlocks={defaultCatalogBlocks}
-                blocks={catalog}
-                saved={templates?.catalog ?? null}
-                editable={editable && !busy}
+                blocks={mine ? (personal ?? templates?.catalog ?? null) : catalog}
+                saved={
+                  mine
+                    ? (personalSaved ?? templates?.catalog ?? null)
+                    : (templates?.catalog ?? null)
+                }
+                editable={(mine || editable) && !busy}
                 closeInspector={variantFixed}
-                onChange={blocks => updateDraft(campaign, blocks)}
+                onChange={blocks => (mine ? changePersonal(blocks) : updateDraft(campaign, blocks))}
               />
             </div>
           </>

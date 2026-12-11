@@ -24,6 +24,7 @@ vi.mock('../apps/web/src/auth/AuthContext', () => ({
 }));
 
 const { setPrivateCacheScope } = await import('../apps/web/src/team/private-cache-scope');
+const { rememberSpaceBackend } = await import('../apps/web/src/api/space-storage');
 const { TeamProvider } = await import('../apps/web/src/team/TeamContext');
 const { ToastProvider } = await import('../apps/web/src/components/toast');
 const { TeamApiError } = await import('../apps/web/src/api/team');
@@ -160,6 +161,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  rememberSpaceBackend(TEAM_ID, 'drive');
   vi.restoreAllMocks();
 });
 
@@ -223,3 +225,21 @@ it('applies a valid value on save', async () => {
   expect(field.value).toBe('6');
   expect(rowErrors()).toEqual([]);
 });
+
+// Owner, 2026-12-10: «Варіації відео» in the row's «…» menu was superfluous (in an R2 space it
+// failed on every catalog with «Файл змінився…»). The number of variations lives in the update
+// settings alone, in every space.
+it.each(['drive', 'r2'] as const)(
+  'offers the number of variations in the update settings only, never in the row menu (%s)',
+  async backend => {
+    rememberSpaceBackend(TEAM_ID, backend);
+    setup(1);
+    await userEvent.click(await screen.findByRole('button', { name: /^Actions (for|on) ID_4/ }));
+    const items = (await screen.findAllByRole('menuitem')).map(item => item.textContent ?? '');
+    expect(items).toContain('Configure');
+    expect(items.filter(name => name.includes('Video variations'))).toEqual([]);
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Configure' }));
+    const detail = screen.getAllByRole('dialog').at(-1)!;
+    expect(within(detail).getByRole('textbox', { name: 'Video variations' })).toBeTruthy();
+  }
+);

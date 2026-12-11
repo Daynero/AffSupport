@@ -120,3 +120,16 @@ describe('every stylesheet parses', () => {
     expect(() => postcss.parse(readFileSync(file, 'utf8'), { from: file })).not.toThrow();
   });
 });
+
+/**
+ * HeroUI's alert content slot is `height: 100%`. Inside the inventory's wrapping row that
+ * percentage resolves against the first line only, so an action that wrapped to the second
+ * line hung out under the alert's frame (the held-publication dialog, 10.12). jsdom has no
+ * layout; the declaration that prevents it is what can be pinned.
+ */
+describe('the alert', () => {
+  it('lets its words take their own height, so a wrapped action stays inside the frame', () => {
+    const rule = /^\.ui-alert-body\s*\{([^}]*)\}/m.exec(withoutComments);
+    expect(rule?.[1]).toMatch(/height:\s*auto/);
+  });
+});

@@ -68,6 +68,69 @@ describe('the trash of a space on Soty storage', () => {
   });
 });
 
+describe('a trashed table or video whose catalog was on a schedule', () => {
+  it('says on its row that the schedule is paused, and only there', async () => {
+    rememberSpaceBackend(DRIVE, 'drive');
+    const api: TrashViewClient = {
+      listTrashedMaterials: vi.fn().mockResolvedValue([
+        {
+          id: '57000000-0000-4000-8000-0000000000c1',
+          name: 'offer.mp4',
+          kind: 'file' as const,
+          trashedAt: '2026-12-09T20:01:00.000Z',
+          parentPathHint: 'Videos'
+        },
+        {
+          id: '57000000-0000-4000-8000-0000000000c2',
+          name: 'notes.txt',
+          kind: 'file' as const,
+          trashedAt: '2026-12-09T20:00:00.000Z',
+          parentPathHint: 'Videos'
+        }
+      ]),
+      restoreMaterial: vi.fn(),
+      listCatalogScheduleHolds: vi.fn().mockResolvedValue(['57000000-0000-4000-8000-0000000000c1'])
+    };
+    render(
+      <ToastProvider>
+        <TrashView teamId={DRIVE} client={api} />
+      </ToastProvider>
+    );
+    const held = (await screen.findByText('offer.mp4')).closest('tr, [role="row"]');
+    const paused = await screen.findByText(translate('en', 'teamTrashSchedulePaused'));
+    expect(held?.contains(paused)).toBe(true);
+    expect(screen.getAllByText(translate('en', 'teamTrashSchedulePaused'))).toHaveLength(1);
+    expect(api.listCatalogScheduleHolds).toHaveBeenCalledWith(
+      expect.objectContaining({ teamId: DRIVE })
+    );
+  });
+
+  it('still lists the trash when the schedule note cannot be read', async () => {
+    rememberSpaceBackend(DRIVE, 'drive');
+    const api: TrashViewClient = {
+      listTrashedMaterials: vi.fn().mockResolvedValue([
+        {
+          id: '57000000-0000-4000-8000-0000000000c1',
+          name: 'offer.mp4',
+          kind: 'file' as const,
+          trashedAt: '2026-12-09T20:01:00.000Z',
+          parentPathHint: 'Videos'
+        }
+      ]),
+      restoreMaterial: vi.fn(),
+      listCatalogScheduleHolds: vi.fn().mockRejectedValue(new Error('PGRST202'))
+    };
+    render(
+      <ToastProvider>
+        <TrashView teamId={DRIVE} client={api} />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('offer.mp4')).toBeTruthy();
+    await waitFor(() => expect(api.listCatalogScheduleHolds).toHaveBeenCalled());
+    expect(screen.queryByText(translate('en', 'teamTrashSchedulePaused'))).toBeNull();
+  });
+});
+
 describe('one item out of the trash for good (owner, 2026-12-04)', () => {
   const ITEM = '57000000-0000-4000-8000-0000000000b1';
 

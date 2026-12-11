@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CatalogUpdateAttempt, CatalogUpdateProfile } from '@video-compressor/shared';
 import { CatalogProfileEditor } from '../apps/web/src/team/catalog-updater/CatalogProfileEditor';
 import { CatalogStatusDetails } from '../apps/web/src/team/catalog-updater/CatalogStatusDetails';
@@ -209,6 +209,122 @@ it('separates the kept-video note from the confirmed changes with a space', asyn
   const reason = (await screen.findByText(/Confirmed in delivered result:/)).closest('p')!;
   expect(reason.textContent).toContain('still being prepared. Confirmed in delivered result:');
   expect(reason.textContent).not.toContain('prepared.Confirmed');
+});
+
+it('says a kept video was kept because its publication is on hold', async () => {
+  const load = vi.fn().mockResolvedValue([
+    {
+      ...attempt('partial', '2026-12-10T10:00:00Z'),
+      deliveryVerifiedAt: '2026-12-10T10:01:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: { productIds: true, videoReplaced: false, videoKeptReason: 'PUBLICATION_HELD' }
+    }
+  ]);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  const reason = (await screen.findByText(/Confirmed in delivered result:/)).closest('p')!;
+  expect(reason.textContent).toContain('video publication is on hold. Confirmed in delivered');
+  expect(reason.textContent).not.toContain('still being prepared');
+});
+
+it('says a video was not updated because the computer did not answer, with the date', async () => {
+  // Production 2026-12-10 (space ec7bc82c): the history read «Sheet updated» for two days while
+  // the computer that makes the videos was gone.
+  const load = vi.fn().mockResolvedValue([
+    {
+      ...attempt('partial', '2026-12-10T10:00:00Z'),
+      deliveryVerifiedAt: '2026-12-10T10:11:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: {
+        productIds: true,
+        videoReplaced: false,
+        videoKeptReason: 'COMPUTER_SILENT',
+        computerSeenAt: '2026-12-07T19:35:00Z'
+      }
+    },
+    {
+      ...attempt('partial', '2026-12-09T10:00:00Z'),
+      attemptId: 'attempt-never-seen',
+      deliveryVerifiedAt: '2026-12-09T10:11:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: { productIds: true, videoReplaced: false, videoKeptReason: 'COMPUTER_SILENT' }
+    }
+  ]);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  const dated = await screen.findByText(/the computer had not answered since/);
+  expect(dated.textContent).toContain('Dec 7, 2026');
+  // The way on is said for the latest round only.
+  expect(dated.textContent).toContain('Open Soty on your computer');
+  const older = screen.getByText(/the computer did not answer\./);
+  expect(older.textContent).not.toContain('Open Soty');
+  expect(screen.getAllByText('Video not updated')).toHaveLength(2);
+  expect(screen.queryByText('Sheet updated')).toBeNull();
+  expect(screen.queryByText(/still being prepared/)).toBeNull();
+});
+
+describe('a round that kept the previous video says what became of the new one (beta 2026-12-10)', () => {
+  const kept = (startedAt: string, failureCode: string | null = null): CatalogUpdateAttempt => ({
+    ...attempt('partial', startedAt),
+    attemptId: startedAt,
+    failureCode,
+    deliveryVerifiedAt: startedAt,
+    profileSnapshot: { ...profile, restitch: true },
+    actualChanges: { productIds: true, videoReplaced: false }
+  });
+  const noteOf = async (
+    rows: CatalogUpdateAttempt[],
+    props: Partial<Parameters<typeof CatalogStatusDetails>[0]> = {}
+  ) => {
+    render(
+      <CatalogStatusDetails
+        teamId="team"
+        catalogId="catalog"
+        load={vi.fn().mockResolvedValue(rows)}
+        onClose={vi.fn()}
+        {...props}
+      />
+    );
+    await screen.findAllByText(/Confirmed in delivered result:/);
+    return [...document.querySelectorAll('.catalog-history-reason')].map(node => node.textContent);
+  };
+
+  it('still being prepared only while it is', async () => {
+    const [text] = await noteOf([kept('2026-12-10T09:00:00Z')], { restitchStatus: 'preparing' });
+    expect(text).toContain('the new one is still being prepared.');
+  });
+
+  it('a set cancelled or failed since: the new one was not made', async () => {
+    for (const restitchStatus of ['waiting', 'off'] as const) {
+      const [text] = await noteOf([kept('2026-12-10T09:00:00Z')], { restitchStatus });
+      expect(text).toContain('the new one was not made.');
+      expect(text).not.toContain('still being prepared');
+      cleanup();
+    }
+  });
+
+  it('with the reason when it is known', async () => {
+    const [text] = await noteOf([kept('2026-12-10T09:00:00Z')], {
+      restitchStatus: 'blocked',
+      restitchBlockedCode: 'RESTITCH_SCREEN_UNSUPPORTED'
+    });
+    expect(text).toContain('The video stayed the previous one. A picture of the re-stitch pool');
+  });
+
+  it('a ready one is taken by the next update', async () => {
+    const [text] = await noteOf([kept('2026-12-10T09:00:00Z')], { restitchStatus: 'ready' });
+    expect(text).toContain('the new one is ready and the next update takes it.');
+  });
+
+  it('an older round, or one that names its own reason, says only that the video stayed', async () => {
+    const texts = await noteOf(
+      [kept('2026-12-10T09:00:00Z'), kept('2026-12-10T10:00:00Z', 'RESTITCH_SCREEN_UNSUPPORTED')],
+      { restitchStatus: 'preparing' }
+    );
+    expect(texts).toHaveLength(2);
+    for (const text of texts) {
+      expect(text).toContain('The video stayed the previous one. Confirmed');
+      expect(text).not.toContain('still being prepared');
+    }
+  });
 });
 
 it('shows automatic confirmation as progress and refreshes details when it becomes successful', async () => {

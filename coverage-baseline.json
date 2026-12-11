@@ -174,7 +174,6 @@
     "apps/web/src/analytics/service.ts": 85.52,
     "apps/web/src/analytics/session.ts": 82.75,
     "apps/web/src/analytics/tools.ts": 92.95,
-    "apps/web/src/api/catalog-updater-variants.ts": 5.35,
     "apps/web/src/api/catalog-video-creation.ts": 100,
     "apps/web/src/api/catalog-video-foreground-client.ts": 33.96,
     "apps/web/src/api/catalog-video-foreground.ts": 95.65,
@@ -410,7 +409,6 @@
     "apps/web/src/team/catalog-updater/CatalogUpdateProgress.tsx": 100,
     "apps/web/src/team/catalog-updater/CatalogUpdaterChip.tsx": 100,
     "apps/web/src/team/catalog-updater/CatalogUpdaterDialog.tsx": 90.34,
-    "apps/web/src/team/catalog-updater/CatalogVideoVariationsDialog.tsx": 75.58,
     "apps/web/src/team/catalog-updater/UpdaterCountdown.tsx": 100,
     "apps/web/src/team/catalog-updater/UpdaterIntervalPicker.tsx": 99.45,
     "apps/web/src/team/catalog-updater/UpdaterRowActions.tsx": 99.07,
@@ -499,7 +497,6 @@
     "apps/web/src/team/launches/LaunchCard.tsx": 100,
     "apps/web/src/team/launches/LaunchCatalogVideoFields.tsx": 94.44,
     "apps/web/src/team/launches/LaunchChangeReview.tsx": 98.3,
-    "apps/web/src/team/launches/LaunchConflictReview.tsx": 83.33,
     "apps/web/src/team/launches/LaunchCopyHistory.tsx": 98.16,
     "apps/web/src/team/launches/LaunchCreativePicker.tsx": 78.6,
     "apps/web/src/team/launches/LaunchDateField.tsx": 94.38,
@@ -872,6 +869,16 @@
       "coverage": 95.09,
       "removed_in": "c9f2e1d0a1006614cfb8e9bc95e805afdfaa19ad",
       "reason": "The donation goal and its dialog were removed (feat(support) c9f2e1d0, owner 2026-11-25); the module went with them. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/team/catalog-updater/CatalogVideoVariationsDialog.tsx": {
+      "coverage": 75.58,
+      "removed_in": "c71e03bb70eb010fce5a20545eba2e830f88a3e1",
+      "reason": "The catalog row menu's «Варіації відео» was removed (owner 2026-12-10: superfluous; in R2 spaces it failed on every catalog); the number of variations lives in the update settings. Global and remaining numeric floors unchanged."
+    },
+    "apps/web/src/api/catalog-updater-variants.ts": {
+      "coverage": 5.35,
+      "removed_in": "c71e03bb70eb010fce5a20545eba2e830f88a3e1",
+      "reason": "Web parser of the Drive video-set snapshot whose only caller was the removed «Варіації відео» dialog; the edge routes stay. Global and remaining numeric floors unchanged."
     }
   }
 }

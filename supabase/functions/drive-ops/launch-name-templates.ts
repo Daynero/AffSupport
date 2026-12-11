@@ -62,3 +62,31 @@ export function campaignNameTemplate(
   // belong at the point that prepares the template for generation.
   return { blocks, maxLength: 2000 };
 }
+
+/**
+ * A member's own catalog name template sent with a launch or a quick catalog batch (1.8.2
+ * feedback: in a team everyone wanted their own). Checked by the same parser as the space's and
+ * rebuilt from the known keys only; anything else is no template, and the space's is used.
+ * The database checks it again where it is frozen (20261231960000).
+ */
+export const PERSONAL_CATALOG_TEMPLATE_MAX_BYTES = 8192;
+export function personalCatalogTemplate(
+  value: unknown
+): LaunchNameBlock<CatalogNameField>[] | null {
+  if (!isLaunchNameTemplate(value, CATALOG_NAME_FIELDS)) return null;
+  const blocks = value.map(block =>
+    block.kind === 'field'
+      ? {
+          kind: 'field' as const,
+          field: block.field,
+          ...(block.format ? { format: block.format } : {})
+        }
+      : block.kind === 'text'
+        ? { kind: 'text' as const, text: block.text }
+        : { kind: 'separator' as const, text: block.text }
+  );
+  return new TextEncoder().encode(JSON.stringify(blocks)).length <=
+    PERSONAL_CATALOG_TEMPLATE_MAX_BYTES
+    ? blocks
+    : null;
+}

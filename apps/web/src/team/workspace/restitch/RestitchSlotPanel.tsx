@@ -34,6 +34,7 @@ export function RestitchSlotPanel({
   thumbnailFor,
   folderCoverFor,
   storage,
+  allRefused = false,
   loading = false
 }: {
   teamId: string;
@@ -50,6 +51,8 @@ export function RestitchSlotPanel({
   folderCoverFor?: (folderMaterialId: string) => string | null | undefined;
   /** Where the space keeps its files; an R2 space's pool never speaks of Drive. */
   storage?: StorageBackend;
+  /** Every picture of the pool is one Soty on this computer could not read. */
+  allRefused?: boolean;
   /**
    * The settings are still being read (owner 2026-12-07): the card keeps its name and its place,
    * and shimmers where its switch, its pictures and its length will be — no guess in between.
@@ -117,6 +120,7 @@ export function RestitchSlotPanel({
               thumbnailFor={thumbnailFor}
               folderCoverFor={folderCoverFor}
               storage={storage}
+              allRefused={allRefused}
               builtin={
                 builtin
                   ? { picture: BUILTIN_PICTURES[slot], label: t('teamRestitchBuiltinName') }

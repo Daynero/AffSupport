@@ -4,7 +4,11 @@ import {
 } from '../../../packages/shared/dist/team/catalog-video-foreground.js';
 import { prepareLaunchCatalogVideoAdmission } from './launch-catalog-video.ts';
 import { freezeLaunchCatalogName } from './launch-catalog-name.ts';
-import { campaignNameTemplate, type LaunchNameTemplateReader } from './launch-name-templates.ts';
+import {
+  campaignNameTemplate,
+  personalCatalogTemplate,
+  type LaunchNameTemplateReader
+} from './launch-name-templates.ts';
 import { assertSpaceLaunchCatalog } from './launch-space-source.ts';
 import { launchFailure } from '../_shared/launch-failures.ts';
 import {
@@ -189,6 +193,12 @@ async function generateLaunchUnchecked(
   await deps.proveSource?.(input.teamId, actor, parsed.value, source);
   const templates = await deps.readNameTemplates?.(input.teamId, actor);
   const nameTemplateVersion = templates === null ? null : templates?.version;
+  // The member's own catalog name template (1.8.2), frozen with the generation in place of the
+  // space's; an unusable one is no template, and the space's names the catalog.
+  const catalogNameTemplate =
+    parsed.value.method === 'catalog' && nameTemplateVersion !== undefined
+      ? personalCatalogTemplate(input.catalogNameTemplate)
+      : null;
   const preview = launchPreview(
     parsed.value,
     source,
@@ -261,7 +271,11 @@ async function generateLaunchUnchecked(
       p_preview:
         nameTemplateVersion === undefined
           ? preview.value
-          : { ...preview.value, nameTemplateVersion },
+          : {
+              ...preview.value,
+              nameTemplateVersion,
+              ...(catalogNameTemplate ? { catalogNameTemplate } : {})
+            },
       ...(videoAdmission ? { p_video: videoAdmission } : {})
     }
   );

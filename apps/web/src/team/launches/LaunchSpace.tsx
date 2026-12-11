@@ -72,6 +72,11 @@ import { LaunchListFilter } from './LaunchListFilter';
 
 import { DeferredLaunchSession, preloadLaunchSession } from './DeferredLaunchSession';
 import { prefetchCatalogVideoR2Availability } from '../product-catalog/useCatalogVideoR2Availability';
+import {
+  catalogPreferenceKey,
+  personalCatalogTemplateFor,
+  readPersonalCatalogTemplate
+} from '../product-catalog/catalogPreferences';
 import { searchWithLayoutFallback } from '../../lib/layoutFallback';
 
 function isOlderLaunchDetail(next: LaunchDetail, current: LaunchDetail | null): boolean {
@@ -272,6 +277,12 @@ function LaunchSpaceContent({
   const [catalogTemplate, setCatalogTemplate] =
     useState<NonNullable<Awaited<ReturnType<typeof launchApi.nameTemplates>>>['catalog']>(null);
   const nameRead = useRef(0);
+  // The member's own catalog template names their launches' catalogs (1.8.2); read again
+  // whenever the name settings were applied.
+  const personalCatalogTemplate = useMemo(
+    () => readPersonalCatalogTemplate(catalogPreferenceKey('name', actorId, teamId)),
+    [actorId, teamId, nameTemplateRevision]
+  );
   const [templateReadError, setTemplateReadError] = useState<unknown>();
   useEffect(() => {
     const read = ++nameRead.current;
@@ -769,7 +780,7 @@ function LaunchSpaceContent({
         return;
       }
       setBatchComponent(() => module.LaunchBatch);
-      setBatch({
+      const command: LaunchBatchCommand = {
         teamId,
         expectedActorId: actorId,
         requestKey: id,
@@ -779,7 +790,9 @@ function LaunchSpaceContent({
           childRequestKey: crypto.randomUUID()
         })),
         ...(executorId ? { expectedExecutorId: executorId } : {})
-      });
+      };
+      // The member's own catalog name template, chosen once with the batch (1.8.2).
+      setBatch({ ...command, ...personalCatalogTemplateFor(actorId, teamId) });
       launchBatchLoading(id, 'loaded');
     } catch {
       launchBatchLoading(id, 'failed');
@@ -1416,7 +1429,7 @@ function LaunchSpaceContent({
             onClose={() => route(null)}
             templateReadError={templateReadError}
             campaignTemplate={campaignTemplate}
-            catalogTemplate={catalogTemplate}
+            catalogTemplate={personalCatalogTemplate ?? catalogTemplate}
             onNameTemplate={() => setShowNameSettings('campaign')}
             closeRequestRef={closeRequestRef}
             onDictionaries={async () => {
