@@ -2078,7 +2078,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
       team: string,
       started: string,
       silent: string,
-      options: { trigger?: string; nextAttempt?: string } = {}
+      options: { trigger?: string; retryAhead?: boolean } = {}
     ) {
       const { at } = (
         await db.root<{ at: string }>(`select (now() - interval '${started}')::text as at`)
@@ -2094,10 +2094,12 @@ describe('20261231923000–927000 the watchdog classes', () => {
            'at', now() - $2::interval)) where attempt_id = $1`,
         [attempts[name], silent]
       );
+      // The next try is part of the round's life: ahead for a retry, else as old as the round.
       await db.root(
-        `update public.team_catalog_updater_items set next_attempt_at = now() + $2::interval
+        `update public.team_catalog_updater_items
+         set next_attempt_at = case when $2 then now() + interval '5 minutes' else $3::timestamptz end
          where catalog_material_id = $1`,
-        [catalogId, options.nextAttempt ?? `-${started}`]
+        [catalogId, options.retryAhead ?? false, at]
       );
       cats[name] = catalogId;
       return catalogId;
@@ -2170,7 +2172,7 @@ describe('20261231923000–927000 the watchdog classes', () => {
         await round('manual6h20', teams.rounds, '6 hours 20 minutes', '5 minutes', {
           trigger: 'manual'
         });
-        await round('retrying', teams.rounds, '3 hours', '3 hours', { nextAttempt: '5 minutes' });
+        await round('retrying', teams.rounds, '3 hours', '3 hours', { retryAhead: true });
 
         for (const [name, since] of [
           ['held6h05', '6 hours 5 minutes'],
