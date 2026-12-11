@@ -28,7 +28,6 @@ import { stripMetadataInPlace } from '../files/strip-metadata.js';
 import { audioFingerprint } from './audio-fingerprint.js';
 import type { TeamOperationEvents } from './events.js';
 import { TeamSourceIntegrityError, restitchPrepReport } from './transfer.js';
-import { discoveryDescribesSource } from './source-integrity.js';
 import type {
   DownloadedTeamSource,
   TeamResultUploadRequest,
@@ -418,21 +417,10 @@ export class TeamProcessBridge {
         progress: 70
       });
       uploadStarted = true;
-      // Only a finding about the file this run downloaded: it is stored under that file's
-      // version, and every later re-stitch of the video is cut by it.
       const restitchPrep =
         request.toolId === 'restitch'
-          ? restitchPrepReport(output.discovered, downloaded.sourceVersion, downloaded.sizeBytes)
+          ? restitchPrepReport(output.discovered, downloaded.sourceVersion)
           : undefined;
-      if (
-        request.toolId === 'restitch' &&
-        output.discovered &&
-        !discoveryDescribesSource(output.discovered, downloaded.sizeBytes)
-      )
-        diagnostics.record('team', 'restitch_finding_dropped', {
-          operationId: request.operationId,
-          sourceBytes: downloaded.sizeBytes
-        });
       const upload = transfer.uploadResult(
         {
           operationId: request.operationId,
