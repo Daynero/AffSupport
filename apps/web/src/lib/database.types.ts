@@ -3846,6 +3846,60 @@ export type GeneratedDatabase = {
           }
         ];
       };
+      team_material_label_links: {
+        Row: {
+          attached_at: string;
+          attached_by: string;
+          label_id: string;
+          material_id: string;
+          team_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          attached_at?: string;
+          attached_by: string;
+          label_id: string;
+          material_id: string;
+          team_id: string;
+        };
+        Update: {
+          attached_at?: string;
+          attached_by?: string;
+          label_id?: string;
+          material_id?: string;
+          team_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'team_material_label_links_label_id_team_id_fkey';
+            columns: ['label_id', 'team_id'];
+            isOneToOne: false;
+            referencedRelation: 'team_labels';
+            referencedColumns: ['id', 'team_id'];
+          },
+          {
+            foreignKeyName: 'team_material_label_links_material_id_team_id_fkey';
+            columns: ['material_id', 'team_id'];
+            isOneToOne: false;
+            referencedRelation: 'team_materials';
+            referencedColumns: ['id', 'team_id'];
+          },
+          {
+            foreignKeyName: 'team_material_label_links_team_id_fkey';
+            columns: ['team_id'];
+            isOneToOne: false;
+            referencedRelation: 'analytics_catalog_image_storage';
+            referencedColumns: ['team_id'];
+          },
+          {
+            foreignKeyName: 'team_material_label_links_team_id_fkey';
+            columns: ['team_id'];
+            isOneToOne: false;
+            referencedRelation: 'teams';
+            referencedColumns: ['id'];
+          }
+        ];
+      };
       team_material_links: {
         Row: {
           created_at: string;
@@ -9716,6 +9770,7 @@ export type GeneratedDatabase = {
           drive_file_id: string;
           id: string;
           indexed_at: string;
+          labels: string[];
           name: string;
           parent_folder_id: string;
           selection_id: string;
@@ -9758,6 +9813,7 @@ export type GeneratedDatabase = {
           file_extension: string;
           id: string;
           kind: string;
+          labels: string[];
           mime_type: string;
           modified_at: string;
           name: string;
@@ -13880,6 +13936,10 @@ export type GeneratedDatabase = {
       };
       set_team_catalog_updater_restitch_as_actor: {
         Args: { p_expected_actor: string; p_restitch: boolean; p_team: string };
+        Returns: Json;
+      };
+      set_team_material_labels: {
+        Args: { p_add?: string[]; p_materials: string[]; p_remove?: string[]; p_team: string };
         Returns: Json;
       };
       set_team_material_tag: {

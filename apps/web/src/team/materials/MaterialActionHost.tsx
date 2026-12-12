@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useRef, useState, type ReactNode } from 'react';
 import { startLaunchWith } from '../launches/launchSeed';
 import { recordOriginalResultDelivery } from '../library/original-result-analytics';
 import type { TeamAnalyticsStorage, TeamPermissions } from '@video-compressor/shared';
@@ -27,6 +27,10 @@ import { useMaterialActions, type MaterialActionsClient } from '../catalog/useMa
 import type { ActionHandlers } from './useMaterialActionList';
 import type { MaterialRef } from './actions';
 import { MaterialNoteDialog } from './MaterialNote';
+
+const MaterialTagMenu = lazy(() =>
+  import('../labels/MaterialTagMenu').then(module => ({ default: module.MaterialTagMenu }))
+);
 
 /**
  * The surfaces an action opens, mounted beside the caller rather than inside it.
@@ -96,7 +100,7 @@ export function useMaterialActionHost({
 }: MaterialActionHostInput): MaterialActionHostResult {
   const { t } = useI18n();
   const { push } = useToasts();
-  const [prompt, setPrompt] = useState<'rename' | 'move' | 'note' | null>(null);
+  const [prompt, setPrompt] = useState<'rename' | 'move' | 'note' | 'tags' | null>(null);
   const [newName, setNewName] = useState(material.name);
   const uploadInput = useRef<FileTriggerHandle>(null);
   const link = useMaterialLink({
@@ -261,6 +265,7 @@ export function useMaterialActionHost({
     },
     move: () => setPrompt('move'),
     note: () => setPrompt('note'),
+    tags: () => setPrompt('tags'),
     uploadInto: () => uploadInput.current?.open(),
     trash: () => void trashWithR2Warning(),
     restore: () => void actions.restore(),
@@ -468,6 +473,18 @@ export function useMaterialActionHost({
           canEdit={permissions.manage_metadata === true}
           onClose={() => setPrompt(null)}
         />
+      )}
+      {prompt === 'tags' && (
+        <Modal
+          nested
+          size="sm"
+          title={t('materialTagsOf', { name: material.name })}
+          onClose={() => setPrompt(null)}
+        >
+          <Suspense fallback={<LoadingState label={t('loading')} />}>
+            <MaterialTagMenu teamId={teamId} targets={[{ id: material.id }]} />
+          </Suspense>
+        </Modal>
       )}
       {prompt === 'move' && (
         <FolderPicker

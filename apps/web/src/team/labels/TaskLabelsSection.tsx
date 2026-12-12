@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Bot, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
+import { Bot, Pencil, Plus, Tag, Tags, Trash2 } from 'lucide-react';
 import {
   TEAM_TASK_LABEL_MAX,
   TEAM_TASK_LABEL_NAME_MAX,
@@ -32,6 +32,7 @@ import { teamErrorMessageFor } from '../errors';
 import { agentCountKey, taskCountKey } from '../accounts/plural';
 import { TaskLabelChip, TaskLabelColorPicker } from './TaskLabelChip';
 import { useTaskLabels, type TaskLabelsClient } from './useTaskLabels';
+import { refreshMaterialTagDictionary } from './materialTagStore';
 import { SettingsSection } from '../workspace/SettingsSection';
 import { SaveStateWord, useSaveState } from '../workspace/SaveStateWord';
 
@@ -51,6 +52,40 @@ function nameErrorKey(error: unknown): TranslationKey | null {
   return null;
 }
 
+/**
+ * What each set is called and how it speaks. Materials say nothing under their title and their
+ * field names no example (081): a hint there read as what a tag has to be.
+ */
+const SCOPES = {
+  task: {
+    icon: Tags,
+    title: 'teamTaskTagsTitle',
+    description: 'teamTaskTagsDescription',
+    placeholder: 'teamTaskTagNamePlaceholder',
+    empty: 'teamTaskTagsEmpty',
+    body: 'teamTaskTagDeleteBody',
+    bodyUsed: 'teamTaskTagDeleteBodyUsed'
+  },
+  agent: {
+    icon: Bot,
+    title: 'teamAgentTagsTitle',
+    description: 'teamAgentTagsDescription',
+    placeholder: 'teamAgentTagNamePlaceholder',
+    empty: 'teamAgentTagsEmpty',
+    body: 'teamTaskTagDeleteBody',
+    bodyUsed: 'teamTaskTagDeleteBodyUsed'
+  },
+  material: {
+    icon: Tag,
+    title: 'materialTagsTitle',
+    description: null,
+    placeholder: 'materialTagName',
+    empty: 'materialTagsEmpty',
+    body: 'materialTagDeleteBody',
+    bodyUsed: 'materialTagDeleteBodyUsed'
+  }
+} as const satisfies Record<TeamLabelScope, object>;
+
 /** The row being renamed, with the values typed so far. */
 type Editing = { id: string; name: string; color: TeamTaskLabelColor };
 
@@ -63,7 +98,7 @@ export function TaskLabelsSection({
   teamId: string;
   client?: TaskLabelsSectionClient;
   revision?: number;
-  /** Which set this panel keeps: the tags on tasks, or the tags on agents. */
+  /** Which set this panel keeps: the tags on tasks, on agents, or on files and folders. */
   scope?: TeamLabelScope;
 }) {
   const { t, language } = useI18n();
@@ -71,7 +106,17 @@ export function TaskLabelsSection({
   const { can } = useTeam();
   const canEdit = can('edit');
   const labels = useTaskLabels({ teamId, revision, scope, client });
-  const agents = scope === 'agent';
+  const copy = SCOPES[scope];
+  const countOf = (count: number) =>
+    scope === 'material'
+      ? t('materialTagUsage', { count })
+      : t(scope === 'agent' ? agentCountKey(language, count) : taskCountKey(language, count), {
+          count
+        });
+  /* The chips already on screen elsewhere learn of a change made here at once. */
+  const written = () => {
+    if (scope === 'material') void refreshMaterialTagDictionary(teamId);
+  };
   const [name, setName] = useState('');
   const [color, setColor] = useState<TeamTaskLabelColor>('purple');
   /** Until someone picks a colour, the form offers the least-used one. */
@@ -108,6 +153,7 @@ export function TaskLabelsSection({
     try {
       saveState.setState('saving');
       await labels.create(clean, color);
+      written();
       saveState.setState('saved');
       // The field empties and keeps focus: a dictionary is written in one
       // sitting, several tags at a time.
@@ -131,6 +177,7 @@ export function TaskLabelsSection({
     try {
       saveState.setState('saving');
       await labels.update(editing.id, clean, editing.color);
+      written();
       saveState.setState('saved');
       setEditing(null);
     } catch (cause) {
@@ -145,6 +192,7 @@ export function TaskLabelsSection({
     try {
       saveState.setState('saving');
       await labels.remove(label.id);
+      written();
       saveState.setState('saved');
       setConfirming(null);
       push({ tone: 'info', text: t('teamTaskTagDeleted', { name: label.name }) });
@@ -157,10 +205,10 @@ export function TaskLabelsSection({
 
   return (
     <SettingsSection
-      icon={agents ? Bot : Tags}
+      icon={copy.icon}
       titleId={titleId}
-      title={t(agents ? 'teamAgentTagsTitle' : 'teamTaskTagsTitle')}
-      description={t(agents ? 'teamAgentTagsDescription' : 'teamTaskTagsDescription')}
+      title={t(copy.title)}
+      description={copy.description ? t(copy.description) : undefined}
       className="team-task-labels"
       aside={
         <>
@@ -180,7 +228,7 @@ export function TaskLabelsSection({
             <Input
               value={name}
               maxLength={TEAM_TASK_LABEL_NAME_MAX}
-              placeholder={t(agents ? 'teamAgentTagNamePlaceholder' : 'teamTaskTagNamePlaceholder')}
+              placeholder={t(copy.placeholder)}
               disabled={busy || full}
               onChange={event => setName(event.target.value)}
             />
@@ -222,11 +270,7 @@ export function TaskLabelsSection({
           the server's own reason. A list already on screen keeps a quiet word
           that it may be out of date. */}
       {!labels.loading && labels.labels.length === 0 && (
-        <EmptyState
-          className="team-task-labels-empty"
-          size="sm"
-          title={t(agents ? 'teamAgentTagsEmpty' : 'teamTaskTagsEmpty')}
-        />
+        <EmptyState className="team-task-labels-empty" size="sm" title={t(copy.empty)} />
       )}
       {labels.error && labels.labels.length > 0 && (
         <p className="team-task-labels-stale" role="status">
@@ -292,14 +336,7 @@ export function TaskLabelsSection({
                   </span>
                   {/* The count says what it counts: tasks in one set, agents in
                     the other. */}
-                  <span className="team-task-labels-count">
-                    {t(
-                      agents
-                        ? agentCountKey(language, label.taskCount)
-                        : taskCountKey(language, label.taskCount),
-                      { count: label.taskCount }
-                    )}
-                  </span>
+                  <span className="team-task-labels-count">{countOf(label.taskCount)}</span>
                   {canEdit && (
                     <div className="team-task-labels-actions">
                       <IconButton
@@ -341,15 +378,8 @@ export function TaskLabelsSection({
               leaves the tasks carrying it, and those tasks stay. */}
           <p>
             {confirming.taskCount > 0
-              ? t('teamTaskTagDeleteBodyUsed', {
-                  count: t(
-                    agents
-                      ? agentCountKey(language, confirming.taskCount)
-                      : taskCountKey(language, confirming.taskCount),
-                    { count: confirming.taskCount }
-                  )
-                })
-              : t('teamTaskTagDeleteBody')}
+              ? t(copy.bodyUsed, { count: countOf(confirming.taskCount) })
+              : t(copy.body)}
           </p>
           <div className="team-dialog-actions">
             <Button

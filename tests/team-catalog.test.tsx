@@ -5,6 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROLE_PERMISSIONS } from '@video-compressor/shared';
+import { teamApi } from '../apps/web/src/api/team';
+import { resetMaterialTagStore } from '../apps/web/src/team/labels/materialTagStore';
 import { TeamProvider } from '../apps/web/src/team/TeamContext';
 import { TeamCatalog, type TeamCatalogClient } from '../apps/web/src/team/catalog/TeamCatalog';
 import { ToastProvider } from '../apps/web/src/components/toast';
@@ -37,6 +39,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  resetMaterialTagStore();
   vi.restoreAllMocks();
 });
 
@@ -363,13 +366,18 @@ describe('a page of search results', () => {
       mintThumbnailSession: vi.fn().mockResolvedValue(SESSION),
       thumbnailUrl: (session: ThumbnailSession, id: string) => `${session.endpoint}?material=${id}`
     };
-    const onSetTag = vi.fn();
+    const tags = vi
+      .spyOn(teamApi, 'listTaskLabels')
+      .mockResolvedValue([{ id: 'tag-1', name: 'Alpha', color: 'red' }] as never);
+    const setTags = vi
+      .spyOn(teamApi, 'setMaterialLabels')
+      .mockResolvedValue({ materials: [{ id: 'clip', labels: ['tag-1'] }], skipped: [] });
     try {
       renderResults({
         query: 'hook',
         activeIndex: 1,
         thumbnails,
-        tagging: { canTag: true, onSetTag },
+        canTag: true,
         pathFor: material => (material.id === 'clip' ? 'Ads / Summer' : null),
         result: page([
           item({
@@ -493,11 +501,16 @@ describe('a page of search results', () => {
       expect(rows[1]!.className).toContain('is-active');
       expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' });
 
-      // A tag set from a result holds until the next search answers with it.
-      fireEvent.click(row(0).getByRole('button', { name: 'Tag of hook-clip.mp4: No tag' }));
-      fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Red' }));
-      expect(onSetTag).toHaveBeenCalledWith(expect.objectContaining({ id: 'clip' }), 'red');
-      expect(row(0).getByRole('button', { name: 'Tag of hook-clip.mp4: Red' })).toBeTruthy();
+      // A tag set from a result is on the result at once.
+      fireEvent.click(row(0).getByRole('button', { name: 'Tags: hook-clip.mp4' }));
+      fireEvent.click(await screen.findByRole('option', { name: /Alpha/ }));
+      expect(
+        await row(0).findByRole('button', { name: 'Tags: hook-clip.mp4 — Alpha' })
+      ).toBeTruthy();
+      expect(setTags).toHaveBeenCalledWith(
+        expect.objectContaining({ materialIds: ['clip'], add: ['tag-1'] })
+      );
+      expect(tags).toHaveBeenCalled();
     } finally {
       HTMLElement.prototype.scrollIntoView = scrollIntoView;
     }

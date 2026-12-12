@@ -18,6 +18,7 @@ import { useOptionalAgent } from '../../AgentContext';
 import { useAgentLock } from '../../agent-lock/AgentLockProvider';
 import { useSelectionDownload } from './useSelectionDownload';
 import { SelectionLaunch } from './SelectionLaunch';
+import { SelectionTags } from '../labels/SelectionTags';
 
 /**
  * The little a selection needs to know about each thing in it — met in a folder (a row) or in
@@ -32,6 +33,8 @@ export interface SelectedMaterial {
   parentFolderId?: string | null;
   /** Where the row has it: what decides whether the browser alone can download the file. */
   sizeBytes?: number | null;
+  /** Its tag ids, where it came with them; read from the links where it did not. */
+  labels?: readonly string[];
 }
 
 /** What a selection can be handed to — the same acts in the folder and in the results. */
@@ -197,6 +200,9 @@ export function ExplorerSelection<T extends SelectedMaterial>({
         }
       />
     );
+  }
+  if (permissions?.edit) {
+    bar.push(<SelectionTags key="tags" teamId={items[0]!.teamId} targets={items} />);
   }
   if (permissions?.download && items.length > 0) {
     const here = downloadableHere('download');

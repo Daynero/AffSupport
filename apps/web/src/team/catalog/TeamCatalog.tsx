@@ -18,7 +18,6 @@ import type {
   TeamAnalyticsStorage,
   TeamMaterialProvenanceEntry,
   TeamMaterialRowKind,
-  TeamMaterialTagColor,
   TeamProcessStartResult
 } from '@video-compressor/shared';
 import {
@@ -132,7 +131,7 @@ export function TeamCatalog({
   scope = 'folder',
   kinds,
   pathFor,
-  tagging,
+  canTag,
   onScopeChange,
   onClose,
   layout = 'list'
@@ -174,10 +173,8 @@ export function TeamCatalog({
   onClose?: () => void;
   pathFor?: (material: CatalogMaterialItem) => string | null;
   /** Present only for the space's owner: the tag on a result (011). */
-  tagging?: {
-    canTag: true;
-    onSetTag: (material: CatalogMaterialItem, color: TeamMaterialTagColor | null) => void;
-  };
+  /** Whoever may edit may put tags on, from a result (081). */
+  canTag?: boolean;
 }) {
   const { t } = useI18n();
   const { push } = useToasts();
@@ -566,6 +563,7 @@ export function TeamCatalog({
   };
   const facets = (
     <CatalogFilters
+      teamId={teamId}
       filters={catalog.filters}
       vocabulary={catalog.vocabulary}
       facets={catalog.result?.facets}
@@ -670,7 +668,7 @@ export function TeamCatalog({
               }
             : undefined
         }
-        tagging={tagging}
+        canTag={canTag}
         result={catalog.result}
         loading={catalog.loading}
         error={catalog.error}

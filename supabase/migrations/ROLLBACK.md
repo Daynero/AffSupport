@@ -6278,3 +6278,56 @@ No data is deleted by this migration.
 ## 20261231996990_vady_updater_tick_drive_down_off
 
 `update private.vady_classes set enabled = true where class = 'catalog.updater_tick_drive_down';` — the class, its check and its dossier are untouched. A finding of this class that was open stays as the pass left it (no pass runs a disabled class).
+
+## 20261231999000 — material tags: the dictionary's third set and the links
+
+Widens `team_labels_scope` to `('task','agent','material')`, adds
+`public.team_material_label_links` (policy, column grant, `task_cleanup_reference_fence`,
+realtime publication), `private.team_material_label_ids(uuid)` and
+`public.set_team_material_labels(uuid,uuid[],uuid[],uuid[])`, and replaces
+`list_team_labels` and `create_team_label` (the 20260906220000 bodies plus the third set).
+Undo, after the web no longer calls it and after the undos of 982000-985000 below: run those two
+functions' 20260906220000 bodies as `create or replace`; drop `set_team_material_labels` and
+`team_material_label_ids`; `alter publication supabase_realtime drop table
+public.team_material_label_links;`; drop the table; `delete from public.team_labels where scope =
+'material';`; drop the constraint and add it back as `check (scope in ('task','agent'))`. This
+loses the tags people hung; colour dots and the old free text are untouched in team_materials.
+Hiding the feature in the web is the better rollback: the tables cost nothing while unused.
+
+## 20261231999100 — colour dots and free-text tags become material tags (data)
+
+Adds `private.migrate_material_marks()` and runs it once: inserts material-set rows into
+`team_labels` and rows into `team_material_label_links`; `team_materials` is not written. It is
+idempotent (a second run adds nothing and returns `textTagsLeft`/`marksLeft`, what stayed only
+in the column because a space was at 60 tags). Undo: `delete from public.team_labels where scope
+= 'material' and ...` removes them with their links; once people tag by hand, migrated and hand
+tags cannot be told apart, so prefer leaving them. Then `drop function
+private.migrate_material_marks();`.
+
+## 20261231999200 — material tags in the folder page, tree and list functions
+
+Patches `list_team_folder_page` and `private.space_list_folder_page` (one `'labels'` key each,
+marked by `team_material_label_ids`), and drops and recreates `list_team_folder_tree`,
+`private.space_list_folder_tree` and `list_team_materials` with a `labels uuid[]` column. Undo:
+remove the added `'labels', private.team_material_label_ids(page.id),` line from the two page
+functions and run them as `create or replace`; drop the three recreated functions and run their
+previous definitions (20261226120000; the R2 tree from 20261226420000) with their grants. A web
+build treats a missing `labels` as no tags, so this undo is rarely needed.
+
+## 20261231999300 — material tags in search
+
+Replaces `public.search_materials` (the 20261226460000 body plus: a tag's name matches, the
+`label` filter, `labels` on each row, `labelFacets` beside `facets`). Undo: run section 1 of
+`20261226460000_space_storage_search.sql` as `create or replace`. A web build sending
+`filters.label` to the old body gets `INVALID_INPUT`, so remove the filter from the web first.
+
+## 20261231999400 — material tags follow copies and processing results
+
+Adds `private.copy_material_labels(uuid,uuid)`, `private.inherit_material_labels()` with the
+trigger `team_material_links_inherit_labels` (after insert on `team_material_links`, skipped
+during a space copy), and patches `service_mutate_space_materials` (copy branch),
+`service_clone_material_extras`, `private.space_copy_finalize` and `private.space_copy_counts`.
+Undo: `drop trigger team_material_links_inherit_labels on public.team_material_links;`, remove
+the added `copy_material_labels` lines and the finalize/count blocks from the four functions
+(`pg_get_functiondef`, run as `create or replace`), then drop the two helpers. Links already
+copied stay and are harmless. `scripts/lib/space-copy/plan.mjs` tolerates the missing count.

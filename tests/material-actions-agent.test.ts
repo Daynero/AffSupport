@@ -105,7 +105,7 @@ describe('what Soty on a computer does', () => {
       'trash',
       'createTask',
       'addToTask',
-      'colourTag',
+      'tags',
       'note'
     ];
     const locked = new Set(lockedIds(context()));

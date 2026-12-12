@@ -86,6 +86,9 @@ import {
   parseTeamTaskLabel,
   TEAM_TASK_LABEL_FILTER_MAX,
   type TeamLabelScope,
+  type TeamMaterialLabelsResult,
+  parseTeamMaterialLabelsResult,
+  isMaterialLabelIds,
   parseTeamTaskLabelRefs,
   normalizeTeamTaskLabelName,
   isTeamTaskLabelColor,
@@ -112,8 +115,6 @@ import {
   isThumbnailSession,
   isTeamDriveSelection,
   isTeamFolderNode,
-  isTeamMaterialTagColor,
-  type TeamMaterialTagColor,
   type FolderPage,
   type FolderPageCursor,
   type StorageHealth,
@@ -1301,6 +1302,8 @@ let searchTakesRecursive: boolean | null = null;
 export interface TeamMaterialSummary {
   id: string;
   teamId: string;
+  /** Material tag ids (081); absent from older servers. */
+  labels?: string[];
   providerId?: string;
   parentFolderId?: string | null;
   name: string;
@@ -1769,7 +1772,8 @@ function teamMaterial(value: unknown): TeamMaterialSummary | null {
     previewState:
       typeof (row.preview_state ?? row.previewState) === 'string'
         ? ((row.preview_state ?? row.previewState) as string)
-        : undefined
+        : undefined,
+    ...(isMaterialLabelIds(row.labels) ? { labels: row.labels } : {})
   };
 }
 
@@ -1793,7 +1797,8 @@ function folderNode(value: unknown): unknown {
     indexedAt: record.indexed_at ?? null,
     childFolderCount: record.child_folder_count,
     childFileCount: record.child_file_count,
-    thumbnailReadyCount: record.thumbnail_ready_count
+    thumbnailReadyCount: record.thumbnail_ready_count,
+    ...(record.labels === undefined ? {} : { labels: record.labels })
   };
 }
 
@@ -4730,33 +4735,6 @@ export const teamApi = {
     return data;
   },
 
-  /**
-   * The file's tag — one of the seven colours, or null to take it off. Refused
-   * for anyone but the space's owner, in the database rather than here.
-   */
-  async setMaterialTag(input: {
-    teamId: string;
-    materialId: string;
-    color: TeamMaterialTagColor | null;
-  }): Promise<TeamMaterialTagColor | null> {
-    const { data, error } = await withFreshSession(() =>
-      requireSupabaseClient().rpc('set_team_material_tag', {
-        p_team: input.teamId,
-        p_material: input.materialId,
-        p_color: input.color
-      })
-    );
-    throwRpc(error);
-    if (typeof data !== 'object' || data === null) {
-      throw new TeamApiError('INVALID_RESPONSE', false);
-    }
-    const { tagColor } = data as { tagColor?: unknown };
-    if (tagColor !== null && !isTeamMaterialTagColor(tagColor)) {
-      throw new TeamApiError('INVALID_RESPONSE', false);
-    }
-    return tagColor;
-  },
-
   async listDriveSelections(teamId: string): Promise<TeamDriveSelection[]> {
     const { data, error } = await withFreshSession(() =>
       requireSupabaseClient().rpc('list_team_drive_selections', {
@@ -6586,6 +6564,50 @@ export const teamApi = {
   // ---------------------------------------------------------------------------
   // Task tags (018): the space's own dictionary, and the tags a task carries.
   // ---------------------------------------------------------------------------
+
+  /** Adds and removes material tags on up to 500 files and folders at once. */
+  async setMaterialLabels(input: {
+    teamId: string;
+    materialIds: string[];
+    add?: string[];
+    remove?: string[];
+  }): Promise<TeamMaterialLabelsResult> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient().rpc('set_team_material_labels', {
+        p_team: input.teamId,
+        p_materials: input.materialIds,
+        p_add: input.add ?? [],
+        p_remove: input.remove ?? []
+      })
+    );
+    throwRpc(error);
+    const result = parseTeamMaterialLabelsResult(data);
+    if (!result) throw new TeamApiError('INVALID_RESPONSE', false);
+    return result;
+  },
+
+  /**
+   * The tag ids of files whose rows did not say (081): a task's attachment, a launch's
+   * creative, and whatever another member has just retagged. A file with none is not in the map.
+   */
+  async listMaterialLabelLinks(
+    teamId: string,
+    materialIds: readonly string[]
+  ): Promise<Map<string, string[]>> {
+    const { data, error } = await withFreshSession(() =>
+      requireSupabaseClient()
+        .from('team_material_label_links')
+        .select('material_id,label_id')
+        .eq('team_id', teamId)
+        .in('material_id', [...materialIds])
+    );
+    throwRpc(error);
+    const found = new Map<string, string[]>();
+    for (const link of data ?? []) {
+      found.set(link.material_id, [...(found.get(link.material_id) ?? []), link.label_id]);
+    }
+    return found;
+  },
 
   /** Every tag of one set with how many things carry it — one round trip. */
   async listTaskLabels(

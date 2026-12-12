@@ -110,7 +110,8 @@ const files = [
     kind: 'video',
     category: 'video',
     parentFolderId: 'drive-root',
-    tags: ['test'],
+    tags: [],
+    labels: ['ml-test'],
     offer: 'ProCaps TR',
     geo: 'TR'
   },
@@ -212,7 +213,10 @@ function deps(extra: Record<string, (args: Record<string, unknown>) => unknown> 
         role: 'editor'
       }
     ],
-    list_team_labels: () => [{ id: 'tl-urgent', name: 'терміново' }],
+    list_team_labels: args =>
+      args.p_scope === 'material'
+        ? [{ id: 'ml-test', name: 'test' }]
+        : [{ id: 'tl-urgent', name: 'терміново' }],
     ...extra
   };
   return {
@@ -549,9 +553,43 @@ describe('files and folders', () => {
       [arg('items', ['TR_16', 'TR_23']), arg('add_tags', ['test'])],
       deps()
     );
-    expect(
-      (card.payload.items as Array<{ id: string; patch: unknown }>).map(i => [i.id, i.patch])
-    ).toEqual([['m23', { tags: ['test'] }]]);
+    // The space's tag is hung on the file; the old free-text field is not written.
+    expect(card.payload.items).toEqual([
+      expect.objectContaining({
+        id: 'm23',
+        patch: {},
+        add: [{ id: 'ml-test', name: 'test' }],
+        remove: []
+      })
+    ]);
+    expect(card.payload.created).toEqual([]);
+  });
+
+  it('takes a tag off and names a new one it will create', async () => {
+    const card = await runTool(
+      'edit_materials',
+      [arg('items', ['TR_16']), arg('remove_tags', ['TEST']), arg('add_tags', ['нова'])],
+      deps()
+    );
+    expect(card.payload.items).toEqual([
+      expect.objectContaining({
+        id: 'm16',
+        add: [{ id: null, name: 'нова' }],
+        remove: [{ id: 'ml-test', name: 'test' }]
+      })
+    ]);
+    expect(card.payload.created).toEqual(['нова']);
+  });
+
+  it('reads «з тегом» as the space’s tag of that name', async () => {
+    const card = await runTool('find_materials', [arg('tag', 'Test')], deps());
+    expect(calls.find(call => call.name === 'search_materials')?.args).toMatchObject({
+      p_query: null,
+      p_filters: { label: ['ml-test'] }
+    });
+    expect((card.payload.rows as unknown[][]).map(row => [row[0], row[3]])).toEqual([
+      ['TR_16.mp4', 'test']
+    ]);
   });
 });
 

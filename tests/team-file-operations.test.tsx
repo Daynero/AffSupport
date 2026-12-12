@@ -686,7 +686,8 @@ describe('team file operations', () => {
     expect(screen.getAllByText('original-name.mp4')).toHaveLength(2);
     expect(screen.getByText('Current name: renamed-source.mp4')).toBeTruthy();
     expect(screen.getByText('Version branch')).toBeTruthy();
-    expect(screen.getByText(/US · en · Evergreen · UGC/u)).toBeTruthy();
+    // The free-text tags are kept in the data and drawn nowhere (081).
+    expect(screen.getByText(/US · en · Evergreen$/u)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Open source original-name.mp4' }));
     expect(navigate).toHaveBeenCalledWith('source-1');
   });
