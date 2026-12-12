@@ -90,6 +90,11 @@ create table private.video_inserts_plans (
 );
 create index video_inserts_plans_user on private.video_inserts_plans (user_id, created_at);
 
+-- jsonb puts the plan in the attachment-cleanup inventory; without the fence the coverage check
+-- turns false and attachment cleanup stops for the whole base.
+create trigger task_cleanup_reference_fence before insert or update on private.video_inserts_plans
+  for each row execute function private.guard_task_cleanup_reference();
+
 alter table private.video_inserts_plans enable row level security;
 alter table private.video_inserts_plans force row level security;
 revoke all on table private.video_inserts_plans from public, anon, authenticated;
