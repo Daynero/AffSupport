@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InsertPlacement } from '@video-compressor/shared';
 import {
+  decimalMark,
   dragPlacement,
   formatTimelineMs,
   grippedRange,
@@ -11,6 +12,7 @@ import {
   placementBox,
   previewStateAt,
   rulerTicks,
+  samePlacements,
   shareAt,
   timelineKeyAction,
   timelineTotalMs,
@@ -90,9 +92,27 @@ describe('inserts timeline scale', () => {
     expect(formatTimelineMs(3_450, true)).toBe('0:03.4');
     expect(formatTimelineMs(-1)).toBe('0:00');
   });
+
+  it('writes tenths after the decimal mark of the language', () => {
+    expect(decimalMark('uk')).toBe(',');
+    expect(decimalMark('en')).toBe('.');
+    expect(formatTimelineMs(29_950, true, decimalMark('uk'))).toBe('0:29,9');
+  });
 });
 
 describe('inserts timeline edits', () => {
+  it('tells an edit that changed nothing from one that did', () => {
+    const list = [placement(0, 1_000, 3_000), placement(1, 5_000, 7_000)];
+    expect(
+      samePlacements(
+        list,
+        list.map(p => ({ ...p }))
+      )
+    ).toBe(true);
+    expect(samePlacements(list, [list[0]!, placement(1, 5_100, 7_100)])).toBe(false);
+    expect(samePlacements(list, [list[0]!])).toBe(false);
+  });
+
   it('turns a grip and a distance into the range it asks for', () => {
     const origin = { startMs: 2_000, endMs: 4_000 };
     expect(grippedRange(origin, 'move', 500)).toEqual({ startMs: 2_500, endMs: 4_500 });

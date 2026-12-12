@@ -12,14 +12,12 @@
  *    uses, renders it and uploads the result into the chosen folder.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Clapperboard, Folder, FolderOpen, Plus, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Check, CircleAlert, Clapperboard, Folder, FolderOpen, Plus, X } from 'lucide-react';
 import {
   allocateInsertFolders,
   buildInsertSlots,
-  DEFAULT_INSERT_HOOK,
   DEFAULT_INSERT_MUSIC,
-  DEFAULT_INSERT_TIMING,
   DEFAULT_INSERTS_SETTINGS,
   INSERT_HOOK_MAX_SECONDS,
   INSERTS_MAX_FOLDERS,
@@ -27,9 +25,7 @@ import {
   insertsExportSupported,
   insertsJobPrice,
   planInsertsVariations,
-  type InsertCaptionStyle,
   type InsertFolder,
-  type InsertHookSettings,
   type InsertsVariationPlan,
   type InsertTimingMode,
   type InsertWord,
@@ -37,27 +33,37 @@ import {
   type TeamMaterialRow
 } from '@video-compressor/shared';
 import { useAgentStatus } from '../AgentContext';
+import { AgentLockedState } from '../agent-lock/AgentLockedState';
 import { startTeamAgentProcess } from '../api/client';
 import { spaceMaterialUrl } from '../api/space-storage';
 import { teamApi, type TeamContextSnapshot } from '../api/team';
 import { ICON_SIZE, ICON_STROKE } from '../components/icons';
+import { ReconnectAction } from '../components/ReconnectAction';
 import {
+  Accordion,
   Alert,
   Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
   FormField,
+  HelpTip,
   IconButton,
   Input,
   InputNumber,
-  Progress,
   SegmentedControl,
+  Select,
+  Spinner,
+  StageProgress,
   Switch,
   Tabs,
   Textarea
 } from '../components/ui/index';
 import { refreshCredits } from '../credits/store';
-import { useI18n, type TranslationKey } from '../i18n';
+import { creditsCountKey, useI18n, type TranslationKey } from '../i18n';
+import { navigateTo, usePageEntrance } from '../lib/navigation';
 import { FolderPicker } from '../team/catalog/FolderPicker';
-import { teamErrorMessageFor } from '../team/errors';
+import { teamErrorCodeOf, teamErrorMessageFor } from '../team/errors';
 import { TaskAttachmentPicker } from '../team/tasks/TaskAttachmentPicker';
 import { useTeam } from '../team/TeamContext';
 import {
@@ -76,12 +82,19 @@ import {
   exportOutputName,
   exportRunOptions,
   exportUses,
+  INITIAL_SETUP,
+  INSERTS_FOLDER_CLIP_LIMIT,
   INSERTS_JOB_CLIP_LIMIT,
   isClipRow,
   isMusicRow,
+  missingToRead,
   newJobKey,
+  PLAN_REFUNDED,
   readJournal,
-  variationHook
+  setupImpact,
+  slotTiming,
+  variationHook,
+  type InsertsSetup
 } from './job';
 import {
   browserMediaDuration,
@@ -90,46 +103,17 @@ import {
   type LibraryClip
 } from './library';
 
-type Picked = { id: string; name: string };
-type ClipFolder = Picked & { description: string };
-
-interface Setup {
-  voice: Picked | null;
-  folders: ClipFolder[];
-  timing: typeof DEFAULT_INSERT_TIMING;
-  zoom: InsertZoom;
-  wish: string;
-  variations: number;
-  rememberAcrossJobs: boolean;
-  captions: InsertCaptionStyle;
-  hook: InsertHookSettings & { folder: Picked | null };
-  music: Picked | null;
-  destination: Picked | null;
-}
-
-const INITIAL_SETUP: Setup = {
-  voice: null,
-  folders: [],
-  timing: DEFAULT_INSERT_TIMING,
-  zoom: DEFAULT_INSERTS_SETTINGS.zoom,
-  wish: '',
-  variations: 2,
-  rememberAcrossJobs: true,
-  captions: DEFAULT_INSERTS_SETTINGS.captions,
-  hook: { ...DEFAULT_INSERT_HOOK, folder: null },
-  music: null,
-  destination: null
-};
-
 /** What the reading step found: the voiceover and every clip the job may use. */
 interface Prepared {
   analysis: VoiceoverAnalysis;
   voiceUrl: string;
+  /** The folders' names as the AI knows them; their descriptions are read at planning. */
   folders: InsertFolder[];
   clips: LibraryClip[];
   hooks: LibraryClip[];
   music: LibraryClip[];
-  truncated: boolean;
+  /** How many files a folder gave when it held more; 0 when none did. */
+  truncated: number;
   unreadable: number;
   jobKey: string;
 }
@@ -139,6 +123,32 @@ type ExportState =
   | { state: 'running' }
   | { state: 'done'; name: string }
   | { state: 'failed'; message: string };
+
+const IDLE: ExportState = { state: 'idle' };
+
+const EDITOR_INITIAL = {
+  captions: DEFAULT_INSERTS_SETTINGS.captions,
+  captionLayout: DEFAULT_INSERTS_SETTINGS.captionLayout,
+  voiceVolume: DEFAULT_INSERT_MUSIC.voiceVolume,
+  musicVolume: DEFAULT_INSERT_MUSIC.musicVolume
+};
+
+const TIMING: Record<InsertTimingMode, TranslationKey> = {
+  fixed: 'insertsTimingFixed',
+  random: 'insertsTimingRandom',
+  full: 'insertsTimingFull'
+};
+const ZOOM: Record<InsertZoom, TranslationKey> = {
+  alternate: 'insertsZoomAlternate',
+  in: 'insertsZoomIn',
+  out: 'insertsZoomOut',
+  none: 'insertsZoomNone'
+};
+const STAGES: TranslationKey[] = [
+  'insertsStageDownload',
+  'insertsStageListen',
+  'insertsStageClips'
+];
 
 const libraryClient: LibraryClient = {
   listFolderPage: (teamId, input) => teamApi.listFolderPage(teamId, input),
@@ -165,9 +175,11 @@ function usableSpaces(teams: readonly TeamContextSnapshot[]): TeamContextSnapsho
 }
 
 export default function InsertsPage() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { teams, activeTeamId } = useTeam();
-  const { connection, toolContracts } = useAgentStatus();
+  const { connection, connectedOnce, toolContracts } = useAgentStatus();
+  const entering = usePageEntrance();
+  const id = useId();
   const spaces = useMemo(() => usableSpaces(teams), [teams]);
   const [teamId, setTeamId] = useState<string | null>(null);
   const space =
@@ -176,45 +188,72 @@ export default function InsertsPage() {
     spaces[0] ??
     null;
 
-  const [setup, setSetup] = useState<Setup>(INITIAL_SETUP);
+  const [setup, setSetup] = useState<InsertsSetup>(INITIAL_SETUP);
   const [picking, setPicking] = useState<null | 'folder' | 'hook' | 'music' | 'destination'>(null);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
-  const [reading, setReading] = useState<{ percent: number; clips: number } | null>(null);
+  const [reading, setReading] = useState<{ stage: number; clips: number } | null>(null);
   const [plans, setPlans] = useState<InsertsVariationPlan[] | null>(null);
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [variation, setVariation] = useState('0');
   const [exports, setExports] = useState<Record<number, ExportState>>({});
+  const [rhythmOpen, setRhythmOpen] = useState(false);
+  // A change that would throw away a paid plan waits here for a yes.
+  const [pending, setPending] = useState<(() => void) | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // Where focus goes once the next render is on screen: the plan button, then the variations.
+  const focusTo = useRef<string | null>(null);
 
   useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => {
+    const node = focusTo.current && document.getElementById(focusTo.current);
+    focusTo.current = null;
+    if (node) (node.querySelector<HTMLElement>('[aria-selected="true"]') ?? node).focus();
+  });
 
-  const agentReady = connection === 'connected' && insertsExportSupported(toolContracts);
   const agentTooOld = connection === 'connected' && !insertsExportSupported(toolContracts);
-  const update = (patch: Partial<Setup>) => {
-    setSetup(current => ({ ...current, ...patch }));
-    // Any change after reading means reading again: the plan was made for the old settings.
-    setPrepared(null);
-    setPlans(null);
-    setExports({});
-  };
+  const agentReady = connection === 'connected' && !agentTooOld;
+  const busy = Boolean(reading) || planning;
 
-  const changeSpace = (id: string) => {
-    abort.current?.abort();
-    setTeamId(id);
-    setSetup(INITIAL_SETUP);
-    setPrepared(null);
-    setPlans(null);
-    setExports({});
+  // What a change undoes depends on what it touches (job.ts `setupImpact`): the reading,
+  // the plan, or nothing. A new plan needs a new key: the old one answers with the old plan.
+  const apply = (next: InsertsSetup) => {
+    const impact = setupImpact(setup, next);
+    setSetup(next);
     setError(null);
+    if (!impact) return;
+    setPlans(null);
+    setExports({});
+    setPrepared(current =>
+      impact === 'read' || !current ? null : { ...current, jobKey: newJobKey() }
+    );
+  };
+  const confirmed = (run: () => void, impact: unknown) => {
+    if (plans && impact) setPending(() => run);
+    else run();
+  };
+  const update = (patch: Partial<InsertsSetup>) => {
+    if (busy) return;
+    const next = { ...setup, ...patch };
+    confirmed(() => apply(next), setupImpact(setup, next));
+  };
+  const changeSpace = (next: string) => {
+    if (busy) return;
+    confirmed(() => {
+      setTeamId(next);
+      apply({
+        ...setup,
+        voice: null,
+        folders: [],
+        hook: { ...setup.hook, folder: null },
+        music: null,
+        destination: null
+      });
+    }, true);
   };
 
-  const ready =
-    Boolean(space && setup.voice && setup.destination && setup.folders.length > 0) &&
-    agentReady &&
-    !reading &&
-    !planning &&
-    (setup.hook.source !== 'folder' || Boolean(setup.hook.folder));
+  const missing = missingToRead(setup);
+  const ready = Boolean(space) && missing.length === 0 && agentReady && !busy;
 
   // ------------------------------------------------------------ 2. reading
 
@@ -227,12 +266,12 @@ export default function InsertsPage() {
     setPrepared(null);
     setPlans(null);
     setExports({});
-    setReading({ percent: 0, clips: 0 });
+    setReading({ stage: 0, clips: 0 });
     const teamIdNow = space.id;
     let clipsRead = 0;
     const onClip = () => {
       clipsRead += 1;
-      setReading(current => (current ? { ...current, clips: clipsRead } : current));
+      setReading(current => current && { ...current, clips: clipsRead });
     };
     try {
       const voice = await spaceMaterialUrl({ teamId: teamIdNow, materialId: setup.voice.id });
@@ -241,9 +280,9 @@ export default function InsertsPage() {
       const grant = await teamApi.requestDownload(teamIdNow, setup.voice.id, 'agent');
       if (grant.kind !== 'agent') throw new Error('AGENT_UPDATE_REQUIRED');
       const names = distinctFolderNames(setup.folders.map(folder => folder.name));
-      const perFolder = Math.max(
-        10,
-        Math.floor(INSERTS_JOB_CLIP_LIMIT / Math.max(1, setup.folders.length))
+      const limit = Math.min(
+        INSERTS_FOLDER_CLIP_LIMIT,
+        Math.max(10, Math.floor(INSERTS_JOB_CLIP_LIMIT / Math.max(1, setup.folders.length)))
       );
       const folderReads = setup.folders.map((folder, index) =>
         loadLibraryFolder({
@@ -252,7 +291,7 @@ export default function InsertsPage() {
           folderId: folder.id,
           folderName: names[index],
           accept: isClipRow,
-          limit: Math.min(perFolder, 120),
+          limit,
           signal: controller.signal,
           onClip
         })
@@ -286,11 +325,14 @@ export default function InsertsPage() {
         analyzeVoiceover(
           { contentKey, transfer: { transferUrl: grant.transferUrl, grant: grant.grant } },
           progress =>
-            setReading(current =>
-              current ? { ...current, percent: Math.round(progress.progress) } : current
+            setReading(
+              current => current && { ...current, stage: progress.stage === 'listening' ? 1 : 0 }
             ),
           controller.signal
-        ),
+        ).then(done => {
+          setReading(current => current && { ...current, stage: 2 });
+          return done;
+        }),
         Promise.all(folderReads),
         hookRead,
         musicRead
@@ -300,20 +342,24 @@ export default function InsertsPage() {
       setPrepared({
         analysis,
         voiceUrl: voice.url,
-        folders: setup.folders.map((folder, index) => ({
-          name: names[index],
-          ...(folder.description.trim() ? { description: folder.description.trim() } : {})
-        })),
+        folders: names.map(name => ({ name })),
         clips,
         hooks: hooks?.clips ?? [],
         music: music?.clips ?? [],
-        truncated: [...folders, hooks, music].some(folder => folder?.truncated),
+        truncated: folders.some(folder => folder.truncated)
+          ? limit
+          : hooks?.truncated
+            ? 60
+            : music?.truncated
+              ? 40
+              : 0,
         unreadable: [...folders, hooks, music].reduce(
           (sum, folder) => sum + (folder?.unreadable ?? 0),
           0
         ),
         jobKey: newJobKey()
       });
+      focusTo.current = `${id}b`;
     } catch (caught) {
       if (controller.signal.aborted) return;
       setError(readingError(caught));
@@ -332,7 +378,7 @@ export default function InsertsPage() {
 
   // ------------------------------------------------------------ 3. the plan
 
-  const timing = setup.timing;
+  const timing = useMemo(() => slotTiming(setup), [setup]);
   const slots = useMemo(
     () =>
       prepared
@@ -351,10 +397,15 @@ export default function InsertsPage() {
     if (!prepared || price === null || slots.length === 0) return;
     setPlanning(true);
     setError(null);
+    // Descriptions are read now: editing one asks for a new plan, not a new reading.
+    const folders: InsertFolder[] = prepared.folders.map(({ name }, index) => {
+      const description = setup.folders[index]?.description.trim();
+      return description ? { name, description } : { name };
+    });
     try {
       const answer = await planInserts(
         {
-          folders: prepared.folders,
+          folders,
           slots: slots.map(slot => ({ index: slot.index, phrase: slot.phrase })),
           wish: setup.wish.trim(),
           ...(prepared.analysis.language ? { language: prepared.analysis.language } : {}),
@@ -363,10 +414,10 @@ export default function InsertsPage() {
           variations: setup.variations,
           expectedPrice: price
         },
-        prepared.folders
+        folders
       );
       void refreshCredits();
-      const assignments = allocateInsertFolders(slots, answer.plan, prepared.folders);
+      const assignments = allocateInsertFolders(slots, answer.plan, folders);
       const journal = setup.rememberAcrossJobs && space ? readJournal(space.id) : [];
       setPlans(
         planInsertsVariations({
@@ -380,7 +431,6 @@ export default function InsertsPage() {
             timing,
             zoom: setup.zoom,
             memory: setup.rememberAcrossJobs ? 'global' : 'job',
-            captions: setup.captions,
             hook: setup.hook,
             music: { ...DEFAULT_INSERT_MUSIC, enabled: prepared.music.length > 0 },
             wish: setup.wish,
@@ -393,9 +443,13 @@ export default function InsertsPage() {
       );
       setVariation('0');
       setExports({});
+      focusTo.current = `${id}w`;
     } catch (caught) {
       void refreshCredits();
-      setError(teamErrorMessageFor(caught, t));
+      // Refunded on the server, and its key is closed there: the next press needs a new one.
+      const refunded = PLAN_REFUNDED[teamErrorCodeOf(caught) ?? ''];
+      if (refunded) setPrepared(current => current && { ...current, jobKey: newJobKey() });
+      setError(refunded ? t(refunded) : teamErrorMessageFor(caught, t));
     } finally {
       setPlanning(false);
     }
@@ -455,7 +509,15 @@ export default function InsertsPage() {
     plan: InsertsVariationPlan,
     result: InsertsEditorExport
   ) => {
-    if (!space || !setup.voice || !setup.destination || !prepared) return;
+    const destination = setup.destination;
+    if (!destination) {
+      setExports(current => ({
+        ...current,
+        [index]: { state: 'failed', message: t('insertsDestinationMissing') }
+      }));
+      return;
+    }
+    if (!space || !setup.voice || !prepared) return;
     const teamIdNow = space.id;
     setExports(current => ({ ...current, [index]: { state: 'running' } }));
     try {
@@ -498,7 +560,7 @@ export default function InsertsPage() {
         materialId: setup.voice.id,
         toolId: 'inserts',
         optionsSummary: { inserts: result.placements.length, variation: index + 1 },
-        destinationFolderId: setup.destination.id,
+        destinationFolderId: destination.id,
         outputName,
         conflictMode: 'keep_both',
         idempotencyKey: crypto.randomUUID(),
@@ -529,320 +591,421 @@ export default function InsertsPage() {
 
   // ------------------------------------------------------------ the page
 
-  if (spaces.length === 0) {
+  const enter = entering ? ' page-enter' : '';
+  // The first answer from Soty is not a warning: wait for it as the other tools do.
+  if (!connectedOnce && (connection === 'checking' || connection === 'connecting'))
     return (
-      <main className="page-container inserts-page">
-        <InsertsHeader />
-        <Alert color="neutral" variant="soft">
-          {t('insertsNoSpaces')}
-        </Alert>
+      <main className={`workspace compact-state${enter}`}>
+        <Spinner size="md" />
+        <span>{t('connectingAgent')}</span>
       </main>
     );
-  }
 
-  const hookSeconds = setup.hook.durationSeconds;
-  const timingMode = setup.timing.mode;
-  const currentIndex = Number(variation);
-  const currentPlan = plans?.[currentIndex] ?? null;
-  const currentSource = currentPlan ? sourceFor(currentPlan) : null;
-  const currentExport = exports[currentIndex] ?? { state: 'idle' };
+  const needsUpdate = connection === 'agent_update_required' || agentTooOld;
+  if (needsUpdate || (!connectedOnce && connection !== 'connected'))
+    return (
+      <main className={`workspace${enter}`}>
+        <AgentLockedState
+          titleAs="h2"
+          title={t('insertsPageTitle')}
+          subject={t('insertsPageTitle')}
+          description={t(needsUpdate ? 'insertsAgentUpdate' : 'insertsAgentNeeded')}
+          secondary={!needsUpdate && <ReconnectAction surface="home" size="md" />}
+        />
+      </main>
+    );
+
+  const heading = (
+    <header className="page-heading">
+      <div>
+        <h2>{t('insertsPageTitle')}</h2>
+        <p className="prose">{t('insertsPageLead')}</p>
+      </div>
+    </header>
+  );
+
+  if (spaces.length === 0)
+    return (
+      <main className={`workspace inserts-page${enter}`}>
+        {heading}
+        <EmptyState
+          title={t('insertsNoSpaces')}
+          description={t('insertsNoSpacesHelp')}
+          action={
+            <Button color="primary" onClick={() => navigateTo('/team')}>
+              {t('teamWorkspace')}
+            </Button>
+          }
+        />
+      </main>
+    );
+
+  const tip = (key: TranslationKey) => <HelpTip label={t(key)}>{t(key)}</HelpTip>;
+  const seconds = t('secondsUnit');
+  const fromFolder = setup.hook.source === 'folder';
+  const tooLong = timing.mode === 'fixed' && timing.durationSeconds > timing.everySeconds;
+  const pickButton = (name: string | undefined, target: typeof picking) => (
+    <Button
+      variant="outline"
+      color="neutral"
+      leading={<FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+      onClick={() => setPicking(target)}
+    >
+      {name ?? t('insertsChooseFolder')}
+    </Button>
+  );
 
   return (
-    <main className="page-container inserts-page">
-      <InsertsHeader />
+    <main className={`workspace inserts-page${enter}`}>
+      {heading}
 
       {connection !== 'connected' && (
-        <Alert color="warning" variant="soft" live="status">
+        <Alert
+          color="neutral"
+          variant="subtle"
+          live="alert"
+          title={t('linkConnectSoty')}
+          action={<ReconnectAction surface="home" />}
+        >
           {t('insertsAgentNeeded')}
         </Alert>
       )}
-      {agentTooOld && (
-        <Alert color="warning" variant="soft" live="status">
-          {t('insertsAgentUpdate')}
-        </Alert>
-      )}
 
-      <section className="inserts-setup" aria-label={t('insertsSettings')}>
-        {spaces.length > 1 && (
-          <FormField label={t('insertsSpace')}>
-            <SegmentedControl
-              label={t('insertsSpace')}
-              value={space?.id ?? ''}
-              options={spaces.map(entry => ({ value: entry.id, label: entry.name }))}
-              onChange={changeSpace}
-            />
-          </FormField>
-        )}
-
-        <FormField label={t('insertsVoiceover')}>
-          {space && (
-            <TaskAttachmentPicker
-              teamId={space.id}
-              attachedMaterialIds={new Set()}
-              single
-              accept={material => material.category === 'video'}
-              title={t('insertsVoiceover')}
-              confirmLabel={() => t('insertsPick')}
-              onAdd={([chosen]) =>
-                chosen && update({ voice: { id: chosen.id, name: chosen.name } })
-              }
-              trigger={open => (
-                <Button
-                  variant="outline"
-                  color="neutral"
-                  leading={
-                    <Clapperboard size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                  }
-                  onClick={open}
-                >
-                  {setup.voice?.name ?? t('insertsChooseVoiceover')}
-                </Button>
-              )}
-            />
+      <Card as="section" role="panel" title={t('insertsSettings')} titleId={`${id}s`}>
+        <fieldset className="inserts-fieldset" disabled={busy}>
+          {spaces.length > 1 && (
+            <FormField label={t('insertsSpace')} htmlFor={`${id}sp`}>
+              <Select
+                id={`${id}sp`}
+                value={space?.id ?? ''}
+                options={spaces.map(entry => ({ value: entry.id, label: entry.name }))}
+                onChange={changeSpace}
+              />
+            </FormField>
           )}
-        </FormField>
 
-        <FormField label={t('insertsFolders')} help={t('insertsFoldersHelp')}>
-          <ul className="inserts-folders">
-            {setup.folders.map((folder, index) => (
-              <li key={folder.id} className="inserts-folder">
-                <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                <span className="inserts-folder-name">{folder.name}</span>
-                <Input
-                  size="sm"
-                  value={folder.description}
-                  maxLength={160}
-                  aria-label={t('insertsFolderDescription', { name: folder.name })}
-                  placeholder={t('insertsFolderDescriptionPlaceholder')}
-                  onChange={event =>
-                    update({
-                      folders: setup.folders.map((entry, at) =>
-                        at === index ? { ...entry, description: event.target.value } : entry
-                      )
-                    })
-                  }
-                />
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  color="neutral"
-                  label={t('insertsRemoveFolder', { name: folder.name })}
-                  onClick={() => update({ folders: setup.folders.filter((_, at) => at !== index) })}
-                >
-                  <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                </IconButton>
-              </li>
-            ))}
-          </ul>
-          {setup.folders.length < INSERTS_MAX_FOLDERS && (
-            <Button
-              size="sm"
-              variant="outline"
-              color="neutral"
-              leading={<Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              onClick={() => setPicking('folder')}
-            >
-              {t('insertsAddFolder')}
-            </Button>
-          )}
-        </FormField>
-
-        <FormField label={t('insertsWish')}>
-          <Textarea
-            rows={2}
-            maxLength={400}
-            value={setup.wish}
-            placeholder={t('insertsWishPlaceholder')}
-            onChange={event => update({ wish: event.target.value })}
-          />
-        </FormField>
-
-        <div className="inserts-row">
-          <FormField label={t('insertsTiming')}>
-            <SegmentedControl<InsertTimingMode>
-              label={t('insertsTiming')}
-              value={timingMode}
-              options={[
-                { value: 'fixed', label: t('insertsTimingFixed') },
-                { value: 'random', label: t('insertsTimingRandom') },
-                { value: 'full', label: t('insertsTimingFull') }
-              ]}
-              onChange={mode => update({ timing: { ...setup.timing, mode } })}
-            />
-          </FormField>
-          {timingMode !== 'random' && (
-            <FormField label={t('insertsEvery')}>
-              <InputNumber
-                value={setup.timing.everySeconds}
-                min={1}
-                max={60}
-                step={0.5}
-                onChange={value =>
-                  update({ timing: { ...setup.timing, everySeconds: value || 1 } })
+          <FormField label={t('insertsVoiceover')} required>
+            {space && (
+              <TaskAttachmentPicker
+                teamId={space.id}
+                attachedMaterialIds={new Set()}
+                single
+                accept={material => material.category === 'video'}
+                title={t('insertsVoiceover')}
+                confirmLabel={() => t('insertsPick')}
+                onAdd={([chosen]) =>
+                  chosen && update({ voice: { id: chosen.id, name: chosen.name } })
                 }
+                trigger={open => (
+                  <Button
+                    variant="outline"
+                    color="neutral"
+                    leading={
+                      <Clapperboard size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    }
+                    onClick={open}
+                  >
+                    {setup.voice?.name ?? t('insertsChooseVoiceover')}
+                  </Button>
+                )}
               />
-            </FormField>
-          )}
-          {timingMode === 'fixed' && (
-            <FormField label={t('insertsDuration')}>
-              <InputNumber
-                value={setup.timing.durationSeconds}
-                min={0.6}
-                max={30}
-                step={0.5}
-                onChange={value =>
-                  update({ timing: { ...setup.timing, durationSeconds: value || 1 } })
-                }
-              />
-            </FormField>
-          )}
-          <FormField label={t('insertsLeadIn')}>
-            <InputNumber
-              value={setup.timing.leadInSeconds}
-              min={0}
-              max={30}
-              step={0.5}
-              onChange={value => update({ timing: { ...setup.timing, leadInSeconds: value || 0 } })}
-            />
+            )}
           </FormField>
-        </div>
 
-        <div className="inserts-row">
-          <FormField label={t('insertsZoom')}>
-            <SegmentedControl<InsertZoom>
-              label={t('insertsZoom')}
-              value={setup.zoom}
-              options={[
-                { value: 'alternate', label: t('insertsZoomAlternate') },
-                { value: 'in', label: t('insertsZoomIn') },
-                { value: 'out', label: t('insertsZoomOut') },
-                { value: 'none', label: t('insertsZoomNone') }
-              ]}
-              onChange={zoom => update({ zoom })}
-            />
-          </FormField>
-          <FormField label={t('insertsVariations')}>
-            <InputNumber
-              value={setup.variations}
-              min={1}
-              max={INSERTS_MAX_VARIATIONS}
-              step={1}
-              steppers
-              onChange={value =>
-                update({
-                  variations: Math.min(INSERTS_MAX_VARIATIONS, Math.max(1, Math.round(value || 1)))
-                })
-              }
-            />
-          </FormField>
-        </div>
-        <Switch
-          label={t('insertsMemory')}
-          checked={setup.rememberAcrossJobs}
-          onChange={rememberAcrossJobs => update({ rememberAcrossJobs })}
-        />
-
-        <FormField label={t('insertsHook')} help={t('insertsHookNotes')}>
-          <SegmentedControl<'none' | 'folder'>
-            label={t('insertsHook')}
-            value={setup.hook.source === 'folder' ? 'folder' : 'none'}
-            options={[
-              { value: 'none', label: t('insertsHookNone') },
-              { value: 'folder', label: t('insertsHookFolder') }
-            ]}
-            onChange={source => update({ hook: { ...setup.hook, source } })}
-          />
-        </FormField>
-        {setup.hook.source === 'folder' && (
-          <div className="inserts-row">
-            <Button
-              variant="outline"
-              color="neutral"
-              leading={<FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              onClick={() => setPicking('hook')}
-            >
-              {setup.hook.folder?.name ?? t('insertsHookChoose')}
-            </Button>
-            <SegmentedControl<'prepend' | 'cover'>
-              label={t('insertsHookMode')}
-              value={setup.hook.mode}
-              options={[
-                { value: 'prepend', label: t('insertsHookModePrepend') },
-                { value: 'cover', label: t('insertsHookModeCover') }
-              ]}
-              onChange={mode => update({ hook: { ...setup.hook, mode } })}
-            />
-            <FormField label={t('insertsHookSeconds')}>
-              <InputNumber
-                value={hookSeconds}
-                min={0.5}
-                max={INSERT_HOOK_MAX_SECONDS}
-                step={0.5}
-                onChange={value => update({ hook: { ...setup.hook, durationSeconds: value || 3 } })}
-              />
-            </FormField>
-            <FormField label={t('insertsHookText')}>
-              <Input
-                value={setup.hook.text}
-                maxLength={120}
-                onChange={event => update({ hook: { ...setup.hook, text: event.target.value } })}
-              />
-            </FormField>
-          </div>
-        )}
-
-        <div className="inserts-row">
-          <FormField label={t('insertsMusic')}>
-            <div className="inserts-row">
+          <FormField label={t('insertsFolders')} hint={tip('insertsFoldersHelp')} required>
+            <ul className="inserts-folders">
+              {setup.folders.map((folder, index) => (
+                <li key={folder.id} className="inserts-folder">
+                  <Folder size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <span className="inserts-folder-name">{folder.name}</span>
+                  <Input
+                    size="sm"
+                    value={folder.description}
+                    maxLength={160}
+                    aria-label={t('insertsFolderDescription', { name: folder.name })}
+                    placeholder={t('insertsFolderDescriptionPlaceholder')}
+                    onChange={event =>
+                      update({
+                        folders: setup.folders.map((entry, at) =>
+                          at === index ? { ...entry, description: event.target.value } : entry
+                        )
+                      })
+                    }
+                  />
+                  <IconButton
+                    label={t('insertsRemoveFolder', { name: folder.name })}
+                    onClick={() =>
+                      update({ folders: setup.folders.filter((_, at) => at !== index) })
+                    }
+                  >
+                    <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  </IconButton>
+                </li>
+              ))}
+            </ul>
+            {setup.folders.length < INSERTS_MAX_FOLDERS && (
               <Button
+                size="sm"
                 variant="outline"
                 color="neutral"
-                leading={
-                  <FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
-                }
-                onClick={() => setPicking('music')}
+                leading={<Plus size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+                onClick={() => setPicking('folder')}
               >
-                {setup.music?.name ?? t('insertsMusicChoose')}
+                {t('insertsAddFolder')}
               </Button>
-              {setup.music && (
-                <Button variant="ghost" color="neutral" onClick={() => update({ music: null })}>
-                  {t('insertsMusicOff')}
-                </Button>
-              )}
-            </div>
+            )}
           </FormField>
-          <FormField label={t('insertsDestination')}>
-            <Button
-              variant="outline"
-              color="neutral"
-              leading={<FolderOpen size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              onClick={() => setPicking('destination')}
-            >
-              {setup.destination?.name ?? t('insertsDestinationChoose')}
-            </Button>
-          </FormField>
-        </div>
 
-        <div className="inserts-actions">
-          <Button color="primary" disabled={!ready} onClick={() => void read()}>
+          <FormField label={t('insertsWish')} hint={tip('insertsWishHelp')} htmlFor={`${id}wi`}>
+            <Textarea
+              id={`${id}wi`}
+              rows={2}
+              maxLength={400}
+              value={setup.wish}
+              placeholder={t('insertsWishPlaceholder')}
+              onChange={event => update({ wish: event.target.value })}
+            />
+          </FormField>
+
+          <div className="inserts-row">
+            <FormField label={t('insertsVariations')} htmlFor={`${id}v`}>
+              <InputNumber
+                id={`${id}v`}
+                value={setup.variations}
+                min={1}
+                max={INSERTS_MAX_VARIATIONS}
+                step={1}
+                steppers
+                stepUpLabel={t('insertsMoreVariations')}
+                stepDownLabel={t('insertsFewerVariations')}
+                onChange={value =>
+                  update({
+                    variations: Math.min(
+                      INSERTS_MAX_VARIATIONS,
+                      Math.max(1, Math.round(value || 1))
+                    )
+                  })
+                }
+              />
+            </FormField>
+            <Switch
+              label={t('insertsMemory')}
+              checked={setup.rememberAcrossJobs}
+              onChange={rememberAcrossJobs => update({ rememberAcrossJobs })}
+            />
+          </div>
+
+          <Accordion
+            openIds={new Set(rhythmOpen ? ['inserts-rhythm'] : [])}
+            onToggle={() => setRhythmOpen(open => !open)}
+            items={[
+              {
+                id: 'inserts-rhythm',
+                title: t('insertsRhythm'),
+                aside: [
+                  t(TIMING[setup.timing.mode]),
+                  setup.timing.mode !== 'random' && `${setup.timing.everySeconds} ${seconds}`,
+                  t(ZOOM[setup.zoom])
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+                content: (
+                  <div className="inserts-fieldset">
+                    <div className="inserts-row">
+                      <FormField label={t('insertsTiming')} hint={tip('insertsTimingHelp')}>
+                        <SegmentedControl<InsertTimingMode>
+                          label={t('insertsTiming')}
+                          value={setup.timing.mode}
+                          options={(Object.keys(TIMING) as InsertTimingMode[]).map(value => ({
+                            value,
+                            label: t(TIMING[value])
+                          }))}
+                          onChange={mode => update({ timing: { ...setup.timing, mode } })}
+                        />
+                      </FormField>
+                      {setup.timing.mode !== 'random' && (
+                        <FormField label={t('insertsEvery')} htmlFor={`${id}e`}>
+                          <InputNumber
+                            id={`${id}e`}
+                            suffix={seconds}
+                            value={setup.timing.everySeconds}
+                            min={1}
+                            max={60}
+                            step={0.5}
+                            onChange={value =>
+                              update({ timing: { ...setup.timing, everySeconds: value || 1 } })
+                            }
+                          />
+                        </FormField>
+                      )}
+                      {setup.timing.mode === 'fixed' && (
+                        <FormField
+                          label={t('insertsDuration')}
+                          htmlFor={`${id}d`}
+                          error={tooLong ? t('insertsDurationTooLong') : undefined}
+                        >
+                          <InputNumber
+                            id={`${id}d`}
+                            suffix={seconds}
+                            invalid={tooLong}
+                            value={setup.timing.durationSeconds}
+                            min={0.6}
+                            max={30}
+                            step={0.5}
+                            onChange={value =>
+                              update({ timing: { ...setup.timing, durationSeconds: value || 1 } })
+                            }
+                          />
+                        </FormField>
+                      )}
+                      <FormField
+                        label={t('insertsLeadIn')}
+                        hint={tip('insertsLeadInHelp')}
+                        htmlFor={`${id}l`}
+                      >
+                        <InputNumber
+                          id={`${id}l`}
+                          suffix={seconds}
+                          value={setup.timing.leadInSeconds}
+                          min={0}
+                          max={30}
+                          step={0.5}
+                          onChange={value =>
+                            update({ timing: { ...setup.timing, leadInSeconds: value || 0 } })
+                          }
+                        />
+                      </FormField>
+                    </div>
+                    <FormField label={t('insertsZoom')} hint={tip('insertsZoomHelp')}>
+                      <SegmentedControl<InsertZoom>
+                        label={t('insertsZoom')}
+                        value={setup.zoom}
+                        options={(Object.keys(ZOOM) as InsertZoom[]).map(value => ({
+                          value,
+                          label: t(ZOOM[value])
+                        }))}
+                        onChange={zoom => update({ zoom })}
+                      />
+                    </FormField>
+                  </div>
+                )
+              }
+            ]}
+          />
+
+          <FormField label={t('insertsHook')} help={fromFolder ? t('insertsHookNotes') : undefined}>
+            <SegmentedControl<'none' | 'folder'>
+              label={t('insertsHook')}
+              value={fromFolder ? 'folder' : 'none'}
+              options={[
+                { value: 'none', label: t('insertsHookNone') },
+                { value: 'folder', label: t('insertsHookFolder') }
+              ]}
+              onChange={source => update({ hook: { ...setup.hook, source } })}
+            />
+          </FormField>
+          {fromFolder && (
+            <div className="inserts-row">
+              <FormField label={t('insertsHookFolderLabel')} required>
+                {pickButton(setup.hook.folder?.name, 'hook')}
+              </FormField>
+              <FormField
+                label={t('insertsHookMode')}
+                help={setup.hook.mode === 'cover' ? t('insertsHookFirst') : undefined}
+              >
+                <SegmentedControl<'prepend' | 'cover'>
+                  label={t('insertsHookMode')}
+                  value={setup.hook.mode}
+                  options={[
+                    { value: 'prepend', label: t('insertsHookModePrepend') },
+                    { value: 'cover', label: t('insertsHookModeCover') }
+                  ]}
+                  onChange={mode => update({ hook: { ...setup.hook, mode } })}
+                />
+              </FormField>
+              <FormField label={t('insertsHookSeconds')} htmlFor={`${id}h`}>
+                <InputNumber
+                  id={`${id}h`}
+                  suffix={seconds}
+                  value={setup.hook.durationSeconds}
+                  min={0.5}
+                  max={INSERT_HOOK_MAX_SECONDS}
+                  step={0.5}
+                  onChange={value =>
+                    update({ hook: { ...setup.hook, durationSeconds: value || 3 } })
+                  }
+                />
+              </FormField>
+              <FormField label={t('insertsHookText')} htmlFor={`${id}t`}>
+                <Input
+                  id={`${id}t`}
+                  value={setup.hook.text}
+                  maxLength={120}
+                  placeholder={t('insertsHookTextPlaceholder')}
+                  onChange={event => update({ hook: { ...setup.hook, text: event.target.value } })}
+                />
+              </FormField>
+            </div>
+          )}
+
+          <div className="inserts-row">
+            <FormField label={t('insertsMusic')}>
+              <div className="inserts-pick">
+                {pickButton(setup.music?.name, 'music')}
+                {setup.music && (
+                  <IconButton label={t('insertsMusicOff')} onClick={() => update({ music: null })}>
+                    <X size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  </IconButton>
+                )}
+              </div>
+            </FormField>
+            <FormField label={t('insertsDestination')}>
+              {pickButton(setup.destination?.name, 'destination')}
+            </FormField>
+          </div>
+        </fieldset>
+
+        <div className="inserts-pick">
+          <Button
+            color={prepared ? 'neutral' : 'primary'}
+            variant={prepared ? 'outline' : 'solid'}
+            disabled={!ready}
+            onClick={() => confirmed(() => void read(), true)}
+          >
             {t('insertsPrepare')}
           </Button>
           {reading && (
-            <div className="inserts-reading">
-              <Progress
-                value={reading.percent}
-                size="sm"
-                label={t('insertsAnalyzing', { percent: reading.percent })}
-                valueText={t('insertsAnalyzing', { percent: reading.percent })}
-              />
-              <span className="inserts-muted">
-                {t('insertsAnalyzing', { percent: reading.percent })} ·{' '}
-                {t('insertsClipsRead', { count: reading.clips })}
-              </span>
-            </div>
+            <Button
+              variant="ghost"
+              color="neutral"
+              onClick={() => {
+                abort.current?.abort();
+                setReading(null);
+              }}
+            >
+              {t('cancel')}
+            </Button>
           )}
         </div>
-      </section>
+        {missing.length > 0 && (
+          <p className="inserts-muted">
+            {t('insertsMissing', { missing: missing.map(key => t(key)).join(', ') })}
+          </p>
+        )}
+        {reading && (
+          <StageProgress
+            label={t(STAGES[reading.stage])}
+            detail={t('insertsClipsRead', { count: reading.clips })}
+            stepsLabel={t('insertsPrepare')}
+            stages={STAGES.map((key, index) => ({
+              id: key,
+              label: t(key),
+              state:
+                index < reading.stage ? 'complete' : index === reading.stage ? 'active' : 'pending'
+            }))}
+          />
+        )}
+      </Card>
 
       {error && (
         <Alert color="error" variant="soft" live="alert">
@@ -851,8 +1014,8 @@ export default function InsertsPage() {
       )}
 
       {prepared && (
-        <section className="inserts-plan" aria-label={t('insertsPlanSection')}>
-          <p>
+        <Card as="section" title={t('insertsPlanSection')} titleId={`${id}p`}>
+          <p role="status">
             {t('insertsReady', {
               length: formatLength(prepared.analysis.durationMs),
               words: prepared.analysis.words.length,
@@ -860,66 +1023,106 @@ export default function InsertsPage() {
               slots: slots.length
             })}
           </p>
-          {prepared.truncated && <p className="inserts-muted">{t('insertsTruncated')}</p>}
+          {prepared.truncated > 0 && (
+            <p className="inserts-muted">{t('insertsTruncated', { limit: prepared.truncated })}</p>
+          )}
           {prepared.unreadable > 0 && (
             <p className="inserts-muted">
               {t('insertsUnreadable', { count: prepared.unreadable })}
             </p>
           )}
-          {!plans && (
-            <Button
-              color="primary"
-              disabled={planning || price === null || slots.length === 0}
-              onClick={() => void plan()}
-            >
-              {planning ? t('insertsPlanning') : t('insertsPlanButton', { price: price ?? 0 })}
-            </Button>
+          {slots.length === 0 && (
+            <Alert color="warning" variant="soft" live="status">
+              {t('insertsNoRoom')}
+            </Alert>
           )}
-        </section>
+          {!plans && (
+            <>
+              <div className="inserts-pick">
+                <Button
+                  id={`${id}b`}
+                  color="primary"
+                  loading={planning}
+                  disabled={planning || price === null || slots.length === 0}
+                  onClick={() => void plan()}
+                >
+                  {planning
+                    ? t('insertsPlanning')
+                    : t('insertsPlanButton', {
+                        price: t(creditsCountKey(language, price ?? 0), { count: price ?? 0 })
+                      })}
+                </Button>
+              </div>
+              <p className="inserts-muted">{t('insertsPlanNote')}</p>
+            </>
+          )}
+        </Card>
       )}
 
-      {plans && plans.length > 0 && currentPlan && currentSource && (
-        <section className="inserts-variations" aria-label={t('insertsVariations')}>
+      {plans && plans.length > 0 && (
+        <Card
+          as="section"
+          id={`${id}w`}
+          tabIndex={-1}
+          title={t('insertsVariations')}
+          titleId={`${id}x`}
+        >
           {plans.length > 1 && (
             <Tabs
               label={t('insertsVariations')}
               value={variation}
-              items={plans.map((_, index) => ({
-                id: String(index),
-                label: t('insertsVariationTab', { number: index + 1 })
-              }))}
+              items={plans.map((_, index) => {
+                const state = exports[index]?.state;
+                return {
+                  id: String(index),
+                  label: t('insertsVariationTab', { number: index + 1 }),
+                  icon:
+                    state === 'done' ? (
+                      <Check size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    ) : state === 'failed' ? (
+                      <CircleAlert size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    ) : undefined
+                };
+              })}
               onChange={setVariation}
             />
           )}
-          <InsertsEditor
-            key={`${prepared?.jobKey}:${currentIndex}`}
-            source={currentSource}
-            initial={{
-              captions: setup.captions,
-              captionLayout: DEFAULT_INSERTS_SETTINGS.captionLayout,
-              voiceVolume: DEFAULT_INSERT_MUSIC.voiceVolume,
-              musicVolume: DEFAULT_INSERT_MUSIC.musicVolume
-            }}
-            exporting={currentExport.state === 'running'}
-            onExport={result => void runExport(currentIndex, currentPlan, result)}
-          />
-          {currentExport.state === 'running' && (
-            <div className="inserts-reading">
-              <Progress size="sm" label={t('insertsExporting')} />
-              <span className="inserts-muted">{t('insertsExporting')}</span>
-            </div>
-          )}
-          {currentExport.state === 'done' && (
-            <Alert color="success" variant="soft" live="status">
-              {t('insertsExported', { name: currentExport.name })}
-            </Alert>
-          )}
-          {currentExport.state === 'failed' && (
-            <Alert color="error" variant="soft" live="alert">
-              {currentExport.message}
-            </Alert>
-          )}
-        </section>
+          {/* One editor per variation, kept mounted so a tab switch keeps its edits; only the
+              one on screen plays. */}
+          {plans.map((entry, index) => {
+            const source = sourceFor(entry);
+            const status = exports[index] ?? IDLE;
+            const shown = String(index) === variation;
+            return (
+              source && (
+                <div key={index} hidden={!shown}>
+                  <InsertsEditor
+                    source={source}
+                    initial={EDITOR_INITIAL}
+                    active={shown}
+                    exportStatus={status}
+                    exporting={status.state === 'running'}
+                    onExport={result => void runExport(index, entry, result)}
+                  />
+                </div>
+              )
+            );
+          })}
+        </Card>
+      )}
+
+      {pending && (
+        <ConfirmDialog
+          title={t('insertsDiscardTitle')}
+          body={t('insertsDiscardBody')}
+          confirmLabel={t('insertsDiscard')}
+          cancelLabel={t('cancel')}
+          onCancel={() => setPending(null)}
+          onConfirm={() => {
+            pending();
+            setPending(null);
+          }}
+        />
       )}
 
       {space && picking && (
@@ -933,7 +1136,7 @@ export default function InsertsPage() {
               : picking === 'music'
                 ? 'insertsMusic'
                 : picking === 'hook'
-                  ? 'insertsHook'
+                  ? 'insertsHookFolderLabel'
                   : 'insertsFolders'
           )}
           onClose={() => setPicking(null)}
@@ -944,22 +1147,12 @@ export default function InsertsPage() {
                 update({ folders: [...setup.folders, { ...chosen, description: '' }] });
             } else if (picking === 'hook') update({ hook: { ...setup.hook, folder: chosen } });
             else if (picking === 'music') update({ music: chosen });
-            else setSetup(current => ({ ...current, destination: chosen }));
+            else update({ destination: chosen });
             setPicking(null);
           }}
         />
       )}
     </main>
-  );
-}
-
-function InsertsHeader() {
-  const { t } = useI18n();
-  return (
-    <header className="inserts-header">
-      <h1>{t('insertsPageTitle')}</h1>
-      <p className="inserts-muted">{t('insertsPageLead')}</p>
-    </header>
   );
 }
 

@@ -7,7 +7,9 @@ import type {
   TeamTransferGrant
 } from '@video-compressor/shared';
 import {
+  INITIAL_SETUP,
   INSERTS_JOURNAL_LIMIT,
+  PLAN_REFUNDED,
   appendJournal,
   clipsOfExport,
   distinctFolderNames,
@@ -18,9 +20,13 @@ import {
   isClipRow,
   isMusicRow,
   mapLimited,
+  missingToRead,
   newJobKey,
   readJournal,
-  variationHook
+  setupImpact,
+  slotTiming,
+  variationHook,
+  type InsertsSetup
 } from '../apps/web/src/inserts/job';
 import { loadLibraryFolder, type LibraryClient } from '../apps/web/src/inserts/library';
 
@@ -305,5 +311,70 @@ describe('inserts library folders', () => {
         signal: controller.signal
       })
     ).rejects.toThrow();
+  });
+});
+
+describe('what a settings change undoes', () => {
+  const read: InsertsSetup = {
+    ...INITIAL_SETUP,
+    voice: { id: 'v', name: 'voice.mp4' },
+    folders: [{ id: 'f1', name: 'pills', description: '' }],
+    destination: { id: 'd', name: 'out' }
+  };
+  const after = (patch: Partial<InsertsSetup>) => setupImpact(read, { ...read, ...patch });
+
+  it('reads again when what is read changes', () => {
+    expect(after({ voice: { id: 'v2', name: 'other.mp4' } })).toBe('read');
+    expect(after({ folders: [] })).toBe('read');
+    expect(after({ folders: [...read.folders, { id: 'f2', name: 'x', description: '' }] })).toBe(
+      'read'
+    );
+    expect(after({ music: { id: 'm', name: 'music' } })).toBe('read');
+    expect(after({ hook: { ...read.hook, source: 'folder' } })).toBe('read');
+    expect(after({ hook: { ...read.hook, folder: { id: 'h', name: 'hooks' } } })).toBe('read');
+  });
+
+  it('keeps the reading and asks for a new plan when only the plan changes', () => {
+    expect(after({ folders: [{ ...read.folders[0], description: 'pharmacy' }] })).toBe('plan');
+    expect(after({ wish: 'pills 70' })).toBe('plan');
+    expect(after({ timing: { ...read.timing, everySeconds: 7 } })).toBe('plan');
+    expect(after({ variations: 3 })).toBe('plan');
+    expect(after({ zoom: 'none' })).toBe('plan');
+    expect(after({ rememberAcrossJobs: false })).toBe('plan');
+    expect(after({ hook: { ...read.hook, mode: 'cover' } })).toBe('plan');
+    expect(after({ hook: { ...read.hook, durationSeconds: 5 } })).toBe('plan');
+  });
+
+  it('undoes nothing for the hook line or where to save', () => {
+    expect(after({ hook: { ...read.hook, text: 'Doctors won’t tell you' } })).toBeNull();
+    expect(after({ destination: { id: 'd2', name: 'elsewhere' } })).toBeNull();
+    expect(after({ destination: null })).toBeNull();
+  });
+
+  it('names what is still missing before reading, without the destination', () => {
+    expect(missingToRead(INITIAL_SETUP)).toEqual(['insertsMissingVoice', 'insertsMissingFolders']);
+    expect(missingToRead({ ...read, destination: null })).toEqual([]);
+    expect(missingToRead({ ...read, hook: { ...read.hook, source: 'folder' } })).toEqual([
+      'insertsMissingHook'
+    ]);
+  });
+
+  it('starts the inserts after a hook laid over the voiceover', () => {
+    const hook = { ...read.hook, source: 'folder' as const, durationSeconds: 4 };
+    expect(
+      slotTiming({ timing: read.timing, hook: { ...hook, mode: 'cover' } }).leadInSeconds
+    ).toBe(4);
+    expect(slotTiming({ timing: read.timing, hook: { ...hook, mode: 'prepend' } })).toBe(
+      read.timing
+    );
+  });
+
+  it('renews the plan key only after a refunded failure the server closed the key for', () => {
+    expect(Object.keys(PLAN_REFUNDED).sort()).toEqual([
+      'MODEL_OUTPUT_REJECTED',
+      'MODEL_UNAVAILABLE'
+    ]);
+    expect(PLAN_REFUNDED.INSUFFICIENT_CREDITS).toBeUndefined();
+    expect(PLAN_REFUNDED.IDEMPOTENCY_CONFLICT).toBeUndefined();
   });
 });

@@ -80,6 +80,8 @@ export function InsertsPreview(props: InsertsPreviewProps) {
   const latest = useRef(props);
   latest.current = props;
   const clock = useRef<{ startedAt: number; fromMs: number } | null>(null);
+  /** Where the clock last put the players. */
+  const at = useRef(0);
 
   /** Puts every player and the captions where the moment says. */
   const apply = useCallback((outputMs: number, play: boolean) => {
@@ -117,7 +119,7 @@ export function InsertsPreview(props: InsertsPreviewProps) {
           over.src = url;
         }
         over.style.visibility = 'visible';
-        over.style.setProperty('--zoom', String(state.insert.scale));
+        over.style.setProperty('--inserts-scale', String(state.insert.scale));
         sync(over, state.insert.ms, play);
       } else {
         over.style.visibility = 'hidden';
@@ -147,33 +149,75 @@ export function InsertsPreview(props: InsertsPreviewProps) {
     }
   }, []);
 
-  // Play: one clock, one frame loop.
+  // Play: one clock, one frame loop. While a player waits for data the clock holds, so a
+  // slow stream pauses the preview instead of being sought again on every frame.
   useEffect(() => {
     if (!props.playing) {
       clock.current = null;
       apply(latest.current.playheadMs, false);
       return;
     }
-    clock.current = { startedAt: performance.now(), fromMs: latest.current.playheadMs };
+    at.current = latest.current.playheadMs;
+    const restart = () => {
+      clock.current = { startedAt: performance.now(), fromMs: at.current };
+    };
+    restart();
+    let held = false;
     let frameId = 0;
+    const wait = () => {
+      if (held) return;
+      held = true;
+      apply(at.current, false);
+    };
+    const resume = () => {
+      if (!held) return;
+      held = false;
+      restart();
+    };
+    const media = [main.current, insert.current, hookVideo.current, musicAudio.current];
+    for (const player of media) {
+      player?.addEventListener('waiting', wait);
+      player?.addEventListener('canplay', resume);
+      player?.addEventListener('playing', resume);
+    }
     const tick = () => {
       const started = clock.current;
       if (!started) return;
-      const total = timelineTotalMs(latest.current.frame);
-      const now = started.fromMs + (performance.now() - started.startedAt);
-      if (now >= total) {
-        apply(total, false);
-        latest.current.onTime(total);
-        latest.current.onEnded();
-        return;
+      if (!held) {
+        const total = timelineTotalMs(latest.current.frame);
+        const now = started.fromMs + (performance.now() - started.startedAt);
+        if (now >= total) {
+          apply(total, false);
+          latest.current.onTime(total);
+          latest.current.onEnded();
+          return;
+        }
+        at.current = now;
+        apply(now, true);
+        latest.current.onTime(now);
       }
-      apply(now, true);
-      latest.current.onTime(now);
       frameId = requestAnimationFrame(tick);
     };
     frameId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frameId);
+    return () => {
+      cancelAnimationFrame(frameId);
+      for (const player of media) {
+        player?.removeEventListener('waiting', wait);
+        player?.removeEventListener('canplay', resume);
+        player?.removeEventListener('playing', resume);
+        player?.pause();
+      }
+    };
   }, [props.playing, apply]);
+
+  // Playing, a seek from outside moves the clock; its own ticks come back as they went.
+  useEffect(() => {
+    if (props.playing && Math.abs(props.playheadMs - at.current) > PREVIEW_DRIFT_MS) {
+      at.current = props.playheadMs;
+      clock.current = { startedAt: performance.now(), fromMs: props.playheadMs };
+      apply(props.playheadMs, false);
+    }
+  }, [props.playing, props.playheadMs, apply]);
 
   // Paused: a seek, an edit or a new caption setting shows at once.
   useEffect(() => {
@@ -195,7 +239,7 @@ export function InsertsPreview(props: InsertsPreviewProps) {
       className="inserts-preview"
       role="img"
       aria-label={props.label}
-      style={{ '--ratio': props.width / Math.max(1, props.height) } as CSSProperties}
+      style={{ '--inserts-ratio': props.width / Math.max(1, props.height) } as CSSProperties}
     >
       <video
         ref={main}

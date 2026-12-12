@@ -1,9 +1,10 @@
 /*
  * The inserts editor: a live preview, its settings, and the timeline under them.
  *
- * Geometry on the timeline comes from the component as shares of the strip (`--left`,
- * `--width`, `--at`, all 0–1), so the strip can be any width and nothing is measured in CSS.
- * Inserts move under the pointer, so nothing on the strip is animated.
+ * Geometry on the timeline comes from the component as shares of the strip (`--inserts-left`,
+ * `--inserts-width`, `--inserts-at`, all 0–1) and its zoom (`--inserts-zoom`), so the strip
+ * can be any width and nothing is measured in CSS. Inserts move under the pointer, so nothing
+ * on the strip is animated.
  */
 
 .inserts-editor {
@@ -14,7 +15,10 @@
 
 .inserts-editor-stage {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(calc(var(--space-6) * 10), calc(var(--space-6) * 13));
+  grid-template-columns: minmax(0, 1fr) minmax(
+      var(--inserts-settings-min),
+      var(--inserts-settings-max)
+    );
   gap: var(--space-4);
   align-items: start;
   min-width: 0;
@@ -29,14 +33,24 @@
 .inserts-editor-settings {
   display: grid;
   gap: var(--space-3);
+  justify-items: start;
   min-width: 0;
+}
+
+.inserts-editor-settings > .ui-field {
+  justify-self: stretch;
 }
 
 .inserts-editor-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+}
+
+.inserts-editor-bar > .ui-alert {
+  flex-basis: 100%;
 }
 
 .inserts-editor-count {
@@ -45,13 +59,23 @@
   font-size: var(--text-caption);
 }
 
-/* The preview: every layer the same box, the finished picture's shape, letterboxed. */
+.inserts-editor-note {
+  color: var(--color-success-text);
+  font-size: var(--text-caption);
+}
+
+.inserts-editor-changed {
+  color: var(--color-neutral-text-muted);
+}
+
+/* The preview: every layer the same box, the finished picture's shape, at most 70% of the
+   window tall, so a 9:16 picture in a wide column keeps its shape. */
 .inserts-preview {
   position: relative;
   overflow: hidden;
-  width: 100%;
-  max-height: 70vh;
-  aspect-ratio: var(--ratio);
+  width: min(100%, calc(70vh * var(--inserts-ratio)));
+  height: auto;
+  aspect-ratio: var(--inserts-ratio);
   margin-inline: auto;
   border-radius: var(--radius-lg);
   background: var(--color-black);
@@ -67,7 +91,7 @@
 
 .inserts-preview-layer.is-insert {
   visibility: hidden;
-  transform: scale(var(--zoom, 1));
+  transform: scale(var(--inserts-scale, 1));
 }
 
 .inserts-preview-layer.is-captions {
@@ -81,41 +105,47 @@
   gap: var(--space-2);
   min-width: 0;
   user-select: none;
-  --lane-height: calc(var(--space-6) * 1.75);
 }
 
 .inserts-timeline.is-dragging {
   cursor: grabbing;
 }
 
-.inserts-timeline-sr {
-  position: absolute;
-  overflow: hidden;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .inserts-timeline-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-4);
   min-height: var(--space-6);
 }
 
-.inserts-timeline-time {
-  color: var(--color-neutral-text-muted);
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-}
-
+.inserts-timeline-time,
+.inserts-timeline-zoom,
 .inserts-timeline-actions {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+}
+
+.inserts-timeline-time,
+.inserts-timeline-zoom,
+.inserts-timeline-notice,
+.inserts-timeline-legend {
+  color: var(--color-neutral-text-muted);
+  font-size: var(--text-caption);
+}
+
+.inserts-timeline-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.inserts-timeline-zoom > .ui-slider {
+  width: var(--inserts-zoom-width);
+}
+
+.inserts-timeline-actions {
+  flex-wrap: wrap;
 }
 
 .inserts-timeline-chosen {
@@ -133,10 +163,15 @@
   min-width: 0;
 }
 
-.inserts-timeline-names {
+.inserts-timeline-names,
+.inserts-timeline-lanes {
   display: grid;
-  grid-template-rows: var(--space-5) repeat(3, var(--lane-height));
+  grid-template-rows: var(--space-5) repeat(3, var(--inserts-lane-height));
   row-gap: var(--space-1);
+}
+
+.inserts-timeline-names {
+  padding-block: var(--space-1);
   color: var(--color-neutral-text-muted);
   font-size: var(--text-caption);
 }
@@ -150,17 +185,23 @@
   grid-row: 2;
 }
 
+/* Room around the strip for the focus ring; it scrolls sideways once zoomed in. */
+.inserts-timeline-scroll {
+  overflow-x: auto;
+  min-width: 0;
+  padding: var(--space-1);
+}
+
 .inserts-timeline-lanes {
   position: relative;
-  display: grid;
-  grid-template-rows: var(--space-5) repeat(3, var(--lane-height));
-  row-gap: var(--space-1);
-  min-width: 0;
+  width: calc(var(--inserts-zoom, 1) * 100%);
   cursor: pointer;
+  touch-action: pan-y;
 }
 
 .inserts-timeline-ruler {
   position: relative;
+  overflow: clip;
   color: var(--color-neutral-text-muted);
   font-size: var(--text-micro);
   font-variant-numeric: tabular-nums;
@@ -168,10 +209,18 @@
 
 .inserts-timeline-tick {
   position: absolute;
-  left: calc(var(--at) * 100%);
+  left: calc(var(--inserts-at) * 100%);
   bottom: 0;
   padding-left: var(--space-1);
   border-left: 1px solid var(--color-neutral-border);
+}
+
+/* The last ticks read leftwards, so their labels stay on the strip. */
+.inserts-timeline-tick.is-end {
+  padding: 0 var(--space-1) 0 0;
+  border-left: 0;
+  border-right: 1px solid var(--color-neutral-border);
+  transform: translateX(-100%);
 }
 
 .inserts-timeline-lane {
@@ -181,40 +230,77 @@
   background: var(--color-neutral-surface-subtle);
 }
 
+/* An insert's focus ring reaches past its lane. */
+.inserts-timeline-lane.is-inserts {
+  overflow: visible;
+}
+
 .inserts-timeline-voice,
 .inserts-timeline-hook {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--left, 0) * 100%);
-  width: calc(var(--width) * 100%);
+  left: calc(var(--inserts-left, 0) * 100%);
+  width: calc(var(--inserts-width) * 100%);
 }
 
 .inserts-timeline-voice {
-  background: var(--color-info-soft);
-  border: 1px solid var(--color-info-border);
-  border-radius: var(--radius-sm);
+  --inserts-track: var(--inserts-track-voice);
 }
 
 .inserts-timeline-hook {
+  --inserts-track: var(--inserts-track-hook);
+}
+
+.inserts-timeline-music {
+  --inserts-track: var(--inserts-track-music);
+}
+
+.inserts-timeline .is-theme {
+  --inserts-track: var(--inserts-track-theme);
+}
+
+.inserts-timeline .is-wish {
+  --inserts-track: var(--inserts-track-wish);
+}
+
+.inserts-timeline .is-fill {
+  --inserts-track: var(--inserts-track-fill);
+}
+
+.inserts-timeline-voice,
+.inserts-timeline-hook,
+.inserts-timeline-music,
+.inserts-timeline-insert-body,
+.inserts-timeline-swatch {
+  border: 1px solid var(--inserts-track);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--inserts-track) 18%, var(--color-neutral-surface));
+  color: var(--color-neutral-text);
+}
+
+.inserts-timeline-hook,
+.inserts-timeline-music,
+.inserts-timeline-empty {
   display: flex;
   align-items: center;
+  height: 100%;
   padding-inline: var(--space-2);
   overflow: hidden;
-  background: var(--color-warning-soft);
-  border: 1px solid var(--color-warning-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-warning-text);
   font-size: var(--text-caption);
   white-space: nowrap;
+}
+
+.inserts-timeline-hook {
+  z-index: 1;
 }
 
 .inserts-timeline-insert {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--left) * 100%);
-  width: calc(var(--width) * 100%);
+  left: calc(var(--inserts-left) * 100%);
+  width: calc(var(--inserts-width) * 100%);
   min-width: var(--space-1);
 }
 
@@ -225,36 +311,20 @@
   height: 100%;
   padding: 0 var(--space-1);
   overflow: hidden;
-  border: 1px solid var(--color-secondary-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-secondary-soft);
-  color: var(--color-secondary-text);
   font: inherit;
   font-size: var(--text-caption);
   cursor: grab;
   touch-action: none;
 }
 
-.inserts-timeline-insert.is-wish .inserts-timeline-insert-body {
-  border-color: var(--color-primary-border);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-text);
-}
-
-.inserts-timeline-insert.is-fill .inserts-timeline-insert-body {
-  border-color: var(--color-neutral-border-strong);
-  background: var(--color-neutral-surface-muted);
-  color: var(--color-neutral-text);
-}
-
+/* Selected: a stronger fill and a double border, never the focus ring's outline. */
 .inserts-timeline-insert.is-selected .inserts-timeline-insert-body {
-  outline: 2px solid var(--color-secondary-solid);
-  outline-offset: -2px;
+  background: color-mix(in srgb, var(--inserts-track) 40%, var(--color-neutral-surface));
+  box-shadow: inset 0 0 0 1px var(--inserts-track);
 }
 
-.inserts-timeline-insert-body:focus-visible {
-  outline: 2px solid var(--color-secondary-solid);
-  outline-offset: 1px;
+.inserts-timeline-insert.is-under-hook {
+  opacity: 0.45;
 }
 
 .inserts-timeline-insert-name {
@@ -267,7 +337,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  width: var(--space-2);
+  width: min(var(--space-2), 25%);
   background: var(--color-secondary-solid);
   cursor: ew-resize;
   touch-action: none;
@@ -283,79 +353,57 @@
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
-.inserts-timeline-music,
-.inserts-timeline-empty {
-  display: flex;
-  align-items: center;
-  height: 100%;
-  padding-inline: var(--space-2);
-  overflow: hidden;
-  font-size: var(--text-caption);
-  white-space: nowrap;
-}
-
-.inserts-timeline-music {
-  background: var(--color-success-soft);
-  border: 1px solid var(--color-success-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-success-text);
-}
-
-.inserts-timeline-empty {
-  color: var(--color-neutral-text-muted);
-}
-
 .inserts-timeline-playhead {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--at) * 100%);
+  left: calc(var(--inserts-at) * 100%);
+  z-index: 2;
   width: 2px;
   margin-left: -1px;
-  background: var(--color-primary-solid);
+  background: var(--color-neutral-solid);
   pointer-events: none;
 }
 
-.inserts-timeline.is-disabled .inserts-timeline-lanes,
 .inserts-timeline.is-disabled .inserts-timeline-insert-body {
   cursor: default;
 }
 
-/* The inserts page: the settings, then the plan, then one variation's editor. */
-.inserts-page.page-container {
-  display: grid;
-  align-content: start;
-  gap: var(--space-4);
-  width: min(calc(100% - 2 * var(--app-header-padding-inline)), var(--shell-width));
-  margin: var(--space-6) auto calc(var(--space-6) * 2);
+.inserts-timeline-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.inserts-header {
-  display: grid;
+.inserts-timeline-legend > li {
+  display: flex;
+  align-items: center;
   gap: var(--space-1);
 }
 
-.inserts-header h1 {
-  margin: 0;
-  font-size: var(--text-title);
+.inserts-timeline-swatch {
+  width: var(--space-3);
+  height: var(--space-3);
 }
 
-.inserts-setup,
-.inserts-plan,
-.inserts-variations {
+/* The inserts page: the settings, then the plan, then the variations' editors. */
+.inserts-fieldset {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--color-neutral-border);
-  border-radius: var(--radius-lg);
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .inserts-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-3);
+  align-items: start;
+  gap: var(--space-4) var(--space-6);
   min-width: 0;
 }
 
@@ -369,9 +417,21 @@
 
 .inserts-folder {
   display: grid;
-  grid-template-columns: auto minmax(0, calc(var(--space-6) * 8)) minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, var(--inserts-folder-name-width)) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-2);
+}
+
+@media (max-width: 640px) {
+  .inserts-folder {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  /* The description takes a row of its own under the name. */
+  .inserts-folder > :nth-child(3) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 
 .inserts-folder-name {
@@ -380,18 +440,11 @@
   white-space: nowrap;
 }
 
-.inserts-actions {
+.inserts-pick {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
-}
-
-.inserts-reading {
-  display: grid;
-  flex: 1;
-  gap: var(--space-1);
-  min-width: calc(var(--space-6) * 8);
+  gap: var(--space-2);
 }
 
 .inserts-muted {

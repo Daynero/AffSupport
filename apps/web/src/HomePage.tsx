@@ -93,7 +93,7 @@ import { useI18n, type TranslationKey } from './i18n';
 import { analytics } from './analytics/service';
 import { agentKnown } from './api/pairing-token';
 import { teamApi, type TeamContextSnapshot } from './api/team';
-import type { SpaceAccess } from '@video-compressor/shared';
+import { insertsExportSupported, type SpaceAccess } from '@video-compressor/shared';
 import { formatTariffShortDay } from './team/tariffs/format';
 import { Alert, Badge, Button, Card, Skeleton } from './components/ui/index';
 import { ReconnectAction } from './components/ReconnectAction';
@@ -312,7 +312,15 @@ function Tile({
 
 export default function HomePage({ navigate }: { navigate: (path: string) => void }) {
   const { t, language } = useI18n();
-  const { connection, connectedOnce, reconnect, toolAvailable, toolAvailability } = useAgent();
+  const {
+    connection,
+    connectedOnce,
+    reconnect,
+    toolAvailable,
+    toolAvailability,
+    teamWorkspaceAvailability,
+    toolContracts
+  } = useAgent();
   const { teams, loading: teamsLoading } = useTeam();
   const entering = usePageEntrance();
   const spacesTitleId = useId();
@@ -325,6 +333,16 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
   /* The invitation to install, said once and put away for good when asked (077). */
   const [inviteDismissed, setInviteDismissed] = useState(agentInviteDismissed);
   const connected = connection === 'connected';
+  // The inserts tile says what the agent tiles say: reading the voiceover and rendering need
+  // Soty on the computer, and an agent without the inserts contract needs an update.
+  const insertsNote =
+    connection === 'checking'
+      ? undefined
+      : TILE_NOTE[
+          connected && !insertsExportSupported(toolContracts)
+            ? 'too_old'
+            : teamWorkspaceAvailability
+        ];
 
   useEffect(() => {
     document.title = 'Soty — Tools';
@@ -810,6 +828,8 @@ export default function HomePage({ navigate }: { navigate: (path: string) => voi
                 })}
                 {group === 'video' && (
                   <Tile
+                    note={insertsNote && t(insertsNote)}
+                    locked={insertsNote === 'toolTileNeedsSoty'}
                     href={INSERTS_PATH}
                     onFollow={() => {
                       if (isLocked('videoInserts')) setInsertsLocked(true);

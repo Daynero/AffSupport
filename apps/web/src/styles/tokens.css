@@ -383,6 +383,21 @@
   --color-storage-trash: #5f6b7a;
   --color-storage-reserved: #9a90a5;
 
+  /* ---- Inserts timeline (auto b-roll) --------------------------------------
+     What each lane and kind of insert is, as data, not state: the task-tag
+     hues, which follow the theme on their own. Sizes of the editor's columns
+     and lanes. */
+  --inserts-track-voice: var(--task-tag-blue);
+  --inserts-track-hook: var(--task-tag-honey);
+  --inserts-track-music: var(--task-tag-green);
+  --inserts-track-theme: var(--task-tag-purple);
+  --inserts-track-wish: var(--task-tag-pink);
+  --inserts-track-fill: var(--task-tag-slate);
+  --inserts-lane-height: 42px;
+  --inserts-settings-min: 240px;
+  --inserts-settings-max: 312px;
+  --inserts-zoom-width: 120px;
+
   /* ---- Ink tints ----------------------------------------------------------
      Three steps of the page's own ink, for washes that must stay readable over
      whatever surface they land on. */
@@ -994,6 +1009,8 @@
   --translation-launcher-width: 380px;
   --video-text-viewer-width: 760px;
   --video-text-viewer-height: 720px;
+  /* The inserts page: a clip folder's name beside its description. */
+  --inserts-folder-name-width: 192px;
   --catalog-schedule-panel-scale: 0.825;
   --catalog-schedule-panel-height: 338.8px;
   --catalog-manager-height: 680px;

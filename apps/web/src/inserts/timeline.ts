@@ -157,14 +157,35 @@ export function timelineKeyAction(key: {
   }
 }
 
-/** "1:05", "0:03.4" — minutes and seconds, tenths when asked. */
-export function formatTimelineMs(ms: number, tenths = false): string {
+/** "1:05", "0:03.4" — minutes and seconds, tenths when asked, after the locale's mark. */
+export function formatTimelineMs(ms: number, tenths = false, decimal = '.'): string {
   const safe = Math.max(0, Number.isFinite(ms) ? ms : 0);
   const totalTenths = Math.floor(safe / 100);
   const minutes = Math.floor(totalTenths / 600);
   const seconds = Math.floor((totalTenths % 600) / 10);
   const base = `${minutes}:${String(seconds).padStart(2, '0')}`;
-  return tenths ? `${base}.${totalTenths % 10}` : base;
+  return tenths ? `${base}${decimal}${totalTenths % 10}` : base;
+}
+
+/** The language's decimal mark, as Intl writes it: "," in Ukrainian. */
+export const decimalMark = (language: string): string => (0.5).toLocaleString(language)[1] ?? '.';
+
+/** Two lists that place the same clips at the same times; an edit that changes nothing. */
+export function samePlacements(
+  a: readonly InsertPlacement[],
+  b: readonly InsertPlacement[]
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (p, i) =>
+        p.slotIndex === b[i].slotIndex &&
+        p.startMs === b[i].startMs &&
+        p.endMs === b[i].endMs &&
+        p.clipKey === b[i].clipKey &&
+        p.clipOffsetMs === b[i].clipOffsetMs
+    )
+  );
 }
 
 /** Ruler ticks: whole seconds at a step that keeps them from crowding. */

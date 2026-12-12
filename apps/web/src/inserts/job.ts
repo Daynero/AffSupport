@@ -5,6 +5,9 @@
  */
 
 import {
+  DEFAULT_INSERT_HOOK,
+  DEFAULT_INSERT_TIMING,
+  DEFAULT_INSERTS_SETTINGS,
   INSERT_HOOK_MAX_SECONDS,
   parseInsertsRunOptions,
   type InsertClip,
@@ -12,9 +15,98 @@ import {
   type InsertHookSettings,
   type InsertPlacement,
   type InsertsRunOptions,
-  type InsertsVariationPlan
+  type InsertsVariationPlan,
+  type InsertTimingSettings,
+  type InsertZoom
 } from '@video-compressor/shared';
 import type { AgentTransfer } from './api';
+
+type Picked = { id: string; name: string };
+
+/** The page's settings: what is read, how the plan is made, where the result goes. */
+export interface InsertsSetup {
+  voice: Picked | null;
+  folders: (Picked & { description: string })[];
+  timing: InsertTimingSettings;
+  zoom: InsertZoom;
+  wish: string;
+  variations: number;
+  rememberAcrossJobs: boolean;
+  hook: InsertHookSettings & { folder: Picked | null };
+  music: Picked | null;
+  destination: Picked | null;
+}
+
+export const INITIAL_SETUP: InsertsSetup = {
+  voice: null,
+  folders: [],
+  timing: DEFAULT_INSERT_TIMING,
+  zoom: DEFAULT_INSERTS_SETTINGS.zoom,
+  wish: '',
+  variations: 2,
+  rememberAcrossJobs: true,
+  hook: { ...DEFAULT_INSERT_HOOK, folder: null },
+  music: null,
+  destination: null
+};
+
+/**
+ * What a change to the settings undoes. What is read (the voiceover, the folders, the hooks,
+ * the music) means reading again; how the plan is made means a new plan, and the reading
+ * stays; the hook's line and where to save undo nothing.
+ */
+export function setupImpact(before: InsertsSetup, after: InsertsSetup): 'read' | 'plan' | null {
+  const read = (setup: InsertsSetup) =>
+    JSON.stringify([
+      setup.voice?.id,
+      setup.music?.id,
+      setup.hook.source,
+      setup.hook.folder?.id,
+      setup.folders.map(folder => folder.id)
+    ]);
+  if (read(before) !== read(after)) return 'read';
+  const plan = (setup: InsertsSetup) =>
+    JSON.stringify([
+      setup.timing,
+      setup.zoom,
+      setup.wish,
+      setup.variations,
+      setup.rememberAcrossJobs,
+      setup.hook.mode,
+      setup.hook.durationSeconds,
+      setup.folders.map(folder => folder.description)
+    ]);
+  return plan(before) === plan(after) ? null : 'plan';
+}
+
+/** What still has to be chosen before reading, as the words that name it. */
+export function missingToRead(setup: InsertsSetup) {
+  return [
+    !setup.voice && 'insertsMissingVoice',
+    setup.folders.length === 0 && 'insertsMissingFolders',
+    setup.hook.source === 'folder' && !setup.hook.folder && 'insertsMissingHook'
+  ].filter(Boolean) as ('insertsMissingVoice' | 'insertsMissingFolders' | 'insertsMissingHook')[];
+}
+
+/**
+ * The rhythm the slots are cut by. A hook laid over the voiceover covers its first seconds,
+ * so no insert starts under it.
+ */
+export function slotTiming(setup: Pick<InsertsSetup, 'timing' | 'hook'>): InsertTimingSettings {
+  const { timing, hook } = setup;
+  return hook.source === 'folder' && hook.mode === 'cover'
+    ? { ...timing, leadInSeconds: Math.max(timing.leadInSeconds, hook.durationSeconds) }
+    : timing;
+}
+
+/**
+ * Plan failures the server refunded and closed the key for: the next try needs a fresh key.
+ * Not enough credits, or the same key still running, keep theirs.
+ */
+export const PLAN_REFUNDED: Record<string, 'insertsPlanUnavailable' | 'insertsPlanRejected'> = {
+  MODEL_UNAVAILABLE: 'insertsPlanUnavailable',
+  MODEL_OUTPUT_REJECTED: 'insertsPlanRejected'
+};
 
 /** How many clips one folder may bring to a job; a library past this is sampled from its start. */
 export const INSERTS_FOLDER_CLIP_LIMIT = 120;
