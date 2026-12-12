@@ -3,6 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runPhase } from './lib/gate.mjs';
+import { assertOwnNodeModules } from './lib/assert-own-node-modules.mjs';
 
 /**
  * One command, one verdict.
@@ -609,6 +610,12 @@ function writeBaseline(coverage) {
 }
 
 async function main() {
+  try {
+    assertOwnNodeModules(root);
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  }
   const args = parseArgs(process.argv.slice(2));
   if (args.form !== 'fast' && args.form !== 'release') {
     process.stderr.write('verify: --form=fast|release is required.\n');

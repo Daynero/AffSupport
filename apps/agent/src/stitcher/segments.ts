@@ -44,8 +44,13 @@ export interface ScreenSegmentOptions {
 
 export type SegmentResult = { ok: true; path: string } | { ok: false; error: string };
 
+/** A screen's encoded picture. It stays in the working directory beside the muxed screen. */
+function screenPicturePath(workDir: string, name: string): string {
+  return path.join(workDir, `${name}-v.mp4`);
+}
+
 export async function buildScreenSegment(options: ScreenSegmentOptions): Promise<SegmentResult> {
-  const videoPath = path.join(options.workDir, `${options.name}-v.mp4`);
+  const videoPath = screenPicturePath(options.workDir, options.name);
   const audioPath = path.join(options.workDir, `${options.name}-a.aac`);
   const output = path.join(options.workDir, `${options.name}.mp4`);
 
@@ -150,16 +155,42 @@ export async function buildScreenSegment(options: ScreenSegmentOptions): Promise
       error: last.failure ? failureOf(last.failure, 'SCREEN_ENCODE') : 'SCREEN_ENCODE_FAILED'
     };
 
-  const wantsSilence = options.screen.aacFrames > 0 && options.silenceBankPath;
+  return muxScreen({
+    videoPath,
+    audioPath,
+    output,
+    silenceBankPath: options.silenceBankPath,
+    aacFrames: options.screen.aacFrames,
+    videoTimescale: options.profile.videoTimescale,
+    signal: options.signal,
+    onChild: options.onChild
+  });
+}
+
+interface ScreenMuxOptions {
+  videoPath: string;
+  audioPath: string;
+  output: string;
+  silenceBankPath: string | null;
+  aacFrames: number;
+  videoTimescale: number;
+  signal?: AbortSignal;
+  onChild?: (child: ChildProcess) => void;
+}
+
+/** Cuts the screen's silence from the bank and muxes it with the encoded picture. */
+async function muxScreen(options: ScreenMuxOptions): Promise<SegmentResult> {
+  const run = { signal: options.signal, onChild: options.onChild };
+  const wantsSilence = options.aacFrames > 0 && options.silenceBankPath;
   if (wantsSilence && options.silenceBankPath) {
     const silence = await runTool(
       ffmpegPath,
       buildSilenceSliceArgs({
         bankPath: options.silenceBankPath,
-        aacFrames: options.screen.aacFrames,
-        output: audioPath
+        aacFrames: options.aacFrames,
+        output: options.audioPath
       }),
-      { signal: options.signal, onChild: options.onChild }
+      run
     );
     if (!toolSucceeded(silence)) return { ok: false, error: failureOf(silence, 'SCREEN_SILENCE') };
   }
@@ -167,16 +198,49 @@ export async function buildScreenSegment(options: ScreenSegmentOptions): Promise
   const muxed = await runTool(
     ffmpegPath,
     buildSegmentMuxArgs({
-      videoPath,
-      audioPath: wantsSilence ? audioPath : null,
-      output,
-      videoTimescale: options.profile.videoTimescale
+      videoPath: options.videoPath,
+      audioPath: wantsSilence ? options.audioPath : null,
+      output: options.output,
+      videoTimescale: options.videoTimescale
     }),
-    { signal: options.signal, onChild: options.onChild }
+    run
   );
   if (!toolSucceeded(muxed)) return { ok: false, error: failureOf(muxed, 'SCREEN_MUX') };
 
-  return { ok: true, path: output };
+  return { ok: true, path: options.output };
+}
+
+export interface ScreenSoundOptions {
+  /** The working directory and name stem `buildScreenSegment` was given for this screen. */
+  workDir: string;
+  name: string;
+  /** A bank of the silence the screen must carry now. */
+  silenceBankPath: string;
+  /** Whole AAC frames of it, counted at that bank's sample rate. */
+  aacFrames: number;
+  videoTimescale: number;
+  signal?: AbortSignal;
+  onChild?: (child: ChildProcess) => void;
+}
+
+/**
+ * A screen that is already built, given other silence.
+ *
+ * The picture is the one `buildScreenSegment` encoded — nothing about it is made again — and
+ * the muxing is the same muxing, so the new segment differs from the first one in its sound
+ * alone. A new file each time: the first segment stays as it was.
+ */
+export function refitScreenSound(options: ScreenSoundOptions): Promise<SegmentResult> {
+  return muxScreen({
+    videoPath: screenPicturePath(options.workDir, options.name),
+    audioPath: path.join(options.workDir, `${options.name}-refit-a.aac`),
+    output: path.join(options.workDir, `${options.name}-refit.mp4`),
+    silenceBankPath: options.silenceBankPath,
+    aacFrames: options.aacFrames,
+    videoTimescale: options.videoTimescale,
+    signal: options.signal,
+    onChild: options.onChild
+  });
 }
 
 function failureOf(result: { spawnErrorCode: string | null; cancelled: boolean }, stage: string) {

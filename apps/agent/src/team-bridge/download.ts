@@ -8,6 +8,7 @@ import { MetadataStripError, stripMetadataInPlace } from '../files/strip-metadat
 import { sanitizeFileName, showInFileManager } from '../platform/platform.js';
 import type { TeamOperationEvents } from './events.js';
 import type { TeamProcessDelegate } from './process.js';
+import { discoveryDescribesSource } from './source-integrity.js';
 import type { DownloadedTeamSource, TeamSourceDownloadRequest } from './transfer.js';
 
 const MAX_NAME_ATTEMPTS = 1_000;
@@ -241,7 +242,12 @@ export class TeamDownloadBridge {
         });
         produced = output.file;
         producedCleanup = output.cleanup ?? null;
-        discovered = output.discovered ?? null;
+        // The page stores this as the material's preparation record. Only a finding about
+        // the file this run downloaded may become one.
+        discovered =
+          output.discovered && discoveryDescribesSource(output.discovered, source.sizeBytes)
+            ? output.discovered
+            : null;
         // Never the bare original: the two files land in the same folder, and one of them
         // has half an hour of photograph on the end.
         const extension = path.extname(fileName);

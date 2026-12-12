@@ -19,7 +19,11 @@ import { macosTrustPolicy } from '../../verify-macos-release-trust.mjs';
 import { releaseArtifactName } from '../../../packages/shared/dist/release.js';
 import { macosPaths } from '../macos-target.mjs';
 import { openMacScratch } from './mac-scratch.mjs';
-import { openQualificationLane, qualificationBeside } from './qualification-lane.mjs';
+import {
+  harnessOnRef,
+  openQualificationLane,
+  qualificationBeside
+} from './qualification-lane.mjs';
 import { readFrozenNativeUpdates } from './native-updates-plan.mjs';
 import {
   assertMacosBetaEvidence,
@@ -826,6 +830,7 @@ export async function createStepAdapter({
     runnerRoot: runnerRoot(),
     decision: readFrozenNativeUpdates(runDirectory(runId)),
     allowRemote,
+    harnessOn: harnessOnRef,
     journal
   });
   const besideQualification = qualificationBeside(qualification, {

@@ -247,6 +247,24 @@ how the CI jobs split the work.
 A gate that hangs fails rather than holding the command open, and each carries
 its own timeout.
 
+## Creating a worktree
+
+Never symlink `node_modules` to another worktree: `@video-compressor/*` then
+resolves into that other checkout, and tsc, vitest and the builds check its
+`packages/shared` instead of yours. Create worktrees with
+
+    node scripts/worktree-new.mjs <path> <branch> [--from <ref>] [--dry-run]
+
+It runs `git worktree add`, APFS-clones `node_modules` from a worktree with a
+byte-identical `package-lock.json` (no `npm ci`), and rewrites the workspace
+links to point inside the new tree. `--repair <worktree>` fixes an existing
+one. `scripts/lib/assert-own-node-modules.mjs` fails fast on a foreign
+`node_modules` in `verify`, `beta:up`, the release preflight and `heavy.sh`;
+bypass a false alarm only with `SOTY_SKIP_NM_GUARD=1` and a non-empty
+`SOTY_SKIP_NM_GUARD_REASON` (`HEAVY_SKIP_NM_GUARD[_REASON]` for `heavy.sh`);
+without a reason it is refused, and every use is logged to
+`perf-team/nm-guard-bypass.log`.
+
 ## Soty development builds
 
 When the user asks for a dev build, test build, or installable build without
