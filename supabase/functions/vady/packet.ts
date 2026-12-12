@@ -7,6 +7,7 @@
  * does not send it to a provider.
  */
 import type { ClaudeEffort, ClaudeModel } from '../_shared/claude.ts';
+import { countOf, inSpaces, OBJECT, scaleText, whereOf } from './plural.ts';
 
 export const OWNER_LINE_MAX = 110;
 export const MAX_SUBJECTS = 30;
@@ -87,7 +88,7 @@ const INSTRUCTIONS = `You are the report writer of Vady, the silent-failure dete
 You have no tools and no access to anything but the packet in the user message and the dossier below. Never invent a file, a table, a column, an identifier or a number. If the dossier and the packet do not support a claim, say that you do not know and set confidence to low. Do not repeat the dossier; use it to decide what the evidence means.
 
 Rules for each field of the answer:
-- owner_line: one sentence in Ukrainian, at most 110 characters, for a person who is not a programmer. What is broken, for how many catalogs or spaces, and since when. No jargon, no identifiers, no class names, no code. Start with the scale ("9 каталогів у 4 просторах ...").
+- owner_line: one sentence in Ukrainian, at most 110 characters, for a person who is not a programmer. What is broken, for how many catalogs or spaces, WHERE, and since when. No jargon, no identifiers, no class names, no code. Start with the scale and the place. The packet's "scale_phrase" is that scale and place with the Ukrainian plural already right (for example "3 об'єкти у просторі Alpha" or "8 об'єктів у 7 просторах"): use it word for word, then say what is wrong. Name no more spaces than the phrase names, and never write a count and a noun in different forms ("3 об'єктів у 1 просторах" is wrong).
 - summary: two to five sentences in Ukrainian, plain words. What the symptom is, what the user sees, whether it repairs itself.
 - impact: the numbers from the packet only (subjects, teams, and the ISO time since which it has been wrong).
 - hypothesis: the most likely cause in Ukrainian, tied to the evidence you were given. If several causes fit, name the strongest first and the others after it.
@@ -112,7 +113,8 @@ export function estimateTokens(text: string): number {
 }
 
 export function userMessage(packet: VadyPacket): string {
-  return `Write the report for this finding.\n\n${JSON.stringify(packet)}`;
+  const people = personsOf(packet);
+  return `Write the report for this finding.\n\n${JSON.stringify({ ...packet, scale_phrase: scalePhrase(packet, people) })}`;
 }
 
 export const REPORT_SCHEMA: Record<string, unknown> = {
@@ -198,14 +200,43 @@ export function parseReport(value: unknown, packet: VadyPacket): VadyReport | nu
   };
 }
 
-/** The line and the report when nobody wrote them: the class's title and the counts. */
-export function templateLine(packet: VadyPacket): string {
+/** A display name a subject's evidence already carries (never an email); null when it has none. */
+export function personOf(evidence: unknown): string | null {
+  if (!evidence || typeof evidence !== 'object') return null;
+  const row = evidence as Record<string, unknown>;
+  const name = row.display_name ?? row.person_name;
+  return typeof name === 'string' && name.trim() && !name.includes('@') ? name.trim() : null;
+}
+
+/** The persons of the packet's subjects, in their order. `scrub` drops the keys, so ask the raw one. */
+const personsOf = (packet: VadyPacket, persons?: ReadonlyArray<string | null>) =>
+  persons ?? packet.subjects.map(subject => personOf(subject.evidence));
+
+/** «3 об'єкти у просторі Alpha», «8 об'єктів у 7 просторах»: the count and the place, right in number. */
+export function scalePhrase(packet: VadyPacket, persons?: ReadonlyArray<string | null>): string {
   const f = packet.finding;
-  const scale =
-    f.teams > 0
-      ? `${f.open_subjects} об'єктів у ${f.teams} просторах`
-      : `${f.open_subjects} об'єктів`;
-  return clip(`${f.reopened_count > 0 ? 'Знову: ' : ''}${f.title_uk} — ${scale}.`, OWNER_LINE_MAX);
+  const names = personsOf(packet, persons);
+  const { where, people } = whereOf(
+    packet.subjects.map((subject, i) => ({
+      space_name: subject.space_name,
+      person: names[i] ?? null
+    })),
+    f.teams,
+    packet.subjects_more
+  );
+  return scaleText(f.open_subjects, where, people);
+}
+
+/**
+ * The line and the report when nobody wrote them: the class's title, the count and WHERE. The place
+ * is never the part that is cut when the line is long: the title gives way.
+ */
+export function templateLine(packet: VadyPacket, persons?: ReadonlyArray<string | null>): string {
+  const f = packet.finding;
+  const lead = f.reopened_count > 0 ? 'Знову: ' : '';
+  const tail = ` — ${scalePhrase(packet, persons)}.`;
+  const room = Math.max(10, OWNER_LINE_MAX - lead.length - tail.length);
+  return clip(`${lead}${clip(f.title_uk, room)}${tail}`, OWNER_LINE_MAX);
 }
 
 const KYIV = new Intl.DateTimeFormat('uk-UA', {
@@ -228,7 +259,7 @@ export function kyivDateTime(iso: string): string {
 /** A timestamp with its zone inside a sentence; a quoted one is a literal of a query and stays. */
 const ISO_IN_PROSE =
   /(?<!['"`])\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)/gu;
-const readable = (text: string): string => text.replace(ISO_IN_PROSE, kyivDateTime);
+export const readable = (text: string): string => text.replace(ISO_IN_PROSE, kyivDateTime);
 
 const CONFIDENCE_UK: Record<VadyReport['confidence'], string> = {
   high: 'висока',
@@ -247,7 +278,7 @@ export function renderReportMd(
     `# ${f.class} · ${f.id.slice(0, 8)}… · ${f.status} · severity ${f.severity}`,
     '',
     `**Що:** ${f.title_uk}`,
-    `**Скільки:** ${f.open_subjects} (пік ${f.peak_subjects}), просторів ${f.teams}. Вперше ${kyivDateTime(f.first_seen_at)}, востаннє ${kyivDateTime(f.last_seen_at)}, повторів ${f.occurrences}.` +
+    `**Скільки:** ${countOf(f.open_subjects, OBJECT)} (пік ${f.peak_subjects}), ${inSpaces(f.teams)}. Вперше ${kyivDateTime(f.first_seen_at)}, востаннє ${kyivDateTime(f.last_seen_at)}, повторів ${f.occurrences}.` +
       (f.reopened_count > 0 ? ` Знову після виправлення (${f.reopened_count}).` : '')
   ];
   if (report) {
