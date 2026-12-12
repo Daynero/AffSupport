@@ -15,7 +15,11 @@ import {
   unlinkSync
 } from 'node:fs';
 import path from 'node:path';
-import { assertOwnNodeModules, findNodeModulesProblems } from './lib/assert-own-node-modules.mjs';
+import {
+  assertOwnNodeModules,
+  findNodeModulesProblems,
+  lockedNestedModules
+} from './lib/assert-own-node-modules.mjs';
 
 /**
  * New git worktree with its OWN node_modules, without npm ci.
@@ -32,6 +36,16 @@ import { assertOwnNodeModules, findNodeModulesProblems } from './lib/assert-own-
 
 const SCOPE = '@video-compressor';
 const sha = file => createHash('sha256').update(readFileSync(file)).digest('hex');
+const HEAVY_SH = process.env.SOTY_HEAVY_SH || '/Volumes/LaCie/DevData/Soty/perf-team/heavy.sh';
+/** APFS clone through the shared heavy-run queue when it exists (heavy IO on a USB disk); otherwise warn and run directly. */
+const cloneCopy = (from, to) => {
+  if (existsSync(HEAVY_SH))
+    return spawnSync(HEAVY_SH, ['cp', '-cR', from, to], { stdio: 'inherit' });
+  process.stderr.write(
+    `worktree-new: ${HEAVY_SH} not found; cloning outside the heavy-run queue\n`
+  );
+  return spawnSync('cp', ['-cR', from, to], { stdio: 'inherit' });
+};
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 const fail = message => {
   process.stderr.write(`worktree-new: ${message}\n`);
@@ -127,7 +141,7 @@ function cloneModules(donor, root, dryRun) {
     process.stdout.write(`[dry-run] cp -cR ${from} ${to}\n`);
     return;
   }
-  const result = spawnSync('cp', ['-cR', from, to], { stdio: 'inherit' });
+  const result = cloneCopy(from, to);
   if (result.status !== 0) {
     rmSync(to, { recursive: true, force: true });
     fail(
@@ -156,13 +170,29 @@ function replaceNestedSymlinks(root, donor, dryRun) {
       if (dryRun) continue;
       const staged = `${dir}.cloning`;
       rmSync(staged, { recursive: true, force: true });
-      const result = spawnSync('cp', ['-cR', source, staged], { stdio: 'inherit' });
+      const result = cloneCopy(source, staged);
       if (result.status !== 0) {
         rmSync(staged, { recursive: true, force: true });
         fail(`APFS clone of ${source} failed; the symlink at ${dir} is untouched.`);
       }
       unlinkSync(dir);
       renameSync(staged, dir);
+    }
+  }
+}
+
+/** Clone every nested node_modules the lockfile needs (and the donor has) that the new tree lacks. */
+function cloneNestedModules(donor, root, dryRun) {
+  for (const rel of lockedNestedModules(root)) {
+    const from = path.join(donor, rel);
+    const to = path.join(root, rel);
+    if (lstatSync(to, { throwIfNoEntry: false }) || !isRealDir(from)) continue;
+    process.stdout.write(`${dryRun ? '[dry-run] ' : ''}cp -cR ${from} ${to}\n`);
+    if (dryRun) continue;
+    const result = cloneCopy(from, to);
+    if (result.status !== 0) {
+      rmSync(to, { recursive: true, force: true });
+      fail(`APFS clone of ${from} failed; run npm ci in the new worktree.`);
     }
   }
 }
@@ -225,6 +255,7 @@ function main(argv) {
         cloneModules(donor, root, dryRun);
       } else if (!existsSync(modules)) cloneModules(donor, root, dryRun);
       replaceNestedSymlinks(root, donor, dryRun);
+      cloneNestedModules(donor, root, dryRun);
     }
     relinkWorkspaces(root, {
       dryRun,
@@ -254,11 +285,12 @@ function main(argv) {
   process.stdout.write(`donor: ${donor}\n`);
   if (dryRun) {
     process.stdout.write(
-      `[dry-run] cp -cR ${path.join(donor, 'node_modules')} ${path.join(root, 'node_modules')}\n[dry-run] then relink workspaces\n`
+      `[dry-run] cp -cR ${path.join(donor, 'node_modules')} ${path.join(root, 'node_modules')}\n[dry-run] then clone nested apps/*, packages/* node_modules the lockfile lists, relink workspaces\n`
     );
     return;
   }
   cloneModules(donor, root, false);
+  cloneNestedModules(donor, root, false);
   relinkWorkspaces(root, { log: line => process.stdout.write(`${line}\n`) });
   verify(root, donor);
 }

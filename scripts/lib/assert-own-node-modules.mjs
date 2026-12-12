@@ -1,4 +1,4 @@
-import { appendFileSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { appendFileSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -41,10 +41,33 @@ const isDir = target => {
 
 const inside = (root, target) => target === root || target.startsWith(root + path.sep);
 
+/**
+ * Workspace node_modules the lockfile says must exist (`apps/web/node_modules/x`
+ * entries), as tree-relative paths. A clone that lacks one fails at preflight.
+ * @returns {string[]}
+ */
+export function lockedNestedModules(root) {
+  try {
+    const lock = JSON.parse(readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+    const found = new Set();
+    for (const key of Object.keys(lock.packages ?? {})) {
+      const match = /^((?:apps|packages)\/[^/]+)\/node_modules\//.exec(key);
+      if (match) found.add(`${match[1]}/node_modules`);
+    }
+    return [...found].sort();
+  } catch {
+    return [];
+  }
+}
+
 /** @returns {string[]} one line per offending path; empty when all is well. */
 export function findNodeModulesProblems(root) {
   const base = real(root) ?? root;
   const problems = [];
+  for (const rel of lockedNestedModules(root)) {
+    const dir = path.join(root, rel);
+    if (!isLink(dir) && !isDir(dir)) problems.push(`NODE_MODULES_MISSING: ${dir}`);
+  }
   const modulesDirs = [path.join(root, 'node_modules')];
   for (const group of ['apps', 'packages']) {
     let names = [];
