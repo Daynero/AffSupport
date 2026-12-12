@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  agreedAudioShape,
+  audioDisagreementKinds,
   audioShapeDisagreements,
   audioShapeFromProbe,
-  buildAudioShapeProbeArgs
+  buildAudioShapeProbeArgs,
+  isPlainAudioShape,
+  sameAudioShape
 } from '../apps/agent/src/stitcher/audio-shape.js';
 
 /**
@@ -71,5 +75,69 @@ describe('the shapes a copied join is allowed to mix', () => {
 
   it('has nothing to compare when there is one part', () => {
     expect(audioShapeDisagreements([{ ...lc, profile: 'HE-AAC' }])).toEqual([]);
+  });
+});
+
+/**
+ * What the parts are given when they disagree (production to 2026-12-10: 77 re-stitches
+ * refused with STITCH_AUDIO_MISMATCH). The body decides, and is left alone whenever silence
+ * can be cut to fit it.
+ */
+describe('the one shape disagreeing parts are given', () => {
+  const silence = { ...lc, sampleRate: 48000 };
+
+  it('keeps a plain body as it is, whatever the silence was cut as', () => {
+    expect(agreedAudioShape(lc, [silence, silence])).toEqual(lc);
+    const mono = { ...lc, channels: 1, sampleRate: 22050 };
+    expect(agreedAudioShape(mono, [silence])).toEqual(mono);
+  });
+
+  it('calls plain only what our silence can be: AAC-LC, mono or stereo, at an AAC rate', () => {
+    expect(isPlainAudioShape(lc)).toBe(true);
+    expect(isPlainAudioShape({ ...lc, channels: 6 })).toBe(false);
+    expect(isPlainAudioShape({ ...lc, profile: 'HE-AAC' })).toBe(false);
+    expect(isPlainAudioShape({ ...lc, codec: 'ac3', profile: null })).toBe(false);
+    expect(isPlainAudioShape({ ...lc, sampleRate: 44056 })).toBe(false);
+    expect(isPlainAudioShape({ ...lc, sampleRate: null })).toBe(false);
+    expect(isPlainAudioShape({ ...lc, channels: null })).toBe(false);
+  });
+
+  it('brings 5.1 down to stereo at its own rate', () => {
+    expect(agreedAudioShape({ ...silence, channels: 6 }, [silence])).toEqual(silence);
+  });
+
+  it('rebuilds another codec or object type as AAC-LC, mono staying mono', () => {
+    expect(agreedAudioShape({ ...lc, profile: 'HE-AAC' }, [lc])).toEqual(lc);
+    expect(
+      agreedAudioShape({ codec: 'mp3', profile: null, sampleRate: 44100, channels: 1 }, [lc])
+    ).toEqual({ ...lc, channels: 1 });
+  });
+
+  it('rebuilds at 48 kHz when the rate is unknown, unusual or above it', () => {
+    for (const sampleRate of [null, 44056, 96000])
+      expect(agreedAudioShape({ ...lc, channels: 6, sampleRate }, [lc])).toEqual(silence);
+  });
+
+  it('gives a body with no sound the shape of the silence beside it', () => {
+    expect(agreedAudioShape(null, [null, silence])).toEqual(silence);
+    expect(agreedAudioShape(null, [null, null])).toBeNull();
+  });
+
+  it('compares shapes field by field, and no sound only with no sound', () => {
+    expect(sameAudioShape(lc, { ...lc })).toBe(true);
+    expect(sameAudioShape(lc, silence)).toBe(false);
+    expect(sameAudioShape(null, null)).toBe(true);
+    expect(sameAudioShape(lc, null)).toBe(false);
+  });
+
+  it('names what differed for the journal, in closed words and a fixed order', () => {
+    expect(audioDisagreementKinds([lc, lc])).toBe('');
+    expect(audioDisagreementKinds([silence, { ...lc, channels: 1 }, silence])).toBe(
+      'rate+channels'
+    );
+    expect(audioDisagreementKinds([lc, null, lc])).toBe('presence');
+    expect(
+      audioDisagreementKinds([lc, { codec: 'ac3', profile: null, sampleRate: 48000, channels: 6 }])
+    ).toBe('codec+profile+rate+channels');
   });
 });

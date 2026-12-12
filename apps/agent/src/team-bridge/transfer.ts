@@ -12,7 +12,7 @@ import {
   SpaceR2Transfer,
   type SpaceRangeFetch
 } from './r2-transfer.js';
-import { TeamSourceIntegrityError } from './source-integrity.js';
+import { TeamSourceIntegrityError, discoveryDescribesSource } from './source-integrity.js';
 
 const MAX_RANGE_BYTES = 32 * 1024 * 1024;
 const MAX_TRANSFER_BYTES = 100 * 1024 * 1024 * 1024;
@@ -53,12 +53,16 @@ export interface TeamRestitchPrepReport {
 /**
  * The discovery a re-stitch delegate hands back, narrowed to what the finalize may carry.
  * Anything malformed is dropped: storing it is an optimisation, never a reason to fail a file.
+ * So is a finding about a file of another size than the one downloaded (`sourceSizeBytes`).
  */
 export function restitchPrepReport(
   discovered: unknown,
-  driveVersion: string | null
+  driveVersion: string | null,
+  sourceSizeBytes?: number
 ): TeamRestitchPrepReport | undefined {
   if (!driveVersion || driveVersion.length > 1024 || !isRecord(discovered)) return undefined;
+  if (sourceSizeBytes !== undefined && !discoveryDescribesSource(discovered, sourceSizeBytes))
+    return undefined;
   const { detectorVersion, detectedStartSeconds, detectedEndSeconds, profile } = discovered;
   if (
     !Number.isSafeInteger(detectorVersion) ||

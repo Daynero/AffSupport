@@ -40,6 +40,20 @@ accepted. Readiness is bound to SHA-256 of the exact provider-boundary code;
 changing isolation code invalidates it. The agent cannot read .git/history to
 bypass secret-path restrictions. The real CLI supplies the evidence.
 
+**Environment of a release worktree.** The wrapper sources `release-runner.env`
+(inputs, probe, bridge; absolute paths of that worktree) and a per-release
+`release-<version>-extra.env`. Both are untracked, so a new release copies them
+from the previous worktree and rewrites the paths. Two things must survive the
+copy or the run fails late:
+
+- `SOTY_RELEASE_MAC_SCRATCH=off`. Unset, the hosted-Mac finish keeps the app on
+  the internal disk, and `native-update-<arch>` then cannot find the
+  `signing.json` that the finish wrote to `release/` (ENOENT, 1.8.3).
+- Real `node_modules` in the release worktree **and** in the disposable build
+  worktree: a clone (`cp -Rc`) of an install whose lockfile equals the
+  release's, never symlinks into another worktree. The Mac payload check
+  refuses a symlink that leaves the app (`MACOS_PAYLOAD_SYMLINK_EXTERNAL`).
+
 Supply an existing validated target-bindings JSON and the actual receipt:
 
 ```bash

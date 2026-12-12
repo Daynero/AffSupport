@@ -19,6 +19,10 @@
  * than a fix. It is still worth having: a cached body from an older build, a codec path we
  * add later, or a source shape nobody anticipated would all reproduce the same silent file,
  * and a run that fails loudly is repairable in a way a delivered file is not.
+ *
+ * Parts that disagree are no longer refused outright: `audio-normalize.ts` first gives them
+ * one shape, and this check then reads them again. It still decides. What it protects — one
+ * sample description that every frame of the track fits — is what the repair has to deliver.
  */
 
 import { ffprobePath } from '../ffmpeg/tools.js';
@@ -92,15 +96,118 @@ export function audioShapeDisagreements(shapes: (AudioShape | null)[]): string[]
   return mismatches;
 }
 
+/** A probe's answer, with "could not be read" kept apart from "has no sound". */
+export type AudioShapeReading = { read: true; shape: AudioShape | null } | { read: false };
+
+/**
+ * `measureAudioShape`, for a caller that acts on the answer.
+ *
+ * The guard may treat a probe that failed as a part without sound: either way it refuses. The
+ * repair may not — giving silence to a body whose sound simply could not be read would bury it.
+ */
+export async function readAudioShape(
+  input: string,
+  options: { signal?: AbortSignal } = {}
+): Promise<AudioShapeReading> {
+  const probe = await runTool(ffprobePath, buildAudioShapeProbeArgs(input), options);
+  if (!toolSucceeded(probe)) return { read: false };
+  try {
+    return { read: true, shape: audioShapeFromProbe(JSON.parse(probe.stdout)) };
+  } catch {
+    return { read: false };
+  }
+}
+
 export async function measureAudioShape(
   input: string,
   options: { signal?: AbortSignal } = {}
 ): Promise<AudioShape | null> {
-  const probe = await runTool(ffprobePath, buildAudioShapeProbeArgs(input), options);
-  if (!toolSucceeded(probe)) return null;
-  try {
-    return audioShapeFromProbe(JSON.parse(probe.stdout));
-  } catch {
-    return null;
-  }
+  const reading = await readAudioShape(input, options);
+  return reading.read ? reading.shape : null;
+}
+
+/** The rates an AAC track can declare (ISO 14496-3, the sampling frequency index). */
+const AAC_SAMPLE_RATES: ReadonlySet<number> = new Set([
+  96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350
+]);
+/** What a rebuilt sound is given when the part's own rate is not one worth keeping. */
+const REBUILT_SAMPLE_RATE = 48000;
+
+/**
+ * Whether silence can be made to match this sound, so the part itself is left alone.
+ *
+ * Our silence is AAC-LC, mono or stereo. A part that is that already only needs silence of its
+ * own rate and channel count beside it; anything else — another codec, another AAC object
+ * type, 5.1 — has to become that first.
+ */
+export function isPlainAudioShape(shape: AudioShape): boolean {
+  return (
+    shape.codec === 'aac' &&
+    shape.profile === 'LC' &&
+    shape.sampleRate !== null &&
+    AAC_SAMPLE_RATES.has(shape.sampleRate) &&
+    (shape.channels === 1 || shape.channels === 2)
+  );
+}
+
+/**
+ * The one shape every part of a join is given when the parts disagree.
+ *
+ * The body decides, because the body is the only part that carries anything to hear: when it
+ * is plain it stays byte for byte as it is and the silence is cut again to fit it. A body
+ * that is not plain is rebuilt as close to itself as a plain shape allows — its own rate when
+ * that is an ordinary one, mono when it was mono, stereo otherwise. A body with no sound at
+ * all takes the shape of the silence beside it, and becomes silence for its whole length.
+ * Null when there is nothing to agree on.
+ */
+export function agreedAudioShape(
+  body: AudioShape | null,
+  screens: readonly (AudioShape | null)[]
+): AudioShape | null {
+  if (body === null)
+    return screens.find(shape => shape !== null && isPlainAudioShape(shape)) ?? null;
+  if (isPlainAudioShape(body)) return body;
+  const rate = body.sampleRate;
+  return {
+    codec: 'aac',
+    profile: 'LC',
+    sampleRate:
+      rate !== null && AAC_SAMPLE_RATES.has(rate) && rate <= REBUILT_SAMPLE_RATE
+        ? rate
+        : REBUILT_SAMPLE_RATE,
+    channels: body.channels === 1 ? 1 : 2
+  };
+}
+
+export function sameAudioShape(left: AudioShape | null, right: AudioShape | null): boolean {
+  if (left === null || right === null) return left === right;
+  return (
+    left.codec === right.codec &&
+    left.profile === right.profile &&
+    left.sampleRate === right.sampleRate &&
+    left.channels === right.channels
+  );
+}
+
+/**
+ * `audioShapeDisagreements` without the positions: which fields differ, for the journal.
+ *
+ * Words from a closed list, in a fixed order — `presence`, `codec`, `profile`, `rate`,
+ * `channels` — joined with `+`.
+ */
+export function audioDisagreementKinds(shapes: readonly (AudioShape | null)[]): string {
+  const found = new Set(
+    audioShapeDisagreements([...shapes]).map(mismatch => mismatch.replace(/^segment-\d+-/u, ''))
+  );
+  const words: [string, string][] = [
+    ['audio-presence', 'presence'],
+    ['codec', 'codec'],
+    ['profile', 'profile'],
+    ['sample-rate', 'rate'],
+    ['channels', 'channels']
+  ];
+  return words
+    .filter(([mismatch]) => found.has(mismatch))
+    .map(([, word]) => word)
+    .join('+');
 }

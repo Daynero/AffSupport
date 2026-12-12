@@ -74,7 +74,10 @@ for spec in "arm64 A" "arm64 B" "arm64 C" "x64 A" "x64 B"; do
     || fail FIXTURE_FINISH_NOT_A_FIXTURE "$arch $role does not take its updates from the loopback fixture"
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :SotyNativeUpdatesEnabled' "$plist")" == true ]] \
     || fail FIXTURE_FINISH_NOT_A_FIXTURE "$arch $role has its updater switched off"
-  /usr/bin/strings -a "$app/Contents/MacOS/SotyBetaAgent" | /usr/bin/grep -qF -- "$entitlement_key" \
+  # Read whole, never piped into grep -q: grep leaves at the first match, strings is then
+  # killed by SIGPIPE, and under pipefail a key that is there reads as a foreign one (1.8.2, x64 A).
+  agent_strings=$(/usr/bin/strings -a "$app/Contents/MacOS/SotyBetaAgent")
+  [[ "$agent_strings" == *"$entitlement_key"* ]] \
     || fail FIXTURE_FINISH_FOREIGN_ENTITLEMENT_KEY "$arch $role does not trust this machine's beta entitlement key"
   mkdir -p "$out"
   zsh "$signing/scripts/sign-mac-app.sh" "$app" > "$out/signing.finished.json"
