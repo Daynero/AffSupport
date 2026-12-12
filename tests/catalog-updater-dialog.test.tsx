@@ -343,15 +343,19 @@ it('selects from empty row space without intercepting buttons or toggling twice 
   expect(checkbox.checked).toBe(false);
 });
 it('shows per-catalog frequency, next run and confirmed success without hovering', async () => {
+  // Always in the future: a fixed date turns into "due now" once the calendar passes it.
+  const next = new Date(Date.now() + 30 * 86_400_000);
+  next.setUTCHours(12, 0, 0, 0);
+  const nextDay = `${String(next.getDate()).padStart(2, '0')}/${String(next.getMonth() + 1).padStart(2, '0')}`;
   const item = row('1', 'polo.mp4', {
     updateInterval: '6h',
-    nextRunAt: '2026-11-20T10:00:00Z',
+    nextRunAt: next.toISOString(),
     lastUpdatedAt: '2026-10-17T10:00:00Z'
   });
   renderDialog(client([item], running));
   await screen.findByLabelText('polo.mp4 catalog');
   expect(screen.getByText('Every 6 h')).toBeTruthy();
-  expect(screen.getByText(/20\/11/)).toBeTruthy();
+  expect(screen.getByText(new RegExp(nextDay))).toBeTruthy();
   expect(
     screen.getByRole('button', { name: /^Last success: polo.mp4 catalog/ }).textContent
   ).toContain('17/10');
