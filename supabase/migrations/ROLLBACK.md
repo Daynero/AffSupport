@@ -6254,3 +6254,7 @@ One `create or replace function` (`private.vady_apply`), same signature: the bod
 20261231920000 as `create or replace function`. Findings the filter cleared return as new (or
 reopen, if the gap was an hour or more) on the next pass if their Drive rows are still reported.
 No data is deleted by this migration.
+
+## 20261231996990_vady_updater_tick_drive_down_off
+
+`update private.vady_classes set enabled = true where class = 'catalog.updater_tick_drive_down';` — the class, its check and its dossier are untouched. A finding of this class that was open stays as the pass left it (no pass runs a disabled class).
