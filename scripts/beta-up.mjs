@@ -30,6 +30,14 @@ import {
 import { claimBetaStartup } from './lib/beta-startup-record.mjs';
 import { admissionFromEnvironment } from './lib/release/admission-client.mjs';
 import { digestOf, residentBetaReservation } from './lib/release/adapters/beta.mjs';
+import { assertOwnNodeModules } from './lib/assert-own-node-modules.mjs';
+
+try {
+  assertOwnNodeModules(process.cwd());
+} catch (error) {
+  process.stderr.write(`${error.message}\n`);
+  process.exit(1);
+}
 
 const resourceProfiles = JSON.parse(
   readFileSync(new URL('../config/release-resource-profiles.json', import.meta.url), 'utf8')
