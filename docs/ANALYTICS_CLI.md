@@ -838,3 +838,59 @@ npm run vady -- token [--rotate]                     # make the agent's token, p
 Output carries finding, space and catalog ids and failure codes; it has no names, addresses,
 paths or URLs — a check that puts one into its evidence breaks that, so checks return ids and
 closed codes only.
+
+### `vady-listen` — telling the coordinator the moment «Фіксити» is pressed
+
+`scripts/vady-listen.mjs` is a small local daemon (macOS, launchd) that holds ONE connection to the
+database and waits. When the owner approves a finding (the «Фіксити» button, or the admin page), the
+trigger of `20261231996900_vady_notify_approved.sql` runs `pg_notify('vady_approved', <finding id>)`;
+the daemon reads that finding (one query) and sends the coordinator one line with `hc send`. It
+**only reads**: it never writes, never changes a status, and has no secret of its own.
+
+How it fits the agent flow («Фіксимо вади», AGENTS.md) — it replaces nobody:
+
+1. The owner presses «Фіксити» → the status is `approved`, the Telegram card says «✅ Фіксимо».
+2. The daemon announces it (id, class, owner line, since when, `npm run vady -- take <id>`).
+3. The agent takes it (`take` → `in_progress`, the card becomes «🛠 У роботі»), fixes it as usual, runs
+   `check` before every commit and `fixed --sha` after (the card becomes «✔️ Виправлено»).
+   Nothing about that changes; a session that is told «фіксимо вади» still reads
+   `npm run analytics -- vady --approved --json` and does not need the daemon.
+
+Behaviour:
+
+- **Connection.** The credential is `ANALYTICS_DATABASE_URL` from the environment or `.env` /
+  `.env.local` of the working directory, as for `npm run vady`. It is the **session pooler** (port
+  5432, see above) or a direct connection; both can `LISTEN`. The **transaction pooler (port 6543)
+  cannot**: it accepts `LISTEN` and delivers nothing, so the daemon writes one log line and stays
+  down. The read-only role can listen (`LISTEN` is allowed in a read-only session); nothing new is
+  granted.
+- **Reads.** On start and after every reconnect: one read of the findings in status `approved`.
+  On a notification: one read of that finding. Idle: no query. While a finding waits there is one
+  reminder timer: after 30 minutes it reads once and, if the finding is still `approved`, announces
+  again — three announcements at most per approval. Nothing waiting, nothing sent.
+- **Dead sockets and sleep.** TCP keep-alive on; `error` / `end` events reconnect; an in-process timer
+  (no query) that finds the wall clock more than two minutes ahead (the Mac slept) reconnects and
+  reads again. Backoff 1 s, 2 s, 4 s … up to 5 minutes.
+- **Where the line goes.** `hc send <address> "<line>"`. The address is the one line of
+  `/Volumes/LaCie/DevData/Soty/fleur/vady/fixer-address` (e.g. `t3s`), read at every announcement;
+  when the file is missing, empty or its address is not in `hc ls`, the coordinator `t3f`.
+- **Files.** State (what was announced, when, how many times): `~/.local/state/soty-vady-listen.json`.
+  Log: `~/Library/Logs/soty-vady-listen.log`, rotated at 1 MB, three files; urls are never logged.
+
+Install (a checkout that has the script AND the `.env`; the commands are run by the coordinator):
+
+```sh
+REPO=/Users/daynero/RiderProjects/AffSupport
+mkdir -p ~/Library/LaunchAgents ~/Library/Logs ~/.local/state
+sed -e "s|__NODE__|$(command -v node)|" -e "s|__REPO__|$REPO|" -e "s|__HOME__|$HOME|" \
+  "$REPO/scripts/launchd/ua.soty.vady-listen.plist" > ~/Library/LaunchAgents/ua.soty.vady-listen.plist
+plutil -lint ~/Library/LaunchAgents/ua.soty.vady-listen.plist
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/ua.soty.vady-listen.plist
+launchctl print "gui/$(id -u)/ua.soty.vady-listen" | head -20
+tail -n 20 ~/Library/Logs/soty-vady-listen.log     # «started», «listening»
+```
+
+Uninstall: `launchctl bootout "gui/$(id -u)/ua.soty.vady-listen"; rm ~/Library/LaunchAgents/ua.soty.vady-listen.plist`
+(the state file and the log may stay). After changing the script: `launchctl kickstart -k
+"gui/$(id -u)/ua.soty.vady-listen"`. Check by hand: set a finding to `approved` from the admin page
+and the line appears in the coordinator's terminal within a second.

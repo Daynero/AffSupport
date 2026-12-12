@@ -197,6 +197,17 @@ says «**фіксимо вади**», any session may take the work; what he has
 Taking and fixing a finding is not leave to release: next and production only on
 the owner's word, by the release rules below.
 
+The owner's Telegram card follows these steps by itself: «✅ Фіксимо» when he
+presses the button, «🛠 У роботі» after `take`, «✔️ Виправлено» after `fixed`
+(also when the status is changed in the admin page). The card's «Звіт» button
+sends the report into the chat. Nothing in the flow above depends on it, and a
+failed edit never fails `take` or `fixed`.
+
+The coordinator is told the moment «Фіксити» is pressed by the local daemon
+`scripts/vady-listen.mjs` (launchd; `LISTEN`, no polling; install notes in
+`docs/ANALYTICS_CLI.md`, «vady-listen»). It only reads and announces; a session
+that is told «фіксимо вади» still starts from step 1, and does not wait for it.
+
 The agent's token is made once per computer with `npm run vady -- token`; it
 prints only the sha256, which goes into `private.vady_settings`. The token file
 is never read aloud, copied or committed.
