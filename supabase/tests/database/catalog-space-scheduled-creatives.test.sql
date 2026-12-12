@@ -1,5 +1,5 @@
 begin;
-select plan(42);
+select plan(43);
 
 -- 057 T116 (20261226330000): a Launch catalog of an R2 space with several creatives or pictures
 -- publishes its links later. The link registers a 'creatives' target — a segment per creative,
@@ -164,7 +164,9 @@ select throws_ok($$select public.service_save_catalog_publication(pg_temp.team()
   (pg_temp.policy(pg_temp.catalog('videos'))).revision, 'held', null, null,
   jsonb_set(pg_temp.v('target'), '{segments,1,rowCount}', '2'))$$, 'INVALID_INPUT', 'another target cannot be invented');
 
--- 4. Growth stays refused ----------------------------------------------------------------------------
+-- 4. Growth without re-stitching adds nothing --------------------------------------------------------
+-- 20261231991000: several creatives add products only in a round that takes their re-stitched
+-- sets. A stored flag with re-stitching off no longer fails the round: it writes what it has.
 insert into seen select 'claim-now', public.service_claim_space_catalog_publication_jobs(pg_temp.worker(), 3);
 insert into seen select 'context-now', pg_temp.context(pg_temp.catalog('videos'));
 insert into seen select 'published-now', to_jsonb(pg_temp.publish(pg_temp.catalog('videos')));
@@ -176,8 +178,11 @@ select set_config('request.jwt.claim.sub', pg_temp.owner()::text, true);
 select lives_ok($$select public.run_team_catalog_update_now(pg_temp.team(), array[pg_temp.catalog('videos')])$$, 'a manager runs the update now');
 select is((select count(*)::integer from public.service_claim_catalog_updater_items('growth', 5, 60) i where i.catalog_material_id=pg_temp.catalog('videos')), 1,
  'the updater claims the catalog');
-select throws_ok($$select public.service_prepare_catalog_nonvideo_update_context(pg_temp.catalog('videos'), 'growth')$$,
- 'MULTI_CREATIVE_UNSUPPORTED', 'and its growth is refused, as on Drive');
+select is((select attempt.profile_snapshot ->> 'growProducts' from public.team_catalog_update_attempts as attempt
+  where attempt.catalog_material_id=pg_temp.catalog('videos') and attempt.result='running'), 'false',
+ 'with nothing to add: several creatives grow only with re-stitching');
+select lives_ok($$select public.service_prepare_catalog_nonvideo_update_context(pg_temp.catalog('videos'), 'growth')$$,
+ 'and the round is prepared, not refused');
 
 -- 5. Pictures published later -------------------------------------------------------------------------
 insert into seen select 'intent2', to_jsonb(pg_temp.intent(2, 'image', false, jsonb_build_array(

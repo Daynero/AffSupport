@@ -10,6 +10,7 @@ import {
   clampFrameRate,
   clampResolutionLimit,
   clampVideoBitrateKbps,
+  defaultImageEmbeddingSettings,
   draftImageEmbedding,
   encodingFromSettings,
   imageEmbeddingKey,
@@ -21,6 +22,7 @@ import {
   type AgentSettings,
   type CompressionErrorCode,
   type CompressionJob,
+  type CompressionJobOrigin,
   type ImageAsset,
   type ImageSlot,
   type JobStatus,
@@ -31,7 +33,7 @@ import {
   type SourceKind
 } from '@video-compressor/shared';
 import { encodeVideo, isAudioCopyFailure, type EncodeEmbeddingOptions } from '../ffmpeg/encoder.js';
-import { heldFinalImageSeconds } from '../ffmpeg/presets.js';
+import { heldFinalImageSeconds, type SourceWindow } from '../ffmpeg/presets.js';
 import {
   isMediaToolUnavailableError,
   MediaToolUnavailableError,
@@ -40,6 +42,7 @@ import {
   type MediaToolName
 } from '../ffmpeg/tools.js';
 import { fileSize, nextOutputPath } from '../files/paths.js';
+import { pathGrants } from '../files/path-grants.js';
 import {
   UPLOADED_VIDEO_OUTPUT_FOLDER,
   writableUploadedOutputDir
@@ -50,7 +53,8 @@ import {
   outputDurationSeconds,
   outputFrameRate,
   refreshEstimateFromBreakdown,
-  sourceDurationSeconds
+  sourceDurationSeconds,
+  sourceTrimSeconds
 } from '../images/embedding.js';
 import { ImageAssetError, ImageAssetStore } from '../images/store.js';
 import { detectStaticEdgeTrims } from '../images/static-edges.js';
@@ -177,6 +181,62 @@ export interface AddSourceOptions {
   fileName?: string;
   /** Per-operation settings isolated from the interactive queue defaults. */
   settings?: AgentSettings;
+  /** Marks the job as started outside the compressor screen; see `finderCompressionSettings`. */
+  origin?: CompressionJobOrigin;
+  /** Cut the source's static edges without embedding anything ("compress and trim"). */
+  trimStaticEdges?: boolean;
+}
+
+/**
+ * Why a path chosen in the file manager got no compression job. `UNSUPPORTED_FORMAT` is the
+ * code every Finder action gives a file of the wrong type, so the host matches one string.
+ */
+export type FinderCompressionRejectionCode =
+  'UNSUPPORTED_FORMAT' | 'PATH_NOT_GRANTED' | 'INACCESSIBLE';
+
+/** What adding one file came to: its job, or why there is none. */
+type AddResult = { warning: SelectionWarning | null; job: CompressionJob | null };
+
+export interface FinderCompressionRejection {
+  /** The resolved path, as a job for it would have carried it. */
+  inputPath: string;
+  code: FinderCompressionRejectionCode;
+  message: string;
+}
+
+export interface FinderCompressionResult {
+  /** The jobs created, as they stand after the start. */
+  jobs: CompressionJob[];
+  /** Every requested path that produced no job, with the reason. */
+  rejected: FinderCompressionRejection[];
+}
+
+/** The name Finder's "compress and trim" gives its result, before the collision counter. */
+export const FINDER_TRIMMED_SUFFIX = '_trimmed_compressed';
+
+/**
+ * The settings a Finder compression runs with, whatever the person set on the compressor
+ * screen.
+ *
+ * A context-menu action has no settings panel beside it, so its result has to be predictable
+ * from the menu item alone: the optimal profile (CRF 26, the source's own frame rate and
+ * size, metadata removed), written beside the original as `<name>_compressed.mp4` or
+ * `<name>_trimmed_compressed.mp4`. A chosen output folder, a custom suffix or a custom
+ * quality on the compressor screen would otherwise decide where and how a file chosen in
+ * Finder ends up, without the person seeing any of them. A snapshot, never a reference, so
+ * nothing done here can reach the person's own settings.
+ */
+export function finderCompressionSettings(trimStaticEdges: boolean): AgentSettings {
+  return {
+    ...defaultSettings,
+    mode: 'optimal',
+    outputMode: 'next-to-originals',
+    outputFolder: null,
+    // Null is the historic `_compressed`; the trimmed name runs through the same collision
+    // rule as a custom suffix does (`_trimmed_compressed_2`, `_3`).
+    outputSuffix: trimStaticEdges ? FINDER_TRIMMED_SUFFIX : null,
+    imageEmbedding: defaultImageEmbeddingSettings()
+  };
 }
 
 const SUPPORTED_VIDEO_EXTENSIONS = new Set([
@@ -665,6 +725,25 @@ export class JobQueue {
     return job && this.teamJobSettings.has(job.id) ? cloneJob(job) : null;
   }
 
+  /**
+   * The settings a job runs with: its own when it has them, the person's otherwise.
+   *
+   * A Finder job's are derived from the job rather than stored beside it, so they survive a
+   * restart along with the job's `origin` and a retry still writes `_compressed` beside the
+   * original instead of falling back to the compressor screen's settings.
+   */
+  private settingsFor(job: CompressionJob): AgentSettings {
+    const team = this.teamJobSettings.get(job.id);
+    if (team) return team;
+    if (job.origin === 'finder') return finderCompressionSettings(Boolean(job.sourceTrim));
+    return this.settings;
+  }
+
+  /** Whether changing the person's settings must leave this job alone. */
+  private hasOwnSettings(job: CompressionJob): boolean {
+    return this.teamJobSettings.has(job.id) || job.origin === 'finder';
+  }
+
   async updateSettings(next: Partial<AgentSettings>) {
     const normalized: Partial<AgentSettings> = { ...next };
     // A remembered picker location is not a destination while results are
@@ -721,7 +800,7 @@ export class JobQueue {
       const encoding = encodingFromSettings(this.settings);
       const imageEmbedding = draftImageEmbedding(this.settings.imageEmbedding);
       for (const job of this.jobs) {
-        if (this.teamJobSettings.has(job.id)) continue;
+        if (this.hasOwnSettings(job)) continue;
         // A completed job's encoding describes what was actually produced, so changing the
         // settings must not rewrite it; a job in flight is already using them.
         if (job.status === 'completed' || this.stoppable(job)) continue;
@@ -734,7 +813,7 @@ export class JobQueue {
 
     if (outputChanged || imageEmbeddingChanged) {
       for (const job of this.jobs) {
-        if (this.teamJobSettings.has(job.id)) continue;
+        if (this.hasOwnSettings(job)) continue;
         if (job.status === 'completed' || this.stoppable(job)) continue;
         job.outputPath = await this.outputPathFor(job.inputPath, job);
       }
@@ -875,8 +954,8 @@ export class JobQueue {
   async add(paths: string[], allowWarnings = false): Promise<SelectionWarning[]> {
     const warnings: SelectionWarning[] = [];
     for (const inputPath of paths) {
-      const result = await this.addOne(inputPath, {}, allowWarnings);
-      if (result) warnings.push(result);
+      const { warning } = await this.addOne(inputPath, {}, allowWarnings);
+      if (warning) warnings.push(warning);
     }
     return warnings;
   }
@@ -886,7 +965,7 @@ export class JobQueue {
     fileName: string,
     sourceKey: string
   ): Promise<SelectionWarning[]> {
-    const warning = await this.addOne(
+    const { warning } = await this.addOne(
       inputPath,
       { sourceKind: 'uploaded', fileName, sourceKey },
       false
@@ -900,7 +979,7 @@ export class JobQueue {
     sourceKey: string,
     settings: AgentSettings
   ): Promise<SelectionWarning[]> {
-    const warning = await this.addOne(
+    const { warning } = await this.addOne(
       inputPath,
       {
         sourceKind: 'uploaded',
@@ -914,6 +993,122 @@ export class JobQueue {
   }
 
   async start(ids: string[]) {
+    return this.startGated(ids, false);
+  }
+
+  /**
+   * Compresses videos the person chose in the file manager, and starts them at once.
+   *
+   * The context-menu item is the whole request — there is no Compress button to press
+   * afterwards — so the jobs are added and started in one call and returned as they stand
+   * after the start. Each one runs with `finderCompressionSettings` (the person's global
+   * settings are neither read nor changed) and is marked `origin: 'finder'` for the native
+   * activity feed. With `trimStaticEdges` the still picture at either edge is measured and cut
+   * when the job runs, with no image embedded.
+   *
+   * A path that is not a supported video, that the grant ledger refuses, or that is no longer
+   * readable produces no job, and comes back in `rejected` with the reason: the person chose
+   * it in Finder, so the host has to be able to say why nothing happened to it. A file
+   * already in the compressor list is added again: choosing it in Finder is a fresh request,
+   * not the accidental double drop the duplicate check exists for.
+   *
+   * Throws `UPDATE_PENDING` before adding anything while the agent is preparing to update,
+   * like every other way of starting work.
+   */
+  async addFinderCompressions(
+    paths: string[],
+    options: {
+      trimStaticEdges: boolean;
+      /**
+       * Called once every path has a job or a refusal, before any file is probed: the
+       * file-manager host waits for its answer, and probing can take half a minute a file.
+       */
+      onQueued?: (queued: FinderCompressionResult) => void;
+      /** Asked just before starting; true leaves the job in the list, not started. */
+      skip?: (jobId: string) => boolean;
+    }
+  ): Promise<FinderCompressionResult> {
+    if (!this.acceptingNewTasks()) throw new Error('UPDATE_PENDING');
+    const added: { inputPath: string; job: CompressionJob; probe: () => Promise<AddResult> }[] = [];
+    const rejected: FinderCompressionRejection[] = [];
+    const reject = (inputPath: string, warning: SelectionWarning | null) => {
+      if (warning?.reason === 'unsupported-format') {
+        rejected.push({ inputPath, code: 'UNSUPPORTED_FORMAT', message: warning.message });
+      } else {
+        rejected.push({
+          inputPath,
+          code: 'INACCESSIBLE',
+          message: warning?.message ?? 'The file is no longer accessible.'
+        });
+      }
+    };
+    for (const inputPath of new Set(paths.map(value => path.resolve(value)))) {
+      // A Finder selection is the person's choice, exactly like a drop: it mints its own
+      // grant (which is what applies the outer bound), so a later read of the same file —
+      // a retry from the compressor screen — is authorised. A path the ledger refuses gets
+      // no job, the same answer `/api/files/add` gives it.
+      if (
+        !pathGrants.mint(inputPath, { origin: 'finder' }) &&
+        !pathGrants.check(inputPath, 'read')
+      ) {
+        // The ledger also refuses a path that does not exist; that one is gone, not forbidden.
+        const exists = await access(inputPath).then(
+          () => true,
+          () => false
+        );
+        rejected.push(
+          exists
+            ? {
+                inputPath,
+                code: 'PATH_NOT_GRANTED',
+                message: 'Soty is not allowed to read this file.'
+              }
+            : { inputPath, code: 'INACCESSIBLE', message: 'The file is no longer accessible.' }
+        );
+        continue;
+      }
+      const { job, warning, probe } = await this.createJob(
+        inputPath,
+        { origin: 'finder', trimStaticEdges: options.trimStaticEdges },
+        true
+      );
+      if (job && probe) added.push({ inputPath, job, probe });
+      else reject(inputPath, warning);
+    }
+    options.onQueued?.({
+      jobs: added.map(entry => cloneJob(entry.job)),
+      rejected: [...rejected]
+    });
+    const created: CompressionJob[] = [];
+    for (const { inputPath, probe } of added) {
+      const { job, warning } = await probe();
+      if (job) created.push(job);
+      else reject(inputPath, warning);
+    }
+    const ready = created
+      .filter(job => job.status === 'ready' && !options.skip?.(job.id))
+      .map(job => job.id);
+    if (ready.length) await this.startGated(ready, true);
+    return { jobs: created.map(job => cloneJob(job)), rejected };
+  }
+
+  /**
+   * The jobs started from the file manager, for the native activity feed.
+   *
+   * Live and read-only, unlike `state()`, which clones every job: the widget polls the feed
+   * twice a second while it is open, and the feed only reads a few fields of the Finder
+   * jobs and copies what it keeps.
+   */
+  finderJobs(): ReadonlyArray<Readonly<CompressionJob>> {
+    return this.jobs.filter(job => job.origin === 'finder');
+  }
+
+  /**
+   * @param joinRunning A Finder action arrives whenever the person right-clicks, not when the
+   * queue happens to be idle, so its jobs join the batch that is already draining instead of
+   * being refused like a second press of Compress.
+   */
+  private async startGated(ids: string[], joinRunning: boolean) {
     // Claimed synchronously, before the first await, so the queue is single-threaded with
     // respect to starting. A caller that arrives while another start is in flight waits for
     // it and then runs the guard below against the state that start actually produced —
@@ -926,13 +1121,13 @@ export class JobQueue {
     });
     await previous;
     try {
-      return await this.startExclusively(ids);
+      return await this.startExclusively(ids, joinRunning);
     } finally {
       release();
     }
   }
 
-  private async startExclusively(ids: string[]) {
+  private async startExclusively(ids: string[], joinRunning: boolean) {
     // A file can disappear after it was added (or while Soty was closed).
     // There is nothing useful to ask here: quietly forget its card before any
     // output folder or disk-space calculation sees a path that no longer
@@ -942,9 +1137,12 @@ export class JobQueue {
       !this.tools.ffmpeg ||
       !this.tools.ffprobe ||
       !this.acceptingNewTasks() ||
-      this.state().running
+      (this.state().running && !joinRunning)
     )
       return false;
+    // Only an open batch can be joined. Busy with no open batch (a prioritised estimate) means
+    // a new batch, which the pump picks up once that work hands the machine back.
+    const joining = joinRunning && this.batch && !this.batch.finishedAt ? this.batch : null;
     const requested = new Set(ids);
     const rerunnable = this.jobs.filter(job => requested.has(job.id) && this.finished(job));
     for (const job of rerunnable) await this.resetForRerun(job);
@@ -952,7 +1150,7 @@ export class JobQueue {
     if (!jobs.length) return false;
     if (
       jobs.some(job => {
-        const embedding = (this.teamJobSettings.get(job.id) ?? this.settings).imageEmbedding;
+        const embedding = this.settingsFor(job).imageEmbedding;
         return embedding.enabled && !embedding.startImages.length && !embedding.endImages.length;
       })
     ) {
@@ -960,11 +1158,7 @@ export class JobQueue {
     }
 
     for (const job of jobs) {
-      if (
-        imageEmbeddingSelectionError(
-          (this.teamJobSettings.get(job.id) ?? this.settings).imageEmbedding
-        )
-      ) {
+      if (imageEmbeddingSelectionError(this.settingsFor(job).imageEmbedding)) {
         throw new Error('IMAGE_UNAVAILABLE');
       }
     }
@@ -985,7 +1179,7 @@ export class JobQueue {
       outputPath: string;
     }[] = [];
     for (const job of jobs) {
-      const jobSettings = this.teamJobSettings.get(job.id) ?? this.settings;
+      const jobSettings = this.settingsFor(job);
       const estimatedEmbedding = job.imageEmbedding;
       const selectedImages = jobSettings.imageEmbedding.enabled
         ? {
@@ -1015,9 +1209,12 @@ export class JobQueue {
       prepared.push({ job, imageEmbedding, outputPath });
     }
 
-    this.batch = batch;
+    if (joining) joining.jobIds.push(...batch.jobIds);
+    else this.batch = batch;
+    const batchId = (joining ?? batch).id;
     this.startDrainWatchdog();
-    this.warning = warning;
+    // Joining must not clear a warning the running batch is still showing.
+    if (!joining || warning) this.warning = warning;
     for (const { job, imageEmbedding, outputPath } of prepared) {
       const draftKey = jobConfigurationKey(job.encoding, job.imageEmbedding);
       job.imageEmbedding = imageEmbedding;
@@ -1029,7 +1226,7 @@ export class JobQueue {
         resetEstimate(job);
       }
       this.transition(job, 'queued');
-      job.batchId = batch.id;
+      job.batchId = batchId;
       job.error = null;
       job.errorCode = null;
       job.errorDetails = null;
@@ -1219,8 +1416,9 @@ export class JobQueue {
     // estimate look stale. Cancelling puts the draft back and recomputes the
     // figure from the breakdown that was already measured — so a start/cancel
     // round trip leaves the estimate exactly where it was.
-    if (this.settings.imageEmbedding.enabled || job.imageEmbedding) {
-      job.imageEmbedding = draftImageEmbedding(this.settings.imageEmbedding);
+    const jobSettings = this.settingsFor(job);
+    if (jobSettings.imageEmbedding.enabled || job.imageEmbedding) {
+      job.imageEmbedding = draftImageEmbedding(jobSettings.imageEmbedding);
     }
     if (job.estimateStatus === 'estimated') {
       refreshEstimateFromBreakdown(job);
@@ -1569,12 +1767,32 @@ export class JobQueue {
     inputPath: string,
     options: AddSourceOptions,
     allowWarnings: boolean
-  ): Promise<SelectionWarning | null> {
+  ): Promise<AddResult> {
+    const created = await this.createJob(inputPath, options, allowWarnings);
+    return created.probe ? created.probe() : { warning: created.warning, job: created.job };
+  }
+
+  /**
+   * The quick half of an add: validates the file and puts its job in the list as
+   * `analyzing`. `probe` is the slow half, and is absent when the file was refused.
+   */
+  private async createJob(
+    inputPath: string,
+    options: AddSourceOptions,
+    allowWarnings: boolean
+  ): Promise<AddResult & { probe?: () => Promise<AddResult> }> {
     const canonical = path.resolve(inputPath);
     const fileName = options.fileName ?? path.basename(canonical);
-    const sourceSettings = options.settings ?? this.settings;
+    const sourceSettings =
+      options.settings ??
+      (options.origin === 'finder'
+        ? finderCompressionSettings(Boolean(options.trimStaticEdges))
+        : this.settings);
+    const refused = (warning: SelectionWarning) => ({ warning, job: null });
     if (!isSupportedVideoPath(fileName)) {
-      return selectionWarning(fileName, 'unsupported-format', 'This file format is not supported.');
+      return refused(
+        selectionWarning(fileName, 'unsupported-format', 'This file format is not supported.')
+      );
     }
 
     // Re-adding a file that is already in the list is still rejected, but a
@@ -1585,9 +1803,11 @@ export class JobQueue {
         : path.resolve(job.inputPath) === canonical
     );
     if (duplicate && !allowWarnings) {
-      return selectionWarning(fileName, 'duplicate', 'This video is already in the list.');
+      return refused(selectionWarning(fileName, 'duplicate', 'This video is already in the list.'));
     }
 
+    const inaccessible = () =>
+      refused(selectionWarning(fileName, 'inaccessible', 'The file is no longer accessible.'));
     try {
       const size = await fileSize(canonical);
       const sourceKind = options.sourceKind ?? 'local';
@@ -1637,51 +1857,62 @@ export class JobQueue {
         estimateErrorCode: null,
         estimateKey: null,
         estimatePriorityOrder: null,
-        estimateBreakdown: null
+        estimateBreakdown: null,
+        // Absent unless set, so a job from the compressor screen keeps exactly the shape it
+        // always had.
+        ...(options.origin ? { origin: options.origin } : {}),
+        ...(options.trimStaticEdges ? { sourceTrim: { startSeconds: 0, endSeconds: 0 } } : {})
       };
       job.outputPath = await this.outputPathFor(canonical, job, sourceSettings);
       this.jobs.push(job);
       if (options.settings) this.teamJobSettings.set(job.id, cloneSettings(sourceSettings));
       this.notify();
-
-      if (!this.tools.ffprobe) {
-        await this.pauseForRuntimeFailure(
-          job,
-          new MediaToolUnavailableError('ffprobe'),
-          'input-analysis'
-        );
-        return null;
-      }
-      let media: MediaInfo;
-      try {
-        media = await this.mediaRuntime.probeMedia(canonical);
-      } catch (error) {
-        if (isMediaToolUnavailableError(error)) {
-          await this.pauseForRuntimeFailure(job, error, 'input-analysis');
-          return null;
-        }
-        throw error;
-      }
-      if (!validSourceMedia(media)) {
-        this.transition(job, 'failed');
-        job.error = 'This video format is not supported or the file is damaged.';
-        job.errorCode = 'UNSUPPORTED_MEDIA';
-        this.notify();
-        return null;
-      }
-      applySourceMedia(job, media);
-      job.progress = 0;
-      this.transition(job, 'ready');
-      this.notify('estimate:queued');
-      this.estimateHooks?.schedule();
-      return null;
+      return {
+        warning: null,
+        job,
+        probe: () => this.probeJob(job, canonical).catch(inaccessible)
+      };
     } catch {
-      return selectionWarning(fileName, 'inaccessible', 'The file is no longer accessible.');
+      return inaccessible();
     }
   }
 
+  private async probeJob(job: CompressionJob, canonical: string): Promise<AddResult> {
+    if (!this.tools.ffprobe) {
+      await this.pauseForRuntimeFailure(
+        job,
+        new MediaToolUnavailableError('ffprobe'),
+        'input-analysis'
+      );
+      return { warning: null, job };
+    }
+    let media: MediaInfo;
+    try {
+      media = await this.mediaRuntime.probeMedia(canonical);
+    } catch (error) {
+      if (isMediaToolUnavailableError(error)) {
+        await this.pauseForRuntimeFailure(job, error, 'input-analysis');
+        return { warning: null, job };
+      }
+      throw error;
+    }
+    if (!validSourceMedia(media)) {
+      this.transition(job, 'failed');
+      job.error = 'This video format is not supported or the file is damaged.';
+      job.errorCode = 'UNSUPPORTED_MEDIA';
+      this.notify();
+      return { warning: null, job };
+    }
+    applySourceMedia(job, media);
+    job.progress = 0;
+    this.transition(job, 'ready');
+    this.notify('estimate:queued');
+    this.estimateHooks?.schedule();
+    return { warning: null, job };
+  }
+
   private async resetForRerun(job: CompressionJob) {
-    const jobSettings = this.teamJobSettings.get(job.id) ?? this.settings;
+    const jobSettings = this.settingsFor(job);
     const previousImages = jobImages(job);
     // Keep what the finished run produced. A repeat that is cancelled before it
     // overwrites anything should leave the card exactly as it was — green, with
@@ -1981,13 +2212,14 @@ export class JobQueue {
         return;
       }
       const embedding = await this.embeddingOptions(job, abort.signal);
+      const window = embedding ? null : await this.trimWindow(job, abort.signal);
       if (isCancelled(job)) {
         await unlink(job.outputPath).catch(() => {});
         return;
       }
       job.processingStage = 'compressing';
       this.notify();
-      let result = await this.run(job, false, embedding);
+      let result = await this.run(job, false, embedding, window);
       if (result.spawnErrorCode) {
         throw new MediaToolUnavailableError('ffmpeg', result.spawnErrorCode);
       }
@@ -2000,7 +2232,7 @@ export class JobQueue {
         await unlink(job.outputPath).catch(() => {});
         job.progress = job.durationSeconds ? 0 : null;
         this.notify();
-        result = await this.run(job, true, embedding);
+        result = await this.run(job, true, embedding, window);
         if (result.spawnErrorCode) {
           throw new MediaToolUnavailableError('ffmpeg', result.spawnErrorCode);
         }
@@ -2163,12 +2395,7 @@ export class JobQueue {
       throw new Error('IMAGE_FILTER_GRAPH_INVALID: output frame rate is unavailable.');
     }
     if (job.imageEmbedding.replaceExisting) {
-      const trims = await detectStaticEdgeTrims(
-        job.inputPath,
-        job.durationSeconds,
-        job.sourceFrameRate ?? frameRate,
-        signal
-      );
+      const trims = await this.detectStaticEdges(job, job.durationSeconds, signal);
       job.imageEmbedding.sourceTrimStartSeconds = trims.startSeconds;
       job.imageEmbedding.sourceTrimEndSeconds = trims.endSeconds;
       if (!refreshEstimateFromBreakdown(job)) resetEstimate(job);
@@ -2198,6 +2425,45 @@ export class JobQueue {
       startImagePath,
       endImagePath
     };
+  }
+
+  /**
+   * Measures the still picture at both edges of the source.
+   *
+   * Shared by the two features that cut it — embedding's replace-existing and the Finder's
+   * trim-only compression — so both measure the same edges the same way.
+   */
+  private detectStaticEdges(job: CompressionJob, durationSeconds: number, signal?: AbortSignal) {
+    return detectStaticEdgeTrims(
+      job.inputPath,
+      durationSeconds,
+      job.sourceFrameRate ?? outputFrameRate(job),
+      signal
+    );
+  }
+
+  /**
+   * The window a trim-only compression reads, measured now; null when there is nothing to cut.
+   *
+   * Measured at run time like embedding's trim, because the file can change between the add
+   * and the run. A source that is still from end to end leaves nothing to keep, and is
+   * compressed whole rather than failed: the person asked for a smaller file, and refusing
+   * a slideshow-like video over its edges would hand back nothing at all.
+   */
+  private async trimWindow(job: CompressionJob, signal?: AbortSignal) {
+    if (job.imageEmbedding || !job.sourceTrim || !job.durationSeconds) return null;
+    const trims = await this.detectStaticEdges(job, job.durationSeconds, signal);
+    job.sourceTrim = { startSeconds: trims.startSeconds, endSeconds: trims.endSeconds };
+    if (sourceDurationSeconds(job) <= 0) job.sourceTrim = { startSeconds: 0, endSeconds: 0 };
+    if (!refreshEstimateFromBreakdown(job)) resetEstimate(job);
+    this.notify();
+    const trim = sourceTrimSeconds(job);
+    if (!trim.startSeconds && !trim.endSeconds) return null;
+    const window: SourceWindow = {
+      startSeconds: trim.startSeconds,
+      durationSeconds: sourceDurationSeconds(job)
+    };
+    return window;
   }
 
   private hasPrioritizedEstimate() {
@@ -2270,7 +2536,8 @@ export class JobQueue {
   private run(
     job: CompressionJob,
     fallback: boolean,
-    embedding: EncodeEmbeddingOptions | undefined
+    embedding: EncodeEmbeddingOptions | undefined,
+    window: SourceWindow | null = null
   ) {
     if (job.startedAt === null) {
       job.startedAt = Date.now();
@@ -2296,7 +2563,8 @@ export class JobQueue {
       child => {
         if (this.current.kind === 'encoding') this.setActivity({ ...this.current, child });
       },
-      job.sourceFrameRate
+      job.sourceFrameRate,
+      window
     );
     // Attached to the activity that already exists for this job. Reaching here with anything
     // other than an encode would mean `run()` was called outside the guarded region, and
@@ -2321,6 +2589,7 @@ function cloneJob(job: CompressionJob): CompressionJob {
     ...job,
     encoding: { ...job.encoding },
     imageEmbedding: cloneJobImageEmbedding(job.imageEmbedding),
+    ...(job.sourceTrim ? { sourceTrim: { ...job.sourceTrim } } : {}),
     estimateProgress: job.estimateProgress ? { ...job.estimateProgress } : null,
     estimateBreakdown: job.estimateBreakdown ? { ...job.estimateBreakdown } : null
   };

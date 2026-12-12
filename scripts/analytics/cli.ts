@@ -9,6 +9,7 @@ import { getSpaceStorageDiagnosis } from './space-storage.js';
 import { getCreativeRankDiagnosis } from './creative-ranks.js';
 import { getAiUsage } from './ai-usage.js';
 import { getAssistantCommand, getAssistantSummary } from './assistant.js';
+import { formatVady, getVady } from './vady.js';
 /**
  * Soty analytics CLI — argument parsing and command dispatch, kept apart from
  * the process entry (`index.ts`) so tests can run a command end to end against
@@ -114,6 +115,12 @@ export interface ParsedArgs {
   help: boolean;
   management?: boolean;
   html?: string;
+  /** vady: only findings the owner told agents to fix. */
+  approved?: boolean;
+  /** vady: one status. */
+  status?: string;
+  /** vady: one finding. */
+  id?: string;
 }
 
 export const HELP = `Soty analytics CLI (read-only)
@@ -153,6 +160,7 @@ Commands:
   creative-rank <material-id|launch-id|catalog-id|team-id>  Why a creative has its launch count and league (059)
   ai-usage            What calling Claude costs, and how transcript translation goes (063)
   assistant [command-id]  Launch assistant (064): one command's trail, or commands, refusals and credits for the period
+  vady [--approved] [--status s] [--id uuid]  Vady: what the failure detector found, its subjects and its last pass
   catalog <catalog-id|attempt-id>  Catalog update history and delivery proof
   catalog team <team-id>  Recent catalog attempts and video preparation in one space
   catalog-trends [user] Schedule popularity, transitions and user timelines (--html report.html)
@@ -179,6 +187,9 @@ Options:
   --write        audit: save specs/031-platform-autoanalytics/analysis/<date>.json
   --management   database-health only: privileged aggregates via read-only Supabase API
   --html <path> catalog-trends: write an offline visual HTML report
+  --approved     vady: only findings the owner told agents to fix
+  --status <s>   vady: new | approved | later | in_progress | fixed | ignored
+  --id <uuid>    vady: one finding with all its subjects and its journal
   --json         machine-readable JSON only
   -h, --help     this help
 
@@ -219,6 +230,18 @@ export function parseArgs(argv: string[]): ParsedArgs {
         parsed.html = rest.shift();
         if (!parsed.html || parsed.html.startsWith('--'))
           throw new Error('--html needs an output file path');
+        break;
+      case '--approved':
+        parsed.approved = true;
+        break;
+      case '--status':
+        parsed.status = rest.shift();
+        if (!parsed.status || parsed.status.startsWith('--'))
+          throw new Error('--status needs a status');
+        break;
+      case '--id':
+        parsed.id = rest.shift();
+        if (!parsed.id || parsed.id.startsWith('--')) throw new Error('--id needs a finding id');
         break;
       case '--json':
         parsed.json = true;
@@ -320,6 +343,10 @@ export async function executeCommand(
     throw new CommandError(
       '--as-of is unavailable for current database snapshots; historical database state is not recorded by these commands.'
     );
+  if (args.asOf !== undefined && command === 'vady')
+    throw new CommandError(
+      "--as-of is unavailable for vady: findings are the detector's current state, and their history is the journal under --id."
+    );
   if (
     args.cursor &&
     command !== 'catalog-images' &&
@@ -329,6 +356,8 @@ export async function executeCommand(
     throw new CommandError('--cursor is supported only by catalog-images and catalog-video-r2.');
   if (args.html && command !== 'catalog-trends')
     throw new CommandError('--html is supported only by catalog-trends.');
+  if ((args.approved || args.status !== undefined || args.id !== undefined) && command !== 'vady')
+    throw new CommandError('--approved, --status and --id are supported only by vady.');
   const period = resolvePeriod(args.period, args.days, args.asOf);
   const lag = () => getDeliveryLag(period);
   const done = <T>(data: T, human: string, written: string[] = []): CommandResult<T> => ({
@@ -573,6 +602,20 @@ export async function executeCommand(
       const id = args.positional?.[0];
       const data = id ? await getAssistantCommand(id) : await getAssistantSummary(period);
       return done(data, JSON.stringify(data, null, 2));
+    }
+    case 'vady': {
+      if (args.positional.length)
+        throw new CommandError('Usage: vady [--approved] [--status <status>] [--id <uuid>]');
+      const data = await getVady(
+        { approved: args.approved, status: args.status, id: args.id },
+        period.end
+      ).catch((error: unknown) => {
+        // A flag the command cannot read is the caller's mistake, said as one line.
+        if (error instanceof Error && error.message.startsWith('vady: --'))
+          throw new CommandError(error.message.slice('vady: '.length));
+        throw error;
+      });
+      return done(data, formatVady(data));
     }
     case 'creative-rank': {
       const id = requireArg(args, 0, 'creative-rank <material-id|launch-id|catalog-id|team-id>');

@@ -13,10 +13,12 @@ export type CatalogToggleField = CatalogUpdateField | 'changeIds';
  * older one changes IDs at every update and has no field to switch.
  */
 export function catalogFieldAllowed(
-  profile: Pick<CatalogUpdateProfile, 'creativeKind' | 'creatives' | 'changeIds'>,
-  field: CatalogToggleField
+  profile: Pick<CatalogUpdateProfile, 'creativeKind' | 'creatives' | 'changeIds'> &
+    Partial<Pick<CatalogUpdateProfile, 'restitch'>>,
+  field: CatalogToggleField,
+  space: { r2?: boolean } = {}
 ): boolean {
   return field === 'changeIds'
     ? profile.changeIds !== undefined
-    : catalogUpdateFieldAllowed(profile, field);
+    : catalogUpdateFieldAllowed(profile, field, space);
 }

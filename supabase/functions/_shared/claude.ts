@@ -19,6 +19,8 @@ export interface ClaudeRequest {
   user: string;
   schema: Record<string, unknown>;
   maxTokens: number;
+  /** Marks the system prompt as a cache prefix, shared between calls that repeat it. */
+  cacheSystem?: boolean;
 }
 
 export interface ClaudeUsage {

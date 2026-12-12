@@ -7,3 +7,4 @@ export * from './stitcher.js';
 export * from './totp.js';
 export * from './types.js';
 export * from './native-app-updates.js';
+export * from './native-activity.js';

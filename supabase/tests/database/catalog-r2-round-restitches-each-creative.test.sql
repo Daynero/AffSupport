@@ -168,12 +168,13 @@ select is(public.run_team_catalog_update_now(pg_temp.team(), array[pg_temp.catal
 select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), true, 'the round re-stitches each creative');
 update public.team_catalog_update_attempts set profile_snapshot = profile_snapshot || '{"growProducts":true}'
  where attempt_id = (pg_temp.attempt()).attempt_id;
-select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), false,
- 'a round that adds products keeps its lane (its new rows come from the growth recipe)');
+-- 20261231991000: several creatives add products with their re-stitches.
+select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), true,
+ 'a round that adds products re-stitches each creative too');
 update public.team_catalog_update_attempts set profile_snapshot = profile_snapshot - 'growProducts'
  where attempt_id = (pg_temp.attempt()).attempt_id;
 update public.team_catalog_update_profiles set grow_products = true where catalog_material_id = pg_temp.catalog();
-select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), false, 'so does one whose profile adds products');
+select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), true, 'so does one whose profile adds products');
 update public.team_catalog_update_profiles set grow_products = false where catalog_material_id = pg_temp.catalog();
 select private.queue_restitch_jobs(pg_temp.team());
 select is(pg_temp.live(), 3::bigint, 'a set is asked for each creative');

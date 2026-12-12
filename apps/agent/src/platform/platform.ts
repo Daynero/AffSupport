@@ -40,6 +40,13 @@ export interface PlatformCapabilities {
    */
   shellContextMenuIntegration: boolean;
   /**
+   * Transcribing and compressing files a native host hands over from the file manager
+   * (`POST /native/actions`). The work itself is platform-neutral; this says only that a
+   * host here may ask for it. Whether a menu is shown is the host's own decision, which is
+   * why Windows says yes before its Explorer integration exists.
+   */
+  fileManagerMediaActions?: boolean;
+  /**
    * Suspending and resuming a running child process. POSIX uses SIGSTOP/SIGCONT;
    * Windows has neither, and goes through a resident PowerShell helper that
    * calls NtSuspendProcess/NtResumeProcess (platform/windows-suspend.ts).
@@ -59,6 +66,7 @@ export function capabilities(): PlatformCapabilities {
         revealInFileManager: true,
         indexedFileSearch: true,
         shellContextMenuIntegration: true,
+        fileManagerMediaActions: true,
         processPause: true
       };
     case 'win32':
@@ -71,6 +79,7 @@ export function capabilities(): PlatformCapabilities {
         // Windows Search, through PowerShell (indexedFileSearch below).
         indexedFileSearch: true,
         shellContextMenuIntegration: false,
+        fileManagerMediaActions: true,
         // Real since the power throttle: NtSuspendProcess through a resident
         // PowerShell helper. Before that this was false and every suspend was a
         // silent no-op here.
@@ -84,6 +93,7 @@ export function capabilities(): PlatformCapabilities {
         revealInFileManager: true,
         indexedFileSearch: false,
         shellContextMenuIntegration: false,
+        fileManagerMediaActions: false,
         processPause: true
       };
   }

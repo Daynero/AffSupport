@@ -75,3 +75,32 @@ it('keeps «not prepared» for a single-creative R2 catalog and for a non-R2 spa
     })
   ).toContain('No video prepared yet');
 });
+
+// 20261231991000: several videos of an R2 space add products together with their re-stitches.
+it('offers «add products» to an R2 catalog of several creatives only while it re-stitches', () => {
+  const several: CatalogUpdateProfile = {
+    ...base,
+    creatives: [
+      { alias: 'a', kind: 'video' },
+      { alias: 'b', kind: 'video' }
+    ]
+  };
+  const offered = (profile: CatalogUpdateProfile) => {
+    render(
+      <CatalogIconControls
+        profile={profile}
+        name="Catalog"
+        onChange={vi.fn()}
+        updatePending={false}
+      />
+    );
+    const found = document.querySelector('[data-catalog-field="growProducts"]') !== null;
+    cleanup();
+    return found;
+  };
+  expect(offered(several)).toBe(true);
+  expect(offered({ ...several, restitch: false })).toBe(false);
+  expect(offered(base)).toBe(true);
+  r2.on = false;
+  expect(offered(several)).toBe(false);
+});

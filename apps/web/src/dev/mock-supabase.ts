@@ -842,7 +842,112 @@ const TARIFF_RPC: Record<string, (args: Record<string, unknown>) => unknown> = {
   })
 };
 
-Object.assign(RPC, TARIFF_RPC);
+/* «Вади»: two findings and a settings row, changed in place so the buttons can be walked. */
+const VADY_FINDINGS = [
+  {
+    id: '3f9a0000-0000-4000-8000-000000000001',
+    class: 'catalog.r2_reconciliation_stuck',
+    class_title: 'Каталоги R2 не оновлюються: результат раунду не підтверджено',
+    area: 'catalogs',
+    severity: 3,
+    status: 'new',
+    status_by: null as string | null,
+    status_at: null as string | null,
+    owner_line: 'Каталоги R2: 9 каталогів у 4 просторах не оновлюються з 09:12.' as string | null,
+    open_subjects: 9,
+    teams: 4,
+    first_seen_at: ago(300),
+    last_seen_at: ago(4),
+    cleared_at: null as string | null,
+    reopened_count: 0
+  },
+  {
+    id: '7b1c0000-0000-4000-8000-000000000002',
+    class: 'space.background_status_mismatch',
+    class_title:
+      'Простір показує «Усе працює», а фонова робота стоїть: Soty на комп’ютері просить налаштування',
+    area: 'agent',
+    severity: 2,
+    status: 'approved',
+    status_by: 'owner:tg' as string | null,
+    status_at: ago(50) as string | null,
+    owner_line: null as string | null,
+    open_subjects: 1,
+    teams: 1,
+    first_seen_at: ago(2_900),
+    last_seen_at: ago(4),
+    cleared_at: null as string | null,
+    reopened_count: 1
+  }
+];
+
+const VADY_REPORT = [
+  '# catalog.r2_reconciliation_stuck · 3f9a0000… · new · severity 3',
+  '',
+  '**Що:** Каталоги R2 не оновлюються: результат раунду не підтверджено',
+  '',
+  '**Гіпотеза (висока впевненість):** повторів не буде, бо `next_attempt_at` стоїть на безкінечності.',
+  '',
+  '- `supabase/functions/catalog-updater/worker.ts`',
+  '- `supabase/migrations/20261208100000_catalog_global_pool.sql`',
+  '',
+  '**Перевірити (read-only):**',
+  '    select id from team_catalog_updater_items where reconciliation_required',
+  '',
+  '_Модель: claude-haiku-5-5._'
+].join('\n');
+
+let vadyConnected = false;
+
+const VADY_RPC: Record<string, (args: Record<string, unknown>) => unknown> = {
+  admin_vady_findings: () => VADY_FINDINGS.map(finding => ({ ...finding })),
+  admin_vady_finding: args => {
+    const finding = VADY_FINDINGS.find(item => item.id === args.p_id);
+    if (!finding) return null;
+    return {
+      ...finding,
+      report_md: VADY_REPORT,
+      report_model: 'claude-haiku-5-5',
+      report_at: ago(200),
+      subjects: [
+        {
+          subject_key: 'catalog:1',
+          team_id: TEAM_ID,
+          space_name: 'Медіабаїнг',
+          first_seen_at: ago(300),
+          cleared_at: null
+        }
+      ],
+      events: [
+        { at: ago(200), kind: 'report', detail: { model: 'claude-haiku-5-5' } },
+        { at: ago(300), kind: 'opened', detail: {} }
+      ]
+    };
+  },
+  admin_vady_set_status: args => {
+    const finding = VADY_FINDINGS.find(item => item.id === args.p_id);
+    if (!finding) return { ok: false, code: 'VADY_FINDING_NOT_FOUND' };
+    finding.status = String(args.p_status);
+    return { ok: true, status: finding.status };
+  },
+  admin_vady_state: () => ({
+    telegram_connected: vadyConnected,
+    last_run: { at: ago(3), checks_ok: 17, checks_failed: 0 },
+    budget: { cap_usd: 15, spent_usd: 0.42, exhausted: false }
+  }),
+  admin_vady_send_test: () => ({ ok: vadyConnected })
+};
+
+/** Linking succeeds a few seconds after the link is asked for, as if Start was pressed. */
+function mockVadyConnect() {
+  setTimeout(() => (vadyConnected = true), 8_000);
+  return {
+    url: 'https://t.me/soty_vady_bot?start=mock-one-time-code-000000',
+    expires_at: new Date(Date.now() + 15 * 60_000).toISOString()
+  };
+}
+
+Object.assign(RPC, TARIFF_RPC, VADY_RPC);
 
 /** Everything an unanswered call should look like: empty, not broken. */
 function fallback(name: string) {
@@ -910,7 +1015,12 @@ export function createMockSupabaseClient(): unknown {
       });
     },
     from: () => builder(),
-    functions: { invoke: async () => ({ data: null, error: null }) },
+    functions: {
+      invoke: async (name: string) => ({
+        data: name === 'vady/connect' ? mockVadyConnect() : null,
+        error: null
+      })
+    },
     storage: {
       from: () => ({
         upload: async () => ({ data: null, error: null }),

@@ -28,7 +28,15 @@ export function createClaudeClient(
             {
               model: request.model,
               max_tokens: request.maxTokens,
-              system: request.system,
+              system: request.cacheSystem
+                ? [
+                    {
+                      type: 'text' as const,
+                      text: request.system,
+                      cache_control: { type: 'ephemeral' as const }
+                    }
+                  ]
+                : request.system,
               messages: [{ role: 'user', content: request.user }],
               output_config: {
                 effort: request.effort,

@@ -342,7 +342,20 @@ function migrateJob(value: unknown, settings: AgentSettings): CompressionJob | n
       : {}),
     estimateKey: typeof raw.estimateKey === 'string' ? raw.estimateKey : null,
     estimatePriorityOrder: null,
-    estimateBreakdown: migrateEstimateBreakdown(raw.estimateBreakdown)
+    estimateBreakdown: migrateEstimateBreakdown(raw.estimateBreakdown),
+    // A Finder job keeps its origin across a restart: the queue derives its settings from it,
+    // so a retry after a restart still writes beside the original with the optimal profile.
+    ...(raw.origin === 'finder' ? { origin: 'finder' as const } : {}),
+    ...(raw.sourceTrim && typeof raw.sourceTrim === 'object'
+      ? {
+          sourceTrim: {
+            startSeconds: nonNegativeNumber(
+              (raw.sourceTrim as Record<string, unknown>).startSeconds
+            ),
+            endSeconds: nonNegativeNumber((raw.sourceTrim as Record<string, unknown>).endSeconds)
+          }
+        }
+      : {})
   };
 }
 

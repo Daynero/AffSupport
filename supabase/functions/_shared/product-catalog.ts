@@ -542,6 +542,34 @@ export function catalogRowCreatives(copies: readonly number[]): number[] {
 }
 
 /**
+ * 20261231991000: the creative of every row once a catalog has grown to `count` rows, in the order
+ * a round makes them: the rows it has, then the rows it adds. New rows go to the creatives in
+ * turn, and the turn starts where the catalog's count left it: row number `n` (from 0) belongs to
+ * creative `n mod creatives`. So over the rounds every creative takes as many new products as the
+ * others, whatever each round adds — one a round included. The same catalog and the same count
+ * give the same answer: a round tried again spreads its rows as its first try did.
+ */
+export function catalogGrownRowCreatives(
+  rowCreatives: readonly number[],
+  creatives: number,
+  count: number
+): number[] {
+  const grown = [...rowCreatives];
+  for (let row = rowCreatives.length; row < count; row += 1) grown.push(row % creatives);
+  return grown;
+}
+
+/**
+ * The order that puts such rows back into blocks (each creative's rows together, in creative
+ * order, the rows it had before the ones it gained): `order[position]` is where the row stood.
+ */
+export function catalogBlockOrder(rowCreatives: readonly number[]): number[] {
+  return rowCreatives
+    .map((_, row) => row)
+    .sort((a, b) => rowCreatives[a]! - rowCreatives[b]! || a - b);
+}
+
+/**
  * 062: what a row's cells take from its creative. The ID is prefixed; Z is the creative's own
  * video (with the row's `?v=`), or empty for an image; H is the creative's image link when it is
  * already published, otherwise the row's own (white) picture; AA is empty for an image.

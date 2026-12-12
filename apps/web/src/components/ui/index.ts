@@ -107,6 +107,10 @@ export type {
 } from './Overlay';
 export { useDialogBehaviour } from './Overlay';
 
+/* The «Обідок» hexagon: the product's mark for its own work in flight (Finder widget). */
+export { HexGlyph } from './HexGlyph';
+export type { HexGlyphName, HexGlyphProps, HexGlyphTone } from './HexGlyph';
+
 /* The movable edge between two panes (070). */
 export { Splitter } from './Splitter';
 export type { SplitterProps } from './Splitter';

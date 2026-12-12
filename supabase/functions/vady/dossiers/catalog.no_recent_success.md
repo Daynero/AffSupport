@@ -1,0 +1,33 @@
+# catalog.no_recent_success
+
+Рівень 3 · catalogs · WATCHDOG C04 · міграція 20261231923000
+
+## Що означає
+
+Живий каталог із розкладом не мав успішного оновлення (`team_product_catalogs.last_updated_at`, для
+нового — дата створення) довше 2 × інтервал + 1 год. Причина — останній результат:
+`latest_failed:<код>`, `latest_partial`, `latest_cancelled`, `no_attempt`. Каталоги з застряглою
+спробою (`catalog.attempt_stuck`), на карантині звірки і простори, які зупинив тариф, не входять.
+
+Із прибирачем раундів (931000) каталог, чия остання спроба ще `running`/`unknown`, сюди не
+потрапляє: його раунд або закриє прибирач, або покаже `catalog.attempt_stuck`.
+
+## code_locations
+
+- `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — вікно самолікування
+- `supabase/migrations/20261231923000_vady_checks_catalog_rounds.sql` — `private.vady_check_catalog_no_recent_success`
+- `supabase/functions/catalog-updater/worker.ts` — запис `last_updated_at` / `last_update_error`
+- `apps/web/src/team/catalog-updater/CatalogStatusDetails.tsx` — статус каталогу для користувача
+
+## Відомі причини
+
+- 10.12: e8cede75 — 238 год без успіху, бо спроба висить (тепер це C01).
+- `SOURCE_CHANGED` / `DRIVE_UNAVAILABLE` — джерело користувача змінилося або недоступне.
+
+## Безпечно
+
+- `npm run analytics -- catalog-updates --json`, `investigate <email власника>` — коди останніх спроб.
+
+## Не робити
+
+- Не міняти налаштування каталогу користувача, щоб «пройшло».

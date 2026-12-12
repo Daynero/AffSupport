@@ -677,6 +677,24 @@ export const COVERAGE_REGISTRY: readonly Capability[] = [
     note: 'Current source policy retires weekly replacement in favor of per-image automatic content. This does not prove the deployed worker version or historical success. Retained failures stay queryable. Content-free schedule and immutable run journal explain enabled state, next due time, claims, lease recovery, fenced atomic commit, failure and cancellation. catalog-texts reads this evidence with bounded period/as-of queries; missing capture is explicit.'
   },
   {
+    id: 'team.vady_detector',
+    tool: 'team',
+    title: 'Vady · detector of silent failures in background work',
+    stages: ['detected', 'status', 'healed', 'cleared'],
+    stageEvents: {},
+    start: [],
+    terminal: [],
+    platforms: BOTH,
+    producerStatus: 'emitted',
+    source: 'authoritative_table',
+    unobservable: [
+      'Background work without a class in private.vady_classes is not watched: its failures stay unseen until a check is written for it.',
+      'A check sees the database every five minutes: a subject that was wrong and mended between two passes leaves no finding, and whether a user saw the failure is not recorded.',
+      'A pass that ends in the statement timeout rolls back its own record; only the heartbeat (vady.detector_stale, from cron.job_run_details and the gap since the last pass) shows it, without naming the slow check.'
+    ],
+    note: 'Phase 1 (20261231920000–922000). pg_cron runs private.vady_run_checks every 5 minutes: each enabled class is one SQL check returning the subjects wrong now; a finding is class + cause, deduplicated by fingerprint, with subjects, a journal (private.vady_events) and a record of every pass (private.vady_runs). A failing check is the finding vady.check_broken; a silent detector is vady.detector_stale, written by a separate job. `npm run analytics -- vady [--approved] [--status s] [--id uuid]` reads public.analytics_vady_* (findings, subjects, journal kinds without chat or token data, runs, classes) and reports `unsupported`, never an empty list, before those views exist. Statuses change only through private.vady_set_status; the CLI never writes. Telegram delivery, the written report and the admin tab are later phases: until then notify_reason shows who is still to be told.'
+  },
+  {
     id: 'team.space_storage',
     tool: 'team',
     title: 'Team · Soty space storage on R2',

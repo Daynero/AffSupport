@@ -1,9 +1,35 @@
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { QueueState } from '@video-compressor/shared';
+import type { MediaActionJob, QueueState } from '@video-compressor/shared';
 import { hasCapability } from '../server/capabilities.js';
 import { isImageConversionFormat, type ImageConversionFormat } from './image-converter.js';
 import type { MediaActionQueue } from './queue.js';
+
+/**
+ * The paths a native host may hand over: 1–100 absolute paths, each at most 4096 characters
+ * and free of NUL. Resolved and de-duplicated, or null when the list is not acceptable.
+ *
+ * Shared by every `/native/` route that takes files, so the old conversion route and
+ * `/native/actions` can never accept different things.
+ */
+export function acceptedNativePaths(paths: unknown): string[] | null {
+  if (
+    !Array.isArray(paths) ||
+    paths.length === 0 ||
+    paths.length > 100 ||
+    !paths.every(
+      value =>
+        typeof value === 'string' &&
+        value.length > 0 &&
+        value.length <= 4_096 &&
+        !value.includes('\0') &&
+        path.isAbsolute(value)
+    )
+  ) {
+    return null;
+  }
+  return [...new Set(paths.map(value => path.resolve(value as string)))];
+}
 
 export interface MediaActionsContext {
   mediaActions: MediaActionQueue;
@@ -16,6 +42,8 @@ export interface MediaActionsContext {
    * one code path, and no chance of the two halves of the screen disagreeing.
    */
   compressorState: () => QueueState;
+  /** Told about conversions this route started, so the native activity feed lists them. */
+  onConversionsAccepted?: (jobs: MediaActionJob[]) => void;
 }
 
 /**
@@ -23,7 +51,7 @@ export interface MediaActionsContext {
  * guarded by the x-wishly-native-token preHandler, not the browser session.
  */
 export function registerMediaActionRoutes(app: FastifyInstance, ctx: MediaActionsContext): void {
-  const { mediaActions, acceptingNewTasks, compressorState } = ctx;
+  const { mediaActions, acceptingNewTasks, compressorState, onConversionsAccepted } = ctx;
 
   app.post<{
     Body: { paths?: unknown; format?: unknown };
@@ -34,29 +62,16 @@ export function registerMediaActionRoutes(app: FastifyInstance, ctx: MediaAction
     if (!acceptingNewTasks()) {
       return reply.code(409).send({ error: 'Soty is preparing to install an update.' });
     }
-    const paths = request.body?.paths;
+    const uniquePaths = acceptedNativePaths(request.body?.paths);
     const format = request.body?.format;
-    if (
-      !Array.isArray(paths) ||
-      paths.length === 0 ||
-      paths.length > 100 ||
-      !paths.every(
-        value =>
-          typeof value === 'string' &&
-          value.length > 0 &&
-          value.length <= 4_096 &&
-          !value.includes('\0') &&
-          path.isAbsolute(value)
-      ) ||
-      !isImageConversionFormat(format)
-    ) {
+    if (!uniquePaths || !isImageConversionFormat(format)) {
       return reply.code(400).send({ error: 'Invalid Finder image conversion request.' });
     }
-    const uniquePaths = [...new Set(paths.map(value => path.resolve(value as string)))];
     const jobs = await mediaActions.addImageConversions(
       uniquePaths,
       format as ImageConversionFormat
     );
+    onConversionsAccepted?.(jobs);
     return reply.code(202).send({
       accepted: jobs.length,
       jobs: jobs.map(job => ({ id: job.id, status: job.status }))

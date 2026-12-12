@@ -218,6 +218,8 @@ function originalJob(job: TranscriptionJob): TranscriptionJob {
 }
 
 type Notify = (event?: TranscriptionEventType) => void;
+/** Told after every state change except a progress tick; see `onChange`. */
+type ChangeListener = () => void;
 /** ffmpeg + whisper binary availability; the model is tracked separately. */
 export interface TranscriptionTooling {
   ffmpeg: boolean;
@@ -266,6 +268,7 @@ export class TranscriptionQueue {
   /** Every broadcast goes through here, so no site can forget the increment. */
   private readonly notify: Notify;
   private readonly attemptJournals = new Map<string, TranscriptionAttemptJournal>();
+  private readonly changeListeners = new Set<ChangeListener>();
 
   constructor(
     private tools: TranscriptionTooling,
@@ -286,6 +289,11 @@ export class TranscriptionQueue {
       }
       this.revision += 1;
       this.notifyRaw(event);
+      // Progress ticks change nothing a follower acts on (statuses, the model, the job list),
+      // and they are the bulk of all frames.
+      if (event !== 'transcription:progress') {
+        for (const listener of this.changeListeners) listener();
+      }
     }) as Notify;
     this.speechDownloaders = {
       fast: this.speechDownloader('fast'),
@@ -324,6 +332,31 @@ export class TranscriptionQueue {
   /** The downloader of the model the selected quality runs on. */
   private get downloader(): ModelDownloader {
     return this.speechDownloaders[this.settings.quality];
+  }
+
+  /**
+   * Follows the queue without owning it — the file-manager bridge uses this to write its
+   * transcript once a run it started completes. Returns the unsubscribe.
+   */
+  onChange(listener: ChangeListener): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  /** One job as it stands, with its source path; null when it is not (or no longer) queued. */
+  jobSnapshot(id: string): TranscriptionJob | null {
+    const job = this.jobs.find(candidate => candidate.id === id);
+    return job ? { ...originalJob(job), text: null } : null;
+  }
+
+  /** The install state of one speech model, whichever quality is selected. */
+  speechModelStatus(quality: TranscriptionQualityMode): TranscriptionModelInfo {
+    return this.speechDownloaders[quality].status();
+  }
+
+  /** Whether ffmpeg and whisper are both there; without them a queued job never runs. */
+  toolsAvailable(): boolean {
+    return this.tools.ffmpeg && this.tools.whisper;
   }
 
   setInstanceId(instanceId: string): void {
@@ -452,9 +485,14 @@ export class TranscriptionQueue {
     const job = this.jobs.find(candidate => candidate.sourceKey === sourceKey);
     return job && this.teamJobIds.has(job.id) ? { ...job } : null;
   }
+  /** Files from `addLocalTracked` still waiting for their probe, and the chain that runs it. */
+  private pendingAdds = 0;
+  private deferredProbes: Promise<void> = Promise.resolve();
+
   workActive(): boolean {
     return (
       this.inFlight ||
+      this.pendingAdds > 0 ||
       TRANSCRIPTION_QUALITY_MODES.some(
         quality => this.speechDownloaders[quality].status().downloading
       )
@@ -542,6 +580,22 @@ export class TranscriptionQueue {
     return [];
   }
 
+  /**
+   * Adds one local file and says which job now stands for it.
+   *
+   * A caller that has to follow the run it asked for — the file-manager bridge — needs the
+   * id, and for a file already in the list it needs the existing job's id rather than a
+   * refusal: the person asked for this file's transcript, and the list already has a job
+   * for exactly that file.
+   */
+  async addLocalTracked(
+    inputPath: string
+  ): Promise<{ jobId: string | null; warning: SelectionWarning | null }> {
+    // Answers once the job is in the list, not once it has been probed: the file-manager
+    // host is waiting for this answer, and a cold or slow ffprobe takes half a minute.
+    return this.addOneTracked(inputPath, 'local', null, undefined, undefined, true);
+  }
+
   private async addOne(
     inputPath: string,
     sourceKind: SourceKind,
@@ -549,21 +603,43 @@ export class TranscriptionQueue {
     fileNameOverride?: string,
     teamLanguage?: string
   ): Promise<SelectionWarning | null> {
+    return (
+      await this.addOneTracked(inputPath, sourceKind, sourceKey, fileNameOverride, teamLanguage)
+    ).warning;
+  }
+
+  private async addOneTracked(
+    inputPath: string,
+    sourceKind: SourceKind,
+    sourceKey: string | null,
+    fileNameOverride?: string,
+    teamLanguage?: string,
+    deferProbe = false
+  ): Promise<{ jobId: string | null; warning: SelectionWarning | null }> {
+    const refused = (warning: SelectionWarning, jobId: string | null = null) => ({
+      jobId,
+      warning
+    });
     const fileName = fileNameOverride ?? path.basename(inputPath);
     if (!isTranscribableFileName(fileName)) {
-      return selectionWarning(fileName, 'unsupported-format', 'This file format is not supported.');
+      return refused(
+        selectionWarning(fileName, 'unsupported-format', 'This file format is not supported.')
+      );
     }
     if (sourceKind === 'local') {
       for (const job of this.jobs) {
         if (await samePath(job.inputPath, inputPath)) {
-          return selectionWarning(fileName, 'duplicate', 'This file is already in the queue.');
+          return refused(
+            selectionWarning(fileName, 'duplicate', 'This file is already in the queue.'),
+            job.id
+          );
         }
       }
     }
     try {
       await access(inputPath, constants.R_OK);
     } catch {
-      return selectionWarning(fileName, 'inaccessible', 'This file could not be read.');
+      return refused(selectionWarning(fileName, 'inaccessible', 'This file could not be read.'));
     }
 
     const job: TranscriptionJob = {
@@ -595,16 +671,35 @@ export class TranscriptionQueue {
     }
     this.notify();
 
+    if (deferProbe) {
+      // One probe at a time, in the order the files were asked for.
+      this.pendingAdds += 1;
+      this.deferredProbes = this.deferredProbes
+        .then(() => this.probeAdded(job))
+        .then(
+          () => {},
+          () => {}
+        )
+        .finally(() => {
+          this.pendingAdds -= 1;
+        });
+      return { jobId: job.id, warning: null };
+    }
+    return { jobId: (await this.probeAdded(job)) ? job.id : null, warning: null };
+  }
+
+  /** Takes a job just added from `analyzing` to `ready`; false when it was removed meanwhile. */
+  private async probeAdded(job: TranscriptionJob): Promise<boolean> {
     // Probe duration so the progress bar has a denominator; a probe failure is
     // not fatal — whisper can still run, the bar just stays indeterminate.
-    const durationSeconds = await probeDuration(inputPath).catch(() => null);
+    const durationSeconds = await probeDuration(job.inputPath).catch(() => null);
     // Removed while the probe ran: there is nothing to mark ready and nobody to tell.
-    if (!this.jobs.includes(job)) return null;
+    if (!this.jobs.includes(job)) return false;
     job.durationSeconds = durationSeconds;
     transitionJob(job, 'ready');
     this.scheduleLanguageProbe(job);
     this.notify();
-    return null;
+    return true;
   }
 
   /**
@@ -760,9 +855,14 @@ export class TranscriptionQueue {
    *
    * A quality named here applies to these files only and does not touch the setting: it is
    * how "try this one again with the full model" works without changing what the next drop
-   * of files will get.
+   * of files will get. A language named here does the same for the language: the
+   * file-manager bridge always runs on automatic detection, whatever the window last chose.
    */
-  async start(ids: string[], quality?: TranscriptionQualityMode): Promise<boolean> {
+  async start(
+    ids: string[],
+    quality?: TranscriptionQualityMode,
+    language?: string
+  ): Promise<boolean> {
     // Asked of the table rather than listed here. The list this replaces named four states
     // and, the moment `interrupted` existed, was wrong by one: a run cut short by a restart
     // could not be started again, and the retry button reported a refusal with no way past.
@@ -806,7 +906,8 @@ export class TranscriptionQueue {
       delete job.paused;
       delete job.audibleSeconds;
       job.quality = quality ?? this.settings.quality;
-      job.requestedLanguage = this.teamJobLanguages.get(job.id) ?? this.settings.language;
+      job.requestedLanguage =
+        language ?? this.teamJobLanguages.get(job.id) ?? this.settings.language;
     }
     this.notify();
     void this.pump();

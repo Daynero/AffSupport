@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { RELEASE_ARTIFACT_NAME_WINDOWS } from '../packages/shared/src/release.js';
 import { downloadUrlFor, olderVersions } from '../scripts/lib/previous-release.mjs';
@@ -94,7 +95,11 @@ describe('the smoke harness talks to routes that exist', () => {
    */
   const AGENT_SRC = 'apps/agent/src';
 
-  function registeredRoutes(): string[] {
+  // The agent source lives on whatever disk the checkout is on — here a USB
+  // hard drive whose page cache is evicted under memory pressure. Reading ~170
+  // files one after another costs one seek each (5–10 s cold, past the test
+  // timeout); issuing them together lets the drive reorder the seeks (<1 s).
+  async function registeredRoutes(): Promise<string[]> {
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -104,9 +109,9 @@ describe('the smoke harness talks to routes that exist', () => {
       }
     };
     walk(AGENT_SRC);
+    const sources = await Promise.all(files.map(file => readFile(file, 'utf8')));
     const routes: string[] = [];
-    for (const file of files) {
-      const source = readFileSync(file, 'utf8');
+    for (const source of sources) {
       for (const match of source.matchAll(
         /app\.(?:get|post|put|delete|patch)[^(]*\(\s*'([^']+)'/gu
       )) {
@@ -126,8 +131,8 @@ describe('the smoke harness talks to routes that exist', () => {
       .join('/');
   }
 
-  it('calls only routes the agent registers', () => {
-    const registered = new Set(registeredRoutes().map(shape));
+  it('calls only routes the agent registers', async () => {
+    const registered = new Set((await registeredRoutes()).map(shape));
     const called = new Set(
       [...smoke.matchAll(/['`](\/(?:api|native)\/[^'`\s]*)['`]/gu)].map(match => shape(match[1]))
     );
