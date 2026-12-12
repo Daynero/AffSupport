@@ -1,6 +1,6 @@
 begin;
 -- 20270101200000: Google spaces are no longer read. The session setting stays unset, as in production.
-select plan(16);
+select plan(19);
 
 insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
 values ('d5000000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'sync-off@example.test', '{}', '{}'),
@@ -53,9 +53,13 @@ select is(public.wake_team_catalog_sync('d5000000-0000-4000-8000-000000000012'),
 
 -- Resync: no row, no job, no error.
 select is((select count(*)::integer from public.request_team_catalog_resync(
-  'd5000000-0000-4000-8000-000000000011', 'sync-off-request-1')), 0, 'a full resync of a Google space queues nothing');
+  'd5000000-0000-4000-8000-000000000011', 'sync-off-request-1')), 1, 'a full resync of a Google space answers with one neutral row');
 select is((select count(*)::integer from public.request_team_folder_resync(
-  'd5000000-0000-4000-8000-000000000011', 'doctors', 'sync-off-request-2')), 0, 'a folder resync queues nothing');
+  'd5000000-0000-4000-8000-000000000011', 'doctors', 'sync-off-request-2')), 1, 'a folder resync answers with one neutral row');
+select is((select outcome || ':' || initial_sync_state from public.request_team_folder_resync(
+  'd5000000-0000-4000-8000-000000000011', 'doctors', 'sync-off-request-2b')), 'noop:scanning', 'in the old shape');
+select is((select status from public.get_team_folder_resync_status('d5000000-0000-4000-8000-000000000011', gen_random_uuid())),
+  'succeeded', 'and that job reads as done');
 select is((select count(*)::integer from private.catalog_sync_jobs where connection_id = 'd5000000-0000-4000-8000-000000000031'), 1,
   'no job was added');
 select throws_ok($$select * from public.request_team_catalog_resync('d5000000-0000-4000-8000-000000000012', 'sync-off-request-3')$$,
@@ -64,8 +68,15 @@ select set_config('request.jwt.claim.sub', 'd5000000-0000-4000-8000-000000000002
 select throws_ok($$select * from public.request_team_catalog_resync('d5000000-0000-4000-8000-000000000011', 'sync-off-request-4')$$,
   '42501', 'PERMISSION_DENIED', 'permission checks still come first');
 
+-- The cron's probe: only a Google space is due, so the worker is not called.
+update private.catalog_sync_jobs set next_attempt_at = now() - interval '1 minute'
+where id = 'd5000000-0000-4000-8000-000000000041';
+select is(private.invoke_catalog_sync_worker(), null::bigint, 'with only Google jobs due, the edge worker is not called');
+
 -- With the setting on, the same database syncs: the gate is the only thing in the way.
 set local soty.drive_catalog_sync = 'on';
+update private.catalog_sync_jobs set next_attempt_at = now() + interval '1 hour'
+where id = 'd5000000-0000-4000-8000-000000000041';
 select set_config('request.jwt.claim.sub', 'd5000000-0000-4000-8000-000000000001', true);
 select is(public.wake_team_catalog_sync('d5000000-0000-4000-8000-000000000011'), true, 'with the setting on, wake works');
 select is((select count(*)::integer from public.service_claim_catalog_sync_work('sync-off-worker', 3, 60)), 1,
