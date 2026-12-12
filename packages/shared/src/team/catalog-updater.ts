@@ -130,7 +130,8 @@ export interface CatalogUpdateAttempt {
     productsAdded?: boolean;
     videoReplaced?: boolean;
     /** Why a round kept the previous video; absent when its new one is simply not ready yet. */
-    videoKeptReason?: 'PUBLICATION_HELD' | 'COMPUTER_SILENT';
+    videoKeptReason?:
+      'PUBLICATION_HELD' | 'COMPUTER_SILENT' | 'RESTITCH_UNCHANGED' | 'RESTITCH_INTERVAL';
     /** With `COMPUTER_SILENT`: when the computer was last seen; absent if it never was. */
     computerSeenAt?: string;
   } | null;
