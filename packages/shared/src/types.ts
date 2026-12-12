@@ -93,6 +93,7 @@ export {
 export type { AppEnvironment, ParsedAppEnvironment } from './environment-runtime.js';
 export * from './environment.js';
 export * from './lifecycle.js';
+export * from './inserts.js';
 export * from './stitcher.js';
 export * from './totp.js';
 

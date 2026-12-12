@@ -219,6 +219,14 @@
       "note": "Signs desktop entitlement tokens. Absent, issue-agent-token answers 503 and NOBODY can pair the desktop app — a total outage of the product's main flow that no build gate would have noticed."
     },
     {
+      "name": "ANTHROPIC_API_KEY",
+      "surface": "functions",
+      "required": [],
+      "secret": true,
+      "format": "non-empty",
+      "note": "Claude API key for auto-inserts (inserts-plan picks a clip folder per phrase). Absent, inserts-plan answers 503 INSERTS_AI_NOT_CONFIGURED and only the AI step is unavailable; nothing else depends on it."
+    },
+    {
       "name": "WISHLY_SITE_URL",
       "surface": "functions",
       "required": ["production"],

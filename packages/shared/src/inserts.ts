@@ -1,0 +1,840 @@
+/**
+ * Auto b-roll inserts ("Вставки"): the pure half of the feature.
+ *
+ * A voiceover video comes in with its word timings (whisper), plus folders of short clips
+ * named by theme ("гроші", "ліки", "лабораторія"). This module decides, with no I/O:
+ *
+ *  1. where inserts go (`buildInsertSlots`): on a fixed or random rhythm, snapped to the
+ *     nearest pause between words so the picture never changes in the middle of a word;
+ *  2. which folder fills each slot (`allocateInsertFolders`): the AI's thematic picks are
+ *     kept, and every slot the AI marked as plain filler is shared out between the user's
+ *     wished folders in exactly the requested proportions ("еротика 70 / медичні 30");
+ *  3. which clip, and which piece of it (`pickInsertClips`): no clip twice in one video,
+ *     unused clips first across variations, and a different piece of an already used clip
+ *     before falling back to the least recently used one.
+ *
+ * The agent renders the result; the Edge Function asks Claude for the thematic picks. Both
+ * import from here, so the contract between them is one file.
+ */
+
+export const INSERTS_MAX_FOLDERS = 30;
+export const INSERTS_MAX_SLOTS = 400;
+export const INSERTS_MIN_SLOT_MS = 600;
+/** How far a slot edge may move to land in a pause between words. */
+export const INSERTS_SNAP_WINDOW_MS = 800;
+/** The voiceover a slot is described by reaches this far before and after it. */
+export const INSERTS_PHRASE_CONTEXT_MS = 1200;
+
+export type InsertTimingMode = 'fixed' | 'random' | 'full';
+export type InsertZoom = 'in' | 'out' | 'alternate' | 'none';
+export type InsertMemoryScope = 'off' | 'job' | 'global';
+export type InsertCaptionStyle = 'none' | 'classic' | 'bold' | 'karaoke';
+
+export interface InsertTimingSettings {
+  mode: InsertTimingMode;
+  /** Fixed and full modes: one insert starts every this many seconds. */
+  everySeconds: number;
+  /** Fixed mode: each insert lasts this long. */
+  durationSeconds: number;
+  /** Random mode: the gap between inserts, inclusive bounds. */
+  randomGapSeconds: [number, number];
+  /** Random mode: the length of an insert, inclusive bounds. */
+  randomDurationSeconds: [number, number];
+  /** No insert before this point, so the hook of the video stays on the speaker. */
+  leadInSeconds: number;
+}
+
+export const DEFAULT_INSERT_TIMING: InsertTimingSettings = {
+  mode: 'fixed',
+  everySeconds: 5,
+  durationSeconds: 3,
+  randomGapSeconds: [2, 6],
+  randomDurationSeconds: [2, 4],
+  leadInSeconds: 1
+};
+
+/**
+ * The hook: the first seconds of the video, chosen separately from the inserts.
+ *
+ * `prepend` plays the hook clip, with its own sound, before the voiceover; `cover` lays its
+ * picture over the first seconds of the voiceover and keeps the voiceover's sound. A hook
+ * folder gives each variation a different hook, which is how hooks get tested against each
+ * other. `text` is an optional line written over the hook ("Лікарі мовчать про це").
+ */
+export interface InsertHookSettings {
+  source: 'none' | 'file' | 'folder';
+  /** `file`: the hook video; `folder`: the folder hooks are drawn from. */
+  path: string | null;
+  mode: 'prepend' | 'cover';
+  durationSeconds: number;
+  text: string;
+}
+
+export const INSERT_HOOK_MAX_SECONDS = 10;
+
+export const DEFAULT_INSERT_HOOK: InsertHookSettings = {
+  source: 'none',
+  path: null,
+  mode: 'prepend',
+  durationSeconds: 3,
+  text: ''
+};
+
+/** How the voiceover's timeline moves once a hook is placed in front of it. */
+export function hookOffsetMs(hook: InsertHookSettings, hookClipMs: number | null): number {
+  if (hook.source === 'none' || hook.mode !== 'prepend') return 0;
+  const wanted = Math.min(INSERT_HOOK_MAX_SECONDS, Math.max(0.5, hook.durationSeconds)) * 1000;
+  return Math.round(hookClipMs === null ? wanted : Math.min(wanted, hookClipMs));
+}
+
+/** A word with its time in the voiceover; the shape whisper's sidecar already carries. */
+export interface InsertWord {
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface InsertSlot {
+  index: number;
+  startMs: number;
+  endMs: number;
+  /** What is being said around this slot; the AI reads this, never the video. */
+  phrase: string;
+  /** Full mode: the slot may shrink to the clip's own length. */
+  fitToClip: boolean;
+}
+
+// ---------------------------------------------------------------- random numbers
+
+/**
+ * A small seeded generator (mulberry32).
+ *
+ * Every random choice here goes through one, so the same seed rebuilds the same video and a
+ * test can pin a result. Variation N of a job uses `seed + N`.
+ */
+export function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const between = (random: () => number, [low, high]: [number, number]) =>
+  low + (Math.max(low, high) - low) * random();
+
+// ---------------------------------------------------------------- 1. slots
+
+/**
+ * The pauses between words, as candidate cut points (ms).
+ *
+ * The start and the end of every word are both acceptable: a cut at the end of a word is
+ * in the pause after it.
+ */
+function cutPoints(words: readonly InsertWord[]): number[] {
+  const points: number[] = [];
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index];
+    const next = words[index + 1];
+    if (!next) {
+      points.push(word.endMs);
+      continue;
+    }
+    // The middle of the gap is the least noticeable place; a zero gap is still a boundary.
+    points.push(Math.round((word.endMs + Math.max(word.endMs, next.startMs)) / 2));
+  }
+  if (words.length) points.unshift(words[0].startMs);
+  return points;
+}
+
+function snap(value: number, points: readonly number[]): number {
+  let best = value;
+  let distance = INSERTS_SNAP_WINDOW_MS + 1;
+  for (const point of points) {
+    const gap = Math.abs(point - value);
+    if (gap < distance) {
+      best = point;
+      distance = gap;
+    }
+  }
+  return distance <= INSERTS_SNAP_WINDOW_MS ? best : value;
+}
+
+export function phraseAround(
+  words: readonly InsertWord[],
+  startMs: number,
+  endMs: number,
+  contextMs = INSERTS_PHRASE_CONTEXT_MS
+): string {
+  return words
+    .filter(word => word.endMs > startMs - contextMs && word.startMs < endMs + contextMs)
+    .map(word => word.text.trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
+/**
+ * Where the inserts go.
+ *
+ * The rhythm comes from the settings; each edge is then moved to the nearest pause between
+ * words when one is within reach. Slots never overlap and never run past the video.
+ */
+export function buildInsertSlots(
+  words: readonly InsertWord[],
+  durationMs: number,
+  settings: InsertTimingSettings,
+  seed = 1
+): InsertSlot[] {
+  const random = seededRandom(seed);
+  const points = cutPoints(words);
+  const slots: InsertSlot[] = [];
+  const every = Math.max(1, settings.everySeconds) * 1000;
+  // The rhythm runs on raw beats, so snapping one slot never drifts the ones after it.
+  let beat = Math.max(0, settings.leadInSeconds * 1000);
+
+  while (beat < durationMs && slots.length < INSERTS_MAX_SLOTS) {
+    let rawStart = beat;
+    let rawLength: number;
+    if (settings.mode === 'random') {
+      if (slots.length > 0) rawStart = beat + between(random, settings.randomGapSeconds) * 1000;
+      rawLength = between(random, settings.randomDurationSeconds) * 1000;
+    } else if (settings.mode === 'full') {
+      // Up to just before the next beat; the clip's own length may shorten it later.
+      rawLength = Math.max(1000, every - 1000);
+    } else {
+      rawLength = Math.min(settings.durationSeconds * 1000, every);
+    }
+
+    const previousEnd = slots.at(-1)?.endMs ?? 0;
+    const startMs = Math.max(previousEnd, Math.round(snap(rawStart, points)));
+    const endMs = Math.min(durationMs, Math.round(snap(startMs + rawLength, points)));
+    if (startMs >= durationMs) break;
+    if (endMs - startMs >= INSERTS_MIN_SLOT_MS) {
+      slots.push({
+        index: slots.length,
+        startMs,
+        endMs,
+        phrase: phraseAround(words, startMs, endMs),
+        fitToClip: settings.mode === 'full'
+      });
+    }
+    // Random mode measures its gap from the end of the last insert; the others keep a beat.
+    beat =
+      settings.mode === 'random'
+        ? Math.max(endMs, rawStart + INSERTS_MIN_SLOT_MS)
+        : rawStart + every;
+  }
+  return slots;
+}
+
+// ---------------------------------------------------------------- 2. folders
+
+export interface InsertFolder {
+  /** The folder's own name, as the user sees it; also the key the AI answers with. */
+  name: string;
+  /** Optional one-line description that helps the AI ("жінки 40+, кухня"). */
+  description?: string;
+}
+
+/** What Claude answers, validated by `parseInsertsAiPlan` before anything trusts it. */
+export interface InsertsAiPlan {
+  slots: { index: number; folder: string; kind: 'theme' | 'fill' }[];
+  /** The user's free-text wish, read into folder shares; empty when there was none. */
+  wish: { folder: string; share: number }[];
+}
+
+export type InsertAssignmentKind = 'theme' | 'wish' | 'fill';
+
+export interface InsertAssignment {
+  slotIndex: number;
+  folder: string;
+  kind: InsertAssignmentKind;
+}
+
+const sameFolder = (left: string, right: string) =>
+  left.normalize('NFKC').trim().toLocaleLowerCase() ===
+  right.normalize('NFKC').trim().toLocaleLowerCase();
+
+function resolveFolder(name: unknown, folders: readonly InsertFolder[]): string | null {
+  if (typeof name !== 'string') return null;
+  return folders.find(folder => sameFolder(folder.name, name))?.name ?? null;
+}
+
+/**
+ * Reads the model's JSON defensively.
+ *
+ * A folder the user does not have, a slot that does not exist, a negative share: each is
+ * dropped rather than trusted, so a confused answer degrades to "fill evenly" instead of a
+ * crash or a missing clip.
+ */
+export function parseInsertsAiPlan(
+  value: unknown,
+  folders: readonly InsertFolder[],
+  slotCount: number
+): InsertsAiPlan {
+  const record = (value ?? {}) as Record<string, unknown>;
+  const slots: InsertsAiPlan['slots'] = [];
+  const seen = new Set<number>();
+  for (const raw of Array.isArray(record.slots) ? record.slots : []) {
+    const item = (raw ?? {}) as Record<string, unknown>;
+    const index = typeof item.index === 'number' ? Math.trunc(item.index) : -1;
+    if (index < 0 || index >= slotCount || seen.has(index)) continue;
+    const folder = resolveFolder(item.folder, folders);
+    const kind = item.kind === 'theme' && folder ? 'theme' : 'fill';
+    seen.add(index);
+    slots.push({ index, folder: folder ?? '', kind });
+  }
+  const wish: InsertsAiPlan['wish'] = [];
+  for (const raw of Array.isArray(record.wish) ? record.wish : []) {
+    const item = (raw ?? {}) as Record<string, unknown>;
+    const folder = resolveFolder(item.folder, folders);
+    const share = typeof item.share === 'number' && Number.isFinite(item.share) ? item.share : 0;
+    if (!folder || share <= 0) continue;
+    const existing = wish.find(entry => entry.folder === folder);
+    if (existing) existing.share += share;
+    else wish.push({ folder, share });
+  }
+  return { slots: slots.sort((a, b) => a.index - b.index), wish };
+}
+
+/**
+ * Whole counts for each share that add up to `total` exactly (largest remainder).
+ *
+ * This is why "70 / 30" over 10 filler slots is 7 and 3, not "about" that.
+ */
+export function apportion(shares: readonly number[], total: number): number[] {
+  const sum = shares.reduce((acc, share) => acc + Math.max(0, share), 0);
+  if (total <= 0 || sum <= 0) return shares.map(() => 0);
+  const exact = shares.map(share => (Math.max(0, share) / sum) * total);
+  const counts = exact.map(Math.floor);
+  let left = total - counts.reduce((acc, count) => acc + count, 0);
+  const order = exact
+    .map((value, index) => ({ index, remainder: value - Math.floor(value) }))
+    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  for (const { index } of order) {
+    if (left <= 0) break;
+    counts[index] += 1;
+    left -= 1;
+  }
+  return counts;
+}
+
+/**
+ * Spreads counts evenly over a sequence (smooth weighted round-robin), so 7×A and 3×B come
+ * out as A A B A A B A A B A rather than seven A's in a row.
+ */
+export function interleave<T>(items: readonly { value: T; count: number }[]): T[] {
+  const total = items.reduce((acc, item) => acc + item.count, 0);
+  const remaining = items.map(item => item.count);
+  const credit = items.map(() => 0);
+  const out: T[] = [];
+  for (let step = 0; step < total; step += 1) {
+    let best = -1;
+    for (let index = 0; index < items.length; index += 1) {
+      if (remaining[index] <= 0) continue;
+      credit[index] += items[index].count;
+      if (best < 0 || credit[index] > credit[best]) best = index;
+    }
+    credit[best] -= total;
+    remaining[best] -= 1;
+    out.push(items[best].value);
+  }
+  return out;
+}
+
+/**
+ * The folder for every slot.
+ *
+ * - A slot the AI tied to a theme keeps its folder.
+ * - Every other slot is filler. With a wish, filler slots are shared between the wished
+ *   folders in exactly the wished proportions, spread evenly through the video. Without
+ *   one, the AI's own suggestion is used, and failing that the folders take turns.
+ */
+export function allocateInsertFolders(
+  slots: readonly InsertSlot[],
+  plan: InsertsAiPlan,
+  folders: readonly InsertFolder[]
+): InsertAssignment[] {
+  const byIndex = new Map(plan.slots.map(slot => [slot.index, slot]));
+  const assignments: InsertAssignment[] = [];
+  const filler: number[] = [];
+  for (const slot of slots) {
+    const pick = byIndex.get(slot.index);
+    if (pick?.kind === 'theme' && pick.folder) {
+      assignments.push({ slotIndex: slot.index, folder: pick.folder, kind: 'theme' });
+    } else {
+      filler.push(slot.index);
+    }
+  }
+
+  if (filler.length && plan.wish.length) {
+    const counts = apportion(
+      plan.wish.map(entry => entry.share),
+      filler.length
+    );
+    const order = interleave(
+      plan.wish.map((entry, index) => ({ value: entry.folder, count: counts[index] }))
+    );
+    filler.forEach((slotIndex, position) =>
+      assignments.push({ slotIndex, folder: order[position], kind: 'wish' })
+    );
+  } else {
+    filler.forEach((slotIndex, position) => {
+      const suggested = byIndex.get(slotIndex)?.folder;
+      const folder = suggested || folders[position % Math.max(1, folders.length)]?.name;
+      if (folder) assignments.push({ slotIndex, folder, kind: 'fill' });
+    });
+  }
+  return assignments.sort((a, b) => a.slotIndex - b.slotIndex);
+}
+
+// ---------------------------------------------------------------- 3. clips
+
+export interface InsertClip {
+  /** Stable key for memory: the clip's path relative to its folder root. */
+  key: string;
+  folder: string;
+  durationMs: number;
+  /** Read from the clip's note; absent means "any part, once per video". */
+  hints?: InsertClipHints;
+}
+
+// ---------------------------------------------------------------- notes as hints
+
+/**
+ * What a note on a clip (or on its folder) tells the picker.
+ *
+ * Notes are the buyer's own words, written in SOTY's "attach a note" for the team's files:
+ * "брати після 6 сек", "найкращий хук", "можна по декілька разів". They are read here by
+ * plain rules, not by the AI, so a library of a thousand clips costs no tokens and the same
+ * note always means the same thing.
+ */
+export interface InsertClipHints {
+  /** Use the clip from here on ("після 6 сек", "skip first 6s"). */
+  startMs?: number;
+  /** Use the clip only up to here ("до 20 сек", "until 0:20"). */
+  endMs?: number;
+  /** A long clip that may be cut several times, from different spots, in one video. */
+  reusable?: boolean;
+  /** Good as an opening hook; joins the hook pool wherever its folder is. */
+  hook?: boolean;
+  /** "Не використовувати": left out unless its folder has nothing else. */
+  avoid?: boolean;
+}
+
+const SECONDS = String.raw`(\d{1,2}:\d{2}|\d+(?:[.,]\d+)?)\s*(?:с|сек[а-яіїєґ]*|сєк[а-яіїєґ]*|s|sec[a-z]*)?`;
+
+function noteSeconds(value: string): number {
+  if (value.includes(':')) {
+    const [m, s] = value.split(':').map(Number);
+    return ((m ?? 0) * 60 + (s ?? 0)) * 1000;
+  }
+  return Math.round(Number(value.replace(',', '.')) * 1000);
+}
+
+/** Folder hints apply to every clip in it; the clip's own note wins where both speak. */
+export function mergeClipHints(
+  folder: InsertClipHints | undefined,
+  clip: InsertClipHints | undefined
+): InsertClipHints | undefined {
+  const merged = { ...folder, ...clip };
+  return Object.keys(merged).length ? merged : undefined;
+}
+
+export function parseClipNote(note: string | null | undefined): InsertClipHints | undefined {
+  if (!note) return undefined;
+  const text = note.toLocaleLowerCase('uk').replace(/\s+/g, ' ');
+  const hints: InsertClipHints = {};
+  const start =
+    new RegExp(
+      String.raw`(?:після|после|починаючи з|починати з|брати з|from|after|start(?:ing)? at)\s*${SECONDS}`
+    ).exec(text) ??
+    new RegExp(
+      String.raw`(?:не брати|пропуст[а-яіїєґ]*|skip|без)\s*(?:перш[а-яіїєґ]*|first)\s*${SECONDS}`
+    ).exec(text);
+  if (start?.[1]) hints.startMs = noteSeconds(start[1]);
+  const end = new RegExp(
+    String.raw`(?:^|[^а-яіїєґa-z])(?:до|until|up to|before)\s*${SECONDS}`
+  ).exec(text);
+  if (end?.[1]) {
+    const endMs = noteSeconds(end[1]);
+    if (endMs > (hints.startMs ?? 0)) hints.endMs = endMs;
+  }
+  if (/хук|hook/.test(text) && !/не (?:для |як )?хук|not (?:a |for )?hook/.test(text))
+    hints.hook = true;
+  if (
+    /(?:декільк|кільк|багато|несколько|много|several|multiple|many)[а-яіїєґa-z]* ?(?:раз|times)|повтор|reuse|різних місць|разных мест/.test(
+      text
+    )
+  ) {
+    hints.reusable = true;
+  }
+  if (
+    /не використов|не брати\s*$|не брати(?!\s*(?:перш|first))|don'?t use|do not use|не использ/.test(
+      text
+    )
+  ) {
+    if (hints.startMs === undefined) hints.avoid = true;
+  }
+  return Object.keys(hints).length ? hints : undefined;
+}
+
+/** The part of a clip its hints allow, never shorter than one slot needs to be shown. */
+export function usableWindow(clip: InsertClip): { startMs: number; endMs: number } {
+  const startMs = Math.min(Math.max(0, clip.hints?.startMs ?? 0), clip.durationMs);
+  const endMs = Math.min(clip.durationMs, Math.max(startMs, clip.hints?.endMs ?? clip.durationMs));
+  if (endMs - startMs < INSERTS_MIN_SLOT_MS) return { startMs: 0, endMs: clip.durationMs };
+  return { startMs, endMs };
+}
+
+/** One past use of a piece of a clip. */
+export interface InsertClipUse {
+  key: string;
+  startMs: number;
+  endMs: number;
+  /** Monotonic: larger means more recent (a timestamp in the journal, a counter in a job). */
+  usedAt: number;
+}
+
+export interface InsertPlacement {
+  slotIndex: number;
+  startMs: number;
+  endMs: number;
+  folder: string;
+  kind: InsertAssignmentKind;
+  clipKey: string;
+  /** Where inside the clip the insert starts. */
+  clipOffsetMs: number;
+  /** The clip is shorter than the slot and is looped to fill it. */
+  loop: boolean;
+  /** This piece, or this clip, was already used before; shown to the buyer for review. */
+  reused: boolean;
+  zoom: 'in' | 'out' | 'none';
+}
+
+export interface PickClipsOptions {
+  seed: number;
+  zoom: InsertZoom;
+  /** Earlier uses to avoid (a job's other variations, or the global journal). */
+  history: readonly InsertClipUse[];
+  /** Used as `usedAt` for this variation's own uses. */
+  now: number;
+}
+
+const overlaps = (a: { startMs: number; endMs: number }, b: { startMs: number; endMs: number }) =>
+  a.startMs < b.endMs && b.startMs < a.endMs;
+
+/**
+ * Chooses a clip and a piece of it for every assigned slot.
+ *
+ * Preference order for each slot: a clip never used (by history or earlier in this video),
+ * then a clip used before but not in this video, at a piece that does not overlap its old
+ * uses, then the least recently used clip. A clip already in this video is reused only when
+ * its folder has nothing else.
+ */
+export function pickInsertClips(
+  slots: readonly InsertSlot[],
+  assignments: readonly InsertAssignment[],
+  clips: readonly InsertClip[],
+  options: PickClipsOptions
+): { placements: InsertPlacement[]; uses: InsertClipUse[] } {
+  const random = seededRandom(options.seed);
+  const slotByIndex = new Map(slots.map(slot => [slot.index, slot]));
+  const uses: InsertClipUse[] = [];
+  const history = [...options.history];
+  const placements: InsertPlacement[] = [];
+  let zoomTurn = 0;
+
+  for (const assignment of assignments) {
+    const slot = slotByIndex.get(assignment.slotIndex);
+    if (!slot) continue;
+    const inFolder = clips.filter(clip => sameFolder(clip.folder, assignment.folder));
+    const preferred = inFolder.filter(clip => !clip.hints?.avoid);
+    const pool = preferred.length ? preferred : inFolder;
+    if (!pool.length) continue;
+
+    const inThisVideo = new Set(uses.map(use => use.key));
+    const pastUses = (key: string) => history.filter(use => use.key === key);
+    const lastUsed = (key: string) => Math.max(-Infinity, ...pastUses(key).map(use => use.usedAt));
+    const ranked = pool
+      .map(clip => ({ clip, jitter: random() }))
+      .sort((a, b) => {
+        // A clip marked reusable may come back in the same video, from another spot.
+        const tier = (clip: InsertClip) =>
+          inThisVideo.has(clip.key)
+            ? clip.hints?.reusable
+              ? 1
+              : 2
+            : pastUses(clip.key).length
+              ? 1
+              : 0;
+        return (
+          tier(a.clip) - tier(b.clip) ||
+          lastUsed(a.clip.key) - lastUsed(b.clip.key) ||
+          a.jitter - b.jitter
+        );
+      });
+    const clip = ranked[0].clip;
+
+    const window = usableWindow(clip);
+    const usable = window.endMs - window.startMs;
+    let length = slot.endMs - slot.startMs;
+    if (slot.fitToClip) length = Math.max(INSERTS_MIN_SLOT_MS, Math.min(length, usable));
+    const loop = usable < length;
+    const room = Math.max(0, usable - length);
+
+    // A piece that has not been shown yet, when the clip is long enough to have one.
+    const previous = [...pastUses(clip.key), ...uses.filter(use => use.key === clip.key)];
+    let offset = window.startMs;
+    let fresh = previous.length === 0;
+    if (!loop && room > 0) {
+      const tries = 12;
+      offset = window.startMs + Math.round(random() * room);
+      for (let attempt = 0; attempt < tries; attempt += 1) {
+        const candidate = window.startMs + Math.round(random() * room);
+        if (
+          !previous.some(use => overlaps(use, { startMs: candidate, endMs: candidate + length }))
+        ) {
+          offset = candidate;
+          fresh = true;
+          break;
+        }
+      }
+    }
+
+    let zoom: InsertPlacement['zoom'] = 'none';
+    if (options.zoom === 'in' || options.zoom === 'out') zoom = options.zoom;
+    else if (options.zoom === 'alternate') zoom = zoomTurn++ % 2 === 0 ? 'in' : 'out';
+
+    const use = { key: clip.key, startMs: offset, endMs: offset + length, usedAt: options.now };
+    uses.push(use);
+    placements.push({
+      slotIndex: slot.index,
+      startMs: slot.startMs,
+      endMs: slot.startMs + length,
+      folder: assignment.folder,
+      kind: assignment.kind,
+      clipKey: clip.key,
+      clipOffsetMs: loop ? window.startMs : offset,
+      loop,
+      reused: previous.length > 0 && (!fresh || inThisVideo.has(clip.key)),
+      zoom
+    });
+  }
+  return { placements, uses };
+}
+
+/**
+ * The hook for one variation: the least used hook first, so N variations show N different
+ * hooks while the folder has them.
+ */
+export function pickHookClip(
+  hooks: readonly InsertClip[],
+  history: readonly InsertClipUse[],
+  seed: number
+): { clip: InsertClip; reused: boolean } | null {
+  if (!hooks.length) return null;
+  const random = seededRandom(seed ^ 0x5bd1e995);
+  const count = (key: string) => history.filter(use => use.key === key).length;
+  const last = (key: string) =>
+    Math.max(-Infinity, ...history.filter(use => use.key === key).map(use => use.usedAt));
+  const ranked = hooks
+    .map(clip => ({ clip, jitter: random() }))
+    .sort(
+      (a, b) =>
+        Math.min(1, count(a.clip.key)) - Math.min(1, count(b.clip.key)) ||
+        last(a.clip.key) - last(b.clip.key) ||
+        a.jitter - b.jitter
+    );
+  return { clip: ranked[0].clip, reused: count(ranked[0].clip.key) > 0 };
+}
+
+// ---------------------------------------------------------------- one job
+
+export interface InsertsJobSettings {
+  timing: InsertTimingSettings;
+  zoom: InsertZoom;
+  memory: InsertMemoryScope;
+  captions: InsertCaptionStyle;
+  hook: InsertHookSettings;
+  /** Free text, e.g. "еротика 70%, медичні 30%". */
+  wish: string;
+  /** How many differently cut videos to make from one voiceover. */
+  variations: number;
+  /** x264 CRF of the final file; the compressor's default quality. */
+  crf: number;
+  seed: number;
+}
+
+export const INSERTS_MAX_VARIATIONS = 10;
+
+export const DEFAULT_INSERTS_SETTINGS: InsertsJobSettings = {
+  timing: DEFAULT_INSERT_TIMING,
+  zoom: 'alternate',
+  memory: 'job',
+  captions: 'karaoke',
+  hook: DEFAULT_INSERT_HOOK,
+  wish: '',
+  variations: 1,
+  crf: 23,
+  seed: 1
+};
+
+export interface InsertsVariationPlan {
+  variation: number;
+  placements: InsertPlacement[];
+  /** `offsetMs`: where in the hook clip to start, from its note ("після 2 сек"). */
+  hook: { clipKey: string; reused: boolean; offsetMs: number } | null;
+  uses: InsertClipUse[];
+}
+
+/**
+ * Every variation of one job, from one AI answer.
+ *
+ * The text and the folders are decided once; each variation then takes its own clips and
+ * pieces, seeing the uses of the variations before it (and the global journal when memory
+ * is on), so variation 2 does not repeat variation 1.
+ */
+export function planInsertsVariations(input: {
+  slots: readonly InsertSlot[];
+  assignments: readonly InsertAssignment[];
+  clips: readonly InsertClip[];
+  hooks: readonly InsertClip[];
+  settings: InsertsJobSettings;
+  /** The persisted journal; ignored unless memory is `global`. */
+  journal: readonly InsertClipUse[];
+  now: number;
+}): InsertsVariationPlan[] {
+  const { settings } = input;
+  const count = Math.min(INSERTS_MAX_VARIATIONS, Math.max(1, Math.trunc(settings.variations)));
+  let history: InsertClipUse[] = settings.memory === 'global' ? [...input.journal] : [];
+  const plans: InsertsVariationPlan[] = [];
+  for (let variation = 0; variation < count; variation += 1) {
+    const seed = settings.seed + variation * 7919;
+    // The hook first: clips whose note calls them a hook join the hooks folder, wherever
+    // they live, and the one chosen opens this video instead of also appearing inside it.
+    const hookPool = [
+      ...input.hooks,
+      ...input.clips.filter(
+        clip => clip.hints?.hook && !input.hooks.some(hook => hook.key === clip.key)
+      )
+    ];
+    const hookPick =
+      settings.hook.source === 'folder' ? pickHookClip(hookPool, history, seed) : null;
+    const clips = hookPick
+      ? input.clips.map(clip =>
+          clip.key === hookPick.clip.key ? { ...clip, hints: { ...clip.hints, avoid: true } } : clip
+        )
+      : input.clips;
+    const { placements, uses } = pickInsertClips(input.slots, input.assignments, clips, {
+      seed,
+      zoom: settings.zoom,
+      history,
+      now: input.now + variation
+    });
+    const hookUse: InsertClipUse[] = hookPick
+      ? [{ key: hookPick.clip.key, startMs: 0, endMs: 1, usedAt: input.now + variation }]
+      : [];
+    plans.push({
+      variation,
+      placements,
+      hook: hookPick
+        ? {
+            clipKey: hookPick.clip.key,
+            reused: hookPick.reused,
+            offsetMs: usableWindow(hookPick.clip).startMs
+          }
+        : null,
+      uses: [...uses, ...hookUse]
+    });
+    // `off` still avoids repeats inside each video; it just forgets between them.
+    if (settings.memory !== 'off') history = [...history, ...uses, ...hookUse];
+  }
+  return plans;
+}
+
+// ---------------------------------------------------------------- the AI request
+
+/** What the web sends to the Edge Function; small, text only, no media. */
+export interface InsertsPlanRequest {
+  folders: InsertFolder[];
+  slots: { index: number; phrase: string }[];
+  /** Free text, e.g. "еротика 70%, медичні 30%". */
+  wish: string;
+  language?: string;
+}
+
+export const INSERTS_WISH_MAX_CHARS = 400;
+export const INSERTS_PHRASE_MAX_CHARS = 400;
+
+/** JSON Schema for the model's answer (structured outputs). */
+export const INSERTS_AI_PLAN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['slots', 'wish'],
+  properties: {
+    slots: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['index', 'folder', 'kind'],
+        properties: {
+          index: { type: 'integer' },
+          folder: { type: 'string' },
+          kind: { type: 'string', enum: ['theme', 'fill'] }
+        }
+      }
+    },
+    wish: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['folder', 'share'],
+        properties: {
+          folder: { type: 'string' },
+          share: { type: 'number' }
+        }
+      }
+    }
+  }
+} as const;
+
+export const INSERTS_SYSTEM_PROMPT = `You choose b-roll folders for a short advertising video.
+
+You get the list of clip folders (each a name, sometimes with a one-line description), the
+voiceover phrase heard around each insert slot, and the editor's optional wish about the mix.
+
+For each slot:
+- If the phrase clearly talks about something one folder shows (money, medicine, a doctor, a
+  lab, women, men...), answer that folder with kind "theme".
+- Otherwise answer kind "fill" and the folder you would use as a neutral filler.
+Only use folder names from the list, spelled exactly as given. Judge meaning, not shared
+words, in any language.
+
+Also read the editor's wish into shares of folders, e.g. "еротика 70%, медичні 30%" becomes
+[{"folder":"еротика","share":0.7},{"folder":"медичні","share":0.3}]. Map loose wording to the
+closest listed folder. With no wish, or a wish that names no listed folder, answer an empty
+list. Do not invent shares the editor did not ask for.`;
+
+/** The user message: data only, every field bounded. */
+export function insertsPlanUserMessage(request: InsertsPlanRequest): string {
+  const folders = request.folders
+    .slice(0, INSERTS_MAX_FOLDERS)
+    .map(folder =>
+      folder.description?.trim()
+        ? `- ${folder.name.trim()}: ${folder.description.trim().slice(0, 160)}`
+        : `- ${folder.name.trim()}`
+    )
+    .join('\n');
+  const slots = request.slots
+    .slice(0, INSERTS_MAX_SLOTS)
+    .map(slot => `${slot.index}: ${slot.phrase.slice(0, INSERTS_PHRASE_MAX_CHARS)}`)
+    .join('\n');
+  const wish = request.wish.trim().slice(0, INSERTS_WISH_MAX_CHARS);
+  return `<folders>\n${folders}\n</folders>\n\n<slots>\n${slots}\n</slots>\n\n<wish>${wish}</wish>`;
+}

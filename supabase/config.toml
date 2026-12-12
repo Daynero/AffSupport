@@ -47,6 +47,10 @@ verify_jwt = false
 [functions.drive-transfer]
 verify_jwt = false
 
+# Auto-inserts: the handler checks the user JWT and account, then asks Claude.
+[functions.inserts-plan]
+verify_jwt = true
+
 [functions.preview-warm]
 verify_jwt = false
 

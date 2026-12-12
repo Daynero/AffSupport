@@ -36,6 +36,10 @@ export interface RunOptions {
    * unaffected by anyone watching it live.
    */
   onLine?: (line: string) => void;
+  /** Diagnostics label for the shared budget; the stitcher's own runs leave it unset. */
+  toolId?: string;
+  /** Working directory of the child; lets a filter graph name a file without a path. */
+  cwd?: string;
 }
 
 export function runTool(
@@ -52,7 +56,10 @@ export function runTool(
     let terminationRequested = false;
     let spawnErrorCode: string | null = null;
 
-    const child = spawnTracked(command, args, { toolId: 'stitcher' });
+    const child = spawnTracked(command, args, {
+      toolId: options.toolId ?? 'stitcher',
+      ...(options.cwd ? { cwd: options.cwd } : {})
+    });
 
     const finish = (result: ToolResult) => {
       if (settled) return;
