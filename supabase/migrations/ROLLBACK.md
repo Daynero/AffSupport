@@ -6141,3 +6141,23 @@ re-stitch waits at least 90 minutes). Nothing is deleted. Undo: re-run the two f
 `alter table private.catalog_video_r2_config alter column scheduled_restitch_interval set default interval '24 hours';`
 `update private.catalog_video_r2_config set scheduled_restitch_interval = interval '24 hours' where singleton;`
 Attempts that ended with `_videoKeptReason = 'RESTITCH_IN_PROGRESS'` stay as history.
+
+## 20270101200000 — Google-space synchronisation off (1.8.5)
+
+Adds `private.drive_catalog_sync_off()` and `private.drive_catalog_sync_off(uuid)` and re-creates four
+functions from their production bodies of 2026-12-12 with marked lines: `public.service_claim_catalog_sync_work`
+(returns nothing before it calls `private.claim_catalog_sync_jobs`, so nothing is leased and no queue row
+is changed), `public.wake_team_catalog_sync` (false for a space on `storage_backend = 'drive'`),
+`public.request_team_catalog_resync(uuid,text)` and `public.request_team_folder_resync(uuid,text,text)`
+(one neutral row, nothing queued), `public.get_team_folder_resync_status` ('succeeded' for such a space) and
+`private.invoke_catalog_sync_worker` (the line `and not private.drive_catalog_sync_off(connection.team_id)` in its first probe). Nothing is deleted; the cron `wishly-catalog-sync` and `private.invoke_catalog_sync_worker`
+are not touched. Jobs in `private.catalog_sync_jobs` keep their state and resume when the claim works again;
+their old `next_attempt_at` is in the past, so every pending incremental job is taken at once and the first
+read of each space is a full catch-up from its stored cursor.
+Undo (a space on Google then syncs again at the next tick): in `wake_team_catalog_sync`, the two resync
+functions, the status function and the invoker delete the lines marked `20270101200000` and run the body as `create or replace`; put the claim
+function back as
+`create or replace function public.service_claim_catalog_sync_work(p_worker text, p_limit integer default 1, p_lease_seconds integer default 180) returns table(job_id uuid, connection_id uuid, phase text, cursor jsonb, folder_queue jsonb, attempts integer, team_id uuid, credential_id uuid, root_folder_id text, root_resource_key text, drive_id text, drive_kind text, job_kind text, lease_epoch bigint, bootstrap_required boolean) language sql security definer set search_path = '' as $$ select j.id, j.connection_id, j.phase, j.cursor, j.folder_queue, j.attempts, c.team_id, c.credential_id, c.root_folder_id, c.root_resource_key, c.drive_id, c.drive_kind, j.job_kind, j.lease_epoch, a.bootstrap_required from private.claim_catalog_sync_jobs(p_worker, p_limit, p_lease_seconds) j join public.team_drive_connections c on c.id = j.connection_id join private.catalog_sync_authority a on a.connection_id = j.connection_id; $$;`
+then `drop function private.drive_catalog_sync_off(uuid); drop function private.drive_catalog_sync_off();`.
+The production bodies as read are kept in `fleur/drive-sync-off/prod-defs/`. A quicker way to switch it back on
+without a migration is not offered on purpose: the setting `soty.drive_catalog_sync` exists for test databases.
