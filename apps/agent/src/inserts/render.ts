@@ -10,7 +10,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { InsertCaptionStyle, InsertWord } from '@video-compressor/shared';
+import type { InsertCaptionLayout, InsertCaptionStyle, InsertWord } from '@video-compressor/shared';
 import { ffmpegPath, probeMedia } from '../ffmpeg/tools.js';
 import { runTool, toolSucceeded, type ToolResult } from '../stitcher/run.js';
 import { buildAssSubtitles } from './captions.js';
@@ -36,6 +36,7 @@ export function resetCaptionSupportProbe(): void {
 export interface RenderVariationRequest extends Omit<InsertRenderOptions, 'subtitlesFile'> {
   words: readonly InsertWord[];
   captions: InsertCaptionStyle;
+  captionLayout?: InsertCaptionLayout;
   /** Text drawn over the opening seconds, when the hook is a line of text. */
   hookText?: string;
   hookTextMs?: number;
@@ -81,6 +82,7 @@ export async function renderInsertsVariation(
         request.height,
         {
           offsetMs: request.captionOffsetMs ?? 0,
+          ...(request.captionLayout ? { layout: request.captionLayout } : {}),
           ...(request.hookText?.trim()
             ? { hookText: request.hookText.trim(), hookDurationMs: request.hookTextMs ?? 3000 }
             : {})
@@ -105,6 +107,7 @@ export async function renderInsertsVariation(
         clipPath: path.resolve(insert.clipPath)
       })),
       hook: hook ? { ...hook, path: path.resolve(hook.path) } : null,
+      music: request.music ? { ...request.music, path: path.resolve(request.music.path) } : null,
       subtitlesFile
     });
     const result = await runTool(command, args, {

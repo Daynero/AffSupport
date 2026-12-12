@@ -7,7 +7,12 @@
  * being spoken is lit.
  */
 
-import type { InsertCaptionStyle, InsertWord } from '@video-compressor/shared';
+import {
+  INSERT_CAPTION_SCALE_RANGE,
+  type InsertCaptionLayout,
+  type InsertCaptionStyle,
+  type InsertWord
+} from '@video-compressor/shared';
 
 export const CAPTION_MAX_WORDS = 4;
 export const CAPTION_MAX_MS = 1800;
@@ -109,6 +114,28 @@ export interface AssOptions {
   /** A line shown over the hook, from 0 for `hookDurationMs`. */
   hookText?: string;
   hookDurationMs?: number;
+  /** Where the captions sit and how big they are; the style's own look otherwise. */
+  layout?: InsertCaptionLayout;
+}
+
+/** The caption line's font size and bottom margin in pixels for a layout. */
+export function captionPlacement(
+  spec: StyleSpec,
+  height: number,
+  layout: InsertCaptionLayout | undefined
+): { fontSize: number; marginV: number } {
+  const [minScale, maxScale] = INSERT_CAPTION_SCALE_RANGE;
+  const scale = Number.isFinite(layout?.scale)
+    ? Math.min(maxScale, Math.max(minScale, layout!.scale))
+    : 1;
+  const fontSize = Math.round(height * spec.size * scale);
+  const y = layout?.y;
+  // y is the line's bottom edge from the top; keep the whole line on the frame.
+  const bottom =
+    y === null || y === undefined || !Number.isFinite(y)
+      ? 1 - spec.marginV
+      : Math.min(0.98, Math.max(fontSize / height + 0.02, y));
+  return { fontSize, marginV: Math.round(height * (1 - bottom)) };
 }
 
 /**
@@ -124,7 +151,7 @@ export function buildAssSubtitles(
 ): string {
   const spec = CAPTION_STYLES[style === 'none' ? 'bold' : style];
   const offset = Math.max(0, options.offsetMs ?? 0);
-  const fontSize = Math.round(height * spec.size);
+  const { fontSize, marginV } = captionPlacement(spec, height, options.layout);
   const header = [
     '[Script Info]',
     'ScriptType: v4.00+',
@@ -135,7 +162,7 @@ export function buildAssSubtitles(
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Caption,Arial,${fontSize},${spec.primary},${spec.highlight},&H00000000,&H64000000,${spec.bold ? -1 : 0},0,0,0,100,100,0,0,1,${spec.outline},0,2,${Math.round(width * 0.06)},${Math.round(width * 0.06)},${Math.round(height * spec.marginV)},1`,
+    `Style: Caption,Arial,${fontSize},${spec.primary},${spec.highlight},&H00000000,&H64000000,${spec.bold ? -1 : 0},0,0,0,100,100,0,0,1,${spec.outline},0,2,${Math.round(width * 0.06)},${Math.round(width * 0.06)},${marginV},1`,
     `Style: Hook,Arial,${Math.round(height * 0.065)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,0,5,${Math.round(width * 0.08)},${Math.round(width * 0.08)},0,1`,
     '',
     '[Events]',

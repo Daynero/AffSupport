@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_INSERTS_SETTINGS,
   DEFAULT_INSERT_TIMING,
+  INSERTS_MIN_SLOT_MS,
+  adjustInsertPlacement,
+  removeInsertPlacement,
+  rerollInsertPlacement,
+  type InsertPlacement,
   allocateInsertFolders,
   apportion,
   buildInsertSlots,
@@ -387,5 +392,121 @@ describe('hook and inserts together', () => {
       expect(plan!.hook?.clipKey).toBe('ліки/hook.mp4');
       expect(plan!.placements[0]!.clipKey).toBe('ліки/other.mp4');
     }
+  });
+});
+
+describe('background music', () => {
+  it('gives each variation its own track while the folder has them', () => {
+    const music = clipsOf('музика', 2, 60_000);
+    const plans = planInsertsVariations({
+      slots: [],
+      assignments: [],
+      clips: clipsOf('гроші', 6),
+      hooks: [],
+      music,
+      settings: {
+        ...DEFAULT_INSERTS_SETTINGS,
+        variations: 3,
+        music: { ...DEFAULT_INSERTS_SETTINGS.music, enabled: true }
+      },
+      journal: [],
+      now: 1
+    });
+    const tracks = plans.map(plan => plan.music?.clipKey);
+    expect(new Set(tracks.slice(0, 2)).size).toBe(2);
+    expect(plans[2].music?.reused).toBe(true);
+    expect(plans.every(plan => plan.uses.some(use => use.key === plan.music?.clipKey))).toBe(true);
+  });
+
+  it('adds no music when it is off', () => {
+    const plans = planInsertsVariations({
+      slots: [],
+      assignments: [],
+      clips: [],
+      hooks: [],
+      music: clipsOf('музика', 2),
+      settings: DEFAULT_INSERTS_SETTINGS,
+      journal: [],
+      now: 1
+    });
+    expect(plans[0].music).toBeNull();
+  });
+});
+
+describe('timeline edits', () => {
+  const placement = (slotIndex: number, startMs: number, endMs: number, clipKey: string) =>
+    ({
+      slotIndex,
+      startMs,
+      endMs,
+      folder: 'гроші',
+      kind: 'wish',
+      clipKey,
+      clipOffsetMs: 0,
+      loop: false,
+      reused: false,
+      zoom: 'in'
+    }) satisfies InsertPlacement;
+  const timeline = [
+    placement(0, 1000, 4000, 'гроші/clip1.mp4'),
+    placement(1, 6000, 9000, 'гроші/clip2.mp4'),
+    placement(2, 11_000, 14_000, 'гроші/clip3.mp4')
+  ];
+
+  it('deletes one insert', () => {
+    expect(removeInsertPlacement(timeline, 1).map(p => p.slotIndex)).toEqual([0, 2]);
+  });
+
+  it('rerolls an insert into another clip of its folder, not one its neighbours use', () => {
+    const next = rerollInsertPlacement(timeline, 1, clipsOf('гроші', 4), { seed: 3, now: 5 });
+    const rerolled = next.find(p => p.slotIndex === 1)!;
+    expect(rerolled.clipKey).toBe('гроші/clip4.mp4');
+    expect(rerolled).toMatchObject({ startMs: 6000, endMs: 9000, zoom: 'in', folder: 'гроші' });
+    expect(next.filter(p => p.slotIndex !== 1)).toEqual(timeline.filter(p => p.slotIndex !== 1));
+  });
+
+  it('rerolls a single-clip folder into another piece of the same clip', () => {
+    const only = [{ key: 'гроші/clip2.mp4', folder: 'гроші', durationMs: 60_000 }];
+    const next = rerollInsertPlacement(timeline, 1, only, { seed: 3, now: 5 });
+    const rerolled = next.find(p => p.slotIndex === 1)!;
+    expect(rerolled.clipKey).toBe('гроші/clip2.mp4');
+    expect(rerolled.clipOffsetMs).not.toBe(0);
+  });
+
+  it('moves an insert but stops at its neighbours and the end of the video', () => {
+    const clip = { key: 'гроші/clip2.mp4', folder: 'гроші', durationMs: 20_000 };
+    const moved = adjustInsertPlacement(
+      timeline,
+      1,
+      { startMs: 9000, endMs: 12_000 },
+      { videoMs: 20_000, clip }
+    );
+    expect(moved[1]).toMatchObject({ startMs: 8000, endMs: 11_000 });
+    const back = adjustInsertPlacement(
+      timeline,
+      1,
+      { startMs: 0, endMs: 3000 },
+      { videoMs: 20_000, clip }
+    );
+    expect(back[1]).toMatchObject({ startMs: 4000, endMs: 7000 });
+  });
+
+  it('stretches an insert only as far as its clip allows', () => {
+    const short = { key: 'гроші/clip2.mp4', folder: 'гроші', durationMs: 4000 };
+    const stretched = adjustInsertPlacement(
+      timeline,
+      1,
+      { startMs: 6000, endMs: 10_500 },
+      { videoMs: 20_000, clip: short }
+    );
+    expect(stretched[1]).toMatchObject({ startMs: 6000, endMs: 10_000 });
+    const tooShort = adjustInsertPlacement(
+      timeline,
+      1,
+      { startMs: 6000, endMs: 6100 },
+      { videoMs: 20_000, clip: short }
+    );
+    expect(tooShort[1]).toEqual(timeline[1]);
+    expect(INSERTS_MIN_SLOT_MS).toBeGreaterThan(100);
   });
 });

@@ -38,6 +38,10 @@ export interface InsertRenderOptions {
   subtitlesFile?: string | null;
   /** The hook clip, already chosen; see `InsertHookSettings`. */
   hook?: InsertRenderHook | null;
+  /** Background music under the whole output, looped when shorter. */
+  music?: InsertRenderMusic | null;
+  /** Gain on the voiceover (and a prepended hook's sound); 1 leaves it as it is. */
+  voiceVolume?: number;
   crf: number;
   /** x264 preset. `medium` keeps a one-minute video around real time on a laptop. */
   preset?: string;
@@ -54,6 +58,19 @@ export interface InsertRenderHook {
   /** `prepend` only: whether the hook clip has sound to play. Silence is used otherwise. */
   hasAudio: boolean;
 }
+
+export interface InsertRenderMusic {
+  path: string;
+  /** Gain on the track; background music usually sits around 0.1–0.3. */
+  volume: number;
+  /** Where in the track to start (from its note). */
+  offsetMs: number;
+  /** The whole output's length: the looped track is cut to it and faded out at its end. */
+  outputMs: number;
+}
+
+/** The music's fade-out at the very end, so the video does not stop mid-note. */
+export const INSERT_MUSIC_FADE_MS = 1200;
 
 const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
 const seconds = (ms: number) => (ms / 1000).toFixed(3);
@@ -96,6 +113,11 @@ function fitChain(width: number, height: number, fps: number): string[] {
 
 /** Input index of the hook clip: after the main video and every insert. */
 const hookInput = (options: InsertRenderOptions) => options.inserts.length + 1;
+/** Input index of the music: after the hook, when there is one. */
+const musicInput = (options: InsertRenderOptions) =>
+  options.inserts.length + 1 + (options.hook ? 1 : 0);
+const gain = (value: number | undefined, fallback: number) =>
+  Number.isFinite(value) ? Math.min(2, Math.max(0, value as number)) : fallback;
 
 export function buildInsertsFilterGraph(options: InsertRenderOptions): {
   graph: string;
@@ -161,6 +183,34 @@ export function buildInsertsFilterGraph(options: InsertRenderOptions): {
     }
   }
 
+  // Voice and music: the voice track at its own gain, the music looped, cut to the output,
+  // faded out and laid under it. normalize=0 keeps both at the gains the timeline set.
+  const voiceGain = gain(options.voiceVolume, 1);
+  if (audio && voiceGain !== 1) {
+    chains.push(`[${audio.replace(/^\[|\]$/g, '')}]volume=${voiceGain.toFixed(3)}[voice]`);
+    audio = '[voice]';
+  }
+  const music = options.music;
+  if (music && music.outputMs > 0) {
+    const total = seconds(music.outputMs);
+    const fade = Math.min(INSERT_MUSIC_FADE_MS, music.outputMs / 2);
+    chains.push(
+      `[${musicInput(options)}:a:0]atrim=duration=${total},asetpts=PTS-STARTPTS,` +
+        `aresample=48000,aformat=channel_layouts=stereo,volume=${gain(music.volume, 0.2).toFixed(3)},` +
+        `afade=t=out:st=${seconds(music.outputMs - fade)}:d=${seconds(fade)}[music]`
+    );
+    if (audio) {
+      const voice = audio.replace(/^\[|\]$/g, '');
+      chains.push(
+        `[${voice}]aresample=48000,aformat=channel_layouts=stereo[voicemix];` +
+          `[voicemix][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mixed]`
+      );
+      audio = '[mixed]';
+    } else {
+      audio = '[music]';
+    }
+  }
+
   if (options.subtitlesFile) {
     chains.push(`[${current}]ass=${options.subtitlesFile}[captioned]`);
     current = 'captioned';
@@ -180,6 +230,12 @@ export function buildInsertsFfmpegArgs(options: InsertRenderOptions): string[] {
   if (options.hook) {
     if (options.hook.offsetMs > 0) inputs.push('-ss', seconds(options.hook.offsetMs));
     inputs.push('-t', seconds(options.hook.durationMs + 500), '-i', options.hook.path);
+  }
+  if (options.music) {
+    // Looped from the start: a short track simply goes round again ("одразу по колу").
+    inputs.push('-stream_loop', '-1');
+    if (options.music.offsetMs > 0) inputs.push('-ss', seconds(options.music.offsetMs));
+    inputs.push('-vn', '-i', options.music.path);
   }
   const { graph, videoLabel, audioLabel } = buildInsertsFilterGraph(options);
   return [

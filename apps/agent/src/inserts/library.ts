@@ -34,7 +34,25 @@ export interface ScannedLibrary {
   unreadable: string[];
 }
 
-async function videosIn(directory: string, depth = 1): Promise<string[]> {
+/** What a music folder may hold besides videos (a video's own sound is used then). */
+export const INSERT_MUSIC_EXTENSIONS = new Set([
+  '.mp3',
+  '.m4a',
+  '.aac',
+  '.wav',
+  '.ogg',
+  '.opus',
+  '.flac'
+]);
+
+const isMusicPath = (name: string) =>
+  INSERT_MUSIC_EXTENSIONS.has(path.extname(name).toLowerCase()) || isSupportedVideoPath(name);
+
+async function videosIn(
+  directory: string,
+  depth = 1,
+  accept: (name: string) => boolean = isSupportedVideoPath
+): Promise<string[]> {
   let entries;
   try {
     entries = await readdir(directory, { withFileTypes: true });
@@ -45,8 +63,8 @@ async function videosIn(directory: string, depth = 1): Promise<string[]> {
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.name.startsWith('.')) continue;
     const full = path.join(directory, entry.name);
-    if (entry.isDirectory() && depth > 0) found.push(...(await videosIn(full, depth - 1)));
-    else if (entry.isFile() && isSupportedVideoPath(entry.name)) found.push(full);
+    if (entry.isDirectory() && depth > 0) found.push(...(await videosIn(full, depth - 1, accept)));
+    else if (entry.isFile() && accept(entry.name)) found.push(full);
   }
   return found;
 }
@@ -58,6 +76,8 @@ export interface ScanOptions {
    * gives that clip's hints ("після 6 сек", "найкращий хук", "можна кілька разів").
    */
   notes?: Readonly<Record<string, string>>;
+  /** `music`: a background-music folder, so audio files count too. */
+  kind?: 'clips' | 'music';
 }
 
 async function sidecar(file: string): Promise<string | undefined> {
@@ -144,7 +164,8 @@ export async function scanClipFolders(
     const description = folderNote?.replace(/\s+/g, ' ').trim().slice(0, 160);
     folders.push(description ? { name, description } : { name });
     const folderHints = parseClipNote(folderNote);
-    const videos = (await videosIn(directory)).slice(0, INSERTS_MAX_CLIPS_PER_FOLDER);
+    const accept = options.kind === 'music' ? isMusicPath : isSupportedVideoPath;
+    const videos = (await videosIn(directory, 1, accept)).slice(0, INSERTS_MAX_CLIPS_PER_FOLDER);
     for (const video of videos) {
       const info = await stat(video).catch(() => null);
       const cached = cache[video];

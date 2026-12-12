@@ -87,6 +87,52 @@ export function hookOffsetMs(hook: InsertHookSettings, hookClipMs: number | null
   return Math.round(hookClipMs === null ? wanted : Math.min(wanted, hookClipMs));
 }
 
+/**
+ * Background music under the whole video.
+ *
+ * Tracks come from a music folder; each variation takes the least used one. A track shorter
+ * than the video is looped straight away. The two volumes are what the timeline's sliders
+ * set, so the music never drowns the voice: `voiceVolume` scales the voiceover (and a
+ * prepended hook's sound), `musicVolume` the music, both as plain gain (1 = unchanged).
+ */
+export interface InsertMusicSettings {
+  enabled: boolean;
+  /** The folder tracks are drawn from. */
+  path: string | null;
+  voiceVolume: number;
+  musicVolume: number;
+}
+
+export const INSERT_VOLUME_MAX = 2;
+
+export const DEFAULT_INSERT_MUSIC: InsertMusicSettings = {
+  enabled: false,
+  path: null,
+  voiceVolume: 1,
+  musicVolume: 0.2
+};
+
+/** A volume the render can trust: finite, not negative, not past `INSERT_VOLUME_MAX`. */
+export function clampVolume(value: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(INSERT_VOLUME_MAX, Math.max(0, value));
+}
+
+/**
+ * Where the captions sit and how big they are, as the timeline sets them.
+ *
+ * `y` is the line's bottom edge as a share of the frame height from the top (0.9 = near the
+ * bottom); `null` keeps the style's own place. `scale` multiplies the style's font size.
+ */
+export interface InsertCaptionLayout {
+  y: number | null;
+  scale: number;
+}
+
+export const INSERT_CAPTION_SCALE_RANGE: [number, number] = [0.5, 2];
+
+export const DEFAULT_INSERT_CAPTION_LAYOUT: InsertCaptionLayout = { y: null, scale: 1 };
+
 /** A word with its time in the voiceover; the shape whisper's sidecar already carries. */
 export interface InsertWord {
   text: string;
@@ -659,7 +705,9 @@ export interface InsertsJobSettings {
   zoom: InsertZoom;
   memory: InsertMemoryScope;
   captions: InsertCaptionStyle;
+  captionLayout: InsertCaptionLayout;
   hook: InsertHookSettings;
+  music: InsertMusicSettings;
   /** Free text, e.g. "еротика 70%, медичні 30%". */
   wish: string;
   /** How many differently cut videos to make from one voiceover. */
@@ -676,7 +724,9 @@ export const DEFAULT_INSERTS_SETTINGS: InsertsJobSettings = {
   zoom: 'alternate',
   memory: 'job',
   captions: 'karaoke',
+  captionLayout: DEFAULT_INSERT_CAPTION_LAYOUT,
   hook: DEFAULT_INSERT_HOOK,
+  music: DEFAULT_INSERT_MUSIC,
   wish: '',
   variations: 1,
   crf: 23,
@@ -688,6 +738,8 @@ export interface InsertsVariationPlan {
   placements: InsertPlacement[];
   /** `offsetMs`: where in the hook clip to start, from its note ("після 2 сек"). */
   hook: { clipKey: string; reused: boolean; offsetMs: number } | null;
+  /** The background track; looped by the render when shorter than the video. */
+  music: { clipKey: string; reused: boolean; offsetMs: number } | null;
   uses: InsertClipUse[];
 }
 
@@ -703,6 +755,8 @@ export function planInsertsVariations(input: {
   assignments: readonly InsertAssignment[];
   clips: readonly InsertClip[];
   hooks: readonly InsertClip[];
+  /** Tracks of the music folder; empty or absent when music is off. */
+  music?: readonly InsertClip[];
   settings: InsertsJobSettings;
   /** The persisted journal; ignored unless memory is `global`. */
   journal: readonly InsertClipUse[];
@@ -738,6 +792,19 @@ export function planInsertsVariations(input: {
     const hookUse: InsertClipUse[] = hookPick
       ? [{ key: hookPick.clip.key, startMs: 0, endMs: 1, usedAt: input.now + variation }]
       : [];
+    // Music rotates like hooks: each variation gets the least used track.
+    const musicPick =
+      settings.music?.enabled && input.music?.length
+        ? pickHookClip(input.music, history, seed ^ 0x2545f491)
+        : null;
+    if (musicPick) {
+      hookUse.push({
+        key: musicPick.clip.key,
+        startMs: 0,
+        endMs: 1,
+        usedAt: input.now + variation
+      });
+    }
     plans.push({
       variation,
       placements,
@@ -748,12 +815,124 @@ export function planInsertsVariations(input: {
             offsetMs: usableWindow(hookPick.clip).startMs
           }
         : null,
+      music: musicPick
+        ? {
+            clipKey: musicPick.clip.key,
+            reused: musicPick.reused,
+            offsetMs: usableWindow(musicPick.clip).startMs
+          }
+        : null,
       uses: [...uses, ...hookUse]
     });
     // `off` still avoids repeats inside each video; it just forgets between them.
     if (settings.memory !== 'off') history = [...history, ...uses, ...hookUse];
   }
   return plans;
+}
+
+// ---------------------------------------------------------------- timeline edits
+
+/**
+ * The edits the timeline makes before export. Each one returns a new list and leaves the
+ * others untouched, so the screen can undo by keeping the old list. Nothing is rendered
+ * until Export: these only move numbers.
+ */
+
+/** Takes one insert out; the voiceover shows through where it was. */
+export function removeInsertPlacement(
+  placements: readonly InsertPlacement[],
+  slotIndex: number
+): InsertPlacement[] {
+  return placements.filter(placement => placement.slotIndex !== slotIndex);
+}
+
+/**
+ * Puts another clip from the same folder in one insert's place ("оновити").
+ *
+ * Same slot, same length, same zoom; a different clip when the folder has one, otherwise a
+ * different piece of the same clip. The rest of the video counts as already used, so the
+ * new pick does not repeat a neighbour.
+ */
+export function rerollInsertPlacement(
+  placements: readonly InsertPlacement[],
+  slotIndex: number,
+  clips: readonly InsertClip[],
+  options: { seed: number; history?: readonly InsertClipUse[]; now: number }
+): InsertPlacement[] {
+  const current = placements.find(placement => placement.slotIndex === slotIndex);
+  if (!current) return [...placements];
+  const inFolder = clips.filter(clip => sameFolder(clip.folder, current.folder));
+  const others = inFolder.filter(clip => clip.key !== current.clipKey);
+  const pool = others.some(clip => !clip.hints?.avoid) ? others : inFolder;
+  const length = current.endMs - current.startMs;
+  const history: InsertClipUse[] = [
+    ...(options.history ?? []),
+    ...placements.map(placement => ({
+      key: placement.clipKey,
+      startMs: placement.clipOffsetMs,
+      endMs: placement.clipOffsetMs + (placement.endMs - placement.startMs),
+      usedAt: options.now
+    }))
+  ];
+  const { placements: picked } = pickInsertClips(
+    [
+      {
+        index: slotIndex,
+        startMs: current.startMs,
+        endMs: current.endMs,
+        phrase: '',
+        fitToClip: false
+      }
+    ],
+    [{ slotIndex, folder: current.folder, kind: current.kind }],
+    pool,
+    { seed: options.seed, zoom: current.zoom, history, now: options.now }
+  );
+  const next = picked[0];
+  if (!next || next.endMs - next.startMs !== length) return [...placements];
+  return placements.map(placement => (placement.slotIndex === slotIndex ? next : placement));
+}
+
+/**
+ * Moves or stretches one insert to `startMs`..`endMs`, as far as allowed.
+ *
+ * It stays between its neighbours and inside the video, keeps at least
+ * `INSERTS_MIN_SLOT_MS`, and a clip that is not looped grows only as far as its usable part
+ * goes ("якщо дозволяє розмір"). Returns the list unchanged when nothing fits.
+ */
+export function adjustInsertPlacement(
+  placements: readonly InsertPlacement[],
+  slotIndex: number,
+  range: { startMs: number; endMs: number },
+  context: { videoMs: number; clip: InsertClip | null }
+): InsertPlacement[] {
+  const ordered = [...placements].sort((a, b) => a.startMs - b.startMs);
+  const position = ordered.findIndex(placement => placement.slotIndex === slotIndex);
+  if (position < 0) return [...placements];
+  const current = ordered[position];
+  const floor = ordered[position - 1]?.endMs ?? 0;
+  const ceiling = Math.min(ordered[position + 1]?.startMs ?? Infinity, context.videoMs);
+  const clipRoom =
+    current.loop || !context.clip
+      ? Infinity
+      : usableWindow(context.clip).endMs - current.clipOffsetMs;
+
+  const wanted = Math.round(range.endMs - range.startMs);
+  let start: number;
+  let end: number;
+  if (wanted === current.endMs - current.startMs) {
+    // A move keeps its length and stops at whatever it runs into.
+    const length = Math.min(wanted, ceiling - floor);
+    start = Math.round(Math.max(floor, Math.min(range.startMs, ceiling - length)));
+    end = start + length;
+  } else {
+    start = Math.round(Math.max(floor, Math.min(range.startMs, ceiling - INSERTS_MIN_SLOT_MS)));
+    end = Math.round(Math.min(ceiling, range.endMs, start + clipRoom));
+  }
+  if (end - start < INSERTS_MIN_SLOT_MS || end - start > clipRoom) return [...placements];
+  return placements.map(placement =>
+    placement.slotIndex === slotIndex ? { ...placement, startMs: start, endMs: end } : placement
+  );
 }
 
 // ---------------------------------------------------------------- the AI request

@@ -5,8 +5,8 @@
  * Windows laptop is known before the feature ships.
  *
  *   npx tsx scripts/inserts-prototype.ts --main voice.mp4 --folder clips/гроші --folder clips/ліки \
- *     [--hooks clips/хуки] [--wish "гроші 70, ліки 30"] [--variations 2] [--captions karaoke] \
- *     [--out out/]
+ *     [--hooks clips/хуки] [--music clips/музика] [--music-volume 0.2] [--voice-volume 1] \
+ *     [--wish "гроші 70, ліки 30"] [--variations 2] [--captions karaoke] [--out out/]
  *
  * No transcript here, so captions show placeholder words spaced across the voiceover.
  */
@@ -33,6 +33,9 @@ const { values } = parseArgs({
     main: { type: 'string' },
     folder: { type: 'string', multiple: true },
     hooks: { type: 'string' },
+    music: { type: 'string' },
+    'music-volume': { type: 'string', default: '0.2' },
+    'voice-volume': { type: 'string', default: '1' },
     wish: { type: 'string', default: '' },
     variations: { type: 'string', default: '2' },
     captions: { type: 'string', default: 'karaoke' },
@@ -53,6 +56,9 @@ async function main(): Promise<void> {
   const durationMs = Math.round(info.duration * 1000);
   const library = await scanClipFolders(folderPaths);
   const hooks = values.hooks ? (await scanClipFolders([values.hooks])).clips : [];
+  const music = values.music
+    ? (await scanClipFolders([values.music], { kind: 'music' })).clips
+    : [];
   console.log(
     `main ${info.width}x${info.height} ${info.duration.toFixed(1)}s, ${library.clips.length} clips in ${library.folders.length} folders, ${hooks.length} hooks`
   );
@@ -76,7 +82,13 @@ async function main(): Promise<void> {
             mode: 'prepend',
             durationSeconds: 3
           }
-        : DEFAULT_INSERTS_SETTINGS.hook
+        : DEFAULT_INSERTS_SETTINGS.hook,
+    music: {
+      enabled: music.length > 0,
+      path: values.music ?? null,
+      musicVolume: Number(values['music-volume']),
+      voiceVolume: Number(values['voice-volume'])
+    }
   };
   const slots = buildInsertSlots(words, durationMs, settings.timing, settings.seed);
 
@@ -98,13 +110,14 @@ async function main(): Promise<void> {
     assignments,
     clips: library.clips,
     hooks,
+    music,
     settings,
     journal: [],
     now: Date.now()
   });
 
   await mkdir(values.out, { recursive: true });
-  const byKey = new Map([...library.clips, ...hooks].map(clip => [clip.key, clip]));
+  const byKey = new Map([...library.clips, ...hooks, ...music].map(clip => [clip.key, clip]));
 
   for (const variation of variations) {
     const hookClip = variation.hook ? byKey.get(variation.hook.clipKey) : undefined;
@@ -134,6 +147,15 @@ async function main(): Promise<void> {
             hasAudio: true
           }
         : null,
+      music: variation.music
+        ? {
+            path: byKey.get(variation.music.clipKey)!.absolutePath,
+            volume: settings.music.musicVolume,
+            offsetMs: variation.music.offsetMs,
+            outputMs: durationMs + offsetMs
+          }
+        : null,
+      voiceVolume: settings.music.voiceVolume,
       crf: settings.crf,
       preset: values.preset,
       words,
@@ -148,7 +170,9 @@ async function main(): Promise<void> {
       `${outputPath}: ${render.ok ? 'ok' : 'FAILED'} in ${(render.elapsedMs / 1000).toFixed(1)}s` +
         (render.captionsSkipped ? ' (captions skipped: this FFmpeg has no libass)' : '')
     );
-    console.log(`  hook: ${variation.hook?.clipKey ?? 'none'}\n  ${used.join('\n  ')}`);
+    console.log(
+      `  hook: ${variation.hook?.clipKey ?? 'none'}, music: ${variation.music?.clipKey ?? 'none'}\n  ${used.join('\n  ')}`
+    );
     if (!render.ok) console.log(render.result.stderr);
   }
 }

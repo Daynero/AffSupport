@@ -2,7 +2,13 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { assTime, buildAssSubtitles, captionLines } from '../apps/agent/src/inserts/captions.js';
+import {
+  CAPTION_STYLES,
+  assTime,
+  buildAssSubtitles,
+  captionLines,
+  captionPlacement
+} from '../apps/agent/src/inserts/captions.js';
 import {
   INSERTS_JOURNAL_LIMIT,
   appendInsertsJournal,
@@ -97,6 +103,45 @@ describe('inserts FFmpeg command', () => {
     const args = buildInsertsFfmpegArgs({ ...base, hasAudio: false });
     expect(args).not.toContain('aac');
   });
+
+  const music = { path: '/m/track.mp3', volume: 0.25, offsetMs: 0, outputMs: 23_000 };
+
+  it('loops background music, cuts it to the output and mixes it under the voice', () => {
+    const args = buildInsertsFfmpegArgs({ ...base, music, voiceVolume: 1.2 });
+    const musicAt = args.indexOf('/m/track.mp3');
+    expect(args.slice(musicAt - 4, musicAt)).toEqual(['-stream_loop', '-1', '-vn', '-i']);
+    const graph = args[args.indexOf('-filter_complex') + 1]!;
+    // Input 3: after the main video and two inserts.
+    expect(graph).toContain('[3:a:0]atrim=duration=23.000');
+    expect(graph).toContain('volume=0.250');
+    expect(graph).toContain('afade=t=out:st=21.800');
+    expect(graph).toContain('[0:a:0]volume=1.200[voice]');
+    expect(graph).toContain('amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mixed]');
+    expect(args[args.indexOf('-map', args.indexOf('-map') + 1) + 1]).toBe('[mixed]');
+  });
+
+  it('puts the music after the hook and under the joined hook + voice', () => {
+    const { graph, audioLabel } = buildInsertsFilterGraph({
+      ...base,
+      hook: { path: '/h/1.mp4', mode: 'prepend', durationMs: 3000, offsetMs: 0, hasAudio: true },
+      music
+    });
+    expect(graph).toContain('[4:a:0]atrim');
+    expect(graph).toContain('[joina]aresample=48000');
+    expect(audioLabel).toBe('[mixed]');
+  });
+
+  it('plays the music alone under a silent voiceover', () => {
+    const { graph, audioLabel } = buildInsertsFilterGraph({ ...base, hasAudio: false, music });
+    expect(graph).not.toContain('amix');
+    expect(audioLabel).toBe('[music]');
+  });
+
+  it('leaves the voice alone at gain 1 and clamps a wild gain', () => {
+    expect(buildInsertsFilterGraph(base).graph).not.toContain('volume=');
+    const { graph } = buildInsertsFilterGraph({ ...base, voiceVolume: 9 });
+    expect(graph).toContain('volume=2.000');
+  });
 });
 
 describe('captions', () => {
@@ -132,6 +177,25 @@ describe('captions', () => {
     expect(events[0]).toContain('СЕКРЕТ ЛІКАРЯ');
     expect(ass).toContain('0:00:03.00');
     expect(ass).toContain('PlayResY: 1920');
+  });
+
+  it('moves and resizes captions as the timeline sets them', () => {
+    const spec = CAPTION_STYLES.karaoke;
+    expect(captionPlacement(spec, 1920, undefined)).toEqual({
+      fontSize: Math.round(1920 * spec.size),
+      marginV: Math.round(1920 * spec.marginV)
+    });
+    // Near the top, half size.
+    expect(captionPlacement(spec, 1920, { y: 0.2, scale: 0.5 })).toEqual({
+      fontSize: Math.round(1920 * spec.size * 0.5),
+      marginV: Math.round(1920 * 0.8)
+    });
+    // Off the frame or absurd sizes are pulled back.
+    const clamped = captionPlacement(spec, 1920, { y: -3, scale: 40 });
+    expect(clamped.fontSize).toBe(Math.round(1920 * spec.size * 2));
+    expect(clamped.marginV).toBeLessThan(1920 - clamped.fontSize);
+    const ass = buildAssSubtitles(words, 'classic', 1080, 1920, { layout: { y: 0.5, scale: 1 } });
+    expect(ass).toMatch(/^Style: Caption,.*,960,1$/m);
   });
 
   it('writes nothing to burn when captions are off and there is no hook text', () => {
