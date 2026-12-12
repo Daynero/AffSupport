@@ -56,6 +56,69 @@ const exec = promisify(execFile);
 /** The command, relative to the checkout it is run from. */
 export const QUALIFICATION_SCRIPT = 'scripts/qualify/qualify-release.mjs';
 
+/**
+ * What GitHub's hosted jobs take from the branch a qualification is run on: the
+ * workflows themselves and the harness they check out beside the build. A branch
+ * without them fails the hosted jobs only after the fixtures were built (1.8.3:
+ * `main` had the workflows and not the harness, "Cannot find module").
+ */
+export const QUALIFICATION_HARNESS = Object.freeze([
+  '.github/workflows/qualify-fixture-builds.yml',
+  '.github/workflows/qualify-macos-updates.yml',
+  'scripts/qualify/qualify-release.mjs',
+  'scripts/qualify/fixtures-release.mjs',
+  'scripts/qualify/windows-fallback.mjs'
+]);
+
+/**
+ * The branch GitHub takes the qualification's workflows and harness from: the
+ * one named by `SOTY_QUALIFICATION_REF`, else the release's own branch, which
+ * is the one that is known to hold the harness the release was built with.
+ *
+ * @param {{env?: NodeJS.ProcessEnv, version: string}} facts
+ */
+export function qualificationRef({ env, version }) {
+  const given = String(env?.SOTY_QUALIFICATION_REF ?? '').trim();
+  return given || `release/${version}`;
+}
+
+/**
+ * What a branch lacks of the harness, with the words that say how to mend it;
+ * null when it has everything.
+ *
+ * @param {string} ref
+ * @param {readonly string[]} present  those of `QUALIFICATION_HARNESS` found on the branch
+ * @returns {{missing: string[], fix: string} | null}
+ */
+export function harnessGap(ref, present) {
+  const missing = QUALIFICATION_HARNESS.filter(file => !present.includes(file));
+  if (!missing.length) return null;
+  return {
+    missing,
+    fix:
+      `На гілці ${ref} немає файлів кваліфікації: ${missing.join(', ')}. ` +
+      'Хмарні задачі беруть workflow і харнес саме з цієї гілки, а не з SHA релізу. ' +
+      'Запуште гілку релізу з цими файлами або задайте SOTY_QUALIFICATION_REF=<гілка, де вони є>.'
+  };
+}
+
+/**
+ * Which of the harness files exist on `origin/<ref>`, as they are there now.
+ *
+ * @param {string} ref
+ * @param {string} home  a checkout of the repository
+ * @returns {Promise<string[]>}
+ */
+export async function harnessOnRef(ref, home) {
+  await exec('git', ['-C', home, 'fetch', '--quiet', 'origin', ref], { timeout: 60_000 });
+  const { stdout } = await exec(
+    'git',
+    ['-C', home, 'ls-tree', '--name-only', 'FETCH_HEAD', '--', ...QUALIFICATION_HARNESS],
+    { timeout: 15_000 }
+  );
+  return stdout.split('\n').filter(Boolean);
+}
+
 /** The note a failed or refused qualification leaves; it never stops a run. */
 export const QUALIFICATION_FAILED = 'QUALIFICATION_FAILED';
 
@@ -300,7 +363,10 @@ const messageOf = error => (error instanceof Error ? error.message : String(erro
  * @param {string} options.runnerRoot
  * @param {{policy?: string, reason?: string} | null} options.decision  what start froze for the updater
  * @param {boolean} [options.allowRemote]  a run kept on this machine starts nothing on GitHub
- * @param {string} [options.ref]  the branch GitHub takes the qualification's workflows from
+ * @param {string} [options.ref]  the branch GitHub takes the qualification's workflows and harness from
+ *   (default: `SOTY_QUALIFICATION_REF`, else `release/<version>`)
+ * @param {((ref: string, home: string) => Promise<string[]>) | null} [options.harnessOn]
+ *   which harness files that branch holds; when given, a branch without them starts no walk
  * @param {string} [options.home]  the checkout the walks run from
  * @param {(home: string) => Promise<string | null>} [options.betaEnvironment]
  * @param {() => string | null} [options.temporaryFolder]  the user's own, for the walk
@@ -315,7 +381,8 @@ export function openQualificationLane({
   runnerRoot,
   decision,
   allowRemote = true,
-  ref = 'main',
+  ref = qualificationRef({ env, version }),
+  harnessOn = null,
   home = RUNNER_CHECKOUT,
   betaEnvironment = betaEnvironmentOf,
   temporaryFolder = userTemporaryFolder,
@@ -363,6 +430,20 @@ export function openQualificationLane({
           await say('qualification_skipped', { run: which, reason });
         }
         return { started: false, reason };
+      }
+      if (harnessOn) {
+        // A branch that cannot be read (no network) is not proof it lacks the harness: the
+        // walk goes on and says what it finds. One that is read and lacks it is refused here,
+        // with the way to mend it, instead of failing the hosted jobs after the builds.
+        const present = await harnessOn(ref, home).catch(() => null);
+        const gap = present ? harnessGap(ref, present) : null;
+        if (gap) {
+          if (!declined) {
+            declined = true;
+            await say('qualification_skipped', { run: which, reason: 'harness-missing', ref, ...gap });
+          }
+          return { started: false, reason: 'harness-missing' };
+        }
       }
       try {
         mkdirSync(paths.root, { recursive: true });
