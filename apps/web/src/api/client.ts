@@ -46,6 +46,7 @@ import {
   cleanDeliverySupported,
   isMetadataBearingFileName,
   spaceStorageAgentSupported,
+  insertsExportSupported,
   TEAM_LANDING_RENDER_CONTRACT
 } from '@video-compressor/shared';
 import { isSpaceRun, spaceStorageAgentEndpoints } from './space-operations';
@@ -1096,14 +1097,20 @@ export async function startTeamAgentProcess(
   if (!toolContractCompatible('teamWorkspace', health.toolContracts ?? {})) {
     throw new Error('AGENT_UPDATE_REQUIRED');
   }
+  // The inserts export is a capability of its own (`inserts`), not a tool page's contract.
+  if (input.toolId === 'inserts' && !insertsExportSupported(health.toolContracts ?? {})) {
+    throw new Error('AGENT_UPDATE_REQUIRED');
+  }
   const tool =
-    input.toolId === 'landingOptimizer'
-      ? 'landingOptimizer'
-      : input.toolId === 'transcription'
-        ? 'transcription'
-        : input.toolId === 'restitch'
-          ? 'stitcher'
-          : 'compressor';
+    input.toolId === 'inserts'
+      ? 'teamWorkspace'
+      : input.toolId === 'landingOptimizer'
+        ? 'landingOptimizer'
+        : input.toolId === 'transcription'
+          ? 'transcription'
+          : input.toolId === 'restitch'
+            ? 'stitcher'
+            : 'compressor';
   if (!toolContractCompatible(tool, health.toolContracts ?? {})) {
     throw new Error('AGENT_UPDATE_REQUIRED');
   }

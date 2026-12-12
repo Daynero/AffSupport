@@ -23,6 +23,12 @@ import { PowerProvider } from './lib/power';
 import { TeamProvider } from './team/TeamContext';
 import { parseTeamRoute } from './team/routes';
 import { useSpaceOffersReconnect } from './components/ReconnectAction';
+import { INSERTS_PATH } from './inserts/path';
+
+const insertsPage = recoverableLazy(() =>
+  import('./inserts/InsertsPage').then(module => module.default)
+);
+const InsertsPage = insertsPage.Component;
 
 const teamSpace = recoverableLazy(() => import('./team/TeamSpace').then(module => module.default));
 const TeamSpace = teamSpace.Component;
@@ -37,6 +43,7 @@ registerRoutePreparer(path => {
   const pathname = path.split(/[?#]/u, 1)[0] ?? path;
   const tool = toolByPath(pathname);
   if (tool) return tool.preload();
+  if (pathname === INSERTS_PATH) return insertsPage.preload();
   if (pathname !== '/team' && !pathname.startsWith('/team/')) return;
   const pending = [
     teamSpace.preload(),
@@ -97,6 +104,7 @@ function ApplicationShell({ path, route }: { path: string; route: string }) {
 function ProtectedApplication({ path, route }: { path: string; route: string }) {
   const tool = toolByPath(path);
   if (tool) return <ToolRoute tool={tool} />;
+  if (path === INSERTS_PATH) return <InsertsRoute />;
   if (path === '/account') return <AccountPage />;
   if (path === '/admin') return <AdminPage />;
   // Team mode owns everything under /team: the space id and section live in the
@@ -153,6 +161,28 @@ function ToolRoute({ tool }: { tool: WebTool }) {
   // warning over a page of disabled controls, the landing tools an install panel, and the
   // gallery a spinner that never stopped — four answers to one question.
   return <ToolSetupGate tool={tool} connection={connection} />;
+}
+
+/**
+ * Video inserts (b-roll over a voiceover). Not a registry tool: a registry tool is also an
+ * analytics tool and a web-deploy requirement, and this page reads spaces rather than a
+ * tool contract of its own. It keeps the acknowledgement gate while it is being finished;
+ * whether the local app can read and render is the page's own business.
+ */
+function InsertsRoute() {
+  const locked = useToolLock('videoInserts');
+  if (locked) return <FeatureLockScreen feature="videoInserts" />;
+  return (
+    <Suspense
+      fallback={
+        <main className="page-container">
+          <RouteSkeleton variant="tool" />
+        </main>
+      }
+    >
+      <InsertsPage />
+    </Suspense>
+  );
 }
 
 /**
