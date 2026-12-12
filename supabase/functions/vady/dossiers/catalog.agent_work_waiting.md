@@ -1,21 +1,28 @@
 # catalog.agent_work_waiting
 
-Рівень 2 · agent · WATCHDOG C09 · міграція 20261231924000
+Рівень 2 · agent · WATCHDOG C09 · міграція 20261231924000, 997000, 998500
 
 ## Що означає
 
 На живому каталозі є робота для Soty на комп'ютері: задача перезашивки `queued` прострочена на
 15 хв, або спроба раунду `running` понад 30 хв. Причина:
 
-- `no_agent` — у простору немає жодного живого делегування фонової роботи;
-- `agent_offline` — делегування є, але жоден агент не брав роботу 15 хв;
-- `queue_blocked` — агент живий, а задача перезашивки прострочена на 60 хв; `blockers` — чому
+- `queue_blocked` — агент онлайн (claim або probe за 30 хв, `private.vady_agent_online`), а задача
+  перезашивки прострочена на 60 хв; `blockers` — чому
   (`private.catalog_restitch_job_blockers`, напр. `job_leased`, `source_link_unavailable`).
+
+Вимкнений, сплячий чи не налаштований комп'ютер (`no_agent`, `agent_offline` раніше) вадою не є:
+знахідки нема (998500; лічильника в дайджесті поки немає).
+
+Простори Google Drive (`storage_backend = drive`) заморожені (рішення власника 05.12) і сюди не
+потрапляють (997000): знахідки, відкриті для їхніх суб'єктів, самі закриваються на наступному проході.
 
 Із прибирачем раундів (931000) раунд у межах його вікна самолікування не рахується роботою, що чекає.
 
 ## code_locations
 
+- `supabase/migrations/20261231998500_vady_only_what_we_can_fix.sql` — `private.vady_check_catalog_agent_work_waiting` (остання версія), `private.vady_agent_online`
+- `supabase/migrations/20261231997000_vady_drive_spaces_frozen.sql` — `private.vady_drive_space`
 - `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — вікно самолікування
 - `supabase/migrations/20261231924000_vady_checks_catalog_video_and_agent.sql` — `private.vady_check_catalog_agent_work_waiting`
 - `supabase/migrations/20261208110000_catalog_video_replacement.sql` — `catalog_restitch_job_blockers` (останнє визначення)

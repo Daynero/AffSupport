@@ -1,16 +1,22 @@
 # catalog.creation_failed
 
-Рівень 1 · catalogs · WATCHDOG C10 · міграція 20261231925000
+Рівень 1 · catalogs · WATCHDOG C10 · міграція 20261231925000, 998000, 998500
 
 ## Що означає
 
 За 24 год рядки швидких каталогів закінчились `failed` або генерації — `interrupted`. Причина —
 вид і код: `quick_row_failed:<код>`, `generation_interrupted:<код>` (`none` — без коду).
 Суб'єкт — простір. Це інформація: окрема відмова може бути чесною (ліміт, формат).
+Генерація `interrupted` з `NOT_FOUND`, чиє вихідне відео користувач сам поставив у кошик
+(`lifecycle = trashed`), — це його дія, а не вада: її не показано (998000). `NOT_FOUND` при відео на
+місці і будь-який інший код — як раніше. Коди, які виправляє сама людина (`SOURCE_CHANGED`,
+`NEEDS_REAUTH`, `PERMISSION_DENIED`), не показано (998500).
 
 ## code_locations
 
-- `supabase/migrations/20261231925000_vady_checks_catalog_background_queues.sql` — `private.vady_check_catalog_creation_failed`
+- `supabase/migrations/20261231998500_vady_only_what_we_can_fix.sql` — `private.vady_check_catalog_creation_failed` (остання версія), `private.vady_user_failure_codes`
+- `supabase/migrations/20261231998000_vady_creation_of_a_trashed_video_is_not_a_failure.sql` — попередня версія
+- `supabase/migrations/20261231925000_vady_checks_catalog_background_queues.sql` — перше визначення
 - `supabase/functions/drive-ops/quick-catalogs.ts` — швидкі каталоги
 - `supabase/migrations/20261201113000_catalog_generation_recovery.sql` — генерації каталогу
 - `apps/web/src/team/product-catalog/CreateProductCatalogDialog.tsx` — створення в інтерфейсі
