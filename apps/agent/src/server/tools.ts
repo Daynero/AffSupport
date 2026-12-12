@@ -40,6 +40,7 @@ import type { SpaceDerivativeBridge } from '../team-bridge/r2-derivatives.js';
 import type { StitchQueue } from '../stitcher/queue.js';
 import { registerStitcherRoutes } from '../stitcher/routes.js';
 import { registerTeamBridgeRoutes } from '../team-bridge/routes.js';
+import { registerInsertsRoutes, type InsertsRoutesDeps } from '../inserts/routes.js';
 import { registerLandingRoutes } from '../landing/routes.js';
 import { DirectoryIntake, registerDirectoryIntakeRoutes } from '../files/directory-intake.js';
 import { registerTranscriptionRoutes } from '../transcription/routes.js';
@@ -131,6 +132,8 @@ export interface ToolModulesDeps {
     library: CreativeLibraryProcessBridge;
     restitch: RestitchPrepareBridge;
     trimUpload?: import('../team-bridge/process.js').TeamProcessDelegate;
+    /** The inserts page: reading a voiceover and taking caption pictures before an export. */
+    inserts?: Omit<InsertsRoutesDeps, 'acceptingNewTasks'>;
     events: EventChannel<TeamOperationEvent>;
   };
   /**
@@ -304,6 +307,11 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
           events: teamWorkspace.events,
           acceptingNewTasks: ctx.acceptingNewTasks
         });
+        if (teamWorkspace.inserts)
+          registerInsertsRoutes(app, {
+            ...teamWorkspace.inserts,
+            acceptingNewTasks: ctx.acceptingNewTasks
+          });
       },
       busy: () => teamWorkActive() || (teamWorkspace.recovery?.busyForUpdate() ?? false),
       // The background worker asks for work every thirty seconds; only a set it is actually

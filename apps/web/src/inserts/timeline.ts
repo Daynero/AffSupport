@@ -1,0 +1,272 @@
+/**
+ * The arithmetic behind the inserts timeline, kept apart from React so it can be tested alone.
+ *
+ * The timeline is drawn in the finished video's time: a prepended hook first, then the
+ * voiceover. Placements live in the voiceover's own time (that is what the render reads), so
+ * every conversion goes through `hookMs`. Nothing here renders anything; edits only move
+ * numbers, and Export is where they become a file.
+ */
+
+import {
+  adjustInsertPlacement,
+  INSERTS_MIN_SLOT_MS,
+  type InsertClip,
+  type InsertPlacement
+} from '@video-compressor/shared';
+
+/** A key press moves an insert by this much; with Shift, by a second. */
+export const TIMELINE_NUDGE_MS = 100;
+export const TIMELINE_NUDGE_LARGE_MS = 1000;
+
+/** What a pointer took hold of on an insert. */
+export type TimelineGrip = 'move' | 'start' | 'end';
+
+export interface TimelineFrame {
+  /** Length of the voiceover video. */
+  mainMs: number;
+  /** A prepended hook in front of it; 0 when there is none or it covers the voiceover. */
+  hookMs: number;
+}
+
+export function timelineTotalMs(frame: TimelineFrame): number {
+  return Math.max(0, frame.hookMs) + Math.max(0, frame.mainMs);
+}
+
+/** Share of the strip's width at which a moment of the finished video sits (0–1). */
+export function shareAt(ms: number, totalMs: number): number {
+  if (!(totalMs > 0)) return 0;
+  return Math.min(1, Math.max(0, ms / totalMs));
+}
+
+/** The moment under a share of the strip's width. */
+export function msAtShare(share: number, totalMs: number): number {
+  if (!(totalMs > 0) || !Number.isFinite(share)) return 0;
+  return Math.round(Math.min(1, Math.max(0, share)) * totalMs);
+}
+
+/** Where one insert is drawn, as shares of the strip. */
+export function placementBox(
+  placement: Pick<InsertPlacement, 'startMs' | 'endMs'>,
+  frame: TimelineFrame
+): { left: number; width: number } {
+  const total = timelineTotalMs(frame);
+  const left = shareAt(frame.hookMs + placement.startMs, total);
+  const right = shareAt(frame.hookMs + placement.endMs, total);
+  return { left, width: Math.max(0, right - left) };
+}
+
+/** The insert showing at a moment of the finished video, if any. */
+export function placementAt(
+  placements: readonly InsertPlacement[],
+  outputMs: number,
+  frame: TimelineFrame
+): InsertPlacement | null {
+  const mainMs = outputMs - frame.hookMs;
+  if (mainMs < 0) return null;
+  return (
+    placements.find(placement => mainMs >= placement.startMs && mainMs < placement.endMs) ?? null
+  );
+}
+
+/**
+ * The range a grip asks for once dragged by `deltaMs`, before the neighbours have their say.
+ *
+ * A move keeps the length; an edge moves alone and never crosses the other edge.
+ */
+export function grippedRange(
+  origin: { startMs: number; endMs: number },
+  grip: TimelineGrip,
+  deltaMs: number
+): { startMs: number; endMs: number } {
+  const delta = Math.round(Number.isFinite(deltaMs) ? deltaMs : 0);
+  if (grip === 'move') return { startMs: origin.startMs + delta, endMs: origin.endMs + delta };
+  if (grip === 'start')
+    return {
+      startMs: Math.min(origin.startMs + delta, origin.endMs - INSERTS_MIN_SLOT_MS),
+      endMs: origin.endMs
+    };
+  return {
+    startMs: origin.startMs,
+    endMs: Math.max(origin.endMs + delta, origin.startMs + INSERTS_MIN_SLOT_MS)
+  };
+}
+
+/**
+ * One drag step: the list with the gripped insert moved or stretched as far as it may go.
+ *
+ * Starts from the list as it was when the pointer went down, so a drag that runs into a
+ * neighbour and comes back lands exactly where the pointer is, not where it got stuck.
+ */
+export function dragPlacement(
+  origin: readonly InsertPlacement[],
+  slotIndex: number,
+  grip: TimelineGrip,
+  deltaMs: number,
+  context: { videoMs: number; clip: InsertClip | null }
+): InsertPlacement[] {
+  const current = origin.find(placement => placement.slotIndex === slotIndex);
+  if (!current) return [...origin];
+  const wanted = grippedRange(current, grip, deltaMs);
+  const next = adjustInsertPlacement(origin, slotIndex, wanted, context);
+  if (grip !== 'move' || next.some((p, i) => p !== origin[i])) return next;
+  // Blocked outright (the move would overlap): slide as far as the gap allows instead.
+  const ordered = [...origin].sort((a, b) => a.startMs - b.startMs);
+  const position = ordered.findIndex(placement => placement.slotIndex === slotIndex);
+  const floor = ordered[position - 1]?.endMs ?? 0;
+  const ceiling = Math.min(ordered[position + 1]?.startMs ?? Infinity, context.videoMs);
+  const length = current.endMs - current.startMs;
+  const start = Math.max(floor, Math.min(wanted.startMs, ceiling - length));
+  return adjustInsertPlacement(
+    origin,
+    slotIndex,
+    { startMs: start, endMs: start + length },
+    context
+  );
+}
+
+/** What a key does to the selected insert; null when the key is not the timeline's. */
+export type TimelineKeyAction =
+  | { kind: 'drag'; grip: TimelineGrip; deltaMs: number }
+  | { kind: 'remove' }
+  | { kind: 'reroll' }
+  | { kind: 'deselect' };
+
+export function timelineKeyAction(key: {
+  key: string;
+  shiftKey?: boolean;
+  altKey?: boolean;
+}): TimelineKeyAction | null {
+  const step = key.shiftKey ? TIMELINE_NUDGE_LARGE_MS : TIMELINE_NUDGE_MS;
+  switch (key.key) {
+    case 'ArrowLeft':
+      return { kind: 'drag', grip: key.altKey ? 'end' : 'move', deltaMs: -step };
+    case 'ArrowRight':
+      return { kind: 'drag', grip: key.altKey ? 'end' : 'move', deltaMs: step };
+    case 'Delete':
+    case 'Backspace':
+      return { kind: 'remove' };
+    case 'r':
+    case 'R':
+    case 'к':
+    case 'К':
+      return { kind: 'reroll' };
+    case 'Escape':
+      return { kind: 'deselect' };
+    default:
+      return null;
+  }
+}
+
+/** "1:05", "0:03.4" — minutes and seconds, tenths when asked. */
+export function formatTimelineMs(ms: number, tenths = false): string {
+  const safe = Math.max(0, Number.isFinite(ms) ? ms : 0);
+  const totalTenths = Math.floor(safe / 100);
+  const minutes = Math.floor(totalTenths / 600);
+  const seconds = Math.floor((totalTenths % 600) / 10);
+  const base = `${minutes}:${String(seconds).padStart(2, '0')}`;
+  return tenths ? `${base}.${totalTenths % 10}` : base;
+}
+
+/** Ruler ticks: whole seconds at a step that keeps them from crowding. */
+export function rulerTicks(totalMs: number, maxTicks = 12): number[] {
+  if (!(totalMs > 0)) return [0];
+  const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300];
+  const seconds = totalMs / 1000;
+  const step = steps.find(candidate => seconds / candidate <= maxTicks) ?? 600;
+  const ticks: number[] = [];
+  for (let s = 0; s * 1000 <= totalMs; s += step) ticks.push(s * 1000);
+  return ticks;
+}
+
+/**
+ * Where an insert's clip should be at a moment, and how far its zoom has gone.
+ *
+ * The preview plays the clip in a second `<video>` laid over the voiceover; this says what
+ * time to seek it to and how big to draw it. The render's zoom runs from 1 to 1.12 (in) or
+ * the other way (out) across the insert, linearly.
+ */
+export const PREVIEW_ZOOM_MAX = 1.12;
+
+export function insertFrameAt(
+  placement: InsertPlacement,
+  mainMs: number,
+  clip: Pick<InsertClip, 'durationMs'> | null
+): { clipMs: number; scale: number } {
+  const length = Math.max(1, placement.endMs - placement.startMs);
+  const into = Math.min(length, Math.max(0, mainMs - placement.startMs));
+  let clipMs = placement.clipOffsetMs + into;
+  if (placement.loop && clip && clip.durationMs > 0) clipMs %= clip.durationMs;
+  const progress = into / length;
+  const scale =
+    placement.zoom === 'in'
+      ? 1 + (PREVIEW_ZOOM_MAX - 1) * progress
+      : placement.zoom === 'out'
+        ? PREVIEW_ZOOM_MAX - (PREVIEW_ZOOM_MAX - 1) * progress
+        : 1;
+  return { clipMs, scale };
+}
+
+/** The hook as the preview sees it. */
+export interface PreviewHook {
+  mode: 'prepend' | 'cover';
+  /** How long it is on screen. */
+  durationMs: number;
+  /** Where in its clip to start. */
+  offsetMs: number;
+}
+
+/** What every player of the preview should be doing at one moment of the finished video. */
+export interface PreviewState {
+  /** The voiceover video: its own time, and whether it is the picture on screen. */
+  main: { ms: number; visible: boolean; audible: boolean };
+  /** The hook clip, when the moment falls inside it. */
+  hook: { ms: number; audible: boolean } | null;
+  /** The insert over the voiceover, when there is one. */
+  insert: { placement: InsertPlacement; ms: number; scale: number } | null;
+  /** The music's own time before looping; the player wraps it. */
+  musicMs: number;
+}
+
+export function previewStateAt(
+  outputMs: number,
+  frame: TimelineFrame,
+  placements: readonly InsertPlacement[],
+  options: {
+    hook: PreviewHook | null;
+    musicOffsetMs: number;
+    clipFor: (clipKey: string) => Pick<InsertClip, 'durationMs'> | null;
+  }
+): PreviewState {
+  const total = timelineTotalMs(frame);
+  const at = Math.min(total, Math.max(0, outputMs));
+  const hook = options.hook;
+  const prepend = hook?.mode === 'prepend' && frame.hookMs > 0;
+  const inHook = hook ? at < (prepend ? frame.hookMs : hook.durationMs) : false;
+  const mainMs = Math.max(0, at - frame.hookMs);
+  const active = placementAt(placements, at, frame);
+  return {
+    main: { ms: mainMs, visible: !inHook, audible: !(prepend && inHook) },
+    hook: hook && inHook ? { ms: hook.offsetMs + at, audible: prepend } : null,
+    insert:
+      active && !inHook
+        ? {
+            placement: active,
+            ...renameClip(insertFrameAt(active, mainMs, options.clipFor(active.clipKey)))
+          }
+        : null,
+    musicMs: options.musicOffsetMs + at
+  };
+}
+
+function renameClip(frame: { clipMs: number; scale: number }): { ms: number; scale: number } {
+  return { ms: frame.clipMs, scale: frame.scale };
+}
+
+/** A player is this far off and gets sought; closer than this it is left to play. */
+export const PREVIEW_DRIFT_MS = 250;
+
+/** Media time wrapped into a looping track. */
+export function loopedMs(ms: number, durationMs: number): number {
+  if (!(durationMs > 0)) return Math.max(0, ms);
+  return ((ms % durationMs) + durationMs) % durationMs;
+}

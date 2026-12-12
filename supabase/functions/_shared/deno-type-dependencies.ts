@@ -34,3 +34,5 @@ import '../../../packages/shared/dist/team/transcript.d.ts';
 import '../../../packages/shared/dist/team/space-read.d.ts';
 import '../../../packages/shared/dist/team/restitch.d.ts';
 import '../../../packages/shared/dist/team/catalog-video-set.d.ts';
+// Auto-inserts: the folder plan.
+import '../../../packages/shared/dist/inserts.d.ts';

@@ -1,0 +1,282 @@
+/**
+ * The FFmpeg command line for an inserts video: one pass, no intermediate files.
+ *
+ * Input 0 is the voiceover video; each insert is its own input, already seeked to the
+ * chosen piece (`-ss` before `-i` is a fast keyframe seek, then an exact decode). Every
+ * insert is fitted to the frame of the main video (cover + centre crop), given its zoom,
+ * shifted to its slot and laid over the main picture only for that slot. The voiceover's
+ * sound runs unchanged. Captions, when present, are laid over last as one stream of pictures
+ * (see `captionConcatScript`), then the whole thing is encoded once with the compressor's own
+ * x264 settings.
+ */
+
+import type { InsertPlacement } from '@video-compressor/shared';
+import { threadArgs } from '../ffmpeg/presets.js';
+
+/** How much bigger the picture gets at the far end of a zoom. Subtle reads as motion. */
+export const INSERT_ZOOM_AMOUNT = 0.12;
+
+export interface InsertRenderInput extends InsertPlacement {
+  /** Absolute path of the clip on disk. */
+  clipPath: string;
+}
+
+export interface InsertRenderOptions {
+  mainPath: string;
+  outputPath: string;
+  /** The main video's frame; inserts are fitted to it. */
+  width: number;
+  height: number;
+  frameRate: number;
+  hasAudio: boolean;
+  inserts: readonly InsertRenderInput[];
+  /**
+   * The ffconcat script of the caption pictures, relative to the process's working directory.
+   *
+   * Relative on purpose: the run sets its cwd to the folder holding the script and its
+   * pictures, so no Windows path (`C:\…`) has to survive the concat demuxer's quoting.
+   */
+  captionsScript?: string | null;
+  /** The hook clip, already chosen; see `InsertHookSettings`. */
+  hook?: InsertRenderHook | null;
+  /** Background music under the whole output, looped when shorter. */
+  music?: InsertRenderMusic | null;
+  /** Gain on the voiceover (and a prepended hook's sound); 1 leaves it as it is. */
+  voiceVolume?: number;
+  crf: number;
+  /** x264 preset. `medium` keeps a one-minute video around real time on a laptop. */
+  preset?: string;
+  threads?: number | null;
+}
+
+export interface InsertRenderHook {
+  path: string;
+  mode: 'prepend' | 'cover';
+  /** Already capped to the clip's own length for `prepend`. */
+  durationMs: number;
+  /** Where in the hook clip to start; hooks usually start at 0. */
+  offsetMs: number;
+  /** `prepend` only: whether the hook clip has sound to play. Silence is used otherwise. */
+  hasAudio: boolean;
+}
+
+export interface InsertRenderMusic {
+  path: string;
+  /** Gain on the track; background music usually sits around 0.1–0.3. */
+  volume: number;
+  /** Where in the track to start (from its note). */
+  offsetMs: number;
+  /** The whole output's length: the looped track is cut to it and faded out at its end. */
+  outputMs: number;
+}
+
+/** The music's fade-out at the very end, so the video does not stop mid-note. */
+export const INSERT_MUSIC_FADE_MS = 1200;
+
+const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
+const seconds = (ms: number) => (ms / 1000).toFixed(3);
+
+/**
+ * The zoom as a per-frame rescale followed by a fixed centre crop.
+ *
+ * `zoompan` is built for still pictures and steps on video; `crop` cannot change its size
+ * per frame. Scaling each frame (eval=frame) to a size that grows or shrinks with time and
+ * cropping the centre back to the frame is smooth and works on FFmpeg 6 and 7.
+ */
+export function zoomFilter(
+  zoom: InsertPlacement['zoom'],
+  width: number,
+  height: number,
+  durationMs: number
+): string | null {
+  if (zoom === 'none') return null;
+  const duration = Math.max(0.1, durationMs / 1000).toFixed(3);
+  const progress = `min(t/${duration},1)`;
+  const factor =
+    zoom === 'in'
+      ? `(1+${INSERT_ZOOM_AMOUNT}*${progress})`
+      : `(1+${INSERT_ZOOM_AMOUNT}*(1-${progress}))`;
+  return [
+    `scale=w='trunc(${width}*${factor}/2)*2':h='trunc(${height}*${factor}/2)*2':eval=frame`,
+    `crop=${width}:${height}:x='(iw-ow)/2':y='(ih-oh)/2'`
+  ].join(',');
+}
+
+/** The chain that fits any clip to the frame: cover, centre crop, square pixels. */
+function fitChain(width: number, height: number, fps: number): string[] {
+  return [
+    `fps=${fps}`,
+    `scale=${width}:${height}:force_original_aspect_ratio=increase`,
+    `crop=${width}:${height}`,
+    'setsar=1'
+  ];
+}
+
+/** Input index of the hook clip: after the main video and every insert. */
+const hookInput = (options: InsertRenderOptions) => options.inserts.length + 1;
+/** Input index of the music: after the hook, when there is one. */
+const musicInput = (options: InsertRenderOptions) =>
+  options.inserts.length + 1 + (options.hook ? 1 : 0);
+/** Input index of the caption pictures: the last input. */
+const captionsInput = (options: InsertRenderOptions) =>
+  musicInput(options) + (options.music ? 1 : 0);
+const gain = (value: number | undefined, fallback: number) =>
+  Number.isFinite(value) ? Math.min(2, Math.max(0, value as number)) : fallback;
+
+export function buildInsertsFilterGraph(options: InsertRenderOptions): {
+  graph: string;
+  videoLabel: string;
+  audioLabel: string | null;
+} {
+  const width = even(options.width);
+  const height = even(options.height);
+  const fps = Number.isFinite(options.frameRate) && options.frameRate > 0 ? options.frameRate : 30;
+  const chains: string[] = [
+    `[0:v]scale=${width}:${height},setsar=1,fps=${fps},format=yuv420p[base]`
+  ];
+  let current = 'base';
+  const overlay = (label: string, startMs: number, endMs: number) => {
+    const next = `${label}o`;
+    chains.push(
+      `[${current}][${label}]overlay=eof_action=pass:enable='between(t,${seconds(startMs)},${seconds(endMs)})'[${next}]`
+    );
+    current = next;
+  };
+
+  options.inserts.forEach((insert, index) => {
+    const length = insert.endMs - insert.startMs;
+    const steps = [
+      ...fitChain(width, height, fps),
+      zoomFilter(insert.zoom, width, height, length),
+      `trim=duration=${seconds(length)}`,
+      'format=yuv420p',
+      `setpts=PTS-STARTPTS+${seconds(insert.startMs)}/TB`
+    ].filter(Boolean);
+    chains.push(`[${index + 1}:v]${steps.join(',')}[i${index}]`);
+    overlay(`i${index}`, insert.startMs, insert.endMs);
+  });
+
+  let audio: string | null = options.hasAudio ? '0:a:0' : null;
+  const hook = options.hook;
+  if (hook) {
+    const input = hookInput(options);
+    const hookSteps = [
+      ...fitChain(width, height, fps),
+      `trim=duration=${seconds(hook.durationMs)}`,
+      'format=yuv420p',
+      'setpts=PTS-STARTPTS'
+    ];
+    chains.push(`[${input}:v]${hookSteps.join(',')}[hookv]`);
+    if (hook.mode === 'cover') {
+      overlay('hookv', 0, hook.durationMs);
+    } else {
+      // Played in front: the voiceover (with its inserts) starts when the hook ends.
+      if (options.hasAudio) {
+        chains.push(
+          hook.hasAudio
+            ? `[${input}:a:0]atrim=duration=${seconds(hook.durationMs)},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[hooka]`
+            : `anullsrc=r=48000:cl=stereo,atrim=duration=${seconds(hook.durationMs)}[hooka]`
+        );
+        chains.push(`[0:a:0]aresample=48000,aformat=channel_layouts=stereo[maina]`);
+        chains.push(`[hookv][hooka][${current}][maina]concat=n=2:v=1:a=1[joinv][joina]`);
+        audio = '[joina]';
+      } else {
+        chains.push(`[hookv][${current}]concat=n=2:v=1:a=0[joinv]`);
+      }
+      current = 'joinv';
+    }
+  }
+
+  // Voice and music: the voice track at its own gain, the music looped, cut to the output,
+  // faded out and laid under it. normalize=0 keeps both at the gains the timeline set.
+  const voiceGain = gain(options.voiceVolume, 1);
+  if (audio && voiceGain !== 1) {
+    chains.push(`[${audio.replace(/^\[|\]$/g, '')}]volume=${voiceGain.toFixed(3)}[voice]`);
+    audio = '[voice]';
+  }
+  const music = options.music;
+  if (music && music.outputMs > 0) {
+    const total = seconds(music.outputMs);
+    const fade = Math.min(INSERT_MUSIC_FADE_MS, music.outputMs / 2);
+    chains.push(
+      `[${musicInput(options)}:a:0]atrim=duration=${total},asetpts=PTS-STARTPTS,` +
+        `aresample=48000,aformat=channel_layouts=stereo,volume=${gain(music.volume, 0.2).toFixed(3)},` +
+        `afade=t=out:st=${seconds(music.outputMs - fade)}:d=${seconds(fade)}[music]`
+    );
+    if (audio) {
+      const voice = audio.replace(/^\[|\]$/g, '');
+      chains.push(
+        `[${voice}]aresample=48000,aformat=channel_layouts=stereo[voicemix];` +
+          `[voicemix][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mixed]`
+      );
+      audio = '[mixed]';
+    } else {
+      audio = '[music]';
+    }
+  }
+
+  if (options.captionsScript) {
+    // Each picture is one frame at its segment's start; the overlay holds it until the next.
+    // The stream is full-frame RGBA, so it is laid at 0:0, and its last (clear) picture is
+    // repeated to the end of the video.
+    chains.push(`[${captionsInput(options)}:v]scale=${width}:${height},format=rgba[caps]`);
+    chains.push(
+      `[${current}][caps]overlay=0:0:format=auto:eof_action=repeat,format=yuv420p[captioned]`
+    );
+    current = 'captioned';
+  }
+  return { graph: chains.join(';'), videoLabel: current, audioLabel: audio };
+}
+
+export function buildInsertsFfmpegArgs(options: InsertRenderOptions): string[] {
+  const inputs: string[] = ['-i', options.mainPath];
+  for (const insert of options.inserts) {
+    const length = insert.endMs - insert.startMs;
+    if (insert.loop) inputs.push('-stream_loop', '-1');
+    else if (insert.clipOffsetMs > 0) inputs.push('-ss', seconds(insert.clipOffsetMs));
+    // A little past the slot so the last frame is never missing; trim cuts it exactly.
+    inputs.push('-t', seconds(length + 500), '-an', '-i', insert.clipPath);
+  }
+  if (options.hook) {
+    if (options.hook.offsetMs > 0) inputs.push('-ss', seconds(options.hook.offsetMs));
+    inputs.push('-t', seconds(options.hook.durationMs + 500), '-i', options.hook.path);
+  }
+  if (options.music) {
+    // Looped from the start: a short track simply goes round again ("одразу по колу").
+    inputs.push('-stream_loop', '-1');
+    if (options.music.offsetMs > 0) inputs.push('-ss', seconds(options.music.offsetMs));
+    inputs.push('-vn', '-i', options.music.path);
+  }
+  if (options.captionsScript) {
+    inputs.push('-f', 'concat', '-i', options.captionsScript);
+  }
+  const { graph, videoLabel, audioLabel } = buildInsertsFilterGraph(options);
+  return [
+    '-hide_banner',
+    '-nostdin',
+    '-y',
+    ...threadArgs(options.threads ?? null),
+    ...inputs,
+    '-filter_complex',
+    graph,
+    '-map',
+    `[${videoLabel}]`,
+    ...(audioLabel ? ['-map', audioLabel, '-c:a', 'aac', '-b:a', '128k'] : []),
+    '-c:v',
+    'libx264',
+    '-preset',
+    options.preset ?? 'medium',
+    '-crf',
+    String(options.crf),
+    '-pix_fmt',
+    'yuv420p',
+    '-map_metadata',
+    '-1',
+    '-movflags',
+    '+faststart',
+    '-progress',
+    'pipe:1',
+    '-nostats',
+    options.outputPath
+  ];
+}

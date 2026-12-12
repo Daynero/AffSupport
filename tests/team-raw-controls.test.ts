@@ -148,6 +148,13 @@ const OUTSIDE_TEAM_ALLOWED: Record<string, { count: number; reason: string }> = 
   'apps/web/src/landing-viewer/internal/GalleryIconButton.tsx': {
     count: 1,
     reason: "the landing viewer toolbar's own control set (findings, phase 9г)"
+  },
+  // An insert on the inserts timeline is grabbed and dragged along the track with the pointer
+  // (pointer capture from `pointerdown`) and nudged with the arrow keys. React Aria's press
+  // handling owns `pointerdown`, the same reason as the colour tag in `team/`.
+  'apps/web/src/inserts/InsertsTimeline.tsx': {
+    count: 1,
+    reason: 'drag-to-move insert on the inserts timeline (pointer capture)'
   }
 };
 

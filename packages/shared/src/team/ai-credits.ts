@@ -14,7 +14,11 @@ export const AI_CREDIT_USD = 0.001;
 /** Version of the price tables below; the server refuses a label priced by another version. */
 export const AI_PRICE_VERSION = 'v1';
 
-export const AI_CREDIT_FEATURES = ['transcript_translation', 'launch_assistant'] as const;
+export const AI_CREDIT_FEATURES = [
+  'transcript_translation',
+  'launch_assistant',
+  'video_inserts'
+] as const;
 export type AiCreditFeature = (typeof AI_CREDIT_FEATURES)[number];
 
 /** Longest assistant message in characters (code points). */
@@ -46,6 +50,23 @@ export function translationPrice(units: number, language: string): number {
   if (!Number.isFinite(units) || units <= 0) return 1;
   const rate = TRANSLATION_RATE[language.toLowerCase()] ?? TRANSLATION_DEFAULT_RATE;
   return Math.max(1, Math.ceil((units / TRANSLATION_UNITS_PER_MINUTE) * rate - 1e-9));
+}
+
+/** Longest voiceover an auto-inserts job takes, and the most variations it renders at once. */
+export const INSERTS_JOB_MAX_MS = 3 * 60 * 60 * 1000;
+export const INSERTS_JOB_MAX_VARIATIONS = 20;
+
+/**
+ * Price of one auto-inserts job: a credit for every started minute of the voiceover (the folder
+ * pick reads its phrases) and a credit for every variation rendered from that pick. Null when the
+ * job is outside what one job may be.
+ */
+export function insertsJobPrice(voiceoverMs: number, variations: number): number | null {
+  if (!Number.isFinite(voiceoverMs) || voiceoverMs <= 0 || voiceoverMs > INSERTS_JOB_MAX_MS)
+    return null;
+  if (!Number.isInteger(variations) || variations < 1 || variations > INSERTS_JOB_MAX_VARIATIONS)
+    return null;
+  return Math.max(1, Math.ceil(voiceoverMs / 60_000 - 1e-9)) + variations;
 }
 
 /** What the server says about one person's credits. */

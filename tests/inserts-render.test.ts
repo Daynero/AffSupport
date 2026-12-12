@@ -1,0 +1,506 @@
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { removeTemporaryDirectory } from './support/temp-dir';
+import {
+  CAPTION_FRAME_FILE,
+  CAPTION_STYLES,
+  captionConcatScript,
+  captionCues,
+  captionLines,
+  captionPlacement,
+  captionSegments,
+  cuesAt,
+  encodeQoi
+} from '@video-compressor/shared';
+import {
+  INSERTS_JOURNAL_LIMIT,
+  appendInsertsJournal,
+  readInsertsJournal,
+  scanClipFolders
+} from '../apps/agent/src/inserts/library.js';
+import {
+  captionsProblem,
+  progressFraction,
+  writeCaptionStream
+} from '../apps/agent/src/inserts/render.js';
+import {
+  buildInsertsFfmpegArgs,
+  buildInsertsFilterGraph,
+  type InsertRenderOptions
+} from '../apps/agent/src/inserts/render-args.js';
+
+const base: InsertRenderOptions = {
+  mainPath: '/v/main.mp4',
+  outputPath: '/v/out.mp4',
+  width: 1080,
+  height: 1920,
+  frameRate: 30,
+  hasAudio: true,
+  crf: 23,
+  inserts: [
+    {
+      slotIndex: 0,
+      startMs: 1000,
+      endMs: 4000,
+      folder: 'гроші',
+      kind: 'wish',
+      clipKey: 'гроші/a.mp4',
+      clipOffsetMs: 500,
+      loop: false,
+      reused: false,
+      zoom: 'in',
+      clipPath: '/c/гроші/a.mp4'
+    },
+    {
+      slotIndex: 1,
+      startMs: 6000,
+      endMs: 9000,
+      folder: 'ліки',
+      kind: 'theme',
+      clipKey: 'ліки/b.mp4',
+      clipOffsetMs: 0,
+      loop: true,
+      reused: false,
+      zoom: 'out',
+      clipPath: '/c/ліки/b.mp4'
+    }
+  ]
+};
+
+describe('inserts FFmpeg command', () => {
+  it('overlays each insert only over its own window, keeping the voiceover audio', () => {
+    const args = buildInsertsFfmpegArgs(base);
+    expect(args.filter(arg => arg === '-i')).toHaveLength(3);
+    expect(args).toContain('-stream_loop');
+    const graph = args[args.indexOf('-filter_complex') + 1]!;
+    expect(graph).toContain("enable='between(t,1.000,4.000)'");
+    expect(graph).toContain("enable='between(t,6.000,9.000)'");
+    expect(graph).toContain('eval=frame');
+    expect(args).toContain('0:a:0');
+    expect(args).toContain('libx264');
+    expect(args[args.indexOf('-crf') + 1]).toBe('23');
+    expect(args.at(-1)).toBe('/v/out.mp4');
+  });
+
+  it('prepends a hook and joins audio, so the voiceover starts after it', () => {
+    const { graph, audioLabel } = buildInsertsFilterGraph({
+      ...base,
+      hook: { path: '/h/1.mp4', mode: 'prepend', durationMs: 3000, offsetMs: 0, hasAudio: true }
+    });
+    expect(graph).toContain('concat=n=2:v=1:a=1');
+    expect(audioLabel).toBe('[joina]');
+  });
+
+  it('lays a covering hook over the opening without moving the voiceover', () => {
+    const { graph, audioLabel } = buildInsertsFilterGraph({
+      ...base,
+      hook: { path: '/h/1.mp4', mode: 'cover', durationMs: 3000, offsetMs: 0, hasAudio: false }
+    });
+    expect(graph).not.toContain('concat');
+    expect(graph).toContain('between(t,0.000,3.000)');
+    expect(audioLabel).toBe('0:a:0');
+  });
+
+  it('lays the caption pictures over last, read from a relative concat script', () => {
+    const args = buildInsertsFfmpegArgs({ ...base, captionsScript: 'captions.ffconcat' });
+    const at = args.indexOf('captions.ffconcat');
+    expect(args.slice(at - 3, at)).toEqual(['-f', 'concat', '-i']);
+    const graph = args[args.indexOf('-filter_complex') + 1]!;
+    // Input 3: after the main video and two inserts.
+    expect(graph).toContain('[3:v]scale=1080:1920,format=rgba[caps]');
+    expect(graph).toMatch(/overlay=0:0:format=auto:eof_action=repeat,format=yuv420p\[captioned\]$/);
+    expect(args[args.indexOf('-map') + 1]).toBe('[captioned]');
+  });
+
+  it('counts the hook and the music before the caption input', () => {
+    const { graph } = buildInsertsFilterGraph({
+      ...base,
+      hook: { path: '/h/1.mp4', mode: 'cover', durationMs: 3000, offsetMs: 0, hasAudio: false },
+      music: { path: '/m/t.mp3', volume: 0.2, offsetMs: 0, outputMs: 20_000 },
+      captionsScript: 'captions.ffconcat'
+    });
+    expect(graph).toContain('[5:v]scale=1080:1920,format=rgba[caps]');
+  });
+
+  it('renders a silent voiceover without an audio map', () => {
+    const args = buildInsertsFfmpegArgs({ ...base, hasAudio: false });
+    expect(args).not.toContain('aac');
+  });
+
+  const music = { path: '/m/track.mp3', volume: 0.25, offsetMs: 0, outputMs: 23_000 };
+
+  it('loops background music, cuts it to the output and mixes it under the voice', () => {
+    const args = buildInsertsFfmpegArgs({ ...base, music, voiceVolume: 1.2 });
+    const musicAt = args.indexOf('/m/track.mp3');
+    expect(args.slice(musicAt - 4, musicAt)).toEqual(['-stream_loop', '-1', '-vn', '-i']);
+    const graph = args[args.indexOf('-filter_complex') + 1]!;
+    // Input 3: after the main video and two inserts.
+    expect(graph).toContain('[3:a:0]atrim=duration=23.000');
+    expect(graph).toContain('volume=0.250');
+    expect(graph).toContain('afade=t=out:st=21.800');
+    expect(graph).toContain('[0:a:0]volume=1.200[voice]');
+    expect(graph).toContain('amix=inputs=2:duration=first:dropout_transition=0:normalize=0[mixed]');
+    expect(args[args.indexOf('-map', args.indexOf('-map') + 1) + 1]).toBe('[mixed]');
+  });
+
+  it('puts the music after the hook and under the joined hook + voice', () => {
+    const { graph, audioLabel } = buildInsertsFilterGraph({
+      ...base,
+      hook: { path: '/h/1.mp4', mode: 'prepend', durationMs: 3000, offsetMs: 0, hasAudio: true },
+      music
+    });
+    expect(graph).toContain('[4:a:0]atrim');
+    expect(graph).toContain('[joina]aresample=48000');
+    expect(audioLabel).toBe('[mixed]');
+  });
+
+  it('plays the music alone under a silent voiceover', () => {
+    const { graph, audioLabel } = buildInsertsFilterGraph({ ...base, hasAudio: false, music });
+    expect(graph).not.toContain('amix');
+    expect(audioLabel).toBe('[music]');
+  });
+
+  it('leaves the voice alone at gain 1 and clamps a wild gain', () => {
+    expect(buildInsertsFilterGraph(base).graph).not.toContain('volume=');
+    const { graph } = buildInsertsFilterGraph({ ...base, voiceVolume: 9 });
+    expect(graph).toContain('volume=2.000');
+  });
+});
+
+describe('captions', () => {
+  const words = [
+    { text: 'я', startMs: 0, endMs: 200 },
+    { text: 'заробив', startMs: 250, endMs: 600 },
+    { text: 'перші', startMs: 650, endMs: 900 },
+    { text: 'гроші', startMs: 950, endMs: 1300 },
+    { text: 'вдома', startMs: 1350, endMs: 1700 },
+    { text: 'потім.', startMs: 3000, endMs: 3300 },
+    { text: 'кінець', startMs: 3350, endMs: 3600 }
+  ];
+
+  it('breaks lines at four words, at long pauses and after a full stop', () => {
+    expect(captionLines(words).map(line => line.length)).toEqual([4, 1, 1, 1]);
+  });
+
+  it('gives one cue per spoken word for karaoke, shifted past a prepended hook', () => {
+    const cues = captionCues(words, 'karaoke', {
+      offsetMs: 3000,
+      hookText: '  секрет   лікаря ',
+      hookDurationMs: 3000
+    });
+    expect(cues[0]).toEqual({
+      kind: 'hook',
+      startMs: 0,
+      endMs: 3000,
+      words: ['СЕКРЕТ ЛІКАРЯ'],
+      highlight: null
+    });
+    const captions = cues.filter(cue => cue.kind === 'caption');
+    expect(captions).toHaveLength(words.length);
+    expect(captions[1]).toMatchObject({
+      startMs: 3250,
+      endMs: 3650,
+      words: ['Я', 'ЗАРОБИВ', 'ПЕРШІ', 'ГРОШІ'],
+      highlight: 1
+    });
+    // The last word of a line holds a little, but never into the next line.
+    expect(captions[3]!.endMs).toBe(3000 + 1350);
+  });
+
+  it('gives one cue per line otherwise, and only the hook when captions are off', () => {
+    const classic = captionCues(words, 'classic');
+    expect(classic).toHaveLength(4);
+    expect(classic[0]).toMatchObject({
+      words: ['я', 'заробив', 'перші', 'гроші'],
+      highlight: null
+    });
+    expect(captionCues(words, 'none')).toEqual([]);
+    expect(captionCues(words, 'none', { hookText: 'хук' })).toEqual([
+      { kind: 'hook', startMs: 0, endMs: 3000, words: ['ХУК'], highlight: null }
+    ]);
+  });
+
+  it('cuts the output where the picture changes, merging gaps and stacking a hook on top', () => {
+    const cues = captionCues(words.slice(0, 2), 'classic', {
+      hookText: 'хук',
+      hookDurationMs: 100
+    });
+    const segments = captionSegments(cues, 5000);
+    expect(segments.map(segment => [segment.startMs, segment.endMs, segment.cues.length])).toEqual([
+      [0, 100, 2],
+      [100, 850, 1],
+      [850, 5000, 0]
+    ]);
+    expect(segments[0]!.cues[0]!.kind).toBe('hook');
+    expect(cuesAt(cues, 900)).toEqual([]);
+    expect(captionSegments([], 0)).toEqual([]);
+  });
+
+  it('moves and resizes captions as the timeline sets them', () => {
+    const spec = CAPTION_STYLES.karaoke;
+    expect(captionPlacement(spec, 1920, undefined)).toEqual({
+      fontSize: Math.round(1920 * spec.size),
+      bottom: Math.round(1920 * spec.bottom)
+    });
+    expect(captionPlacement(spec, 1920, { y: 0.2, scale: 0.5 })).toEqual({
+      fontSize: Math.round(1920 * spec.size * 0.5),
+      bottom: Math.round(1920 * 0.2)
+    });
+    // Off the frame or absurd sizes are pulled back.
+    const clamped = captionPlacement(spec, 1920, { y: -3, scale: 40 });
+    expect(clamped.fontSize).toBe(Math.round(1920 * spec.size * 2));
+    expect(clamped.bottom).toBeGreaterThan(clamped.fontSize);
+  });
+
+  it('writes a concat script that fills gaps with a clear picture and ends on one', () => {
+    const script = captionConcatScript([
+      { startMs: 500, endMs: 1500, frame: 0 },
+      { startMs: 1500, endMs: 2000, frame: 1 },
+      { startMs: 3000, endMs: 3000, frame: 2 }
+    ]);
+    expect(script.split('\n')).toEqual([
+      'ffconcat version 1.0',
+      "file 'blank.qoi'",
+      'duration 0.500',
+      "file 'c00000.qoi'",
+      'duration 1.000',
+      "file 'c00001.qoi'",
+      'duration 0.500',
+      "file 'blank.qoi'",
+      'duration 0.040',
+      "file 'blank.qoi'",
+      ''
+    ]);
+    expect(CAPTION_FRAME_FILE(12)).toBe('c00012.qoi');
+  });
+});
+
+/** A QOI decoder, from the format's specification, to check the encoder round-trips. */
+function decodeQoi(bytes: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = view.getUint32(4);
+  const height = view.getUint32(8);
+  const rgba = new Uint8Array(width * height * 4);
+  const index = new Uint8Array(256);
+  let [r, g, b, a] = [0, 0, 0, 255];
+  let p = 14;
+  let run = 0;
+  for (let at = 0; at < rgba.length; at += 4) {
+    if (run > 0) {
+      run -= 1;
+    } else {
+      const op = bytes[p++]!;
+      if (op === 0xfe) {
+        [r, g, b] = [bytes[p++]!, bytes[p++]!, bytes[p++]!];
+      } else if (op === 0xff) {
+        [r, g, b, a] = [bytes[p++]!, bytes[p++]!, bytes[p++]!, bytes[p++]!];
+      } else if ((op & 0xc0) === 0x00) {
+        const slot = op * 4;
+        [r, g, b, a] = [index[slot]!, index[slot + 1]!, index[slot + 2]!, index[slot + 3]!];
+      } else if ((op & 0xc0) === 0x40) {
+        r = (r + ((op >> 4) & 3) - 2) & 0xff;
+        g = (g + ((op >> 2) & 3) - 2) & 0xff;
+        b = (b + (op & 3) - 2) & 0xff;
+      } else if ((op & 0xc0) === 0x80) {
+        const next = bytes[p++]!;
+        const dg = (op & 0x3f) - 32;
+        r = (r + dg - 8 + ((next >> 4) & 0x0f)) & 0xff;
+        g = (g + dg) & 0xff;
+        b = (b + dg - 8 + (next & 0x0f)) & 0xff;
+      } else {
+        run = op & 0x3f;
+      }
+      const slot = ((r * 3 + g * 5 + b * 7 + a * 11) % 64) * 4;
+      index.set([r, g, b, a], slot);
+    }
+    rgba.set([r, g, b, a], at);
+  }
+  return { width, height, rgba };
+}
+
+describe('caption pictures', () => {
+  it('encodes QOI that decodes back to the same pixels', () => {
+    const width = 97;
+    const height = 41;
+    const rgba = new Uint8Array(width * height * 4);
+    // Clear background, a soft-edged bar, a gradient and noise: every QOI op gets used.
+    let seed = 7;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const at = (y * width + x) * 4;
+        if (y > 10 && y < 30) {
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          const noisy = x > 60;
+          rgba.set(
+            [
+              noisy ? seed & 0xff : x * 2,
+              noisy ? (seed >> 8) & 0xff : x * 2 + 1,
+              noisy ? (seed >> 16) & 0xff : 255 - x,
+              y === 11 || y === 29 ? 120 : 255
+            ],
+            at
+          );
+        }
+      }
+    }
+    const qoi = encodeQoi(width, height, rgba);
+    expect(String.fromCharCode(...qoi.subarray(0, 4))).toBe('qoif');
+    expect([...qoi.subarray(-8)]).toEqual([0, 0, 0, 0, 0, 0, 0, 1]);
+    const decoded = decodeQoi(qoi);
+    expect([decoded.width, decoded.height]).toEqual([width, height]);
+    expect(Buffer.from(decoded.rgba).equals(Buffer.from(rgba))).toBe(true);
+    // Mostly clear pictures are tiny: one byte per 62 clear pixels.
+    expect(encodeQoi(1080, 1920, new Uint8Array(1080 * 1920 * 4)).length).toBeLessThan(40_000);
+  });
+
+  it('refuses pictures of the wrong size', () => {
+    expect(() => encodeQoi(0, 1, new Uint8Array(0))).toThrow('QOI_SIZE');
+    expect(() => encodeQoi(2, 2, new Uint8Array(3))).toThrow('QOI_LENGTH');
+  });
+
+  it('checks a caption track before writing it', () => {
+    const frame = encodeQoi(2, 2, new Uint8Array(16));
+    expect(
+      captionsProblem({ frames: [frame], segments: [{ startMs: 0, endMs: 10, frame: 0 }] })
+    ).toBeNull();
+    expect(captionsProblem({ frames: [new Uint8Array(20)], segments: [] })).toBe(
+      'CAPTIONS_NOT_QOI'
+    );
+    expect(
+      captionsProblem({ frames: [frame], segments: [{ startMs: 0, endMs: 10, frame: 1 }] })
+    ).toBe('CAPTIONS_SEGMENT_INVALID');
+    expect(captionsProblem({ frames: [], segments: [{ startMs: 5, endMs: 1, frame: null }] })).toBe(
+      'CAPTIONS_SEGMENT_INVALID'
+    );
+  });
+
+  let dir: string | null = null;
+  afterEach(async () => {
+    if (dir) await removeTemporaryDirectory(dir);
+    dir = null;
+  });
+
+  it('writes the pictures it uses, a clear one and the script, or nothing without captions', async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'inserts-captions-'));
+    const frame = encodeQoi(4, 4, new Uint8Array(64).fill(200));
+    expect(
+      await writeCaptionStream(
+        dir,
+        { frames: [frame], segments: [{ startMs: 0, endMs: 9, frame: null }] },
+        4,
+        4
+      )
+    ).toBeNull();
+    const name = await writeCaptionStream(
+      dir,
+      {
+        frames: [frame, frame],
+        segments: [
+          { startMs: 0, endMs: 500, frame: 1 },
+          { startMs: 500, endMs: 900, frame: 1 }
+        ]
+      },
+      4,
+      4
+    );
+    expect(name).toBe('captions.ffconcat');
+    expect(await readFile(path.join(dir, 'c00001.qoi'))).toEqual(Buffer.from(frame));
+    await expect(stat(path.join(dir, 'c00000.qoi'))).rejects.toThrow();
+    expect((await readFile(path.join(dir, 'blank.qoi'))).subarray(0, 4).toString()).toBe('qoif');
+    await expect(
+      writeCaptionStream(
+        dir,
+        { frames: [new Uint8Array(30)], segments: [{ startMs: 0, endMs: 9, frame: 0 }] },
+        4,
+        4
+      )
+    ).rejects.toThrow('CAPTIONS_NOT_QOI');
+  });
+});
+
+describe('progress', () => {
+  it('reads FFmpeg -progress microseconds as a fraction', () => {
+    expect(progressFraction('out_time_us=5000000', 10_000)).toBe(0.5);
+    expect(progressFraction('out_time_ms=20000000', 10_000)).toBe(1);
+    expect(progressFraction('frame=10', 10_000)).toBeNull();
+  });
+});
+
+describe('journal of used clips', () => {
+  let dir: string | null = null;
+  afterEach(async () => {
+    if (dir) await removeTemporaryDirectory(dir);
+    dir = null;
+  });
+
+  it('appends, keeps the most recent and ignores a broken file', async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'inserts-journal-'));
+    const file = path.join(dir, 'inserts', 'journal.json');
+    expect(await readInsertsJournal(file)).toEqual([]);
+    await appendInsertsJournal([{ key: 'a/1.mp4', startMs: 0, endMs: 1000, usedAt: 1 }], file);
+    await appendInsertsJournal(
+      Array.from({ length: INSERTS_JOURNAL_LIMIT }, (_, i) => ({
+        key: `b/${i}.mp4`,
+        startMs: 0,
+        endMs: 1000,
+        usedAt: 2 + i
+      })),
+      file
+    );
+    const uses = await readInsertsJournal(file);
+    expect(uses).toHaveLength(INSERTS_JOURNAL_LIMIT);
+    expect(uses.some(use => use.key === 'a/1.mp4')).toBe(false);
+    await writeFile(file, '{not json');
+    expect(await readInsertsJournal(file)).toEqual([]);
+    expect(await readFile(file, 'utf8')).toBe('{not json');
+  });
+});
+
+describe('clip library scan', () => {
+  let dir: string | null = null;
+  afterEach(async () => {
+    if (dir) await removeTemporaryDirectory(dir);
+    dir = null;
+  });
+
+  it('reads folder and clip notes as hints and reuses known durations', async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'inserts-library-'));
+    const folder = path.join(dir, 'ліки');
+    await mkdir(folder);
+    const long = path.join(folder, 'long.mp4');
+    const hook = path.join(folder, 'hook.mp4');
+    await writeFile(long, 'not really a video');
+    await writeFile(hook, 'not really a video either');
+    await writeFile(path.join(folder, 'опис.txt'), 'аптека, таблетки\nбрати після 2 сек');
+    await writeFile(path.join(folder, 'long.txt'), 'можна по декілька разів');
+    // Durations already known, so no ffprobe runs: the scan trusts size + modification time.
+    const cacheFile = path.join(dir, 'durations.json');
+    const cache: Record<string, unknown> = {};
+    for (const [file, durationMs] of [
+      [long, 1_800_000],
+      [hook, 8000]
+    ] as const) {
+      const info = await stat(file);
+      cache[file] = { size: info.size, mtimeMs: info.mtimeMs, durationMs };
+    }
+    await writeFile(cacheFile, JSON.stringify(cache));
+
+    const library = await scanClipFolders(
+      [folder],
+      { notes: { [hook]: 'найкращий хук' } },
+      cacheFile
+    );
+    expect(library.folders).toEqual([
+      { name: 'ліки', description: 'аптека, таблетки брати після 2 сек' }
+    ]);
+    const byName = Object.fromEntries(library.clips.map(clip => [path.basename(clip.key), clip]));
+    expect(byName['long.mp4']).toMatchObject({
+      durationMs: 1_800_000,
+      hints: { startMs: 2000, reusable: true }
+    });
+    expect(byName['hook.mp4']).toMatchObject({ hints: { startMs: 2000, hook: true } });
+    expect(library.unreadable).toEqual([]);
+  });
+});

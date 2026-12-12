@@ -6130,3 +6130,17 @@ Undo (not advised: the three views fail for the analytics CLI again):
 `alter function private.catalog_creative_diagnostics_v1(jsonb) security invoker;`
 `revoke execute on function private.space_capacity_bytes(uuid) from wishly_analytics_ro;`
 `revoke execute on function private.catalog_video_r2_size_bucket(bigint) from wishly_analytics_ro;`
+
+## 20261231996000 — auto-inserts are paid in чарунки
+
+Widens `private.ai_credit_ledger_feature_check` and the feature list of
+`public.service_ai_credit_debit` with `'video_inserts'` (the body is otherwise the one of
+`20261223170000`). Adds `private.video_inserts_plans` (one row per paid job key, RLS forced, no
+grants) and four functions executable by `service_role` only:
+`public.service_video_inserts_plan_claim(uuid,text,integer)`,
+`public.service_video_inserts_plan_finish(text,jsonb)`,
+`public.service_video_inserts_plan_fail(uuid,text)` and
+`public.service_video_inserts_plan_release(uuid,text)`. No existing row is written. Undo: drop the
+four functions and the table, then re-run the debit body of `20261223170000` as
+`create or replace`. Leave the widened ledger check in place while any `video_inserts` row exists;
+narrowing it would fail on those rows.

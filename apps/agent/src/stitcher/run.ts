@@ -63,6 +63,8 @@ export interface RunOptions {
    * unaffected by anyone watching it live.
    */
   onLine?: (line: string) => void;
+  /** Diagnostics label for the shared budget; the stitcher's own runs leave it unset. */
+  toolId?: string;
   /** 072: already-scaled stall budget; `null` turns the check off. Test seam. */
   stallMs?: number | null;
   /** Test seams for the stall check: how often it looks, and how it reads CPU time. */
@@ -87,7 +89,7 @@ export function runTool(
     let lastActivity = Date.now();
 
     const child = spawnTracked(command, args, {
-      toolId: 'stitcher',
+      toolId: options.toolId ?? 'stitcher',
       ...(options.cwd ? { cwd: options.cwd } : {})
     });
 

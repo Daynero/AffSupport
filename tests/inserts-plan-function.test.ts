@@ -1,0 +1,256 @@
+import { describe, expect, it } from 'vitest';
+import { insertsJobPrice } from '@video-compressor/shared';
+import {
+  INSERTS_PLAN_MODEL,
+  insertsPlanCall,
+  parseInsertsPlanRequest,
+  planInsertsJob,
+  type InsertsJobRequest
+} from '../supabase/functions/inserts-plan/handler';
+import type { ClaudeClient, ClaudeRawResult } from '../supabase/functions/_shared/claude';
+import { TeamFunctionError } from '../supabase/functions/_shared/errors';
+
+const USER = '64900000-0000-4000-8000-000000000001';
+
+const body = {
+  folders: [{ name: 'гроші' }, { name: 'ліки', description: 'таблетки, аптека' }],
+  slots: [
+    { index: 0, phrase: 'я заробив перші гроші' },
+    { index: 1, phrase: 'лікар сказав пити воду' },
+    { index: 2, phrase: 'і от що сталося' }
+  ],
+  wish: 'гроші 70 ліки 30',
+  jobKey: 'job-00000001',
+  voiceoverMs: 40_000,
+  variations: 3,
+  expectedPrice: 4,
+  priceVersion: 'v1'
+};
+
+const answer = JSON.stringify({
+  slots: [
+    { index: 0, folder: 'Гроші', kind: 'theme' },
+    { index: 1, folder: 'ліки', kind: 'theme' },
+    { index: 2, folder: 'фантазія', kind: 'theme' }
+  ],
+  wish: [
+    { folder: 'гроші', share: 70 },
+    { folder: 'ліки', share: 30 }
+  ]
+});
+
+function model(reply: Partial<ClaudeRawResult> | Error) {
+  const calls: unknown[] = [];
+  const client: ClaudeClient = {
+    create: async request => {
+      calls.push(request);
+      if (reply instanceof Error) throw reply;
+      return {
+        stopReason: 'end_turn',
+        text: answer,
+        usage: { input: 900, output: 120, cacheRead: 0, cacheWrite: 0 },
+        ...reply
+      };
+    }
+  };
+  return { client, calls };
+}
+
+/** The four service functions and the debit, as the migration behaves; enough to follow the money. */
+function ledger(options: { refuse?: string } = {}) {
+  const jobs = new Map<string, { user: string; state: string; plan?: unknown; price: number }>();
+  const debits = new Map<string, number>();
+  const calls: string[] = [];
+  let balance = 100;
+  const rpc = async (name: string, args: Record<string, unknown>) => {
+    calls.push(name);
+    const key = String(args.p_op_key);
+    switch (name) {
+      case 'service_video_inserts_plan_claim': {
+        const row = jobs.get(key);
+        if (!row) {
+          jobs.set(key, {
+            user: String(args.p_user),
+            state: 'running',
+            price: Number(args.p_price)
+          });
+          return { data: { state: 'claimed' }, error: null };
+        }
+        if (row.user !== args.p_user) return { data: null, error: { message: 'KEY_REUSED' } };
+        if (row.state === 'done') return { data: { state: 'done', plan: row.plan }, error: null };
+        return { data: { state: row.state === 'running' ? 'running' : 'spent' }, error: null };
+      }
+      case 'service_ai_credit_debit': {
+        if (options.refuse)
+          return {
+            data: null,
+            error: { code: 'PT409', message: options.refuse, details: '{"needed":4,"available":1}' }
+          };
+        if (debits.has(key)) return { data: { replayed: true, credits: null }, error: null };
+        debits.set(key, Number(args.p_amount));
+        balance -= Number(args.p_amount);
+        return { data: { replayed: false, credits: { available: balance } }, error: null };
+      }
+      case 'service_video_inserts_plan_finish':
+        jobs.set(key, { ...jobs.get(key)!, state: 'done', plan: args.p_plan });
+        return { data: null, error: null };
+      case 'service_video_inserts_plan_fail':
+        jobs.set(key, { ...jobs.get(key)!, state: 'failed' });
+        balance += debits.get(key) ?? 0;
+        return { data: { available: balance }, error: null };
+      case 'service_video_inserts_plan_release':
+        if (!debits.has(key)) jobs.delete(key);
+        return { data: null, error: null };
+      default:
+        return { data: null, error: null };
+    }
+  };
+  return { rpc, calls, balance: () => balance, jobs };
+}
+
+const job = (overrides: Record<string, unknown> = {}): InsertsJobRequest =>
+  parseInsertsPlanRequest({ ...body, ...overrides });
+
+async function code(promise: Promise<unknown>): Promise<string> {
+  return promise.then(
+    () => 'ok',
+    (error: unknown) => (error instanceof TeamFunctionError ? error.code : String(error))
+  );
+}
+
+describe('auto-inserts price', () => {
+  it('charges a credit per started voiceover minute and one per variation', () => {
+    expect(insertsJobPrice(40_000, 3)).toBe(4);
+    expect(insertsJobPrice(60_000, 1)).toBe(2);
+    expect(insertsJobPrice(61_000, 2)).toBe(4);
+    expect(insertsJobPrice(0, 1)).toBeNull();
+    expect(insertsJobPrice(30_000, 0)).toBeNull();
+    expect(insertsJobPrice(30_000, 21)).toBeNull();
+  });
+});
+
+describe('inserts-plan request', () => {
+  it('bounds and cleans what the caller sent', () => {
+    const parsed = parseInsertsPlanRequest({
+      ...body,
+      folders: [{ name: '  гроші ' }, { name: 'гроші' }, { name: '' }, 'junk'],
+      slots: [{ index: 0, phrase: 'x'.repeat(5000) }, { index: 0 }, { index: -1 }, { index: 1.5 }],
+      wish: '  еротика   70 ',
+      extra: 'ignored'
+    });
+    expect(parsed.plan.folders).toEqual([{ name: 'гроші' }]);
+    expect(parsed.plan.slots).toHaveLength(1);
+    expect(parsed.plan.slots[0]!.phrase.length).toBeLessThanOrEqual(400);
+    expect(parsed.plan.wish).toBe('еротика 70');
+    expect(parsed.jobKey).toBe('job-00000001');
+  });
+
+  it('refuses a request with no folders, no slots, no job key or an impossible job', () => {
+    for (const bad of [
+      { folders: [] },
+      { slots: [] },
+      { jobKey: 'short' },
+      { voiceoverMs: -1 },
+      { variations: 50 }
+    ]) {
+      expect(() => parseInsertsPlanRequest({ ...body, ...bad })).toThrow(TeamFunctionError);
+    }
+    expect(() => parseInsertsPlanRequest(null)).toThrow(TeamFunctionError);
+  });
+
+  it('asks the shared Haiku client for strict JSON at low effort', () => {
+    const call = insertsPlanCall(job().plan);
+    expect(call.model).toBe(INSERTS_PLAN_MODEL);
+    expect(INSERTS_PLAN_MODEL).toBe('claude-haiku-5-5');
+    expect(call.effort).toBe('low');
+    expect(call.schema).toHaveProperty('type', 'object');
+  });
+});
+
+describe('inserts-plan paid in чарунки', () => {
+  it('charges the shown price once and returns only listed folders and requested slots', async () => {
+    const { client, calls } = model({});
+    const money = ledger();
+    const result = await planInsertsJob(job(), { userId: USER, serviceRpc: money.rpc, client });
+    expect(calls).toHaveLength(1);
+    expect(result.price).toBe(4);
+    expect(money.balance()).toBe(96);
+    expect(result.plan.slots).toEqual([
+      { index: 0, folder: 'гроші', kind: 'theme' },
+      { index: 1, folder: 'ліки', kind: 'theme' },
+      { index: 2, folder: '', kind: 'fill' }
+    ]);
+    expect(result.plan.wish).toHaveLength(2);
+    expect(money.calls).toContain('service_ai_credit_settle');
+  });
+
+  it('gives the kept plan back for free on a replay of the same job key', async () => {
+    const { client, calls } = model({});
+    const money = ledger();
+    await planInsertsJob(job(), { userId: USER, serviceRpc: money.rpc, client });
+    const again = await planInsertsJob(job(), { userId: USER, serviceRpc: money.rpc, client });
+    expect(again).toMatchObject({ price: 0, reused: true });
+    expect(calls).toHaveLength(1);
+    expect(money.balance()).toBe(96);
+  });
+
+  it('refuses a stale label, an old client and a missing model before charging', async () => {
+    const money = ledger();
+    const { client } = model({});
+    const deps = { userId: USER, serviceRpc: money.rpc, client };
+    expect(await code(planInsertsJob(job({ expectedPrice: 3 }), deps))).toBe('PRICE_CHANGED');
+    expect(await code(planInsertsJob(job({ priceVersion: 'v0' }), deps))).toBe('PRICE_CHANGED');
+    expect(await code(planInsertsJob(job({ expectedPrice: undefined }), deps))).toBe(
+      'CLIENT_UPGRADE'
+    );
+    expect(await code(planInsertsJob(job(), { ...deps, client: null }))).toBe('MODEL_UNAVAILABLE');
+    expect(money.calls).toEqual([]);
+  });
+
+  it('keeps the key free when there are not enough credits', async () => {
+    const money = ledger({ refuse: 'INSUFFICIENT_CREDITS' });
+    const { client, calls } = model({});
+    const error = await planInsertsJob(job(), {
+      userId: USER,
+      serviceRpc: money.rpc,
+      client
+    }).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'INSUFFICIENT_CREDITS', details: { price: 4, needed: 4 } });
+    expect(calls).toHaveLength(0);
+    expect(money.calls).toContain('service_video_inserts_plan_release');
+    expect(money.jobs.size).toBe(0);
+  });
+
+  it('gives the money back and spends the key when the model fails', async () => {
+    for (const [reply, expected] of [
+      [{ stopReason: 'refusal', text: null }, 'MODEL_OUTPUT_REJECTED'],
+      [{ stopReason: 'max_tokens', text: '{' }, 'MODEL_OUTPUT_REJECTED'],
+      [{ text: 'not json' }, 'MODEL_OUTPUT_REJECTED'],
+      [new Error('network'), 'MODEL_UNAVAILABLE']
+    ] as const) {
+      const money = ledger();
+      const { client } = model(reply as Partial<ClaudeRawResult> | Error);
+      const deps = { userId: USER, serviceRpc: money.rpc, client };
+      expect(await code(planInsertsJob(job(), deps))).toBe(expected);
+      expect(money.balance()).toBe(100);
+      // The refunded key cannot run again for free.
+      expect(await code(planInsertsJob(job(), deps))).toBe('KEY_REUSED');
+    }
+  });
+
+  it('tells a second request for a running key to ask again', async () => {
+    const money = ledger();
+    await money.rpc('service_video_inserts_plan_claim', {
+      p_user: USER,
+      p_op_key: 'video_inserts:job-00000001',
+      p_price: 4
+    });
+    const { client } = model({});
+    const error = await planInsertsJob(job(), {
+      userId: USER,
+      serviceRpc: money.rpc,
+      client
+    }).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'IDEMPOTENCY_CONFLICT', retryable: true });
+  });
+});
