@@ -1,6 +1,6 @@
 # catalog.video_work_unfinished
 
-Рівень 2 · restitch · WATCHDOG C08 · міграція 20261231924000
+Рівень 2 · restitch · WATCHDOG C08 · міграція 20261231924000, 996950, 996970
 
 ## Що означає
 
@@ -14,10 +14,22 @@
   Суб'єкт — живий каталог; набір без каталогу — `space:<id>`. Каталоги в кошику не входять.
   Прострочена legacy-черга перезашивки — це `catalog.agent_work_waiting`.
 
+Набори, запити відео раунду і заміни робить комп'ютер: їх видно лише поки він онлайн (claim або probe
+за 30 хв); коли він вимкнений чи спить, вади нема (996970). R2-копії — робота сервера, їх видно завжди.
+
+Простори Google Drive (`storage_backend = drive`) заморожені (рішення власника 05.12) і сюди не
+потрапляють (996950): знахідки, відкриті для їхніх суб'єктів, самі закриваються на наступному проході.
+
 Із прибирачем раундів (931000) набір і запит відео раунду, що ще в межах його вікна, не кажуться.
+
+Google-простори (`storage_backend = drive`) жодна перевірка не обслуговує: рядки з їхнім `team_id` відсікає
+`private.vady_apply` (20261231996985), знахідки, відкриті для них, самі закриваються на наступному проході.
 
 ## code_locations
 
+- `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
+- `supabase/migrations/20261231996970_vady_only_what_we_can_fix.sql` — `private.vady_check_catalog_video_work_unfinished` (остання версія), `private.vady_agent_online`
+- `supabase/migrations/20261231996950_vady_drive_spaces_frozen.sql` — `private.vady_drive_space`
 - `supabase/migrations/20261231929700_vady_thresholds_under_self_healing.sql` — вікно самолікування
 - `supabase/migrations/20261231924000_vady_checks_catalog_video_and_agent.sql` — `private.vady_check_catalog_video_work_unfinished`
 - `supabase/migrations/20261207168000_catalog_video_sets.sql` — набори відео
