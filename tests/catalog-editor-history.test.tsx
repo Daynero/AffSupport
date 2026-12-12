@@ -226,6 +226,38 @@ it('says a kept video was kept because its publication is on hold', async () => 
   expect(reason.textContent).not.toContain('still being prepared');
 });
 
+it('says a scheduled round that kept the video because nothing changed, calmly', async () => {
+  const load = vi.fn().mockResolvedValue([
+    {
+      ...attempt('partial', '2026-12-12T10:00:00Z'),
+      deliveryVerifiedAt: '2026-12-12T10:01:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: {
+        productIds: true,
+        videoReplaced: false,
+        videoKeptReason: 'RESTITCH_UNCHANGED'
+      }
+    },
+    {
+      ...attempt('partial', '2026-12-11T10:00:00Z'),
+      attemptId: 'attempt-recent',
+      deliveryVerifiedAt: '2026-12-11T10:01:00Z',
+      profileSnapshot: { ...profile, restitch: true },
+      actualChanges: {
+        productIds: true,
+        videoReplaced: false,
+        videoKeptReason: 'RESTITCH_INTERVAL'
+      }
+    }
+  ]);
+  render(<CatalogStatusDetails teamId="team" catalogId="catalog" load={load} onClose={vi.fn()} />);
+  const unchanged = await screen.findByText(/The video is unchanged/);
+  expect(unchanged.textContent).toContain('nothing to re-stitch');
+  expect(screen.getByText(/updated recently/)).toBeTruthy();
+  expect(screen.queryByText(/still being prepared/)).toBeNull();
+  expect(screen.queryByText(/computer/)).toBeNull();
+});
+
 it('says a video was not updated because the computer did not answer, with the date', async () => {
   // Production 2026-12-10 (space ec7bc82c): the history read «Sheet updated» for two days while
   // the computer that makes the videos was gone.

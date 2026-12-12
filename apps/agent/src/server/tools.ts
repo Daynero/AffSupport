@@ -24,6 +24,9 @@ import type { LandingPreviewCatalog } from '../landing-preview/catalog.js';
 import { registerLandingPreviewRoutes } from '../landing-preview/routes.js';
 import { registerMediaActionRoutes } from '../media-actions/routes.js';
 import type { MediaActionQueue } from '../media-actions/queue.js';
+import { NativeActivity } from '../native-activity/activity.js';
+import { FinderTranscriptions } from '../native-activity/finder-transcriptions.js';
+import { registerNativeActivityRoutes } from '../native-activity/routes.js';
 import type { TranscriptionQueue } from '../queue/transcription-queue.js';
 import type { TeamOperationEvent } from '../team-bridge/events.js';
 import type { TeamDownloadBridge } from '../team-bridge/download.js';
@@ -133,6 +136,12 @@ export interface ToolModulesDeps {
     inserts?: Omit<InsertsRoutesDeps, 'acceptingNewTasks'>;
     events: EventChannel<TeamOperationEvent>;
   };
+  /**
+   * Whether the account may start an entitled Finder action (compression, transcription);
+   * true when entitlement is not enforced. Asked where Finder work starts, never on the feed.
+   * Absent, nothing is gated — as for a host without entitlement.
+   */
+  finderWorkEntitled?: () => boolean;
 }
 
 /**
@@ -145,6 +154,15 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
   let trimUploadBusy = () => false;
   const { stitcher } = deps;
   const directoryIntake = new DirectoryIntake();
+  // The file-manager bridge spans three tools, so it is assembled here where all three are
+  // in hand, and its routes ride on the media-actions module that has always owned
+  // `/native/` file actions.
+  const finderTranscriptions = new FinderTranscriptions(transcription.queue);
+  const nativeActivity = new NativeActivity({
+    mediaActions,
+    compressor: compressor.queue,
+    transcriptions: finderTranscriptions
+  });
   /** Everything the team bridge runs on this computer, except the background worker's asking. */
   const teamWorkActive = () =>
     teamWorkspace.preview.busy() ||
@@ -183,13 +201,20 @@ export function createToolModules(deps: ToolModulesDeps): ToolModule[] {
     {
       id: 'media-actions',
       lifecycle: MEDIA_ACTION_LIFECYCLE,
-      register: (app, ctx) =>
+      register: (app, ctx) => {
         registerMediaActionRoutes(app, {
           mediaActions,
           acceptingNewTasks: ctx.acceptingNewTasks,
-          compressorState: () => compressor.queue.state()
-        }),
-      busy: () => mediaActions.workActive(),
+          compressorState: () => compressor.queue.state(),
+          onConversionsAccepted: jobs => nativeActivity.trackMediaActions(jobs)
+        });
+        registerNativeActivityRoutes(app, {
+          activity: nativeActivity,
+          acceptingNewTasks: ctx.acceptingNewTasks,
+          entitled: deps.finderWorkEntitled
+        });
+      },
+      busy: () => mediaActions.workActive() || nativeActivity.busy(),
       cancel: id => mediaActions.cancel(id),
       cancelAll: () => mediaActions.cancelAll(),
       shutdown: () => mediaActions.shutdown()

@@ -1,0 +1,16 @@
+/*
+ * The activity widget's stylesheet entry (Finder widget) — `widget.html` loads this and nothing else.
+ *
+ * Not `styles/index.css`: that is the application's whole cascade, the largest file the
+ * product ships, and the widget opens inside a menu-bar window that is created on demand.
+ * It keeps the same order of authority on a smaller ladder: the reset lowest, the token layer
+ * unlayered above everything (it is the only file allowed to spell a value), and the widget's
+ * own sheets in `soty`, exactly where the application loads them.
+ */
+@layer base, soty;
+
+@import 'tailwindcss/preflight.css' layer(base);
+@import '../styles/tokens.css';
+@import '../styles/base.css' layer(soty);
+@import '../styles/hex-glyph.css' layer(soty);
+@import '../styles/widget.css' layer(soty);

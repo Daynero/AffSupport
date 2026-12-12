@@ -12,6 +12,7 @@ import { CATALOG_IMAGE_COLUMN, catalogVideoColumnIndices } from '../_shared/cata
 import {
   PRODUCT_CATALOG_TEMPLATE,
   PRODUCT_COUNT_MAX,
+  catalogGrownRowCreatives,
   type Cell
 } from '../_shared/product-catalog.ts';
 import { isRecord } from '../_shared/validation.ts';
@@ -39,10 +40,11 @@ export interface CatalogFeedUpdater {
   /**
    * Valerii, 2026-12-08: the video cells of a round that swaps every segment (video creative) of
    * an R2 catalog to its fresh re-stitches (null: no swap, the round keeps the current path).
-   * Each segment's rows take its new links in turn (a catalog of one creative that grows: the
-   * rows the round adds too); `creativeLinks[k]` is segment k's own record
-   * in the layout; `swapId` is what begin_write and complete take as the swapped copy. All
-   * segments or none: anything off refuses the swap whole.
+   * Each segment's rows take its new links in turn, the rows the round adds too
+   * (20261231991000: they go to the creatives in turn, `catalogGrownRowCreatives`). The cells
+   * come in the order the round makes its rows: the rows the catalog has, then the added ones.
+   * `creativeLinks[k]` is segment k's own record in the layout; `swapId` is what begin_write and
+   * complete take as the swapped copy. All segments or none: anything off refuses the swap whole.
    */
   slotCells?(
     item: ClaimedCatalog,
@@ -252,11 +254,10 @@ export function createCatalogFeedUpdater(deps: {
       const offer = parseSlotSwap(result.data);
       if (!offer) return refuse('offer');
       const layout = item.creatives;
-      // 20261231840000: a catalog of one creative may grow in the same round; the rows it adds
-      // take the new variations in turn. Several creatives never grow (the round refuses it).
+      // 20261231840000, 20261231991000: a catalog may grow in the same round; the rows it adds
+      // take their creative's new variations in turn.
       const creatives = layout?.creatives.length ?? 1;
-      if (count < item.productCount || (count > item.productCount && creatives > 1))
-        return refuse('growth');
+      if (count < item.productCount) return refuse('growth');
       if (layout?.kind === 'image') return refuse('image');
       if (offer.segments.length !== creatives) return refuse('segments');
       if (layout && layout.rowCreatives.length !== item.productCount) return refuse('rows');
@@ -265,9 +266,12 @@ export function createCatalogFeedUpdater(deps: {
         return refuse('creative');
       const seen = offer.segments.map(() => 0);
       const cells: string[] = [];
+      // An added row belongs to the creative the round's grown layout gives it.
+      const rowCreatives = layout
+        ? catalogGrownRowCreatives(layout.rowCreatives, creatives, count)
+        : null;
       for (let index = 0; index < count; index++) {
-        // An added row belongs to the last creative, as the round's grown layout says.
-        const k = layout ? (layout.rowCreatives[index] ?? creatives - 1) : 0;
+        const k = rowCreatives ? rowCreatives[index]! : 0;
         const segment = offer.segments[k];
         if (!segment) return refuse('row');
         cells.push(segment.urls[seen[k]!++ % segment.urls.length]!);
@@ -282,7 +286,8 @@ export function createCatalogFeedUpdater(deps: {
     async creativeCells(item, count) {
       const layout = item.creatives;
       if (!layout || (layout.kind === 'video' && layout.creatives.length < 2)) return null;
-      // Several videos never grow: the round refuses it (MULTI_CREATIVE_UNSUPPORTED).
+      // Several videos grow only in the round that swaps in their re-stitches (slotCells): here
+      // an added row would have no video of its creative (MULTI_CREATIVE_UNSUPPORTED).
       if (layout.kind === 'video' && count !== item.productCount) return null;
       const feed = feedOf(item);
       const rows = await readCatalogFeedCells(deps.store, feed.feedId, deps.signal);

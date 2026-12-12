@@ -3223,7 +3223,9 @@ export const teamApi = {
             // The server's own keys begin with "_": they outlive the worker's summary.
             if (
               changes._videoKeptReason === 'PUBLICATION_HELD' ||
-              changes._videoKeptReason === 'COMPUTER_SILENT'
+              changes._videoKeptReason === 'COMPUTER_SILENT' ||
+              changes._videoKeptReason === 'RESTITCH_UNCHANGED' ||
+              changes._videoKeptReason === 'RESTITCH_INTERVAL'
             )
               parsed.videoKeptReason = changes._videoKeptReason;
             if (

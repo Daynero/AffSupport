@@ -5759,6 +5759,163 @@ production's body was not readable from the read-only role). Undo: put back the 
 again invisible in the manager. The web reads the held row as it reads any timeless row; an older
 web shows nothing for it.
 
+## 20261231990000 — a scheduled round of an R2 catalog re-stitches as a person's round does
+
+Applies after 20261231880000 (hotfix) and 20261231931000..20261231934700
+(fix/catalog-round-sweeper); it stops with `MIGRATION_ORDER` without them. Adds one nullable
+column, `private.space_catalog_variant_sets.round_kept_at`, and twelve functions:
+`private.catalog_r2_round_awaits_sets(uuid)`, `catalog_r2_round_beat(uuid)`,
+`catalog_r2_round_member(uuid)`, `catalog_r2_round_computer_seen(uuid)`,
+`catalog_r2_round_set_verdict(uuid)`, `cancel_catalog_r2_round_sets(uuid)`,
+`catalog_r2_round_set_kept(uuid)`, `defer_catalog_r2_round(uuid,text,timestamptz,boolean)`,
+`defer_catalog_r2_round_videos(integer)`, `note_catalog_r2_round_video_kept(uuid)`,
+`open_catalog_r2_round_sets(uuid)`, `note_held_catalog_r2_rounds()`. Patches one anchored fragment
+in each of ten functions; every added fragment carries the mark `20261231990000`:
+
+- `private.catalog_r2_round_sets_wanted(uuid)` and `private.catalog_r2_spare_takes_video(uuid)`:
+  the line `and attempt.trigger_kind in ('manual', 'retry')` is gone (in the first, the lines about
+  `_videoDeferredAt` and a held policy stand in its place);
+- `private.catalog_r2_round_actor(uuid)`: the two-hour silence limit after the `private.can` line;
+- `private.claim_catalog_updater_items(text,integer,integer)`: the line
+  `and not private.catalog_r2_round_awaits_sets(item.catalog_material_id)`;
+- `private.close_catalog_r2_round_sets()`: a set whose round is over is passed over while
+  `catalog_r2_round_set_kept` says so;
+- `private.defer_catalog_round_videos(integer)`: the guarded call of
+  `defer_catalog_r2_round_videos` before `return done;`;
+- `private.queue_catalog_r2_round_sets(uuid)`: the call of `note_catalog_r2_round_video_kept`;
+- `public.service_claim_catalog_updater_items(text,integer,integer)`: the statement
+  `select private.note_held_catalog_r2_rounds();`;
+- `public.service_open_catalog_updater_rounds()`: the call of `open_catalog_r2_round_sets`;
+- `private.catalog_video_kept_note(uuid,uuid)`: the R2 alternative inside the `coalesce`.
+
+It may be applied again at any time, also after 20261231991000–20261231995000: none of them
+redefines a function it creates.
+
+Undo, in this order (the reverse of the dependencies), after 20261231995000..20261231991000 are
+undone: in each of the ten functions put the original fragment back and run the body as
+`create or replace` — for the two predicates restore
+`and attempt.trigger_kind in ('manual', 'retry')` in place of the marked lines; in
+`close_catalog_r2_round_sets` the condition is again
+`or private.catalog_open_round_started_at(variant_set.round_catalog_id) is null)`; for the other
+seven delete the marked lines (in `catalog_video_kept_note` the `coalesce` ends again with
+`where n.attempt_id = a.attempt_id), false) then`). Then drop the twelve functions. The column may
+stay (nothing else reads it); a set left with `round_kept_at` and no round open is cancelled by
+the next pass of 20261231880000. Not advised: a scheduled round of an R2 catalog with a
+publication policy then keeps its video on every run («partial», `videoReplaced = false`), as
+before. The keys `_videoDeferredAt`, `_videoKeptReason` and `_computerSeenAt` already written to
+`team_catalog_update_attempts.actual_changes` stay and are read as before by
+`catalog_video_kept_note`.
+
+## 20261231991000 — an R2 catalog of several video creatives adds products with its re-stitches
+
+Applies after 20261231990000; it stops with `MIGRATION_ORDER` without it. Adds
+`private.catalog_grows_several_creatives(uuid,boolean)` and
+`private.claimed_catalog_r2_round_grows(uuid,boolean)`; redefines nothing. Turns `grow_products` off in the
+profiles of R2 catalogs of several videos whose re-stitching is off (a data change: no round could
+serve that flag). Patches anchored fragments, each marked `20261231991000`:
+
+- `public.patch_team_catalog_update_profile(uuid,uuid,bigint,jsonb)`, two fragments: the refusal of
+  `growProducts` for several creatives (now only when `catalog_grows_several_creatives` says no),
+  and the `grow_products = …` line of the update (off when re-stitching goes off);
+- `private.catalog_r2_round_sets_wanted(uuid)`: the one-creative limit of 20261231840000 is gone;
+- `public.service_claim_catalog_updater_items(text,integer,integer)`: the `grow_products` column
+  goes through `claimed_catalog_r2_round_grows`.
+
+Undo, in this order: turn «add products» off where the old rule forbids it
+(`update public.team_catalog_update_profiles set grow_products = false where grow_products and private.catalog_multi_creative_kind(catalog_material_id) is not null;`),
+put the four original fragments back and run each body as `create or replace` (in the profile
+function `or p_patch->'growProducts' = 'true'::jsonb` ends the first line again and the update line
+is the single `grow_products = coalesce((p_patch ->> 'growProducts')::boolean, profile.grow_products),`;
+in `catalog_r2_round_sets_wanted` the two lines of 20261231840000 come back:
+`and (not coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products, false)`
+`or (select count(*) from private.catalog_r2_round_segments(p_catalog)) = 1))`; in the claim the
+column is again the bare
+`coalesce((attempt.profile_snapshot ->> 'growProducts')::boolean, profile.grow_products),`), then
+drop the two added functions. The catalog-updater edge
+of the same commit must go back first or with it: alone it would only refuse to grow such a
+catalog (MULTI_CREATIVE_UNSUPPORTED), as before. Products already added stay; their catalogs read
+as blocks of creatives as before. The flags turned off by the data change are not turned back on:
+which ones were on is not recorded, and the old rule forbade them anyway.
+
+## 20261231992000 — a scheduled round of an R2 catalog is written although its re-stitch failed
+
+Applies after 20261231990000; it stops with `MIGRATION_ORDER` without it. Adds
+`private.defer_failed_catalog_r2_round(uuid,text)` and patches one anchored fragment of
+`private.close_catalog_r2_round_sets()`, marked `20261231992000`: the branch for a round the
+schedule opened, before the branch that ends the round `failed`.
+
+Undo: in `close_catalog_r2_round_sets` delete the marked branch so that the condition starts again
+with `if v_failed and v_attempt is not null` followed by the `started_at` comparison, run the body
+as `create or replace`, then drop the added function. A scheduled round whose own set has a
+variation out of tries then ends `failed` again, at every slot. The key `_restitchFailedAt`
+already written to `actual_changes` stays; only 20261231994000 reads it.
+
+## 20261231993000 — the re-stitches an R2 catalog no longer uses go to the trash
+
+Applies after 20261231830000; it stops with `MIGRATION_ORDER` without it. Adds
+`private.trash_catalog_variant_set_outputs(uuid)`,
+`private.try_trash_catalog_variant_set_outputs(uuid)`, the trigger function
+`private.space_catalog_variant_set_left()` with the trigger
+`space_catalog_variant_sets_left_trash` on `private.space_catalog_variant_sets`, and patches one
+anchored fragment of `private.space_catalog_variant_finalized(uuid,uuid)`, marked `20261231993000`.
+For a cancelled set a round asked for, the trash function first gives up the round's claim on the
+public copies of what the set made (rows of `private.catalog_video_r2_uses`, unless a swap being
+written lists the video); a copy nobody uses then retires after its grace window, by the trigger
+that table always had.
+
+Undo: `drop trigger space_catalog_variant_sets_left_trash on private.space_catalog_variant_sets;`,
+delete the marked lines from `space_catalog_variant_finalized` and run its body as
+`create or replace`, then drop the three functions. Replaced and cancelled re-stitches then stay
+as files of the space again, and a cancelled set's claims on public copies stay until the
+catalog's next swap, as before. No file is deleted by this migration, so nothing has to be brought
+back: a file it moved is in the trash of its space and can be restored there for 30 days
+(`lifecycle = 'trashed'`, the ordinary trash). The public copies it released belonged to videos no
+table was ever given: a cancelled set is not written.
+
+## 20261231994000 — a scheduled round re-stitches at most once in 24 hours, and only on a change
+
+Applies after 20261231991000 and 20261231992000; it stops with `MIGRATION_ORDER` without them.
+Adds the column `private.catalog_video_r2_config.scheduled_restitch_interval`
+(`interval not null default '24 hours'`), the partial index
+`public.team_catalog_update_attempts_restitched`, and six functions:
+`private.catalog_scheduled_restitch_interval()`, `catalog_restitch_basis(uuid)`,
+`catalog_last_restitch(uuid,timestamptz)`, `scheduled_restitch_stays(uuid,text)`,
+`settle_catalog_restitch(uuid)`, `settle_scheduled_catalog_restitches()`. Patches one anchored
+fragment in each of three functions, marked `20261231994000`:
+
+- `private.queue_catalog_r2_round_sets(uuid)`: the guarded call of `settle_catalog_restitch` after
+  the first line;
+- `private.catalog_r2_spare_takes_video(uuid)`: not a scheduled round with `_videoDeferredAt`;
+- `public.service_claim_catalog_updater_items(text,integer,integer)`: the statement
+  `select private.settle_scheduled_catalog_restitches();` before the held note of 20261231990000.
+
+To change the interval no rollback is needed:
+`update private.catalog_video_r2_config set scheduled_restitch_interval = interval '12 hours' where singleton;`
+(`interval '0'` lifts rule (a); rule (b), «nothing changed», stays).
+
+Undo: delete the marked lines from the three functions and run each body as `create or replace`,
+drop the six functions and the index. The column may stay. Scheduled rounds then re-stitch at
+every slot again (20261231990000). The keys `_restitchBasis`, and `_videoKeptReason` with
+`RESTITCH_INTERVAL` or `RESTITCH_UNCHANGED`, already written to `actual_changes` stay and are read
+by nothing else.
+
+## 20261231995000 — a person's re-stitches first; the safety net and the computer of a scheduled round
+
+Applies after 20261231990000; it stops with `MIGRATION_ORDER` without it. Adds the partial index
+`public.team_catalog_update_attempts_by_hand` and patches one anchored fragment in each of three
+functions, marked `20261231995000`:
+
+- `public.service_claim_space_catalog_variant(uuid,uuid,bytea,integer)`: the `order by` of the
+  pick (a person's round before the schedule's);
+- `private.recovery_safety_net()`: the line
+  `and not private.catalog_r2_round_awaits_sets(i.catalog_material_id)` in the second probe;
+- `private.catalog_r2_round_actor(uuid)`: one key of the `order by` before the first.
+
+Undo: in the claim the pick is ordered again by the single line
+`order by s2.round_catalog_id is not null, s2.created_at, s2.id, v2.ordinal -- 20261231830000: creations first`;
+delete the marked lines from the other two; run each body as `create or replace`; drop the index.
+Independent of the other migrations of this group except 20261231990000.
+
 ## 20261231971000 — a quick catalog stopped for silence is shown as made once its creation finishes
 
 Adds `private.settle_late_registered_quick_rows(uuid)`, the trigger
@@ -5780,7 +5937,201 @@ rows and changes no other function. Undo:
 `drop function public.get_launch_draft_other_writers(uuid,uuid,text);`. A web build that calls it
 treats a missing function as «no one else» and keeps saving, without the one-line field note.
 
-## 20261231990000 — auto-inserts are paid in чарунки
+## 20261231920000 — Vady: the detector's tables, its pass, statuses and read-only views
+
+Adds `private.vady_classes`, `public.vady_findings`, `public.vady_finding_subjects`,
+`private.vady_events`, `private.vady_runs`, `private.vady_settings` (all under forced row security,
+no policy, no grant), the functions `private.vady_fingerprint`, `vady_apply`, `vady_heal_class`,
+`vady_run_checks`, `vady_mark_notified`, `vady_set_status`, the view
+`private.vady_pending_notifications` and the SELECT-only views `public.analytics_vady_findings`,
+`_finding_subjects`, `_events`, `_runs`, `_classes` (granted to `wishly_analytics_ro` alone). Nothing
+that existed is changed and no product code reads any of it, so there is nothing to undo for the
+product. To stop the detector, unschedule the two jobs of 20261231921000; the tables may stay.
+Removing it altogether (only after 20261231922000 and 20261231921000 are undone): drop the five
+`analytics_vady_*` views, `private.vady_pending_notifications`, the six functions, then the tables
+`vady_finding_subjects`, `vady_events`, `vady_findings`, `vady_runs`, `vady_settings`,
+`vady_classes` in that order. Findings, statuses and the journal are lost with them; the
+attachment-cleanup inventory (`private.task_cleanup_coverage_verified()`) stays true either way.
+
+## 20261231921000 — Vady: the heartbeat and the two scheduled jobs
+
+Adds `private.vady_heartbeat()` and schedules `soty-vady-checks` (every 5 minutes,
+`private.vady_run_checks()` under a 30 s statement timeout) and `soty-vady-heartbeat` (every 15
+minutes). Undo: `select cron.unschedule('soty-vady-checks'); select cron.unschedule('soty-vady-heartbeat');`
+then `drop function private.vady_heartbeat();`. With the jobs gone nothing writes to the Vady
+tables; what they hold stays readable. A pass that is running when its job is unscheduled ends on
+its own within its timeout.
+
+## 20261231922000 — Vady: the class catalog.r2_reconciliation_stuck
+
+Adds `private.vady_check_catalog_r2_reconciliation_stuck()` (reads
+`team_catalog_updater_items`, `teams`, `catalog_update_reconciliations`, `team_product_catalogs`,
+`team_catalog_update_attempts`; writes nothing) and its row in `private.vady_classes`. To silence
+the class without removing it: `update private.vady_classes set enabled = false where class =
+'catalog.r2_reconciliation_stuck';` — its open finding stays as it was. Undo: delete the class's
+findings (`delete from public.vady_findings where class = 'catalog.r2_reconciliation_stuck';`),
+then the row in `private.vady_classes`, then drop the function. No catalog, round or
+reconciliation row is touched by the check or by its removal.
+
+## 20261231923000 — Vady: the catalog watchdog's round checks (C01–C05, C12, C17)
+
+Adds `private.vady_catalog_live`, `private.vady_key`, `private.vady_catalog_failure_tails`,
+`private.vady_catalog_video_stale` and six checks — `vady_check_catalog_attempt_stuck`,
+`_schedule_not_opened`, `_schedule_slots_missed`, `_no_recent_success`, `_consecutive_failures`,
+`_video_not_refreshed` — with their six rows in `private.vady_classes`. They only read
+(`team_catalog_updater_items`, `team_catalog_update_attempts`, `team_product_catalogs`,
+`team_catalog_update_profiles`, `team_materials`, `catalog_restitch_jobs`, `catalog_settings_journal`).
+To silence a class: `update private.vady_classes set enabled = false where class = '<class>';`.
+Undo (after 924000–927000, which use `vady_catalog_live` and `vady_key`): delete the classes'
+findings (`delete from public.vady_findings where class in (…)`), their rows in `vady_classes`,
+then drop the ten functions. No product row is touched by the checks or by their removal.
+
+## 20261231924000 — Vady: links, videos and the desktop's work (C07–C09)
+
+Adds `private.vady_check_catalog_publication_overdue`, `_video_work_unfinished`,
+`_agent_work_waiting` and the classes `catalog.publication_overdue`, `catalog.video_work_unfinished`,
+`catalog.agent_work_waiting`. Read-only (publication policies and jobs, video sets, round video
+requests, video replacements, R2 copies, restitch jobs, recovery delegations; the claim blockers
+only for the catalogs reported). Undo: delete the three classes' findings, their rows, drop the
+three functions.
+
+## 20261231925000 — Vady: the other background queues (C06, C10, C11, C13, C14)
+
+Adds `private.vady_fingerprint_key` and `vady_check_catalog_retry_storm`, `_creation_stuck`,
+`_creation_failed`, `_new_error_fingerprint`, `_sync_stuck`, `_trash_operation_stuck` with their six
+classes. They read the analytics projections of those queues and `public.analytics_events`, and
+write nothing. Undo: delete the six classes' findings, their rows, drop the seven functions.
+
+## 20261231926000 — Vady: a schedule on a trashed catalog (C15); C16 joined into the first class
+
+Adds `private.vady_check_catalog_trashed_but_scheduled` and its class, replaces the body of
+`private.vady_check_catalog_r2_reconciliation_stuck` (R2 cause and threshold unchanged; Drive
+catalogs parked over 30 minutes become the cause `drive_reconciliation`) and the class's title.
+Undo: delete the findings of `catalog.trashed_but_scheduled` and its row, drop its function;
+restore the 20261231922000 body of the reconciliation check and its title, then
+`delete from public.vady_findings where class = 'catalog.r2_reconciliation_stuck' and cause_key =
+'drive_reconciliation';`.
+
+## 20261231927000 — Vady: space.background_status_mismatch
+
+Adds `private.vady_check_space_background_status_mismatch` and its class: an R2 space whose desktop
+reported needs_agent_setup / AUTH_REQUIRED for 30+ minutes while it has live schedules and no
+other working delegation. Reads `team_recovery_delegations`, `teams`, the schedule items and
+profiles; writes nothing. Undo: delete the class's findings, its row, drop the function.
+
+## 20261231928000 — Vady: the catalog updater's tick that answers 200 and skips work
+
+Adds `private.vady_catalog_updater_ticks`, `private.vady_catalog_updater_tick_state` and the checks
+`vady_check_catalog_updater_tick_degraded` / `_drive_down` with their two classes. They read
+`net._http_response` of the last 30 minutes (nothing where pg_net is absent) and write nothing.
+Undo: delete the two classes' findings, their rows in `private.vady_classes`, drop the four
+functions.
+
+## 20261231928500 — Vady: catalog.restitch_prep_mismatch
+
+Adds `private.vady_check_catalog_restitch_prep_mismatch` and its class: preparation records whose
+profile size is not the material's own, and spaces whose desktops keep journaling
+`restitch_prep_rejected`. Reads `team_material_restitch_prep`, `team_materials`, `space_objects`,
+`team_recovery_delegations` and `agent_journal_records` (by installation and time); writes nothing.
+Undo: delete the class's findings, its row in `private.vady_classes`, drop the function.
+
+## 20261231929100 — Vady phase 2: the written report and the wake-up of /vady/tick
+
+Adds `private.vady_tick_candidates`, `_budget`, `_drill`, `_drill_catalog_attempts`,
+`_drill_catalog_r2_reconciliation_stuck`, `_drill_catalog_consecutive_failures`,
+`_drill_catalog_attempt_stuck`, `_packet`, `_record_attempt`, `_save_report`, `_tick_begin`,
+`_tick_end`, `_endpoint`, `_invoke_tick`, `_run_pass` and the service-key doors
+`public.service_vady_tick_begin`, `_tick_end`, `_packet`, `_record_attempt`, `_save_report`; points
+the cron job `soty-vady-checks` at `private.vady_run_pass()`. Journal kinds `report_attempt`,
+`report`, `tick_begin`, `tick_end`, `budget_exhausted` are new rows in `private.vady_events`; no
+column or table changes. Undo: reschedule the job with `select private.vady_run_checks()` (same
+`set statement_timeout = '30s'` prefix, `*/5 * * * *`), drop the twenty functions above, optionally
+`delete from private.vady_events where kind in ('report_attempt','report','tick_begin','tick_end','budget_exhausted')`
+and clear `owner_line, report_md, report_json, report_model, report_hash, report_at` of the findings.
+
+## 20261231929200 — Vady phase 3: the owner's chat, sending and the agent's door
+
+Adds the columns `public.vady_findings.notify_claimed_at` and `private.vady_settings.test_requested_at`,
+`test_claimed_at`, `budget_claimed_at`; the functions `private.vady_connect_begin`, `_connect_redeem`,
+`_message`, `_deliverable`, `_budget_notice_due`, `_delivery_due`, `_claim_delivery`,
+`_delivery_done`, `_owner_action`, `_agent`, `_heartbeat_pass` and the service-key doors
+`public.service_vady_connect_begin`, `_connect_redeem`, `_claim_delivery`, `_delivery_done`,
+`_owner_action`, `_agent`. Replaces `private.vady_invoke_tick` (wakes the function for a message
+alone) and `private.vady_set_status` («later» asked again after it ran out postpones again), and
+points the cron job `soty-vady-heartbeat` at `private.vady_heartbeat_pass()`. Journal kinds
+`telegram_connected`, `test_sent`, `budget_notified` are new rows.
+
+To stop messages without removing anything: `update private.vady_settings set tg_chat_id = null;`
+(and `agent_token_sha256 = null` to shut the agents' door). Undo: redeploy the edge function of
+phase 2; reschedule the heartbeat with `set statement_timeout = '15s'; select private.vady_heartbeat()`;
+restore `vady_invoke_tick` from 20261231929100 and `vady_set_status` from 20261231920000; drop the
+seventeen functions and the four columns. The webhook is removed by revoking the bot's token in
+@BotFather.
+
+## 20261231929300 — Vady phase 3: the admin screen's calls
+
+Adds `private.vady_admin_row` and `public.admin_vady_findings`, `admin_vady_finding`,
+`admin_vady_set_status`, `admin_vady_state`, `admin_vady_send_test` (each checks
+`public.is_admin()`; `authenticated` alone may execute). Undo: drop the six functions, after the
+web build that calls them is gone. Nothing else is touched.
+
+## 20261231929400 — Vady phase 4a: the daily and weekly summaries, quiet closing
+
+Adds `private.vady_digests` and `private.vady_close_quiet`, `_digest_slots`, `_digest_data`,
+`_digest_settle`, `_digest_due`, `_claim_digests`, `_digest_done`, with the service-key doors
+`public.service_vady_claim_digests` and `_digest_done`. Replaces `private.vady_delivery_due` and
+`private.vady_invoke_tick` (the pass now also closes quietly, opens the summary slots and wakes the
+function while one is unsent) and adds the journal kinds `quiet_closed` and `digest_sent` to
+`public.analytics_vady_events`. No finding's status or text is changed.
+
+To stop the summaries alone without removing anything: `create or replace function
+private.vady_digest_slots(p_now timestamptz) returns table(kind text, period date) language sql
+stable security definer set search_path = '' as 'select null::text, null::date where false';`.
+Undo, in this order: redeploy the previous `vady` edge function (the newer one only logs
+`vady digest claim failed` when the doors are gone); restore `vady_delivery_due` and
+`vady_invoke_tick` from 20261231929200 and the view from 20261231920000 (drop and create it, with
+its revoke and grant); drop the two service doors, the seven functions and the table; optionally
+`delete from private.vady_events where kind in ('quiet_closed','digest_sent');`.
+
+## 20261231929700 — Vady: thresholds under the catalog lane's self-healing
+
+Adds `private.vady_waiting` and `private.vady_ripe`, `vady_self_heals`, `vady_round_healing`, and
+replaces eight checks: `vady_check_catalog_attempt_stuck`, `_schedule_not_opened`,
+`_schedule_slots_missed`, `_no_recent_success` (20261231923000), `_publication_overdue`,
+`_video_work_unfinished`, `_agent_work_waiting` (924000) and `_trashed_but_scheduled` (926000); the
+publication and trash checks are now `volatile` plpgsql. It retitles `catalog.attempt_stuck`. No
+product table is read differently by the product, none is written. Without the catalog-flow
+mechanisms the checks behave as before, so removing it is needed only to go back to the old
+thresholds while those mechanisms are there. Undo: re-run the eight function bodies from
+20261231923000, 924000 and 926000 as `create or replace function` (the replacement restores
+`stable` and `language sql`), restore the title
+(`update private.vady_classes set title_uk = 'Оновлення каталогу висить понад 2 год і не закривається'
+where class = 'catalog.attempt_stuck';`), then drop `vady_round_healing`, `vady_ripe`,
+`vady_self_heals` and `vady_waiting`.
+
+## 20261231929750 — Vady: catalog.creation_closed_while_agent_working
+
+Adds `private.vady_check_catalog_creation_closed_while_agent_working` and its class. It only reads
+(closures of 20261231935000 if the table is there, variant sets, the agent journal). To silence:
+`update private.vady_classes set enabled = false where class =
+'catalog.creation_closed_while_agent_working';`. Undo: delete the class's findings, its row in
+`private.vady_classes`, drop the function, redeploy the `vady` function without its dossier.
+
+## 20261231929000 — the read-only analytics role can read the three views it was granted
+
+Adds `grant execute` to `wishly_analytics_ro` on `private.space_capacity_bytes(uuid)` (read by
+`analytics_space_storage`) and `private.catalog_video_r2_size_bucket(bigint)` (read by
+`analytics_catalog_video_r2_copies`), and makes `private.catalog_creative_diagnostics_v1(jsonb)`
+(read by `analytics_catalog_generations`) `security definer`: its body calls
+`private.catalog_diagnostic_int_v1`, which the reader could not resolve without USAGE on schema
+private. The function is immutable, reads no table, keeps `search_path = ''`, is revoked from
+PUBLIC, anon and authenticated, and only this view calls it. The role gets no USAGE on private.
+Undo (not advised: the three views fail for the analytics CLI again):
+`alter function private.catalog_creative_diagnostics_v1(jsonb) security invoker;`
+`revoke execute on function private.space_capacity_bytes(uuid) from wishly_analytics_ro;`
+`revoke execute on function private.catalog_video_r2_size_bucket(bigint) from wishly_analytics_ro;`
+
+## 20261231996000 — auto-inserts are paid in чарунки
 
 Widens `private.ai_credit_ledger_feature_check` and the feature list of
 `public.service_ai_credit_debit` with `'video_inserts'` (the body is otherwise the one of

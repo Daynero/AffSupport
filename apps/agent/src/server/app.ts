@@ -145,7 +145,20 @@ const ENTITLEMENT_EXEMPT_ROUTES = new Set([
   '/api/app-update',
   ...['check', 'prepare', 'accept', 'defer', 'cancel', 'ack-visible', 'set-auto-download'].map(
     action => `/api/app-update/${action}`
-  )
+  ),
+  // The progress widget's feed: it shows and stops work that has already started, which a
+  // lapsed subscription must not hide. Starting work is gated where it starts — a retry of
+  // an entitled kind answers ENTITLEMENT_REQUIRED from its own handler.
+  '/api/native-activity',
+  ...[
+    'cancel-all',
+    'finish-after-current',
+    'clear',
+    'reveal',
+    'items/:id/cancel',
+    'items/:id/retry',
+    'items/:id/reveal'
+  ].map(action => `/api/native-activity/${action}`)
 ]);
 
 /**
@@ -739,9 +752,11 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     root: deps.webRoot,
     wildcard: false,
     setHeaders: (response, filePath) => {
+      // A page names hashed assets and must never be kept; the assets it names never change.
+      // Every page, not only the application's: the widget's `widget.html` is one too.
       response.header(
         'Cache-Control',
-        path.basename(filePath) === 'index.html'
+        path.extname(filePath) === '.html'
           ? 'no-cache, no-store, must-revalidate'
           : 'public, max-age=31536000, immutable'
       );
@@ -844,6 +859,18 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   app.get('/local', async (request, reply) => {
     const path = localRedirectPath((request.query as { to?: unknown }).to);
     return reply.redirect(`http://${config.host}:${config.port}${path}#agentToken=${token}`);
+  });
+  /**
+   * The activity widget's page, opened by the menu-bar window (Finder actions, phase 4): its own
+   * light entry of the packaged web, handed the session the same way `/local` hands it to the
+   * application — in the fragment, which never reaches a server log.
+   */
+  app.get('/local/widget', async (request, reply) => {
+    const query = request.query as { mode?: unknown };
+    const mode = query.mode === 'pill' ? '?mode=pill' : '';
+    return reply.redirect(
+      `http://${config.host}:${config.port}/widget.html${mode}#agentToken=${token}`
+    );
   });
   app.setNotFoundHandler((request, reply) =>
     request.url.startsWith('/api/')

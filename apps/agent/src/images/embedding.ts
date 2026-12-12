@@ -8,7 +8,8 @@ import {
   type CompressionJob,
   type ImageAsset,
   type ImageEmbeddingSettings,
-  type JobImageEmbedding
+  type JobImageEmbedding,
+  type SourceTrim
 } from '@video-compressor/shared';
 
 export function freezeImageEmbedding(
@@ -56,13 +57,33 @@ export function outputDurationSeconds(job: CompressionJob) {
   return source + start + end;
 }
 
+/**
+ * The static edges this job cuts from its source, whichever feature asked for the cut.
+ *
+ * Two features cut them: embedding with "replace existing" (the cut makes room for the new
+ * images) and the Finder's "compress and trim" (the cut is the whole point, nothing is
+ * embedded). An embedding owns the trim whenever it is present, so a job that embeds behaves
+ * exactly as it did before trim-only compression existed.
+ */
+export function sourceTrimSeconds(job: CompressionJob): SourceTrim {
+  if (job.imageEmbedding) {
+    return job.imageEmbedding.replaceExisting
+      ? {
+          startSeconds: job.imageEmbedding.sourceTrimStartSeconds,
+          endSeconds: job.imageEmbedding.sourceTrimEndSeconds
+        }
+      : { startSeconds: 0, endSeconds: 0 };
+  }
+  return job.sourceTrim
+    ? { startSeconds: job.sourceTrim.startSeconds, endSeconds: job.sourceTrim.endSeconds }
+    : { startSeconds: 0, endSeconds: 0 };
+}
+
 export function sourceDurationSeconds(job: CompressionJob) {
   const source = job.durationSeconds ?? 0;
-  if (!job.imageEmbedding?.replaceExisting) return source;
-  return Math.max(
-    0,
-    source - job.imageEmbedding.sourceTrimStartSeconds - job.imageEmbedding.sourceTrimEndSeconds
-  );
+  const trim = sourceTrimSeconds(job);
+  if (!trim.startSeconds && !trim.endSeconds) return source;
+  return Math.max(0, source - trim.startSeconds - trim.endSeconds);
 }
 
 export function refreshEstimateFromBreakdown(job: CompressionJob) {

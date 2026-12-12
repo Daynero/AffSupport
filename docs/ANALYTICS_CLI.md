@@ -780,3 +780,61 @@ snapshots. `--as-of` reports historical_unknown for mutable counters. Cleanup is
 current observation with explicit unknown/overdue/external_untouched work. Missing
 projections or capture remain unknown. `catalog-images`, `inspect`, `investigate`
 and `audit` retain their historical contracts and include global server evidence.
+
+## Vady — the detector of silent failures (phase 1)
+
+`npm run analytics -- vady [--approved] [--status <s>] [--id <uuid>] [--json]` reads what the
+detector in the database has found, through the SELECT-only projections of
+`20261231920000_vady_foundation.sql`: `public.analytics_vady_findings` (a finding is a class and a
+cause; its counts, status, written report and `notify_reason`), `analytics_vady_finding_subjects`
+(who exactly: `catalog:<id>` and the like, with the space id and what the check saw),
+`analytics_vady_events` (the journal: opened, cleared, regression, status, heal, notified,
+quiet_closed (stayed `new` and gone for a day), digest_sent (a daily or weekly summary went out) —
+no kind that can carry a chat or a token), `analytics_vady_runs` (each pass, the checks that failed
+and how long each took) and `analytics_vady_classes` (the registry). `private.vady_settings` is
+not readable by the analytics role.
+
+- No flag: findings that are open now, and those in `approved` or `in_progress` even after they
+  cleared (an agent still owes their `fixed`); never `ignored`. Up to 30 open subjects each;
+  `subjects_truncated` says there are more.
+- `--approved`: only what the owner told agents to fix. `--status <s>`: one status, cleared
+  findings included. `--id <uuid>`: one finding with up to 500 subjects (cleared too) and its last
+  50 journal rows, newest first.
+- `data.detector` is the last pass: `last_run_at`, `minutes_since_last_run`, `checks_failed`,
+  `silent` (no pass for more than 20 minutes). A silent detector makes the list stale, not clean;
+  the command says so first in `blind_spots`. Before the projections exist the answer is
+  `status: "unsupported"` — never an empty list that reads as «nothing wrong».
+- `report` is written by the edge function `vady` (`/tick`, phase 2; model, line and text in
+  `owner_line`, `report_md`, `report_model`); `report.stale` is true when the evidence
+  changed after the report was written.
+- `--as-of` is refused: findings are current state, and their history is the journal.
+
+The command never writes. A status changes only through `private.vady_set_status`: the owner
+moves a finding from any status to any other (the Telegram buttons, `owner:tg`; the admin screen's
+`admin_vady_set_status`, `owner:admin`); an agent may only take an approved finding and close the
+one in progress with a commit, and is answered `VADY_STATUS_CHANGED` with the current status when
+the owner changed his mind.
+
+### `npm run vady` — taking and closing a finding
+
+The one command here that writes, and only a finding's status, through the edge function `vady`
+(`/agent`), never through the database connection. The procedure is AGENTS.md, «Фіксимо вади».
+
+```bash
+npm run vady -- check <id>                           # may the work go on?
+npm run vady -- take <id> [--as <label>]             # approved -> in_progress
+npm run vady -- fixed <id> --sha <sha> [--note "…"]  # in_progress -> fixed
+npm run vady -- token [--rotate]                     # make the agent's token, print its sha256
+```
+
+- Exit code `0` go on; `2` stop (the status is not what you think); `1` anything else.
+- The actor is `agent:<label>`: `--as`, else `SOTY_VADY_AGENT`, else the first eight characters of
+  the Claude session id.
+- The address follows `ANALYTICS_DATABASE_URL` (the same project, or the local stack);
+  `VADY_FUNCTIONS_URL` overrides it.
+- The token is a file outside git (`~/Library/Application Support/Soty/vady/agent-token`, `%APPDATA%\Soty\vady\` on Windows), mode 0600. The database keeps its sha256 in
+  `private.vady_settings.agent_token_sha256`; while that is empty every call is refused.
+
+Output carries finding, space and catalog ids and failure codes; it has no names, addresses,
+paths or URLs — a check that puts one into its evidence breaks that, so checks return ids and
+closed codes only.

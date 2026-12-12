@@ -349,7 +349,11 @@ function CatalogStatusDetailsScope({
                   (videoKept
                     ? attempt.actualChanges?.videoKeptReason === 'PUBLICATION_HELD'
                       ? t('catalogUpdaterPartialVideoHeld')
-                      : keptVideoNote(attempt, attempt === latest)
+                      : attempt.actualChanges?.videoKeptReason === 'RESTITCH_UNCHANGED'
+                        ? t('catalogUpdaterVideoUnchanged')
+                        : attempt.actualChanges?.videoKeptReason === 'RESTITCH_INTERVAL'
+                          ? t('catalogUpdaterVideoRecent')
+                          : keptVideoNote(attempt, attempt === latest)
                     : t('catalogUpdaterPartialUnknown')))
                 : attempt.result === 'unknown'
                   ? t(

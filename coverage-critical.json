@@ -136,6 +136,8 @@
     "packages/shared/src/team/launches/name-template.ts": 85,
     "packages/shared/src/team/space-read-grant.ts": 95,
     "packages/shared/src/team/space-storage-md5.ts": 99,
-    "packages/shared/src/team/space-storage.ts": 65
+    "packages/shared/src/team/space-storage.ts": 65,
+    "packages/shared/src/native-activity.ts": 98,
+    "apps/agent/src/files/path-grants.ts": 85
   }
 }

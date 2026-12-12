@@ -1077,6 +1077,7 @@ const teamLandingRenderBridge = new TeamLandingRenderBridge({
 });
 
 const modules = createToolModules({
+  finderWorkEntitled: () => entitlementGate.status().entitled,
   compressor: { queue, estimator, imageStore, events: agentEvents, tools },
   mediaActions,
   landing: { optimizer: landingOptimizer, events: landingEvents },

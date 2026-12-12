@@ -38,15 +38,18 @@ const FIELDS = [
  */
 function allowedPatchFor(
   profile: CatalogUpdateProfile,
-  patch: CatalogUpdateProfilePatch
+  patch: CatalogUpdateProfilePatch,
+  space: { r2: boolean }
 ): CatalogUpdateProfilePatch {
   const next: CatalogUpdateProfilePatch = { ...patch };
+  // Several videos add products only while they re-stitch: the change itself may turn that on.
+  const after = { ...profile, restitch: patch.restitch ?? profile.restitch };
   for (const [field] of FIELDS)
-    if (field in next && !catalogFieldAllowed(profile, field)) delete next[field];
+    if (field in next && !catalogFieldAllowed(after, field, space)) delete next[field];
   if ('videoVariantCount' in next && profile.creativeKind === 'image')
     delete next.videoVariantCount;
   // The number of new products goes where the growth setting itself may go.
-  if ('growCount' in next && !catalogUpdateFieldAllowed(profile, 'growProducts'))
+  if ('growCount' in next && !catalogUpdateFieldAllowed(after, 'growProducts', space))
     delete next.growCount;
   return next;
 }
@@ -203,7 +206,7 @@ export function CatalogBulkEditor({
   const saveItem = async (item: Item): Promise<CatalogSnapshot> => {
     const active = () => scopeActive() && currentItems.current.has(item.catalogId);
     if (!active()) throw privateCacheSuperseded();
-    const patch = allowedPatchFor(item.profile, draft);
+    const patch = allowedPatchFor(item.profile, draft, { r2: spaceR2 });
     if (Object.keys(patch).length === 0) {
       // Nothing this catalog offers was changed: it is left as it is.
       skippedIds.current.add(item.catalogId);
