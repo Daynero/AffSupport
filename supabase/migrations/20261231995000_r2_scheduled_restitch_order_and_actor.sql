@@ -1,4 +1,4 @@
--- Three small rules around the re-stitches of a scheduled R2 round (20261231981000).
+-- Three small rules around the re-stitches of a scheduled R2 round (20261231990000).
 --
 -- 1. A person's work goes first. `public.service_claim_space_catalog_variant` hands a computer
 --    one variation at a time: creations first, then the sets of rounds by age (20261231830000).
@@ -24,7 +24,7 @@
 --    computer seen within `private.catalog_executor_silence_limit()`). A person's round is made
 --    by that person's computer, as before.
 --
--- Order: after 20261231981000. Changes to existing functions are exact replacements of anchored
+-- Order: after 20261231990000. Changes to existing functions are exact replacements of anchored
 -- fragments found in the live body; each leaves the replacements of earlier migrations whole.
 -- Applying it twice changes nothing. Forward-only; ROLLBACK.md names the reverse steps.
 begin;
@@ -35,11 +35,11 @@ begin
      or to_regprocedure('private.catalog_r2_round_actor(uuid)') is null
      or to_regprocedure('private.recovery_safety_net()') is null
      or to_regprocedure('public.service_claim_space_catalog_variant(uuid,uuid,bytea,integer)') is null then
-    raise exception 'MIGRATION_ORDER: 20261231986000 applies after 20261231981000';
+    raise exception 'MIGRATION_ORDER: 20261231995000 applies after 20261231990000';
   end if;
 end $need$;
 
-create function private.patch_function_1231986(p_function regprocedure, p_find text, p_replace text)
+create function private.patch_function_1231995(p_function regprocedure, p_find text, p_replace text)
 returns void language plpgsql set search_path = '' as $$
 declare d text; n integer;
 begin
@@ -47,17 +47,17 @@ begin
   -- Applied already: this very replacement is in the body.
   if pg_catalog.strpos(d, p_replace) > 0 then return; end if;
   n := (pg_catalog.length(d) - pg_catalog.length(pg_catalog.replace(d, p_find, ''))) / pg_catalog.length(p_find);
-  if n <> 1 then raise exception 'PATCH_1231986_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
+  if n <> 1 then raise exception 'PATCH_1231995_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
   execute pg_catalog.replace(d, p_find, p_replace);
 end $$;
 
 -- 1. A person's round before the schedule's ---------------------------------------------------------
 
-select private.patch_function_1231986(
+select private.patch_function_1231995(
   'public.service_claim_space_catalog_variant(uuid,uuid,bytea,integer)'::regprocedure,
   $find$  order by s2.round_catalog_id is not null, s2.created_at, s2.id, v2.ordinal -- 20261231830000: creations first$find$,
   $repl$  order by s2.round_catalog_id is not null, -- 20261231830000: creations first
-           -- 20261231986000: among the sets of rounds, a person's round before the schedule's.
+           -- 20261231995000: among the sets of rounds, a person's round before the schedule's.
            coalesce((select attempt.trigger_kind not in ('manual', 'retry')
                        from public.team_catalog_updater_items as item
                        join public.team_catalog_update_attempts as attempt
@@ -69,14 +69,14 @@ select private.patch_function_1231986(
 
 -- 2. The safety net leaves a waiting round alone ------------------------------------------------------
 
-select private.patch_function_1231986(
+select private.patch_function_1231995(
   'private.recovery_safety_net()'::regprocedure,
   $find$             where job.catalog_material_id = i.catalog_material_id
           )
      ) then$find$,
   $repl$             where job.catalog_material_id = i.catalog_material_id
           )
-          -- 20261231986000: nor a round that waits for the re-stitches of its creatives.
+          -- 20261231995000: nor a round that waits for the re-stitches of its creatives.
           and not private.catalog_r2_round_awaits_sets(i.catalog_material_id)
      ) then$repl$);
 
@@ -87,10 +87,10 @@ create index if not exists team_catalog_update_attempts_by_hand
   on public.team_catalog_update_attempts (catalog_material_id, started_at desc)
   where trigger_kind in ('manual', 'retry') and requested_by is not null;
 
-select private.patch_function_1231986(
+select private.patch_function_1231995(
   'private.catalog_r2_round_actor(uuid)'::regprocedure,
   $find$  order by (delegation.actor_id = attempt.requested_by) desc nulls last,$find$,
-  $repl$  order by -- 20261231986000: a round the schedule opened is made by the person who last ran the
+  $repl$  order by -- 20261231995000: a round the schedule opened is made by the person who last ran the
            -- catalog by hand; else by the owner of the space, whom its attempt names.
            (attempt.trigger_kind = 'schedule' and delegation.actor_id = (
               select manual.requested_by from public.team_catalog_update_attempts as manual
@@ -99,6 +99,6 @@ select private.patch_function_1231986(
                order by manual.started_at desc limit 1)) desc nulls last,
            (delegation.actor_id = attempt.requested_by) desc nulls last,$repl$);
 
-drop function private.patch_function_1231986(regprocedure, text, text);
+drop function private.patch_function_1231995(regprocedure, text, text);
 
 commit;

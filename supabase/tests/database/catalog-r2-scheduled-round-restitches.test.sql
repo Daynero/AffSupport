@@ -1,7 +1,7 @@
 begin;
 select plan(66);
 
--- 20261231981000: a scheduled round of an R2 catalog re-stitches its videos as a person's round
+-- 20261231990000: a scheduled round of an R2 catalog re-stitches its videos as a person's round
 -- does. It asks for a set per creative when it opens, the claim leaves it alone while the member's
 -- computer makes them, it writes them (the swap) and ends «success». The wait ends at the video
 -- deadline, the one of Drive rounds (20261230620000, 20261230660000): the round goes without its
@@ -69,7 +69,7 @@ create function pg_temp.age(p_by interval) returns void language sql as $$
   update public.team_catalog_update_attempts set started_at=started_at-p_by, ended_at=ended_at-p_by
   where catalog_material_id=pg_temp.catalog() $$;
 -- The catalog's last re-stitch is long ago and nothing is known of what it was made from: the
--- next scheduled round may re-stitch (20261231985000; its own test is
+-- next scheduled round may re-stitch (20261231994000; its own test is
 -- catalog-r2-scheduled-restitch-limits).
 create function pg_temp.forget_restitch() returns void language sql as $$
   update public.team_catalog_update_attempts

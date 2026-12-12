@@ -165,7 +165,7 @@ select throws_ok($$select public.service_save_catalog_publication(pg_temp.team()
   jsonb_set(pg_temp.v('target'), '{segments,1,rowCount}', '2'))$$, 'INVALID_INPUT', 'another target cannot be invented');
 
 -- 4. Growth without re-stitching adds nothing --------------------------------------------------------
--- 20261231982000: several creatives add products only in a round that takes their re-stitched
+-- 20261231991000: several creatives add products only in a round that takes their re-stitched
 -- sets. A stored flag with re-stitching off no longer fails the round: it writes what it has.
 insert into seen select 'claim-now', public.service_claim_space_catalog_publication_jobs(pg_temp.worker(), 3);
 insert into seen select 'context-now', pg_temp.context(pg_temp.catalog('videos'));

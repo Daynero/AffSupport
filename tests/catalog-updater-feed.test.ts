@@ -476,7 +476,7 @@ describe('an update of a feed catalog', () => {
     );
   });
 
-  // 20261231982000: several video creatives add products in the round that swaps in their
+  // 20261231991000: several video creatives add products in the round that swaps in their
   // re-stitches.
   it('new rows go to the creatives in turn, from where the catalog’s count left the turn', () => {
     expect(catalogGrownRowCreatives([0, 0, 1], 2, 5)).toEqual([0, 0, 1, 1, 0]);

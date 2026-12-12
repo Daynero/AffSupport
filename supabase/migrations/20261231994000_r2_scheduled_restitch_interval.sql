@@ -1,10 +1,10 @@
 -- A scheduled round re-stitches an R2 catalog at most once in 24 hours, and only when something
 -- changed since the catalog was last re-stitched.
 --
--- 20261231981000 lets a round the schedule opened re-stitch as a person's round does. A catalog
+-- 20261231990000 lets a round the schedule opened re-stitch as a person's round does. A catalog
 -- updated every half hour would then have every variation made again 48 times a day: the
 -- member's computer never rests, and each time the space gains the size of the catalog's videos
--- (the old ones go to the trash, 20261231984000). The owner's decision of 2026-12-10 (Fleur):
+-- (the old ones go to the trash, 20261231993000). The owner's decision of 2026-12-10 (Fleur):
 --
 -- (a) A round the schedule opened re-stitches a catalog at most once in the interval below,
 --     counted from the end of the catalog's last successful re-stitch — a person's or the
@@ -12,7 +12,7 @@
 --     asked for, no spare is taken, the round ends «partial» with
 --     `_videoKeptReason = 'RESTITCH_INTERVAL'`.
 --     One addition in the same spirit: a scheduled re-stitch that failed for good (a variation
---     out of tries, `_restitchFailedAt`, 20261231983000) is not asked for again within the
+--     out of tries, `_restitchFailedAt`, 20261231992000) is not asked for again within the
 --     interval either. Without it a catalog whose re-stitch cannot be made would have its
 --     computer try three times at every slot.
 -- (b) When nothing changed since the last re-stitch, a scheduled round does not re-stitch at
@@ -41,23 +41,23 @@
 --     missing). Neither the agent nor the edge function knows the number.
 --
 -- A person's round («manual», «retry») is not limited by any of this: it only writes its basis.
--- A round under a held publication is left to 20261231981000's own note. Drive spaces are not
+-- A round under a held publication is left to 20261231990000's own note. Drive spaces are not
 -- touched.
 --
 -- How: the decision is made once per round, where its sets are asked for
 -- (`private.queue_catalog_r2_round_sets`, before anything else) and again before every claim for
 -- a round that has none yet (`private.settle_scheduled_catalog_restitches`). A round that keeps
 -- its video gets `_videoDeferredAt` and the reason through `private.defer_catalog_r2_round`
--- (20261231981000) — the keys of the video deadline, so `catalog_r2_round_sets_wanted` already
+-- (20261231990000) — the keys of the video deadline, so `catalog_r2_round_sets_wanted` already
 -- refuses it; `private.catalog_r2_spare_takes_video` learns the same here. Sets kept in the
 -- making by an earlier round are left as they are. A round of several creatives that keeps its
--- video adds no products (20261231982000, asked where the claim hands the round out).
+-- video adds no products (20261231991000, asked where the claim hands the round out).
 -- Should the decision fail, it is recorded (`catalog_restitch_settle`) and the round re-stitches
 -- as before this migration.
 --
--- Order: after 20261231982000 and 20261231983000. Changes to existing functions are exact
+-- Order: after 20261231991000 and 20261231992000. Changes to existing functions are exact
 -- replacements of anchored fragments found in the live body; each leaves the replacements of
--- 20261231981000 and 20261231982000 whole. Applying it twice changes nothing. Forward-only;
+-- 20261231990000 and 20261231991000 whole. Applying it twice changes nothing. Forward-only;
 -- ROLLBACK.md names the reverse steps.
 begin;
 
@@ -67,11 +67,11 @@ begin
      or to_regprocedure('private.claimed_catalog_r2_round_grows(uuid,boolean)') is null
      or to_regprocedure('private.defer_failed_catalog_r2_round(uuid,text)') is null
      or to_regprocedure('private.catalog_product_cap(uuid)') is null then
-    raise exception 'MIGRATION_ORDER: 20261231985000 applies after 20261231982000 and 20261231983000';
+    raise exception 'MIGRATION_ORDER: 20261231994000 applies after 20261231991000 and 20261231992000';
   end if;
 end $need$;
 
-create function private.patch_function_1231985(p_function regprocedure, p_find text, p_replace text)
+create function private.patch_function_1231994(p_function regprocedure, p_find text, p_replace text)
 returns void language plpgsql set search_path = '' as $$
 declare d text; n integer;
 begin
@@ -79,7 +79,7 @@ begin
   -- Applied already: this very replacement is in the body.
   if pg_catalog.strpos(d, p_replace) > 0 then return; end if;
   n := (pg_catalog.length(d) - pg_catalog.length(pg_catalog.replace(d, p_find, ''))) / pg_catalog.length(p_find);
-  if n <> 1 then raise exception 'PATCH_1231985_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
+  if n <> 1 then raise exception 'PATCH_1231994_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
   execute pg_catalog.replace(d, p_find, p_replace);
 end $$;
 
@@ -177,7 +177,7 @@ begin
     and attempt.result = 'running'
     and coalesce((attempt.profile_snapshot ->> 'restitch')::boolean, profile.restitch)
     and not (coalesce(attempt.actual_changes, '{}'::jsonb) ?| array['_restitchBasis', '_videoDeferredAt'])
-    -- A publication a person holds has its own word (20261231981000).
+    -- A publication a person holds has its own word (20261231990000).
     and not exists (
       select 1 from private.catalog_video_publication_policies as held
       where held.catalog_material_id = p_catalog and held.mode = 'held')
@@ -238,11 +238,11 @@ revoke all on function private.settle_scheduled_catalog_restitches() from public
 -- 4. Where it is asked --------------------------------------------------------------------------------
 
 -- Where a round's sets are asked for, before anything else is decided about them.
-select private.patch_function_1231985(
+select private.patch_function_1231994(
   'private.queue_catalog_r2_round_sets(uuid)'::regprocedure,
   $find$  if v_team is null or not private.space_is_r2(v_team) then return; end if;$find$,
   $repl$  if v_team is null or not private.space_is_r2(v_team) then return; end if;
-  -- 20261231985000: a scheduled round re-stitches at most once in the server's interval, and
+  -- 20261231994000: a scheduled round re-stitches at most once in the server's interval, and
   -- only when something changed since the last re-stitch.
   begin
     perform private.settle_catalog_restitch(p_catalog);
@@ -251,24 +251,24 @@ select private.patch_function_1231985(
   end;$repl$);
 
 -- A catalog of one video and one variation takes a spare made ahead: not in such a round.
-select private.patch_function_1231985(
+select private.patch_function_1231994(
   'private.catalog_r2_spare_takes_video(uuid)'::regprocedure,
   $find$      and private.catalog_multi_creative_kind(p_catalog) is null$find$,
   $repl$      and private.catalog_multi_creative_kind(p_catalog) is null
-      -- 20261231985000: not a scheduled round that keeps its video this time.
+      -- 20261231994000: not a scheduled round that keeps its video this time.
       and not (attempt.trigger_kind = 'schedule'
                and coalesce(attempt.actual_changes ? '_videoDeferredAt', false))$repl$);
 
--- Before the held note of 20261231981000, whose own replacement stays whole in the body.
-select private.patch_function_1231985(
+-- Before the held note of 20261231990000, whose own replacement stays whole in the body.
+select private.patch_function_1231994(
   'public.service_claim_catalog_updater_items(text,integer,integer)'::regprocedure,
-  $find$  -- 20261231981000: a publication held after an R2 round opened is noted before the claim.
+  $find$  -- 20261231990000: a publication held after an R2 round opened is noted before the claim.
   select private.note_held_catalog_r2_rounds();$find$,
-  $repl$  -- 20261231985000: a scheduled round that keeps its video this time is told so before the claim.
+  $repl$  -- 20261231994000: a scheduled round that keeps its video this time is told so before the claim.
   select private.settle_scheduled_catalog_restitches();
-  -- 20261231981000: a publication held after an R2 round opened is noted before the claim.
+  -- 20261231990000: a publication held after an R2 round opened is noted before the claim.
   select private.note_held_catalog_r2_rounds();$repl$);
 
-drop function private.patch_function_1231985(regprocedure, text, text);
+drop function private.patch_function_1231994(regprocedure, text, text);
 
 commit;

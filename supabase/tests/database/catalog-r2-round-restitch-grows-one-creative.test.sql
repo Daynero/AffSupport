@@ -168,7 +168,7 @@ update public.team_product_catalogs set settings_snapshot = settings_snapshot ||
   '_catalogCreatives', (settings_snapshot->'_catalogCreatives') || jsonb_build_array(
     jsonb_build_object('materialId', pg_temp.variation(), 'alias', 'B', 'kind', 'video', 'ordinal', 1)),
   '_catalogRowCreatives', '[0,0,1]'::jsonb) where material_id = pg_temp.catalog();
--- 20261231982000: several creatives add products with their re-stitches.
+-- 20261231991000: several creatives add products with their re-stitches.
 select is(private.catalog_r2_round_sets_wanted(pg_temp.catalog()), true,
   'several creatives re-stitch when the round adds products too');
 update public.team_product_catalogs set settings_snapshot = settings_snapshot || jsonb_build_object(

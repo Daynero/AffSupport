@@ -84,7 +84,7 @@
 -- 20261231880000; `defer_catalog_round_videos`: 20261231934500, 20261231934700;
 -- `catalog_video_kept_note`: 20261231934500) are changed by exact replacement of one anchored
 -- fragment each, found in the live body: a definition that moved fails loudly here. Applying it
--- twice changes nothing, also after 20261231982000–20261231986000: none of them redefines or
+-- twice changes nothing, also after 20261231991000–20261231995000: none of them redefines or
 -- patches a function this migration creates, and each patch here finds its own replacement in
 -- the live body and leaves it. Forward-only; ROLLBACK.md names the reverse steps.
 begin;
@@ -98,11 +98,11 @@ begin
      or to_regprocedure('private.catalog_video_kept_note(uuid,uuid)') is null
      or to_regprocedure('private.close_catalog_variant_round(uuid,text)') is null
      or to_regprocedure('private.catalog_round_keeps_its_time(uuid)') is null then
-    raise exception 'MIGRATION_ORDER: 20261231981000 applies after 20261231880000 and 20261231934700';
+    raise exception 'MIGRATION_ORDER: 20261231990000 applies after 20261231880000 and 20261231934700';
   end if;
 end $need$;
 
-create function private.patch_function_1231981(p_function regprocedure, p_find text, p_replace text)
+create function private.patch_function_1231990(p_function regprocedure, p_find text, p_replace text)
 returns void language plpgsql set search_path = '' as $$
 declare d text; n integer;
 begin
@@ -110,17 +110,17 @@ begin
   -- Applied already: this very replacement is in the body.
   if pg_catalog.strpos(d, p_replace) > 0 then return; end if;
   n := (pg_catalog.length(d) - pg_catalog.length(pg_catalog.replace(d, p_find, ''))) / pg_catalog.length(p_find);
-  if n <> 1 then raise exception 'PATCH_1231981_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
+  if n <> 1 then raise exception 'PATCH_1231990_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
   execute pg_catalog.replace(d, p_find, p_replace);
 end $$;
 
 -- 1. Any open round re-stitches --------------------------------------------------------------------
 
-select private.patch_function_1231981(
+select private.patch_function_1231990(
   'private.catalog_r2_round_sets_wanted(uuid)'::regprocedure,
   $find$        and attempt.trigger_kind in ('manual', 'retry')
         and attempt.result in ('running', 'unknown')$find$,
-  $repl$        -- 20261231981000: a scheduled round re-stitches as a person's does. A round whose
+  $repl$        -- 20261231990000: a scheduled round re-stitches as a person's does. A round whose
         -- videos the deadline deferred goes without them; one whose publication a person holds
         -- re-stitches nothing (20261231934000).
         and not coalesce(attempt.actual_changes ? '_videoDeferredAt', false)
@@ -129,19 +129,19 @@ select private.patch_function_1231981(
           where held.catalog_material_id = item.catalog_material_id and held.mode = 'held')
         and attempt.result in ('running', 'unknown')$repl$);
 
-select private.patch_function_1231981(
+select private.patch_function_1231990(
   'private.catalog_r2_spare_takes_video(uuid)'::regprocedure,
   $find$      and attempt.trigger_kind in ('manual', 'retry')
       and attempt.result in ('running', 'unknown')$find$,
-  $repl$      -- 20261231981000: a scheduled round takes its ready spare as a person's does.
+  $repl$      -- 20261231990000: a scheduled round takes its ready spare as a person's does.
       and attempt.result in ('running', 'unknown')$repl$);
 
 -- The round's computer showed life in the last two hours (20261231934500).
-select private.patch_function_1231981(
+select private.patch_function_1231990(
   'private.catalog_r2_round_actor(uuid)'::regprocedure,
   $find$    and private.can(catalog.team_id, 'process', delegation.actor_id)$find$,
   $repl$    and private.can(catalog.team_id, 'process', delegation.actor_id)
-    -- 20261231981000: not a computer silent for two hours or longer.
+    -- 20261231990000: not a computer silent for two hours or longer.
     and private.catalog_executor_last_seen(catalog.team_id, delegation.actor_id, delegation.installation_id)
           > clock_timestamp() - private.catalog_executor_silence_limit()$repl$);
 
@@ -258,7 +258,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
 $$;
 
 -- The round's sets in the making stop; what they made goes to the trash of the space
--- (20261231984000).
+-- (20261231993000).
 create or replace function private.cancel_catalog_r2_round_sets(p_catalog uuid)
 returns integer language plpgsql security definer set search_path = '' as $$
 declare live record; n integer := 0;
@@ -302,11 +302,11 @@ returns boolean language sql stable security definer set search_path = '' as $$
 $$;
 
 -- 20261231880000 closes a set whose round is over. A kept set waits for the next round.
-select private.patch_function_1231981(
+select private.patch_function_1231990(
   'private.close_catalog_r2_round_sets()'::regprocedure,
   $find$           or private.catalog_open_round_started_at(variant_set.round_catalog_id) is null)$find$,
   $repl$           or (private.catalog_open_round_started_at(variant_set.round_catalog_id) is null
-               -- 20261231981000: a set its computer goes on making is kept for the next round.
+               -- 20261231990000: a set its computer goes on making is kept for the next round.
                and not private.catalog_r2_round_set_kept(variant_set.id)))$repl$);
 
 -- The one way an R2 round goes on without its re-stitch: the reason is written while it still
@@ -398,12 +398,12 @@ end;
 $$;
 
 -- The same pass, every minute: Drive rounds first, then R2 rounds.
-select private.patch_function_1231981(
+select private.patch_function_1231990(
   'private.defer_catalog_round_videos(integer)'::regprocedure,
   $find$ end loop;
  return done;$find$,
   $repl$ end loop;
- -- 20261231981000: an R2 round waits for its sets under the same deadline. Its pass has its
+ -- 20261231990000: an R2 round waits for its sets under the same deadline. Its pass has its
  -- own guard per round; should the pass itself fail, the Drive rounds above stay done.
  begin
   done:=done+private.defer_catalog_r2_round_videos(p_limit);
@@ -414,11 +414,11 @@ select private.patch_function_1231981(
 
 -- 4. The claim leaves a round that waits for its sets alone ------------------------------------------
 
-select private.patch_function_1231981(
+select private.patch_function_1231990(
   'private.claim_catalog_updater_items(text,integer,integer)'::regprocedure,
   $find$      and private.team_workspace_allowed(item.team_id)$find$,
   $repl$      and private.team_workspace_allowed(item.team_id)
-      -- 20261231981000: an R2 round whose re-stitches are being made waits for them, whoever
+      -- 20261231990000: an R2 round whose re-stitches are being made waits for them, whoever
       -- opened it; the video deadline ends the wait.
       and not private.catalog_r2_round_awaits_sets(item.catalog_material_id)$repl$);
 
@@ -465,10 +465,10 @@ begin
 end;
 $$;
 
-select private.patch_function_1231981(
+select private.patch_function_1231990(
   'private.queue_catalog_r2_round_sets(uuid)'::regprocedure,
   $find$  if not private.catalog_r2_round_sets_wanted(p_catalog) then return; end if;$find$,
-  $repl$  -- 20261231981000: the result says why a round that would re-stitch keeps its video.
+  $repl$  -- 20261231990000: the result says why a round that would re-stitch keeps its video.
   perform private.note_catalog_r2_round_video_kept(p_catalog);
   if not private.catalog_r2_round_sets_wanted(p_catalog) then return; end if;$repl$);
 
@@ -501,10 +501,10 @@ begin
 end;
 $$;
 
-select private.patch_function_1231981(
+select private.patch_function_1231990(
   'public.service_claim_catalog_updater_items(text,integer,integer)'::regprocedure,
   $find$  select item.catalog_material_id, item.team_id, item.attempts,$find$,
-  $repl$  -- 20261231981000: a publication held after an R2 round opened is noted before the claim.
+  $repl$  -- 20261231990000: a publication held after an R2 round opened is noted before the claim.
   select private.note_held_catalog_r2_rounds();
   select item.catalog_material_id, item.team_id, item.attempts,$repl$);
 
@@ -530,20 +530,20 @@ begin
 end;
 $$;
 
-select private.patch_function_1231981(
+select private.patch_function_1231990(
   'public.service_open_catalog_updater_rounds()'::regprocedure,
   $find$    opened := opened + 1;$find$,
   $repl$    opened := opened + 1;
-    -- 20261231981000: a scheduled round of an R2 catalog asks for its re-stitches as a person's does.
+    -- 20261231990000: a scheduled round of an R2 catalog asks for its re-stitches as a person's does.
     perform private.open_catalog_r2_round_sets(due.team_id);$repl$);
 
 -- 7. The manager's note reads an R2 round too --------------------------------------------------------
 
-select private.patch_function_1231981(
+select private.patch_function_1231990(
   'private.catalog_video_kept_note(uuid,uuid)'::regprocedure,
   $find$        from private.catalog_variant_round_snapshots as n where n.attempt_id = a.attempt_id), false) then$find$,
   $repl$        from private.catalog_variant_round_snapshots as n where n.attempt_id = a.attempt_id),
-        -- 20261231981000: an R2 round has no snapshot; its computer is the space's round computer.
+        -- 20261231990000: an R2 round has no snapshot; its computer is the space's round computer.
         (select private.catalog_executor_last_seen(p_team, private.catalog_r2_round_actor(p_catalog), null) > a.ended_at
           where private.space_is_r2(p_team)),
         false) then$repl$);
@@ -561,6 +561,6 @@ revoke all on function private.note_held_catalog_r2_rounds() from public, anon, 
 revoke all on function private.catalog_r2_round_set_kept(uuid) from public, anon, authenticated, service_role;
 revoke all on function private.defer_catalog_r2_round(uuid, text, timestamptz, boolean) from public, anon, authenticated, service_role;
 
-drop function private.patch_function_1231981(regprocedure, text, text);
+drop function private.patch_function_1231990(regprocedure, text, text);
 
 commit;

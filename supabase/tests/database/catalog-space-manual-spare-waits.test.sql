@@ -169,7 +169,7 @@ select is(pg_temp.v('resolved')->>'url', pg_temp.v('round')->>'spare_link', 'at 
 
 -- 4. Everything else keeps its path (each case changed alone, then put back) --------------------
 update public.team_catalog_update_attempts set trigger_kind='schedule' where attempt_id=(pg_temp.attempt()).attempt_id;
--- 20261231981000: a scheduled round takes the ready spare as a person's round does.
+-- 20261231990000: a scheduled round takes the ready spare as a person's round does.
 select is(pg_temp.gate(), 'true/true/false', 'a scheduled round writes the ready spare too');
 update public.team_catalog_update_attempts set trigger_kind='manual' where attempt_id=(pg_temp.attempt()).attempt_id;
 update private.catalog_video_publication_policies set mode='held' where catalog_material_id=pg_temp.catalog();

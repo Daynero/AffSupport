@@ -462,7 +462,7 @@ export function parseClaimedCatalog(row: unknown): ClaimedCatalog | null {
   // 062 (R34): several creatives or images hide these actions; a stored flag is ignored.
   const restricted =
     creatives !== null && (creatives.creatives.length > 1 || creatives.kind === 'image');
-  // 20261231982000: several videos of a feed add products with their re-stitches.
+  // 20261231991000: several videos of a feed add products with their re-stitches.
   const grows = !restricted || (Boolean(feed) && creatives?.kind === 'video');
   return {
     catalogId,
@@ -1120,7 +1120,7 @@ async function updateOne(
     if (keptVideoCells) videoR2 = null;
     const swappedCopy = nonVideo ? null : slot ? slot.swapId : (spare?.materialId ?? null);
     await deps.progress(item.catalogId, 'building').catch(() => false);
-    // 20261231982000: several creatives add products only in the round that swaps in their
+    // 20261231991000: several creatives add products only in the round that swaps in their
     // re-stitches, where each new row takes a new video of its own creative. Any other round
     // has no video of the right creative to give it.
     if (layout && layout.creatives.length > 1 && count !== layout.rowCreatives.length && !slot)
@@ -1165,7 +1165,7 @@ async function updateOne(
         : {}),
       ...(keptIds ? { keptIds } : {})
     });
-    // 20261231982000: the rows several creatives gained stand after the last block; the table
+    // 20261231991000: the rows several creatives gained stand after the last block; the table
     // is written in blocks, each creative's rows together (the layout is read back that way).
     // The cells, the row values and the layout move as one.
     const order =

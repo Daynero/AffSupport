@@ -1,13 +1,13 @@
 begin;
 select plan(79);
 
--- The limits of a scheduled re-stitch in an R2 space, after the review of 20261231981000:
--- * 20261231985000: a round the schedule opened re-stitches at most once in the interval the
+-- The limits of a scheduled re-stitch in an R2 space, after the review of 20261231990000:
+-- * 20261231994000: a round the schedule opened re-stitches at most once in the interval the
 --   server holds (24 hours), counted from the catalog's last successful re-stitch, and only when
 --   something changed since; a person's round is not limited;
--- * 20261231983000: a scheduled round whose re-stitch cannot be made is written all the same;
--- * 20261231984000: what a replaced or cancelled set made goes to the trash of the space;
--- * 20261231986000: a person's sets are handed to the computer before the schedule's.
+-- * 20261231992000: a scheduled round whose re-stitch cannot be made is written all the same;
+-- * 20261231993000: what a replaced or cancelled set made goes to the trash of the space;
+-- * 20261231995000: a person's sets are handed to the computer before the schedule's.
 
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
  ('05319770-0000-4000-8000-000000000001','authenticated','authenticated','sched-limit-owner@test.invalid','{}','{}');
@@ -261,7 +261,7 @@ select is(pg_temp.open_round(), 'schedule/running', 'the schedule opens a round'
 select is(pg_temp.live(), 3::bigint, 'the catalog was never re-stitched by a round: it asks for its sets');
 select ok(pg_temp.changes() ? '_restitchBasis' and not (pg_temp.changes() ? '_videoDeferredAt'),
  'and notes what the re-stitch is made from');
--- The safety net (20261231986000): the round's next try is a minute overdue and nobody holds it.
+-- The safety net (20261231995000): the round's next try is a minute overdue and nobody holds it.
 update public.team_catalog_updater_items set next_attempt_at = now() - interval '1 minute' where catalog_material_id = pg_temp.catalog();
 select is(private.catalog_r2_round_awaits_sets(pg_temp.catalog()), true, 'the round waits for its sets');
 select is(private.recovery_safety_net(), '', 'and the safety net does not knock for it');
@@ -333,7 +333,7 @@ select ok(pg_temp.reason() is null and pg_temp.live() = 3, 'two hours is past an
 select is(pg_temp.restitch_round(40), 'success:true', 'to the end');
 update private.catalog_video_r2_config set scheduled_restitch_interval = interval '24 hours';
 
--- 4. A re-stitch that cannot be made (20261231983000) ----------------------------------------------
+-- 4. A re-stitch that cannot be made (20261231992000) ----------------------------------------------
 select pg_temp.later(interval '25 hours');
 select is(pg_temp.open_round(), 'schedule/running', 'a day later the schedule opens a round');
 select is(pg_temp.live(), 3::bigint, 'it asks for its sets');
@@ -361,7 +361,7 @@ select pg_temp.later(interval '25 hours');
 select is(pg_temp.open_round(), 'schedule/running', 'a day later');
 select ok(pg_temp.reason() is null and pg_temp.live() = 3, 'it is tried again: the two kept sets and a new one');
 
--- 5. A cancelled set's videos go to the trash (20261231984000) -------------------------------------
+-- 5. A cancelled set's videos go to the trash (20261231993000) -------------------------------------
 select is(pg_temp.lifecycles(array(select jsonb_array_elements_text(pg_temp.v('kept-output'))::uuid)), 'active',
  'what a kept set made is a file of the space while the set is in the making');
 -- Its public copy landed long ago and the computer has been silent for an hour.
@@ -378,7 +378,7 @@ select is(pg_temp.lifecycles(array(select jsonb_array_elements_text(pg_temp.v('k
 select is(pg_temp.lifecycles(pg_temp.current_outputs()), 'active', 'the videos the catalog uses stay');
 select is(pg_temp.end_plain(), 'partial:false', 'the table is written');
 
--- 6. A person's sets before the schedule's (20261231986000) -----------------------------------------
+-- 6. A person's sets before the schedule's (20261231995000) -----------------------------------------
 -- A second catalog of the space, one video, two variations; a person runs it while the first
 -- catalog's scheduled round has sets waiting that were asked for earlier.
 insert into seen select 'variation2', pg_temp.upload('sched-limit-variation-2', repeat('9',64), 310, 'VN 2_v1.mp4', 'explorer', pg_temp.root());
@@ -419,7 +419,7 @@ select is((select s.round_catalog_id from private.space_catalog_variants v join 
             where v.request_id = (pg_temp.v('picked3')->>'requestId')::uuid), pg_temp.catalog(),
  'and only then the schedule''s');
 
--- 7. Whose computer makes a scheduled round's re-stitches (20261231986000) --------------------------
+-- 7. Whose computer makes a scheduled round's re-stitches (20261231995000) --------------------------
 -- A member whose computer claimed work last. The catalog's last round by hand was the owner's.
 insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data) values
  ('05319770-0000-4000-8000-000000000002','authenticated','authenticated','sched-limit-member@test.invalid','{}','{}');

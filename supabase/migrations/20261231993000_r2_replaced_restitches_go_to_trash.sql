@@ -2,8 +2,8 @@
 --
 -- Until now they stayed as ordinary files: 20261231830000 says so where a swap replaces the sets
 -- a catalog had («their files stay as files of the space»), and so do 20261231880000 and
--- 20261231981000 where a set in the making is cancelled. A person's round is rare. A scheduled
--- round (20261231981000) replaces every variation again, and nothing takes the old ones away:
+-- 20261231990000 where a set in the making is cancelled. A person's round is rare. A scheduled
+-- round (20261231990000) replaces every variation again, and nothing takes the old ones away:
 -- about 0.7 GB a day for one catalog of the production shape (2026-12-10), until the space is
 -- full — and then the next re-stitch fails for the want of room.
 --
@@ -52,11 +52,11 @@ begin
      or to_regprocedure('private.space_content_changed(uuid,uuid,boolean)') is null
      or to_regprocedure('private.space_catalog_variant_finalized(uuid,uuid)') is null
      or to_regprocedure('private.note_settle_row_failure(text,uuid,text,text)') is null then
-    raise exception 'MIGRATION_ORDER: 20261231984000 applies after 20261231830000 and 20261231931000';
+    raise exception 'MIGRATION_ORDER: 20261231993000 applies after 20261231830000 and 20261231931000';
   end if;
 end $need$;
 
-create function private.patch_function_1231984(p_function regprocedure, p_find text, p_replace text)
+create function private.patch_function_1231993(p_function regprocedure, p_find text, p_replace text)
 returns void language plpgsql set search_path = '' as $$
 declare d text; n integer;
 begin
@@ -64,7 +64,7 @@ begin
   -- Applied already: this very replacement is in the body.
   if pg_catalog.strpos(d, p_replace) > 0 then return; end if;
   n := (pg_catalog.length(d) - pg_catalog.length(pg_catalog.replace(d, p_find, ''))) / pg_catalog.length(p_find);
-  if n <> 1 then raise exception 'PATCH_1231984_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
+  if n <> 1 then raise exception 'PATCH_1231993_ANCHOR: % (% found, 1 expected)', p_function, n; end if;
   execute pg_catalog.replace(d, p_find, p_replace);
 end $$;
 
@@ -147,17 +147,17 @@ when (new.state = 'canceled' and old.state is distinct from 'canceled'
 execute function private.space_catalog_variant_set_left();
 
 -- An output that lands after its set was cancelled.
-select private.patch_function_1231984(
+select private.patch_function_1231993(
   'private.space_catalog_variant_finalized(uuid,uuid)'::regprocedure,
   $find$    perform private.space_material_ref_sync(p_material);$find$,
   $repl$    perform private.space_material_ref_sync(p_material);
-    -- 20261231984000: the set was cancelled meanwhile; what it made goes to the trash.
+    -- 20261231993000: the set was cancelled meanwhile; what it made goes to the trash.
     perform private.try_trash_catalog_variant_set_outputs(variant_set.id)
        from private.space_catalog_variants as variant
        join private.space_catalog_variant_sets as variant_set on variant_set.id = variant.set_id
       where variant.operation_id = p_operation and variant_set.state = 'canceled'
         and variant_set.round_catalog_id is not null;$repl$);
 
-drop function private.patch_function_1231984(regprocedure, text, text);
+drop function private.patch_function_1231993(regprocedure, text, text);
 
 commit;
