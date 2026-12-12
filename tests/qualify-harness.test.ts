@@ -2037,7 +2037,9 @@ describe('work claimed from a team space', () => {
     expect(copyAt).toBeGreaterThan(quitAt);
     expect(afterAt).toBeGreaterThan(copyAt);
     // Only a run that got as far as its capture has a journal to keep.
-    expect(body).toContain('if (journalDue && support && collectJournal(support, directory, began))');
+    expect(body).toContain(
+      'if (journalDue && support && collectJournal(support, directory, began))'
+    );
     expect(body.indexOf('journalDue = true;')).toBeGreaterThan(body.indexOf('note(`capture exit='));
   });
 });
