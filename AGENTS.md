@@ -68,6 +68,7 @@ npm run analytics -- audit      [--period ...] [--as-of <iso>] [--write] [--json
 npm run analytics -- investigate <email|installation_id|run_id|flow_id|attempt_id> [--period ... (default 30d)] [--as-of <iso>] [--json]
 npm run analytics -- journal <email|installation_id|agent_instance_id> [--period ... (default 30d)] [--as-of <iso>] [--limit N] [--json]
 npm run analytics -- startup <local-native-startup.json> [--period ...] [--as-of <iso>] [--json]
+npm run analytics -- vady       [--approved] [--status new|approved|later|in_progress|fixed|ignored] [--id <uuid>] [--json]
 ```
 
 Default period is `7d`. `--days N` gives a rolling N-day window and overrides
@@ -105,6 +106,11 @@ means no client emits that event today — treat it as unknown, never as zero.
 | Why does a user's Soty link drop / not reconnect?         | `connection` (losses, recovery p50/p95, reasons, coverage), then `journey <email>`                  |
 | Що не так у user@x? / What is wrong for this user?        | `investigate <email> --json` → `data.findings` (fact / hypothesis / insufficient, `code_locations`) |
 | Що записав агент на комп'ютері користувача?               | `journal <email\|installation_id\|agent_instance_id> --json` → `data.records`                       |
+| Які вади знайшов детектор? Що сказано фіксити?            | `vady --json` → `data.findings`, `data.detector`; `vady --approved --json`; `vady --id <uuid>`      |
+
+### Vady — the detector of silent failures
+
+`npm run analytics -- vady --json` shows what the detector in the database found (a pass every 5 minutes, `private.vady_run_checks`): each finding is a class and a cause with its subjects (`catalog:<id>` …), counts, status and `notify_reason` (who is still to be told). `data.detector` is the last pass — when `silent` is true the list is stale, not clean; `status: "unsupported"` means the database has no detector, never «nothing wrong». `--approved` is what the owner told agents to fix, `--status <s>` one status (cleared findings included), `--id <uuid>` one finding with every subject and its journal. The command only reads; a status changes through `private.vady_set_status` (the owner from any to any; an agent only approved → in_progress → fixed with a commit, and `VADY_STATUS_CHANGED` when the owner changed his mind). A new check is one SQL function `private.vady_check_<name>()` and one row in `private.vady_classes` — the contract is at the top of `supabase/migrations/20261231920000_vady_foundation.sql`.
 
 ### Global white-image pool
 
@@ -169,6 +175,31 @@ Never write to production while investigating: the CLI is read-only, and the
 fix ships through a release like any other change. A new failure code goes
 into the closed list in `packages/shared/src/types.ts` _and_ into the code map
 (`tests/analytics-code-map.test.ts` fails otherwise).
+
+### Фіксимо вади
+
+Vady («Вади») is the detector of silent failures in the database. When the owner
+says «**фіксимо вади**», any session may take the work; what he has not approved
+(the «Фіксити» button) nobody takes. Do not ask which findings — read them:
+
+1. `npm run analytics -- vady --approved --json` — only what the owner told to
+   fix, each with its report. An empty list means there is nothing to do; a
+   `silent` detector or `unsupported` means the list proves nothing — say so.
+2. `npm run vady -- take <id>` before touching code. Exit code 2 means somebody
+   else has it or the owner changed his mind: leave it alone.
+3. Reproduce with a failing test and fix, as for any user problem above.
+4. `npm run vady -- check <id>` **before every commit and again before a next
+   release**. Exit code 2 («Стоп») means the status moved (Пізніше / Ігнор /
+   somebody else): stop, do not commit or release, and say so in your report.
+5. `npm run vady -- fixed <id> --sha <commit> [--note "…"]` once the fix is
+   committed. If the finding comes back, the owner is told «знову після <sha>».
+
+Taking and fixing a finding is not leave to release: next and production only on
+the owner's word, by the release rules below.
+
+The agent's token is made once per computer with `npm run vady -- token`; it
+prints only the sha256, which goes into `private.vady_settings`. The token file
+is never read aloud, copied or committed.
 
 ## Analytics coverage for every feature
 

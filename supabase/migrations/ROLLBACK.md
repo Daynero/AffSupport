@@ -5779,3 +5779,197 @@ the given version, by an actor other than the caller) and returns `{others: bool
 rows and changes no other function. Undo:
 `drop function public.get_launch_draft_other_writers(uuid,uuid,text);`. A web build that calls it
 treats a missing function as «no one else» and keeps saving, without the one-line field note.
+
+## 20261231920000 — Vady: the detector's tables, its pass, statuses and read-only views
+
+Adds `private.vady_classes`, `public.vady_findings`, `public.vady_finding_subjects`,
+`private.vady_events`, `private.vady_runs`, `private.vady_settings` (all under forced row security,
+no policy, no grant), the functions `private.vady_fingerprint`, `vady_apply`, `vady_heal_class`,
+`vady_run_checks`, `vady_mark_notified`, `vady_set_status`, the view
+`private.vady_pending_notifications` and the SELECT-only views `public.analytics_vady_findings`,
+`_finding_subjects`, `_events`, `_runs`, `_classes` (granted to `wishly_analytics_ro` alone). Nothing
+that existed is changed and no product code reads any of it, so there is nothing to undo for the
+product. To stop the detector, unschedule the two jobs of 20261231921000; the tables may stay.
+Removing it altogether (only after 20261231922000 and 20261231921000 are undone): drop the five
+`analytics_vady_*` views, `private.vady_pending_notifications`, the six functions, then the tables
+`vady_finding_subjects`, `vady_events`, `vady_findings`, `vady_runs`, `vady_settings`,
+`vady_classes` in that order. Findings, statuses and the journal are lost with them; the
+attachment-cleanup inventory (`private.task_cleanup_coverage_verified()`) stays true either way.
+
+## 20261231921000 — Vady: the heartbeat and the two scheduled jobs
+
+Adds `private.vady_heartbeat()` and schedules `soty-vady-checks` (every 5 minutes,
+`private.vady_run_checks()` under a 30 s statement timeout) and `soty-vady-heartbeat` (every 15
+minutes). Undo: `select cron.unschedule('soty-vady-checks'); select cron.unschedule('soty-vady-heartbeat');`
+then `drop function private.vady_heartbeat();`. With the jobs gone nothing writes to the Vady
+tables; what they hold stays readable. A pass that is running when its job is unscheduled ends on
+its own within its timeout.
+
+## 20261231922000 — Vady: the class catalog.r2_reconciliation_stuck
+
+Adds `private.vady_check_catalog_r2_reconciliation_stuck()` (reads
+`team_catalog_updater_items`, `teams`, `catalog_update_reconciliations`, `team_product_catalogs`,
+`team_catalog_update_attempts`; writes nothing) and its row in `private.vady_classes`. To silence
+the class without removing it: `update private.vady_classes set enabled = false where class =
+'catalog.r2_reconciliation_stuck';` — its open finding stays as it was. Undo: delete the class's
+findings (`delete from public.vady_findings where class = 'catalog.r2_reconciliation_stuck';`),
+then the row in `private.vady_classes`, then drop the function. No catalog, round or
+reconciliation row is touched by the check or by its removal.
+
+## 20261231923000 — Vady: the catalog watchdog's round checks (C01–C05, C12, C17)
+
+Adds `private.vady_catalog_live`, `private.vady_key`, `private.vady_catalog_failure_tails`,
+`private.vady_catalog_video_stale` and six checks — `vady_check_catalog_attempt_stuck`,
+`_schedule_not_opened`, `_schedule_slots_missed`, `_no_recent_success`, `_consecutive_failures`,
+`_video_not_refreshed` — with their six rows in `private.vady_classes`. They only read
+(`team_catalog_updater_items`, `team_catalog_update_attempts`, `team_product_catalogs`,
+`team_catalog_update_profiles`, `team_materials`, `catalog_restitch_jobs`, `catalog_settings_journal`).
+To silence a class: `update private.vady_classes set enabled = false where class = '<class>';`.
+Undo (after 924000–927000, which use `vady_catalog_live` and `vady_key`): delete the classes'
+findings (`delete from public.vady_findings where class in (…)`), their rows in `vady_classes`,
+then drop the ten functions. No product row is touched by the checks or by their removal.
+
+## 20261231924000 — Vady: links, videos and the desktop's work (C07–C09)
+
+Adds `private.vady_check_catalog_publication_overdue`, `_video_work_unfinished`,
+`_agent_work_waiting` and the classes `catalog.publication_overdue`, `catalog.video_work_unfinished`,
+`catalog.agent_work_waiting`. Read-only (publication policies and jobs, video sets, round video
+requests, video replacements, R2 copies, restitch jobs, recovery delegations; the claim blockers
+only for the catalogs reported). Undo: delete the three classes' findings, their rows, drop the
+three functions.
+
+## 20261231925000 — Vady: the other background queues (C06, C10, C11, C13, C14)
+
+Adds `private.vady_fingerprint_key` and `vady_check_catalog_retry_storm`, `_creation_stuck`,
+`_creation_failed`, `_new_error_fingerprint`, `_sync_stuck`, `_trash_operation_stuck` with their six
+classes. They read the analytics projections of those queues and `public.analytics_events`, and
+write nothing. Undo: delete the six classes' findings, their rows, drop the seven functions.
+
+## 20261231926000 — Vady: a schedule on a trashed catalog (C15); C16 joined into the first class
+
+Adds `private.vady_check_catalog_trashed_but_scheduled` and its class, replaces the body of
+`private.vady_check_catalog_r2_reconciliation_stuck` (R2 cause and threshold unchanged; Drive
+catalogs parked over 30 minutes become the cause `drive_reconciliation`) and the class's title.
+Undo: delete the findings of `catalog.trashed_but_scheduled` and its row, drop its function;
+restore the 20261231922000 body of the reconciliation check and its title, then
+`delete from public.vady_findings where class = 'catalog.r2_reconciliation_stuck' and cause_key =
+'drive_reconciliation';`.
+
+## 20261231927000 — Vady: space.background_status_mismatch
+
+Adds `private.vady_check_space_background_status_mismatch` and its class: an R2 space whose desktop
+reported needs_agent_setup / AUTH_REQUIRED for 30+ minutes while it has live schedules and no
+other working delegation. Reads `team_recovery_delegations`, `teams`, the schedule items and
+profiles; writes nothing. Undo: delete the class's findings, its row, drop the function.
+
+## 20261231928000 — Vady: the catalog updater's tick that answers 200 and skips work
+
+Adds `private.vady_catalog_updater_ticks`, `private.vady_catalog_updater_tick_state` and the checks
+`vady_check_catalog_updater_tick_degraded` / `_drive_down` with their two classes. They read
+`net._http_response` of the last 30 minutes (nothing where pg_net is absent) and write nothing.
+Undo: delete the two classes' findings, their rows in `private.vady_classes`, drop the four
+functions.
+
+## 20261231928500 — Vady: catalog.restitch_prep_mismatch
+
+Adds `private.vady_check_catalog_restitch_prep_mismatch` and its class: preparation records whose
+profile size is not the material's own, and spaces whose desktops keep journaling
+`restitch_prep_rejected`. Reads `team_material_restitch_prep`, `team_materials`, `space_objects`,
+`team_recovery_delegations` and `agent_journal_records` (by installation and time); writes nothing.
+Undo: delete the class's findings, its row in `private.vady_classes`, drop the function.
+
+## 20261231929100 — Vady phase 2: the written report and the wake-up of /vady/tick
+
+Adds `private.vady_tick_candidates`, `_budget`, `_drill`, `_drill_catalog_attempts`,
+`_drill_catalog_r2_reconciliation_stuck`, `_drill_catalog_consecutive_failures`,
+`_drill_catalog_attempt_stuck`, `_packet`, `_record_attempt`, `_save_report`, `_tick_begin`,
+`_tick_end`, `_endpoint`, `_invoke_tick`, `_run_pass` and the service-key doors
+`public.service_vady_tick_begin`, `_tick_end`, `_packet`, `_record_attempt`, `_save_report`; points
+the cron job `soty-vady-checks` at `private.vady_run_pass()`. Journal kinds `report_attempt`,
+`report`, `tick_begin`, `tick_end`, `budget_exhausted` are new rows in `private.vady_events`; no
+column or table changes. Undo: reschedule the job with `select private.vady_run_checks()` (same
+`set statement_timeout = '30s'` prefix, `*/5 * * * *`), drop the twenty functions above, optionally
+`delete from private.vady_events where kind in ('report_attempt','report','tick_begin','tick_end','budget_exhausted')`
+and clear `owner_line, report_md, report_json, report_model, report_hash, report_at` of the findings.
+
+## 20261231929200 — Vady phase 3: the owner's chat, sending and the agent's door
+
+Adds the columns `public.vady_findings.notify_claimed_at` and `private.vady_settings.test_requested_at`,
+`test_claimed_at`, `budget_claimed_at`; the functions `private.vady_connect_begin`, `_connect_redeem`,
+`_message`, `_deliverable`, `_budget_notice_due`, `_delivery_due`, `_claim_delivery`,
+`_delivery_done`, `_owner_action`, `_agent`, `_heartbeat_pass` and the service-key doors
+`public.service_vady_connect_begin`, `_connect_redeem`, `_claim_delivery`, `_delivery_done`,
+`_owner_action`, `_agent`. Replaces `private.vady_invoke_tick` (wakes the function for a message
+alone) and `private.vady_set_status` («later» asked again after it ran out postpones again), and
+points the cron job `soty-vady-heartbeat` at `private.vady_heartbeat_pass()`. Journal kinds
+`telegram_connected`, `test_sent`, `budget_notified` are new rows.
+
+To stop messages without removing anything: `update private.vady_settings set tg_chat_id = null;`
+(and `agent_token_sha256 = null` to shut the agents' door). Undo: redeploy the edge function of
+phase 2; reschedule the heartbeat with `set statement_timeout = '15s'; select private.vady_heartbeat()`;
+restore `vady_invoke_tick` from 20261231929100 and `vady_set_status` from 20261231920000; drop the
+seventeen functions and the four columns. The webhook is removed by revoking the bot's token in
+@BotFather.
+
+## 20261231929300 — Vady phase 3: the admin screen's calls
+
+Adds `private.vady_admin_row` and `public.admin_vady_findings`, `admin_vady_finding`,
+`admin_vady_set_status`, `admin_vady_state`, `admin_vady_send_test` (each checks
+`public.is_admin()`; `authenticated` alone may execute). Undo: drop the six functions, after the
+web build that calls them is gone. Nothing else is touched.
+
+## 20261231929400 — Vady phase 4a: the daily and weekly summaries, quiet closing
+
+Adds `private.vady_digests` and `private.vady_close_quiet`, `_digest_slots`, `_digest_data`,
+`_digest_settle`, `_digest_due`, `_claim_digests`, `_digest_done`, with the service-key doors
+`public.service_vady_claim_digests` and `_digest_done`. Replaces `private.vady_delivery_due` and
+`private.vady_invoke_tick` (the pass now also closes quietly, opens the summary slots and wakes the
+function while one is unsent) and adds the journal kinds `quiet_closed` and `digest_sent` to
+`public.analytics_vady_events`. No finding's status or text is changed.
+
+To stop the summaries alone without removing anything: `create or replace function
+private.vady_digest_slots(p_now timestamptz) returns table(kind text, period date) language sql
+stable security definer set search_path = '' as 'select null::text, null::date where false';`.
+Undo, in this order: redeploy the previous `vady` edge function (the newer one only logs
+`vady digest claim failed` when the doors are gone); restore `vady_delivery_due` and
+`vady_invoke_tick` from 20261231929200 and the view from 20261231920000 (drop and create it, with
+its revoke and grant); drop the two service doors, the seven functions and the table; optionally
+`delete from private.vady_events where kind in ('quiet_closed','digest_sent');`.
+
+## 20261231929700 — Vady: thresholds under the catalog lane's self-healing
+
+Adds `private.vady_waiting` and `private.vady_ripe`, `vady_self_heals`, `vady_round_healing`, and
+replaces eight checks: `vady_check_catalog_attempt_stuck`, `_schedule_not_opened`,
+`_schedule_slots_missed`, `_no_recent_success` (20261231923000), `_publication_overdue`,
+`_video_work_unfinished`, `_agent_work_waiting` (924000) and `_trashed_but_scheduled` (926000); the
+publication and trash checks are now `volatile` plpgsql. It retitles `catalog.attempt_stuck`. No
+product table is read differently by the product, none is written. Without the catalog-flow
+mechanisms the checks behave as before, so removing it is needed only to go back to the old
+thresholds while those mechanisms are there. Undo: re-run the eight function bodies from
+20261231923000, 924000 and 926000 as `create or replace function` (the replacement restores
+`stable` and `language sql`), restore the title
+(`update private.vady_classes set title_uk = 'Оновлення каталогу висить понад 2 год і не закривається'
+where class = 'catalog.attempt_stuck';`), then drop `vady_round_healing`, `vady_ripe`,
+`vady_self_heals` and `vady_waiting`.
+
+## 20261231929750 — Vady: catalog.creation_closed_while_agent_working
+
+Adds `private.vady_check_catalog_creation_closed_while_agent_working` and its class. It only reads
+(closures of 20261231935000 if the table is there, variant sets, the agent journal). To silence:
+`update private.vady_classes set enabled = false where class =
+'catalog.creation_closed_while_agent_working';`. Undo: delete the class's findings, its row in
+`private.vady_classes`, drop the function, redeploy the `vady` function without its dossier.
+
+## 20261231929000 — the read-only analytics role can read the three views it was granted
+
+Adds `grant execute` to `wishly_analytics_ro` on `private.space_capacity_bytes(uuid)` (read by
+`analytics_space_storage`) and `private.catalog_video_r2_size_bucket(bigint)` (read by
+`analytics_catalog_video_r2_copies`), and makes `private.catalog_creative_diagnostics_v1(jsonb)`
+(read by `analytics_catalog_generations`) `security definer`: its body calls
+`private.catalog_diagnostic_int_v1`, which the reader could not resolve without USAGE on schema
+private. The function is immutable, reads no table, keeps `search_path = ''`, is revoked from
+PUBLIC, anon and authenticated, and only this view calls it. The role gets no USAGE on private.
+Undo (not advised: the three views fail for the analytics CLI again):
+`alter function private.catalog_creative_diagnostics_v1(jsonb) security invoker;`
+`revoke execute on function private.space_capacity_bytes(uuid) from wishly_analytics_ro;`
+`revoke execute on function private.catalog_video_r2_size_bucket(bigint) from wishly_analytics_ro;`

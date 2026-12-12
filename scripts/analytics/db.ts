@@ -32,7 +32,7 @@ export function assertReadOnlySql(sql: string): void {
   }
 }
 
-function loadEnvFiles(): void {
+export function loadEnvFiles(): void {
   // tsx does not auto-load .env; do it ourselves without adding a dependency.
   // Later files win, matching Vite's precedence (.env then .env.local).
   const candidates = ['.env', '.env.local'];
