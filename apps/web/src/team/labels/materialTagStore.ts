@@ -27,7 +27,8 @@ const READ_BATCH = 50;
 interface Space {
   labels: readonly TeamTaskLabel[];
   links: Map<string, readonly string[]>;
-  watched: Map<string, number>;
+  /** Every file a chip has drawn, so a change to it is read again. */
+  seen: Set<string>;
   pending: Set<string>;
   listeners: Set<() => void>;
   version: number;
@@ -43,7 +44,7 @@ function spaceOf(teamId: string): Space {
     space = {
       labels: NO_LABELS,
       links: new Map(),
-      watched: new Map(),
+      seen: new Set(),
       pending: new Set(),
       listeners: new Set(),
       version: 0,
@@ -60,16 +61,7 @@ function notify(space: Space) {
   for (const listener of [...space.listeners]) listener();
 }
 
-registerPrivateCache(() => {
-  for (const space of spaces.values()) {
-    space.disconnect?.();
-    space.disconnect = null;
-    space.labels = NO_LABELS;
-    space.links.clear();
-    space.pending.clear();
-  }
-  spaces.clear();
-});
+registerPrivateCache(resetMaterialTagStore);
 
 export async function refreshMaterialTagDictionary(teamId: string): Promise<void> {
   const space = spaceOf(teamId);
@@ -120,7 +112,7 @@ function connect(teamId: string, space: Space): () => void {
     }, 300);
   };
   const stale = (materialId: string) => {
-    if (space.watched.has(materialId) || space.links.has(materialId))
+    if (space.seen.has(materialId) || space.links.has(materialId))
       queueRead(teamId, space, materialId);
   };
   const linkChange = (payload: { new?: unknown; old?: unknown }) => {
@@ -201,13 +193,8 @@ export function useMaterialTagIds(
   useEffect(() => {
     if (!teamId) return;
     const space = spaceOf(teamId);
-    space.watched.set(materialId, (space.watched.get(materialId) ?? 0) + 1);
+    space.seen.add(materialId);
     if (unknown && !space.links.has(materialId)) queueRead(teamId, space, materialId);
-    return () => {
-      const left = (space.watched.get(materialId) ?? 1) - 1;
-      if (left > 0) space.watched.set(materialId, left);
-      else space.watched.delete(materialId);
-    };
   }, [materialId, teamId, unknown]);
   return live ?? known ?? NO_TAGS;
 }

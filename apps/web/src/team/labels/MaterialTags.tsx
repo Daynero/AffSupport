@@ -3,17 +3,53 @@
  * edit — the same chips (or, with none yet, a quiet tag button) opening the tag menu there.
  */
 
-import { Suspense, lazy, useRef, useState, type SyntheticEvent } from 'react';
+import { Suspense, lazy, useRef, useState, type RefObject, type SyntheticEvent } from 'react';
 import { Tags } from 'lucide-react';
 import { ICON_STROKE } from '../../components/icons';
 import { Button, IconButton, Popover } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
 import { MaterialTagList, SHOWN_TAGS, useCarriedTags } from './MaterialTagChips';
+import type { TagTarget } from './materialTagStore';
 
 /* The menu is asked for at the first press: most screens only ever read the chips. */
 const MaterialTagMenu = lazy(() =>
   import('./MaterialTagMenu').then(module => ({ default: module.MaterialTagMenu }))
 );
+
+/** The tag menu in its popover, shared by the row's tags and the selection bar's act. */
+export function TagMenuPopover({
+  open,
+  onClose,
+  anchor,
+  label,
+  frequent,
+  teamId,
+  targets
+}: {
+  open: boolean;
+  onClose: () => void;
+  anchor: RefObject<HTMLElement | null>;
+  label: string;
+  frequent?: boolean;
+  teamId: string;
+  targets: readonly TagTarget[];
+}) {
+  return (
+    <Popover
+      open={open}
+      onClose={onClose}
+      anchor={anchor}
+      placement="bottom-start"
+      {...(frequent ? { frequent } : {})}
+      label={label}
+      className="team-task-label-menu-popover"
+    >
+      <Suspense fallback={null}>
+        <MaterialTagMenu teamId={teamId} targets={targets} />
+      </Suspense>
+    </Popover>
+  );
+}
 
 /* The row or tile underneath selects, opens, drags and takes the keyboard: none of that is
    meant by a press on its tags or in the menu they open. Escape still reaches the menu. */
@@ -89,19 +125,15 @@ export function MaterialTags({
           <Tags size={14} strokeWidth={ICON_STROKE} aria-hidden="true" />
         </IconButton>
       )}
-      <Popover
+      <TagMenuPopover
         open={open}
         onClose={() => setOpen(false)}
         anchor={root}
-        placement="bottom-start"
-        frequent
         label={name}
-        className="team-task-label-menu-popover"
-      >
-        <Suspense fallback={null}>
-          <MaterialTagMenu teamId={teamId} targets={[{ id: material.id, labels }]} />
-        </Suspense>
-      </Popover>
+        frequent
+        teamId={teamId}
+        targets={[{ id: material.id, labels }]}
+      />
     </span>
   );
 }

@@ -1,15 +1,12 @@
 /** «Теги» for everything checked at once (081): one act on the selection bar, one menu. */
 
-import { Suspense, lazy, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Tags } from 'lucide-react';
 import { ICON_SIZE, ICON_STROKE } from '../../components/icons';
-import { Button, Popover } from '../../components/ui/index';
+import { Button } from '../../components/ui/index';
 import { useI18n } from '../../i18n';
+import { TagMenuPopover } from './MaterialTags';
 import type { TagTarget } from './materialTagStore';
-
-const MaterialTagMenu = lazy(() =>
-  import('./MaterialTagMenu').then(module => ({ default: module.MaterialTagMenu }))
-);
 
 export function SelectionTags({
   teamId,
@@ -44,18 +41,14 @@ export function SelectionTags({
           {t('teamTaskTagsLabel')}
         </span>
       </Button>
-      <Popover
+      <TagMenuPopover
         open={open}
         onClose={() => setOpen(false)}
         anchor={anchor}
-        placement="bottom-start"
         label={t('teamTaskTagsLabel')}
-        className="team-task-label-menu-popover"
-      >
-        <Suspense fallback={null}>
-          <MaterialTagMenu teamId={teamId} targets={targets} />
-        </Suspense>
-      </Popover>
+        teamId={teamId}
+        targets={targets}
+      />
     </span>
   );
 }
