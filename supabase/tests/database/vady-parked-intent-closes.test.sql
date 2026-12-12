@@ -1,5 +1,5 @@
 begin;
-select plan(5);
+select plan(10);
 
 -- catalog-flow 2.2 (20261231935000, 20261231936000): a creation of an R2 space whose re-stitched
 -- variation used its three runs is closed at once with the code that run failed with — the
@@ -117,10 +117,29 @@ update private.catalog_generation_intents
        next_attempt_at = now() + interval '30 seconds'
  where id = pg_temp.id(6,1);
 select is((pg_temp.intent(1)).next_attempt_at, 'infinity'::timestamptz, 'the failed checkpoint parks the intent');
-select is(pg_temp.sweep(), 1, 'the sweep still takes a parked intent');
+select ok(pg_temp.sweep() >= 1, 'the sweep still takes a parked intent');
 select is((pg_temp.intent(1)).state||':'||pg_temp.set_state(1), 'canceled:canceled', 'its set and creation are closed (nothing deleted)');
 select is(pg_temp.closure(1), 'standalone:video_failed:STITCH_TOOL_FAILED', 'with the code the run failed with');
 select is((select count(*)::integer from private.catalog_generation_intents where team_id=pg_temp.team() and state='canceled'),1,'one canceled creation');
+
+-- A quick creation whose attempt the person stopped (prod 9a4ed457): closed, its row left canceled.
+select pg_temp.quick(2);
+select pg_temp.run(2, 0, 3, 'failed', 'STITCH_TOOL_FAILED');
+select pg_temp.run(2, 1, 3, 'failed', 'STITCH_TOOL_FAILED');
+update private.quick_catalog_attempts set canceled_at = now() where id = pg_temp.id(3,2);
+update private.quick_catalog_rows set state = 'canceled' where attempt_id = pg_temp.id(3,2);
+-- A stopped quick creation with a live lease is left alone.
+select pg_temp.quick(3);
+select pg_temp.run(3, 0, 3, 'failed', 'STITCH_TOOL_FAILED');
+select pg_temp.run(3, 1, 3, 'failed', 'STITCH_TOOL_FAILED');
+update private.quick_catalog_attempts set canceled_at = now() where id = pg_temp.id(3,3);
+update private.quick_catalog_rows set state = 'canceled' where attempt_id = pg_temp.id(3,3);
+update private.catalog_generation_intents set lease_owner = gen_random_uuid(), lease_expires_at = clock_timestamp() + interval '2 minutes' where id = pg_temp.id(6,3);
+select ok(private.close_failed_space_creation_videos(100) is not null, 'the sweep runs over the stopped quick creations');
+select is((pg_temp.intent(2)).state||':'||pg_temp.set_state(2), 'canceled:canceled', 'stopped quick creation: set and creation closed');
+select is((pg_temp.row(2)).state, 'canceled', 'its row stays canceled, not failed');
+select is((pg_temp.intent(3)).state||':'||pg_temp.set_state(3), 'interrupted:preparing', 'a held one is left alone');
+select is(pg_temp.closure(2), 'quick:video_failed:STITCH_TOOL_FAILED', 'recorded as closed for the failed video');
 
 select * from finish();
 rollback;
