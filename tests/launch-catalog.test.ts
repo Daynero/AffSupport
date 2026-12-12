@@ -12,6 +12,7 @@ import {
 } from '../supabase/functions/drive-ops/catalog-durable';
 import type { ProductCatalogDeps } from '../supabase/functions/drive-ops/product-catalog';
 import { TeamFunctionError } from '../supabase/functions/_shared/errors';
+import { CatalogVideoPreparationPending } from '../supabase/functions/drive-ops/catalog-video-generation';
 import type { DriveFileMetadata } from '../supabase/functions/_shared/drive';
 const TEAM = '76000000-0000-4000-8000-000000000001',
   VIDEO = '76000000-0000-4000-8000-000000000002',
@@ -999,6 +1000,44 @@ it('journals a definite initial admission failure before a video set exists', as
     safeErrorCode: 'RESTITCH_NO_SCREENS',
     videoPreparationPending: false
   });
+  expect(f.create).not.toHaveBeenCalled();
+});
+
+it.each([
+  [true, { videoPreparationPending: false, safeErrorCode: 'PROCESS_FAILED', variantsFailed: true }],
+  [false, { videoPreparationPending: true, safeErrorCode: null }]
+])('checkpoints a pending video set (variantsFailed=%s) as the set says', async (failed, expected) => {
+  const f = fixture(false);
+  f.deps.initialVideoAuthority = {
+    serverNow: vi.fn(async () => Date.parse('2030-01-01T00:00:00Z')),
+    prepare: vi.fn(async () => {
+      throw new CatalogVideoPreparationPending({
+        outcome: 'preparing_video',
+        catalogIntentId: f.state.id,
+        videoSetId: 'set',
+        requestedCount: 2,
+        registeredCount: 1,
+        state: failed ? 'unknown' : 'preparing',
+        ...(failed ? { variantsFailed: true as const } : {})
+      } as never);
+    }),
+    registerCreated: vi.fn()
+  };
+  await createDurableProductCatalog(
+    f.deps,
+    f.store,
+    async () => f.drive,
+    {
+      ...body,
+      catalogVideoProtocolVersion: 1,
+      restitchEnabled: true,
+      videoVariationCount: 2,
+      videoPublication: { mode: 'immediate' }
+    },
+    ACTOR
+  );
+  expect(f.state.state).toBe('interrupted');
+  expect(f.state.checkpoint).toMatchObject(expected);
   expect(f.create).not.toHaveBeenCalled();
 });
 
