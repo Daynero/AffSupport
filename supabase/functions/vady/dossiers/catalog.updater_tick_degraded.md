@@ -14,6 +14,9 @@
   `catalog.updater_tick_drive_down` (рівень 3).
   Відповіді без ключа `degradedSteps` (код до викладки гілки Чо) і не-JSON не рахуються.
 
+Не прив'язаний до простору (суб'єкт — не простір), тому фільтр Google-просторів
+(20261231996985) його не стосується.
+
 ## code_locations
 
 - `supabase/migrations/20261231928000_vady_check_catalog_updater_tick_degraded.sql` — `private.vady_catalog_updater_ticks`, `private.vady_check_catalog_updater_tick_degraded`

@@ -6205,3 +6205,12 @@ Findings the filters had hidden then return as new on the next pass.
 One `create or replace function` (`private.vady_check_catalog_sync_stuck`), same signature, plus
 `and not private.vady_drive_space(team)` (20261231996950). Undo: re-run the body from
 20261231925000 as `create or replace function`; the Drive findings return on the next pass.
+
+## 20261231996985 — Vady: Google (Drive) spaces are not served by any check
+
+One `create or replace function` (`private.vady_apply`), same signature: the body of
+20261231920000 plus a filter that drops the rows of a check whose `team_id` is a space with
+`storage_backend = 'drive'` (rows without team_id are kept). Undo: re-run the body from
+20261231920000 as `create or replace function`. Findings the filter cleared return as new (or
+reopen, if the gap was an hour or more) on the next pass if their Drive rows are still reported.
+No data is deleted by this migration.

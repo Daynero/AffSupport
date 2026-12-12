@@ -13,8 +13,12 @@
 
 Простори Google Drive (`storage_backend = drive`) заморожені (рішення власника 05.12) і сюди не потрапляють (996950): знахідки, відкриті для їхніх суб'єктів, самі закриваються на наступному проході.
 
+Google-простори (`storage_backend = drive`) жодна перевірка не обслуговує: рядки з їхнім `team_id` відсікає
+`private.vady_apply` (20261231996985), знахідки, відкриті для них, самі закриваються на наступному проході.
+
 ## code_locations
 
+- `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
 - `supabase/migrations/20261231996970_vady_only_what_we_can_fix.sql` — `private.vady_check_catalog_creation_stuck` (остання версія), `private.vady_agent_online`
 - `supabase/migrations/20261231996950_vady_drive_spaces_frozen.sql` — `private.vady_drive_space`
 - `supabase/migrations/20261231925000_vady_checks_catalog_background_queues.sql` — перше визначення

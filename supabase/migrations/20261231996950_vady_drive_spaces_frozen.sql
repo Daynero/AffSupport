@@ -17,7 +17,7 @@
 -- Nothing is written or deleted: the four checks simply stop returning the subjects of Drive
 -- spaces, so a finding already open for such a subject clears on the next pass by the ordinary
 -- rule (a subject that is gone is cleared, a finding without subjects is cleared). The other
--- classes (rounds, publication, reconciliation, ...) still read Drive spaces. Everything else in
+-- classes read Drive spaces until 20261231996985 filters them centrally. Everything else in
 -- the four bodies is the last definition (20261231925000 and 20261231929700) unchanged.
 --
 -- Additive: a helper function and four `create or replace function` with the same signatures.

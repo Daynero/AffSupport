@@ -10,8 +10,12 @@
 Простори Google Drive (`storage_backend = drive`) сюди не потрапляють (996980): синк Google вимикається
 (1.8.5), його задачі стоять за задумом; знахідки, відкриті для них, самі закриваються на наступному проході.
 
+Google-простори (`storage_backend = drive`) жодна перевірка не обслуговує: рядки з їхнім `team_id` відсікає
+`private.vady_apply` (20261231996985), знахідки, відкриті для них, самі закриваються на наступному проході.
+
 ## code_locations
 
+- `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
 - `supabase/migrations/20261231996980_vady_sync_stuck_leaves_drive_spaces.sql` — `private.vady_check_catalog_sync_stuck` (остання версія)
 - `supabase/migrations/20261231925000_vady_checks_catalog_background_queues.sql` — перше визначення
 - `supabase/functions/catalog-sync/worker.ts` — виконання синку

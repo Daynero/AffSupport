@@ -3316,6 +3316,151 @@ describe('20261231996900 the cadence of the detector', () => {
   });
 });
 
+describe('20261231996985 Google (Drive) spaces are not served by any check', () => {
+  const OWNER = '09698500-0000-4000-8000-000000000001';
+  const R2 = '09698500-0000-4000-8000-000000000011';
+  const DRIVE = '09698500-0000-4000-8000-000000000012';
+  const NO_SPACE = '09698500-0000-4000-8000-000000000013';
+  // No space in their subjects: a user, and the updater tick itself.
+  const SPACELESS = [
+    'catalog.new_error_fingerprint',
+    'catalog.updater_tick_degraded',
+    'catalog.updater_tick_drive_down'
+  ];
+  const row = (cause: string, subject: string, team: string | null) => ({
+    cause_key: cause,
+    subject_key: subject,
+    team_id: team,
+    evidence: { code: 'X' },
+    since: new Date('2026-12-01T00:00:00Z').toISOString()
+  });
+  const apply = (klass: string, rows: unknown[]) =>
+    db.root('select private.vady_apply($1, $2::jsonb, now())', [klass, JSON.stringify(rows)]);
+  const open = (klass: string, cause: string) =>
+    db.root<{ subject_key: string; team_id: string | null }>(
+      `select s.subject_key, s.team_id from public.vady_finding_subjects s
+       join public.vady_findings f on f.id = s.finding_id
+       where f.class = $1 and f.cause_key = $2 and s.cleared_at is null order by s.subject_key`,
+      [klass, cause]
+    );
+  const classes = async () =>
+    (
+      await db.root<{ class: string }>(
+        `select class from private.vady_classes where check_fn is not null and class like 'catalog.%'
+           or class like 'space.%' order by class`
+      )
+    ).map(entry => entry.class);
+
+  beforeAll(async () => {
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root(
+        `insert into public.teams(id, name, owner_id, storage_backend) values
+           ($1, 'Google R2', $3, 'r2'), ($2, 'Google Drive', $3, 'drive')`,
+        [R2, DRIVE, OWNER]
+      );
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
+  });
+  afterAll(async () => {
+    await db.root(`delete from public.vady_findings where cause_key like 'google\\_%'`);
+    await db.root('delete from public.teams where id in ($1, $2)', [R2, DRIVE]);
+  });
+
+  it('covers every class that has a check and a space', async () => {
+    const all = await classes();
+    expect(all.length).toBeGreaterThanOrEqual(19);
+    expect(all).toEqual(expect.arrayContaining(SPACELESS));
+  });
+
+  it('drops the rows of a Drive space in every class, and keeps the R2 ones', async () => {
+    for (const klass of (await classes()).filter(name => !SPACELESS.includes(name))) {
+      await apply(klass, [
+        row('google_one', `catalog:${DRIVE}`, DRIVE),
+        row('google_one', `catalog:${R2}`, R2),
+        row('google_two', `space:${DRIVE}`, DRIVE),
+        row('google_three', `space:${NO_SPACE}`, NO_SPACE)
+      ]);
+      expect(await open(klass, 'google_one'), klass).toEqual([
+        { subject_key: `catalog:${R2}`, team_id: R2 }
+      ]);
+      // A cause that only a Drive space reported is not a finding at all.
+      expect(await open(klass, 'google_two'), klass).toEqual([]);
+      expect(
+        await db.root(
+          `select 1 from public.vady_findings where class = $1 and cause_key = 'google_two'`,
+          [klass]
+        ),
+        klass
+      ).toEqual([]);
+      // A team_id that is not a space is not Drive: it stays.
+      expect(await open(klass, 'google_three'), klass).toEqual([
+        { subject_key: `space:${NO_SPACE}`, team_id: NO_SPACE }
+      ]);
+    }
+  });
+
+  it('keeps rows that have no space at all, for the classes whose subject is not a space', async () => {
+    for (const klass of SPACELESS) {
+      await apply(klass, [row('google_none', 'user:someone', null)]);
+      expect(await open(klass, 'google_none'), klass).toEqual([
+        { subject_key: 'user:someone', team_id: null }
+      ]);
+    }
+  });
+
+  it('clears a finding on the next pass when its space turns out to be Google', async () => {
+    const swing = '09698500-0000-4000-8000-000000000014';
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root(
+        `insert into public.teams(id, name, owner_id, storage_backend) values ($1, 'Swing', $2, 'r2')`,
+        [swing, OWNER]
+      );
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
+    const klass = 'catalog.attempt_stuck';
+    const rows = [row('google_swing', `catalog:${swing}`, swing)];
+    await apply(klass, rows);
+    expect(await open(klass, 'google_swing')).toHaveLength(1);
+    // The product forbids switching a space's storage; the fixture does it behind the guard.
+    await db.root('set session_replication_role = replica');
+    try {
+      await db.root(`update public.teams set storage_backend = 'drive' where id = $1`, [swing]);
+    } finally {
+      await db.root('set session_replication_role = origin');
+    }
+    await apply(klass, rows);
+    expect(await open(klass, 'google_swing')).toEqual([]);
+    const gone = await one<{ cleared_at: string | null; open_subjects: number }>(
+      `select cleared_at, open_subjects from public.vady_findings
+       where class = $1 and cause_key = 'google_swing'`,
+      [klass]
+    );
+    expect(gone.cleared_at).not.toBeNull();
+    expect(gone.open_subjects).toBe(0);
+    await db.root('delete from public.teams where id = $1', [swing]);
+  });
+
+  it('still refuses a malformed answer before it filters anything', async () => {
+    await expect(apply('catalog.attempt_stuck', [row('Bad Cause', 'x', DRIVE)])).rejects.toThrow(
+      /VADY_CHECK_CONTRACT/u
+    );
+  });
+
+  it('is the one place: a whole pass goes through private.vady_apply', async () => {
+    const def = (
+      await one<{ d: string }>(
+        `select pg_get_functiondef('private.vady_run_checks()'::regprocedure) as d`
+      )
+    ).d;
+    expect(def).toContain('private.vady_apply(k.class, answer, started)');
+    expect(def).not.toMatch(/insert into public\.vady_findings/u);
+  });
+});
+
 describe('dossiers: what the report of each class is written from', () => {
   const DIR = 'supabase/functions/vady/dossiers';
 

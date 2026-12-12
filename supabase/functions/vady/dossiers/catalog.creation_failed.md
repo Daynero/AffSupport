@@ -12,8 +12,12 @@
 місці і будь-який інший код — як раніше. Коди, які виправляє сама людина (`SOURCE_CHANGED`,
 `NEEDS_REAUTH`, `PERMISSION_DENIED`), не показано (996970).
 
+Google-простори (`storage_backend = drive`) жодна перевірка не обслуговує: рядки з їхнім `team_id` відсікає
+`private.vady_apply` (20261231996985), знахідки, відкриті для них, самі закриваються на наступному проході.
+
 ## code_locations
 
+- `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
 - `supabase/migrations/20261231996970_vady_only_what_we_can_fix.sql` — `private.vady_check_catalog_creation_failed` (остання версія), `private.vady_user_failure_codes`
 - `supabase/migrations/20261231996960_vady_creation_of_a_trashed_video_is_not_a_failure.sql` — попередня версія
 - `supabase/migrations/20261231925000_vady_checks_catalog_background_queues.sql` — перше визначення

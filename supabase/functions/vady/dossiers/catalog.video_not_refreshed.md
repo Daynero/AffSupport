@@ -19,8 +19,12 @@
 перезашивки варіації (`actual_changes._restitchFailedAt` з кодом, напр. `RESTITCH_AUDIO_MISSING`)
 лишає раунд невдачею за будь-якої причини.
 
+Google-простори (`storage_backend = drive`) жодна перевірка не обслуговує: рядки з їхнім `team_id` відсікає
+`private.vady_apply` (20261231996985), знахідки, відкриті для них, самі закриваються на наступному проході.
+
 ## code_locations
 
+- `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
 - `supabase/migrations/20261231996000_vady_kept_video_is_not_a_failure.sql` — `private.vady_check_catalog_video_not_refreshed`, `private.vady_catalog_failure_tails` (остання версія)
 - `supabase/migrations/20261231923000_vady_checks_catalog_rounds.sql` — перше визначення
 - `supabase/migrations/20261230660000_catalog_manual_round_video_deadline.sql` — `defer_catalog_round_videos` (дедлайн → partial)
