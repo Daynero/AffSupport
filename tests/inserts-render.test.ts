@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { removeTemporaryDirectory } from './support/temp-dir';
 import {
   CAPTION_STYLES,
   assTime,
@@ -215,7 +216,7 @@ describe('progress', () => {
 describe('journal of used clips', () => {
   let dir: string | null = null;
   afterEach(async () => {
-    if (dir) await rm(dir, { recursive: true, force: true });
+    if (dir) await removeTemporaryDirectory(dir);
     dir = null;
   });
 
@@ -245,7 +246,7 @@ describe('journal of used clips', () => {
 describe('clip library scan', () => {
   let dir: string | null = null;
   afterEach(async () => {
-    if (dir) await rm(dir, { recursive: true, force: true });
+    if (dir) await removeTemporaryDirectory(dir);
     dir = null;
   });
 
