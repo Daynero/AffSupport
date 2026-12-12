@@ -6150,3 +6150,87 @@ have a Telegram message), `private.vady_report_data`, `vady_report`, `vady_card`
 re-run those two bodies from 20261231929400 and 20261231929300 as `create or replace function`, then
 drop the four `service_vady_*` doors, the five private functions and the column. The edge function
 must be redeployed from before this change first: it calls the doors.
+
+## 20261231996000 — Vady: a kept video is not a failure; R2 has no restitch job to blame
+
+Two helpers (`private.vady_neutral_kept_reasons`: RESTITCH_IN_PROGRESS, RESTITCH_UNCHANGED,
+RESTITCH_INTERVAL, COMPUTER_SILENT, VIDEO_NOT_READY, PUBLICATION_HELD, RESTITCH_STORAGE_FULL;
+`private.vady_round_kept_neutral(result, actual_changes)`, which also requires no
+`_restitchFailedAt`) and two `create or replace function` (`private.vady_catalog_failure_tails`,
+`private.vady_check_catalog_video_not_refreshed`), same signatures, no table touched. The tail of
+attempts no longer counts a `partial` round with `actual_changes._videoKeptReason` in that list,
+and counts it as the last success; C17 names the R2
+cause `partial:no_video_replacement`. Undo: re-run the two function bodies from
+20261231923000 as `create or replace function` (without the `or replace` they are the ones
+`create function` made). Findings open under either cause clear and reopen under the other on the
+next pass; nothing else needs undoing. After the undo drop `private.vady_round_kept_neutral(text, jsonb)` and `private.vady_neutral_kept_reasons()`.
+
+## 20261231996950 — Vady: Drive spaces are frozen, four classes stop reporting them
+
+Adds `private.vady_drive_space(uuid)` and re-creates the checks of `catalog.creation_stuck`,
+`catalog.trash_operation_stuck` (bodies of 20261231925000), `catalog.video_work_unfinished` and
+`catalog.agent_work_waiting` (bodies of 20261231929700) with one added condition each. Nothing is
+written or deleted. Undo: re-run those four bodies from their migrations as `create or replace
+function`, then `drop function private.vady_drive_space(uuid)`. Findings of Drive spaces then
+return on the next pass (as new).
+
+## 20261231996960 — Vady: a generation of a trashed video is not a failure
+
+One `create or replace function` (`private.vady_check_catalog_creation_failed`), same signature.
+Undo: re-run the body from 20261231925000 as `create or replace function`. A `NOT_FOUND`
+generation of a trashed video is then reported again within 24 hours of its last update.
+
+## 20261231996800 — Vady: 14-day retention of its own data
+
+Adds `private.vady_retention(integer, integer, timestamptz)` and the cron job
+`soty-vady-retention` (daily, 03:17 UTC). It deletes pass records older than 14 days, findings
+cleared for more than 14 days (never open ones, never `approved`, `in_progress` or a running
+`later`; their subjects cascade), journal lines without a finding older than 14 days (cost and
+budget lines kept until the month before the current one begins; 'installed' and
+'telegram_connected' for good) and digests of periods older than 14 days, in batches of 1 000 with
+`for update skip locked`, at most 50 batches per table per run. One journal line of kind
+`retention` per run holds the counts. A finding that comes back after 14 days opens a NEW finding
+(`new`, no `reopened_count`, no memory of `fixed` or `ignored`).
+Stop: `select cron.unschedule('soty-vady-retention');`. Undo: that, then
+`drop function private.vady_retention(integer, integer, timestamptz);`. Rows already removed are
+not restored; they were history only.
+
+## 20261231996900 — Vady: the detector every 10 minutes, the heartbeat every 30
+
+Reschedules `soty-vady-checks` (`*/5` to `*/10`) and `soty-vady-heartbeat` (`*/15` to `*/30`) with
+their commands unchanged, and re-creates `private.vady_heartbeat` with `silent_after` 30 minutes
+(it was 20). The CLI (`scripts/analytics/vady.ts`) reads the same 30 minutes. Undo: schedule the two
+jobs back with `cron.unschedule` and `cron.schedule` (`'*/5 * * * *'`,
+`set statement_timeout = '30s'; select private.vady_run_pass()`; `'*/15 * * * *'`,
+`set statement_timeout = '15s'; select private.vady_heartbeat_pass()`), re-run the body of
+`private.vady_heartbeat` from 20261231921000 as `create or replace function`, and set
+`SILENT_AFTER_MS` in `scripts/analytics/vady.ts` back to 20 minutes.
+
+## 20261231996970 — Vady: only what we can fix (a silent computer and the person's own move are not findings)
+
+Adds `private.vady_agent_online(uuid, interval)` (a delegation of the space, not revoked or
+expired, claimed or probed within 30 minutes) and `private.vady_user_failure_codes()` (SOURCE_CHANGED, NEEDS_REAUTH,
+PERMISSION_DENIED), and re-creates six checks with the same signatures: the failure tails of
+C05/C17, C04 no_recent_success, C09 agent_work_waiting (only `queue_blocked`, only with an online
+agent), C08 video_work_unfinished (the computer's own work only while it is online), C10
+creation_stuck (not while the computer is off and videos are being made) and creation_failed (not
+the person's codes). Findings already open for such subjects clear on the next pass by the
+ordinary rule; none is deleted. Undo: re-run the bodies of those six from 20261231996000 (the
+tails), 20261231929700 (C04), 20261231996950 (C09, C08, creation_stuck) and 20261231996960
+(creation_failed) as `create or replace function`, then drop the two new functions.
+Findings the filters had hidden then return as new on the next pass.
+
+## 20261231996980 — Vady: Drive spaces are left out of catalog.sync_stuck
+
+One `create or replace function` (`private.vady_check_catalog_sync_stuck`), same signature, plus
+`and not private.vady_drive_space(team)` (20261231996950). Undo: re-run the body from
+20261231925000 as `create or replace function`; the Drive findings return on the next pass.
+
+## 20261231996985 — Vady: Google (Drive) spaces are not served by any check
+
+One `create or replace function` (`private.vady_apply`), same signature: the body of
+20261231920000 plus a filter that drops the rows of a check whose `team_id` is a space with
+`storage_backend = 'drive'` (rows without team_id are kept). Undo: re-run the body from
+20261231920000 as `create or replace function`. Findings the filter cleared return as new (or
+reopen, if the gap was an hour or more) on the next pass if their Drive rows are still reported.
+No data is deleted by this migration.

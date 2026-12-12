@@ -9,6 +9,9 @@
 доби). Причина — сам відбиток (finding на кожен). Суб'єкти — користувачі `user:<id>` (подія не має
 простору). Попри префікс `catalog.`, клас бачить усі відбитки, не лише каталожні.
 
+Не прив'язаний до простору (суб'єкт — не простір), тому фільтр Google-просторів
+(20261231996985) його не стосується.
+
 ## code_locations
 
 - `supabase/migrations/20261231925000_vady_checks_catalog_background_queues.sql` — `private.vady_check_catalog_new_error_fingerprint`

@@ -9,6 +9,9 @@
 прибирання) пів години не виконується. Причина — `drive:<код>`. Каталоги R2 при цьому оновлюються.
 Коротше (15–30 хв) — це `catalog.updater_tick_degraded`.
 
+Не прив'язаний до простору (суб'єкт — не простір), тому фільтр Google-просторів
+(20261231996985) його не стосується.
+
 ## code_locations
 
 - `supabase/migrations/20261231928000_vady_check_catalog_updater_tick_degraded.sql` — `private.vady_catalog_updater_tick_state`, `private.vady_check_catalog_updater_tick_drive_down`

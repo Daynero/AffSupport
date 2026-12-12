@@ -1,16 +1,24 @@
 # catalog.trash_operation_stuck
 
-Рівень 2 · storage · WATCHDOG C14 · міграція 20261231925000
+Рівень 2 · storage · WATCHDOG C14 · міграція 20261231925000, 996950
 
 ## Що означає
 
 Видалення, кошик або очищення не дійшли до фіналу 30 хв (вікно — 14 днів). Причина —
 `<дія>:<стан>`, напр. `task_cleanup:waiting`, `bulk_trash:unknown`, `bulk_trash:partial`. Суб'єкт —
-простір. Попри префікс `catalog.`, клас бачить усі файли простору, не лише каталоги.
+простір. Простори Google Drive (`storage_backend = drive`) заморожені (рішення власника 05.12) і сюди не
+потрапляють, `task_cleanup` теж (996950): знахідки, відкриті для їхніх суб'єктів, самі закриваються
+на наступному проході.
+Попри префікс `catalog.`, клас бачить усі файли простору, не лише каталоги.
+
+Google-простори (`storage_backend = drive`) жодна перевірка не обслуговує: рядки з їхнім `team_id` відсікає
+`private.vady_apply` (20261231996985), знахідки, відкриті для них, самі закриваються на наступному проході.
 
 ## code_locations
 
-- `supabase/migrations/20261231925000_vady_checks_catalog_background_queues.sql` — `private.vady_check_catalog_trash_operation_stuck`
+- `supabase/migrations/20261231996985_vady_google_spaces_are_not_served.sql` — `private.vady_apply` (фільтр Google-просторів)
+- `supabase/migrations/20261231996950_vady_drive_spaces_frozen.sql` — `private.vady_check_catalog_trash_operation_stuck` (остання версія), `private.vady_drive_space`
+- `supabase/migrations/20261231925000_vady_checks_catalog_background_queues.sql` — перше визначення
 - `supabase/migrations/20261205122000_task_attachment_cleanup.sql` — очищення вкладень завдань
 - `supabase/migrations/20261205121000_bulk_trash_receipts.sql` — масове видалення
 - `apps/web/src/team/explorer/useBulkTrash.ts` — масове видалення в інтерфейсі

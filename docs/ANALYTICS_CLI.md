@@ -794,6 +794,14 @@ no kind that can carry a chat or a token), `analytics_vady_runs` (each pass, the
 and how long each took) and `analytics_vady_classes` (the registry). `private.vady_settings` is
 not readable by the analytics role.
 
+Retention (`20261231996800_vady_retention.sql`): the detector's data is kept 14 days. A daily job
+removes pass records older than 14 days, findings cleared for more than 14 days (not `approved`,
+`in_progress` or a `later` still running; their subjects with them), journal lines of removed
+findings older than 14 days (cost and budget lines for the current and the previous month stay) and
+old digests. An open finding is never removed. A finding that returns after its row was removed is
+a new finding — `new`, no `reopened_count`, no memory of `fixed` or `ignored`. Each run writes one
+journal line of kind `retention` with the counts.
+
 - No flag: findings that are open now, and those in `approved` or `in_progress` even after they
   cleared (an agent still owes their `fixed`); never `ignored`. Up to 30 open subjects each;
   `subjects_truncated` says there are more.
@@ -801,7 +809,7 @@ not readable by the analytics role.
   findings included. `--id <uuid>`: one finding with up to 500 subjects (cleared too) and its last
   50 journal rows, newest first.
 - `data.detector` is the last pass: `last_run_at`, `minutes_since_last_run`, `checks_failed`,
-  `silent` (no pass for more than 20 minutes). A silent detector makes the list stale, not clean;
+  `silent` (no pass for more than 30 minutes; the detector passes every 10). A silent detector makes the list stale, not clean;
   the command says so first in `blind_spots`. Before the projections exist the answer is
   `status: "unsupported"` — never an empty list that reads as «nothing wrong».
 - `report` is written by the edge function `vady` (`/tick`, phase 2; model, line and text in
