@@ -897,6 +897,28 @@ describe('hosted fixture builds', () => {
       'for stale in "$root"/.finish-$arch-$role-*(N/); do rm -rf -- "$stale"; done'
     );
   });
+
+  it('never pipes a check into a grep that leaves early, where pipefail is on', async () => {
+    // 1.8.2's qualification: `strings … | grep -qF key` read a key that was there as a foreign
+    // one. grep -q (or -m) leaves at the first match, the writer is killed by SIGPIPE, and
+    // pipefail makes the whole check false -- at random, by where the match falls.
+    const directory = 'scripts/qualify';
+    for (const name of (await readdir(directory)).filter(file => file.endsWith('.sh'))) {
+      const source = await readFile(path.join(directory, name), 'utf8');
+      if (!/\bpipefail\b/u.test(source)) continue;
+      for (const line of source.split('\n')) {
+        if (line.trimStart().startsWith('#')) continue;
+        expect(line, `${name}: ${line.trim()}`).not.toMatch(
+          /\|\s*(?:\/usr\/bin\/)?grep\b[^|]*\s-[A-Za-z]*[qm]/u
+        );
+      }
+    }
+    const finisher = await readFile('scripts/qualify/finish-fixtures.sh', 'utf8');
+    expect(finisher).toContain(
+      'agent_strings=$(/usr/bin/strings -a "$app/Contents/MacOS/SotyBetaAgent")'
+    );
+    expect(finisher).toContain('[[ "$agent_strings" == *"$entitlement_key"* ]]');
+  });
 });
 
 /**
@@ -1998,5 +2020,26 @@ describe('work claimed from a team space', () => {
     await rm(path.join(root, 'run/diagnostics.jsonl'));
     expect(collectJournal(path.join(root, 'nobody'), path.join(root, 'run'), began)).toBe(false);
     expect(existsSync(path.join(root, 'run/diagnostics.jsonl'))).toBe(false);
+  });
+
+  it('copies the journal only once the app has quit', async () => {
+    // The agent writes its journal every five seconds and whole only as it closes. A copy
+    // taken while it ran lost the updated app's `settled` (1.8.2, recovery-claim), and the
+    // rule read finished work as unfinished.
+    const runner = await readFile('scripts/qualify/run-case.mjs', 'utf8');
+    const body = runner.slice(runner.indexOf('export async function runCase('));
+    const calls = body.split('collectJournal(').length - 1;
+    expect(calls).toBe(1);
+    const quitAt = body.indexOf('const ended = await quit(context);');
+    const copyAt = body.indexOf('collectJournal(support, directory, began)');
+    const afterAt = body.indexOf('hook?.after?.(context, { support })');
+    expect(quitAt).toBeGreaterThan(0);
+    expect(copyAt).toBeGreaterThan(quitAt);
+    expect(afterAt).toBeGreaterThan(copyAt);
+    // Only a run that got as far as its capture has a journal to keep.
+    expect(body).toContain(
+      'if (journalDue && support && collectJournal(support, directory, began))'
+    );
+    expect(body.indexOf('journalDue = true;')).toBeGreaterThan(body.indexOf('note(`capture exit='));
   });
 });

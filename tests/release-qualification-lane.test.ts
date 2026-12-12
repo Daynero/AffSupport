@@ -5,13 +5,16 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   QUALIFICATION_FAILED,
+  QUALIFICATION_HARNESS,
   QUALIFICATION_SCRIPT,
+  harnessGap,
   leaselessEnvironment,
   openQualificationLane,
   qualificationArguments,
   qualificationBeside,
   qualificationOutcome,
   qualificationPaths,
+  qualificationRef,
   releaseBuildId,
   takePackages,
   walkEnvironment
@@ -261,6 +264,69 @@ describe('the qualification beside a release', () => {
       { type: 'qualification_skipped', payload: { run: 'initial', reason: 'no-command' } },
       { type: 'qualification_skipped', payload: { run: 'initial', reason: 'remote-disallowed' } }
     ]);
+  });
+
+  it('takes the workflows and harness from the release branch unless told otherwise', () => {
+    expect(qualificationRef({ env: {}, version: '1.8.3' })).toBe('release/1.8.3');
+    expect(qualificationRef({ env: { SOTY_QUALIFICATION_REF: '  ' }, version: '1.8.3' })).toBe(
+      'release/1.8.3'
+    );
+    expect(
+      qualificationRef({ env: { SOTY_QUALIFICATION_REF: 'relspeed/qualify' }, version: '1.8.3' })
+    ).toBe('relspeed/qualify');
+  });
+
+  it('names what a branch lacks of the harness, and how to mend it', () => {
+    expect(harnessGap('release/1.8.3', QUALIFICATION_HARNESS)).toBeNull();
+    // 1.8.3: main held the workflows and none of the scripts.
+    const gap = harnessGap(
+      'main',
+      QUALIFICATION_HARNESS.filter(file => file.startsWith('.github/'))
+    );
+    expect(gap?.missing).toEqual(QUALIFICATION_HARNESS.filter(file => file.startsWith('scripts/')));
+    expect(gap?.fix).toContain('main');
+    expect(gap?.fix).toContain('scripts/qualify/windows-fallback.mjs');
+    expect(gap?.fix).toContain('SOTY_QUALIFICATION_REF');
+  });
+
+  it('starts no walk on a branch without the harness, and says why once', async () => {
+    const told = journal();
+    const spawned = fakeSpawn();
+    const asked: string[] = [];
+    const { lane } = await laneFor(
+      {
+        ref: 'main',
+        harnessOn: async ref => {
+          asked.push(ref);
+          return QUALIFICATION_HARNESS.filter(file => file.startsWith('.github/'));
+        }
+      },
+      told,
+      spawned
+    );
+    expect(await lane.start('initial')).toEqual({ started: false, reason: 'harness-missing' });
+    expect(await lane.start('packages')).toEqual({ started: false, reason: 'harness-missing' });
+    expect(asked).toEqual(['main', 'main']);
+    expect(spawned.calls).toEqual([]);
+    expect(told.events).toHaveLength(1);
+    expect(told.events[0]).toMatchObject({
+      type: 'qualification_skipped',
+      payload: { run: 'initial', reason: 'harness-missing', ref: 'main' }
+    });
+  });
+
+  it('starts the walk when the branch has the harness, and when it cannot be read', async () => {
+    const whole = await laneFor({ harnessOn: async () => [...QUALIFICATION_HARNESS] });
+    expect(await whole.lane.start('initial')).toMatchObject({ started: true });
+    // No network is not proof of a gap: the walk goes on and says what it finds.
+    const unread = await laneFor({
+      harnessOn: async () => {
+        throw new Error('offline');
+      }
+    });
+    expect(await unread.lane.start('initial')).toMatchObject({ started: true });
+    // The walk is told the branch it was resolved to.
+    expect(whole.spawned.calls[0].args).toContain('--ref=release/1.8.2');
   });
 
   it('starts a walk from the runner checkout, without the lease, and does not wait for it', async () => {
