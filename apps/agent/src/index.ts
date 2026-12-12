@@ -87,6 +87,9 @@ import { TeamDownloadBridge } from './team-bridge/download.js';
 import { TeamLandingRenderBridge } from './team-bridge/landing-gallery.js';
 import { createTeamProcessDelegates, TeamProcessBridge } from './team-bridge/process.js';
 import { createRestitchDelegate } from './team-bridge/restitch.js';
+import { InsertsAnalyzer } from './inserts/analyze.js';
+import { InsertsCaptionsStore } from './inserts/captions-store.js';
+import { createInsertsDelegate } from './inserts/delegate.js';
 import { TeamScreenCache } from './team-bridge/screen-cache.js';
 import { TeamPosterBridge } from './team-bridge/poster.js';
 import { SpaceDerivativeBridge } from './team-bridge/r2-derivatives.js';
@@ -648,13 +651,22 @@ const restitchDelegate = createRestitchDelegate({
   sharedRepeats: restitchSharedRepeats,
   groupSamples: restitchGroupedChunks
 });
+/* The inserts page (2026-12-12): caption pictures wait here for the export that names them,
+   and the voiceover's words are read through the same cached transfer as the run. */
+const insertsCaptions = new InsertsCaptionsStore();
+const insertsAnalyzer = new InsertsAnalyzer({ transfer: teamCachedTransfer });
 const teamDelegates = {
   ...createTeamProcessDelegates({
     compressor: queue,
     transcription: transcriptionQueue,
     landing: landingOptimizer
   }),
-  restitch: restitchDelegate
+  restitch: restitchDelegate,
+  inserts: createInsertsDelegate({
+    transfer: teamCachedTransfer,
+    captions: insertsCaptions,
+    threads: () => activeThreadBudget()
+  })
 };
 const teamProcessBridge = new TeamProcessBridge({
   transfer: teamCachedTransfer,
@@ -1090,6 +1102,7 @@ const modules = createToolModules({
     library: creativeLibraryProcessBridge,
     restitch: teamRestitchPrepareBridge,
     trimUpload: restitchDelegate,
+    inserts: { analyzer: insertsAnalyzer, captions: insertsCaptions },
     events: teamEvents
   }
 });

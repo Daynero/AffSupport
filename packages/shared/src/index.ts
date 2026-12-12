@@ -5,6 +5,7 @@ export * from './release.js';
 export * from './release-runner.js';
 export * from './inserts.js';
 export * from './inserts-captions.js';
+export * from './inserts-run.js';
 export * from './stitcher.js';
 export * from './totp.js';
 export * from './types.js';

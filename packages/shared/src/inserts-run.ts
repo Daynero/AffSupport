@@ -1,0 +1,270 @@
+/**
+ * An inserts export as a tool run in a space (owner 2026-12-12: "рендер на компі").
+ *
+ * The voiceover is the run's own source, read with the run's ticket. Every clip the edited
+ * timeline uses (and the hook and the music) is another material of the same space, each with
+ * its own `download_range` ticket, read by the agent into its content-id cache: only what the
+ * export plays is downloaded, and a clip used again tomorrow is not downloaded again. The
+ * result goes back into the space as the run's output.
+ *
+ * The caption pictures do not travel in the run: they are posted to the agent first
+ * (`/api/inserts/captions`) and named here by the id it answered, so the run's own request
+ * stays small.
+ */
+
+import {
+  INSERTS_MAX_SLOTS,
+  INSERT_HOOK_MAX_SECONDS,
+  INSERT_VOLUME_MAX,
+  type InsertPlacement
+} from './inserts.js';
+import { AGENT_TOOL_CONTRACTS } from './release.js';
+import { parseTeamTransferGrant, type TeamTransferGrant } from './team/transport.js';
+
+/** Revision of the `inserts` tool's run request; `AGENT_TOOL_CONTRACTS.inserts`. */
+export const INSERTS_TOOL_CONTRACT_VERSION = AGENT_TOOL_CONTRACTS.inserts;
+
+/** Different clips one export may read; a timeline of 400 inserts still repeats folders. */
+export const INSERTS_RUN_MAX_CLIPS = 160;
+/** The run request's own size limit on the agent; grants make most of it. */
+export const INSERTS_RUN_MAX_BODY_BYTES = 512 * 1024;
+/** One posted caption track: frames are mostly transparent QOI, a few kilobytes each. */
+export const INSERTS_CAPTIONS_MAX_BODY_BYTES = 96 * 1024 * 1024;
+
+/** Why an inserts export failed on the agent, as the run reports it. */
+export const INSERTS_RUN_ERROR_CODES = [
+  'INSERTS_OPTIONS_INVALID',
+  'INSERTS_CAPTIONS_EXPIRED',
+  'INSERTS_CAPTIONS_SIZE',
+  'INSERTS_SOURCE_NOT_VIDEO',
+  'INSERTS_CLIP_UNAVAILABLE',
+  'INSERTS_HOOK_TOO_SHORT',
+  'INSERTS_PLACEMENT_PAST_END',
+  'INSERTS_RENDER_FAILED'
+] as const;
+export type InsertsRunErrorCode = (typeof INSERTS_RUN_ERROR_CODES)[number];
+
+export interface InsertsRunClip {
+  key: string;
+  transfer: { transferUrl: string; grant: TeamTransferGrant };
+}
+
+export interface InsertsRunOptions {
+  placements: InsertPlacement[];
+  clips: InsertsRunClip[];
+  hook: { clipKey: string; mode: 'prepend' | 'cover'; durationMs: number; offsetMs: number } | null;
+  music: { clipKey: string; offsetMs: number } | null;
+  voiceVolume: number;
+  musicVolume: number;
+  crf: number;
+  /** What `/api/inserts/captions` answered; null when there is nothing to lay over. */
+  captionsId: string | null;
+}
+
+const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/u;
+const CAPTIONS_ID = /^[a-f0-9]{32}$/u;
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function ms(value: unknown, max = 6 * 3_600_000): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max
+    ? value
+    : null;
+}
+
+function placementOf(value: unknown): InsertPlacement | null {
+  const row = record(value);
+  if (!row) return null;
+  const slotIndex = row.slotIndex;
+  const startMs = ms(row.startMs);
+  const endMs = ms(row.endMs);
+  const clipOffsetMs = ms(row.clipOffsetMs);
+  if (
+    typeof slotIndex !== 'number' ||
+    !Number.isInteger(slotIndex) ||
+    slotIndex < 0 ||
+    slotIndex >= INSERTS_MAX_SLOTS * 4 ||
+    startMs === null ||
+    endMs === null ||
+    endMs <= startMs ||
+    clipOffsetMs === null ||
+    typeof row.folder !== 'string' ||
+    row.folder.length > 200 ||
+    (row.kind !== 'theme' && row.kind !== 'wish' && row.kind !== 'fill') ||
+    typeof row.clipKey !== 'string' ||
+    !KEY.test(row.clipKey) ||
+    typeof row.loop !== 'boolean' ||
+    typeof row.reused !== 'boolean' ||
+    (row.zoom !== 'in' && row.zoom !== 'out' && row.zoom !== 'none')
+  )
+    return null;
+  return {
+    slotIndex,
+    startMs,
+    endMs,
+    folder: row.folder,
+    kind: row.kind,
+    clipKey: row.clipKey,
+    clipOffsetMs,
+    loop: row.loop,
+    reused: row.reused,
+    zoom: row.zoom
+  };
+}
+
+function clipOf(value: unknown): InsertsRunClip | null {
+  const row = record(value);
+  const transfer = record(row?.transfer);
+  if (!row || !transfer || typeof row.key !== 'string' || !KEY.test(row.key)) return null;
+  const grant = parseTeamTransferGrant(transfer.grant);
+  if (
+    !grant ||
+    grant.purpose !== 'download_range' ||
+    typeof transfer.transferUrl !== 'string' ||
+    transfer.transferUrl.length > 2_000
+  )
+    return null;
+  return { key: row.key, transfer: { transferUrl: transfer.transferUrl, grant } };
+}
+
+function volume(value: unknown): number | null {
+  return typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= INSERT_VOLUME_MAX
+    ? value
+    : null;
+}
+
+/**
+ * The run's options, checked whole; null when anything is out of shape. Every clip a
+ * placement, the hook or the music names must be among `clips`, and no clip may be sent that
+ * nothing names: the agent reads exactly what the export plays.
+ */
+export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null {
+  const row = record(value);
+  if (!row || !Array.isArray(row.placements) || !Array.isArray(row.clips)) return null;
+  if (row.placements.length > INSERTS_MAX_SLOTS || row.clips.length > INSERTS_RUN_MAX_CLIPS)
+    return null;
+  const placements: InsertPlacement[] = [];
+  for (const item of row.placements) {
+    const placement = placementOf(item);
+    if (!placement) return null;
+    placements.push(placement);
+  }
+  const ordered = [...placements].sort((a, b) => a.startMs - b.startMs);
+  for (let i = 1; i < ordered.length; i += 1)
+    if (ordered[i]!.startMs < ordered[i - 1]!.endMs) return null;
+  if (new Set(placements.map(p => p.slotIndex)).size !== placements.length) return null;
+
+  const clips: InsertsRunClip[] = [];
+  for (const item of row.clips) {
+    const clip = clipOf(item);
+    if (!clip || clips.some(other => other.key === clip.key)) return null;
+    clips.push(clip);
+  }
+
+  let hook: InsertsRunOptions['hook'] = null;
+  if (row.hook !== null && row.hook !== undefined) {
+    const h = record(row.hook);
+    const durationMs = ms(h?.durationMs, INSERT_HOOK_MAX_SECONDS * 1000);
+    const offsetMs = ms(h?.offsetMs);
+    if (
+      !h ||
+      typeof h.clipKey !== 'string' ||
+      (h.mode !== 'prepend' && h.mode !== 'cover') ||
+      durationMs === null ||
+      durationMs < 500 ||
+      offsetMs === null
+    )
+      return null;
+    hook = { clipKey: h.clipKey, mode: h.mode, durationMs, offsetMs };
+  }
+  let music: InsertsRunOptions['music'] = null;
+  if (row.music !== null && row.music !== undefined) {
+    const m = record(row.music);
+    const offsetMs = ms(m?.offsetMs);
+    if (!m || typeof m.clipKey !== 'string' || offsetMs === null) return null;
+    music = { clipKey: m.clipKey, offsetMs };
+  }
+
+  const named = new Set([
+    ...placements.map(p => p.clipKey),
+    ...(hook ? [hook.clipKey] : []),
+    ...(music ? [music.clipKey] : [])
+  ]);
+  const sent = new Set(clips.map(clip => clip.key));
+  if (named.size !== sent.size || [...named].some(key => !sent.has(key))) return null;
+
+  const voiceVolume = volume(row.voiceVolume);
+  const musicVolume = volume(row.musicVolume);
+  const crf = row.crf;
+  if (
+    voiceVolume === null ||
+    musicVolume === null ||
+    typeof crf !== 'number' ||
+    !Number.isInteger(crf) ||
+    crf < 14 ||
+    crf > 40
+  )
+    return null;
+  const captionsId = row.captionsId ?? null;
+  if (captionsId !== null && (typeof captionsId !== 'string' || !CAPTIONS_ID.test(captionsId)))
+    return null;
+  return { placements, clips, hook, music, voiceVolume, musicVolume, crf, captionsId };
+}
+
+/** A posted caption track, as the agent reads it. */
+export interface InsertsCaptionsUpload {
+  width: number;
+  height: number;
+  /** Base64 of each QOI picture. */
+  frames: string[];
+  segments: { startMs: number; endMs: number; frame: number | null }[];
+}
+
+export function parseInsertsCaptionsUpload(value: unknown): InsertsCaptionsUpload | null {
+  const row = record(value);
+  if (!row || !Array.isArray(row.frames) || !Array.isArray(row.segments)) return null;
+  const width = row.width;
+  const height = row.height;
+  if (
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width < 2 ||
+    height < 2 ||
+    width > 4096 ||
+    height > 4096
+  )
+    return null;
+  if (!row.frames.every(frame => typeof frame === 'string' && /^[A-Za-z0-9+/]+=*$/u.test(frame)))
+    return null;
+  const segments: InsertsCaptionsUpload['segments'] = [];
+  for (const item of row.segments) {
+    const s = record(item);
+    const startMs = ms(s?.startMs);
+    const endMs = ms(s?.endMs);
+    const frame = s?.frame;
+    if (
+      startMs === null ||
+      endMs === null ||
+      endMs < startMs ||
+      !(
+        frame === null ||
+        (typeof frame === 'number' &&
+          Number.isInteger(frame) &&
+          frame >= 0 &&
+          frame < row.frames.length)
+      )
+    )
+      return null;
+    segments.push({ startMs, endMs, frame: frame as number | null });
+  }
+  return { width, height, frames: row.frames as string[], segments };
+}

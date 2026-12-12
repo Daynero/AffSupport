@@ -30,7 +30,10 @@ export const PROCESS_TOOL_RULES: Readonly<Record<string, ProcessToolRule>> = {
     categories: ['video'],
     contractVersion: RESTITCH_CONTRACT_VERSION,
     outputMimeType: 'video/mp4'
-  }
+  },
+  // The inserts page's export (2026-12-12): the voiceover is the run's source, the clips it
+  // plays travel to the agent with their own download tickets, the result is a new video.
+  inserts: { categories: ['video'], contractVersion: 1, outputMimeType: 'video/mp4' }
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;

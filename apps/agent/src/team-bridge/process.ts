@@ -9,6 +9,7 @@ import {
   STITCH_ERROR_CODES,
   LANDING_ERROR_CODES,
   TEAM_ERROR_CODES,
+  INSERTS_RUN_ERROR_CODES,
   LANDING_JOB_LIFECYCLE,
   TRANSCRIPTION_LIFECYCLE,
   isSettled,
@@ -953,7 +954,8 @@ const PROCESS_FAILURE_CODES = new Set<string>([
   ...COMPRESSION_ERROR_CODES,
   ...TRANSCRIPTION_ERROR_CODES,
   ...STITCH_ERROR_CODES,
-  ...LANDING_ERROR_CODES
+  ...LANDING_ERROR_CODES,
+  ...INSERTS_RUN_ERROR_CODES
 ]);
 function safeErrorCode(error: unknown) {
   const message = error instanceof Error ? error.message : '';

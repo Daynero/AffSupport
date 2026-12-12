@@ -58,6 +58,7 @@
     "packages/shared/src/stitcher.ts": 90,
     "packages/shared/src/inserts.ts": 90,
     "packages/shared/src/inserts-captions.ts": 90,
+    "packages/shared/src/inserts-run.ts": 90,
     "packages/shared/src/team/accounts.ts": 85,
     "packages/shared/src/team/analytics.ts": 86,
     "packages/shared/src/team/catalog-search.ts": 95,

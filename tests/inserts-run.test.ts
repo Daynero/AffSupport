@@ -1,0 +1,346 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  AGENT_TOOL_CONTRACTS,
+  INSERTS_TOOL_CONTRACT_VERSION,
+  insertsExportSupported,
+  parseInsertsCaptionsUpload,
+  parseInsertsRunOptions,
+  encodeQoi,
+  type InsertPlacement,
+  type TeamTransferGrant
+} from '@video-compressor/shared';
+import { InsertsAnalyzer, parseInsertsAnalyzeRequest } from '../apps/agent/src/inserts/analyze.js';
+import { InsertsCaptionsStore } from '../apps/agent/src/inserts/captions-store.js';
+import { createInsertsDelegate } from '../apps/agent/src/inserts/delegate.js';
+import type { MediaInfo } from '../apps/agent/src/ffmpeg/tools.js';
+import type { TeamProcessDelegateInput } from '../apps/agent/src/team-bridge/process.js';
+import { PROCESS_TOOL_RULES } from '../supabase/functions/drive-ops/handler.js';
+
+const grant = (purpose: TeamTransferGrant['purpose'] = 'download_range'): TeamTransferGrant => ({
+  ticket: 't'.repeat(32),
+  purpose,
+  expiresAt: '2027-01-01T00:00:00Z',
+  maxRangeBytes: 8 * 1024 * 1024,
+  maxUses: 100
+});
+const clip = (key: string) => ({
+  key,
+  transfer: {
+    transferUrl: 'https://x.test/functions/v1/space-storage/agent/source',
+    grant: grant()
+  }
+});
+const placement = (slotIndex: number, startMs: number, endMs: number, clipKey: string) =>
+  ({
+    slotIndex,
+    startMs,
+    endMs,
+    folder: 'гроші',
+    kind: 'theme',
+    clipKey,
+    clipOffsetMs: 0,
+    loop: false,
+    reused: false,
+    zoom: 'in'
+  }) satisfies InsertPlacement;
+
+const options = (extra: Record<string, unknown> = {}) => ({
+  placements: [placement(0, 1000, 2500, 'a'), placement(1, 4000, 5000, 'b')],
+  clips: [clip('a'), clip('b')],
+  hook: null,
+  music: null,
+  voiceVolume: 1,
+  musicVolume: 0.2,
+  crf: 23,
+  captionsId: null,
+  ...extra
+});
+
+const video = (duration: number, extra: Partial<MediaInfo> = {}): MediaInfo =>
+  ({
+    duration,
+    videoDuration: duration,
+    width: 1080,
+    height: 1920,
+    frameRate: 30,
+    hasAudio: true,
+    ...extra
+  }) as MediaInfo;
+
+describe('inserts run contract', () => {
+  it('is an agent capability and a tool a space may run', () => {
+    expect(INSERTS_TOOL_CONTRACT_VERSION).toBe(AGENT_TOOL_CONTRACTS.inserts);
+    expect(insertsExportSupported(AGENT_TOOL_CONTRACTS)).toBe(true);
+    expect(insertsExportSupported({ compressor: 3 })).toBe(false);
+    expect(insertsExportSupported(null)).toBe(false);
+    expect(PROCESS_TOOL_RULES.inserts).toEqual({
+      categories: ['video'],
+      contractVersion: INSERTS_TOOL_CONTRACT_VERSION,
+      outputMimeType: 'video/mp4'
+    });
+  });
+});
+
+describe('parseInsertsRunOptions', () => {
+  it('accepts a timeline whose clips are exactly the ones it plays', () => {
+    const parsed = parseInsertsRunOptions(
+      options({
+        hook: { clipKey: 'h', mode: 'prepend', durationMs: 3000, offsetMs: 0 },
+        music: { clipKey: 'm', offsetMs: 500 },
+        clips: [clip('a'), clip('b'), clip('h'), clip('m')]
+      })
+    );
+    expect(parsed?.clips.map(item => item.key)).toEqual(['a', 'b', 'h', 'm']);
+    expect(parsed?.hook?.mode).toBe('prepend');
+  });
+
+  it('refuses a clip nothing plays, a clip it lacks and overlapping inserts', () => {
+    expect(
+      parseInsertsRunOptions(options({ clips: [clip('a'), clip('b'), clip('c')] }))
+    ).toBeNull();
+    expect(parseInsertsRunOptions(options({ clips: [clip('a')] }))).toBeNull();
+    expect(
+      parseInsertsRunOptions(
+        options({ placements: [placement(0, 1000, 3000, 'a'), placement(1, 2000, 4000, 'b')] })
+      )
+    ).toBeNull();
+  });
+
+  it('refuses a grant that is not a material download and out-of-range numbers', () => {
+    expect(
+      parseInsertsRunOptions(
+        options({
+          clips: [
+            clip('a'),
+            { ...clip('b'), transfer: { transferUrl: 'x', grant: grant('finalize') } }
+          ]
+        })
+      )
+    ).toBeNull();
+    expect(parseInsertsRunOptions(options({ voiceVolume: 3 }))).toBeNull();
+    expect(parseInsertsRunOptions(options({ crf: 60 }))).toBeNull();
+    expect(parseInsertsRunOptions(options({ captionsId: '../x' }))).toBeNull();
+    expect(parseInsertsRunOptions('x')).toBeNull();
+  });
+});
+
+describe('caption uploads', () => {
+  const frame = Buffer.from(encodeQoi(4, 4, new Uint8Array(64))).toString('base64');
+
+  it('parses and keeps a track for an hour', () => {
+    const upload = parseInsertsCaptionsUpload({
+      width: 4,
+      height: 4,
+      frames: [frame],
+      segments: [
+        { startMs: 0, endMs: 1000, frame: 0 },
+        { startMs: 1000, endMs: 2000, frame: null }
+      ]
+    });
+    expect(upload).not.toBeNull();
+    let now = 0;
+    const store = new InsertsCaptionsStore({ now: () => now });
+    const stored = store.put(upload!);
+    expect('id' in stored && /^[a-f0-9]{32}$/u.test(stored.id)).toBe(true);
+    const id = (stored as { id: string }).id;
+    expect(store.get(id)?.frames).toHaveLength(1);
+    now = 61 * 60 * 1000;
+    expect(store.get(id)).toBeNull();
+  });
+
+  it('refuses a segment naming a missing picture and a picture that is not QOI', () => {
+    expect(
+      parseInsertsCaptionsUpload({
+        width: 4,
+        height: 4,
+        frames: [frame],
+        segments: [{ startMs: 0, endMs: 1, frame: 1 }]
+      })
+    ).toBeNull();
+    const store = new InsertsCaptionsStore();
+    expect(
+      store.put({
+        width: 4,
+        height: 4,
+        frames: [Buffer.from('not a picture').toString('base64')],
+        segments: [{ startMs: 0, endMs: 1, frame: 0 }]
+      })
+    ).toEqual({ error: 'CAPTIONS_NOT_QOI' });
+  });
+});
+
+describe('createInsertsDelegate', () => {
+  const dirs: string[] = [];
+  afterEach(async () => {
+    await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
+  });
+
+  async function setup() {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'inserts-run-'));
+    dirs.push(workspace);
+    const cleaned: string[] = [];
+    const downloadSource = vi.fn(async (request: { operationId: string }) => {
+      const file = path.join(workspace, `${request.operationId.replace(/:/gu, '_')}.mp4`);
+      await writeFile(file, 'clip');
+      return {
+        workspace,
+        file,
+        sizeBytes: 4,
+        sourceVersion: null,
+        sourceChecksum: null,
+        cleanup: async () => void cleaned.push(file)
+      };
+    });
+    const render = vi.fn(async (request: { outputPath: string }) => {
+      await writeFile(request.outputPath, 'rendered video');
+      return { ok: true, result: {} as never, elapsedMs: 1 };
+    });
+    const progress: number[] = [];
+    const input = (opts: unknown): TeamProcessDelegateInput => ({
+      operationId: 'op-1',
+      workspace,
+      sourceFile: path.join(workspace, 'voice.mp4'),
+      sourceSizeBytes: 1,
+      sourceVersion: null,
+      sourceChecksum: null,
+      options: opts,
+      signal: new AbortController().signal,
+      onProgress: value => progress.push(value),
+      pausable: () => undefined
+    });
+    return { workspace, cleaned, downloadSource, render, progress, input };
+  }
+
+  it('reads each clip once and renders the timeline with the hook ahead', async () => {
+    const { cleaned, downloadSource, render, progress, input } = await setup();
+    const probe = vi.fn(async (file: string) =>
+      file.endsWith('voice.mp4') ? video(10) : video(2, { hasAudio: false })
+    );
+    const delegate = createInsertsDelegate({
+      transfer: { downloadSource } as never,
+      captions: new InsertsCaptionsStore(),
+      probe,
+      render: render as never
+    });
+    const result = await delegate(
+      input(
+        options({
+          hook: { clipKey: 'h', mode: 'prepend', durationMs: 3000, offsetMs: 0 },
+          music: { clipKey: 'a', offsetMs: 0 },
+          clips: [clip('a'), clip('b'), clip('h')]
+        })
+      )
+    );
+    expect(downloadSource).toHaveBeenCalledTimes(3);
+    expect(downloadSource.mock.calls.map(call => call[0].operationId)).toEqual([
+      'inserts:op-1:0',
+      'inserts:op-1:1',
+      'inserts:op-1:2'
+    ]);
+    const request = render.mock.calls[0]![0] as unknown as {
+      hook: { durationMs: number; hasAudio: boolean };
+      totalMs: number;
+      music: { outputMs: number; volume: number };
+      inserts: { clipPath: string }[];
+    };
+    // The hook clip is 2 s long, so a 3 s prepend is cut to what it has.
+    expect(request.hook).toMatchObject({ durationMs: 2000, hasAudio: false });
+    expect(request.totalMs).toBe(12_000);
+    expect(request.music).toMatchObject({ outputMs: 12_000, volume: 0.2 });
+    expect(request.inserts).toHaveLength(2);
+    expect(result).toMatchObject({ mimeType: 'video/mp4', sizeBytes: 14 });
+    expect(progress.at(-1)).toBeLessThanOrEqual(100);
+    expect(cleaned).toHaveLength(0);
+    await result.cleanup?.();
+    expect(cleaned).toHaveLength(3);
+  });
+
+  it('fails with a named code and frees the clips', async () => {
+    const { cleaned, downloadSource, input } = await setup();
+    const delegate = createInsertsDelegate({
+      transfer: { downloadSource } as never,
+      captions: new InsertsCaptionsStore(),
+      probe: async () => video(10),
+      render: async () => ({ ok: false, result: {} as never, elapsedMs: 1 })
+    });
+    await expect(delegate(input(options()))).rejects.toThrow('INSERTS_RENDER_FAILED');
+    expect(cleaned).toHaveLength(2);
+    await expect(delegate(input({}))).rejects.toThrow('INSERTS_OPTIONS_INVALID');
+    await expect(delegate(input(options({ captionsId: 'a'.repeat(32) })))).rejects.toThrow(
+      'INSERTS_CAPTIONS_EXPIRED'
+    );
+  });
+
+  it('refuses an insert past the end of the voiceover', async () => {
+    const { downloadSource, input } = await setup();
+    const delegate = createInsertsDelegate({
+      transfer: { downloadSource } as never,
+      captions: new InsertsCaptionsStore(),
+      probe: async () => video(3),
+      render: vi.fn() as never
+    });
+    await expect(delegate(input(options()))).rejects.toThrow('INSERTS_PLACEMENT_PAST_END');
+  });
+});
+
+describe('InsertsAnalyzer', () => {
+  it('reads the voiceover, listens to it and answers from memory the second time', async () => {
+    const workspace = await mkdtemp(path.join(os.tmpdir(), 'inserts-analyze-'));
+    try {
+      const downloadSource = vi.fn(async () => ({
+        workspace,
+        file: path.join(workspace, 'voice.mp4'),
+        sizeBytes: 1,
+        sourceVersion: null,
+        sourceChecksum: null,
+        cleanup: async () => undefined
+      }));
+      const listen = vi.fn(() => ({
+        cancel: () => undefined,
+        done: Promise.resolve({
+          code: 0,
+          cancelled: false,
+          detectedLanguage: 'uk',
+          words: [{ text: 'привіт', leadingSpace: true, startMs: 100, endMs: 400, confidence: 0.9 }]
+        } as never)
+      }));
+      const analyzer = new InsertsAnalyzer({
+        transfer: { downloadSource } as never,
+        probe: async () => video(12.5),
+        listen
+      });
+      const request = parseInsertsAnalyzeRequest({
+        contentKey: 'content-1',
+        transferUrl: 'https://x.test/a',
+        grant: grant(),
+        language: 'auto'
+      });
+      expect(request).not.toBeNull();
+      const { id } = analyzer.start(request!);
+      await vi.waitFor(() => expect(analyzer.status(id)?.state).toBe('done'));
+      expect(analyzer.status(id)).toEqual({
+        state: 'done',
+        analysis: {
+          durationMs: 12_500,
+          width: 1080,
+          height: 1920,
+          frameRate: 30,
+          hasAudio: true,
+          language: 'uk',
+          words: [{ text: 'привіт', startMs: 100, endMs: 400 }]
+        }
+      });
+      const again = analyzer.start(request!);
+      expect(analyzer.status(again.id)?.state).toBe('done');
+      expect(downloadSource).toHaveBeenCalledTimes(1);
+      expect(
+        parseInsertsAnalyzeRequest({ contentKey: 'x', transferUrl: 'y', grant: grant('finalize') })
+      ).toBeNull();
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+});

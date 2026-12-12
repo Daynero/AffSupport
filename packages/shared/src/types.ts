@@ -61,6 +61,7 @@ export {
 
 export {
   imageSelectionSupported,
+  insertsExportSupported,
   cleanDeliverySupported,
   compareProductVersions,
   isPinnedReleaseArtifact,
@@ -110,6 +111,7 @@ export * from './media-metadata.js';
 export * from './machine-load.js';
 export * from './inserts.js';
 export * from './inserts-captions.js';
+export * from './inserts-run.js';
 export * from './stitcher.js';
 export * from './totp.js';
 

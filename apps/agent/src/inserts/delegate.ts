@@ -1,0 +1,188 @@
+/**
+ * The `inserts` tool of a space run: the edited timeline rendered on this computer.
+ *
+ * The bridge has already read the voiceover (the run's source) into the run's workspace. This
+ * reads every clip the timeline plays, each with its own download ticket, through the same
+ * content cache the other tools use, so a clip this computer already holds is not fetched
+ * again. Then one FFmpeg pass, and the result goes back to the bridge, which uploads it into
+ * the space. Nothing else of the space is touched.
+ */
+
+import { stat } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  parseInsertsRunOptions,
+  type InsertsRunClip,
+  type InsertsRunErrorCode,
+  type InsertsRunOptions,
+  type TeamTransferGrant
+} from '@video-compressor/shared';
+import { probeMedia, type MediaInfo } from '../ffmpeg/tools.js';
+import type {
+  TeamProcessDelegate,
+  TeamProcessDelegateInput,
+  TeamProcessTransfer
+} from '../team-bridge/process.js';
+import type { DownloadedTeamSource } from '../team-bridge/transfer.js';
+import type { InsertsCaptionsStore } from './captions-store.js';
+import { renderInsertsVariation, type RenderVariationRequest } from './render.js';
+
+/** One b-roll clip is a few seconds of phone video; a music track may be longer. */
+export const INSERTS_CLIP_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+/** Of the delegate's own 0–100: reading the clips, then the render. */
+const DOWNLOAD_SHARE = 30;
+
+export interface InsertsDelegateDependencies {
+  transfer: Pick<TeamProcessTransfer, 'downloadSource'>;
+  captions: Pick<InsertsCaptionsStore, 'get'>;
+  probe?: (file: string) => Promise<MediaInfo>;
+  render?: (request: RenderVariationRequest) => ReturnType<typeof renderInsertsVariation>;
+  threads?: () => number | null;
+}
+
+export class InsertsRunError extends Error {
+  constructor(code: InsertsRunErrorCode) {
+    super(code);
+  }
+}
+
+export function createInsertsDelegate(deps: InsertsDelegateDependencies): TeamProcessDelegate {
+  const probe = deps.probe ?? probeMedia;
+  const render = deps.render ?? renderInsertsVariation;
+  return async input => {
+    const options = parseInsertsRunOptions(input.options);
+    if (!options) throw new InsertsRunError('INSERTS_OPTIONS_INVALID');
+    const captions = options.captionsId ? deps.captions.get(options.captionsId) : null;
+    if (options.captionsId && !captions) throw new InsertsRunError('INSERTS_CAPTIONS_EXPIRED');
+
+    const main = await probe(input.sourceFile);
+    if (!main.width || !main.height || !main.duration)
+      throw new InsertsRunError('INSERTS_SOURCE_NOT_VIDEO');
+    if (captions && (captions.width !== even(main.width) || captions.height !== even(main.height)))
+      throw new InsertsRunError('INSERTS_CAPTIONS_SIZE');
+
+    const downloads: DownloadedTeamSource[] = [];
+    const finished = async () => {
+      await Promise.all(downloads.map(item => item.cleanup().catch(() => undefined)));
+    };
+    try {
+      const files = new Map<string, string>();
+      for (const [index, clip] of options.clips.entries()) {
+        input.signal.throwIfAborted();
+        const downloaded = await downloadClip(deps.transfer, input, clip, index);
+        downloads.push(downloaded);
+        files.set(clip.key, downloaded.file);
+        input.onProgress(((index + 1) / options.clips.length) * DOWNLOAD_SHARE);
+      }
+      input.signal.throwIfAborted();
+      const request = await renderRequest(options, files, main, input, probe);
+      const result = await render({
+        ...request,
+        captions: captions ? { frames: captions.frames, segments: captions.segments } : null,
+        threads: deps.threads?.() ?? null,
+        signal: input.signal,
+        onProgress: fraction => input.onProgress(DOWNLOAD_SHARE + fraction * (100 - DOWNLOAD_SHARE))
+      });
+      input.signal.throwIfAborted();
+      if (!result.ok) throw new InsertsRunError('INSERTS_RENDER_FAILED');
+      const output = await stat(request.outputPath);
+      return {
+        file: request.outputPath,
+        mimeType: 'video/mp4',
+        sizeBytes: output.size,
+        cleanup: finished
+      };
+    } catch (error) {
+      await finished();
+      throw error;
+    }
+  };
+}
+
+async function downloadClip(
+  transfer: InsertsDelegateDependencies['transfer'],
+  input: TeamProcessDelegateInput,
+  clip: InsertsRunClip,
+  index: number
+): Promise<DownloadedTeamSource> {
+  // The grant came over HTTP as plain strings; only a material download may name a clip.
+  const purpose = clip.transfer.grant.purpose;
+  if (purpose !== 'download_range') throw new InsertsRunError('INSERTS_CLIP_UNAVAILABLE');
+  const grant: TeamTransferGrant = { ...clip.transfer.grant, purpose };
+  return transfer.downloadSource(
+    {
+      operationId: `inserts:${input.operationId.slice(0, 120)}:${index}`,
+      transferUrl: clip.transfer.transferUrl,
+      grant,
+      maxTotalBytes: INSERTS_CLIP_MAX_BYTES,
+      maxRetries: 2
+    },
+    input.signal
+  );
+}
+
+const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
+
+/** What FFmpeg is asked to do, read from the options and from the files themselves. */
+export async function renderRequest(
+  options: InsertsRunOptions,
+  files: ReadonlyMap<string, string>,
+  main: MediaInfo,
+  input: Pick<TeamProcessDelegateInput, 'workspace' | 'sourceFile'>,
+  probe: (file: string) => Promise<MediaInfo>
+): Promise<Omit<RenderVariationRequest, 'captions' | 'signal' | 'onProgress'>> {
+  const fileOf = (key: string) => {
+    const file = files.get(key);
+    if (!file) throw new InsertsRunError('INSERTS_CLIP_UNAVAILABLE');
+    return file;
+  };
+  const mainMs = Math.round(main.duration! * 1000);
+  let hook: RenderVariationRequest['hook'] = null;
+  let offsetMs = 0;
+  if (options.hook) {
+    const file = fileOf(options.hook.clipKey);
+    const media = await probe(file);
+    const clipMs = media.duration ? Math.round(media.duration * 1000) : null;
+    // A prepended hook plays its own picture and sound: never longer than what is left of it.
+    const durationMs =
+      options.hook.mode === 'prepend' && clipMs !== null
+        ? Math.min(options.hook.durationMs, Math.max(0, clipMs - options.hook.offsetMs))
+        : options.hook.durationMs;
+    if (durationMs < 500) throw new InsertsRunError('INSERTS_HOOK_TOO_SHORT');
+    hook = {
+      path: file,
+      mode: options.hook.mode,
+      durationMs,
+      offsetMs: options.hook.offsetMs,
+      hasAudio: media.hasAudio
+    };
+    if (options.hook.mode === 'prepend') offsetMs = durationMs;
+  }
+  const totalMs = mainMs + offsetMs;
+  for (const placement of options.placements)
+    if (placement.endMs > mainMs + 50) throw new InsertsRunError('INSERTS_PLACEMENT_PAST_END');
+  return {
+    mainPath: input.sourceFile,
+    outputPath: path.join(input.workspace, 'inserts.mp4'),
+    width: main.width!,
+    height: main.height!,
+    frameRate: Math.round(main.frameRate || 30),
+    hasAudio: main.hasAudio,
+    inserts: options.placements.map(placement => ({
+      ...placement,
+      clipPath: fileOf(placement.clipKey)
+    })),
+    hook,
+    music: options.music
+      ? {
+          path: fileOf(options.music.clipKey),
+          volume: options.musicVolume,
+          offsetMs: options.music.offsetMs,
+          outputMs: totalMs
+        }
+      : null,
+    voiceVolume: options.voiceVolume,
+    crf: options.crf,
+    totalMs
+  };
+}
