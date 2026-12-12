@@ -5800,5 +5800,32 @@ export const uk: Record<keyof typeof en, string> = {
   driveSpaceMovedAskOwner: 'Попросіть власника додати вас.',
   driveSpaceNotMoved:
     'Простори на Google Диску ми більше не розвиваємо: нові можливості й виправлення — лише у сховищі Soty. Щоб перенести цей простір, напишіть нам.',
-  driveSpaceNotMovedWrite: 'Написати нам'
+  driveSpaceNotMovedWrite: 'Написати нам',
+  insertsPreview: 'Перегляд відео зі вставками',
+  insertsCaptions: 'Субтитри',
+  insertsCaptionsNone: 'Без',
+  insertsCaptionsClassic: 'Класичні',
+  insertsCaptionsBold: 'Жирні',
+  insertsCaptionsKaraoke: 'Караоке',
+  insertsCaptionSize: 'Розмір субтитрів',
+  insertsCaptionHeight: 'Висота субтитрів',
+  insertsCaptionReset: 'Як у стилі',
+  insertsVoiceVolume: 'Гучність голосу',
+  insertsMusicVolume: 'Гучність музики',
+  insertsPlay: 'Відтворити',
+  insertsPause: 'Пауза',
+  insertsUndo: 'Скасувати',
+  insertsCount: 'Вставок: {count}',
+  insertsExport: 'Експорт',
+  insertsLaneVoice: 'Голос',
+  insertsLaneHook: 'Хук',
+  insertsLaneInserts: 'Вставки',
+  insertsLaneMusic: 'Музика',
+  insertsNoMusic: 'Без музики',
+  insertsReroll: 'Інший кліп',
+  insertsRemove: 'Прибрати',
+  insertsTimelineKeys:
+    'Стрілки рухають вибрану вставку, Alt зі стрілками подовжує чи вкорочує її, Shift рухає на секунду, R міняє кліп, Delete прибирає її.',
+  insertsPlayhead: 'Позиція',
+  insertsInsertLabel: '{folder}, з {start}, {length} с'
 };

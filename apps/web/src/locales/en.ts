@@ -5832,5 +5832,32 @@ export const en = {
   driveSpaceMovedAskOwner: 'Ask the owner to add you.',
   driveSpaceNotMoved:
     'Spaces on Google Drive are no longer developed: new features and fixes are only for Soty storage. To move this space, write to us.',
-  driveSpaceNotMovedWrite: 'Write to us'
+  driveSpaceNotMovedWrite: 'Write to us',
+  insertsPreview: 'Preview of the video with inserts',
+  insertsCaptions: 'Captions',
+  insertsCaptionsNone: 'None',
+  insertsCaptionsClassic: 'Classic',
+  insertsCaptionsBold: 'Bold',
+  insertsCaptionsKaraoke: 'Karaoke',
+  insertsCaptionSize: 'Caption size',
+  insertsCaptionHeight: 'Caption height',
+  insertsCaptionReset: 'As the style sets it',
+  insertsVoiceVolume: 'Voice volume',
+  insertsMusicVolume: 'Music volume',
+  insertsPlay: 'Play',
+  insertsPause: 'Pause',
+  insertsUndo: 'Undo',
+  insertsCount: 'Inserts: {count}',
+  insertsExport: 'Export',
+  insertsLaneVoice: 'Voice',
+  insertsLaneHook: 'Hook',
+  insertsLaneInserts: 'Inserts',
+  insertsLaneMusic: 'Music',
+  insertsNoMusic: 'No music',
+  insertsReroll: 'Another clip',
+  insertsRemove: 'Remove',
+  insertsTimelineKeys:
+    'Arrows move the selected insert, Alt with arrows lengthens or shortens it, Shift moves by a second, R swaps the clip, Delete removes it.',
+  insertsPlayhead: 'Position',
+  insertsInsertLabel: '{folder}, from {start}, {length} s'
 } as const;
