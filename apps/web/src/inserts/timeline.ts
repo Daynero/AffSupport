@@ -1,14 +1,15 @@
 /**
  * The arithmetic behind the inserts timeline, kept apart from React so it can be tested alone.
  *
- * The timeline is drawn in the finished video's time: a prepended hook first, then the
- * voiceover. Placements live in the voiceover's own time (that is what the render reads), so
- * every conversion goes through `hookMs`. Nothing here renders anything; edits only move
- * numbers, and Export is where they become a file.
+ * The timeline is drawn in the voiceover's time, which is the finished video's time too: the
+ * hook is laid over its first seconds like an insert, and never moves it. Nothing here
+ * renders anything; edits only move numbers, and Export is where they become a file.
  */
 
 import {
   adjustInsertPlacement,
+  INSERT_HOOK_MAX_SECONDS,
+  INSERT_HOOK_MIN_MS,
   INSERTS_MIN_SLOT_MS,
   type InsertClip,
   type InsertPlacement
@@ -21,15 +22,16 @@ export const TIMELINE_NUDGE_LARGE_MS = 1000;
 /** What a pointer took hold of on an insert. */
 export type TimelineGrip = 'move' | 'start' | 'end';
 
+/** A block on the inserts lane: an insert by its slot, or the hook. */
+export type TimelineTarget = number | 'hook';
+
 export interface TimelineFrame {
-  /** Length of the voiceover video. */
+  /** Length of the voiceover video, and so of the finished one. */
   mainMs: number;
-  /** A prepended hook in front of it; 0 when there is none or it covers the voiceover. */
-  hookMs: number;
 }
 
 export function timelineTotalMs(frame: TimelineFrame): number {
-  return Math.max(0, frame.hookMs) + Math.max(0, frame.mainMs);
+  return Math.max(0, frame.mainMs);
 }
 
 /** Share of the strip's width at which a moment of the finished video sits (0–1). */
@@ -50,21 +52,19 @@ export function placementBox(
   frame: TimelineFrame
 ): { left: number; width: number } {
   const total = timelineTotalMs(frame);
-  const left = shareAt(frame.hookMs + placement.startMs, total);
-  const right = shareAt(frame.hookMs + placement.endMs, total);
+  const left = shareAt(placement.startMs, total);
+  const right = shareAt(placement.endMs, total);
   return { left, width: Math.max(0, right - left) };
 }
 
 /** The insert showing at a moment of the finished video, if any. */
 export function placementAt(
   placements: readonly InsertPlacement[],
-  outputMs: number,
-  frame: TimelineFrame
+  outputMs: number
 ): InsertPlacement | null {
-  const mainMs = outputMs - frame.hookMs;
-  if (mainMs < 0) return null;
   return (
-    placements.find(placement => mainMs >= placement.startMs && mainMs < placement.endMs) ?? null
+    placements.find(placement => outputMs >= placement.startMs && outputMs < placement.endMs) ??
+    null
   );
 }
 
@@ -102,7 +102,7 @@ export function dragPlacement(
   slotIndex: number,
   grip: TimelineGrip,
   deltaMs: number,
-  context: { videoMs: number; clip: InsertClip | null }
+  context: { videoMs: number; clip: InsertClip | null; floorMs?: number }
 ): InsertPlacement[] {
   const current = origin.find(placement => placement.slotIndex === slotIndex);
   if (!current) return [...origin];
@@ -112,7 +112,7 @@ export function dragPlacement(
   // Blocked outright (the move would overlap): slide as far as the gap allows instead.
   const ordered = [...origin].sort((a, b) => a.startMs - b.startMs);
   const position = ordered.findIndex(placement => placement.slotIndex === slotIndex);
-  const floor = ordered[position - 1]?.endMs ?? 0;
+  const floor = Math.max(context.floorMs ?? 0, ordered[position - 1]?.endMs ?? 0);
   const ceiling = Math.min(ordered[position + 1]?.startMs ?? Infinity, context.videoMs);
   const length = current.endMs - current.startMs;
   const start = Math.max(floor, Math.min(wanted.startMs, ceiling - length));
@@ -229,19 +229,44 @@ export function insertFrameAt(
 
 /** The hook as the preview sees it. */
 export interface PreviewHook {
-  mode: 'prepend' | 'cover';
-  /** How long it is on screen. */
+  /** How long it is on screen, from the start. */
   durationMs: number;
   /** Where in its clip to start. */
   offsetMs: number;
 }
 
+/**
+ * How long the hook may be made: its clip's piece, the voiceover, the settings' cap, and the
+ * first insert, which it never runs into. Never under `INSERT_HOOK_MIN_MS`.
+ */
+export function hookRoomMs(
+  hook: PreviewHook,
+  placements: readonly InsertPlacement[],
+  frame: TimelineFrame,
+  clip: Pick<InsertClip, 'durationMs'> | null
+): number {
+  const first = Math.min(Infinity, ...placements.map(placement => placement.startMs));
+  const room = Math.min(
+    INSERT_HOOK_MAX_SECONDS * 1000,
+    clip ? clip.durationMs - hook.offsetMs : Infinity,
+    frame.mainMs,
+    first
+  );
+  return Math.max(INSERT_HOOK_MIN_MS, Math.round(room));
+}
+
+/** The hook's length once its end is dragged by `deltaMs`, kept inside its room. */
+export function resizeHook(durationMs: number, deltaMs: number, roomMs: number): number {
+  const wanted = durationMs + (Number.isFinite(deltaMs) ? deltaMs : 0);
+  return Math.round(Math.max(INSERT_HOOK_MIN_MS, Math.min(roomMs, wanted)));
+}
+
 /** What every player of the preview should be doing at one moment of the finished video. */
 export interface PreviewState {
   /** The voiceover video: its own time, and whether it is the picture on screen. */
-  main: { ms: number; visible: boolean; audible: boolean };
-  /** The hook clip, when the moment falls inside it. */
-  hook: { ms: number; audible: boolean } | null;
+  main: { ms: number; visible: boolean };
+  /** The hook clip, when the moment falls inside it; the voiceover is heard under it. */
+  hook: { ms: number } | null;
   /** The insert over the voiceover, when there is one. */
   insert: { placement: InsertPlacement; ms: number; scale: number } | null;
   /** The music's own time before looping; the player wraps it. */
@@ -261,18 +286,16 @@ export function previewStateAt(
   const total = timelineTotalMs(frame);
   const at = Math.min(total, Math.max(0, outputMs));
   const hook = options.hook;
-  const prepend = hook?.mode === 'prepend' && frame.hookMs > 0;
-  const inHook = hook ? at < (prepend ? frame.hookMs : hook.durationMs) : false;
-  const mainMs = Math.max(0, at - frame.hookMs);
-  const active = placementAt(placements, at, frame);
+  const inHook = hook ? at < hook.durationMs : false;
+  const active = placementAt(placements, at);
   return {
-    main: { ms: mainMs, visible: !inHook, audible: !(prepend && inHook) },
-    hook: hook && inHook ? { ms: hook.offsetMs + at, audible: prepend } : null,
+    main: { ms: at, visible: !inHook },
+    hook: hook && inHook ? { ms: hook.offsetMs + at } : null,
     insert:
       active && !inHook
         ? {
             placement: active,
-            ...renameClip(insertFrameAt(active, mainMs, options.clipFor(active.clipKey)))
+            ...renameClip(insertFrameAt(active, at, options.clipFor(active.clipKey)))
           }
         : null,
     musicMs: options.musicOffsetMs + at

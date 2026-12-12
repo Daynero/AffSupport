@@ -3,7 +3,8 @@
  *
  * Nothing is cut or copied for it. The voiceover plays in one `<video>`, the insert of the
  * moment in a second one laid over it (seeked into its clip, zoomed the way the render will
- * zoom it), the hook in a third, the music in an `<audio>`, and the captions are drawn on a
+ * zoom it), the hook in a third (silent: the voiceover is heard under it, as in the render),
+ * the music in an `<audio>`, and the captions are drawn on a
  * canvas on top with the very code the export uses. One clock drives them all, so the
  * players only get sought when they drift, and a long video previews as cheaply as a short
  * one: the browser streams whatever the URLs point at (space files from R2, or the agent's
@@ -95,17 +96,13 @@ export function InsertsPreview(props: InsertsPreviewProps) {
     const voice = main.current;
     if (voice) {
       voice.volume = audible(p.voiceVolume);
-      voice.muted = !state.main.audible;
       voice.style.visibility = state.main.visible ? 'visible' : 'hidden';
-      // A covering hook keeps the voiceover playing underneath; a prepended one holds it.
-      sync(voice, state.main.ms, play && state.main.audible);
+      sync(voice, state.main.ms, play);
     }
 
     const hook = hookVideo.current;
     if (hook) {
       hook.style.visibility = state.hook ? 'visible' : 'hidden';
-      hook.muted = !state.hook?.audible;
-      hook.volume = audible(p.voiceVolume);
       if (state.hook) sync(hook, state.hook.ms, play);
       else if (!hook.paused) hook.pause();
     }
@@ -226,6 +223,7 @@ export function InsertsPreview(props: InsertsPreviewProps) {
     props.playing,
     props.playheadMs,
     props.placements,
+    props.hook,
     props.cues,
     props.captionStyle,
     props.captionLayout,
@@ -260,6 +258,7 @@ export function InsertsPreview(props: InsertsPreviewProps) {
           ref={hookVideo}
           className="inserts-preview-layer"
           src={props.hook.url}
+          muted
           playsInline
           preload="auto"
         />

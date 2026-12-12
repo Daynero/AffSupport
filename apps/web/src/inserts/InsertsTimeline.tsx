@@ -1,10 +1,11 @@
 /**
  * The inserts timeline: what the export will be, before it is rendered.
  *
- * Three lanes on one scale, the finished video's time: the voiceover (with the hook in front of
- * it or over it), the inserts over it, and the music under it. An insert is a block: press it
- * to select, drag it to move, drag an edge to lengthen or shorten it, and the selected one can
- * be swapped for another clip or taken out. A press anywhere else on the strip moves the
+ * Three lanes on one scale, the voiceover's time: the voiceover, the inserts over it (the hook
+ * first, from 0), and the music under it. An insert is a block: press it to select, drag it to
+ * move, drag an edge to lengthen or shorten it, and the selected one can be swapped for another
+ * clip or taken out. The hook is one too, pinned to the start: only its end moves, and the
+ * inserts stay after it. A press anywhere else on the strip moves the
  * playhead there, and holding it scrubs. Long voiceovers zoom in. Every edit only moves
  * numbers; nothing renders until Export.
  *
@@ -31,13 +32,14 @@ import {
   formatTimelineMs,
   msAtShare,
   placementBox,
+  resizeHook,
   rulerTicks,
   shareAt,
   timelineKeyAction,
   timelineTotalMs,
-  type PreviewHook,
   type TimelineFrame,
-  type TimelineGrip
+  type TimelineGrip,
+  type TimelineTarget
 } from './timeline';
 
 export interface InsertsTimelineProps {
@@ -45,15 +47,17 @@ export interface InsertsTimelineProps {
   placements: readonly InsertPlacement[];
   /** The music track's name, or null when the video has none. */
   music: string | null;
-  /** The hook, to draw one that covers the voiceover (a prepended one is in `frame`). */
-  hook: Pick<PreviewHook, 'mode' | 'durationMs'> | null;
-  selected: number | null;
-  onSelect: (slotIndex: number | null) => void;
+  /** The hook over the start: its length, how long it may grow, and its folder's name. */
+  hook: { durationMs: number; roomMs: number; folder: string } | null;
+  selected: TimelineTarget | null;
+  onSelect: (target: TimelineTarget | null) => void;
   /** A new list after a move, a stretch or a removal; `live` while a drag is still going. */
   onChange: (placements: InsertPlacement[], live?: boolean) => void;
-  /** A drag let go: the list as it was when it began. */
-  onSettle: (origin: readonly InsertPlacement[]) => void;
-  onReroll: (slotIndex: number) => void;
+  /** The hook's new length, or null once it is taken out; `live` while a drag is going. */
+  onHook: (durationMs: number | null, live?: boolean) => void;
+  /** A drag let go: what it changed is one step to undo. */
+  onSettle: () => void;
+  onReroll: (target: TimelineTarget) => void;
   /** A short note beside the selected insert, such as a swap that found nothing. */
   notice?: string | null;
   /** The finished video's time under the playhead. */
@@ -68,10 +72,11 @@ export interface InsertsTimelineProps {
 
 interface Hold {
   id: number;
-  slotIndex: number;
+  target: TimelineTarget;
   grip: TimelineGrip;
   x: number;
   origin: readonly InsertPlacement[];
+  hookMs: number;
   moved: boolean;
 }
 
@@ -91,6 +96,7 @@ export function InsertsTimeline({
   selected,
   onSelect,
   onChange,
+  onHook,
   onSettle,
   onReroll,
   notice,
@@ -113,15 +119,17 @@ export function InsertsTimeline({
   const [said, say] = useState('');
   const totalMs = timelineTotalMs(frame);
   const chosen = placements.find(placement => placement.slotIndex === selected) ?? null;
+  const hookChosen = hook && selected === 'hook';
+  const hookName = t('insertsLaneHook');
   const mark = decimalMark(language);
   const at = (ms: number) => formatTimelineMs(ms, true, mark);
-  const length = (p: InsertPlacement) =>
+  const length = (p: { startMs: number; endMs: number }) =>
     ((p.endMs - p.startMs) / 1000).toLocaleString(language, {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1
     });
-  const span = (p: InsertPlacement) =>
-    `${at(p.startMs + frame.hookMs)}–${at(p.endMs + frame.hookMs)}`;
+  const span = (p: { startMs: number; endMs: number }) => `${at(p.startMs)}–${at(p.endMs)}`;
+  const hookSpan = { startMs: 0, endMs: hook?.durationMs ?? 0 };
 
   // After a removal, the keys go on from the neighbour (or from the playhead).
   useEffect(() => {
@@ -161,35 +169,47 @@ export function InsertsTimeline({
     if (!current) return null;
     const next = dragPlacement(origin, slotIndex, grip, deltaMs, {
       videoMs: frame.mainMs,
-      clip: clipFor(current.clipKey)
+      clip: clipFor(current.clipKey),
+      floorMs: hook?.durationMs ?? 0
     });
     onChange(next, live);
     return next.find(placement => placement.slotIndex === slotIndex) ?? null;
   };
 
-  const remove = (placement: InsertPlacement) => {
-    const ordered = [...placements].sort((a, b) => a.startMs - b.startMs);
-    const index = ordered.indexOf(placement);
-    const neighbour = ordered[index + 1] ?? ordered[index - 1];
-    onChange(placements.filter(p => p !== placement));
-    onSelect(neighbour?.slotIndex ?? null);
-    refocus.current = neighbour?.slotIndex ?? -1;
-    say(t('insertsRemoved', { folder: placement.folder }));
+  /** The hook's end, dragged by `deltaMs` from `fromMs`; returns the new length. */
+  const stretchHook = (fromMs: number, deltaMs: number, live?: boolean) => {
+    if (!hook) return null;
+    const next = resizeHook(fromMs, deltaMs, hook.roomMs);
+    onHook(next, live);
+    return next;
   };
 
-  const grab = (event: PointerEvent<HTMLElement>, slotIndex: number, grip: TimelineGrip) => {
+  const remove = (target: TimelineTarget) => {
+    const ordered = [...placements].sort((a, b) => a.startMs - b.startMs);
+    const placement = placements.find(p => p.slotIndex === target);
+    const index = placement ? ordered.indexOf(placement) : -1;
+    const neighbour = ordered[index + 1] ?? ordered[index - 1];
+    if (placement) onChange(placements.filter(p => p !== placement));
+    else onHook(null);
+    onSelect(neighbour?.slotIndex ?? null);
+    refocus.current = neighbour?.slotIndex ?? -1;
+    say(t('insertsRemoved', { folder: placement?.folder ?? hookName }));
+  };
+
+  const grab = (event: PointerEvent<HTMLElement>, target: TimelineTarget, grip: TimelineGrip) => {
     if (disabled || event.button !== 0) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     hold.current = {
       id: event.pointerId,
-      slotIndex,
+      target,
       grip,
       x: event.clientX,
       origin: placements,
+      hookMs: hook?.durationMs ?? 0,
       moved: false
     };
-    if (selected !== slotIndex) onSelect(slotIndex);
+    if (selected !== target) onSelect(target);
   };
 
   const drag = (event: PointerEvent<HTMLElement>) => {
@@ -202,8 +222,11 @@ export function InsertsTimeline({
       setDragging(true);
     }
     const width = lanes.current?.getBoundingClientRect().width ?? 0;
-    if (width > 0)
-      step(current.origin, current.slotIndex, current.grip, (dx / width) * totalMs, true);
+    if (width <= 0) return;
+    const deltaMs = (dx / width) * totalMs;
+    if (current.target !== 'hook')
+      step(current.origin, current.target, current.grip, deltaMs, true);
+    else if (current.grip === 'end') stretchHook(current.hookMs, deltaMs, true);
   };
 
   const release = (event: PointerEvent<HTMLElement>) => {
@@ -212,42 +235,88 @@ export function InsertsTimeline({
     hold.current = null;
     setDragging(false);
     event.currentTarget.releasePointerCapture?.(event.pointerId);
-    if (current.moved) onSettle(current.origin);
+    if (current.moved) onSettle();
   };
 
-  const onKey = (event: KeyboardEvent<HTMLElement>, placement: InsertPlacement) => {
+  const onKey = (event: KeyboardEvent<HTMLElement>, target: TimelineTarget) => {
     if (disabled || event.ctrlKey || event.metaKey) return;
     const action = timelineKeyAction(event);
     if (!action) return;
     event.preventDefault();
     if (action.kind === 'drag') {
-      const moved = step(placements, placement.slotIndex, action.grip, action.deltaMs);
+      // The hook stays at the start: either arrow moves its end.
+      if (target === 'hook') {
+        const next = hook && stretchHook(hook.durationMs, action.deltaMs);
+        if (next) say(`${hookName}: ${span({ startMs: 0, endMs: next })}`);
+        return;
+      }
+      const moved = step(placements, target, action.grip, action.deltaMs);
       if (moved) say(`${moved.folder}: ${span(moved)}`);
-    } else if (action.kind === 'remove') remove(placement);
-    else if (action.kind === 'reroll') onReroll(placement.slotIndex);
+    } else if (action.kind === 'remove') remove(target);
+    else if (action.kind === 'reroll') onReroll(target);
     else onSelect(null);
   };
 
-  const grips = (slotIndex: number) =>
-    (['start', 'end'] as const).map(grip => (
+  const grips = (target: TimelineTarget) =>
+    (target === 'hook' ? (['end'] as const) : (['start', 'end'] as const)).map(grip => (
       <span
         key={grip}
         className={`inserts-timeline-edge is-${grip}`}
         aria-hidden="true"
-        onPointerDown={event => grab(event, slotIndex, grip)}
+        onPointerDown={event => grab(event, target, grip)}
         onPointerMove={drag}
         onPointerUp={release}
         onPointerCancel={release}
       />
     ));
 
-  // A hook in front of the voice pushes it right; one over it hides the inserts under it.
-  const cover = hook?.mode === 'cover' && !frame.hookMs ? hook.durationMs : 0;
-  const hookShare = shareAt(frame.hookMs || cover, totalMs);
-  const voiceLeft = frame.hookMs ? hookShare : 0;
-  const kinds = (Object.keys(KINDS) as (keyof typeof KINDS)[]).filter(kind =>
-    placements.some(placement => placement.kind === kind)
-  );
+  /** One block on the inserts lane: an insert, or the hook. */
+  const block = (
+    target: TimelineTarget,
+    range: { startMs: number; endMs: number },
+    kind: string,
+    name: string,
+    label: string
+  ) => {
+    const box = placementBox(range, frame);
+    const isSelected = target === selected;
+    return (
+      <div
+        key={target}
+        role="listitem"
+        className={`inserts-timeline-insert is-${kind}${isSelected ? ' is-selected' : ''}`}
+        style={{ '--inserts-left': box.left, '--inserts-width': box.width } as CSSProperties}
+      >
+        <button
+          type="button"
+          className="inserts-timeline-insert-body"
+          data-slot={target}
+          aria-label={label}
+          aria-describedby={keysId}
+          aria-pressed={isSelected}
+          disabled={disabled}
+          onPointerDown={event => grab(event, target, 'move')}
+          onPointerMove={drag}
+          onPointerUp={release}
+          onPointerCancel={release}
+          onKeyDown={event => onKey(event, target)}
+          onFocus={() => {
+            if (!disabled && selected !== target) onSelect(target);
+          }}
+        >
+          <span className="inserts-timeline-insert-name">{name}</span>
+        </button>
+        {isSelected && !disabled ? grips(target) : null}
+      </div>
+    );
+  };
+
+  const kinds = [
+    ...(hook ? [['hook', 'insertsLaneHook'] as const] : []),
+    ...(Object.entries(KINDS) as [keyof typeof KINDS, (typeof KINDS)[keyof typeof KINDS]][]).filter(
+      ([kind]) => placements.some(placement => placement.kind === kind)
+    )
+  ];
 
   return (
     <div
@@ -276,23 +345,27 @@ export function InsertsTimeline({
             onChange={setZoom}
           />
         </span>
-        {chosen ? (
+        {chosen || hookChosen ? (
           <span className="inserts-timeline-actions">
             <span className="inserts-timeline-chosen">
-              {chosen.folder} · {t('insertsSpan', { span: span(chosen), length: length(chosen) })}
+              {chosen?.folder ?? hookName} ·{' '}
+              {t('insertsSpan', {
+                span: span(chosen ?? hookSpan),
+                length: length(chosen ?? hookSpan)
+              })}
             </span>
-            {chosen.reused ? (
+            {chosen?.reused ? (
               <Badge size="xs" color="warning">
                 {t('insertsReused')}
               </Badge>
             ) : null}
-            {chosen.loop ? <Badge size="xs">{t('insertsLoops')}</Badge> : null}
+            {chosen?.loop ? <Badge size="xs">{t('insertsLoops')}</Badge> : null}
             <Button
               size="sm"
               variant="soft"
               disabled={disabled}
               leading={<Dices size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              onClick={() => onReroll(chosen.slotIndex)}
+              onClick={() => onReroll(chosen?.slotIndex ?? 'hook')}
             >
               {t('insertsReroll')}
             </Button>
@@ -302,7 +375,7 @@ export function InsertsTimeline({
               color="error"
               disabled={disabled}
               leading={<Trash2 size={ICON_SIZE} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              onClick={() => remove(chosen)}
+              onClick={() => remove(chosen?.slotIndex ?? 'hook')}
             >
               {t('insertsRemove')}
             </Button>
@@ -378,20 +451,7 @@ export function InsertsTimeline({
             </div>
 
             <div className="inserts-timeline-lane is-voice">
-              <span
-                className="inserts-timeline-voice"
-                style={
-                  { '--inserts-left': voiceLeft, '--inserts-width': 1 - voiceLeft } as CSSProperties
-                }
-              />
-              {hookShare > 0 ? (
-                <span
-                  className="inserts-timeline-hook"
-                  style={{ '--inserts-width': hookShare } as CSSProperties}
-                >
-                  {t(cover ? 'insertsHookOver' : 'insertsLaneHook')}
-                </span>
-              ) : null}
+              <span className="inserts-timeline-voice" />
             </div>
 
             <div
@@ -399,49 +459,34 @@ export function InsertsTimeline({
               role="list"
               aria-label={t('insertsLaneInserts')}
             >
-              {placements.map(placement => {
-                const box = placementBox(placement, frame);
-                const isSelected = placement.slotIndex === selected;
-                const hidden = placement.startMs < cover;
-                return (
-                  <div
-                    key={placement.slotIndex}
-                    role="listitem"
-                    className={`inserts-timeline-insert is-${placement.kind}${isSelected ? ' is-selected' : ''}${hidden ? ' is-under-hook' : ''}`}
-                    style={
-                      { '--inserts-left': box.left, '--inserts-width': box.width } as CSSProperties
-                    }
-                  >
-                    <button
-                      type="button"
-                      className="inserts-timeline-insert-body"
-                      data-slot={placement.slotIndex}
-                      aria-label={t('insertsInsertLabel', {
-                        folder: placement.folder,
-                        kind: t(KINDS[placement.kind]),
-                        start: at(placement.startMs + frame.hookMs),
-                        length: length(placement)
-                      })}
-                      aria-describedby={keysId}
-                      aria-pressed={isSelected}
-                      title={hidden ? t('insertsUnderHook') : undefined}
-                      disabled={disabled}
-                      onPointerDown={event => grab(event, placement.slotIndex, 'move')}
-                      onPointerMove={drag}
-                      onPointerUp={release}
-                      onPointerCancel={release}
-                      onKeyDown={event => onKey(event, placement)}
-                      onFocus={() => {
-                        if (!disabled && selected !== placement.slotIndex)
-                          onSelect(placement.slotIndex);
-                      }}
-                    >
-                      <span className="inserts-timeline-insert-name">{placement.folder}</span>
-                    </button>
-                    {isSelected && !disabled ? grips(placement.slotIndex) : null}
-                  </div>
-                );
-              })}
+              {hook
+                ? block(
+                    'hook',
+                    hookSpan,
+                    'hook',
+                    hookName,
+                    t('insertsInsertLabel', {
+                      folder: hook.folder || hookName,
+                      kind: hookName,
+                      start: at(0),
+                      length: length(hookSpan)
+                    })
+                  )
+                : null}
+              {placements.map(placement =>
+                block(
+                  placement.slotIndex,
+                  placement,
+                  placement.kind,
+                  placement.folder,
+                  t('insertsInsertLabel', {
+                    folder: placement.folder,
+                    kind: t(KINDS[placement.kind]),
+                    start: at(placement.startMs),
+                    length: length(placement)
+                  })
+                )
+              )}
             </div>
 
             <div className="inserts-timeline-lane is-music">
@@ -463,10 +508,10 @@ export function InsertsTimeline({
 
       {kinds.length ? (
         <ul className="inserts-timeline-legend">
-          {kinds.map(kind => (
+          {kinds.map(([kind, key]) => (
             <li key={kind}>
               <span className={`inserts-timeline-swatch is-${kind}`} aria-hidden="true" />
-              {t(KINDS[kind])}
+              {t(key)}
             </li>
           ))}
         </ul>

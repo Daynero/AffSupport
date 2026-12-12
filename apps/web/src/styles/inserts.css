@@ -235,20 +235,14 @@
   overflow: visible;
 }
 
-.inserts-timeline-voice,
-.inserts-timeline-hook {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(var(--inserts-left, 0) * 100%);
-  width: calc(var(--inserts-width) * 100%);
-}
-
 .inserts-timeline-voice {
   --inserts-track: var(--inserts-track-voice);
+
+  position: absolute;
+  inset: 0;
 }
 
-.inserts-timeline-hook {
+.inserts-timeline .is-hook {
   --inserts-track: var(--inserts-track-hook);
 }
 
@@ -269,7 +263,6 @@
 }
 
 .inserts-timeline-voice,
-.inserts-timeline-hook,
 .inserts-timeline-music,
 .inserts-timeline-insert-body,
 .inserts-timeline-swatch {
@@ -279,7 +272,6 @@
   color: var(--color-neutral-text);
 }
 
-.inserts-timeline-hook,
 .inserts-timeline-music,
 .inserts-timeline-empty {
   display: flex;
@@ -289,10 +281,6 @@
   overflow: hidden;
   font-size: var(--text-caption);
   white-space: nowrap;
-}
-
-.inserts-timeline-hook {
-  z-index: 1;
 }
 
 .inserts-timeline-insert {
@@ -321,10 +309,6 @@
 .inserts-timeline-insert.is-selected .inserts-timeline-insert-body {
   background: color-mix(in srgb, var(--inserts-track) 40%, var(--color-neutral-surface));
   box-shadow: inset 0 0 0 1px var(--inserts-track);
-}
-
-.inserts-timeline-insert.is-under-hook {
-  opacity: 0.45;
 }
 
 .inserts-timeline-insert-name {

@@ -5,12 +5,14 @@ import {
   dragPlacement,
   formatTimelineMs,
   grippedRange,
+  hookRoomMs,
   insertFrameAt,
   loopedMs,
   msAtShare,
   placementAt,
   placementBox,
   previewStateAt,
+  resizeHook,
   rulerTicks,
   samePlacements,
   shareAt,
@@ -20,8 +22,8 @@ import {
 } from '../apps/web/src/inserts/timeline';
 
 /**
- * The inserts timeline's arithmetic: the strip is drawn in the finished video's time (hook,
- * then voiceover), placements live in the voiceover's time, and every edit only moves
+ * The inserts timeline's arithmetic: the strip is drawn in the voiceover's time, which is the
+ * finished video's time too (the hook only covers its start), and every edit only moves
  * numbers through the shared engine's rules.
  */
 
@@ -46,12 +48,13 @@ function placement(
   };
 }
 
-const frame = { mainMs: 10_000, hookMs: 0 };
-const hooked = { mainMs: 10_000, hookMs: 2_000 };
+const frame = { mainMs: 10_000 };
+const long = { mainMs: 12_000 };
 
 describe('inserts timeline scale', () => {
   it('maps the finished video onto the strip and back', () => {
-    expect(timelineTotalMs(hooked)).toBe(12_000);
+    expect(timelineTotalMs(long)).toBe(12_000);
+    expect(timelineTotalMs({ mainMs: -5 })).toBe(0);
     expect(shareAt(3_000, 12_000)).toBe(0.25);
     expect(shareAt(-5, 12_000)).toBe(0);
     expect(shareAt(99_000, 12_000)).toBe(1);
@@ -61,20 +64,22 @@ describe('inserts timeline scale', () => {
     expect(msAtShare(2, 12_000)).toBe(12_000);
   });
 
-  it('draws an insert after the hook, because its time is the voiceover’s', () => {
-    expect(placementBox(placement(0, 1_000, 4_000), hooked)).toEqual({ left: 0.25, width: 0.25 });
+  it('draws an insert at its own time: the hook never moves the voiceover', () => {
+    expect(placementBox(placement(0, 3_000, 6_000), long)).toEqual({ left: 0.25, width: 0.25 });
     expect(placementBox(placement(0, 1_000, 4_000), frame)).toEqual({
       left: 0.1,
       width: 0.30000000000000004
     });
+    // The hook is drawn the same way, from 0.
+    expect(placementBox({ startMs: 0, endMs: 3_000 }, long)).toEqual({ left: 0, width: 0.25 });
   });
 
-  it('finds the insert showing at a moment, and none inside the hook', () => {
+  it('finds the insert showing at a moment', () => {
     const list = [placement(0, 1_000, 3_000), placement(1, 5_000, 7_000)];
-    expect(placementAt(list, 3_500, hooked)?.slotIndex).toBe(0);
-    expect(placementAt(list, 500, hooked)).toBeNull();
-    expect(placementAt(list, 5_000, frame)?.slotIndex).toBe(1);
-    expect(placementAt(list, 7_000, frame)).toBeNull();
+    expect(placementAt(list, 2_500)?.slotIndex).toBe(0);
+    expect(placementAt(list, 500)).toBeNull();
+    expect(placementAt(list, 5_000)?.slotIndex).toBe(1);
+    expect(placementAt(list, 7_000)).toBeNull();
   });
 
   it('spaces ruler ticks so they never crowd', () => {
@@ -138,11 +143,46 @@ describe('inserts timeline edits', () => {
     expect(dragPlacement(list, 9, 'move', 1_000, { videoMs: 10_000, clip: null })).toEqual(list);
   });
 
+  it('keeps an insert after the hook, sliding it there when blocked', () => {
+    const list = [
+      placement(0, 3_000, 5_000, { loop: true }),
+      placement(1, 6_000, 8_000, { loop: true })
+    ];
+    const context = { videoMs: 10_000, clip: null, floorMs: 2_000 };
+    expect(dragPlacement(list, 0, 'move', -9_000, context)[0]).toMatchObject({
+      startMs: 2_000,
+      endMs: 4_000
+    });
+    expect(dragPlacement(list, 0, 'start', -2_500, context)[0]).toMatchObject({
+      startMs: 2_000,
+      endMs: 5_000
+    });
+  });
+
   it('stretches an insert only as far as its clip goes', () => {
     const list = [placement(0, 1_000, 3_000, { clipOffsetMs: 1_000 })];
     const clip = { key: 'clip-0', folder: 'гроші', durationMs: 4_000 };
     const stretched = dragPlacement(list, 0, 'end', 5_000, { videoMs: 10_000, clip });
     expect(stretched[0]).toMatchObject({ startMs: 1_000, endMs: 4_000 });
+  });
+
+  it('lets the hook grow only as far as its clip, the cap, the voiceover and the first insert', () => {
+    const hook = { durationMs: 2_000, offsetMs: 1_000 };
+    const clip = { durationMs: 20_000 };
+    expect(hookRoomMs(hook, [], { mainMs: 60_000 }, clip)).toBe(10_000);
+    expect(hookRoomMs(hook, [], { mainMs: 60_000 }, { durationMs: 4_000 })).toBe(3_000);
+    expect(hookRoomMs(hook, [], { mainMs: 2_500 }, clip)).toBe(2_500);
+    expect(hookRoomMs(hook, [placement(0, 4_000, 6_000)], { mainMs: 60_000 }, clip)).toBe(4_000);
+    expect(hookRoomMs(hook, [], { mainMs: 60_000 }, null)).toBe(10_000);
+    // Never under the shortest hook, whatever is in the way.
+    expect(hookRoomMs(hook, [placement(0, 200, 900)], { mainMs: 60_000 }, clip)).toBe(500);
+  });
+
+  it('moves only the hook’s end, between half a second and its room', () => {
+    expect(resizeHook(2_000, 700, 10_000)).toBe(2_700);
+    expect(resizeHook(2_000, 9_000, 4_000)).toBe(4_000);
+    expect(resizeHook(2_000, -9_000, 4_000)).toBe(500);
+    expect(resizeHook(2_000, Number.NaN, 4_000)).toBe(2_000);
   });
 
   it('reads the keys the timeline answers to', () => {
@@ -185,36 +225,36 @@ describe('inserts preview state', () => {
     expect(insertFrameAt(looped, 7_500, { durationMs: 2_000 }).clipMs).toBe(1_500);
   });
 
-  it('plays a prepended hook first, with its own sound, and holds the voiceover', () => {
-    const list = [placement(0, 0, 1_000)];
-    const state = previewStateAt(500, hooked, list, {
-      hook: { mode: 'prepend', durationMs: 2_000, offsetMs: 300 },
+  it('lays the hook over the voiceover, which plays on and is heard under it', () => {
+    const list = [placement(0, 3_000, 4_000)];
+    const state = previewStateAt(500, frame, list, {
+      hook: { durationMs: 3_000, offsetMs: 300 },
       musicOffsetMs: 1_000,
       clipFor: () => null
     });
-    expect(state.main).toEqual({ ms: 0, visible: false, audible: false });
-    expect(state.hook).toEqual({ ms: 800, audible: true });
+    expect(state.main).toEqual({ ms: 500, visible: false });
+    expect(state.hook).toEqual({ ms: 800 });
     expect(state.insert).toBeNull();
     expect(state.musicMs).toBe(1_500);
 
-    const after = previewStateAt(2_500, hooked, list, {
-      hook: { mode: 'prepend', durationMs: 2_000, offsetMs: 0 },
+    const after = previewStateAt(3_500, frame, list, {
+      hook: { durationMs: 3_000, offsetMs: 0 },
       musicOffsetMs: 0,
       clipFor: () => null
     });
-    expect(after.main).toEqual({ ms: 500, visible: true, audible: true });
+    expect(after.main).toEqual({ ms: 3_500, visible: true });
     expect(after.hook).toBeNull();
     expect(after.insert?.placement.slotIndex).toBe(0);
   });
 
-  it('lays a covering hook over the voiceover and keeps the voice', () => {
+  it('shows nothing over the voiceover without a hook or an insert, and stops at its end', () => {
     const state = previewStateAt(1_000, frame, [], {
-      hook: { mode: 'cover', durationMs: 3_000, offsetMs: 0 },
+      hook: null,
       musicOffsetMs: 0,
       clipFor: () => null
     });
-    expect(state.main).toEqual({ ms: 1_000, visible: false, audible: true });
-    expect(state.hook).toEqual({ ms: 1_000, audible: false });
+    expect(state.main).toEqual({ ms: 1_000, visible: true });
+    expect(state.hook).toBeNull();
     expect(
       previewStateAt(99_000, frame, [], { hook: null, musicOffsetMs: 0, clipFor: () => null }).main
         .ms

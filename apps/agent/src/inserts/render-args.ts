@@ -4,8 +4,9 @@
  * Input 0 is the voiceover video; each insert is its own input, already seeked to the
  * chosen piece (`-ss` before `-i` is a fast keyframe seek, then an exact decode). Every
  * insert is fitted to the frame of the main video (cover + centre crop), given its zoom,
- * shifted to its slot and laid over the main picture only for that slot. The voiceover's
- * sound runs unchanged. Captions, when present, are laid over last as one stream of pictures
+ * shifted to its slot and laid over the main picture only for that slot. The hook is one more
+ * picture laid over the first seconds, on top of everything. The voiceover's sound runs
+ * unchanged, from the first frame to the last. Captions, when present, are laid over last as one stream of pictures
  * (see `captionConcatScript`), then the whole thing is encoded once with the compressor's own
  * x264 settings.
  */
@@ -41,7 +42,7 @@ export interface InsertRenderOptions {
   hook?: InsertRenderHook | null;
   /** Background music under the whole output, looped when shorter. */
   music?: InsertRenderMusic | null;
-  /** Gain on the voiceover (and a prepended hook's sound); 1 leaves it as it is. */
+  /** Gain on the voiceover; 1 leaves it as it is. */
   voiceVolume?: number;
   crf: number;
   /** x264 preset. `medium` keeps a one-minute video around real time on a laptop. */
@@ -49,15 +50,12 @@ export interface InsertRenderOptions {
   threads?: number | null;
 }
 
+/** The hook clip's picture over the voiceover's first `durationMs`; its own sound is not used. */
 export interface InsertRenderHook {
   path: string;
-  mode: 'prepend' | 'cover';
-  /** Already capped to the clip's own length for `prepend`. */
   durationMs: number;
   /** Where in the hook clip to start; hooks usually start at 0. */
   offsetMs: number;
-  /** `prepend` only: whether the hook clip has sound to play. Silence is used otherwise. */
-  hasAudio: boolean;
 }
 
 export interface InsertRenderMusic {
@@ -156,36 +154,19 @@ export function buildInsertsFilterGraph(options: InsertRenderOptions): {
     overlay(`i${index}`, insert.startMs, insert.endMs);
   });
 
-  let audio: string | null = options.hasAudio ? '0:a:0' : null;
   const hook = options.hook;
   if (hook) {
-    const input = hookInput(options);
     const hookSteps = [
       ...fitChain(width, height, fps),
       `trim=duration=${seconds(hook.durationMs)}`,
       'format=yuv420p',
       'setpts=PTS-STARTPTS'
     ];
-    chains.push(`[${input}:v]${hookSteps.join(',')}[hookv]`);
-    if (hook.mode === 'cover') {
-      overlay('hookv', 0, hook.durationMs);
-    } else {
-      // Played in front: the voiceover (with its inserts) starts when the hook ends.
-      if (options.hasAudio) {
-        chains.push(
-          hook.hasAudio
-            ? `[${input}:a:0]atrim=duration=${seconds(hook.durationMs)},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[hooka]`
-            : `anullsrc=r=48000:cl=stereo,atrim=duration=${seconds(hook.durationMs)}[hooka]`
-        );
-        chains.push(`[0:a:0]aresample=48000,aformat=channel_layouts=stereo[maina]`);
-        chains.push(`[hookv][hooka][${current}][maina]concat=n=2:v=1:a=1[joinv][joina]`);
-        audio = '[joina]';
-      } else {
-        chains.push(`[hookv][${current}]concat=n=2:v=1:a=0[joinv]`);
-      }
-      current = 'joinv';
-    }
+    chains.push(`[${hookInput(options)}:v]${hookSteps.join(',')}[hookv]`);
+    overlay('hookv', 0, hook.durationMs);
   }
+
+  let audio: string | null = options.hasAudio ? '0:a:0' : null;
 
   // Voice and music: the voice track at its own gain, the music looped, cut to the output,
   // faded out and laid under it. normalize=0 keeps both at the gains the timeline set.
@@ -239,7 +220,7 @@ export function buildInsertsFfmpegArgs(options: InsertRenderOptions): string[] {
   }
   if (options.hook) {
     if (options.hook.offsetMs > 0) inputs.push('-ss', seconds(options.hook.offsetMs));
-    inputs.push('-t', seconds(options.hook.durationMs + 500), '-i', options.hook.path);
+    inputs.push('-t', seconds(options.hook.durationMs + 500), '-an', '-i', options.hook.path);
   }
   if (options.music) {
     // Looped from the start: a short track simply goes round again ("одразу по колу").

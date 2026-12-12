@@ -89,13 +89,26 @@ describe('parseInsertsRunOptions', () => {
   it('accepts a timeline whose clips are exactly the ones it plays', () => {
     const parsed = parseInsertsRunOptions(
       options({
-        hook: { clipKey: 'h', mode: 'prepend', durationMs: 3000, offsetMs: 0 },
+        hook: { clipKey: 'h', durationMs: 3000, offsetMs: 0 },
         music: { clipKey: 'm', offsetMs: 500 },
         clips: [clip('a'), clip('b'), clip('h'), clip('m')]
       })
     );
     expect(parsed?.clips.map(item => item.key)).toEqual(['a', 'b', 'h', 'm']);
-    expect(parsed?.hook?.mode).toBe('prepend');
+    expect(parsed?.hook).toEqual({ clipKey: 'h', durationMs: 3000, offsetMs: 0 });
+  });
+
+  it('refuses a hook shorter than half a second or past the cap', () => {
+    const withHook = (durationMs: number) =>
+      parseInsertsRunOptions(
+        options({
+          hook: { clipKey: 'h', durationMs, offsetMs: 0 },
+          clips: [clip('a'), clip('b'), clip('h')]
+        })
+      );
+    expect(withHook(500)?.hook?.durationMs).toBe(500);
+    expect(withHook(499)).toBeNull();
+    expect(withHook(10_001)).toBeNull();
   });
 
   it('refuses a clip nothing plays, a clip it lacks and overlapping inserts', () => {
@@ -215,7 +228,7 @@ describe('createInsertsDelegate', () => {
     return { workspace, cleaned, downloadSource, render, progress, input };
   }
 
-  it('reads each clip once and renders the timeline with the hook ahead', async () => {
+  it('reads each clip once and renders the timeline with the hook over its start', async () => {
     const { cleaned, downloadSource, render, progress, input } = await setup();
     const probe = vi.fn(async (file: string) =>
       file.endsWith('voice.mp4') ? video(10) : video(2, { hasAudio: false })
@@ -229,7 +242,7 @@ describe('createInsertsDelegate', () => {
     const result = await delegate(
       input(
         options({
-          hook: { clipKey: 'h', mode: 'prepend', durationMs: 3000, offsetMs: 0 },
+          hook: { clipKey: 'h', durationMs: 3000, offsetMs: 0 },
           music: { clipKey: 'a', offsetMs: 0 },
           clips: [clip('a'), clip('b'), clip('h')]
         })
@@ -242,15 +255,16 @@ describe('createInsertsDelegate', () => {
       'inserts:op-1:2'
     ]);
     const request = render.mock.calls[0]![0] as unknown as {
-      hook: { durationMs: number; hasAudio: boolean };
+      hook: { durationMs: number };
       totalMs: number;
       music: { outputMs: number; volume: number };
       inserts: { clipPath: string }[];
     };
-    // The hook clip is 2 s long, so a 3 s prepend is cut to what it has.
-    expect(request.hook).toMatchObject({ durationMs: 2000, hasAudio: false });
-    expect(request.totalMs).toBe(12_000);
-    expect(request.music).toMatchObject({ outputMs: 12_000, volume: 0.2 });
+    // The hook clip is 2 s long, so a 3 s hook is cut to what it has; it moves nothing, so
+    // the video is as long as the voiceover.
+    expect(request.hook).toEqual({ path: expect.any(String), durationMs: 2000, offsetMs: 0 });
+    expect(request.totalMs).toBe(10_000);
+    expect(request.music).toMatchObject({ outputMs: 10_000, volume: 0.2 });
     expect(request.inserts).toHaveLength(2);
     expect(result).toMatchObject({ mimeType: 'video/mp4', sizeBytes: 14 });
     expect(progress.at(-1)).toBeLessThanOrEqual(100);

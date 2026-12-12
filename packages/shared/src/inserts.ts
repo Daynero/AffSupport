@@ -57,8 +57,8 @@ export const DEFAULT_INSERT_TIMING: InsertTimingSettings = {
 /**
  * The hook: the first seconds of the video, chosen separately from the inserts.
  *
- * `prepend` plays the hook clip, with its own sound, before the voiceover; `cover` lays its
- * picture over the first seconds of the voiceover and keeps the voiceover's sound. A hook
+ * It is an insert like the others, only first: its picture covers the first seconds of the
+ * voiceover while the voiceover's sound plays on, and the inserts start after it. A hook
  * folder gives each variation a different hook, which is how hooks get tested against each
  * other. `text` is an optional line written over the hook ("Ось що буде далі").
  */
@@ -66,35 +66,28 @@ export interface InsertHookSettings {
   source: 'none' | 'file' | 'folder';
   /** `file`: the hook video; `folder`: the folder hooks are drawn from. */
   path: string | null;
-  mode: 'prepend' | 'cover';
   durationSeconds: number;
   text: string;
 }
 
 export const INSERT_HOOK_MAX_SECONDS = 10;
+/** A hook shorter than this is no hook. */
+export const INSERT_HOOK_MIN_MS = 500;
 
 export const DEFAULT_INSERT_HOOK: InsertHookSettings = {
   source: 'none',
   path: null,
-  mode: 'prepend',
   durationSeconds: 3,
   text: ''
 };
-
-/** How the voiceover's timeline moves once a hook is placed in front of it. */
-export function hookOffsetMs(hook: InsertHookSettings, hookClipMs: number | null): number {
-  if (hook.source === 'none' || hook.mode !== 'prepend') return 0;
-  const wanted = Math.min(INSERT_HOOK_MAX_SECONDS, Math.max(0.5, hook.durationSeconds)) * 1000;
-  return Math.round(hookClipMs === null ? wanted : Math.min(wanted, hookClipMs));
-}
 
 /**
  * Background music under the whole video.
  *
  * Tracks come from a music folder; each variation takes the least used one. A track shorter
  * than the video is looped straight away. The two volumes are what the timeline's sliders
- * set, so the music never drowns the voice: `voiceVolume` scales the voiceover (and a
- * prepended hook's sound), `musicVolume` the music, both as plain gain (1 = unchanged).
+ * set, so the music never drowns the voice: `voiceVolume` scales the voiceover,
+ * `musicVolume` the music, both as plain gain (1 = unchanged).
  */
 export interface InsertMusicSettings {
   enabled: boolean;
@@ -704,6 +697,17 @@ export function pickHookClip(
   return { clip: ranked[0].clip, reused: count(ranked[0].clip.key) > 0 };
 }
 
+/** Every hook a job may open with: the hooks folder, and clips whose note calls them a hook. */
+export function insertHookPool(
+  hooks: readonly InsertClip[],
+  clips: readonly InsertClip[]
+): InsertClip[] {
+  return [
+    ...hooks,
+    ...clips.filter(clip => clip.hints?.hook && !hooks.some(hook => hook.key === clip.key))
+  ];
+}
+
 // ---------------------------------------------------------------- one job
 
 export interface InsertsJobSettings {
@@ -774,14 +778,8 @@ export function planInsertsVariations(input: {
   const plans: InsertsVariationPlan[] = [];
   for (let variation = 0; variation < count; variation += 1) {
     const seed = settings.seed + variation * 7919;
-    // The hook first: clips whose note calls them a hook join the hooks folder, wherever
-    // they live, and the one chosen opens this video instead of also appearing inside it.
-    const hookPool = [
-      ...input.hooks,
-      ...input.clips.filter(
-        clip => clip.hints?.hook && !input.hooks.some(hook => hook.key === clip.key)
-      )
-    ];
+    // The hook first; the one chosen opens this video instead of also appearing inside it.
+    const hookPool = insertHookPool(input.hooks, input.clips);
     const hookPick =
       settings.hook.source === 'folder' ? pickHookClip(hookPool, history, seed) : null;
     const clips = hookPick
@@ -902,7 +900,7 @@ export function rerollInsertPlacement(
 /**
  * Moves or stretches one insert to `startMs`..`endMs`, as far as allowed.
  *
- * It stays between its neighbours and inside the video, keeps at least
+ * It stays between its neighbours, inside the video and after `floorMs` (the hook), keeps at least
  * `INSERTS_MIN_SLOT_MS`, and a clip that is not looped grows only as far as its usable part
  * goes ("якщо дозволяє розмір"). Returns the list unchanged when nothing fits.
  */
@@ -910,13 +908,13 @@ export function adjustInsertPlacement(
   placements: readonly InsertPlacement[],
   slotIndex: number,
   range: { startMs: number; endMs: number },
-  context: { videoMs: number; clip: InsertClip | null }
+  context: { videoMs: number; clip: InsertClip | null; floorMs?: number }
 ): InsertPlacement[] {
   const ordered = [...placements].sort((a, b) => a.startMs - b.startMs);
   const position = ordered.findIndex(placement => placement.slotIndex === slotIndex);
   if (position < 0) return [...placements];
   const current = ordered[position];
-  const floor = ordered[position - 1]?.endMs ?? 0;
+  const floor = Math.max(context.floorMs ?? 0, ordered[position - 1]?.endMs ?? 0);
   const ceiling = Math.min(ordered[position + 1]?.startMs ?? Infinity, context.videoMs);
   const clipRoom =
     current.loop || !context.clip

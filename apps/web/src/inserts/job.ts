@@ -9,6 +9,7 @@ import {
   DEFAULT_INSERT_TIMING,
   DEFAULT_INSERTS_SETTINGS,
   INSERT_HOOK_MAX_SECONDS,
+  INSERT_HOOK_MIN_MS,
   parseInsertsRunOptions,
   type InsertClip,
   type InsertClipUse,
@@ -72,7 +73,6 @@ export function setupImpact(before: InsertsSetup, after: InsertsSetup): 'read' |
       setup.wish,
       setup.variations,
       setup.rememberAcrossJobs,
-      setup.hook.mode,
       setup.hook.durationSeconds,
       setup.folders.map(folder => folder.description)
     ]);
@@ -89,12 +89,12 @@ export function missingToRead(setup: InsertsSetup) {
 }
 
 /**
- * The rhythm the slots are cut by. A hook laid over the voiceover covers its first seconds,
- * so no insert starts under it.
+ * The rhythm the slots are cut by. The hook covers the voiceover's first seconds, so no
+ * insert starts under it.
  */
 export function slotTiming(setup: Pick<InsertsSetup, 'timing' | 'hook'>): InsertTimingSettings {
   const { timing, hook } = setup;
-  return hook.source === 'folder' && hook.mode === 'cover'
+  return hook.source === 'folder'
     ? { ...timing, leadInSeconds: Math.max(timing.leadInSeconds, hook.durationSeconds) }
     : timing;
 }
@@ -156,24 +156,23 @@ export function newJobKey(random: () => string = () => crypto.randomUUID()): str
   return `ins_${random().replace(/[^A-Za-z0-9]/gu, '')}`.slice(0, 100);
 }
 
-/** The hook of one variation, as the render and the preview both need it. */
+/** The hook of one variation, laid over the voiceover's first `durationMs`. */
 export interface VariationHook {
   clipKey: string;
-  mode: InsertHookSettings['mode'];
   durationMs: number;
+  /** Where in its clip it starts. */
   offsetMs: number;
 }
 
-const MIN_HOOK_MS = 500;
-
 /**
  * How long a variation's hook is on screen: what was asked for, but never more than the clip
- * has after its note's start, and never more than the voiceover when it only covers it.
- * Null when there is no hook or what is left is too short to be one.
+ * has after its note's start, nor the voiceover, nor up to the first insert (a slot snapped
+ * to a pause can start a little before the hook's length). Null when there is no hook or
+ * what is left is too short to be one.
  */
 export function variationHook(
-  plan: Pick<InsertsVariationPlan, 'hook'>,
-  settings: Pick<InsertHookSettings, 'source' | 'mode' | 'durationSeconds'>,
+  plan: Pick<InsertsVariationPlan, 'hook'> & { placements?: readonly InsertPlacement[] },
+  settings: Pick<InsertHookSettings, 'source' | 'durationSeconds'>,
   clips: ReadonlyMap<string, InsertClip>,
   voiceoverMs: number
 ): VariationHook | null {
@@ -182,13 +181,13 @@ export function variationHook(
   if (!clip) return null;
   const wanted = Math.min(INSERT_HOOK_MAX_SECONDS, Math.max(0.5, settings.durationSeconds)) * 1000;
   const left = clip.durationMs - plan.hook.offsetMs;
+  const first = Math.min(Infinity, ...(plan.placements ?? []).map(p => p.startMs));
   const durationMs = Math.round(
-    Math.min(wanted, left, settings.mode === 'cover' ? voiceoverMs : Infinity)
+    Math.min(wanted, left, voiceoverMs, first < INSERT_HOOK_MIN_MS ? Infinity : first)
   );
-  if (!Number.isFinite(durationMs) || durationMs < MIN_HOOK_MS) return null;
+  if (!Number.isFinite(durationMs) || durationMs < INSERT_HOOK_MIN_MS) return null;
   return {
     clipKey: clip.key,
-    mode: settings.mode,
     durationMs,
     offsetMs: Math.max(0, Math.round(plan.hook.offsetMs))
   };

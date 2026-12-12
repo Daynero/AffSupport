@@ -39,7 +39,7 @@ const clips: InsertClip[] = [
 
 function source(over: Partial<InsertsEditorSource> = {}): InsertsEditorSource {
   return {
-    frame: { mainMs: 10_000, hookMs: 0 },
+    frame: { mainMs: 10_000 },
     width: 360,
     height: 640,
     mainUrl: 'blob:main',
@@ -51,6 +51,7 @@ function source(over: Partial<InsertsEditorSource> = {}): InsertsEditorSource {
     clips,
     clipUrl: key => `blob:${key}`,
     hook: null,
+    hooks: [],
     hookText: '',
     music: null,
     ...over
@@ -94,6 +95,23 @@ function editor(over: Partial<InsertsEditorProps> = {}) {
     />
   );
 }
+
+const hookClips: InsertClip[] = [
+  { key: 'h0', folder: 'хуки', durationMs: 8_000 },
+  { key: 'h1', folder: 'хуки', durationMs: 2_500, hints: { startMs: 1_000 } }
+];
+
+/** A hook over the first 2 s, and the inserts after it. */
+function hooked(over: Partial<InsertsEditorSource> = {}): InsertsEditorSource {
+  return source({
+    placements: [placement(0, 3_000, 4_000), placement(1, 5_000, 7_000)],
+    hook: { clipKey: 'h0', durationMs: 2_000, offsetMs: 0, folder: 'хуки' },
+    hooks: hookClips,
+    ...over
+  });
+}
+
+const hookBlock = () => screen.getByRole('button', { name: /^хуки, Hook, /u });
 
 /** The strip is 1000 px wide, so 100 px of pointer travel is a tenth of a 10 s voiceover. */
 function wideStrip() {
@@ -319,23 +337,6 @@ describe('inserts editor', () => {
     expect(exported.mock.calls[0]![0].captionTrack).toBeNull();
   });
 
-  it('shows the hook in front of the voice and the music under it', () => {
-    render(
-      <InsertsEditor
-        source={source({
-          frame: { mainMs: 10_000, hookMs: 2_000 },
-          hook: { mode: 'prepend', durationMs: 2_000, offsetMs: 0, url: 'blob:hook' },
-          hookText: 'Лікарі мовчать',
-          music: { url: 'blob:music', name: 'lofi.mp3', offsetMs: 0, durationMs: 4_000 }
-        })}
-        initial={initial}
-        onExport={() => undefined}
-      />
-    );
-    expect(screen.getByText('Hook')).toBeTruthy();
-    expect(screen.getByText('lofi.mp3')).toBeTruthy();
-    expect(inserts()[0].getAttribute('aria-label')).toBe('гроші, By topic, from 0:03.0, 2.0 s');
-  });
   it('says so when a folder has no other clip to swap in', () => {
     editor({ source: source({ clips: [{ key: 'a0', folder: 'гроші', durationMs: 20_000 }] }) });
     fireEvent.focus(inserts()[0]!);
@@ -343,16 +344,122 @@ describe('inserts editor', () => {
     expect(screen.getByText('No other clip in "гроші"')).toBeTruthy();
   });
 
-  it('draws a hook over the voice and dims the inserts it hides', () => {
+  it('draws the hook as the first block of the inserts lane, and the voice alone on its lane', () => {
     editor({
-      source: source({
-        hook: { mode: 'cover', durationMs: 2_000, offsetMs: 0, url: 'blob:hook' }
+      source: hooked({
+        music: { url: 'blob:music', name: 'lofi.mp3', offsetMs: 0, durationMs: 4_000 }
       })
     });
-    expect(screen.getByText('Hook over voice')).toBeTruthy();
-    expect(inserts()[0]!.getAttribute('title')).toBe('Hidden under the hook');
-    expect(inserts()[0]!.closest('.is-under-hook')).toBeTruthy();
-    expect(inserts()[1]!.closest('.is-under-hook')).toBeNull();
+    const block = hookBlock();
+    expect(block.closest('.inserts-timeline-lane.is-inserts')).toBeTruthy();
+    expect(block.closest('.is-hook')).toBeTruthy();
+    expect(document.querySelector('.inserts-timeline-lane.is-voice')!.textContent).toBe('');
+    expect(screen.getByText('lofi.mp3')).toBeTruthy();
+    // The hook moves nothing: the inserts keep the voiceover's own time.
+    expect(label(0)).toBe('гроші, By topic, from 0:03.0, 1.0 s');
+    const legend = document.querySelector('.inserts-timeline-legend')!;
+    expect(legend.textContent).toBe('HookBy topic');
+    expect(legend.querySelector('.inserts-timeline-swatch.is-hook')).toBeTruthy();
+    expect(
+      screen.getByRole('slider', { name: 'Playhead position' }).getAttribute('aria-valuemax')
+    ).toBe('10000');
+  });
+
+  it('selects the hook like an insert and stretches its end, never past the first insert', () => {
+    editor({ source: hooked() });
+    fireEvent.focus(hookBlock());
+    expect(hookBlock().getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Hook · 0:00.0–0:02.0, 2.0 s')).toBeTruthy();
+    fireEvent.keyDown(hookBlock(), { key: 'ArrowRight', shiftKey: true });
+    expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 3.0 s');
+    fireEvent.keyDown(hookBlock(), { key: 'ArrowRight' });
+    expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 3.0 s');
+    for (let i = 0; i < 4; i += 1)
+      fireEvent.keyDown(hookBlock(), { key: 'ArrowLeft', shiftKey: true });
+    expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 0.5 s');
+    // Undo walks back through each step; the blocked ones left none.
+    fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'z', code: 'KeyZ', ctrlKey: true });
+    expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 3.0 s');
+  });
+
+  it('drags the hook’s end, as one step to undo', () => {
+    editor({ source: hooked() });
+    wideStrip();
+    fireEvent.focus(hookBlock());
+    const edge = hookBlock().parentElement!.querySelector('.inserts-timeline-edge.is-end')!;
+    expect(hookBlock().parentElement!.querySelector('.is-start')).toBeNull();
+    fireEvent.pointerDown(edge, { pointerId: 1, button: 0, clientX: 200 });
+    for (const x of [220, 250, 300]) fireEvent.pointerMove(edge, { pointerId: 1, clientX: x });
+    fireEvent.pointerUp(edge, { pointerId: 1, clientX: 300 });
+    expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 3.0 s');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 2.0 s');
+  });
+
+  it('keeps the inserts after the hook', () => {
+    editor({ source: hooked() });
+    fireEvent.keyDown(inserts()[0]!, { key: 'ArrowLeft', shiftKey: true });
+    fireEvent.keyDown(inserts()[0]!, { key: 'ArrowLeft', shiftKey: true });
+    expect(label(0)).toBe('гроші, By topic, from 0:02.0, 1.0 s');
+  });
+
+  it('swaps the hook for another one from its pool, or says there is none', async () => {
+    const exported = vi.fn<(result: InsertsEditorExport) => void>();
+    editor({ source: hooked(), onExport: exported });
+    fireEvent.focus(hookBlock());
+    fireEvent.click(screen.getByRole('button', { name: 'Swap clip' }));
+    expect(screen.queryByText(/No other clip/u)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(exported).toHaveBeenCalled());
+    // The other hook's note starts it 1 s in, and it is only 2.5 s long: what is left of it.
+    expect(exported.mock.calls[0]![0].hook).toEqual({
+      clipKey: 'h1',
+      durationMs: 1_500,
+      offsetMs: 1_000
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(hookBlock().getAttribute('aria-label')).toBe('хуки, Hook, from 0:00.0, 2.0 s');
+
+    cleanup();
+    editor({ source: hooked({ hooks: [hookClips[0]!] }) });
+    fireEvent.focus(hookBlock());
+    fireEvent.click(screen.getByRole('button', { name: 'Swap clip' }));
+    expect(screen.getByText('No other clip in "хуки"')).toBeTruthy();
+  });
+
+  it('removes the hook for this variation, its line with it, and brings both back on undo', async () => {
+    const exported = vi.fn<(result: InsertsEditorExport) => void>();
+    const buildCaptions = vi.fn(() => ({ frames: [], segments: [] }));
+    editor({
+      source: hooked({ hookText: 'Що далі' }),
+      initial: { ...initial, captions: 'none' },
+      onExport: exported,
+      buildCaptions
+    });
+    fireEvent.focus(hookBlock());
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(screen.queryByRole('button', { name: /^хуки, /u })).toBeNull();
+    expect(screen.getByText('Removed the "Hook" insert. Ctrl+Z brings it back.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(exported).toHaveBeenCalledTimes(1));
+    expect(exported.mock.calls[0]![0]).toMatchObject({ hook: null, captionTrack: null });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(hookBlock()).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Export/u }));
+    await waitFor(() => expect(exported).toHaveBeenCalledTimes(2));
+    expect(exported.mock.calls[1]![0].hook).toEqual({
+      clipKey: 'h0',
+      durationMs: 2_000,
+      offsetMs: 0
+    });
+    // The hook's line shows over the hook's own seconds.
+    const [cues] = buildCaptions.mock.calls[0] as unknown as [
+      { kind: string; startMs: number; endMs: number }[]
+    ];
+    expect(cues).toEqual([expect.objectContaining({ kind: 'hook', startMs: 0, endMs: 2_000 })]);
   });
 
   it('says how the export went, and when the cut changed after it', async () => {

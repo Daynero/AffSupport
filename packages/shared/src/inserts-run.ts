@@ -15,6 +15,7 @@
 import {
   INSERTS_MAX_SLOTS,
   INSERT_HOOK_MAX_SECONDS,
+  INSERT_HOOK_MIN_MS,
   INSERT_VOLUME_MAX,
   type InsertPlacement
 } from './inserts.js';
@@ -52,7 +53,8 @@ export interface InsertsRunClip {
 export interface InsertsRunOptions {
   placements: InsertPlacement[];
   clips: InsertsRunClip[];
-  hook: { clipKey: string; mode: 'prepend' | 'cover'; durationMs: number; offsetMs: number } | null;
+  /** Laid over the first `durationMs` of the voiceover, from `offsetMs` into its clip. */
+  hook: { clipKey: string; durationMs: number; offsetMs: number } | null;
   music: { clipKey: string; offsetMs: number } | null;
   voiceVolume: number;
   musicVolume: number;
@@ -176,13 +178,12 @@ export function parseInsertsRunOptions(value: unknown): InsertsRunOptions | null
     if (
       !h ||
       typeof h.clipKey !== 'string' ||
-      (h.mode !== 'prepend' && h.mode !== 'cover') ||
       durationMs === null ||
-      durationMs < 500 ||
+      durationMs < INSERT_HOOK_MIN_MS ||
       offsetMs === null
     )
       return null;
-    hook = { clipKey: h.clipKey, mode: h.mode, durationMs, offsetMs };
+    hook = { clipKey: h.clipKey, durationMs, offsetMs };
   }
   let music: InsertsRunOptions['music'] = null;
   if (row.music !== null && row.music !== undefined) {

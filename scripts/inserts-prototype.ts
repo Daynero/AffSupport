@@ -26,7 +26,6 @@ import {
   captionPlacement,
   captionSegments,
   encodeQoi,
-  hookOffsetMs,
   planInsertsVariations,
   type CaptionFrameRef,
   type CaptionSegment,
@@ -89,7 +88,6 @@ async function main(): Promise<void> {
         ? {
             ...DEFAULT_INSERTS_SETTINGS.hook,
             source: 'folder',
-            mode: 'prepend',
             durationSeconds: 3
           }
         : DEFAULT_INSERTS_SETTINGS.hook,
@@ -100,7 +98,15 @@ async function main(): Promise<void> {
       voiceVolume: Number(values['voice-volume'])
     }
   };
-  const slots = buildInsertSlots(words, durationMs, settings.timing, settings.seed);
+  // The hook covers the first seconds, so the inserts start after it.
+  const timing =
+    settings.hook.source === 'folder'
+      ? {
+          ...settings.timing,
+          leadInSeconds: Math.max(settings.timing.leadInSeconds, settings.hook.durationSeconds)
+        }
+      : settings.timing;
+  const slots = buildInsertSlots(words, durationMs, timing, settings.seed);
 
   // "гроші 70, ліки 30" → shares; without a wish every folder gets an equal share.
   const wish = values.wish
@@ -132,10 +138,14 @@ async function main(): Promise<void> {
   for (const variation of variations) {
     const hookClip = variation.hook ? byKey.get(variation.hook.clipKey) : undefined;
     const hookStartMs = variation.hook?.offsetMs ?? 0;
+    // Laid over the voiceover's first seconds: the output is as long as the voiceover.
     const hookMs = hookClip
-      ? Math.min(hookClip.durationMs - hookStartMs, settings.hook.durationSeconds * 1000)
+      ? Math.min(
+          hookClip.durationMs - hookStartMs,
+          settings.hook.durationSeconds * 1000,
+          durationMs
+        )
       : 0;
-    const offsetMs = hookOffsetMs(settings.hook, hookMs);
     const outputPath = path.join(values.out, `variation-${variation.variation + 1}.mp4`);
     const render = await renderInsertsVariation({
       mainPath,
@@ -151,10 +161,8 @@ async function main(): Promise<void> {
       hook: hookClip
         ? {
             path: hookClip.absolutePath,
-            mode: settings.hook.mode,
             durationMs: hookMs,
-            offsetMs: hookStartMs,
-            hasAudio: true
+            offsetMs: hookStartMs
           }
         : null,
       music: variation.music
@@ -162,7 +170,7 @@ async function main(): Promise<void> {
             path: byKey.get(variation.music.clipKey)!.absolutePath,
             volume: settings.music.musicVolume,
             offsetMs: variation.music.offsetMs,
-            outputMs: durationMs + offsetMs
+            outputMs: durationMs
           }
         : null,
       voiceVolume: settings.music.voiceVolume,
@@ -171,12 +179,12 @@ async function main(): Promise<void> {
       captions: boxCaptions(
         words,
         settings.captions,
-        offsetMs,
+        { hookText: settings.hook.text, hookDurationMs: hookMs },
         info.width,
         info.height,
-        durationMs + offsetMs
+        durationMs
       ),
-      totalMs: durationMs + offsetMs,
+      totalMs: durationMs,
       onProgress: fraction => process.stdout.write(`\r  ${Math.round(fraction * 100)}%   `)
     });
     process.stdout.write('\n');
@@ -195,14 +203,14 @@ async function main(): Promise<void> {
 function boxCaptions(
   words: InsertWord[],
   style: InsertCaptionStyle,
-  offsetMs: number,
+  hook: { hookText: string; hookDurationMs: number },
   width: number,
   height: number,
   totalMs: number
 ): { frames: Uint8Array[]; segments: CaptionFrameRef[] } {
   const w = Math.max(2, Math.round(width / 2) * 2);
   const h = Math.max(2, Math.round(height / 2) * 2);
-  const segments = captionSegments(captionCues(words, style, { offsetMs }), totalMs);
+  const segments = captionSegments(captionCues(words, style, hook), totalMs);
   const frames: Uint8Array[] = [];
   const refs: CaptionFrameRef[] = segments.map((segment: CaptionSegment) => {
     if (!segment.cues.length)

@@ -134,15 +134,14 @@ export interface CaptionCue {
 }
 
 export interface CaptionCueOptions {
-  /** Moves every caption later, e.g. by the length of a hook played in front. */
-  offsetMs?: number;
   /** A line shown over the hook, from 0 for `hookDurationMs`. */
   hookText?: string;
   hookDurationMs?: number;
 }
 
 /**
- * Every caption and hook line with the time it is on screen, in the output's time.
+ * Every caption and hook line with the time it is on screen; the output's time is the
+ * voiceover's own.
  *
  * `style: 'none'` gives no voiceover captions, but still the hook's line when there is one.
  * Karaoke gives one cue per spoken word: the same line, with that word lit.
@@ -160,7 +159,6 @@ export function captionCues(
   }
   if (style === 'none') return cues;
   const spec = CAPTION_STYLES[style];
-  const offset = Math.max(0, options.offsetMs ?? 0);
   const lines = captionLines(words);
   lines.forEach((line, lineIndex) => {
     const nextStart = lines[lineIndex + 1]?.[0]?.startMs ?? Infinity;
@@ -170,8 +168,8 @@ export function captionCues(
       if (end > line[0].startMs) {
         cues.push({
           kind: 'caption',
-          startMs: line[0].startMs + offset,
-          endMs: end + offset,
+          startMs: line[0].startMs,
+          endMs: end,
           words: text,
           highlight: null
         });
@@ -184,8 +182,8 @@ export function captionCues(
       if (to <= from) return;
       cues.push({
         kind: 'caption',
-        startMs: from + offset,
-        endMs: to + offset,
+        startMs: from,
+        endMs: to,
         words: text,
         highlight: wordIndex
       });

@@ -100,30 +100,43 @@ describe('inserts page job helpers', () => {
     const plan = { hook: { clipKey: 'hook', offsetMs: 2000 } } as Parameters<
       typeof variationHook
     >[0];
-    expect(
-      variationHook(plan, { source: 'folder', mode: 'prepend', durationSeconds: 4 }, clips, 60_000)
-    ).toEqual({ clipKey: 'hook', mode: 'prepend', durationMs: 3000, offsetMs: 2000 });
-    expect(
-      variationHook(plan, { source: 'folder', mode: 'cover', durationSeconds: 4 }, clips, 1200)
-    ).toMatchObject({ durationMs: 1200 });
-    expect(
-      variationHook(plan, { source: 'folder', mode: 'cover', durationSeconds: 4 }, clips, 300)
-    ).toBeNull();
-    expect(
-      variationHook(plan, { source: 'none', mode: 'prepend', durationSeconds: 4 }, clips, 60_000)
-    ).toBeNull();
+    const folder = { source: 'folder' as const, durationSeconds: 4 };
+    expect(variationHook(plan, folder, clips, 60_000)).toEqual({
+      clipKey: 'hook',
+      durationMs: 3000,
+      offsetMs: 2000
+    });
+    expect(variationHook(plan, folder, clips, 1200)).toMatchObject({ durationMs: 1200 });
+    expect(variationHook(plan, folder, clips, 300)).toBeNull();
+    expect(variationHook(plan, { ...folder, source: 'none' }, clips, 60_000)).toBeNull();
     expect(
       variationHook(
         { hook: { clipKey: 'gone', offsetMs: 0 } } as Parameters<typeof variationHook>[0],
-        { source: 'folder', mode: 'prepend', durationSeconds: 4 },
+        folder,
         clips,
         60_000
       )
     ).toBeNull();
   });
 
+  it('ends the hook where the first insert starts, as inserts never overlap', () => {
+    const clips = new Map<string, InsertClip>([
+      ['hook', { key: 'hook', folder: 'хуки', durationMs: 20_000 }]
+    ]);
+    const folder = { source: 'folder' as const, durationSeconds: 4 };
+    const hook = { clipKey: 'hook', reused: false, offsetMs: 0 };
+    // A slot snapped to a pause a little before the hook's length.
+    const snapped = { hook, placements: [placement(0, 3400, 6000, 'a')] };
+    expect(variationHook(snapped, folder, clips, 60_000)).toMatchObject({ durationMs: 3400 });
+    const later = { hook, placements: [placement(0, 5000, 7000, 'a')] };
+    expect(variationHook(later, folder, clips, 60_000)).toMatchObject({ durationMs: 4000 });
+    // An insert at the very start leaves the hook as asked, rather than no hook at all.
+    const first = { hook, placements: [placement(0, 200, 1000, 'a')] };
+    expect(variationHook(first, folder, clips, 60_000)).toMatchObject({ durationMs: 4000 });
+  });
+
   it('builds run options the app accepts and refuses a clip without a grant', () => {
-    const hook = { clipKey: 'h', mode: 'prepend' as const, durationMs: 3000, offsetMs: 0 };
+    const hook = { clipKey: 'h', durationMs: 3000, offsetMs: 0 };
     const placements = [placement(0, 2000, 4000, 'a'), placement(1, 6000, 8000, 'a')];
     expect(clipsOfExport({ placements, hook, music: { clipKey: 'm' } })).toEqual(['a', 'h', 'm']);
     const transfers = new Map([
@@ -181,7 +194,7 @@ describe('inserts page job helpers', () => {
 
     const uses = exportUses({
       placements: [placement(0, 2000, 4000, 'a')],
-      hook: { clipKey: 'h', mode: 'prepend', durationMs: 3000, offsetMs: 500 },
+      hook: { clipKey: 'h', durationMs: 3000, offsetMs: 500 },
       music: { clipKey: 'm' },
       now: 10
     });
@@ -341,7 +354,6 @@ describe('what a settings change undoes', () => {
     expect(after({ variations: 3 })).toBe('plan');
     expect(after({ zoom: 'none' })).toBe('plan');
     expect(after({ rememberAcrossJobs: false })).toBe('plan');
-    expect(after({ hook: { ...read.hook, mode: 'cover' } })).toBe('plan');
     expect(after({ hook: { ...read.hook, durationSeconds: 5 } })).toBe('plan');
   });
 
@@ -359,12 +371,13 @@ describe('what a settings change undoes', () => {
     ]);
   });
 
-  it('starts the inserts after a hook laid over the voiceover', () => {
+  it('starts the inserts after the hook, which is laid over the voiceover', () => {
     const hook = { ...read.hook, source: 'folder' as const, durationSeconds: 4 };
-    expect(
-      slotTiming({ timing: read.timing, hook: { ...hook, mode: 'cover' } }).leadInSeconds
-    ).toBe(4);
-    expect(slotTiming({ timing: read.timing, hook: { ...hook, mode: 'prepend' } })).toBe(
+    expect(slotTiming({ timing: read.timing, hook }).leadInSeconds).toBe(4);
+    expect(slotTiming({ timing: { ...read.timing, leadInSeconds: 6 }, hook }).leadInSeconds).toBe(
+      6
+    );
+    expect(slotTiming({ timing: read.timing, hook: { ...hook, source: 'none' } })).toBe(
       read.timing
     );
   });

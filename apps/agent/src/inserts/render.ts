@@ -16,7 +16,7 @@ import {
   encodeQoi,
   type CaptionFrameRef
 } from '@video-compressor/shared';
-import { ffmpegPath, probeMedia } from '../ffmpeg/tools.js';
+import { ffmpegPath } from '../ffmpeg/tools.js';
 import { runTool, toolSucceeded, type ToolResult } from '../stitcher/run.js';
 import { removeWorkDirectory } from './work-dir.js';
 import { buildInsertsFfmpegArgs, type InsertRenderOptions } from './render-args.js';
@@ -121,12 +121,7 @@ export async function renderInsertsVariation(
           even(request.height)
         )
       : null;
-    // Whether the hook has sound decides the audio join, so it is read, never assumed.
-    let hook = request.hook ?? null;
-    if (hook) {
-      const media = await probeMedia(path.resolve(hook.path)).catch(() => null);
-      hook = { ...hook, hasAudio: Boolean(media?.hasAudio) };
-    }
+    const hook = request.hook ?? null;
     // FFmpeg runs inside the temp folder, so every media path must stand on its own.
     const args = buildInsertsFfmpegArgs({
       ...request,

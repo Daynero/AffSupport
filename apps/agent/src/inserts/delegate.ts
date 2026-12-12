@@ -11,6 +11,7 @@
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  INSERT_HOOK_MIN_MS,
   parseInsertsRunOptions,
   type InsertsRunClip,
   type InsertsRunErrorCode,
@@ -138,27 +139,21 @@ export async function renderRequest(
   };
   const mainMs = Math.round(main.duration! * 1000);
   let hook: RenderVariationRequest['hook'] = null;
-  let offsetMs = 0;
   if (options.hook) {
     const file = fileOf(options.hook.clipKey);
     const media = await probe(file);
-    const clipMs = media.duration ? Math.round(media.duration * 1000) : null;
-    // A prepended hook plays its own picture and sound: never longer than what is left of it.
-    const durationMs =
-      options.hook.mode === 'prepend' && clipMs !== null
-        ? Math.min(options.hook.durationMs, Math.max(0, clipMs - options.hook.offsetMs))
-        : options.hook.durationMs;
-    if (durationMs < 500) throw new InsertsRunError('INSERTS_HOOK_TOO_SHORT');
-    hook = {
-      path: file,
-      mode: options.hook.mode,
-      durationMs,
-      offsetMs: options.hook.offsetMs,
-      hasAudio: media.hasAudio
-    };
-    if (options.hook.mode === 'prepend') offsetMs = durationMs;
+    const clipMs = media.duration ? Math.round(media.duration * 1000) : Infinity;
+    // Laid over the voiceover: never past what is left of its clip, nor past the voiceover.
+    const durationMs = Math.min(
+      options.hook.durationMs,
+      Math.max(0, clipMs - options.hook.offsetMs),
+      mainMs
+    );
+    if (durationMs < INSERT_HOOK_MIN_MS) throw new InsertsRunError('INSERTS_HOOK_TOO_SHORT');
+    hook = { path: file, durationMs, offsetMs: options.hook.offsetMs };
   }
-  const totalMs = mainMs + offsetMs;
+  // The hook covers the voiceover's start and moves nothing: the output is the voiceover long.
+  const totalMs = mainMs;
   for (const placement of options.placements)
     if (placement.endMs > mainMs + 50) throw new InsertsRunError('INSERTS_PLACEMENT_PAST_END');
   return {

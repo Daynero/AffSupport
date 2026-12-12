@@ -22,6 +22,7 @@ import {
   INSERT_HOOK_MAX_SECONDS,
   INSERTS_MAX_FOLDERS,
   INSERTS_MAX_VARIATIONS,
+  insertHookPool,
   insertsExportSupported,
   insertsJobPrice,
   planInsertsVariations,
@@ -475,18 +476,22 @@ export default function InsertsPage() {
     () => new Map([...everyClip].map(([key, entry]) => [key, entry.clip] as const)),
     [everyClip]
   );
+  const hookPool = useMemo(
+    () =>
+      insertHookPool(
+        (prepared?.hooks ?? []).map(entry => entry.clip),
+        (prepared?.clips ?? []).map(entry => entry.clip)
+      ),
+    [prepared]
+  );
 
   const sourceFor = (plan: InsertsVariationPlan): InsertsEditorSource | null => {
     if (!prepared) return null;
     const { analysis } = prepared;
     const hook = variationHook(plan, setup.hook, clipByKey, analysis.durationMs);
-    const hookUrl = hook ? everyClip.get(hook.clipKey)?.url : undefined;
     const music = plan.music ? everyClip.get(plan.music.clipKey) : undefined;
     return {
-      frame: {
-        mainMs: analysis.durationMs,
-        hookMs: hook?.mode === 'prepend' ? hook.durationMs : 0
-      },
+      frame: { mainMs: analysis.durationMs },
       width: evenSide(analysis.width),
       height: evenSide(analysis.height),
       mainUrl: prepared.voiceUrl,
@@ -494,7 +499,8 @@ export default function InsertsPage() {
       placements: plan.placements,
       clips: prepared.clips.map(entry => entry.clip),
       clipUrl: key => everyClip.get(key)?.url ?? null,
-      hook: hook && hookUrl ? { ...hook, url: hookUrl } : null,
+      hook: hook && { ...hook, folder: setup.hook.folder?.name ?? '' },
+      hooks: hookPool,
       hookText: setup.hook.text,
       music:
         music && plan.music
@@ -525,7 +531,7 @@ export default function InsertsPage() {
     const teamIdNow = space.id;
     setExports(current => ({ ...current, [index]: { state: 'running' } }));
     try {
-      const hook = variationHook(plan, setup.hook, clipByKey, prepared.analysis.durationMs);
+      const { hook } = result;
       const music = plan.music
         ? { clipKey: plan.music.clipKey, offsetMs: plan.music.offsetMs }
         : null;
@@ -914,20 +920,10 @@ export default function InsertsPage() {
                 {pickButton(setup.hook.folder?.name, 'hook')}
               </FormField>
               <FormField
-                label={t('insertsHookMode')}
-                help={setup.hook.mode === 'cover' ? t('insertsHookFirst') : undefined}
+                label={t('insertsHookSeconds')}
+                htmlFor={`${id}h`}
+                help={t('insertsHookFirst')}
               >
-                <SegmentedControl<'prepend' | 'cover'>
-                  label={t('insertsHookMode')}
-                  value={setup.hook.mode}
-                  options={[
-                    { value: 'prepend', label: t('insertsHookModePrepend') },
-                    { value: 'cover', label: t('insertsHookModeCover') }
-                  ]}
-                  onChange={mode => update({ hook: { ...setup.hook, mode } })}
-                />
-              </FormField>
-              <FormField label={t('insertsHookSeconds')} htmlFor={`${id}h`}>
                 <InputNumber
                   id={`${id}h`}
                   suffix={seconds}

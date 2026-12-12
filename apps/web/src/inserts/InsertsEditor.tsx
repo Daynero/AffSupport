@@ -4,10 +4,11 @@
  * The preview plays the cut live from its sources; under it the timeline (voiceover, inserts,
  * music); beside it the few settings that are still worth changing at this point: the
  * captions (style, size, position, or none) and the volumes. An insert can be moved,
- * stretched, swapped for another clip from its folder or taken out, and every edit can be
- * undone and redone (a whole drag is one step). Export hands the parent the final list and
- * the caption pictures, drawn here by the same code that draws them in the preview, so what
- * was seen is what gets rendered.
+ * stretched, swapped for another clip from its folder or taken out; so can the hook, which
+ * stays at the start and only gets longer or shorter. Every edit can be undone and redone (a
+ * whole drag is one step). Export hands the parent the final list, the hook and the caption
+ * pictures, drawn here by the same code that draws them in the preview, so what was seen is
+ * what gets rendered.
  *
  * Where the media lives and where the render runs are the parent's business: it passes URLs
  * in, takes the export out and says how the export went.
@@ -21,8 +22,11 @@ import {
   clampVolume,
   DEFAULT_INSERT_CAPTION_LAYOUT,
   INSERT_CAPTION_SCALE_RANGE,
+  INSERT_HOOK_MIN_MS,
   INSERT_VOLUME_MAX,
+  pickHookClip,
   rerollInsertPlacement,
+  usableWindow,
   type InsertCaptionLayout,
   type InsertCaptionStyle,
   type InsertClip,
@@ -35,7 +39,14 @@ import { useI18n } from '../i18n';
 import { buildCaptionTrack, type CaptionTrack } from './captionDraw';
 import { InsertsPreview } from './InsertsPreview';
 import { InsertsTimeline } from './InsertsTimeline';
-import { samePlacements, timelineTotalMs, type PreviewHook, type TimelineFrame } from './timeline';
+import type { VariationHook } from './job';
+import {
+  hookRoomMs,
+  samePlacements,
+  timelineTotalMs,
+  type TimelineFrame,
+  type TimelineTarget
+} from './timeline';
 
 export interface InsertsEditorSource {
   frame: TimelineFrame;
@@ -48,7 +59,10 @@ export interface InsertsEditorSource {
   /** Every clip the job may draw from, for a swap and for stretch limits. */
   clips: readonly InsertClip[];
   clipUrl: (clipKey: string) => string | null;
-  hook: (PreviewHook & { url: string }) | null;
+  /** The hook over the voiceover's first seconds, and the name of the folder it came from. */
+  hook: (VariationHook & { folder: string }) | null;
+  /** Every clip the hook may be swapped for. */
+  hooks: readonly InsertClip[];
   /** The line written over the hook, if any. */
   hookText: string;
   music: { url: string; name: string; offsetMs: number; durationMs: number } | null;
@@ -63,6 +77,8 @@ export interface InsertsEditorSettings {
 
 export interface InsertsEditorExport {
   placements: InsertPlacement[];
+  /** The hook as edited; null once it was taken out. */
+  hook: VariationHook | null;
   captionStyle: InsertCaptionStyle;
   captionLayout: InsertCaptionLayout;
   voiceVolume: number;
@@ -92,11 +108,29 @@ export interface InsertsEditorProps {
   buildCaptions?: typeof buildCaptionTrack;
 }
 
-interface History {
-  past: InsertPlacement[][];
-  now: InsertPlacement[];
-  future: InsertPlacement[][];
+/** What the timeline edits: the inserts and the hook. */
+interface Cut {
+  placements: InsertPlacement[];
+  hook: VariationHook | null;
 }
+
+interface History {
+  past: Cut[];
+  now: Cut;
+  future: Cut[];
+  /** Where a drag began; it becomes one step when the drag settles. */
+  anchor: Cut | null;
+}
+
+const sameHook = (a: VariationHook | null, b: VariationHook | null) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.clipKey === b.clipKey &&
+    a.durationMs === b.durationMs &&
+    a.offsetMs === b.offsetMs);
+const sameCut = (a: Cut, b: Cut) =>
+  samePlacements(a.placements, b.placements) && sameHook(a.hook, b.hook);
 
 const STYLES: readonly InsertCaptionStyle[] = ['none', 'classic', 'bold', 'karaoke'];
 const STYLE_KEYS = {
@@ -123,11 +157,19 @@ export function InsertsEditor({
   const { t } = useI18n();
   const [doc, setDoc] = useState<History>(() => ({
     past: [],
-    now: [...source.placements],
-    future: []
+    now: {
+      placements: [...source.placements],
+      hook: source.hook && {
+        clipKey: source.hook.clipKey,
+        durationMs: source.hook.durationMs,
+        offsetMs: source.hook.offsetMs
+      }
+    },
+    future: [],
+    anchor: null
   }));
-  const placements = doc.now;
-  const [selection, setSelected] = useState<number | null>(null);
+  const { placements, hook } = doc.now;
+  const [selection, setSelected] = useState<TimelineTarget | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [playhead, setPlayhead] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -141,38 +183,59 @@ export function InsertsEditor({
   const [exported, setExported] = useState<string | null>(null);
   const busy = exporting || preparing || exportStatus.state === 'running';
   const totalMs = timelineTotalMs(source.frame);
-  const hookMs = source.frame.hookMs;
   const drawnStyle = captions === 'none' ? 'classic' : captions;
-  const selected = placements.some(p => p.slotIndex === selection) ? selection : null;
-  const snapshot = JSON.stringify([placements, captions, layout, voiceVolume, musicVolume]);
+  const selected =
+    (selection === 'hook' && hook) || placements.some(p => p.slotIndex === selection)
+      ? selection
+      : null;
+  const snapshot = JSON.stringify([doc.now, captions, layout, voiceVolume, musicVolume]);
+  const hookClip = hook && source.hooks.find(clip => clip.key === hook.clipKey);
+  const hookUrl = hook && source.clipUrl(hook.clipKey);
+  const previewHook = useMemo(
+    () =>
+      hook && hookUrl
+        ? { durationMs: hook.durationMs, offsetMs: hook.offsetMs, url: hookUrl }
+        : null,
+    [hook, hookUrl]
+  );
 
   const cues = useMemo(
     () =>
       captionCues(source.words, captions, {
-        offsetMs: hookMs,
-        hookText: source.hookText,
-        hookDurationMs: source.hook?.durationMs
+        hookText: hook ? source.hookText : '',
+        hookDurationMs: hook?.durationMs
       }),
-    [source.words, hookMs, source.hookText, source.hook?.durationMs, captions]
+    [source.words, source.hookText, hook, captions]
   );
 
-  /** One step of history; a live one (mid-drag) moves the list without leaving a step. */
-  const edit = useCallback((next: InsertPlacement[], live = false) => {
-    setDoc(d =>
-      samePlacements(d.now, next)
-        ? d
-        : live
-          ? { ...d, now: next }
-          : { past: [...d.past.slice(1 - UNDO_DEPTH), d.now], now: next, future: [] }
-    );
+  /** One step of history; a live one (mid-drag) moves the cut without leaving a step. */
+  const edit = useCallback((change: Partial<Cut>, live = false) => {
+    setDoc(d => {
+      const now = { ...d.now, ...change };
+      if (sameCut(d.now, now)) return d;
+      if (live) return { ...d, now, anchor: d.anchor ?? d.now };
+      return {
+        past: [...d.past.slice(1 - UNDO_DEPTH), d.anchor ?? d.now],
+        now,
+        future: [],
+        anchor: null
+      };
+    });
   }, []);
 
-  /** A drag let go: the list it started from becomes the one step to undo. */
-  const settle = useCallback((origin: readonly InsertPlacement[]) => {
+  /** A drag let go: the cut it started from becomes the one step to undo. */
+  const settle = useCallback(() => {
     setDoc(d =>
-      samePlacements(origin, d.now)
+      !d.anchor
         ? d
-        : { past: [...d.past.slice(1 - UNDO_DEPTH), [...origin]], now: d.now, future: [] }
+        : sameCut(d.anchor, d.now)
+          ? { ...d, anchor: null }
+          : {
+              past: [...d.past.slice(1 - UNDO_DEPTH), d.anchor],
+              now: d.now,
+              future: [],
+              anchor: null
+            }
     );
   }, []);
 
@@ -184,33 +247,59 @@ export function InsertsEditor({
       const rest = from.slice(0, -1);
       const pushed = [...to, d.now];
       return back
-        ? { past: rest, now: target, future: pushed }
-        : { past: pushed, now: target, future: rest };
+        ? { past: rest, now: target, future: pushed, anchor: null }
+        : { past: pushed, now: target, future: rest, anchor: null };
     });
 
   /** Paused, the playhead goes to what was picked, so the buyer sees the clip. */
-  const showStart = (placement: InsertPlacement | undefined) => {
-    if (placement && !playing) setPlayhead(placement.startMs + hookMs);
+  const showStart = (target: TimelineTarget | null) => {
+    const startMs = target === 'hook' ? 0 : placements.find(p => p.slotIndex === target)?.startMs;
+    if (startMs !== undefined && !playing) setPlayhead(startMs);
   };
 
-  const select = (slotIndex: number | null) => {
-    setSelected(slotIndex);
+  const select = (target: TimelineTarget | null) => {
+    setSelected(target);
     setNotice(null);
-    showStart(placements.find(p => p.slotIndex === slotIndex));
+    showStart(target);
   };
 
-  const reroll = (slotIndex: number) => {
-    const before = placements.find(p => p.slotIndex === slotIndex);
+  /** Another clip for the hook, from its pool: one no insert plays first, as long as it is. */
+  const swapHook = (current: VariationHook) => {
+    const used = new Set(placements.map(p => p.clipKey));
+    const others = source.hooks.filter(
+      clip =>
+        clip.key !== current.clipKey &&
+        clip.durationMs - usableWindow(clip).startMs >= INSERT_HOOK_MIN_MS
+    );
+    const fresh = others.filter(clip => !used.has(clip.key));
+    const pick = pickHookClip(fresh.length ? fresh : others, [], Date.now() + rerolls);
+    setRerolls(count => count + 1);
+    setNotice(pick ? null : t('insertsNoOtherClip', { folder: source.hook?.folder ?? '' }));
+    if (!pick) return;
+    const offsetMs = usableWindow(pick.clip).startMs;
+    const room = hookRoomMs({ ...current, offsetMs }, placements, source.frame, pick.clip);
+    edit({
+      hook: { clipKey: pick.clip.key, offsetMs, durationMs: Math.min(current.durationMs, room) }
+    });
+    showStart('hook');
+  };
+
+  const reroll = (target: TimelineTarget) => {
+    if (target === 'hook') {
+      if (hook) swapHook(hook);
+      return;
+    }
+    const before = placements.find(p => p.slotIndex === target);
     if (!before) return;
-    const next = rerollInsertPlacement(placements, slotIndex, source.clips, {
+    const next = rerollInsertPlacement(placements, target, source.clips, {
       seed: Date.now() + rerolls,
       now: Date.now()
     });
     setRerolls(count => count + 1);
-    edit(next);
-    const same = next.find(p => p.slotIndex === slotIndex)?.clipKey === before.clipKey;
+    edit({ placements: next });
+    const same = next.find(p => p.slotIndex === target)?.clipKey === before.clipKey;
     setNotice(same ? t('insertsNoOtherClip', { folder: before.folder }) : null);
-    showStart(before);
+    showStart(target);
   };
 
   const clipFor = useCallback(
@@ -249,6 +338,7 @@ export function InsertsEditor({
         setExported(snapshot);
         onExport({
           placements,
+          hook,
           captionStyle: captions,
           captionLayout: layout,
           voiceVolume,
@@ -330,7 +420,7 @@ export function InsertsEditor({
           height={source.height}
           placements={placements}
           mainUrl={source.mainUrl}
-          hook={source.hook}
+          hook={previewHook}
           music={source.music}
           clipUrl={source.clipUrl}
           clipFor={clipFor}
@@ -457,10 +547,19 @@ export function InsertsEditor({
         frame={source.frame}
         placements={placements}
         music={source.music?.name ?? null}
-        hook={source.hook}
+        hook={
+          hook && {
+            durationMs: hook.durationMs,
+            roomMs: hookRoomMs(hook, placements, source.frame, hookClip ?? null),
+            folder: source.hook?.folder ?? ''
+          }
+        }
         selected={selected}
         onSelect={select}
-        onChange={edit}
+        onChange={(next, live) => edit({ placements: next }, live)}
+        onHook={(durationMs, live) =>
+          edit({ hook: durationMs === null || !hook ? null : { ...hook, durationMs } }, live)
+        }
         onSettle={settle}
         onReroll={reroll}
         notice={notice}

@@ -84,23 +84,22 @@ describe('inserts FFmpeg command', () => {
     expect(args.at(-1)).toBe('/v/out.mp4');
   });
 
-  it('prepends a hook and joins audio, so the voiceover starts after it', () => {
-    const { graph, audioLabel } = buildInsertsFilterGraph({
-      ...base,
-      hook: { path: '/h/1.mp4', mode: 'prepend', durationMs: 3000, offsetMs: 0, hasAudio: true }
-    });
-    expect(graph).toContain('concat=n=2:v=1:a=1');
-    expect(audioLabel).toBe('[joina]');
-  });
-
-  it('lays a covering hook over the opening without moving the voiceover', () => {
-    const { graph, audioLabel } = buildInsertsFilterGraph({
-      ...base,
-      hook: { path: '/h/1.mp4', mode: 'cover', durationMs: 3000, offsetMs: 0, hasAudio: false }
-    });
+  it('lays the hook over the opening, on top of the inserts, without moving the voiceover', () => {
+    const options = { ...base, hook: { path: '/h/1.mp4', durationMs: 3000, offsetMs: 1500 } };
+    const { graph, videoLabel, audioLabel } = buildInsertsFilterGraph(options);
     expect(graph).not.toContain('concat');
-    expect(graph).toContain('between(t,0.000,3.000)');
+    // Input 3: after the main video and two inserts; laid over last, from 0.
+    expect(graph).toContain('[3:v]fps=30');
+    expect(graph).toContain('trim=duration=3.000');
+    expect(graph).toMatch(
+      /\[i1o\]\[hookv\]overlay=eof_action=pass:enable='between\(t,0.000,3.000\)'/u
+    );
+    expect(videoLabel).toBe('hookvo');
     expect(audioLabel).toBe('0:a:0');
+    // Only its picture is read, from its note's start.
+    const args = buildInsertsFfmpegArgs(options);
+    const at = args.indexOf('/h/1.mp4');
+    expect(args.slice(at - 6, at)).toEqual(['-ss', '1.500', '-t', '3.500', '-an', '-i']);
   });
 
   it('lays the caption pictures over last, read from a relative concat script', () => {
@@ -117,7 +116,7 @@ describe('inserts FFmpeg command', () => {
   it('counts the hook and the music before the caption input', () => {
     const { graph } = buildInsertsFilterGraph({
       ...base,
-      hook: { path: '/h/1.mp4', mode: 'cover', durationMs: 3000, offsetMs: 0, hasAudio: false },
+      hook: { path: '/h/1.mp4', durationMs: 3000, offsetMs: 0 },
       music: { path: '/m/t.mp3', volume: 0.2, offsetMs: 0, outputMs: 20_000 },
       captionsScript: 'captions.ffconcat'
     });
@@ -145,14 +144,14 @@ describe('inserts FFmpeg command', () => {
     expect(args[args.indexOf('-map', args.indexOf('-map') + 1) + 1]).toBe('[mixed]');
   });
 
-  it('puts the music after the hook and under the joined hook + voice', () => {
+  it('puts the music after the hook and under the voice, which plays from the start', () => {
     const { graph, audioLabel } = buildInsertsFilterGraph({
       ...base,
-      hook: { path: '/h/1.mp4', mode: 'prepend', durationMs: 3000, offsetMs: 0, hasAudio: true },
+      hook: { path: '/h/1.mp4', durationMs: 3000, offsetMs: 0 },
       music
     });
     expect(graph).toContain('[4:a:0]atrim');
-    expect(graph).toContain('[joina]aresample=48000');
+    expect(graph).toContain('[0:a:0]aresample=48000');
     expect(audioLabel).toBe('[mixed]');
   });
 
@@ -184,9 +183,8 @@ describe('captions', () => {
     expect(captionLines(words).map(line => line.length)).toEqual([4, 1, 1, 1]);
   });
 
-  it('gives one cue per spoken word for karaoke, shifted past a prepended hook', () => {
+  it('gives one cue per spoken word for karaoke, at the voiceover’s own time under the hook', () => {
     const cues = captionCues(words, 'karaoke', {
-      offsetMs: 3000,
       hookText: '  секрет   лікаря ',
       hookDurationMs: 3000
     });
@@ -200,13 +198,13 @@ describe('captions', () => {
     const captions = cues.filter(cue => cue.kind === 'caption');
     expect(captions).toHaveLength(words.length);
     expect(captions[1]).toMatchObject({
-      startMs: 3250,
-      endMs: 3650,
+      startMs: 250,
+      endMs: 650,
       words: ['Я', 'ЗАРОБИВ', 'ПЕРШІ', 'ГРОШІ'],
       highlight: 1
     });
     // The last word of a line holds a little, but never into the next line.
-    expect(captions[3]!.endMs).toBe(3000 + 1350);
+    expect(captions[3]!.endMs).toBe(1350);
   });
 
   it('gives one cue per line otherwise, and only the hook when captions are off', () => {

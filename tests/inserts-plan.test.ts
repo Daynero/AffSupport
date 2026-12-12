@@ -10,7 +10,7 @@ import {
   allocateInsertFolders,
   apportion,
   buildInsertSlots,
-  hookOffsetMs,
+  insertHookPool,
   insertsPlanUserMessage,
   mergeClipHints,
   parseClipNote,
@@ -269,16 +269,25 @@ describe('hook', () => {
     expect(second!.reused).toBe(false);
   });
 
-  it('shifts the voiceover only when the hook is prepended', () => {
-    const hook = {
-      ...DEFAULT_INSERTS_SETTINGS.hook,
-      source: 'folder' as const,
-      durationSeconds: 3
-    };
-    expect(hookOffsetMs({ ...hook, mode: 'prepend' }, 10_000)).toBe(3000);
-    expect(hookOffsetMs({ ...hook, mode: 'prepend' }, 2000)).toBe(2000);
-    expect(hookOffsetMs({ ...hook, mode: 'cover' }, 10_000)).toBe(0);
-    expect(hookOffsetMs({ ...hook, source: 'none' }, 10_000)).toBe(0);
+  it('draws hooks from the hooks folder and from clips whose note calls them a hook', () => {
+    const hooks = clipsOf('хуки', 2);
+    const noted = { ...clipsOf('гроші', 1)[0]!, hints: { hook: true } };
+    const plain = clipsOf('ліки', 1);
+    const pool = insertHookPool(hooks, [noted, ...plain, { ...hooks[0]!, hints: { hook: true } }]);
+    expect(pool.map(clip => clip.key)).toEqual([
+      'хуки/clip1.mp4',
+      'хуки/clip2.mp4',
+      'гроші/clip1.mp4'
+    ]);
+  });
+
+  it('has no setting that moves the voiceover: a hook only covers its start', () => {
+    expect(Object.keys(DEFAULT_INSERTS_SETTINGS.hook).sort()).toEqual([
+      'durationSeconds',
+      'path',
+      'source',
+      'text'
+    ]);
   });
 });
 
@@ -540,6 +549,17 @@ describe('timeline edits', () => {
       { videoMs: 20_000, clip }
     );
     expect(back[1]).toMatchObject({ startMs: 4000, endMs: 7000 });
+  });
+
+  it('keeps an insert after the hook, as after a neighbour', () => {
+    const clip = { key: 'гроші/clip1.mp4', folder: 'гроші', durationMs: 20_000 };
+    const early = adjustInsertPlacement(
+      timeline,
+      0,
+      { startMs: 0, endMs: 3000 },
+      { videoMs: 20_000, clip, floorMs: 2500 }
+    );
+    expect(early[0]).toMatchObject({ startMs: 2500 });
   });
 
   it('stretches an insert only as far as its clip allows', () => {
