@@ -3,6 +3,9 @@ import { TeamFunctionError } from '../supabase/functions/_shared/errors';
 import { catalogFeedCsv, parseCatalogFeedCsv } from '../supabase/functions/_shared/catalog-feed';
 import {
   buildProductCatalogRows,
+  catalogBlockOrder,
+  catalogGrownRowCreatives,
+  parseCatalogCreativeLayout,
   PRODUCT_CATALOG_TEMPLATE
 } from '../supabase/functions/_shared/product-catalog';
 import {
@@ -19,6 +22,7 @@ import {
   verifyFeedPublicationCells
 } from '../supabase/functions/catalog-updater/feed-writer';
 import {
+  grownCount,
   parseClaimedCatalog,
   runCatalogUpdaterTick,
   type CatalogUpdaterDeps
@@ -472,7 +476,130 @@ describe('an update of a feed catalog', () => {
     );
   });
 
-  it('growth of several creatives, another segment count, another creative or a bad link means no swap (Valerii)', async () => {
+  // 20261231991000: several video creatives add products in the round that swaps in their
+  // re-stitches.
+  it('new rows go to the creatives in turn, from where the catalog’s count left the turn', () => {
+    expect(catalogGrownRowCreatives([0, 0, 1], 2, 5)).toEqual([0, 0, 1, 1, 0]);
+    expect(catalogGrownRowCreatives([0, 1, 2], 3, 5)).toEqual([0, 1, 2, 0, 1]);
+    // One product a round: every creative gains in its turn, none twice running.
+    let rows = [0, 1, 2];
+    const gained: number[] = [];
+    for (let round = 0; round < 6; round += 1) {
+      const grown = catalogGrownRowCreatives(rows, 3, rows.length + 1);
+      gained.push(grown[grown.length - 1]!);
+      rows = catalogBlockOrder(grown).map(row => grown[row]!);
+    }
+    expect(gained).toEqual([0, 1, 2, 0, 1, 2]);
+    expect(rows).toEqual([0, 0, 0, 1, 1, 1, 2, 2, 2]);
+    // A try made again spreads as the first did; no growth and one creative change nothing.
+    expect(catalogGrownRowCreatives([0, 0, 1], 2, 5)).toEqual(
+      catalogGrownRowCreatives([0, 0, 1], 2, 5)
+    );
+    expect(catalogGrownRowCreatives([0, 0, 1], 2, 3)).toEqual([0, 0, 1]);
+    expect(catalogGrownRowCreatives([0, 0, 0], 1, 5)).toEqual([0, 0, 0, 0, 0]);
+    // Back in blocks, the rows a creative had stand before the ones it gained.
+    expect(catalogBlockOrder([0, 0, 1, 1, 0])).toEqual([0, 1, 4, 2, 3]);
+    // Never past what an R2 catalog holds: 2 498 asked to add 50 becomes 2 500.
+    const held = Array.from({ length: 2498 }, (_, row) => (row < 1000 ? 0 : row < 2000 ? 1 : 2));
+    const full = catalogGrownRowCreatives(
+      held,
+      3,
+      grownCount(2498, true, () => 0, 50, 2500)
+    );
+    expect(full).toHaveLength(2500);
+    expect(full.slice(2498)).toEqual([2498 % 3, 2499 % 3]);
+  });
+
+  it('a swap that grows several creatives gives each new row a new video of its own creative', async () => {
+    const f = setup({ slotSwap: offer([[1, 2], [3]]) });
+    const item = parseClaimedCatalog(feedRow(blocks([2, 1])))!;
+    const slot = await f.deps.feeds!.slotCells!(item, 5);
+    // As the round makes its rows: two of creative 0, one of creative 1, then the new rows of
+    // creatives 1 and 0.
+    expect(slot?.cells).toEqual([r2(1), r2(2), r2(3), r2(3), r2(1)]);
+    expect(await f.deps.feeds!.slotCells!(item, 5)).toEqual(slot);
+  });
+
+  it('a growing round of several creatives writes each block with its new rows and their videos', async () => {
+    const f = setup({
+      rows: [feedRow({ ...blocks([2, 1]), grow_products: true })],
+      slotSwap: offer([[1, 2], [3]])
+    });
+    let drawn = 0;
+    Object.assign(f.deps, {
+      readGrowCount: vi.fn(async () => 2),
+      resolveVideoLink: vi.fn(),
+      drawTexts: vi.fn(async (_team: string, count: number) =>
+        Array.from({ length: count }, () => ({ title: `Name ${++drawn}`, description: 'Text' }))
+      )
+    });
+    const summary = await runCatalogUpdaterTick(f.deps, { budgetMs: 8000 });
+    expect(summary).toMatchObject({ updated: 1, failed: 0 });
+    const written = f.feedRows().slice(2);
+    expect(written.map(row => row[VIDEO_COLUMN])).toEqual([r2(1), r2(2), r2(1), r2(3), r2(3)]);
+    expect(written.map(row => row[ID_COLUMN]!.split('-')[0])).toEqual([
+      'c0',
+      'c0',
+      'c0',
+      'c1',
+      'c1'
+    ]);
+    const begin = vi.mocked(f.deps.beginWrite).mock.calls[0]![1];
+    expect(begin.swappedCopy).toBe(SWAP);
+    expect(begin.became.productCount).toBe(5);
+    // The layout on record reads back as blocks, and the IDs and the row values stand where
+    // their rows were written.
+    expect(parseCatalogCreativeLayout(begin.became.snapshot, 5)?.rowCreatives).toEqual([
+      0, 0, 0, 1, 1
+    ]);
+    expect(begin.became.snapshot._catalogPublicIds).toEqual(written.map(row => row[ID_COLUMN]));
+    const title = PRODUCT_CATALOG_TEMPLATE.findIndex(column => column.key === 'title');
+    const titles = written.map(row => row[title]);
+    // Every row drew a new name in the order the round made the rows (the two added rows drew
+    // «Name 1» and «Name 2» first). Written in blocks, the row creative 0 gained — the fifth
+    // made — stands third, with its name.
+    expect(titles).toEqual(['Name 3', 'Name 4', 'Name 7', 'Name 5', 'Name 6']);
+    expect((begin.became.snapshot.rows as { title: string }[]).map(row => row.title)).toEqual(
+      titles
+    );
+    expect(f.deps.complete).toHaveBeenCalledWith(
+      'feed-catalog',
+      1,
+      SWAP,
+      expect.objectContaining({ productCount: 5 })
+    );
+  });
+
+  it('without the swap a round does not grow several creatives: it fails and writes nothing', async () => {
+    const row = feedRow({ ...blocks([2, 1]), grow_products: true });
+    expect(parseClaimedCatalog(row)).toMatchObject({ growProducts: true });
+    // Pictures and a Drive sheet of several videos keep ignoring the flag.
+    expect(
+      parseClaimedCatalog(feedRow({ ...snapshot(creatives('image', 2)), grow_products: true }))
+    ).toMatchObject({ growProducts: false });
+    expect(
+      parseClaimedCatalog({
+        ...row,
+        drive_file_id: 'sheet',
+        credential_id: 'cred',
+        feed_id: undefined,
+        feed_revision: undefined
+      })
+    ).toMatchObject({ growProducts: false });
+    const f = setup({ rows: [row] });
+    Object.assign(f.deps, { readGrowCount: vi.fn(async () => 2) });
+    const summary = await runCatalogUpdaterTick(f.deps, { budgetMs: 8000 });
+    expect(summary).toMatchObject({ updated: 0, failed: 1 });
+    expect(f.deps.retry).toHaveBeenCalledWith(
+      'feed-catalog',
+      'MULTI_CREATIVE_UNSUPPORTED',
+      expect.anything()
+    );
+    expect(f.deps.beginWrite).not.toHaveBeenCalled();
+    expect(f.store.objects.get(KEY)!.marker).toBe('seed');
+  });
+
+  it('fewer rows, another segment count, another creative or a bad link means no swap (Valerii)', async () => {
     const three = parseClaimedCatalog(feedRow(blocks([1, 1, 1])))!;
     const refused = async (swap: { data: unknown; error: null }, count = 3, item = three) => {
       const log = vi.fn();
@@ -487,7 +614,6 @@ describe('an update of a feed catalog', () => {
       expect(await feeds.slotCells!(item, count)).toBeNull();
       expect(log).toHaveBeenCalledWith('[catalog-updater] slot swap refused', expect.any(String));
     };
-    await refused(offer([[1], [2], [3]]), 4);
     await refused(offer([[1], [2], [3]]), 2);
     await refused(offer([[1, 2]]), 2, parseClaimedCatalog(feedRow())!);
     await refused(offer([[1], [2]]));

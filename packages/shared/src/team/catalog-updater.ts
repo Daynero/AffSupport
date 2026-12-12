@@ -51,13 +51,24 @@ export type CatalogUpdateField =
  * 062 (FR-022): a catalog of several videos keeps only restitch and text refresh
  * (R2 is its own control); an image catalog keeps only text refresh. A single
  * video keeps everything.
+ *
+ * 20261231991000: in an R2 space several videos also add products, together with their
+ * re-stitches — each new product takes a new video of its own creative — so only while
+ * re-stitching is on.
  */
 export function catalogUpdateFieldAllowed(
-  profile: Pick<CatalogUpdateProfile, 'creativeKind' | 'creatives'>,
-  field: CatalogUpdateField
+  profile: Pick<CatalogUpdateProfile, 'creativeKind' | 'creatives'> &
+    Partial<Pick<CatalogUpdateProfile, 'restitch'>>,
+  field: CatalogUpdateField,
+  space: { r2?: boolean } = {}
 ): boolean {
   if (profile.creativeKind === 'image') return field === 'refreshTexts';
-  if ((profile.creatives?.length ?? 1) > 1) return field === 'restitch' || field === 'refreshTexts';
+  if ((profile.creatives?.length ?? 1) > 1)
+    return (
+      field === 'restitch' ||
+      field === 'refreshTexts' ||
+      (field === 'growProducts' && space.r2 === true && profile.restitch === true)
+    );
   return true;
 }
 

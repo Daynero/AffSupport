@@ -29,7 +29,9 @@ import {
   PRODUCT_COUNT_MAX,
   randomPrice,
   automaticCatalogRow,
+  catalogBlockOrder,
   catalogCreativeSnapshot,
+  catalogGrownRowCreatives,
   parseCatalogCreativeLayout,
   parseCatalogRowRecipe,
   takeMatchingText,
@@ -460,6 +462,8 @@ export function parseClaimedCatalog(row: unknown): ClaimedCatalog | null {
   // 062 (R34): several creatives or images hide these actions; a stored flag is ignored.
   const restricted =
     creatives !== null && (creatives.creatives.length > 1 || creatives.kind === 'image');
+  // 20261231991000: several videos of a feed add products with their re-stitches.
+  const grows = !restricted || (Boolean(feed) && creatives?.kind === 'video');
   return {
     catalogId,
     imageAttemptId: text(row.image_attempt_id) ?? undefined,
@@ -486,7 +490,7 @@ export function parseClaimedCatalog(row: unknown): ClaimedCatalog | null {
         ? settings.randomLinkVariation !== false
         : row.random_link_variation !== false),
     priceRange: priceRangeOf(row),
-    growProducts: !restricted && row.grow_products === true,
+    growProducts: grows && row.grow_products === true,
     driveFileId: driveFileId ?? '',
     resourceKey: text(row.resource_key),
     credentialId: credentialId ?? '',
@@ -1116,9 +1120,12 @@ async function updateOne(
     if (keptVideoCells) videoR2 = null;
     const swappedCopy = nonVideo ? null : slot ? slot.swapId : (spare?.materialId ?? null);
     await deps.progress(item.catalogId, 'building').catch(() => false);
-    // Added rows belong to the last creative; growth is offered only to a single creative.
-    if (layout && layout.creatives.length > 1 && count !== layout.rowCreatives.length)
+    // 20261231991000: several creatives add products only in the round that swaps in their
+    // re-stitches, where each new row takes a new video of its own creative. Any other round
+    // has no video of the right creative to give it.
+    if (layout && layout.creatives.length > 1 && count !== layout.rowCreatives.length && !slot)
       throw new TeamFunctionError('MULTI_CREATIVE_UNSUPPORTED', { retryable: false });
+    // The layout in the order the round makes its rows: the rows it has, then the added ones.
     const grownLayout: CatalogCreativeLayout | undefined = layout && {
       ...layout,
       // Valerii: a slot swap moves each creative's own record to its first new copy.
@@ -1131,12 +1138,9 @@ async function updateOne(
             }))
           }
         : {}),
-      rowCreatives: Array.from(
-        { length: count },
-        (_, index) => layout.rowCreatives[index] ?? layout.creatives.length - 1
-      )
+      rowCreatives: catalogGrownRowCreatives(layout.rowCreatives, layout.creatives.length, count)
     };
-    const builtRows = rebuildCatalogRows({
+    const madeRows = rebuildCatalogRows({
       record: {
         settings: item.settings,
         sourceLink: item.sourceLink,
@@ -1161,6 +1165,23 @@ async function updateOne(
         : {}),
       ...(keptIds ? { keptIds } : {})
     });
+    // 20261231991000: the rows several creatives gained stand after the last block; the table
+    // is written in blocks, each creative's rows together (the layout is read back that way).
+    // The cells, the row values and the layout move as one.
+    const order =
+      grownLayout && grownLayout.creatives.length > 1 && count > item.productCount
+        ? catalogBlockOrder(grownLayout.rowCreatives)
+        : null;
+    const builtRows = order
+      ? [madeRows[0]!, madeRows[1]!, ...order.map(row => madeRows[row + 2]!)]
+      : madeRows;
+    const madeValues = rows;
+    const writtenRows =
+      order && madeValues?.length === count ? order.map(row => madeValues[row]!) : madeValues;
+    const writtenLayout =
+      order && grownLayout
+        ? { ...grownLayout, rowCreatives: order.map(row => grownLayout.rowCreatives[row]!) }
+        : grownLayout;
     // 081 (owner, 2026-12-05): a person's edit in the sheet editor is one-off. The round rebuilds
     // every cell, theirs included, as it did before the editor existed.
     const bytes =
@@ -1168,7 +1189,7 @@ async function updateOne(
         ? null
         : await buildXlsx({ sheetName: PRODUCT_CATALOG_SHEET_NAME, rows: builtRows });
     await deps.progress(item.catalogId, 'uploading').catch(() => false);
-    const first = rows?.[0];
+    const first = writtenRows?.[0];
     const became: { productCount: number; snapshot: Record<string, unknown> } = first
       ? {
           productCount: count,
@@ -1178,7 +1199,7 @@ async function updateOne(
             price: first.price,
             imageLink: first.imageLink,
             randomLinkVariation: item.randomLinkVariation !== false,
-            rows,
+            rows: writtenRows,
             ...(content ? { contentPolicyVersion: 1 } : {})
           }
         }
@@ -1187,8 +1208,8 @@ async function updateOne(
           snapshot: { ...item.settings, randomLinkVariation: item.randomLinkVariation !== false }
         };
     // 062: the snapshot is replaced as a whole on completion; the creatives travel with it.
-    if (grownLayout)
-      became.snapshot = { ...became.snapshot, ...catalogCreativeSnapshot(grownLayout) };
+    if (writtenLayout)
+      became.snapshot = { ...became.snapshot, ...catalogCreativeSnapshot(writtenLayout) };
     // The IDs this write carries are recorded with every update, whoever writes the sheet: a
     // catalog that is later told to keep its IDs then has them on record.
     const idColumn = PRODUCT_CATALOG_TEMPLATE.findIndex(
